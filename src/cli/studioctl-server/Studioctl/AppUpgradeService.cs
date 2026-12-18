@@ -2,6 +2,7 @@ using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.Frontend3To4;
 using Altinn.Studio.Cli.Upgrade.V7ToV8;
 using Altinn.Studio.Cli.Upgrade.V8ToV9;
+using Altinn.Studio.Common.Domain.App;
 using NuGet.Versioning;
 
 namespace Altinn.Studio.StudioctlServer.Studioctl;
@@ -37,13 +38,10 @@ internal sealed class AppUpgradeService : IDisposable
         Action<UpgradeProgress>? progress = null
     )
     {
-        if (string.IsNullOrWhiteSpace(request.Kind))
-            return AppUpgradeResult.Invalid("upgrade kind is required");
-
         if (string.IsNullOrWhiteSpace(request.ProjectFolder))
             return AppUpgradeResult.Invalid("projectFolder is required");
 
-        if (!UpgradeKinds.IsSupported(request.Kind))
+        if (request.Kind is not null && !UpgradeKinds.IsSupported(request.Kind))
             return AppUpgradeResult.Invalid($"unsupported upgrade kind: {request.Kind}");
 
         var hostProgress = new HostProgress(progress);
@@ -96,6 +94,28 @@ internal sealed class AppUpgradeService : IDisposable
                 checkout.End(request.AllowDirty ? UpgradeProgressState.Skipped : UpgradeProgressState.Completed);
             }
 
+            AppSnapshot? source = null;
+            if (request.Kind is null)
+            {
+                source = new Checkout(projectFolder).Read(cancellationToken);
+                var kind = UpgradeKinds.Infer(source.Description);
+                if (
+                    kind is null
+                    && request.ConvertPackageReferences
+                    && StudioProjects.ReferencesApi(source.Description, request.StudioRoot, projectFolder)
+                )
+                    kind = UpgradeKinds.V9;
+                if (kind is null)
+                    return Finish(
+                        UpgradeOutcome.Unsupported,
+                        Finding.Failed(
+                            "project.unknownUpgrade",
+                            "Could not determine the upgrade from the app files. Specify frontend-v4, backend-v8 or v9."
+                        )
+                    );
+                request = request with { Kind = kind };
+            }
+
             var upgrade = request.Kind switch
             {
                 UpgradeKinds.FrontendV4 => new Frontend3To4Upgrade(),
@@ -103,7 +123,11 @@ internal sealed class AppUpgradeService : IDisposable
                 UpgradeKinds.V9 => _createV9Upgrade(request),
                 _ => throw new ArgumentOutOfRangeException(nameof(request)),
             };
-            plan = await _engine.Plan(new UpgradeRequest(projectFolder, upgrade), progress.Record, cancellationToken);
+            plan = await _engine.Plan(
+                new UpgradeRequest(projectFolder, upgrade, source),
+                progress.Record,
+                cancellationToken
+            );
             if (plan.Outcome == UpgradeOutcome.Refused)
                 return Finish(plan.Outcome);
 
@@ -242,10 +266,22 @@ internal static class UpgradeKinds
     public const string V9 = "v9";
 
     public static bool IsSupported(string kind) => kind is FrontendV4 or BackendV8 or V9;
+
+    public static string? Infer(AppDescription app) =>
+        app switch
+        {
+            AppDescription.FormsApp.LibraryV8OrEarlier legacy when legacy.Library?.TargetsMajor(7) == true => BackendV8,
+            AppDescription.FormsApp.LibraryV8OrEarlier { FrontendVersion.Major: 3 } => FrontendV4,
+            AppDescription.FormsApp.LibraryV8OrEarlier legacy when legacy.Library?.TargetsMajor(8) == true => V9,
+            // The v9 upgrade can resume after moving the packages, even if it kept a customized index page.
+            AppDescription.FormsApp.LibraryV9OrLater current when current.Library.TargetsMajor(9) => V9,
+            AppDescription.FormsApp.Inconsistent resumed when resumed.Library.TargetsMajor(9) => V9,
+            _ => null,
+        };
 }
 
 internal sealed record AppUpgradeRequest(
-    string Kind,
+    string? Kind,
     string ProjectFolder,
     string? StudioRoot,
     bool ConvertPackageReferences,

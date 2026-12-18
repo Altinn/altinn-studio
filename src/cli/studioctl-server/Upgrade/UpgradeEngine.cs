@@ -6,7 +6,7 @@ namespace Altinn.Studio.Cli.Upgrade;
 /// <summary>One upgrade of an app, such as from v8 to v9 of the app library.</summary>
 internal interface IUpgrade
 {
-    /// <summary>Refuses the upgrade before the app is read, or returns <c>null</c>.</summary>
+    /// <summary>Refuses the upgrade before any migration runs, or returns <c>null</c>.</summary>
     Task<Finding?> Preflight(string appFolder, CancellationToken token);
 
     /// <summary>
@@ -39,8 +39,8 @@ internal sealed class VerificationRun(Derivations values, ToolFolder tools, Canc
         where T : class => values.TryGet(value);
 }
 
-/// <summary>The app to upgrade, and the upgrade.</summary>
-internal sealed record UpgradeRequest(string AppFolder, IUpgrade Upgrade);
+/// <summary>The app to upgrade, the upgrade and the snapshot used to select it, if any.</summary>
+internal sealed record UpgradeRequest(string AppFolder, IUpgrade Upgrade, AppSnapshot? Source = null);
 
 /// <summary>
 /// Plans an upgrade without touching the app. The plan says what was found and what would change, and only applying
@@ -65,7 +65,7 @@ internal sealed class UpgradeEngine
                 return new UpgradePlan(UpgradeOutcome.Refused, refusal, report.Steps);
 
             var checkout = new Checkout(request.AppFolder);
-            var source = checkout.Read(token);
+            var source = request.Source ?? checkout.Read(token);
             if (request.Upgrade.Unsupported(source.Description) is { } unsupported)
                 return new UpgradePlan(UpgradeOutcome.Unsupported, unsupported, report.Steps);
 

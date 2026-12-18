@@ -537,19 +537,25 @@ func (c *AppCommand) runUpgrade(ctx context.Context, args []string) error {
 		return startStudioctlServerError(ensureErr)
 	}
 
+	progress := appsvc.NewUpgradeProgress(c.out)
 	upgrade := studioctlserver.AppUpgrade{
+		OnProgress:               nil,
 		ProjectFolder:            detection.AppRoot,
 		StudioRoot:               "",
 		Kind:                     flags.kind,
 		ConvertPackageReferences: false,
 		AllowDirty:               flags.allowDirty,
 	}
-	if flags.kind == appUpgradeKindV9 && detection.InStudioRepo {
+	if detection.InStudioRepo && (flags.kind == "" || flags.kind == appUpgradeKindV9) {
 		upgrade.ConvertPackageReferences = true
 		upgrade.StudioRoot = detection.StudioRoot
 	}
 
+	if !flags.jsonOutput && c.out.CanRedraw() {
+		upgrade.OnProgress = progress.Update
+	}
 	result, err := c.server.client.UpgradeApp(ctx, upgrade)
+	progress.Clear()
 	if err != nil {
 		return fmt.Errorf("upgrade app: %w", err)
 	}
@@ -602,7 +608,6 @@ func (c *AppCommand) parseAppUpgradeFlags(args []string) (appUpgradeFlags, bool,
 
 	remaining := fs.Args()
 	if flags.kind == "" && len(remaining) == 0 {
-		flags.kind = appUpgradeKindV9
 		return flags, false, nil
 	}
 	if flags.kind == "" && len(remaining) == 1 {
@@ -629,7 +634,9 @@ func (c *AppCommand) appUpgradeUsage() string {
 	return joinLines(
 		"Usage: "+c.appUpgradeUsageLine(),
 		"",
-		"Upgrades an Altinn app. Defaults to v9 when no kind is specified. Package references are converted to project references only for v9 apps inside an Altinn Studio repo.",
+		"Upgrades an Altinn app one step at a time. Without a kind, studioctl reads the app directory",
+		"and selects backend-v8 for v7, frontend-v4 for frontend 3, or v9 for v8 and v9 apps.",
+		"Only the v9 upgrade in an Altinn Studio repo converts package references to project references.",
 		"",
 		"Options:",
 		"  -p, --path PATH             Specify app directory (overrides auto-detect)",

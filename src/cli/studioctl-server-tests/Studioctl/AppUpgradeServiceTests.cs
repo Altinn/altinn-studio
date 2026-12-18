@@ -19,6 +19,46 @@ public sealed class AppUpgradeServiceTests
             .Where(file => !file.Contains($"{Path.DirectorySeparatorChar}.git{Path.DirectorySeparatorChar}"))
             .ToDictionary(file => file, File.ReadAllBytes);
 
+    [Theory]
+    [InlineData("7.2.0", 3, UpgradeKinds.BackendV8)]
+    [InlineData("8.11.3", 3, UpgradeKinds.FrontendV4)]
+    [InlineData("8.*", 4, UpgradeKinds.V9)]
+    [InlineData("8.11.3", null, UpgradeKinds.V9)]
+    [InlineData("9.0.0", null, UpgradeKinds.V9)]
+    [InlineData("9.0.0-preview.18", 4, UpgradeKinds.V9)]
+    [InlineData(null, 3, UpgradeKinds.FrontendV4)]
+    [InlineData(null, 4, null)]
+    [InlineData("[8.0,10.0)", 4, null)]
+    [InlineData("10.0.0", null, null)]
+    public void InfersOneUpgradeFromTheAppLibraryAndFrontend(string? library, int? frontend, string? expected)
+    {
+        var app = V7App.Project(V7App.Reference("Altinn.App.Api", library));
+        if (frontend is not null)
+            app = app.WithFile(
+                AppPaths.Index,
+                $"""<script src="https://altinncdn.no/toolkits/altinn-app-frontend/{frontend}/altinn-app-frontend.js"></script>"""
+            );
+
+        Assert.Equal(expected, UpgradeKinds.Infer(UpgradeRun.Snapshot(app).Description));
+    }
+
+    [Fact]
+    public async Task UnknownVersionWithoutAKindLeavesTheAppUntouched()
+    {
+        using var app = new TestAppFolder(V7App.Project(V7App.Reference("Altinn.App.Api", "$(Missing)")));
+        var before = SnapshotFiles(app.Root);
+        using var service = new AppUpgradeService();
+        var result = await service.RunAsync(
+            new AppUpgradeRequest(null, app.Root, null, false, AllowDirty: true),
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.Equal(2, result.ExitCode);
+        Assert.Contains("frontend-v4, backend-v8 or v9", result.Error, StringComparison.Ordinal);
+        Assert.Empty(result.Steps);
+        AssertFilesUnchanged(app.Root, before);
+    }
+
     [Fact]
     public async Task FrontendV4StagesTheMoveAndRepeatsWithoutChangesOrWarnings()
     {
@@ -520,8 +560,10 @@ public sealed class AppUpgradeServiceTests
         Assert.All(results, r => Assert.Equal(0, r.ExitCode));
     }
 
-    [Fact]
-    public async Task StudioProjectModePlumbsConvertPackageReferencesAndStudioRoot()
+    [Theory]
+    [InlineData(UpgradeKinds.V9)]
+    [InlineData(null)]
+    public async Task StudioProjectModePlumbsConvertPackageReferencesAndStudioRoot(string? kind)
     {
         using var app = new TestAppFolder(
             TestApp
@@ -550,22 +592,50 @@ public sealed class AppUpgradeServiceTests
         );
 
         using var service = new AppUpgradeService(CompatibleSdk);
-        var result = await service.RunAsync(
-            new AppUpgradeRequest(
-                UpgradeKinds.V9,
-                app.Root,
-                StudioRoot: app.Root,
-                ConvertPackageReferences: true,
-                AllowDirty: true
-            ),
-            TestContext.Current.CancellationToken
+        var request = new AppUpgradeRequest(
+            kind,
+            app.Root,
+            StudioRoot: app.Root,
+            ConvertPackageReferences: true,
+            AllowDirty: true
         );
+        var result = await service.RunAsync(request, TestContext.Current.CancellationToken);
 
         Assert.Equal(0, result.ExitCode);
         var project = XDocument.Load(app.PathOf(AppPaths.Project));
         Assert.Equal("net11.0", project.Descendants("TargetFramework").Single().Value);
         Assert.Empty(project.Descendants("PackageReference"));
         Assert.Equal(2, project.Descendants("ProjectReference").Count());
+
+        var repeat = await service.RunAsync(request with { Kind = null }, TestContext.Current.CancellationToken);
+        Assert.Equal(0, repeat.ExitCode);
+        Assert.All(repeat.Steps, step => Assert.Empty(step.ChangedFiles));
+    }
+
+    [Fact]
+    public async Task AnUnrelatedProjectWithTheSameNameDoesNotImplyV9()
+    {
+        using var app = new TestAppFolder(
+            TestApp
+                .Empty()
+                .WithFile(
+                    AppPaths.Project,
+                    """
+                    <Project Sdk="Microsoft.NET.Sdk.Web">
+                      <ItemGroup><ProjectReference Include="../other/Altinn.App.Api.csproj" /></ItemGroup>
+                    </Project>
+                    """
+                )
+                .WithFile("src/App/backend/src/Altinn.App.Api/Altinn.App.Api.csproj", "<Project />")
+        );
+        using var service = new AppUpgradeService(CompatibleSdk);
+        var result = await service.RunAsync(
+            new AppUpgradeRequest(null, app.Root, app.Root, ConvertPackageReferences: true, AllowDirty: true),
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.Equal(2, result.ExitCode);
+        Assert.Empty(result.Steps);
     }
 
     [Fact]

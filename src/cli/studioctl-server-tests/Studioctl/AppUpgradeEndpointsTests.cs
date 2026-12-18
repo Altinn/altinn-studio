@@ -1,3 +1,4 @@
+using System.IO.Pipelines;
 using System.Text.Json;
 using Altinn.Studio.Cli.Upgrade;
 using Altinn.Studio.Cli.Upgrade.V8ToV9;
@@ -6,6 +7,7 @@ using Altinn.Studio.Common.Domain.App;
 using Altinn.Studio.StudioctlServer.Studioctl;
 using LibGit2Sharp;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 using Studioctl.Tests.Upgrade;
 using static Studioctl.Tests.Studioctl.UpgradeCheckout;
 using TestAppFolder = Studioctl.Tests.Upgrade.AppFolder;
@@ -14,6 +16,81 @@ namespace Studioctl.Tests.Studioctl;
 
 public sealed class AppUpgradeEndpointsTests
 {
+    [Fact]
+    public async Task StreamsProgressBeforePreflightFinishesAndReportsTheRefusal()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var app = new TestAppFolder(TestApp.Empty().WithFile(AppPaths.Project, "<Project />"));
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var service = new AppUpgradeService(
+            async (_, _, cancellation) =>
+            {
+                await release.Task.WaitAsync(cancellation);
+                return new DotnetSdk.StartFailed("SDK unavailable.");
+            }
+        );
+        var request = new AppUpgradeRequest(UpgradeKinds.V9, app.Root, null, false, true);
+        var response = await Endpoints.RunUpgrade(service, request, token, "application/x-ndjson");
+        var pipe = new Pipe();
+        using var reader = new StreamReader(pipe.Reader.AsStream());
+        await using var services = new ServiceCollection().AddLogging().BuildServiceProvider();
+        var context = new DefaultHttpContext { RequestServices = services, RequestAborted = token };
+        context.Response.Body = pipe.Writer.AsStream();
+        var execution = response.ExecuteAsync(context);
+        try
+        {
+            var line = await reader.ReadLineAsync(token).AsTask().WaitAsync(TimeSpan.FromSeconds(10), token);
+            var progress = JsonSerializer.Deserialize<JsonElement>(Assert.IsType<string>(line)).GetProperty("progress");
+            Assert.Equal("service.wait", progress.GetProperty("id").GetString());
+            Assert.Equal("Started", progress.GetProperty("state").GetString());
+            Assert.False(execution.IsCompleted);
+        }
+        finally
+        {
+            release.SetResult();
+            await execution;
+            await pipe.Writer.CompleteAsync();
+        }
+
+        var last = (await reader.ReadToEndAsync(token)).TrimEnd().Split('\n')[^1];
+        Assert.Contains(
+            "SDK unavailable",
+            JsonSerializer.Deserialize<JsonElement>(last).GetProperty("error").GetString()
+        );
+    }
+
+    [Fact]
+    public async Task StreamEndsWithTheOrderedReportAfterTheIndividualChanges()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var app = new TestAppFolder(Names.App("a.json"));
+        using var service = new AppUpgradeService(_ => new TestUpgrade(Names.Adds("one", Names.A)));
+        var request = new AppUpgradeRequest(UpgradeKinds.V9, app.Root, null, false, true);
+        var response = await Endpoints.RunUpgrade(service, request, token, "application/x-ndjson");
+        await using var services = new ServiceCollection().AddLogging().BuildServiceProvider();
+        var context = new DefaultHttpContext { RequestServices = services, RequestAborted = token };
+        await using var body = new MemoryStream();
+        context.Response.Body = body;
+        await response.ExecuteAsync(context);
+        Assert.Equal("application/x-ndjson", context.Response.ContentType);
+        body.Position = 0;
+        using var reader = new StreamReader(body);
+        var events = (await reader.ReadToEndAsync(token))
+            .TrimEnd()
+            .Split('\n')
+            .Select(line => JsonSerializer.Deserialize<JsonElement>(line))
+            .ToArray();
+        var result = events[^1].GetProperty("result");
+        Assert.Equal(0, result.GetProperty("exitCode").GetInt32());
+        var completed = Assert.Single(
+            events[..^1].Select(e => e.GetProperty("progress")),
+            e => e.GetProperty("id").GetString() == "one" && e.GetProperty("state").GetString() == "Completed"
+        );
+        var step = completed.GetProperty("step");
+        Assert.Equal("OK", step.GetProperty("messages")[0].GetProperty("status").GetString());
+        Assert.True(JsonElement.DeepEquals(step, result.GetProperty("steps")[0]));
+    }
+
     [Fact]
     public async Task BufferedResponseKeepsTheExistingShapeAndReportsEachDecisionOnce()
     {
@@ -168,8 +245,10 @@ public sealed class AppUpgradeEndpointsTests
         );
     }
 
-    [Fact]
-    public async Task BlockedMigrationsNameTheirOriginalBlockerAndTheCommandToRunAgain()
+    [Theory]
+    [InlineData(UpgradeKinds.V9)]
+    [InlineData(null)]
+    public async Task BlockedMigrationsNameTheirOriginalBlockerAndTheCommandToRunAgain(string? kind)
     {
         var manual = new TestMigration(
             "layouts",
@@ -193,9 +272,11 @@ public sealed class AppUpgradeEndpointsTests
                 migration.Runs(_ => { });
             }
         );
-        using var app = new TestAppFolder(Names.App("a.json"));
+        using var app = new TestAppFolder(
+            V7App.Project(V7App.Reference("Altinn.App.Api.Experimental", "8.11.3-pr.1")).WithFile("a.json", Names.None)
+        );
         using var service = new AppUpgradeService(_ => new TestUpgrade(manual, move, process));
-        var request = new AppUpgradeRequest(UpgradeKinds.V9, app.Root, null, false, AllowDirty: true);
+        var request = new AppUpgradeRequest(kind, app.Root, null, false, AllowDirty: true);
 
         var result = await service.RunAsync(request, TestContext.Current.CancellationToken);
 
@@ -301,7 +382,7 @@ public sealed class AppUpgradeEndpointsTests
         var cases = new (AppUpgradeRequest? Request, string ExpectedSubstring)[]
         {
             (null, "request body is required"),
-            (new AppUpgradeRequest("", missing, null, false, false), "upgrade kind is required"),
+            (new AppUpgradeRequest("", missing, null, false, false), "unsupported upgrade kind"),
             (new AppUpgradeRequest(UpgradeKinds.V9, "", null, false, false), "projectFolder is required"),
             (new AppUpgradeRequest("unknown", missing, null, false, false), "unsupported upgrade kind: unknown"),
             (new AppUpgradeRequest(UpgradeKinds.V9, missing, null, false, false), "projectFolder does not exist"),

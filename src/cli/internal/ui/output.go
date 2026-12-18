@@ -83,6 +83,11 @@ func DefaultOutput(verbose bool) *Output {
 	return NewOutput(os.Stdout, os.Stderr, verbose)
 }
 
+// CanRedraw reports whether the output supports in-place progress updates.
+func (o *Output) CanRedraw() bool {
+	return o.IsTerminal() && terminalDecorations()
+}
+
 // Print writes a message to stdout.
 func (o *Output) Print(msg string) {
 	err := o.write(o.out, msg, false)

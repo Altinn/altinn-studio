@@ -11,9 +11,9 @@ internal sealed record PackageRemoval(string Id, string Name, string PackageId, 
     public bool Write(ProjectFileWriter writer) => writer.RemovePackageReference(PackageId);
 }
 
-internal sealed record PackageMove(string Id, string From, string To)
+internal sealed record PackageMove(string Id, string From, string To, string? ReplacementId = null)
 {
-    public void Write(ProjectFileWriter writer) => writer.SetPackageReferenceVersion(Id, To);
+    public void Write(ProjectFileWriter writer) => writer.SetPackageReferenceVersion(Id, To, ReplacementId);
 }
 
 internal sealed record RestoredPlan(
@@ -68,7 +68,7 @@ internal sealed record V9Packages(
         Read
     );
 
-    /// <summary>Whether a package ID is one of the two packages of the app library.</summary>
+    /// <summary>Whether the ID is one of the two regular packages used to select the target version.</summary>
     public static bool IsAppLibrary(string id) =>
         AppLibrary.Any(library => string.Equals(library, id, StringComparison.OrdinalIgnoreCase));
 
@@ -106,7 +106,7 @@ internal sealed record V9Packages(
         var before = original.Graph;
         var seen = Removals
             .Select(removal => removal.PackageId)
-            .Concat(AppLibrary)
+            .Concat(FormsAppLibrary.PackageNames)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var retired = before.ReachableFrom(seen);
         var queue = new Queue<(string Id, string Path)>();
@@ -183,7 +183,7 @@ internal sealed record V9Packages(
         var referenced = (original?.References.Packages ?? [])
             .Where(item => item.Operation == ProjectReferenceItems.Operation.Include)
             .Select(item => item.Name)
-            .Where(name => !name.Contains('$', StringComparison.Ordinal));
+            .Where(name => FormsAppLibrary.FindName(name) is null && !name.Contains('$', StringComparison.Ordinal));
         var ids = AppLibrary.Concat(referenced).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var results = await Task.WhenAll(ids.Select(id => sources.Read(id, run.Token)));
         var packages = new List<PublishedPackage>(ids.Count);
@@ -331,15 +331,16 @@ internal sealed record V9Packages(
         var target = Target(published);
         var references = project?.References.Packages ?? [];
         var library = new List<PackageMove>();
-        foreach (var item in references.Where(item => IsAppLibrary(item.Name)))
+        foreach (var item in references)
         {
             if (
                 target is not null
+                && FormsAppLibrary.FindBaseName(item.Name) is { } id
                 && item.Version is { } from
                 && PackageVersions.TryReadEditable(item, out var version, out _)
                 && version < target
             )
-                library.Add(new PackageMove(item.Name, from, target.ToString()));
+                library.Add(new PackageMove(item.Name, from, target.ToString(), IsAppLibrary(item.Name) ? null : id));
         }
 
         var others = new List<PackageChoice>();
