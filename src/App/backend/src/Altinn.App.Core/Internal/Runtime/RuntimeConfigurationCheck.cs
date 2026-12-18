@@ -75,28 +75,55 @@ internal sealed record RuntimeRequirements(IReadOnlySet<RuntimeFeature> Features
         RuntimeContract.Features.Single(supply => supply.Feature == feature) is { OnlyIn: var onlyIn }
         && (onlyIn.Length == 0 || onlyIn.Contains(Environment, StringComparer.Ordinal));
 
-    /// <summary>The text for <paramref name="problems"/>, which names who supplies what is missing.</summary>
+    /// <summary>
+    /// The text for <paramref name="problems"/>, which names who supplies what is missing. A local run that lacks a
+    /// feature is told how the app turns it off, since studioctl can't supply it.
+    /// </summary>
     internal string Describe(IReadOnlyList<RuntimeConfigurationProblem> problems)
     {
-        string supplier =
-            Environment == LocalEnvironment
-                ? "studioctl gives a local run its runtime configuration: start the app with 'studioctl app run', or "
-                    + "update studioctl."
-                : "The runtime gives a deployed app its runtime configuration, from the runtime cluster.";
+        bool local = Environment == LocalEnvironment;
+        string supplier;
+        if (!local)
+        {
+            supplier = " The runtime gives a deployed app its runtime configuration, from the runtime cluster.";
+        }
+        else if (problems.Any(problem => problem is RuntimeConfigurationProblem.MissingValue))
+        {
+            supplier =
+                " studioctl gives a local run its runtime configuration: start the app with 'studioctl app run', or "
+                + "update studioctl.";
+        }
+        else
+        {
+            supplier = "";
+        }
         IEnumerable<string> lines = problems.Select(problem =>
             problem switch
             {
                 RuntimeConfigurationProblem.MissingValue missing => $"- {missing.Key} has no value.",
+                RuntimeConfigurationProblem.FeatureUnavailable unavailable when local =>
+                    $"- The app uses {unavailable.Feature}, which a local run does not have. "
+                        + TurnOffLocally(unavailable.Feature),
                 RuntimeConfigurationProblem.FeatureUnavailable unavailable =>
                     $"- The app uses {unavailable.Feature}, which {Environment} does not supply.",
                 _ => throw new InvalidOperationException($"Unknown problem {problem}"),
             }
         );
-        return "The runtime configuration lacks what the app needs. "
+        return "The runtime configuration lacks what the app needs."
             + supplier
             + System.Environment.NewLine
             + string.Join(System.Environment.NewLine, lines);
     }
+
+    private static string TurnOffLocally(string feature) =>
+        RuntimeContract.Features.Single(supply => supply.Name == feature).Feature switch
+        {
+            RuntimeFeature.EFormidling =>
+                "Turn its service task off for Development: add <altinn:disabled env=\"development\">true</altinn:disabled> "
+                    + "to the task's <altinn:eFormidlingConfig> in process.bpmn.",
+            RuntimeFeature.BrokerFileTransfer => "Remove the BrokerFileTransfer component from the app's layouts.",
+            _ => $"Turn {feature} off for Development.",
+        };
 
     /// <summary>The environment of a local run.</summary>
     internal const string LocalEnvironment = "local";
