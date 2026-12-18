@@ -353,7 +353,7 @@ func TestZeroReplicas(t *testing.T) {
 // Both kinds of image an app on runtime version 9 has start on version 9's setup, as a non-root user with a read-only
 // root file system and no capabilities: Microsoft's Alpine image with the user dotnet, which the v9 previews have, and
 // Microsoft's Chiseled image. Each stand-in is ready only once it has written a temporary file and a key. The app spec
-// gives limits, which the kernel enforces on the container.
+// gives the amounts each replica is guaranteed, and the container has no limits.
 func TestRuntimeVersion9RunsBothKindsOfImage(t *testing.T) {
 	t.Parallel()
 	for _, kind := range []string{"alpine", "chiseled"} {
@@ -363,7 +363,7 @@ func TestRuntimeVersion9RunsBothKindsOfImage(t *testing.T) {
 			app := c.fixtures["runtime-version-9"].In("at22")
 			app.ImageLabels = maps.Clone(app.ImageLabels)
 			app.ImageLabels["studio.altinn.app.spec"] = `{"apiVersion":"altinn.studio/v1","kind":"App","spec":{"scaling":` +
-				`{"vertical":{"fixed":{"requests":{"cpu":"100m"},"limits":{"cpu":"500m","memory":"512Mi"}}}}}}`
+				`{"vertical":{"fixed":{"cpu":"100m","memory":"512Mi"}}}}}`
 			helmRelease := c.renderedWithImage(t, app, c.dotnetImages[kind])
 			c.apply(t, helmReleases, helmRelease)
 			t.Cleanup(func() { c.uninstall(t, helmRelease.GetName()) })
@@ -490,10 +490,9 @@ func (c *cluster) reportsWhatItGot(t *testing.T, release string) {
 		}
 	}
 
-	// Half a CPU in each 100 ms period, and 512 MiB. .NET rounds the half up to one processor.
+	// The requests set no limit in the container's cgroup.
 	resources := report.Resources
-	if resources.CPUMax != "50000 100000" || resources.MemoryMax != "536870912" || resources.ProcessorCount != 1 {
-		t.Errorf("the app has cpu.max %q, memory.max %q and %d processors, not the limits of half a CPU and 512Mi",
-			resources.CPUMax, resources.MemoryMax, resources.ProcessorCount)
+	if resources.CPUMax != "max 100000" || resources.MemoryMax != "max" {
+		t.Errorf("the app has cpu.max %q and memory.max %q, not without limits", resources.CPUMax, resources.MemoryMax)
 	}
 }

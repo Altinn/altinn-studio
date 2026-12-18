@@ -1,0 +1,16 @@
+{
+  "apiVersion": "altinn.studio/v1",
+  "kind": "App",
+  "spec": {
+    "health": {
+      "startup": {
+        "intervalSeconds": 10,
+        "timeoutSeconds": 5,
+        "failures": 30
+      },
+      "readiness": {
+        "timeoutSeconds": 5
+      }
+    }
+  }
+}

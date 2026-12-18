@@ -67,7 +67,7 @@ public sealed class ReleaseDecisionTests
                 ("App/App.csproj", Project("10.0.0")),
                 ("deployment/app.yaml", SpecHeader + "spec:\n  x: 1\n")
             )
-            .AcceptRelease(TestContract.Value);
+            .AcceptRelease(TestContract.Value, TestContract.Owner);
 
         var refused = Assert.IsType<ReleaseDecision.RefusedSpec>(decision);
         Assert.Equal("/spec/x", Assert.Single(refused.Problems).Path);
@@ -79,8 +79,66 @@ public sealed class ReleaseDecisionTests
         var reader = new AppDescriptionReader();
         reader.Read(AppPath.Parse(AppSpec.FilePath), new ReadOnlyMemory<byte>([0x61, 0xff, 0x0a]));
 
-        var refused = Assert.IsType<ReleaseDecision.RefusedSpec>(reader.Build().AcceptRelease(TestContract.Value));
+        var refused = Assert.IsType<ReleaseDecision.RefusedSpec>(
+            reader.Build().AcceptRelease(TestContract.Value, TestContract.Owner)
+        );
         Assert.IsType<AppSpecProblem.NotUtf8>(Assert.Single(refused.Problems));
+    }
+
+    // Each app of the owner answers under its own path under /ttd/, and the app answers under its own without a route.
+    // The spec's paths come first, then each environment's.
+    [Fact]
+    public void Accept_RefusesARoutePathUnderThePathOfTheOwnersApps()
+    {
+        AppDescription app = Files(
+            ("App/App.csproj", Project("9.0.0")),
+            (
+                "deployment/app.yaml",
+                SpecHeader
+                    + "spec:\n  routes:\n    paths: [/ttdx/, /ttd/, /ttd/other-app/]\n"
+                    + "  environments:\n    tt02:\n      routes:\n        paths: [/ttd/example-app/api/]\n"
+            )
+        );
+
+        var refused = Assert.IsType<ReleaseDecision.RefusedRoutePaths>(
+            app.AcceptRelease(TestContract.Value, TestContract.Owner)
+        );
+
+        Assert.Equal("/ttd/", refused.AppsPath);
+        Assert.Equal(
+            [
+                new RoutePathOfApps("/spec/routes/paths/1", "/ttd/"),
+                new RoutePathOfApps("/spec/routes/paths/2", "/ttd/other-app/"),
+                new RoutePathOfApps("/spec/environments/tt02/routes/paths/0", "/ttd/example-app/api/"),
+            ],
+            refused.Paths
+        );
+    }
+
+    // The file reads the same for every app, so the same paths are another owner's to take, and an owner that is not a
+    // service owner has no host where its apps answer under /<org>/.
+    [Fact]
+    public void Accept_TakesARoutePathUnderThePathOfAnotherOwnersApps()
+    {
+        AppDescription app = Files(
+            ("App/App.csproj", Project("9.0.0")),
+            ("deployment/app.yaml", SpecHeader + "spec:\n  routes:\n    paths: [/ttd/api/]\n")
+        );
+
+        Assert.IsType<ReleaseDecision.Accepted>(app.AcceptRelease(TestContract.Value, ServiceOwnerCode.Parse("skd")));
+        Assert.IsType<ReleaseDecision.Accepted>(app.AcceptRelease(TestContract.Value, owner: null));
+    }
+
+    // A route under the owner's apps is in the file, so it refuses the release before the runtime version.
+    [Fact]
+    public void Accept_RefusesARoutePathOfTheOwnersAppsBeforeTheRuntimeVersion()
+    {
+        AppDescription app = Files(
+            ("App/App.csproj", Project("10.0.0")),
+            ("deployment/app.yaml", SpecHeader + "spec:\n  routes:\n    paths: [/ttd/api/]\n")
+        );
+
+        Assert.IsType<ReleaseDecision.RefusedRoutePaths>(app.AcceptRelease(TestContract.Value, TestContract.Owner));
     }
 
     [Fact]
@@ -90,7 +148,7 @@ public sealed class ReleaseDecisionTests
                 ("App/App.csproj", Project("9.0.0")),
                 ("deployment/app.yaml", SpecHeader + "spec:\n  runtimeVersion: 9\n")
             )
-            .AcceptRelease(TestContract.Value);
+            .AcceptRelease(TestContract.Value, TestContract.Owner);
 
         Assert.IsType<RuntimeVersionRefusal.SetByFormsApp>(
             Assert.IsType<ReleaseDecision.RefusedRuntimeVersion>(decision).Refusal
@@ -288,10 +346,12 @@ public sealed class ReleaseDecisionTests
     }
 
     private static AcceptedRelease Accepted(AppDescription app) =>
-        Assert.IsType<ReleaseDecision.Accepted>(app.AcceptRelease(TestContract.Value)).Release;
+        Assert.IsType<ReleaseDecision.Accepted>(app.AcceptRelease(TestContract.Value, TestContract.Owner)).Release;
 
     private static DockerfileRefusal Refused(AppDescription app) =>
-        Assert.IsType<ReleaseDecision.RefusedDockerfile>(app.AcceptRelease(TestContract.Value)).Refusal;
+        Assert
+            .IsType<ReleaseDecision.RefusedDockerfile>(app.AcceptRelease(TestContract.Value, TestContract.Owner))
+            .Refusal;
 
     private static AppDescription Files(params (string Path, string Content)[] files) => TestAppSource.Describe(files);
 

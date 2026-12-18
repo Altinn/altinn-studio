@@ -1,4 +1,5 @@
 using Altinn.Studio.Common;
+using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 using LibGit2Sharp;
 
@@ -35,7 +36,7 @@ internal sealed class LocalRunAcceptance
         }
 
         AppDescription app = WorkingCopy.Read(appRoot);
-        ReleaseDecision releaseDecision = app.AcceptRelease(_contract);
+        ReleaseDecision releaseDecision = app.AcceptRelease(_contract, OwnerOf(appRoot));
         ReleaseRefusal? release = Describe(releaseDecision);
         return app.DecideRuntimeVersion(_contract, version) switch
         {
@@ -50,6 +51,19 @@ internal sealed class LocalRunAcceptance
             ),
             _ => throw new InvalidOperationException("The runtime version is decided or refused."),
         };
+    }
+
+    // The service owner the app's metadata names, as Designer knows it from the repository's owner.
+    private static ServiceOwnerCode? OwnerOf(string appRoot)
+    {
+        string path = Path.Combine(appRoot, AppPaths.Metadata);
+        return
+            File.Exists(path)
+            && FormsApplicationMetadataDocument.TryParse(File.ReadAllBytes(path), out var document, out _)
+            && new V9ApplicationMetadataParser(document).TryParseApplication(out var application, out _)
+            && ServiceOwnerCode.TryParse(application.Id.Org, out ServiceOwnerCode org)
+            ? org
+            : null;
     }
 
     // The line of Studio's default Dockerfile, when a release of the app is built with it.
@@ -74,6 +88,12 @@ internal sealed class LocalRunAcceptance
             ReleaseDecision.RefusedSpec refused => new ReleaseRefusal(
                 $"{AppSpec.FilePath} is not valid.",
                 [.. refused.Problems.Select(Describe)]
+            ),
+            ReleaseDecision.RefusedRoutePaths refused => new ReleaseRefusal(
+                $"{AppSpec.FilePath} has routes under {refused.AppsPath}, where each app of the service owner answers "
+                    + $"under its own path. The app answers under its own path without a route. Use paths outside "
+                    + $"{refused.AppsPath}.",
+                [.. refused.Paths.Select(path => $"{path.Path}: {path.Value}")]
             ),
             ReleaseDecision.RefusedRuntimeVersion refused => new ReleaseRefusal(Describe(refused.Refusal), []),
             ReleaseDecision.RefusedDockerfile refused => new ReleaseRefusal(Describe(refused.Refusal), []),

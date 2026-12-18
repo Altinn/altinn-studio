@@ -12,10 +12,12 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Added
 
+- `deployment/app.yaml` sets the app's workload identity (`identity`), more paths into the app on its service owner's host outside `/<org>/` and the runtime's paths (`routes`), the timings of its health checks (`health`), and how long it has to stop (`shutdown`). `scaling.vertical.fixed` sets the CPU and memory each replica is guaranteed. Each can differ per environment. ([#22654](https://github.com/Altinn/altinn-studio/pull/22654))
 - `activity.SetAlwaysSample()` marks a span so that the runtime's collectors keep its whole trace, for rare work where each case matters. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 
 ### Changed
 
+- Breaking: A v9 app's deployment settings are in `deployment/app.yaml`, and `deployment/values*.yaml` no longer apply. New apps have no `deployment` folder and get the runtime's defaults. `studioctl app upgrade v9` writes the file from the app's values. ([#22654](https://github.com/Altinn/altinn-studio/pull/22654))
 - Breaking: Apps export telemetry only over OpenTelemetry (OTLP), to the collector in `OTEL_EXPORTER_OTLP_ENDPOINT`, which the runtime and studioctl set. Without it, the app exports nothing. Telemetry still reaches the service owner's Application Insights, through the runtime's collectors. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 - Breaking: Span, log and resource attributes have `altinn.` names, such as `altinn.instance.guid`, `altinn.process.task.id` and `enduser.id`, and so do the `Telemetry.Labels` constants. Update queries and alerts that use the old names. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 - Breaking: Apps keep every trace, and the runtime's collectors sample. `OTEL_TRACES_SAMPLER` and a sampler set in `RegisterCustomAppServices` no longer apply. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))

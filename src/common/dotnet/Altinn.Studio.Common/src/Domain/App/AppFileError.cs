@@ -53,4 +53,20 @@ abstract record AppFileError
         /// <summary>The parser's own description, in English, for logs rather than for users.</summary>
         public string ParserMessage { get; }
     }
+
+    /// <summary>The file is not one YAML document of mappings, lists and values, without aliases.</summary>
+    public sealed record NotYaml : AppFileError
+    {
+        internal NotYaml(TextPosition position, string parserMessage)
+        {
+            Position = position;
+            ParserMessage = parserMessage;
+        }
+
+        /// <summary>Where the file stops being YAML that is read.</summary>
+        public TextPosition Position { get; }
+
+        /// <summary>The parser's own description, in English, for logs rather than for users.</summary>
+        public string ParserMessage { get; }
+    }
 }

@@ -550,48 +550,6 @@ abstract record AppSpecProblem
         public override string Message => $"min ({Min}) is more than max ({Max}). Lower min, or raise max.";
     }
 
-    /// <summary>The CPU request is more than the CPU limit.</summary>
-    public sealed record CpuRequestAboveLimit : AppSpecProblem
-    {
-        internal CpuRequestAboveLimit(string path, TextRange? range, string request, string limit)
-            : base(path, range)
-        {
-            Request = request;
-            Limit = limit;
-        }
-
-        /// <summary>The request, as written.</summary>
-        public string Request { get; }
-
-        /// <summary>The limit, as written.</summary>
-        public string Limit { get; }
-
-        /// <inheritdoc />
-        public override string Message =>
-            $"The CPU request ({Request}) is more than the CPU limit ({Limit}). Lower the request, or raise the limit.";
-    }
-
-    /// <summary>The memory request is more than the memory limit.</summary>
-    public sealed record MemoryRequestAboveLimit : AppSpecProblem
-    {
-        internal MemoryRequestAboveLimit(string path, TextRange? range, string request, string limit)
-            : base(path, range)
-        {
-            Request = request;
-            Limit = limit;
-        }
-
-        /// <summary>The request, as written.</summary>
-        public string Request { get; }
-
-        /// <summary>The limit, as written.</summary>
-        public string Limit { get; }
-
-        /// <inheritdoc />
-        public override string Message =>
-            $"The memory request ({Request}) is more than the memory limit ({Limit}). Lower the request, or raise the limit.";
-    }
-
     /// <summary>A value that is not an amount of CPU, such as <c>250m</c> or <c>0.5</c>.</summary>
     public sealed record NotACpuQuantity : AppSpecProblem
     {
@@ -667,5 +625,84 @@ abstract record AppSpecProblem
 
         /// <inheritdoc />
         public override string Message => $"{Name} is in the list twice. Remove one of them.";
+    }
+
+    /// <summary>
+    /// A value that is not a client id: a GUID in lower case, such as <c>00000000-0000-0000-0000-000000000000</c>.
+    /// </summary>
+    public sealed record NotAClientId : AppSpecProblem
+    {
+        internal NotAClientId(string path, TextRange? range, string value)
+            : base(path, range)
+        {
+            Value = value;
+        }
+
+        /// <summary>The value as written.</summary>
+        public string Value { get; }
+
+        /// <inheritdoc />
+        public override string Message =>
+            $"{Value} is not a client id. Write the client id of the identity in Microsoft Entra ID in lower case, such as "
+            + "0f8fad5b-d9cb-469f-a165-70867728950e.";
+    }
+
+    /// <summary>
+    /// A value that is not a path the app can answer under: a path that starts and ends with <c>/</c>, of names of
+    /// letters, digits, <c>.</c>, <c>_</c>, <c>~</c> and <c>-</c>, at most <see cref="AppRoutes.MaxPathLength"/>
+    /// characters long.
+    /// </summary>
+    public sealed record NotARoutePath : AppSpecProblem
+    {
+        internal NotARoutePath(string path, TextRange? range, string value)
+            : base(path, range)
+        {
+            Value = value;
+        }
+
+        /// <summary>The value as written.</summary>
+        public string Value { get; }
+
+        /// <inheritdoc />
+        public override string Message =>
+            $"{Value} is not a path the app can answer under. Start and end it with /, such as /api/, and use letters, "
+            + $"digits, ., _, ~ and -, at most {AppRoutes.MaxPathLength} characters.";
+    }
+
+    /// <summary>A path under one of <see cref="AppRoutes.RuntimePaths"/>, which the runtime answers under.</summary>
+    public sealed record RoutePathOfRuntime : AppSpecProblem
+    {
+        internal RoutePathOfRuntime(string path, TextRange? range, string value, string runtimePath)
+            : base(path, range)
+        {
+            Value = value;
+            RuntimePath = runtimePath;
+        }
+
+        /// <summary>The value as written.</summary>
+        public string Value { get; }
+
+        /// <summary>The runtime's path it is under, such as <c>/runtime/</c>.</summary>
+        public string RuntimePath { get; }
+
+        /// <inheritdoc />
+        public override string Message =>
+            $"{Value} is under {RuntimePath}, which the runtime answers under. Use a path outside {RuntimePath}.";
+    }
+
+    /// <summary>A value is in the list twice.</summary>
+    public sealed record DuplicateValue : AppSpecProblem
+    {
+        internal DuplicateValue(string path, TextRange? range, string value)
+            : base(path, range)
+        {
+            Value = value;
+        }
+
+        /// <summary>The value.</summary>
+        public string Value { get; }
+
+        /// <inheritdoc />
+        public override string Message => $"{Value} is in the list twice. Remove one of them.";
     }
 }

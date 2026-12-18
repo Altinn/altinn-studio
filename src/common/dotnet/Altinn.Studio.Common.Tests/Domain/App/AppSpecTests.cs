@@ -100,6 +100,66 @@ public sealed class AppSpecTests
         Assert.Equal("/ - RecordTooLarge maxKibibytes=32", Line(Assert.Single(invalid.Problems)));
     }
 
+    // The writer writes what the upgrade decides, so every file it writes reads as the spec it was given.
+    [Theory]
+    [MemberData(nameof(ValidFiles))]
+    public void Write_GivesAFileThatReadsAsTheSameSpec(string name)
+    {
+        AppSpec spec = Spec(name);
+
+        string written = AppSpecWriter.Write(spec);
+
+        Assert.Equal(spec.Record(), TestAppSource.Spec(written).Record());
+    }
+
+    [Fact]
+    public void Write_WritesBlockStyleAndQuotesWhatIsNotPlainText()
+    {
+        AppSpec spec = TestAppSource.Spec(
+            """
+            apiVersion: altinn.studio/v1
+            kind: App
+            spec:
+              scaling:
+                vertical: { fixed: { cpu: 1, memory: 512Mi } }
+              secrets: { names: [] }
+              identity: { azure: { clientId: 0f8fad5b-d9cb-469f-a165-70867728950e } }
+              routes: { paths: [/api/] }
+              environments:
+                tt02: { secrets: { names: [Yes, Shared-ApiKey] } }
+            """
+        );
+
+        Assert.Equal(
+            """
+            apiVersion: altinn.studio/v1
+            kind: App
+            spec:
+              scaling:
+                vertical:
+                  fixed:
+                    cpu: "1"
+                    memory: 512Mi
+              secrets:
+                names: []
+              identity:
+                azure:
+                  clientId: 0f8fad5b-d9cb-469f-a165-70867728950e
+              routes:
+                paths:
+                  - /api/
+              environments:
+                tt02:
+                  secrets:
+                    names:
+                      - "Yes"
+                      - Shared-ApiKey
+
+            """.ReplaceLineEndings("\n"),
+            AppSpecWriter.Write(spec)
+        );
+    }
+
     [Fact]
     public void Default_IsTheSpecOfTheMinimalFile()
     {
@@ -153,6 +213,17 @@ public sealed class AppSpecTests
                 }
             }
         );
+    }
+
+    // A path is under the runtime's only from a whole name on. A path under /<org>/ is the release's to refuse, since the
+    // file reads the same for every app.
+    [Fact]
+    public void Read_TakesAPathOutsideThePathsOfTheRuntime()
+    {
+        string content =
+            "apiVersion: altinn.studio/v1\nkind: App\nspec:\n  routes:\n    paths: [/runtimes/, /api/runtime/, /ttd/api/]\n";
+
+        Assert.IsType<AppSpecFile.Present.Valid>(TestAppSource.SpecFile(content));
     }
 
     [Fact]

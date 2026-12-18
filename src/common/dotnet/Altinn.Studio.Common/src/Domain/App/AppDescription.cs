@@ -60,11 +60,16 @@ abstract record AppDescription
 
     /// <summary>
     /// Accepts a release of the app, or refuses it. Only an export attribute in <c>.gitattributes</c>, an invalid
-    /// <c>deployment/app.yaml</c>, a runtime version that is not clear and no Dockerfile where Studio's default does
-    /// not fit refuse a release, in that order.
+    /// <c>deployment/app.yaml</c>, a route path there under the path of the owner's apps, a runtime version that is not
+    /// clear and no Dockerfile where Studio's default does not fit refuse a release, in that order.
     /// </summary>
     /// <param name="contract">The contract, with the runtime versions this build knows.</param>
-    public ReleaseDecision AcceptRelease(AppContract contract) => ReleaseDecision.Accept(this, contract);
+    /// <param name="owner">
+    /// The service owner the release is for, or <c>null</c> for an owner that is not a service owner, which has no host
+    /// where its apps answer under <c>/&lt;org&gt;/</c>.
+    /// </param>
+    public ReleaseDecision AcceptRelease(AppContract contract, ServiceOwnerCode? owner) =>
+        ReleaseDecision.Accept(this, contract, owner);
 
     /// <summary>
     /// Decides the runtime version of the app, and with it the setup the runtime gives it, whether or not a release of

@@ -376,16 +376,16 @@ func TestRuntimeVersion9GivesThePlatformProxyTheKey(t *testing.T) {
 	}
 }
 
-// A limit without a request reaches the Deployment without the chart's default request, which could be above the
-// limit. Kubernetes then takes the limit as the request.
-func TestRuntimeVersion9LimitWithoutRequest(t *testing.T) {
+// An amount the app spec guarantees replaces the chart's default request for its resource, keeps the default of the
+// other, and sets no limit.
+func TestRuntimeVersion9FixedAmount(t *testing.T) {
 	chart, _, fixtures := setup(t)
 	app := runtimeFixture(t, fixtures).In("tt02")
 	app.ImageLabels = map[string]string{
 		"studio.altinn.app-runtime.version":       "9",
 		"studio.altinn.forms-app.library.version": "9.0.0",
 		"studio.altinn.app.spec": `{"apiVersion":"altinn.studio/v1","kind":"App",` +
-			`"spec":{"scaling":{"vertical":{"fixed":{"limits":{"memory":"128Mi"}}}}}}`,
+			`"spec":{"scaling":{"vertical":{"fixed":{"memory":"128Mi"}}}}}`,
 	}
 	helmRelease, err := deploy.BuildRuntimeHelmRelease(app)
 	if err != nil {
@@ -396,9 +396,9 @@ func TestRuntimeVersion9LimitWithoutRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	resources := container(t, manifests).Resources
-	if _, ok := resources.Requests[corev1.ResourceMemory]; ok || resources.Requests.Cpu().String() != "50m" ||
-		resources.Limits.Memory().String() != "128Mi" {
-		t.Errorf("resources %+v, want the default CPU request, no memory request and the memory limit", resources)
+	if resources.Requests.Memory().String() != "128Mi" || resources.Requests.Cpu().String() != "50m" ||
+		len(resources.Limits) != 0 {
+		t.Errorf("resources %+v, want the memory, the default CPU request and no limit", resources)
 	}
 }
 

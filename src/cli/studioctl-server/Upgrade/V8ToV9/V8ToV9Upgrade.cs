@@ -393,6 +393,7 @@ internal sealed class V8ToV9Upgrade(
             // After the data types have their v9 taskIds and allowedContributors, and the process its service tasks.
             new SigningSetup(),
             new GeneratedFileContentTypes(),
+            new DeploymentSpec(),
             // Last app migration: rewrites $schema across every JSON file under App/, including files created or moved earlier.
             new SchemaRefs(usePackageVersion: !useStudioProjects),
             // Last, so that the description of the app it reads, and the Dockerfile it compares, are as the upgrade

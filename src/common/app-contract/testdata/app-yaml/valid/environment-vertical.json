@@ -11,9 +11,7 @@
       },
       "vertical": {
         "fixed": {
-          "requests": {
-            "cpu": "250m"
-          }
+          "cpu": "250m"
         }
       }
     },
@@ -27,9 +25,7 @@
         "scaling": {
           "vertical": {
             "fixed": {
-              "limits": {
-                "memory": "2Gi"
-              }
+              "memory": "2Gi"
             }
           }
         }

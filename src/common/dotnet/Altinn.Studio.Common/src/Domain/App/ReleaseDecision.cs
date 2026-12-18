@@ -15,18 +15,28 @@ abstract record ReleaseDecision
     private ReleaseDecision() { }
 
     // What refuses a release is this list, in this order: an export attribute, since then the files were not read as
-    // the commit has them, then an invalid deployment/app.yaml, then a runtime version that is not clear, then no
-    // Dockerfile where Studio's default does not fit. Nothing else that the description holds refuses one.
-    internal static ReleaseDecision Accept(AppDescription app, AppContract contract)
+    // the commit has them, then an invalid deployment/app.yaml, then a route path there under the path of the owner's
+    // apps, then a runtime version that is not clear, then no Dockerfile where Studio's default does not fit. Nothing
+    // else that the description holds refuses one.
+    internal static ReleaseDecision Accept(AppDescription app, AppContract contract, ServiceOwnerCode? owner)
     {
         if (app.ExportAttributes.Count > 0)
         {
             return new RefusedExportAttributes(app.ExportAttributes[0], app.ExportAttributes.Skip(1));
         }
 
-        if (app.SpecFileOfApp is AppSpecFile.Present.Invalid invalid)
+        switch (app.SpecFileOfApp)
         {
-            return new RefusedSpec(invalid.Problems);
+            case AppSpecFile.Present.Invalid invalid:
+                return new RefusedSpec(invalid.Problems);
+            case AppSpecFile.Present.Valid valid when owner is { } org:
+                List<RoutePathOfApps> paths = RoutePathsOfApps(valid.Spec, org);
+                if (paths.Count > 0)
+                {
+                    return new RefusedRoutePaths(AppRoutes.AppsPath(org), paths[0], paths.Skip(1));
+                }
+
+                break;
         }
 
         // A floating version says nothing about what the image holds.
@@ -51,6 +61,34 @@ abstract record ReleaseDecision
                 ? new RefusedDockerfile(new DockerfileRefusal.NotOnRuntimeVersion())
                 : new Accepted(new AcceptedRelease.WithoutRuntimeVersion(contract.ImageLabels, library)),
         };
+    }
+
+    // Each route path of the spec and of its environments under the path of the owner's apps, the spec's first and
+    // then each environment's, in the order of their names.
+    private static List<RoutePathOfApps> RoutePathsOfApps(AppSpec spec, ServiceOwnerCode owner)
+    {
+        var found = new List<RoutePathOfApps>();
+        Add(spec.Settings.Routes, "/spec/routes/paths");
+        foreach (EnvironmentSettings environment in spec.Environments)
+        {
+            string name = AppFileJson.Escape(environment.Environment.RegistryName);
+            Add(environment.Routes, $"/spec/environments/{name}/routes/paths");
+        }
+
+        return found;
+
+        void Add(AppRoutes? routes, string path)
+        {
+            ValueList<string> paths = routes?.Paths ?? [];
+            for (int i = 0; i < paths.Count; i++)
+            {
+                string value = paths[i];
+                if (AppRoutes.IsUnderAppsPath(value, owner))
+                {
+                    found.Add(new RoutePathOfApps($"{path}/{i}", value));
+                }
+            }
+        }
     }
 
     // The app's own Dockerfile, or else Studio's default for the line a forms app on v9 or later gives, when its
@@ -102,6 +140,28 @@ abstract record ReleaseDecision
     /// <summary>The release is refused, since its <c>deployment/app.yaml</c> is not valid.</summary>
     /// <param name="Problems">Each problem, in the order of the file.</param>
     public sealed record RefusedSpec(ValueList<AppSpecProblem> Problems) : ReleaseDecision;
+
+    /// <summary>
+    /// The release is refused, since its <c>deployment/app.yaml</c> routes paths under <see cref="AppsPath"/>, the path
+    /// of the apps of the service owner the release is for. Each of its apps answers under its own path there, and the
+    /// app answers under its own without a route.
+    /// </summary>
+    public sealed record RefusedRoutePaths : ReleaseDecision
+    {
+        internal RefusedRoutePaths(string appsPath, RoutePathOfApps first, IEnumerable<RoutePathOfApps> rest)
+        {
+            AppsPath = appsPath;
+            Paths = [first, .. rest];
+        }
+
+        /// <summary>The path of the service owner's apps, such as <c>/ttd/</c>.</summary>
+        public string AppsPath { get; }
+
+        /// <summary>
+        /// Each route path under it, the spec's first and then each environment's. There is at least one.
+        /// </summary>
+        public ValueList<RoutePathOfApps> Paths { get; }
+    }
 
     /// <summary>The release is refused, since its runtime version is not clear.</summary>
     /// <param name="Refusal">Why, with what explains it.</param>
