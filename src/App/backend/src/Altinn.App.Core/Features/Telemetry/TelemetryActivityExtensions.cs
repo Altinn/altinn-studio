@@ -283,15 +283,9 @@ public static class TelemetryActivityExtensions
 
     internal static Activity SetProblemDetails(this Activity activity, ProblemDetails problemDetails)
     {
-        // Leave activity status to ASP.NET Core, as it will be set depending on status code?
-        // activity.SetStatus(ActivityStatusCode.Error, problemDetails.Title);
-
         activity.SetTag(InternalLabels.ProblemType, problemDetails.Type);
         activity.SetTag(InternalLabels.ProblemTitle, problemDetails.Title);
         activity.SetTag(InternalLabels.ProblemStatus, problemDetails.Status);
-
-        // Is it safe to use detail here? In some cases the detail field is set from exception message
-        // activity.SetTag(InternalLabels.ProblemDetail, problemDetails.Detail);
 
         return activity;
     }
@@ -355,23 +349,16 @@ public static class TelemetryActivityExtensions
         return activity;
     }
 
-    /// <summary>
-    /// Used to record an exception on the activity.
-    /// Should be used when
-    /// * Calling into user code fails
-    /// * ?
-    /// Typically, whenever we record an exception,
-    /// two spans in a trace will be marked as errored: the root span and this span.
-    /// </summary>
-    /// <param name="activity">Activity</param>
-    /// <param name="exception">Exception</param>
-    /// <param name="error">Error message</param>
-    internal static void Errored(this Activity activity, Exception? exception = null, string? error = null)
+    // The handler that reports the failure logs the exception once. Its message can contain input data.
+    internal static void Errored(this Activity activity, Exception exception)
     {
-        activity.SetStatus(ActivityStatusCode.Error, error);
-        if (exception is not null)
-        {
-            activity.AddException(exception);
-        }
+        string errorType = exception.GetType().FullName ?? exception.GetType().Name;
+        activity.Errored(errorType, errorType);
+    }
+
+    internal static void Errored(this Activity activity, string errorType, string description)
+    {
+        activity.SetStatus(ActivityStatusCode.Error, description);
+        activity.SetTag(InternalLabels.ErrorType, errorType);
     }
 }

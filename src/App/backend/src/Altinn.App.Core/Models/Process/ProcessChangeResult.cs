@@ -39,6 +39,10 @@ public class ProcessChangeResult
     /// </summary>
     public ProcessErrorType? ErrorType { get; init; }
 
+    // ProcessController.GetResultForError returns 500 for unrecognized results, including BadRequest.
+    internal bool IsServerError =>
+        !Success && ErrorType is not (ProcessErrorType.Conflict or ProcessErrorType.Unauthorized);
+
     /// <summary>
     /// Gets or sets the process state change if the process change was successful
     /// </summary>

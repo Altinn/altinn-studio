@@ -1,5 +1,7 @@
+using System.Diagnostics;
 using System.Text;
 using Altinn.App.Core.Constants;
+using Altinn.App.Core.Features.Notifications.Exceptions;
 using Altinn.App.Core.Features.Notifications.SecretProvider;
 using Altinn.App.Core.Infrastructure.Clients.Secrets;
 using Microsoft.Extensions.Logging;
@@ -160,9 +162,31 @@ public class NotificationConditionCodeValidatorTests
     {
         SetupSecrets(("id-1", "test-secret-that-is-long-enough-for-hmac"));
 
-        var result = await CreateSut().ValidateCode("not.a.jwt", Guid.NewGuid());
+        using var sink = new TelemetrySink();
+        var result = await CreateSut().ValidateCode("not.a.jwt", Guid.NewGuid(), sink.Object);
 
         Assert.False(result);
+        var activity = Assert.Single(sink.CapturedActivities);
+        Assert.Equal(ActivityStatusCode.Unset, activity.Status);
+        Assert.Null(activity.GetTagItem("error.type"));
+        Assert.Empty(activity.Events);
+    }
+
+    [Fact]
+    public async Task ValidateCode_MissingValidationSecrets_MarksTheSpanAsFailed()
+    {
+        var exception = new NotificationConditionSecretNotFoundException("Sensitive details");
+        _secretProviderMock.Setup(x => x.GetValidationSecrets()).Throws(exception);
+        using var sink = new TelemetrySink();
+
+        var result = await CreateSut().ValidateCode("not.a.jwt", Guid.NewGuid(), sink.Object);
+
+        Assert.False(result);
+        var activity = Assert.Single(sink.CapturedActivities);
+        Assert.Equal(ActivityStatusCode.Error, activity.Status);
+        Assert.Equal(exception.GetType().FullName, activity.GetTagItem("error.type"));
+        Assert.DoesNotContain(exception.Message, activity.StatusDescription, StringComparison.Ordinal);
+        Assert.Empty(activity.Events);
     }
 
     [Fact]

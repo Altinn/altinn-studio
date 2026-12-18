@@ -87,7 +87,6 @@
     {
       Name: process.callback,
       IdFormat: W3C,
-      Status: Ok,
       Tags: [
         {
           altinn.instance.guid: Guid_1
@@ -101,7 +100,6 @@
     {
       Name: process.callback,
       IdFormat: W3C,
-      Status: Ok,
       Tags: [
         {
           altinn.instance.guid: Guid_1
@@ -115,7 +113,6 @@
     {
       Name: process.callback,
       IdFormat: W3C,
-      Status: Ok,
       Tags: [
         {
           altinn.instance.guid: Guid_1
@@ -129,7 +126,6 @@
     {
       Name: process.callback,
       IdFormat: W3C,
-      Status: Ok,
       Tags: [
         {
           altinn.instance.guid: Guid_1
@@ -195,7 +191,6 @@
     {
       Name: process.next,
       IdFormat: W3C,
-      Status: Ok,
       Tags: [
         {
           altinn.instance.guid: Guid_1

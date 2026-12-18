@@ -93,7 +93,7 @@ internal sealed class ValidationService : IValidationService
                 await TranslateIssues(issuesWithSource, dataAccessor);
                 return KeyValuePair.Create(v.ValidationSource, issuesWithSource);
             }
-            catch (Exception e)
+            catch (Exception e) when (e is not InstanceStateConflictException)
             {
                 _logger.LogError(
                     e,
@@ -194,7 +194,7 @@ internal sealed class ValidationService : IValidationService
 
                 return null;
             }
-            catch (Exception e)
+            catch (Exception e) when (e is not InstanceStateConflictException)
             {
                 _logger.LogError(
                     e,
