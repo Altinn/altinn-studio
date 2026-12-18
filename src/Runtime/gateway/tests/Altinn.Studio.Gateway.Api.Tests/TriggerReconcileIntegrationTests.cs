@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Altinn.Studio.Gateway.Contracts.Deploy;
 using k8s;
+using k8s.Models;
 
 namespace Altinn.Studio.Gateway.Api.Tests;
 
@@ -82,6 +83,77 @@ public sealed class TriggerReconcileIntegrationTests : IAsyncLifetime
         await WaitForCustomObjectDeletedAsync(FluxApi.KustomizationGroup, FluxApi.KustomizationPlural, TestAppName, ct);
     }
 
+    // Suspends the syncroot's Kustomization, and waits out a reconciliation that started before the suspension, since
+    // that one still applies the app.
+    private async Task SuspendSyncrootAsync(CancellationToken ct)
+    {
+        await SetSyncrootSuspendedAsync(true, ct);
+
+        var deadline = TimeProvider.System.GetUtcNow() + ResourceStateTimeout;
+        var idlePolls = 0;
+        while (TimeProvider.System.GetUtcNow() < deadline)
+        {
+            var syncroot = await _k8sClient.CustomObjects.GetNamespacedCustomObjectAsync(
+                group: FluxApi.KustomizationGroup,
+                version: FluxApi.V1,
+                namespaceParameter: TestNamespace,
+                plural: FluxApi.KustomizationPlural,
+                name: SyncrootKustomizationName,
+                cancellationToken: ct
+            );
+            idlePolls = IsReconciling(syncroot) ? 0 : idlePolls + 1;
+            if (idlePolls == 3)
+            {
+                return;
+            }
+
+            await Task.Delay(ResourcePollInterval, ct);
+        }
+
+        throw new TimeoutException($"Timed out waiting for {SyncrootKustomizationName} to stop reconciling.");
+    }
+
+    private async Task SetSyncrootSuspendedAsync(bool suspended, CancellationToken ct) =>
+        await _k8sClient.CustomObjects.PatchNamespacedCustomObjectAsync(
+            new V1Patch(
+                suspended ? """{"spec":{"suspend":true}}""" : """{"spec":{"suspend":false}}""",
+                V1Patch.PatchType.MergePatch
+            ),
+            group: FluxApi.KustomizationGroup,
+            version: FluxApi.V1,
+            namespaceParameter: TestNamespace,
+            plural: FluxApi.KustomizationPlural,
+            name: SyncrootKustomizationName,
+            cancellationToken: ct
+        );
+
+    private static bool IsReconciling(object kustomization)
+    {
+        if (
+            kustomization is not JsonElement element
+            || !element.TryGetProperty("status", out var status)
+            || !status.TryGetProperty("conditions", out var conditions)
+        )
+        {
+            return false;
+        }
+
+        foreach (var condition in conditions.EnumerateArray())
+        {
+            if (
+                condition.TryGetProperty("type", out var type)
+                && type.GetString() == "Reconciling"
+                && condition.TryGetProperty("status", out var conditionStatus)
+                && conditionStatus.GetString() == "True"
+            )
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private async Task RestoreTestApp(CancellationToken ct = default)
     {
         await CreateOrWaitForCustomObjectActiveAsync(
@@ -151,6 +223,9 @@ public sealed class TriggerReconcileIntegrationTests : IAsyncLifetime
         {
             if (isNewApp)
             {
+                // The syncroot creates the app again when it reconciles, which the undeploy case asks it to do. It must
+                // not reconcile while the app is gone.
+                await SuspendSyncrootAsync(ct);
                 await DeleteTestApp(ct);
             }
 
@@ -185,6 +260,10 @@ public sealed class TriggerReconcileIntegrationTests : IAsyncLifetime
         }
         finally
         {
+            if (isNewApp)
+            {
+                await SetSyncrootSuspendedAsync(false, CancellationToken.None);
+            }
             await RestoreTestApp(ct);
         }
     }
@@ -276,12 +355,14 @@ public sealed class TriggerReconcileIntegrationTests : IAsyncLifetime
 
     private async Task WaitForCustomObjectDeletedAsync(string group, string plural, string name, CancellationToken ct)
     {
-        var deadline = TimeProvider.System.GetUtcNow() + ResourceStateTimeout;
+        var started = TimeProvider.System.GetUtcNow();
+        var deadline = started + ResourceStateTimeout;
+        string? lastSeen = null;
         while (TimeProvider.System.GetUtcNow() < deadline)
         {
             try
             {
-                await _k8sClient.CustomObjects.GetNamespacedCustomObjectAsync(
+                var current = await _k8sClient.CustomObjects.GetNamespacedCustomObjectAsync(
                     group: group,
                     version: FluxApi.V1,
                     namespaceParameter: TestNamespace,
@@ -289,6 +370,7 @@ public sealed class TriggerReconcileIntegrationTests : IAsyncLifetime
                     name: name,
                     cancellationToken: ct
                 );
+                lastSeen = DescribeMetadata(current);
             }
             catch (k8s.Autorest.HttpOperationException ex) when (ex.Response.StatusCode == HttpStatusCode.NotFound)
             {
@@ -298,7 +380,23 @@ public sealed class TriggerReconcileIntegrationTests : IAsyncLifetime
             await Task.Delay(ResourcePollInterval, ct);
         }
 
-        throw new TimeoutException($"Timed out waiting for {group}/{plural}/{name} to be deleted.");
+        // An object created after the wait started was deleted and then created again, as the syncroot does when it
+        // reconciles. One with a deletionTimestamp still has a finalizer that its controller has not removed.
+        throw new TimeoutException(
+            $"Timed out waiting for {group}/{plural}/{name} to be deleted. Waited from {started:O}, last saw {lastSeen}."
+        );
+    }
+
+    private static string DescribeMetadata(object customObject)
+    {
+        if (customObject is not JsonElement element || !element.TryGetProperty("metadata", out var metadata))
+        {
+            return "an object without metadata";
+        }
+
+        string Field(string name) => metadata.TryGetProperty(name, out var value) ? value.ToString() : "none";
+        return $"uid {Field("uid")}, creationTimestamp {Field("creationTimestamp")}, "
+            + $"deletionTimestamp {Field("deletionTimestamp")}, finalizers {Field("finalizers")}";
     }
 
     private async Task CreateOrWaitForCustomObjectActiveAsync(

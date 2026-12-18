@@ -1,0 +1,6 @@
+# The app has almost five minutes to finish its work when it is asked to stop.
+apiVersion: altinn.studio/v1
+kind: App
+spec:
+  shutdown:
+    timeoutSeconds: 290

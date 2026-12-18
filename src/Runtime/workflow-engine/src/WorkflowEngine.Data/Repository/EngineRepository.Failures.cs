@@ -51,8 +51,8 @@ internal sealed partial class EngineRepository
         )
         """;
 
-    // Only Failed is grouped and selected. Canceled and Abandoned were someone's decision, and DependencyFailed
-    // has no failed step of its own: it follows the workflow it depends on through the cascade.
+    // Only Failed is grouped and selected. Canceled was someone's decision, and DependencyFailed has no failed
+    // step of its own: it follows the workflow it depends on through the cascade.
     //
     // The failed step is the one that shares the workflow's status, and its cause is its last error. A step that
     // never wrote back holds JSON null in error_history, and `->` on anything but an array is SQL NULL, so such a
@@ -166,7 +166,7 @@ internal sealed partial class EngineRepository
 
     // Oldest failure first, so the workflows that have waited longest are released first. The lock is taken before
     // the numbering because FOR UPDATE cannot sit in a query with a window function. SKIP LOCKED leaves a row
-    // another resume or abandon holds to that caller.
+    // another resume holds to that caller.
     //
     // A resumed row gets a backoff_until even when it may run at once. The fetch orders by backoff_until NULLS
     // FIRST, then created_at, so a row with NULL and an old created_at would run ahead of every new workflow in

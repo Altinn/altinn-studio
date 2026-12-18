@@ -6,6 +6,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="../Altinn.Studio.Common.AppTesting/Altinn.Studio.Common.AppTesting.csproj" />
     <ProjectReference Include="../Altinn.Studio.Common/Altinn.Studio.Common.csproj" />
   </ItemGroup>
 

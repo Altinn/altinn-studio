@@ -29,11 +29,7 @@ export enum WorkflowHealth {
   Held = 'held',
   /** Work still in flight. Expected to resolve itself. */
   Active = 'active',
-  /**
-   * Nothing in flight and no outstanding failure. A written-off (`Abandoned`) failure counts as
-   * settled here — the engine reports it in neither failed bucket — so the copy for this state
-   * must claim only that nothing is outstanding, never that all work completed.
-   */
+  /** Nothing in flight and no outstanding failure. */
   Healthy = 'healthy',
   /** The engine has no data for this instance: no transition activity, or pruned by retention. */
   NoData = 'noData',

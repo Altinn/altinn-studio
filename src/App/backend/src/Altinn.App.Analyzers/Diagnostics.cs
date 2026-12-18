@@ -116,6 +116,52 @@ public static class Diagnostics
                 + "fails if this code runs then. Check the caller first, for example with "
                 + "'authenticationContext.Current is Authenticated.User user'."
         );
+
+        // '{0}' is the member that reads, as Type.Member; '{1}' what it does, such as "reads HttpContext.User";
+        // '{2}' the entry point it runs for, as Interface.Member, or "a process stage".
+        public static readonly DiagnosticDescriptor CallbackReadsHttpContextUser = Error(
+            "ALTINNAPP0805",
+            Category.Authorization,
+            "Code that runs in a workflow callback reads the user from the HTTP context",
+            "'{0}' {1}, and v9 runs it in a workflow-engine callback for {2}. That HTTP context is the workflow "
+                + "engine's request, with no user and no user token, so the read finds none or fails. Inject "
+                + "IAuthenticationContext and read Current instead: in a callback it is Authenticated.App, whose "
+                + "OnBehalfOf says who started the work."
+        );
+
+        // '{0}' is the member, as Type.Member; '{1}' what it does, such as "tests whether the caller is
+        // Authenticated.User" or "casts the caller to Authenticated.SystemUser"; '{2}' the entry point it runs for, as
+        // Interface.Member, or "a process stage".
+        public static readonly DiagnosticDescriptor CallbackExpectsOtherCaller = Error(
+            "ALTINNAPP0806",
+            Category.Authorization,
+            "Code that runs in a workflow callback expects a caller other than the app",
+            "'{0}' {1}, and v9 runs it in a workflow-engine callback for {2}, where IAuthenticationContext.Current is "
+                + "always Authenticated.App. Handle Authenticated.App, whose OnBehalfOf says who started the work, such "
+                + "as InitiatingClient.User or InitiatingClient.SystemUser."
+        );
+
+        // '{0}' is the member that reads, as Type.Member; '{1}' what it does, such as "reads HttpContext.User".
+        public static readonly DiagnosticDescriptor ReadsHttpContextUser = Warning(
+            "ALTINNAPP0807",
+            Category.Authorization,
+            "Code reads the user from the HTTP context",
+            "'{0}' {1}. Inject IAuthenticationContext and read Current instead: v9 runs some app code in a "
+                + "workflow-engine callback, where the HTTP context holds no user."
+        );
+    }
+
+    public static class Validation
+    {
+        // '{0}' is the property the initializer sets, '{1}' the property that locates it and is missing, and '{2}' why
+        // it is needed. Close to the runtime check in ValidationService.EnsureIssuesReferenceDataElements. A warning,
+        // since the missing property can be set in ways the analyzer does not follow.
+        public static readonly DiagnosticDescriptor IncompleteIssueLocation = Warning(
+            "ALTINNAPP1100",
+            Category.Validation,
+            "ValidationIssue sets Field without DataElementId or RowIndexes without ComponentId",
+            "This ValidationIssue sets {0} but not {1}. Validation fails at runtime without it, since {2}. Set {1}."
+        );
     }
 
     internal static class Metadata
@@ -323,16 +369,17 @@ public static class Diagnostics
             "Task '{0}' stores {1} in the data type '{2}', but {3}. {4}."
         );
 
-        // A warning, since only the Development startup check (AllowedContributorsHelper) fails on it. Who else may
-        // write depends on the list (AllowedContributorsHelper.IsValidContributor): anyone when it is empty, the
-        // service owners it names otherwise.
-        public static readonly DiagnosticDescriptor DataTypeNotAppOwned = Warning(
+        // An error, although only the Development startup check (AllowedContributorsHelper) fails on it: in every
+        // other environment the app runs, and nothing else keeps signatures and payment information from being
+        // changed. Who else may write depends on the list (AllowedContributorsHelper.IsValidContributor): anyone
+        // when it is empty, the service owners it names otherwise. '{3}' is what follows, which includes the startup
+        // check only in a task that has one.
+        public static readonly DiagnosticDescriptor DataTypeNotAppOwned = Error(
             "ALTINNAPP1016",
             Category.Process,
             "Data type must be app-owned",
             "Task '{0}' keeps {1} in the data type '{2}', whose effective contributor list is not exactly [\"app:owned\"]. "
-                + "The app does not start in the Development environment, and parties other than the app may be "
-                + "able to change that data through the app's API. Set allowedContributors to [\"app:owned\"]. "
+                + "{3} Set allowedContributors to [\"app:owned\"]. "
                 + "Remove any non-empty legacy allowedContributers field, or set it to [\"app:owned\"] too."
         );
 
@@ -440,6 +487,45 @@ public static class Diagnostics
                 + "condition, so the app does not start. Remove the <bpmn:conditionExpression> from '{1}', or remove "
                 + "default=\"{1}\" from the gateway so the condition is evaluated."
         );
+
+        // Validation is what keeps an unsigned instance in a signing task. The analyzer cannot see whether a validator
+        // of the app's own requires the signatures, which is what <NoWarn> is for: it silences an analyzer's error
+        // too. A severity in .editorconfig does not, since the diagnostic is in process.bpmn and not in a source
+        // file. '{1}' says what does not apply, '{2}' how to fix it.
+        public static readonly DiagnosticDescriptor SigningTaskRequiresNoSignature = Error(
+            "ALTINNAPP1031",
+            Category.Process,
+            "Signing task can be completed without a signature",
+            "Signing task '{0}' requires no signature: {1}. An instance can then leave the task unsigned. {2}. "
+                + "Add ALTINNAPP1031 to <NoWarn> in the project file only if a validator of the app's own requires "
+                + "the signatures of every signing task."
+        );
+
+        // The required actions restrict reading as well as writing, where ALTINNAPP1016 is about writing only. '{1}'
+        // is what the task keeps, and '{3}' what the data type lacks.
+        public static readonly DiagnosticDescriptor SigningDataTypeNotRestricted = Error(
+            "ALTINNAPP1032",
+            Category.Process,
+            "Signing data type must require an action to read and write",
+            "Task '{0}' keeps {1} in the data type '{2}', which has {3}. Only a data type that requires an action "
+                + "to read and to write keeps that data to the app. Set actionRequiredToRead and "
+                + "actionRequiredToWrite on the data type to an action, such as 'signature-access', and grant that "
+                + "action to the service owner only in config/authorization/policy.xml. The app reads and writes "
+                + "the data as the service owner. The data holds national identity numbers. If users are to read "
+                + "it, set actionRequiredToRead to another action and grant that one to them and the service owner."
+        );
+
+        // Shadow fields are data to remove when the task ends (CommonTaskFinalization), and data the task has signed
+        // must stay as it was signed.
+        public static readonly DiagnosticDescriptor SignedFormDataHasShadowFields = Error(
+            "ALTINNAPP1033",
+            Category.Process,
+            "Task signs its own form data, which has shadow fields",
+            "Task '{0}' signs the data type '{1}', which is a data model bound to the task and has "
+                + "appLogic.shadowFields. The task cannot remove shadow fields from data it has signed without "
+                + "breaking the signature. Remove the shadow fields and appLogic.shadowFields from the data type, and "
+                + "keep throwaway data in a separate data model that the task does not sign."
+        );
     }
 
     internal static class Deprecations
@@ -531,5 +617,6 @@ public static class Diagnostics
         public const string Contracts = nameof(Contracts);
         public const string Authorization = nameof(Authorization);
         public const string Process = nameof(Process);
+        public const string Validation = nameof(Validation);
     }
 }

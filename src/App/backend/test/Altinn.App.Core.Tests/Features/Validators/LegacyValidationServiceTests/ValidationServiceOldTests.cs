@@ -9,6 +9,7 @@ using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Texts;
 using Altinn.App.Core.Internal.Validation;
 using Altinn.App.Core.Models;
+using Altinn.App.Core.Models.Expressions;
 using Altinn.App.Core.Models.Validation;
 using Altinn.App.Core.Tests.LayoutExpressions.TestUtilities;
 using Altinn.Platform.Storage.Interface.Enums;
@@ -65,8 +66,12 @@ public class ValidationServiceOldTests
         _serviceCollection.AddSingleton<IValidatorFactory, ValidatorFactory>();
         _serviceCollection.AddSingleton(_dataElementAccessCheckerMock.Object);
         _serviceCollection.AddSingleton(_hostEnvironmentMock.Object);
-        _serviceCollection.AddSingleton(Microsoft.Extensions.Options.Options.Create(new GeneralSettings()));
-        _serviceCollection.AddSingleton(Microsoft.Extensions.Options.Options.Create(new AppSettings()));
+        _serviceCollection.AddSingleton(
+            Microsoft.Extensions.Options.Options.Create(TestRuntimeConfiguration.GeneralSettings())
+        );
+        _serviceCollection.AddSingleton(
+            Microsoft.Extensions.Options.Options.Create(TestRuntimeConfiguration.AppSettings())
+        );
         _appMetadataMock.Setup(am => am.ApplicationMetadata).Returns(_applicationMetadata);
     }
 
@@ -93,11 +98,20 @@ public class ValidationServiceOldTests
         var dataAccessor = new Mock<IInstanceDataAccessor>(MockBehavior.Strict);
         dataAccessor.SetupGet(da => da.Instance).Returns(instance);
         dataAccessor.Setup(da => da.DataTypes).Returns([dataType]);
+        dataAccessor.Setup(da => da.Language).Returns((string?)null);
+        dataAccessor
+            .Setup(da =>
+                da.TranslateTextKey(
+                    It.IsAny<string>(),
+                    It.IsAny<ComponentContext?>(),
+                    It.IsAny<Dictionary<string, string>?>()
+                )
+            )
+            .ReturnsAsync((string?)null);
 
         List<ValidationIssueWithSource> validationIssues = await validationService.ValidateInstanceAtTask(
             dataAccessor.Object,
             "Task_1",
-            null,
             null,
             null
         );
@@ -129,11 +143,20 @@ public class ValidationServiceOldTests
         var dataAccessorMock = new Mock<IInstanceDataAccessor>(MockBehavior.Strict);
         dataAccessorMock.SetupGet(da => da.Instance).Returns(instance);
         dataAccessorMock.Setup(da => da.DataTypes).Returns([dataType]);
+        dataAccessorMock.Setup(da => da.Language).Returns((string?)null);
+        dataAccessorMock
+            .Setup(da =>
+                da.TranslateTextKey(
+                    It.IsAny<string>(),
+                    It.IsAny<ComponentContext?>(),
+                    It.IsAny<Dictionary<string, string>?>()
+                )
+            )
+            .ReturnsAsync((string?)null);
 
         List<ValidationIssueWithSource> validationIssues = await validationService.ValidateInstanceAtTask(
             dataAccessorMock.Object,
             "Task_1",
-            null,
             null,
             null
         );
@@ -165,11 +188,20 @@ public class ValidationServiceOldTests
         var dataAccessorMock = new Mock<IInstanceDataAccessor>(MockBehavior.Strict);
         dataAccessorMock.SetupGet(da => da.Instance).Returns(instance);
         dataAccessorMock.Setup(da => da.DataTypes).Returns([dataType]);
+        dataAccessorMock.Setup(da => da.Language).Returns((string?)null);
+        dataAccessorMock
+            .Setup(da =>
+                da.TranslateTextKey(
+                    It.IsAny<string>(),
+                    It.IsAny<ComponentContext?>(),
+                    It.IsAny<Dictionary<string, string>?>()
+                )
+            )
+            .ReturnsAsync((string?)null);
 
         List<ValidationIssueWithSource> validationIssues = await validationService.ValidateInstanceAtTask(
             dataAccessorMock.Object,
             "Task_1",
-            null,
             null,
             null
         );
@@ -216,7 +248,6 @@ public class ValidationServiceOldTests
             dataAccessorMock,
             "Task_1",
             null,
-            null,
             null
         );
 
@@ -254,8 +285,18 @@ public class ValidationServiceOldTests
         var dataAccessorMock = new Mock<IInstanceDataAccessor>(MockBehavior.Strict);
         dataAccessorMock.SetupGet(da => da.Instance).Returns(instance);
         dataAccessorMock.Setup(da => da.DataTypes).Returns([dataType]);
+        dataAccessorMock.Setup(da => da.Language).Returns((string?)null);
+        dataAccessorMock
+            .Setup(da =>
+                da.TranslateTextKey(
+                    It.IsAny<string>(),
+                    It.IsAny<ComponentContext?>(),
+                    It.IsAny<Dictionary<string, string>?>()
+                )
+            )
+            .ReturnsAsync((string?)null);
 
-        var issues = await validationService.ValidateInstanceAtTask(dataAccessorMock.Object, taskId, null, null, null);
+        var issues = await validationService.ValidateInstanceAtTask(dataAccessorMock.Object, taskId, null, null);
         issues.Should().BeEmpty();
 
         // instance.Process?.CurrentTask?.Validated.CanCompleteTask.Should().BeTrue();
@@ -303,8 +344,18 @@ public class ValidationServiceOldTests
         var dataAccessorMock = new Mock<IInstanceDataAccessor>(MockBehavior.Strict);
         dataAccessorMock.SetupGet(da => da.Instance).Returns(instance);
         dataAccessorMock.Setup(da => da.DataTypes).Returns([dataType]);
+        dataAccessorMock.Setup(da => da.Language).Returns((string?)null);
+        dataAccessorMock
+            .Setup(da =>
+                da.TranslateTextKey(
+                    It.IsAny<string>(),
+                    It.IsAny<ComponentContext?>(),
+                    It.IsAny<Dictionary<string, string>?>()
+                )
+            )
+            .ReturnsAsync((string?)null);
 
-        var issues = await validationService.ValidateInstanceAtTask(dataAccessorMock.Object, taskId, null, null, null);
+        var issues = await validationService.ValidateInstanceAtTask(dataAccessorMock.Object, taskId, null, null);
         issues.Should().HaveCount(1);
         issues.Should().ContainSingle(i => i.Code == ValidationIssueCodes.InstanceCodes.TooManyDataElementsOfType);
     }

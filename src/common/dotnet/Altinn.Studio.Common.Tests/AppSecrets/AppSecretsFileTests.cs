@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
+using Altinn.Studio.Common.Domain.App;
 using Microsoft.Extensions.Configuration;
 using Xunit;
 
@@ -56,4 +57,65 @@ public sealed class AppSecretsFileTests
 
         Assert.Equal(expected, read);
     }
+
+    // A secret the app reads under its own name, listed or with every secret, is in the configuration under the key
+    // AppSecretNames gives, which the upgrade writes into the app's code. A secret with more than a name and a value
+    // can be left out, and the app's own secret takes the key from a shared one with the same key.
+    [Theory]
+    [MemberData(nameof(Fixtures))]
+    public void SecretReadUnderItsName_IsAtItsConfigurationKey(string name)
+    {
+        using JsonDocument fixture = JsonDocument.Parse(File.ReadAllText(Path.Combine(_fixtures, name)));
+        JsonElement root = fixture.RootElement;
+        string prefix = root.GetProperty("app").GetString() + "--";
+        bool hasSecrets = root.TryGetProperty("secrets", out JsonElement secrets);
+        bool all = hasSecrets && secrets.TryGetProperty("all", out JsonElement allValue) && allValue.GetBoolean();
+        string[] listed =
+            hasSecrets && secrets.TryGetProperty("names", out JsonElement names)
+                ? [.. names.EnumerateArray().Select(listedName => listedName.GetString()!)]
+                : [];
+        JsonElement[] vault = [.. root.GetProperty("vault").EnumerateArray()];
+        string[] ownKeys =
+        [
+            .. vault
+                .Select(secret => secret.GetProperty("name").GetString()!)
+                .Where(secretName => secretName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                .Select(secretName => AppSecretNames.ConfigurationKey(secretName[prefix.Length..])!),
+        ];
+        var configuration = root.GetProperty("configuration")
+            .EnumerateObject()
+            .ToDictionary(
+                property => property.Name,
+                property => property.Value.GetString(),
+                StringComparer.OrdinalIgnoreCase
+            );
+
+        foreach (JsonElement secret in vault.Where(secret => secret.EnumerateObject().Count() == 2))
+        {
+            string secretName = secret.GetProperty("name").GetString()!;
+            string? key = AppSecretNames.ConfigurationKey(secretName);
+            if (
+                key is null
+                || !(all || listed.Contains(secretName, StringComparer.OrdinalIgnoreCase))
+                || (
+                    !secretName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+                    && ownKeys.Contains(key, StringComparer.OrdinalIgnoreCase)
+                )
+            )
+            {
+                continue;
+            }
+
+            Assert.Equal(secret.GetProperty("value").GetString(), configuration[key]);
+        }
+    }
+
+    [Theory]
+    [InlineData("Shared-ApiKey", "Shared-ApiKey")]
+    [InlineData("Section--Key", "Section:Key")]
+    [InlineData("app--Section--Key", "app:Section:Key")]
+    [InlineData("Section_Key", null)]
+    [InlineData("", null)]
+    public void ConfigurationKey_IsTheNameWithAColonForEachDoubleHyphen(string name, string? key) =>
+        Assert.Equal(key, AppSecretNames.ConfigurationKey(name));
 }

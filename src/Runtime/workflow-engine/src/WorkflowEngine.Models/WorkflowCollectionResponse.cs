@@ -116,11 +116,9 @@ public sealed record CollectionLatestFailure
 /// collection's heads — are visible here.
 /// </summary>
 /// <remarks>
-/// <see cref="PersistentItemStatus.Abandoned"/> is in no bucket of either role — it is the engine's
-/// adjudication marker for a written-off failure — but still counts toward <see cref="Total"/>.
-/// There is deliberately no named "settled" bucket: successful, abandoned, and any future status
-/// show up as the remainder of <see cref="Total"/> after both roles' active and failed counts, so a
-/// new status can never be silently misfiled.
+/// There is deliberately no named "settled" bucket: successful and any future status show up as the
+/// remainder of <see cref="Total"/> after both roles' active and failed counts, so a new status can never
+/// be silently misfiled.
 /// </remarks>
 public sealed record CollectionWorkflowCounts
 {

@@ -80,7 +80,6 @@ public sealed class FailedWorkflowSelectionTests(PostgresFixture fixture) : IAsy
             {
                 PersistentItemStatus.Canceled,
                 PersistentItemStatus.DependencyFailed,
-                PersistentItemStatus.Abandoned,
                 PersistentItemStatus.Requeued,
             }
         )
@@ -583,6 +582,10 @@ public sealed class FailedWorkflowSelectionTests(PostgresFixture fixture) : IAsy
 
         var result = await Resume(repo, Selection());
         var fresh = await WorkflowTestHelper.InsertAndSetStatus(repo, context, PersistentItemStatus.Enqueued, ns: Ns);
+        await context.Database.ExecuteSqlAsync(
+            $"UPDATE engine.steps SET status = {(int)PersistentItemStatus.Completed} WHERE job_id = {failed.DatabaseId}",
+            ct
+        );
         await SetWorkflowStatus(context, failed, PersistentItemStatus.Completed);
 
         Assert.Equal([dependent.DatabaseId], result.CascadeResumed);

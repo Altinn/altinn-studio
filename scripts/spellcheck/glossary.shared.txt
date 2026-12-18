@@ -13,12 +13,14 @@
 # Product and organisation names in UI text
 altinn
 ansattporten
+assemblyname # the AssemblyName property of App/App.csproj
 bankid
 buypass
 commfides
 dialogporten
 dibk
 digdir
+dll # the file extension of a .NET assembly
 eformidling
 entraid
 figma
@@ -73,6 +75,7 @@ config
 cshtml
 csproj
 devtool
+dockerfile    # the Dockerfile an app is built with
 ecdsa
 fsck
 gemfile       # Ruby Gemfile
@@ -133,13 +136,13 @@ pagebreak
 pageref
 runtimeversion
 showaddbutton
+targetframework # the TargetFramework property of App/App.csproj
 taxform     # "taxform-2019", an example app name
 tt
 
 # Component names displayed verbatim from the generated App catalog
 accordiongroup
 actionbutton
-addtolist
 attachmentlist
 buttongroup
 custombutton
@@ -159,7 +162,6 @@ repeatinggroup
 signeelist
 signingactions
 signingdocumentlist
-simpletable
 timepicker
 
 # JSON Schema combination keywords (allOf/anyOf/oneOf) quoted in the

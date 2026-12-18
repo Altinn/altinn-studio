@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace Altinn.Studio.Designer.Controllers;
 
 [ApiController]
+[AutoValidateAntiforgeryToken]
 [Authorize]
 [Route("designer/api/v1/{org}/{app:regex(^(?!datamodels$)[[a-z]][[a-z0-9-]]{{1,28}}[[a-z0-9]]$)}/app-settings")]
 public class AppSettingsController(IAppSettingsService appSettingsService) : ControllerBase

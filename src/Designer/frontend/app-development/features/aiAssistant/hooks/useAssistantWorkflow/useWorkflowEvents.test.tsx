@@ -1,0 +1,556 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { MockedFunction } from 'vitest';
+import { act } from '@testing-library/react';
+import type { UserMessage, WorkflowEvent } from '@designer/assistant';
+import { MessageAuthor } from '@designer/assistant';
+import { useAssistantWebSocket } from '../useAssistantWebSocket/useAssistantWebSocket';
+import { createThreadState, renderUseAssistantWorkflow } from './testUtils';
+
+vi.mock('../useAssistantWebSocket/useAssistantWebSocket');
+
+const mockUseAssistantWebSocket = useAssistantWebSocket as MockedFunction<
+  typeof useAssistantWebSocket
+>;
+
+describe('useWorkflowEvents', () => {
+  it('adopts an in-flight workflow when status events arrive for a run this tab did not start', async () => {
+    const threads = createThreadState({ selectedThreadId: 'thread-a' });
+
+    let capturedOnAgentMessage: ((event: WorkflowEvent) => void) | null = null;
+    mockUseAssistantWebSocket.mockReturnValue({
+      connectionStatus: 'connected',
+      onAgentMessage: vi.fn((callback) => {
+        capturedOnAgentMessage = callback;
+      }),
+    });
+
+    const { result } = renderUseAssistantWorkflow(threads);
+
+    // No onSubmitMessage in this tab — the run was started elsewhere (another
+    // tab, or before a remount). The live events must still show up.
+    await act(async () => {
+      capturedOnAgentMessage!({
+        type: 'workflow_status',
+        session_id: 'thread-a',
+        data: { message: 'Skanner repo', tool_use_id: 'tool-1' },
+      });
+      capturedOnAgentMessage!({
+        type: 'workflow_status',
+        session_id: 'thread-a',
+        data: { message: 'Leser layout-filer', tool_use_id: 'tool-2' },
+      });
+    });
+
+    expect(result.current.workflowStatusByThread['thread-a']?.isActive).toBe(true);
+    expect(result.current.workflowStatusByThread['thread-a']?.steps?.at(-1)?.message).toBe(
+      'Leser layout-filer',
+    );
+    expect(result.current.workflowStatusByThread['thread-a']?.steps).toHaveLength(2);
+    // The adopting tab must fetch the initiator's user message right away
+    // (not first at completion) — and only once per run.
+    expect(threads.refreshMessages).toHaveBeenCalledWith('thread-a');
+    expect(threads.refreshMessages).toHaveBeenCalledTimes(1);
+  });
+
+  it('anchors adopted trail timers at the actual run start via elapsed_ms', async () => {
+    const threads = createThreadState({ selectedThreadId: 'thread-a' });
+
+    let capturedOnAgentMessage: ((event: WorkflowEvent) => void) | null = null;
+    mockUseAssistantWebSocket.mockReturnValue({
+      connectionStatus: 'connected',
+      onAgentMessage: vi.fn((callback) => {
+        capturedOnAgentMessage = callback;
+      }),
+    });
+
+    const { result } = renderUseAssistantWorkflow(threads);
+
+    const elapsedMsAtFirstReceivedEvent = 6000;
+    await act(async () => {
+      capturedOnAgentMessage!({
+        type: 'status',
+        session_id: 'thread-a',
+        data: { message: 'Skanner repo', elapsed_ms: elapsedMsAtFirstReceivedEvent },
+      });
+    });
+
+    const steps = result.current.workflowStatusByThread['thread-a']?.steps;
+    expect(steps?.[0].offsetMs).toBeGreaterThanOrEqual(elapsedMsAtFirstReceivedEvent);
+  });
+
+  it('re-anchors the trail clock for a new run on the same thread', async () => {
+    const threads = createThreadState({ selectedThreadId: 'thread-a' });
+
+    let capturedOnAgentMessage: ((event: WorkflowEvent) => void) | null = null;
+    mockUseAssistantWebSocket.mockReturnValue({
+      connectionStatus: 'connected',
+      onAgentMessage: vi.fn((callback) => {
+        capturedOnAgentMessage = callback;
+      }),
+    });
+
+    // Controlled clock: the second run must start after the post-terminal
+    // adoption grace window, like a real follow-up request does.
+    let fakeNowMs = 500_000;
+    const nowSpy = vi.spyOn(performance, 'now').mockImplementation(() => fakeNowMs);
+
+    const { result } = renderUseAssistantWorkflow(threads);
+
+    // First run, adopted three minutes in, then completed.
+    await act(async () => {
+      capturedOnAgentMessage!({
+        type: 'status',
+        session_id: 'thread-a',
+        data: { message: 'Skanner repo', elapsed_ms: 180_000 },
+      });
+      capturedOnAgentMessage!({
+        type: 'assistant_message',
+        session_id: 'thread-a',
+        data: { traceId: 'trace-run-1' },
+      });
+    });
+
+    // A minute later another tab starts a second run on the same thread —
+    // its timers must NOT continue from the first run's start.
+    fakeNowMs += 60_000;
+    await act(async () => {
+      capturedOnAgentMessage!({
+        type: 'status',
+        session_id: 'thread-a',
+        data: { message: 'Skanner repo igjen', elapsed_ms: 1_000 },
+      });
+    });
+
+    const steps = result.current.workflowStatusByThread['thread-a']?.steps;
+    expect(steps?.[0].offsetMs).toBe(1_000);
+    nowSpy.mockRestore();
+  });
+
+  it('dismisses the permission prompt when it is resolved in another tab', async () => {
+    const threads = createThreadState({ selectedThreadId: 'thread-a' });
+
+    let capturedOnAgentMessage: ((event: WorkflowEvent) => void) | null = null;
+    mockUseAssistantWebSocket.mockReturnValue({
+      connectionStatus: 'connected',
+      onAgentMessage: vi.fn((callback) => {
+        capturedOnAgentMessage = callback;
+      }),
+    });
+
+    const { result } = renderUseAssistantWorkflow(threads);
+
+    // This tab adopted the run and shows the prompt, but the user answers
+    // it in ANOTHER tab — the broker then broadcasts the resolution.
+    await act(async () => {
+      capturedOnAgentMessage!({
+        type: 'workflow_status',
+        session_id: 'thread-a',
+        data: { message: 'Endrer fil' },
+      });
+      capturedOnAgentMessage!({
+        type: 'permission_request',
+        session_id: 'thread-a',
+        data: { request_id: 'req-1', message: 'edit_file: Side1.json' },
+      });
+    });
+
+    expect(result.current.workflowStatusByThread['thread-a']?.permissionRequest).toBeDefined();
+
+    await act(async () => {
+      capturedOnAgentMessage!({
+        type: 'permission_request',
+        session_id: 'thread-a',
+        data: { request_id: 'req-1', resolved: true },
+      });
+    });
+
+    expect(result.current.workflowStatusByThread['thread-a']?.permissionRequest).toBeUndefined();
+  });
+
+  it('does not re-adopt a workflow from status events trailing a terminal event', async () => {
+    const threads = createThreadState({ selectedThreadId: 'thread-a' });
+
+    let capturedOnAgentMessage: ((event: WorkflowEvent) => void) | null = null;
+    mockUseAssistantWebSocket.mockReturnValue({
+      connectionStatus: 'connected',
+      onAgentMessage: vi.fn((callback) => {
+        capturedOnAgentMessage = callback;
+      }),
+    });
+
+    const { result } = renderUseAssistantWorkflow(threads);
+
+    // A cancelled run's terminal event, followed by a status event the agent
+    // had already emitted before it noticed the cancellation. The straggler
+    // must not resurrect the workflow — no completion would ever follow it.
+    await act(async () => {
+      capturedOnAgentMessage!({
+        type: 'error',
+        session_id: 'thread-a',
+        data: { status: 'cancelled' },
+      });
+      capturedOnAgentMessage!({
+        type: 'workflow_status',
+        session_id: 'thread-a',
+        data: { message: 'Straggler etter kansellering' },
+      });
+    });
+
+    expect(result.current.workflowStatusByThread['thread-a']?.isActive).toBe(false);
+  });
+
+  it('marks the workflow inactive on a terminal status event', async () => {
+    const threads = createThreadState({ selectedThreadId: 'thread-a' });
+
+    let capturedOnAgentMessage: ((event: WorkflowEvent) => void) | null = null;
+    mockUseAssistantWebSocket.mockReturnValue({
+      connectionStatus: 'connected',
+      onAgentMessage: vi.fn((callback) => {
+        capturedOnAgentMessage = callback;
+      }),
+    });
+
+    const { result } = renderUseAssistantWorkflow(threads);
+
+    await act(async () => {
+      capturedOnAgentMessage!({
+        type: 'workflow_status',
+        session_id: 'thread-a',
+        data: { message: 'Skanner repo' },
+      });
+      capturedOnAgentMessage!({
+        type: 'status',
+        session_id: 'thread-a',
+        data: { done: true },
+      });
+    });
+
+    expect(result.current.workflowStatusByThread['thread-a']?.isActive).toBe(false);
+  });
+
+  it('routes workflow status updates by event session_id, leaving other threads untouched', async () => {
+    const threads = createThreadState({ selectedThreadId: 'thread-a' });
+
+    let capturedOnAgentMessage: ((event: WorkflowEvent) => void) | null = null;
+    mockUseAssistantWebSocket.mockReturnValue({
+      connectionStatus: 'connected',
+      onAgentMessage: vi.fn((callback) => {
+        capturedOnAgentMessage = callback;
+      }),
+    });
+
+    const { result, rerender } = renderUseAssistantWorkflow(threads);
+
+    const userMessage: UserMessage = {
+      role: MessageAuthor.User,
+      content: 'Hello',
+      createdAt: new Date().toISOString(),
+      allowAppChanges: false,
+    };
+
+    await act(async () => {
+      await result.current.onSubmitMessage(userMessage);
+    });
+
+    threads.selectedThreadId = 'thread-b';
+    rerender();
+
+    const statusMessageForThreadA = 'Halfway done with thread A';
+    await act(async () => {
+      capturedOnAgentMessage!({
+        type: 'workflow_status',
+        session_id: 'thread-a',
+        data: { message: statusMessageForThreadA },
+      });
+    });
+
+    expect(result.current.workflowStatusByThread['thread-a']?.steps?.at(-1)?.message).toBe(
+      statusMessageForThreadA,
+    );
+    expect(result.current.workflowStatusByThread['thread-a']?.isActive).toBe(true);
+    expect(result.current.workflowStatusByThread['thread-b']).toBeUndefined();
+  });
+
+  it('upgrades a placeholder trail step in place by tool_use_id even when later steps exist', async () => {
+    const threads = createThreadState({ selectedThreadId: 'thread-a' });
+
+    let capturedOnAgentMessage: ((event: WorkflowEvent) => void) | null = null;
+    mockUseAssistantWebSocket.mockReturnValue({
+      connectionStatus: 'connected',
+      onAgentMessage: vi.fn((callback) => {
+        capturedOnAgentMessage = callback;
+      }),
+    });
+
+    const { result } = renderUseAssistantWorkflow(threads);
+
+    const userMessage: UserMessage = {
+      role: MessageAuthor.User,
+      content: 'Hello',
+      createdAt: new Date().toISOString(),
+      allowAppChanges: false,
+    };
+
+    await act(async () => {
+      await result.current.onSubmitMessage(userMessage);
+    });
+
+    // Batched tool calls: two placeholders stream in, THEN the first one's
+    // landed message arrives. The upgrade must find the row by id even
+    // though it is no longer the last step.
+    const sendStatus = (message: string, toolUseId: string) =>
+      capturedOnAgentMessage!({
+        type: 'workflow_status',
+        session_id: 'thread-a',
+        data: { message, tool_use_id: toolUseId },
+      });
+
+    await act(async () => {
+      sendStatus('Henter kunnskap', 'tool-skill-1');
+      sendStatus('Skanner repo', 'tool-scan-1');
+      sendStatus('Henter kunnskap om altinn-planning', 'tool-skill-1');
+    });
+
+    const steps = result.current.workflowStatusByThread['thread-a']?.steps ?? [];
+    const messages = steps.map((step) => step.message);
+    expect(messages).toContain('Henter kunnskap om altinn-planning');
+    expect(messages).toContain('Skanner repo');
+    expect(messages).not.toContain('Henter kunnskap');
+  });
+
+  it('drops workflow events that have no session_id', async () => {
+    const threads = createThreadState({ selectedThreadId: 'thread-a' });
+
+    let capturedOnAgentMessage: ((event: WorkflowEvent) => void) | null = null;
+    mockUseAssistantWebSocket.mockReturnValue({
+      connectionStatus: 'connected',
+      onAgentMessage: vi.fn((callback) => {
+        capturedOnAgentMessage = callback;
+      }),
+    });
+
+    const { result } = renderUseAssistantWorkflow(threads);
+
+    await act(async () => {
+      await result.current.onSubmitMessage({
+        role: MessageAuthor.User,
+        content: 'Hello',
+        createdAt: new Date().toISOString(),
+        allowAppChanges: false,
+      });
+    });
+
+    const stepsBefore = result.current.workflowStatusByThread['thread-a']?.steps;
+
+    await act(async () => {
+      capturedOnAgentMessage!({
+        type: 'workflow_status',
+        data: { message: 'Stray update without session_id' },
+      } as WorkflowEvent);
+    });
+
+    expect(result.current.workflowStatusByThread['thread-a']?.steps).toEqual(stepsBefore);
+  });
+
+  it('ignores permission requests for threads without an active workflow', async () => {
+    const threads = createThreadState({ selectedThreadId: 'thread-a' });
+
+    let capturedOnAgentMessage: ((event: WorkflowEvent) => void) | null = null;
+    mockUseAssistantWebSocket.mockReturnValue({
+      connectionStatus: 'connected',
+      onAgentMessage: vi.fn((callback) => {
+        capturedOnAgentMessage = callback;
+      }),
+    });
+
+    const { result } = renderUseAssistantWorkflow(threads);
+
+    await act(async () => {
+      capturedOnAgentMessage!({
+        type: 'permission_request',
+        session_id: 'thread-a',
+        data: { request_id: 'req-1', message: 'write_file: App/ui/Side1.json' },
+      });
+    });
+
+    expect(result.current.workflowStatusByThread['thread-a']).toBeUndefined();
+  });
+
+  it('shows the rejection reason when the workflow is rejected', async () => {
+    const threads = createThreadState({ selectedThreadId: 'thread-a' });
+
+    let capturedOnAgentMessage: ((event: WorkflowEvent) => void) | null = null;
+    mockUseAssistantWebSocket.mockReturnValue({
+      connectionStatus: 'connected',
+      onAgentMessage: vi.fn((callback) => {
+        capturedOnAgentMessage = callback;
+      }),
+    });
+
+    renderUseAssistantWorkflow(threads);
+
+    await act(async () => {
+      capturedOnAgentMessage!({
+        type: 'error',
+        session_id: 'thread-a',
+        data: { status: 'rejected', message: 'Målet ble avvist' },
+      });
+    });
+
+    expect(threads.createMessage).toHaveBeenCalledWith(
+      'thread-a',
+      expect.objectContaining({
+        role: MessageAuthor.Assistant,
+        content: 'Målet ble avvist',
+      }),
+    );
+  });
+
+  it.each([
+    ['an error that is not a rejection', { status: 'failed', message: 'boom' }],
+    ['a rejection without a message', { status: 'rejected' }],
+  ])('shows the generic failure text for %s', async (_case, data) => {
+    const threads = createThreadState({ selectedThreadId: 'thread-a' });
+
+    let capturedOnAgentMessage: ((event: WorkflowEvent) => void) | null = null;
+    mockUseAssistantWebSocket.mockReturnValue({
+      connectionStatus: 'connected',
+      onAgentMessage: vi.fn((callback) => {
+        capturedOnAgentMessage = callback;
+      }),
+    });
+
+    renderUseAssistantWorkflow(threads);
+
+    await act(async () => {
+      capturedOnAgentMessage!({
+        type: 'error',
+        session_id: 'thread-a',
+        data,
+      });
+    });
+
+    expect(threads.createMessage).toHaveBeenCalledWith(
+      'thread-a',
+      expect.objectContaining({
+        role: MessageAuthor.Assistant,
+        content:
+          'Beklager, noe gikk galt under behandlingen av forespørselen din. Prøv igjen, eller ta kontakt med oss.',
+      }),
+    );
+  });
+
+  it('does not create a message for cancelled workflows', async () => {
+    const threads = createThreadState({ selectedThreadId: 'thread-a' });
+
+    let capturedOnAgentMessage: ((event: WorkflowEvent) => void) | null = null;
+    mockUseAssistantWebSocket.mockReturnValue({
+      connectionStatus: 'connected',
+      onAgentMessage: vi.fn((callback) => {
+        capturedOnAgentMessage = callback;
+      }),
+    });
+
+    renderUseAssistantWorkflow(threads);
+
+    await act(async () => {
+      capturedOnAgentMessage!({
+        type: 'error',
+        session_id: 'thread-a',
+        data: { status: 'cancelled' },
+      });
+    });
+
+    expect(threads.createMessage).not.toHaveBeenCalled();
+    // The cancelling tab deleted the aborted user message — every tab must
+    // refetch the thread so the deleted message disappears everywhere.
+    expect(threads.refreshMessages).toHaveBeenCalledWith('thread-a');
+  });
+
+  it("does not reset this app's repository for a run belonging to another app", async () => {
+    const resetRepoChanges = vi.fn().mockResolvedValue(undefined);
+    const threads = createThreadState({
+      selectedThreadId: 'thread-a',
+      chatThreads: [{ id: 'thread-a', title: 'Tråd A', createdAt: '2026-01-01T00:00:00Z' }],
+    });
+
+    let capturedOnAgentMessage: ((event: WorkflowEvent) => void) | null = null;
+    mockUseAssistantWebSocket.mockReturnValue({
+      connectionStatus: 'connected',
+      onAgentMessage: vi.fn((callback) => {
+        capturedOnAgentMessage = callback;
+      }),
+    });
+
+    renderUseAssistantWorkflow(threads, { resetRepoChanges });
+
+    await act(async () => {
+      capturedOnAgentMessage!({
+        type: 'assistant_message',
+        session_id: 'thread-from-other-app',
+        data: { pushedBranch: 'assistant_thread-from-other-app' },
+      });
+    });
+
+    expect(resetRepoChanges).not.toHaveBeenCalled();
+    expect(threads.createMessage).not.toHaveBeenCalled();
+    expect(threads.refreshMessages).not.toHaveBeenCalled();
+  });
+
+  it('ignores an error event for a run belonging to another app', async () => {
+    const threads = createThreadState({
+      selectedThreadId: 'thread-a',
+      chatThreads: [{ id: 'thread-a', title: 'Tråd A', createdAt: '2026-01-01T00:00:00Z' }],
+    });
+
+    let capturedOnAgentMessage: ((event: WorkflowEvent) => void) | null = null;
+    mockUseAssistantWebSocket.mockReturnValue({
+      connectionStatus: 'connected',
+      onAgentMessage: vi.fn((callback) => {
+        capturedOnAgentMessage = callback;
+      }),
+    });
+
+    const { result } = renderUseAssistantWorkflow(threads);
+
+    await act(async () => {
+      capturedOnAgentMessage!({
+        type: 'error',
+        session_id: 'thread-from-other-app',
+        data: { message: 'Noe gikk galt' },
+      });
+    });
+
+    expect(threads.createMessage).not.toHaveBeenCalled();
+    expect(threads.refreshMessages).not.toHaveBeenCalled();
+    expect(result.current.workflowStatusByThread['thread-from-other-app']).toBeUndefined();
+  });
+
+  it('ignores a status event for a run belonging to another app', async () => {
+    const threads = createThreadState({
+      selectedThreadId: 'thread-a',
+      chatThreads: [{ id: 'thread-a', title: 'Tråd A', createdAt: '2026-01-01T00:00:00Z' }],
+    });
+
+    let capturedOnAgentMessage: ((event: WorkflowEvent) => void) | null = null;
+    mockUseAssistantWebSocket.mockReturnValue({
+      connectionStatus: 'connected',
+      onAgentMessage: vi.fn((callback) => {
+        capturedOnAgentMessage = callback;
+      }),
+    });
+
+    const { result } = renderUseAssistantWorkflow(threads);
+
+    await act(async () => {
+      capturedOnAgentMessage!({
+        type: 'workflow_status',
+        session_id: 'thread-from-other-app',
+        data: { message: 'Skanner repo' },
+      });
+    });
+
+    expect(result.current.workflowStatusByThread['thread-from-other-app']).toBeUndefined();
+    expect(threads.refreshMessages).not.toHaveBeenCalled();
+  });
+});

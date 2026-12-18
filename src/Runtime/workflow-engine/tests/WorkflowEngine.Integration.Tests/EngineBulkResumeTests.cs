@@ -20,7 +20,7 @@ namespace WorkflowEngine.Integration.Tests;
 /// Integration tests for the failure group list and the bulk resume that acts on one group. Each test creates its
 /// own <see cref="EngineWebApplicationFactory{TProgram}"/>, as the single-resume tests do.
 /// </summary>
-public sealed class EngineBulkResumeTests : IAsyncLifetime
+public sealed class EngineBulkResumeTests : IAsyncLifetime, IEngineDatabaseFixture
 {
     private const string TestNamespace = "ttd:bulk-resume-tests";
     private const string Broken = "/broken";
@@ -29,6 +29,8 @@ public sealed class EngineBulkResumeTests : IAsyncLifetime
     private static string WorkflowsPath => $"/api/v1/{Uri.EscapeDataString(TestNamespace)}/workflows";
 
     private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:18").Build();
+
+    public string EngineConnectionString => _postgres.GetConnectionString();
     private WireMockServer _wireMock = null!;
 
     public async ValueTask InitializeAsync()

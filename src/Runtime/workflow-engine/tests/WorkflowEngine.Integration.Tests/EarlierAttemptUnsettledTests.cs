@@ -20,7 +20,7 @@ namespace WorkflowEngine.Integration.Tests;
 /// What <see cref="CommandExecutionContext.EarlierAttemptUnsettled"/> each attempt of a step is given, on every path
 /// that runs a step again. Each test creates its own engine host, since some stop it or run two.
 /// </summary>
-public sealed class EarlierAttemptUnsettledTests : IAsyncLifetime
+public sealed class EarlierAttemptUnsettledTests : IAsyncLifetime, IEngineDatabaseFixture
 {
     private const string TestNamespace = "ttd:earlier-attempt-tests";
 
@@ -32,6 +32,8 @@ public sealed class EarlierAttemptUnsettledTests : IAsyncLifetime
     private static string WorkflowsPath => $"/api/v1/{Uri.EscapeDataString(TestNamespace)}/workflows";
 
     private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:18").Build();
+
+    public string EngineConnectionString => _postgres.GetConnectionString();
 
     public async ValueTask InitializeAsync()
     {
@@ -202,10 +204,11 @@ public sealed class EarlierAttemptUnsettledTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task RunAfterAReclaimThenADependencyFailureAndTheRecoverySweep_IsFlagged()
+    public async Task RunAfterAReclaimThenTheMigrationFailingItsAbandonedDependencyAndTheRecoverySweep_IsFlagged()
     {
-        // The dependent's attempt is reclaimed, then condemned by its resumed dependency failing again, and the
-        // recovery sweep puts it back once the dependency completes.
+        // The previous version let a dependent run while its dependency was Abandoned, and RemoveAbandonedStatus
+        // rewrites that dependency to Failed. A dependent whose attempt was in flight then is condemned on its next
+        // claim, after its step ran, and the recovery sweep puts it back once the dependency completes.
         var dependencyKey = NewKey();
         var dependentKey = NewKey();
         Guid dependencyId;
@@ -215,16 +218,11 @@ public sealed class EarlierAttemptUnsettledTests : IAsyncLifetime
             using var client = crashed.CreateClient();
             dependencyId = await Enqueue(
                 client,
-                ScriptedStep(
-                    dependencyKey,
-                    RetryStrategy.None(),
-                    ScriptedOutcome.Fail,
-                    ScriptedOutcome.Fail,
-                    ScriptedOutcome.Succeed
-                )
+                ScriptedStep(dependencyKey, RetryStrategy.None(), ScriptedOutcome.Fail, ScriptedOutcome.Succeed)
             );
             await WaitForStatus(dependencyId, PersistentItemStatus.Failed);
-            await Post(client, $"{dependencyId}/abandon");
+            // Abandoned as the previous version's claim read it: finished, and condemning nothing.
+            await SetStatus(dependencyId, PersistentItemStatus.Completed);
 
             dependentId = await Enqueue(
                 client,
@@ -232,8 +230,8 @@ public sealed class EarlierAttemptUnsettledTests : IAsyncLifetime
                 ScriptedStep(dependentKey, _quickRetry, ScriptedOutcome.Hang, ScriptedOutcome.Succeed)
             );
             await WaitForAttempts(dependentKey, 1);
-            await Post(client, $"{dependencyId}/resume?cascade=false");
-            await WaitForStatus(dependencyId, PersistentItemStatus.Failed);
+            // The migration's rewrite of 7.
+            await SetStatus(dependencyId, PersistentItemStatus.Failed);
             await AbandonTheLease(dependentId);
         }
 
@@ -281,8 +279,17 @@ public sealed class EarlierAttemptUnsettledTests : IAsyncLifetime
     private async Task AbandonTheLease(Guid workflowId)
     {
         await using var context = CreateDbContext();
-        await context.Database.ExecuteSqlInterpolatedAsync(
+        await context.Database.ExecuteSqlAsync(
             $"UPDATE engine.workflows SET heartbeat_at = now() - interval '1 hour', lease_token = gen_random_uuid() WHERE id = {workflowId}",
+            TestContext.Current.CancellationToken
+        );
+    }
+
+    private async Task SetStatus(Guid workflowId, PersistentItemStatus status)
+    {
+        await using var context = CreateDbContext();
+        await context.Database.ExecuteSqlAsync(
+            $"UPDATE engine.workflows SET status = {(int)status} WHERE id = {workflowId}",
             TestContext.Current.CancellationToken
         );
     }

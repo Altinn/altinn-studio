@@ -418,10 +418,9 @@ internal class PaymentService : IPaymentService
         if (!response.IsSuccessStatusCode)
         {
             _logger.LogError(
-                "Failed to advance process for instance {InstanceId} after payment completed webhook. Status code: {StatusCode}\n\n{content}",
+                "Failed to advance process for instance {InstanceId} after payment completed webhook. Status code: {StatusCode}",
                 instance.Id,
-                response.StatusCode,
-                await response.Content.ReadAsStringAsync(cancellationToken)
+                response.StatusCode
             );
             throw new PaymentException(
                 $"Failed to advance process for instance {instance.Id} after payment completed webhook."

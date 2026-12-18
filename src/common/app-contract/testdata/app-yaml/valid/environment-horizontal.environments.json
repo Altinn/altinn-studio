@@ -8,9 +8,7 @@
       },
       "vertical": {
         "fixed": {
-          "requests": {
-            "cpu": "250m"
-          }
+          "cpu": "250m"
         }
       }
     },
@@ -30,9 +28,7 @@
       },
       "vertical": {
         "fixed": {
-          "requests": {
-            "cpu": "250m"
-          }
+          "cpu": "250m"
         }
       }
     },

@@ -119,3 +119,73 @@ func TestRunEnvironment(t *testing.T) {
 		})
 	}
 }
+
+// The environment of an app on runtime version 9: the startup values of its setup and studioctl's own variables, and
+// none of the variables of the setup v8 apps have.
+func TestRuntimeVersionRunEnvironment(t *testing.T) {
+	t.Parallel()
+
+	const collector = "http://otel.local.altinn.cloud:4317"
+	shell := []string{
+		"PATH=/usr/bin",
+		"ALTINN_ENVIRONMENT=tt02",
+		"PlatformSettings__ApiStorageEndpoint=http://storage.example/api/v1/",
+		"OTEL_EXPORTER_OTLP_ENDPOINT=http://mine:4318",
+	}
+	for _, tc := range []struct {
+		name      string
+		otlp      string
+		current   []string
+		container bool
+	}{
+		{name: "native"},
+		{name: "native_with_collector", otlp: collector},
+		{name: "native_with_shell", current: shell, otlp: collector},
+		{name: "container", container: true, otlp: collector},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			topology := envtopology.NewLocal("8000")
+			home := t.TempDir()
+			service := appsvc.NewService(&config.Config{Home: home, Version: config.NewVersion("test-version")})
+			appPath := t.TempDir()
+			writeAppMetadata(t, appPath, `{"id":"ttd/test-app"}`)
+
+			var env []string
+			if tc.container {
+				spec, err := service.BuildDockerRunSpec(
+					repocontext.Detection{AppRoot: appPath, InAppRepo: true},
+					nil,
+					topology,
+					appsvc.DockerRunOptions{OTLPEndpoint: tc.otlp, Setup: appsvc.RuntimeVersionSetup(9)},
+				)
+				if err != nil {
+					t.Fatalf("BuildDockerRunSpec() error = %v", err)
+				}
+				env = spec.Config.Env
+			} else {
+				writeAppProject(t, appPath)
+				spec, err := service.BuildDotnetRunSpec(
+					t.Context(),
+					appPath,
+					nil,
+					tc.current,
+					topology,
+					appsvc.DotnetRunOptions{OTLPEndpoint: tc.otlp, Setup: appsvc.RuntimeVersionSetup(9)},
+				)
+				if err != nil {
+					t.Fatalf("BuildDotnetRunSpec() error = %v", err)
+				}
+				env = spec.Env
+			}
+
+			values := make(map[string]string, len(env))
+			for _, entry := range env {
+				key, value, _ := strings.Cut(entry, "=")
+				values[key] = strings.ReplaceAll(filepath.ToSlash(value), filepath.ToSlash(home), "$STUDIOCTL_HOME")
+			}
+			snapshot.MatchJSON(t, values, "")
+		})
+	}
+}

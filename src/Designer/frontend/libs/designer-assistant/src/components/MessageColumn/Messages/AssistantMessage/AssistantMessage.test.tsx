@@ -33,20 +33,13 @@ describe('AssistantMessage', () => {
     const sourceTitle = 'Some source';
     renderAssistantMessage({
       message: createAssistantMessage({
-        sources: [{ tool: 'search', title: sourceTitle, cited: true }],
+        sources: [{ title: sourceTitle }],
       }),
     });
 
-    expect(screen.getByText(new RegExp(sourceTitle))).toBeInTheDocument();
-  });
-
-  it('renders the files changed list when the message has changed files', () => {
-    const fileName = 'layout.json';
-    renderAssistantMessage({
-      message: createAssistantMessage({ filesChanged: [`App/ui/${fileName}`] }),
-    });
-
-    expect(screen.getByRole('button', { name: new RegExp(fileName) })).toBeInTheDocument();
+    expect(screen.getByRole('list', { name: mockTexts.sourcesLabel })).toHaveTextContent(
+      sourceTitle,
+    );
   });
 
   it('renders the critical file alert when a critical file is changed', () => {

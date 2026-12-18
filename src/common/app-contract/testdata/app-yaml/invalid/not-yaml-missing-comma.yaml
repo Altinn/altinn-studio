@@ -1,0 +1,6 @@
+# expect: / 6:39-6:39 NotYaml reason=MissingSeparator
+apiVersion: altinn.studio/v1
+kind: App
+spec:
+  scaling:
+    horizontal: {fixed: {replicas: 2} single: {}}

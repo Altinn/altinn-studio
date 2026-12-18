@@ -1,4 +1,4 @@
-# expect: /spec/replicaCount UnknownField name=replicaCount known=runtimeVersion,scaling,secrets,environments
+# expect: /spec/replicaCount 5:3-5:15 UnknownField name=replicaCount known=runtimeVersion,scaling,secrets,identity,routes,health,shutdown,environments
 apiVersion: altinn.studio/v1
 kind: App
 spec:
