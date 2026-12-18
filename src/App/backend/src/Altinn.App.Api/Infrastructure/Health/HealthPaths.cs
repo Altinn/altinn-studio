@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Altinn.App.Api.Extensions;
 using Altinn.App.Core.Internal.ProvisionedSecrets;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
@@ -78,13 +79,18 @@ internal static class HealthPaths
     /// <param name="app">The app.</param>
     internal static void UseProbes(IApplicationBuilder app)
     {
-        // Probes are not traffic: the trace instrumentation leaves them out, and this keeps them out of the request
-        // metrics, whatever middleware the app adds.
+        // Exclude probes from traces and request metrics before any app middleware runs.
         app.Use(
             (context, next) =>
             {
                 if (ServiceCollectionExtensions.IsProbe(context.Request))
                 {
+                    if (context.Features.Get<IHttpActivityFeature>()?.Activity is { } request)
+                    {
+                        request.IsAllDataRequested = false;
+                        request.ActivityTraceFlags &= ~ActivityTraceFlags.Recorded;
+                    }
+
                     var metrics = context.Features.Get<IHttpMetricsTagsFeature>();
                     if (metrics is not null)
                     {

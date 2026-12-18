@@ -205,12 +205,14 @@ public static class ServiceCollectionExtensions
                     .AddSource(Telemetry.LibraryInstrumentationName)
                     // The app's own spans, from Telemetry.ActivitySource.
                     .AddSource(appId)
-                    .AddHttpClientInstrumentation(opts =>
-                    {
-                        opts.EnrichWithHttpRequestMessage += static (_, _) =>
-                            RequestSpanSummary.Current?.RecordHttpRequest();
-                    })
-                    .AddAspNetCoreInstrumentation(opts => opts.Filter = httpContext => !IsProbe(httpContext.Request));
+                    .AddSource(
+                        "System.Net.Http",
+                        "Microsoft.AspNetCore",
+                        "Microsoft.AspNetCore.SignalR.Server",
+                        "Microsoft.AspNetCore.Components",
+                        "Microsoft.AspNetCore.Components.Server.Circuits"
+                    )
+                    .AddProcessor(new HttpRequestCounter());
 
                 if (export)
                 {
@@ -223,9 +225,22 @@ public static class ServiceCollectionExtensions
                     .AddMeter(Telemetry.LibraryInstrumentationName)
                     // The app's own metrics, from Telemetry.Meter.
                     .AddMeter(appId)
-                    .AddRuntimeInstrumentation()
-                    .AddHttpClientInstrumentation()
-                    .AddAspNetCoreInstrumentation();
+                    .AddMeter("System.Runtime", "System.Net.Http", "System.Net.NameResolution")
+                    .AddMeter(
+                        "Microsoft.AspNetCore.Hosting",
+                        "Microsoft.AspNetCore.Server.Kestrel",
+                        "Microsoft.AspNetCore.Http.Connections",
+                        "Microsoft.AspNetCore.Routing",
+                        "Microsoft.AspNetCore.Diagnostics",
+                        "Microsoft.AspNetCore.RateLimiting",
+                        "Microsoft.AspNetCore.Components",
+                        "Microsoft.AspNetCore.Components.Server.Circuits",
+                        "Microsoft.AspNetCore.Components.Lifecycle",
+                        "Microsoft.AspNetCore.Authorization",
+                        "Microsoft.AspNetCore.Authentication",
+                        "Microsoft.AspNetCore.Identity",
+                        "Microsoft.AspNetCore.MemoryPool"
+                    );
 
                 if (export)
                 {
@@ -251,6 +266,15 @@ public static class ServiceCollectionExtensions
 
         // Created once per process; touching it here makes sure the gauge exists before the meter provider is built.
         _ = _startTime;
+    }
+
+    private sealed class HttpRequestCounter : BaseProcessor<Activity>
+    {
+        public override void OnStart(Activity activity)
+        {
+            if (activity.Kind == ActivityKind.Client && activity.Source.Name == "System.Net.Http")
+                RequestSpanSummary.Current?.RecordHttpRequest();
+        }
     }
 
     private static void ConfigureDiagnosticLogLevels(LoggerFilterOptions options)
@@ -423,8 +447,21 @@ public static class ServiceCollectionExtensions
             _inner.ExtractTraceIdAndState(carrier, getter, out traceId, out traceState);
         }
 
-        public override void Inject(Activity? activity, object? carrier, PropagatorSetterCallback? setter) =>
+        public override void Inject(Activity? activity, object? carrier, PropagatorSetterCallback? setter)
+        {
+            // HttpClient's default propagator reads Activity.Baggage. Apps use OpenTelemetry's ambient baggage.
+            if (carrier is HttpRequestMessage request && activity is not null && setter is not null)
+            {
+                Propagators.DefaultTextMapPropagator.Inject(
+                    new PropagationContext(activity.Context, Baggage.Current),
+                    request,
+                    setter.Invoke
+                );
+                return;
+            }
+
             _inner.Inject(activity, carrier, setter);
+        }
 
         public void Dispose()
         {

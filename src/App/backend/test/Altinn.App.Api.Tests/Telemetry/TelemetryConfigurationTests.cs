@@ -235,7 +235,7 @@ public class TelemetryConfigurationTests
     }
 
     [Fact]
-    public async Task Process_Start_Time_Is_Reported()
+    public async Task Process_Start_Time_And_Runtime_Metrics_Are_Reported()
     {
         List<Metric> metrics = [];
         await using var app = AppBuilder.Build(registerCustomAppServices: services =>
@@ -247,6 +247,10 @@ public class TelemetryConfigurationTests
         var startTime = Assert.Single(metrics, metric => metric.Name == "altinn.workload.start_time");
         Assert.Equal("s", startTime.Unit);
         Assert.Equal("Altinn.App", startTime.MeterName);
+        Assert.Contains(
+            metrics,
+            metric => metric.MeterName == "System.Runtime" && metric.Name == "dotnet.process.cpu.count"
+        );
     }
 
     [Fact]
