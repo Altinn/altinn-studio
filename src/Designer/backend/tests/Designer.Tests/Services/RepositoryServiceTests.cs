@@ -169,7 +169,7 @@ public class RepositoryServiceTests
     }
 
     [Fact]
-    public async Task CreateRepository_TemplateWithoutDockerfile_GivesAnAppWithoutOne()
+    public async Task CreateRepository_TemplateWithoutDockerfileOrDeployment_GivesAnAppWithoutThem()
     {
         string org = "ttd";
         string repositoryName = TestDataHelper.GenerateTestRepoName();
@@ -182,6 +182,7 @@ public class RepositoryServiceTests
         CopyDirectory(template.RootPath, templateCopy);
         File.Delete(Path.Combine(templateCopy, "Dockerfile"));
         File.Delete(Path.Combine(templateCopy, ".dockerignore"));
+        Directory.Delete(Path.Combine(templateCopy, "deployment"), recursive: true);
 
         Mock<IAppScopesService> appScopesServiceMock = new();
         appScopesServiceMock
@@ -207,6 +208,7 @@ public class RepositoryServiceTests
 
             Assert.False(File.Exists(Path.Combine(repositoryDirectory, "Dockerfile")));
             Assert.False(File.Exists(Path.Combine(repositoryDirectory, ".dockerignore")));
+            Assert.False(Directory.Exists(Path.Combine(repositoryDirectory, "deployment")));
             Assert.True(File.Exists(Path.Combine(repositoryDirectory, "App.sln")));
         }
         finally
