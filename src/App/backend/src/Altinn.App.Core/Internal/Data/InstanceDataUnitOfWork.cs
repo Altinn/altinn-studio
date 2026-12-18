@@ -1160,8 +1160,9 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
                             ExpectedCurrentBlobVersion = GetDataElementBlobVersionId(change.DataElementIdentifier),
                             ContentType = change.ContentType,
                             // A content update replaces the element's refs and task reference, so send the
-                            // current ones back or the update would drop them.
-                            Refs = change.DataElement.Refs,
+                            // current ones back or the update would drop them. A copy, as a prepared save is
+                            // committed later.
+                            Refs = change.DataElement.Refs is { } refs ? [.. refs] : null,
                             GeneratedFromTask = change
                                 .DataElement.References?.Find(reference =>
                                     reference.Relation == RelationType.GeneratedFrom

@@ -219,6 +219,37 @@ public class InstanceReadConflictTests : ApiTestBase
     }
 
     [Fact]
+    public async Task BootstrapForm_ValidatorChangesRefs_SavesTheRefsAsStored()
+    {
+        var storedRef = Guid.NewGuid();
+        string elementPath = TestData.GetDataElementPath(Org, App, InstanceOwnerPartyId, _instanceGuid, _dataGuid);
+        var element = JsonSerializer.Deserialize<DataElement>(
+            await File.ReadAllTextAsync(elementPath),
+            JsonSerializerOptions.Web
+        )!;
+        element.Refs = [storedRef];
+        await File.WriteAllTextAsync(elementPath, JsonSerializer.Serialize(element, JsonSerializerOptions.Web));
+        var readHook = new ReadHook((_, data) => ((Skjema)data).Melding!.Name = "Ada");
+        var validator = new InstanceValidator(dataAccessor =>
+            dataAccessor.Instance.Data.Single(d => d.Id == _dataGuid.ToString()).Refs!.Add(Guid.NewGuid())
+        );
+        OverrideServicesForThisTest = services =>
+        {
+            services.AddSingleton<IDataProcessor>(readHook);
+            services.AddSingleton<IValidator>(validator);
+        };
+        using HttpClient client = GetRootedUserClient(Org, App, userId: 1337, InstanceOwnerPartyId);
+
+        using HttpResponseMessage response = await client.GetAsync($"{_instanceUrl}/bootstrap-form/Task_1");
+
+        OutputHelper.WriteLine(await response.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(validator.Ran);
+        ApiTestStorageMetadata.SentMutation save = Assert.Single(_storageMetadata.SentMutations);
+        Assert.Equal([storedRef], Assert.Single(save.Request.UpdateDataElements).Refs!);
+    }
+
+    [Fact]
     public async Task Validate_DataSavedAfterInstanceWasRead_ReturnsIssues()
     {
         using HttpClient client = GetRootedUserClient(Org, App, userId: 1337, InstanceOwnerPartyId);
