@@ -33,6 +33,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - `studioctl app upgrade v9` removes `UseOpenTelemetry`, `UseOpenTelemetryCollector`, `OTEL_*` and the `ApplicationInsights` settings from `appsettings*.json`, deletes unused `Microsoft.ApplicationInsights` usings, and reports other code that uses the Application Insights SDK or `UseOtlpExporter()`, with what to use instead. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 - `studioctl app upgrade v9` removes `LoadAppConfig()` and the app's own `AddUserSecrets<T>()`, which v9 does in their place, and what that leaves empty. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 - `studioctl app upgrade v9` removes the settings the runtime supplies, such as the platform addresses and the address the app listens on, from `appsettings*.json`. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
+- `studioctl app upgrade v9` turns the eFormidling service task it adds off for Development with `<altinn:disabled env="development">`, since a local run has no eFormidling and v9 does not start locally with the task on. ([#22373](https://github.com/Altinn/altinn-studio/pull/22373))
 
 ### Changed
 
