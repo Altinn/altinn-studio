@@ -37,32 +37,29 @@ public sealed class RuntimeContractGenerator : IIncrementalGenerator
             )
             .Collect();
 
-        context.RegisterSourceOutput(
-            files,
-            static (output, contractFiles) =>
+        context.RegisterSourceOutput(files, static (output, contractFiles) =>
+        {
+            if (contractFiles.IsEmpty)
             {
-                if (contractFiles.IsEmpty)
-                {
-                    return;
-                }
-
-                string? contract = contractFiles.FirstOrDefault(static file => !file.IsRuntimeVersion).Text;
-                var runtimeVersions = contractFiles
-                    .Where(static file => file.IsRuntimeVersion)
-                    .ToDictionary(static file => file.Name, static file => file.Text, StringComparer.Ordinal);
-                try
-                {
-                    var setup = AppContract
-                        .Parse(contract ?? "", runtimeVersions)
-                        .RuntimeVersions.Single(static version => version.Version.Number == RuntimeVersionNumber);
-                    output.AddSource("RuntimeContract.g.cs", Render(setup));
-                }
-                catch (Exception e) when (e is InvalidOperationException or System.IO.InvalidDataException)
-                {
-                    output.ReportDiagnostic(Diagnostic.Create(_unreadable, Location.None, e.Message));
-                }
+                return;
             }
-        );
+
+            string? contract = contractFiles.FirstOrDefault(static file => !file.IsRuntimeVersion).Text;
+            var runtimeVersions = contractFiles
+                .Where(static file => file.IsRuntimeVersion)
+                .ToDictionary(static file => file.Name, static file => file.Text, StringComparer.Ordinal);
+            try
+            {
+                var setup = AppContract
+                    .Parse(contract ?? "", runtimeVersions)
+                    .RuntimeVersions.Single(static version => version.Version.Number == RuntimeVersionNumber);
+                output.AddSource("RuntimeContract.g.cs", Render(setup));
+            }
+            catch (Exception e) when (e is InvalidOperationException or System.IO.InvalidDataException)
+            {
+                output.ReportDiagnostic(Diagnostic.Create(_unreadable, Location.None, e.Message));
+            }
+        });
     }
 
     private static string Render(RuntimeVersionSetup setup)

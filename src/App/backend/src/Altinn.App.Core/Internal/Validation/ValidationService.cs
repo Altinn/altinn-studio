@@ -308,12 +308,11 @@ internal sealed class ValidationService : IValidationService
                 continue;
             }
 
-            issue.Description =
-                await originalAccessor.TranslateTextKey(
-                    key,
-                    ContextOfIssue(originalAccessor, issue),
-                    issue.CustomTextParameters
-                ) ?? issue.Description;
+            issue.Description = await originalAccessor.TranslateTextKey(
+                key,
+                ContextOfIssue(originalAccessor, issue),
+                issue.CustomTextParameters
+            ) ?? issue.Description;
         }
     }
 

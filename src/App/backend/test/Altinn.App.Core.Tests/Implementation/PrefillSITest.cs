@@ -64,9 +64,8 @@ public class PrefillSITests
     };
 
     private static Authenticated.App AppCallbackFor(Actor actor) =>
-        TestAuthentication.GetAppAuthentication(
-            actor,
-            getUserProfile: userId => Task.FromResult(userId == _profile.UserId ? _profile : null)
+        TestAuthentication.GetAppAuthentication(actor, getUserProfile: userId =>
+            Task.FromResult(userId == _profile.UserId ? _profile : null)
         );
 
     private static async Task<PrefillContactPersonModel> PrefillFromUserProfile(Authenticated current)

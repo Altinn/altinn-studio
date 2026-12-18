@@ -182,15 +182,12 @@ internal sealed class CleanInstanceDataAccessor : ICleanInstanceDataAccessor
 
     public async Task<IFormDataWrapper> GetFormDataWrapper(DataElementIdentifier dataElementIdentifier)
     {
-        var dataWrapper = await _cleanCache.GetOrCreate(
-            dataElementIdentifier,
-            async () =>
-            {
-                var data = await _dataAccessor.GetFormDataWrapper(dataElementIdentifier).ConfigureAwait(false);
-                var hiddenData = await _hiddenData.Value.ConfigureAwait(false);
-                return CleanModel(data.Copy(), dataElementIdentifier, hiddenData.Fields);
-            }
-        );
+        var dataWrapper = await _cleanCache.GetOrCreate(dataElementIdentifier, async () =>
+        {
+            var data = await _dataAccessor.GetFormDataWrapper(dataElementIdentifier).ConfigureAwait(false);
+            var hiddenData = await _hiddenData.Value.ConfigureAwait(false);
+            return CleanModel(data.Copy(), dataElementIdentifier, hiddenData.Fields);
+        });
 
         return dataWrapper.Copy();
     }

@@ -116,9 +116,8 @@ internal sealed class WorkflowEngineClient : IWorkflowEngineClient
         response.EnsureSuccessStatusCode();
 
         await using Stream body = await response.Content.ReadAsStreamAsync(cancellationToken);
-        SseParser<WorkflowCollectionDetailResponse?> parser = SseParser.Create(
-            body,
-            (_, data) => JsonSerializer.Deserialize<WorkflowCollectionDetailResponse>(data, JsonSerializerOptions.Web)
+        SseParser<WorkflowCollectionDetailResponse?> parser = SseParser.Create(body, (_, data) =>
+            JsonSerializer.Deserialize<WorkflowCollectionDetailResponse>(data, JsonSerializerOptions.Web)
         );
         await foreach (SseItem<WorkflowCollectionDetailResponse?> item in parser.EnumerateAsync(cancellationToken))
         {
@@ -177,8 +176,10 @@ internal sealed class WorkflowEngineClient : IWorkflowEngineClient
 
             response.EnsureSuccessStatusCode();
 
-            var paginated =
-                await ReadEngineResponse<PaginatedResponse<WorkflowStatusResponse>>(response, cancellationToken)
+            var paginated = await ReadEngineResponse<PaginatedResponse<WorkflowStatusResponse>>(
+                response,
+                cancellationToken
+            )
                 ?? throw new InvalidOperationException(
                     "The expected workflow list page was not found in the response content."
                 );
@@ -285,8 +286,7 @@ internal sealed class WorkflowEngineClient : IWorkflowEngineClient
         }
         response.EnsureSuccessStatusCode();
 
-        MailboxResponse mailbox =
-            await ReadEngineResponse<MailboxResponse>(response, cancellationToken)
+        MailboxResponse mailbox = await ReadEngineResponse<MailboxResponse>(response, cancellationToken)
             ?? throw new InvalidOperationException("The expected mailbox was not found in the mint response content.");
 
         return new MailboxMintResult.Minted(mailbox);

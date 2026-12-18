@@ -393,15 +393,13 @@ public class DataClientTests
             platformRequest.Headers.GetValues(StoragePreconditionHeaders.IfInstanceVersionMatchHeaderName).Single()
         );
         var requestJson = Newtonsoft.Json.Linq.JObject.Parse(requestBody!);
-        Assert.All(
-            requestJson.Properties(),
-            property =>
-                Assert.True(
-                    property.Value.Type == Newtonsoft.Json.Linq.JTokenType.Null
-                        || property.Value is Newtonsoft.Json.Linq.JContainer { Count: 0 }
-                        || property.Value.Type == Newtonsoft.Json.Linq.JTokenType.Boolean && !(bool)property.Value!,
-                    $"The lookup sends {property.Name}: {property.Value}"
-                )
+        Assert.All(requestJson.Properties(), property =>
+            Assert.True(
+                property.Value.Type == Newtonsoft.Json.Linq.JTokenType.Null
+                    || property.Value is Newtonsoft.Json.Linq.JContainer { Count: 0 }
+                    || property.Value.Type == Newtonsoft.Json.Linq.JTokenType.Boolean && !(bool)property.Value!,
+                $"The lookup sends {property.Name}: {property.Value}"
+            )
         );
     }
 

@@ -513,34 +513,32 @@ public class PdfServiceTaskUtilsTests
         );
     }
 
-    private static string ServiceTask(string id, string taskType, string config = "") =>
-        $"""
-                <bpmn:serviceTask id="{id}" name="{id}">
-                  <bpmn:extensionElements>
-                    <altinn:taskExtension>
-                      <altinn:taskType>{taskType}</altinn:taskType>
-                      {config}
-                    </altinn:taskExtension>
-                  </bpmn:extensionElements>
-                </bpmn:serviceTask>
+    private static string ServiceTask(string id, string taskType, string config = "") => $"""
+            <bpmn:serviceTask id="{id}" name="{id}">
+              <bpmn:extensionElements>
+                <altinn:taskExtension>
+                  <altinn:taskType>{taskType}</altinn:taskType>
+                  {config}
+                </altinn:taskExtension>
+              </bpmn:extensionElements>
+            </bpmn:serviceTask>
 
-            """;
+        """;
 
-    private static string Process(params string[] serviceTasks) =>
-        $"""
-            <?xml version="1.0" encoding="UTF-8"?>
-            <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:altinn="http://altinn.no/process" id="Definitions_1">
-              <bpmn:process id="Altinn_Process_Definition" isExecutable="true">
-                <bpmn:startEvent id="StartEvent_1" />
-                <bpmn:task id="Task_1">
-                  <bpmn:extensionElements>
-                    <altinn:taskExtension>
-                      <altinn:taskType>data</altinn:taskType>
-                    </altinn:taskExtension>
-                  </bpmn:extensionElements>
-                </bpmn:task>
-            {string.Concat(serviceTasks)}    <bpmn:endEvent id="EndEvent_1" />
-              </bpmn:process>
-            </bpmn:definitions>
-            """;
+    private static string Process(params string[] serviceTasks) => $"""
+        <?xml version="1.0" encoding="UTF-8"?>
+        <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:altinn="http://altinn.no/process" id="Definitions_1">
+          <bpmn:process id="Altinn_Process_Definition" isExecutable="true">
+            <bpmn:startEvent id="StartEvent_1" />
+            <bpmn:task id="Task_1">
+              <bpmn:extensionElements>
+                <altinn:taskExtension>
+                  <altinn:taskType>data</altinn:taskType>
+                </altinn:taskExtension>
+              </bpmn:extensionElements>
+            </bpmn:task>
+        {string.Concat(serviceTasks)}    <bpmn:endEvent id="EndEvent_1" />
+          </bpmn:process>
+        </bpmn:definitions>
+        """;
 }

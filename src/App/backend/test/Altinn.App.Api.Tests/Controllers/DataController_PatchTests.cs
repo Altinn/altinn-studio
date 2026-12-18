@@ -409,9 +409,8 @@ public class DataControllerPatchTests : ApiTestBase
         string instanceSelfLink = $"https://localhost/{Org}/{App}/instances/{instance.Id}";
         Assert.Equal(instanceSelfLink, instance.SelfLinks?.Apps);
         Assert.NotEmpty(instance.Data);
-        Assert.All(
-            instance.Data,
-            dataElement => Assert.Equal($"{instanceSelfLink}/data/{dataElement.Id}", dataElement.SelfLinks?.Apps)
+        Assert.All(instance.Data, dataElement =>
+            Assert.Equal($"{instanceSelfLink}/data/{dataElement.Id}", dataElement.SelfLinks?.Apps)
         );
     }
 
@@ -1484,9 +1483,7 @@ public class DataControllerPatchTests : ApiTestBase
             await GetClient().PatchAsync(url, updateDataElementContent);
         };
         // Not sure why the exception propagates out of the api call in WebApplicationFactory.
-        (await action.Should().ThrowAsync<Exception>())
-            .Which.Message.Should()
-            .Contain("changed by validators");
+        (await action.Should().ThrowAsync<Exception>()).Which.Message.Should().Contain("changed by validators");
     }
 
     private sealed class ConcurrentPatchDataWriteProcessor(ApiTestStorageMetadata storageMetadata) : IDataWriteProcessor

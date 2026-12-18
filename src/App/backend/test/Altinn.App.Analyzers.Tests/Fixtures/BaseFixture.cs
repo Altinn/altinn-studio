@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using Buildalyzer;
 using Buildalyzer.Environment;
+using Buildalyzer.IO;
 using Buildalyzer.Workspaces;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
@@ -53,13 +54,13 @@ public abstract class BaseFixture : IDisposable
             Workspace.WorkspaceChanged += (sender, args) => Output.WriteLine("Workspace changed: {0}", args.Kind);
             Workspace.WorkspaceFailed += (sender, args) => Output.WriteLine("Workspace failed: {0}", args.Diagnostic);
 
-            var analyzer = manager.GetProject(projectFilePath);
+            var analyzer = manager.GetProject(IOPath.Parse(Path.GetFullPath(projectFilePath)));
+            Assert.NotNull(analyzer);
             var options = new EnvironmentOptions();
             var results = analyzer.Build(options);
-            var result =
-                results
-                    .OrderByDescending(r => !string.IsNullOrWhiteSpace(r.TargetFramework))
-                    .FirstOrDefault(r => r.Succeeded)
+            var result = results
+                .OrderByDescending(r => !string.IsNullOrWhiteSpace(r.TargetFramework))
+                .FirstOrDefault(r => r.Succeeded)
                 ?? results.First();
             Assert.True(result.Succeeded, log.ToString());
             Project = result.AddToWorkspace(Workspace, addProjectReferences: true);

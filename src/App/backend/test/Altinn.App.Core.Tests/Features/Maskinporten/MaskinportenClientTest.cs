@@ -653,9 +653,8 @@ public class MaskinportenClientTests
         await using var fixture = Fixture.Create();
         var client = fixture.Client();
         const string expectedIssuer = "https://issuer.maskinporten.no/";
-        var fetchCount = SetupWellKnownEndpoint(
-            fixture,
-            (_, _) => Task.FromResult(WellKnownSuccessResponse(expectedIssuer))
+        var fetchCount = SetupWellKnownEndpoint(fixture, (_, _) =>
+            Task.FromResult(WellKnownSuccessResponse(expectedIssuer))
         );
 
         // Act
@@ -677,9 +676,8 @@ public class MaskinportenClientTests
         const string issuer1 = "https://issuer1.maskinporten.no/";
         const string issuer2 = "https://issuer2.maskinporten.no/";
         var currentIssuer = issuer1;
-        var fetchCount = SetupWellKnownEndpoint(
-            fixture,
-            (_, _) => Task.FromResult(WellKnownSuccessResponse(currentIssuer))
+        var fetchCount = SetupWellKnownEndpoint(fixture, (_, _) =>
+            Task.FromResult(WellKnownSuccessResponse(currentIssuer))
         );
 
         // Act - even if the server starts reporting a different issuer, the first value sticks
@@ -738,9 +736,8 @@ public class MaskinportenClientTests
         var client = fixture.Client();
         const string expectedIssuer = "https://issuer.maskinporten.no/";
         var shouldFail = true;
-        var fetchCount = SetupWellKnownEndpoint(
-            fixture,
-            (_, _) => Task.FromResult(shouldFail ? WellKnownErrorResponse() : WellKnownSuccessResponse(expectedIssuer))
+        var fetchCount = SetupWellKnownEndpoint(fixture, (_, _) =>
+            Task.FromResult(shouldFail ? WellKnownErrorResponse() : WellKnownSuccessResponse(expectedIssuer))
         );
 
         // Act
@@ -787,15 +784,12 @@ public class MaskinportenClientTests
         const string expectedIssuer = "https://issuer.maskinporten.no/";
         var fetchEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var fetchGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var fetchCount = SetupWellKnownEndpoint(
-            fixture,
-            async (_, _) =>
-            {
-                fetchEntered.TrySetResult();
-                await fetchGate.Task.WaitAsync(TimeSpan.FromSeconds(10));
-                return WellKnownSuccessResponse(expectedIssuer);
-            }
-        );
+        var fetchCount = SetupWellKnownEndpoint(fixture, async (_, _) =>
+        {
+            fetchEntered.TrySetResult();
+            await fetchGate.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            return WellKnownSuccessResponse(expectedIssuer);
+        });
 
         // Act - the first caller enters the fetch and blocks on the gate; the rest queue behind the lock
         var first = client.GetAudienceFromWellKnown().AsTask();
@@ -817,15 +811,12 @@ public class MaskinportenClientTests
         var client = fixture.Client();
         var fetchEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var fetchGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var fetchCount = SetupWellKnownEndpoint(
-            fixture,
-            async (_, _) =>
-            {
-                fetchEntered.TrySetResult();
-                await fetchGate.Task.WaitAsync(TimeSpan.FromSeconds(10));
-                return WellKnownErrorResponse();
-            }
-        );
+        var fetchCount = SetupWellKnownEndpoint(fixture, async (_, _) =>
+        {
+            fetchEntered.TrySetResult();
+            await fetchGate.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            return WellKnownErrorResponse();
+        });
 
         // Act - the first caller's fetch fails; the queued callers re-check inside the lock,
         // find themselves inside the freshly stamped retry window, and fall back without fetching
@@ -849,17 +840,14 @@ public class MaskinportenClientTests
         const string expectedIssuer = "https://issuer.maskinporten.no/";
         var gated = true;
         var fetchEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var fetchCount = SetupWellKnownEndpoint(
-            fixture,
-            async (_, cancellationToken) =>
-            {
-                if (!gated)
-                    return WellKnownSuccessResponse(expectedIssuer);
-                fetchEntered.TrySetResult();
-                await Task.Delay(Timeout.Infinite, cancellationToken);
-                throw new UnreachableException();
-            }
-        );
+        var fetchCount = SetupWellKnownEndpoint(fixture, async (_, cancellationToken) =>
+        {
+            if (!gated)
+                return WellKnownSuccessResponse(expectedIssuer);
+            fetchEntered.TrySetResult();
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            throw new UnreachableException();
+        });
 
         // Act - cancel the caller mid-fetch
         using var cts = new CancellationTokenSource();
@@ -885,9 +873,8 @@ public class MaskinportenClientTests
         await using var fixture = Fixture.Create();
         var client = fixture.Client();
         const string expectedIssuer = "https://issuer.maskinporten.no/";
-        var fetchCount = SetupWellKnownEndpoint(
-            fixture,
-            (_, _) => Task.FromResult(WellKnownSuccessResponse(expectedIssuer))
+        var fetchCount = SetupWellKnownEndpoint(fixture, (_, _) =>
+            Task.FromResult(WellKnownSuccessResponse(expectedIssuer))
         );
 
         // Act
@@ -913,16 +900,10 @@ public class MaskinportenClientTests
         // fine. It must be treated as a failed fetch, never cached or minted as the `aud` claim.
         await using var fixture = Fixture.Create();
         var client = fixture.Client();
-        var fetchCount = SetupWellKnownEndpoint(
-            fixture,
-            (_, _) =>
-                Task.FromResult(
-                    new HttpResponseMessage
-                    {
-                        StatusCode = HttpStatusCode.OK,
-                        Content = new StringContent(responseBody),
-                    }
-                )
+        var fetchCount = SetupWellKnownEndpoint(fixture, (_, _) =>
+            Task.FromResult(
+                new HttpResponseMessage { StatusCode = HttpStatusCode.OK, Content = new StringContent(responseBody) }
+            )
         );
 
         // Act
@@ -951,18 +932,15 @@ public class MaskinportenClientTests
         var client = fixture.ClientWithOptions(optionsMonitor.Object);
 
         var requestedUrls = new List<Uri>();
-        var fetchCount = SetupWellKnownEndpoint(
-            fixture,
-            (request, _) =>
-            {
-                lock (requestedUrls)
-                    requestedUrls.Add(request.RequestUri!);
-                var issuer = request.RequestUri!.ToString().StartsWith(authorityA, StringComparison.Ordinal)
-                    ? issuerA
-                    : issuerB;
-                return Task.FromResult(WellKnownSuccessResponse(issuer));
-            }
-        );
+        var fetchCount = SetupWellKnownEndpoint(fixture, (request, _) =>
+        {
+            lock (requestedUrls)
+                requestedUrls.Add(request.RequestUri!);
+            var issuer = request.RequestUri!.ToString().StartsWith(authorityA, StringComparison.Ordinal)
+                ? issuerA
+                : issuerB;
+            return Task.FromResult(WellKnownSuccessResponse(issuer));
+        });
 
         // Act
         var result1 = await client.GetAudienceFromWellKnown();
@@ -989,9 +967,8 @@ public class MaskinportenClientTests
         // within the retry interval of DateTimeOffset.MinValue must not read as "recently failed" at startup.
         await using var fixture = Fixture.Create();
         const string expectedIssuer = "https://issuer.maskinporten.no/";
-        var fetchCount = SetupWellKnownEndpoint(
-            fixture,
-            (_, _) => Task.FromResult(WellKnownSuccessResponse(expectedIssuer))
+        var fetchCount = SetupWellKnownEndpoint(fixture, (_, _) =>
+            Task.FromResult(WellKnownSuccessResponse(expectedIssuer))
         );
         var optionsMonitor = new Mock<IOptionsMonitor<MaskinportenSettings>>();
         optionsMonitor.Setup(x => x.CurrentValue).Returns(Fixture.DefaultSettings);
@@ -1054,14 +1031,11 @@ public class MaskinportenClientTests
         await using var fixture = Fixture.Create();
         const string expectedIssuer = "https://issuer.maskinporten.no/";
         var firstRound = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var fetchCount = SetupWellKnownEndpoint(
-            fixture,
-            (_, _) =>
-            {
-                firstRound.TrySetResult();
-                return Task.FromResult(WellKnownSuccessResponse(expectedIssuer));
-            }
-        );
+        var fetchCount = SetupWellKnownEndpoint(fixture, (_, _) =>
+        {
+            firstRound.TrySetResult();
+            return Task.FromResult(WellKnownSuccessResponse(expectedIssuer));
+        });
         using var service = RefreshService(fixture);
 
         // Act - the refresh signals from inside the fetch, which it performs while holding the client's
@@ -1087,18 +1061,15 @@ public class MaskinportenClientTests
         var fetches = 0;
         var firstRound = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var secondRound = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var fetchCount = SetupWellKnownEndpoint(
-            fixture,
-            (_, _) =>
-            {
-                var n = Interlocked.Increment(ref fetches);
-                if (n == 1)
-                    firstRound.TrySetResult();
-                if (n == 2)
-                    secondRound.TrySetResult();
-                return Task.FromResult(WellKnownSuccessResponse(currentIssuer));
-            }
-        );
+        var fetchCount = SetupWellKnownEndpoint(fixture, (_, _) =>
+        {
+            var n = Interlocked.Increment(ref fetches);
+            if (n == 1)
+                firstRound.TrySetResult();
+            if (n == 2)
+                secondRound.TrySetResult();
+            return Task.FromResult(WellKnownSuccessResponse(currentIssuer));
+        });
         using var service = RefreshService(fixture);
 
         // Act
@@ -1137,20 +1108,17 @@ public class MaskinportenClientTests
         var fetches = 0;
         var firstRound = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var secondRound = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var fetchCount = SetupWellKnownEndpoint(
-            fixture,
-            (_, _) =>
-            {
-                // The fetch number decides the response, not a flag the test flips: the test resumes as
-                // soon as a round signals, which can be before this handler has built its response.
-                var n = Interlocked.Increment(ref fetches);
-                if (n == 1)
-                    firstRound.TrySetResult();
-                if (n == 2)
-                    secondRound.TrySetResult();
-                return Task.FromResult(n == 1 ? WellKnownSuccessResponse(expectedIssuer) : WellKnownErrorResponse());
-            }
-        );
+        var fetchCount = SetupWellKnownEndpoint(fixture, (_, _) =>
+        {
+            // The fetch number decides the response, not a flag the test flips: the test resumes as
+            // soon as a round signals, which can be before this handler has built its response.
+            var n = Interlocked.Increment(ref fetches);
+            if (n == 1)
+                firstRound.TrySetResult();
+            if (n == 2)
+                secondRound.TrySetResult();
+            return Task.FromResult(n == 1 ? WellKnownSuccessResponse(expectedIssuer) : WellKnownErrorResponse());
+        });
         var logger = new RecordingLogger<MaskinportenWellKnownRefreshService>();
         using var service = RefreshService(fixture, logger);
 
@@ -1176,9 +1144,8 @@ public class MaskinportenClientTests
         var client = fixture.Client();
         const string expectedIssuer = "https://issuer.maskinporten.no/";
         var shouldFail = true;
-        var fetchCount = SetupWellKnownEndpoint(
-            fixture,
-            (_, _) => Task.FromResult(shouldFail ? WellKnownErrorResponse() : WellKnownSuccessResponse(expectedIssuer))
+        var fetchCount = SetupWellKnownEndpoint(fixture, (_, _) =>
+            Task.FromResult(shouldFail ? WellKnownErrorResponse() : WellKnownSuccessResponse(expectedIssuer))
         );
 
         // Act - a failed background refresh propagates to the caller (the hosted service)...
@@ -1205,9 +1172,8 @@ public class MaskinportenClientTests
         const string issuer2 = "https://issuer2.maskinporten.no/";
         const string issuer3 = "https://issuer3.maskinporten.no/";
         var currentIssuer = issuer1;
-        var fetchCount = SetupWellKnownEndpoint(
-            fixture,
-            (_, _) => Task.FromResult(WellKnownSuccessResponse(currentIssuer))
+        var fetchCount = SetupWellKnownEndpoint(fixture, (_, _) =>
+            Task.FromResult(WellKnownSuccessResponse(currentIssuer))
         );
         var logger = new RecordingLogger<MaskinportenClient>();
         var currentSettings = Fixture.DefaultSettings with { Authority = authorityA };
@@ -1221,10 +1187,7 @@ public class MaskinportenClientTests
 
         // A hot-reloaded Authority resolving to a different issuer is an authority change, not an issuer
         // change - warning about it would send an operator into the wrong investigation
-        currentSettings = currentSettings with
-        {
-            Authority = authorityB,
-        };
+        currentSettings = currentSettings with { Authority = authorityB };
         currentIssuer = issuer2;
         await client.RefreshWellKnownIssuer(CancellationToken.None);
         Assert.DoesNotContain(logger.Snapshot(), entry => entry.Level >= LogLevel.Warning);
@@ -1246,9 +1209,8 @@ public class MaskinportenClientTests
         // throws OptionsValidationException, which the service must swallow at Debug level. Localtest is
         // covered separately, by the gate.
         await using var fixture = Fixture.Create(configureMaskinporten: false);
-        var fetchCount = SetupWellKnownEndpoint(
-            fixture,
-            (_, _) => Task.FromResult(WellKnownSuccessResponse("https://issuer.maskinporten.no/"))
+        var fetchCount = SetupWellKnownEndpoint(fixture, (_, _) =>
+            Task.FromResult(WellKnownSuccessResponse("https://issuer.maskinporten.no/"))
         );
         var skipLogged = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var logger = new RecordingLogger<MaskinportenWellKnownRefreshService>(onEntry: () => skipLogged.TrySetResult());
@@ -1275,9 +1237,8 @@ public class MaskinportenClientTests
         // the refresh loop, and a skipped refresh cannot be mistaken for a missing configuration
         await using var fixture = Fixture.Create();
         const string expectedIssuer = "https://issuer.maskinporten.no/";
-        var fetchCount = SetupWellKnownEndpoint(
-            fixture,
-            (_, _) => Task.FromResult(WellKnownSuccessResponse(expectedIssuer))
+        var fetchCount = SetupWellKnownEndpoint(fixture, (_, _) =>
+            Task.FromResult(WellKnownSuccessResponse(expectedIssuer))
         );
         var logger = new RecordingLogger<MaskinportenWellKnownRefreshService>();
         using var service = RefreshService(fixture, logger, hostName: LocaltestHostName);
@@ -1339,15 +1300,12 @@ public class MaskinportenClientTests
         // Arrange
         await using var fixture = Fixture.Create();
         var fetchEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var fetchCount = SetupWellKnownEndpoint(
-            fixture,
-            async (_, cancellationToken) =>
-            {
-                fetchEntered.TrySetResult();
-                await Task.Delay(Timeout.Infinite, cancellationToken);
-                throw new UnreachableException();
-            }
-        );
+        var fetchCount = SetupWellKnownEndpoint(fixture, async (_, cancellationToken) =>
+        {
+            fetchEntered.TrySetResult();
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            throw new UnreachableException();
+        });
         using var service = RefreshService(fixture);
 
         // Act - stop the host while the first variant's fetch is in flight

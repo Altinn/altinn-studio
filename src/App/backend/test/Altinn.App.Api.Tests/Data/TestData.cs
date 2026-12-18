@@ -303,8 +303,7 @@ public static class TestData
     )
     {
         string path = GetInstancePath(org, app, instanceOwnerPartyId, instanceGuid);
-        JsonNode root =
-            JsonNode.Parse(await File.ReadAllTextAsync(path))
+        JsonNode root = JsonNode.Parse(await File.ReadAllTextAsync(path))
             ?? throw new InvalidOperationException(
                 $"Unable to parse test instance {instanceOwnerPartyId}/{instanceGuid}."
             );
@@ -326,8 +325,7 @@ public static class TestData
     )
     {
         string path = GetInstancePath(org, app, instanceOwnerPartyId, instanceGuid);
-        JsonNode root =
-            JsonNode.Parse(await File.ReadAllTextAsync(path))
+        JsonNode root = JsonNode.Parse(await File.ReadAllTextAsync(path))
             ?? throw new InvalidOperationException(
                 $"Unable to parse test instance {instanceOwnerPartyId}/{instanceGuid}."
             );

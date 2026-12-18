@@ -134,8 +134,7 @@ public class DataController : ControllerBase
         );
         if (response.Success)
         {
-            var dataElement =
-                response.Ok.Instance.Data.Find(d => Guid.Parse(d.Id) == response.Ok.NewDataElementId)
+            var dataElement = response.Ok.Instance.Data.Find(d => Guid.Parse(d.Id) == response.Ok.NewDataElementId)
                 ?? throw new InvalidOperationException("Data element not found in instance after creation");
             return Created(dataElement.SelfLinks.Apps, dataElement);
         }
@@ -393,8 +392,8 @@ public class DataController : ControllerBase
 
             SelfLinkHelper.SetInstanceAppSelfLinks(instance, Request);
 
-            var newDataElement =
-                change.DataElement ?? throw new InvalidOperationException("The change was not updated while saving");
+            var newDataElement = change.DataElement
+                ?? throw new InvalidOperationException("The change was not updated while saving");
             return new DataPostResponse
             {
                 Instance = instance,
@@ -794,8 +793,7 @@ public class DataController : ControllerBase
                 return Problem(accessProblem);
             }
 
-            var taskId =
-                instance.Process?.CurrentTask?.ElementId
+            var taskId = instance.Process?.CurrentTask?.ElementId
                 ?? throw new InvalidOperationException("Instance have no process");
 
             var dataMutator = await _instanceDataUnitOfWorkInitializer.Init(instance, versions, taskId, language);

@@ -257,9 +257,8 @@ public class AuthenticatedTests
     public async Task App_Callback_ActsForTheUserItsActorNames()
     {
         var profile = new UserProfile { UserId = 1337, Email = "ola@example.com" };
-        var app = TestAuthentication.GetAppAuthentication(
-            _callbackActor,
-            getUserProfile: userId => Task.FromResult<UserProfile?>(userId == 1337 ? profile : null)
+        var app = TestAuthentication.GetAppAuthentication(_callbackActor, getUserProfile: userId =>
+            Task.FromResult<UserProfile?>(userId == 1337 ? profile : null)
         );
 
         var user = Assert.IsType<InitiatingClient.User>(app.OnBehalfOf);

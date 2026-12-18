@@ -91,8 +91,7 @@ internal sealed partial class BackendTextResource
         foreach (Match match in PlaceholderRegex().Matches(text))
         {
             var name = match.Groups[1].Value;
-            var variable =
-                Variables.FirstOrDefault(candidate => candidate.Name == name)
+            var variable = Variables.FirstOrDefault(candidate => candidate.Name == name)
                 ?? throw new InvalidOperationException($"Text resource '{Key}' uses {{{name}}}, which is no variable");
 
             segments.Add(text[segmentStart..match.Index]);

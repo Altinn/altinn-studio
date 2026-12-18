@@ -53,18 +53,15 @@ public sealed partial class AltinnTestAppFixture : BaseFixture
             throw new InvalidOperationException("Fixture not initialized");
 
         DocumentId? addedDocumentId = null;
-        var modification = new ProjectModification(
-            this,
-            action: () =>
+        var modification = new ProjectModification(this, action: () =>
+        {
+            var project = Workspace.CurrentSolution.GetProject(Project!.Id);
+            if (addedDocumentId is not null && project?.GetDocument(addedDocumentId) is not null)
             {
-                var project = Workspace.CurrentSolution.GetProject(Project!.Id);
-                if (addedDocumentId is not null && project?.GetDocument(addedDocumentId) is not null)
-                {
-                    Assert.True(Workspace.TryApplyChanges(project.RemoveDocument(addedDocumentId).Solution));
-                }
-                Project = Workspace.CurrentSolution.GetProject(Project.Id)!;
+                Assert.True(Workspace.TryApplyChanges(project.RemoveDocument(addedDocumentId).Solution));
             }
-        );
+            Project = Workspace.CurrentSolution.GetProject(Project.Id)!;
+        });
 
         var doc = Project.AddDocument(
             content.FilePath,

@@ -65,16 +65,13 @@ public class JsonHelperTests
     public async Task InitializingPropertiesLeadsToNoDiff()
     {
         var data = new TestModel();
-        var diff = await DoTest(
-            data,
-            (model) =>
-            {
-                model.ListTest = new();
-                model.PrimitiveList = new();
-                model.NullableListTest = new();
-                return true;
-            }
-        );
+        var diff = await DoTest(data, (model) =>
+        {
+            model.ListTest = new();
+            model.PrimitiveList = new();
+            model.NullableListTest = new();
+            return true;
+        });
 
         diff.Should().BeNull();
     }
@@ -83,14 +80,11 @@ public class JsonHelperTests
     public async Task InitializingNonNullablePropertiesCreatesDiff()
     {
         var data = new TestModel();
-        var diff = await DoTest(
-            data,
-            (model) =>
-            {
-                model.RecursiveTest = new();
-                return true;
-            }
-        );
+        var diff = await DoTest(data, (model) =>
+        {
+            model.RecursiveTest = new();
+            return true;
+        });
 
         // Not sure if RecursiveTest should be null here, but apparently it does not hurt
         diff.Should()
@@ -108,14 +102,11 @@ public class JsonHelperTests
     public async Task NullIsNotZero()
     {
         var data = new TestModel() { NullableIntTest = null };
-        var diff = await DoTest(
-            data,
-            (model) =>
-            {
-                model.NullableIntTest = 0;
-                return true;
-            }
-        );
+        var diff = await DoTest(data, (model) =>
+        {
+            model.NullableIntTest = 0;
+            return true;
+        });
 
         diff.Should().Contain("NullableIntTest", 0);
         diff.Should().HaveCount(1);
@@ -125,14 +116,11 @@ public class JsonHelperTests
     public async Task ZeroIsNotNull()
     {
         var data = new TestModel() { NullableIntTest = 0 };
-        var diff = await DoTest(
-            data,
-            (model) =>
-            {
-                model.NullableIntTest = null;
-                return true;
-            }
-        );
+        var diff = await DoTest(data, (model) =>
+        {
+            model.NullableIntTest = null;
+            return true;
+        });
 
         diff.Should().Contain("NullableIntTest", null);
         diff.Should().HaveCount(1);
@@ -142,14 +130,11 @@ public class JsonHelperTests
     public async Task TestSystemTextJsonAnnotation()
     {
         var data = new TestModel() { NotJsonPropertyNameTest = "Original Value" };
-        var diff = await DoTest(
-            data,
-            (model) =>
-            {
-                model.NotJsonPropertyNameTest = "New Value";
-                return true;
-            }
-        );
+        var diff = await DoTest(data, (model) =>
+        {
+            model.NotJsonPropertyNameTest = "New Value";
+            return true;
+        });
 
         diff.Should().Equal(new Dictionary<string, object?> { { "jsonPropertyName", "New Value" } });
     }
@@ -164,19 +149,16 @@ public class JsonHelperTests
     {
         var data = new TestModel() { RecursiveTest = new(), PrimitiveList = new() };
 
-        var diff = await DoTest(
-            data,
-            (model) =>
-            {
-                model.IntegerTest = value;
-                model.NullableIntTest = value;
-                model.RecursiveTest ??= new();
-                model.RecursiveTest.IntegerTest = value;
-                model.PrimitiveList ??= new();
-                model.PrimitiveList.Add(value);
-                return true;
-            }
-        );
+        var diff = await DoTest(data, (model) =>
+        {
+            model.IntegerTest = value;
+            model.NullableIntTest = value;
+            model.RecursiveTest ??= new();
+            model.RecursiveTest.IntegerTest = value;
+            model.PrimitiveList ??= new();
+            model.PrimitiveList.Add(value);
+            return true;
+        });
 
         diff.Should()
             .BeEquivalentTo(
@@ -216,21 +198,18 @@ public class JsonHelperTests
             ListTest = new() { new() },
             NullableListTest = new() { new() },
         };
-        var diff = await DoTest(
-            data,
-            (model) =>
-            {
-                model.DecimalTest = value;
-                model.NullableDecimalTest = value;
-                model.RecursiveTest ??= new();
-                model.RecursiveTest.DecimalTest = value;
-                model.NullableListTest ??= new();
-                model.NullableListTest[0].DecimalTest = value;
-                model.ListTest ??= new();
-                model.ListTest[0].DecimalTest = value;
-                return true;
-            }
-        );
+        var diff = await DoTest(data, (model) =>
+        {
+            model.DecimalTest = value;
+            model.NullableDecimalTest = value;
+            model.RecursiveTest ??= new();
+            model.RecursiveTest.DecimalTest = value;
+            model.NullableListTest ??= new();
+            model.NullableListTest[0].DecimalTest = value;
+            model.ListTest ??= new();
+            model.ListTest[0].DecimalTest = value;
+            return true;
+        });
 
         // casting is weird (the current implementation of diff returns System.Numerics.BigInteger for large numbers)
         Func<object, bool> isMatch = x => (decimal?)(dynamic?)x == value;

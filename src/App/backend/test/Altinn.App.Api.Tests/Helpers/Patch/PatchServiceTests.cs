@@ -317,7 +317,7 @@ public sealed class PatchServiceTests : IDisposable
                 logger.Log(
                     LogLevel.Debug,
                     It.IsAny<EventId>(),
-                    It.Is<It.IsAnyType>((value, _) => value.ToString()!.Contains("current version is unavailable")),
+                    It.Is<It.IsAnyType>((value, _) => value!.ToString()!.Contains("current version is unavailable")),
                     It.IsAny<Exception?>(),
                     It.IsAny<Func<It.IsAnyType, Exception?, string>>()
                 ),

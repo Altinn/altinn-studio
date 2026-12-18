@@ -30,8 +30,7 @@ public class ConfigureMvcJsonOptions : IConfigureOptions<MvcOptions>
     /// <param name="options">The <see cref="MvcOptions"/> to configure.</param>
     public void Configure(MvcOptions options)
     {
-        var defaultJsonFormatter =
-            options.OutputFormatters.OfType<SystemTextJsonOutputFormatter>().FirstOrDefault()
+        var defaultJsonFormatter = options.OutputFormatters.OfType<SystemTextJsonOutputFormatter>().FirstOrDefault()
             ?? throw new InvalidOperationException("Could not find the default JSON output formatter");
 
         var indexOfDefaultJsonFormatter = options.OutputFormatters.IndexOf(defaultJsonFormatter);

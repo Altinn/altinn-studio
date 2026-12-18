@@ -39,8 +39,8 @@ internal sealed class UserTokenProvider : IUserTokenProvider
     /// <returns>The JSON Web Token of the current user.</returns>
     public string GetUserToken()
     {
-        HttpContext context =
-            _httpContextAccessor.HttpContext ?? throw new InvalidOperationException("No HTTP context available");
+        HttpContext context = _httpContextAccessor.HttpContext
+            ?? throw new InvalidOperationException("No HTTP context available");
         bool isLocaltest = _runtimeEnvironment.IsLocaltestPlatform() && !_generalSettings.CurrentValue.IsTest;
         return RequestToken.Caller(context, _appSettings.CurrentValue.RuntimeCookieName, isLocaltest);
     }

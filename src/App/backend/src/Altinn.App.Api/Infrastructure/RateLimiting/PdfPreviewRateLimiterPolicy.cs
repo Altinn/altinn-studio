@@ -36,14 +36,11 @@ internal sealed class PdfPreviewRateLimiterPolicy(IOptions<PdfGeneratorSettings>
         }
 
         // A single partition, so previews of all instances share the limit
-        return RateLimitPartition.GetFixedWindowLimiter(
-            Name,
-            _ => new FixedWindowRateLimiterOptions
-            {
-                PermitLimit = limit.PermitLimit,
-                Window = limit.Window,
-                QueueLimit = limit.QueueLimit,
-            }
-        );
+        return RateLimitPartition.GetFixedWindowLimiter(Name, _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = limit.PermitLimit,
+            Window = limit.Window,
+            QueueLimit = limit.QueueLimit,
+        });
     }
 }

@@ -95,8 +95,7 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
     {
         using var activity = _telemetry?.StartInsertFormDataActivity(instance);
         var appMetadata = _appMetadata.ApplicationMetadata;
-        var dataType =
-            appMetadata.DataTypes.Find(d => d.Id == dataTypeId)
+        var dataType = appMetadata.DataTypes.Find(d => d.Id == dataTypeId)
             ?? throw new InvalidOperationException($"Data type {dataTypeId} not found in applicationmetadata.json");
 
         var (data, contentType) = _modelSerializationService.SerializeToStorage(dataToSerialize, dataType, null);
@@ -191,8 +190,7 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
 
         var appMetadata = _appMetadata.ApplicationMetadata;
 
-        var dataType =
-            appMetadata.DataTypes.Find(d => d.Id == dataElement.DataType)
+        var dataType = appMetadata.DataTypes.Find(d => d.Id == dataElement.DataType)
             ?? throw new InvalidOperationException(
                 $"Data type {dataElement.DataType} not found in applicationmetadata.json"
             );
@@ -345,8 +343,7 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
         using var activity = _telemetry?.StartGetFormDataActivity(instance);
 
         var appMetadata = _appMetadata.ApplicationMetadata;
-        var dataType =
-            appMetadata.DataTypes.Find(d => d.Id == dataElement.DataType)
+        var dataType = appMetadata.DataTypes.Find(d => d.Id == dataElement.DataType)
             ?? throw new InvalidOperationException(
                 $"Data type {dataElement.DataType} not found in applicationmetadata.json"
             );
@@ -450,8 +447,7 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
         if (response.StatusCode == HttpStatusCode.OK)
         {
             string instanceData = await response.Content.ReadAsStringAsync(cts.Token);
-            dataList =
-                JsonConvert.DeserializeObject<DataElementList>(instanceData)
+            dataList = JsonConvert.DeserializeObject<DataElementList>(instanceData)
                 ?? throw new JsonException("Could not deserialize DataElementList");
 
             ExtractAttachments(dataList.DataElements, attachmentList);

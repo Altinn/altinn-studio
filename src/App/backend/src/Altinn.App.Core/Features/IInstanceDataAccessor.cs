@@ -141,8 +141,8 @@ public static class IInstanceDataAccessorExtensions
     public static DataType GetDataType(this IInstanceDataAccessor dataAccessor, string dataTypeId)
     {
         return dataAccessor.DataTypes.FirstOrDefault(dataType =>
-                dataTypeId.Equals(dataType.Id, StringComparison.Ordinal)
-            )
+            dataTypeId.Equals(dataType.Id, StringComparison.Ordinal)
+        )
             ?? throw new InvalidOperationException(
                 $"Data type {dataTypeId} not found in applicationmetadata.json (found: {string.Join(", ", dataAccessor.DataTypes.Select(d => d.Id))})"
             );

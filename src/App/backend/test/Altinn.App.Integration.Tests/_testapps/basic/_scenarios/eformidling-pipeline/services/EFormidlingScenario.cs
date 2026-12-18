@@ -88,14 +88,11 @@ public sealed class EFormidlingPipelineEndpoints : IEndpointConfigurator
 {
     public void ConfigureEndpoints(WebApplication app)
     {
-        app.MapPost(
-            "/test/eformidling-pipeline/reset",
-            () =>
-            {
-                EFormidlingRunCounter.Reset();
-                return Results.Ok();
-            }
-        );
+        app.MapPost("/test/eformidling-pipeline/reset", () =>
+        {
+            EFormidlingRunCounter.Reset();
+            return Results.Ok();
+        });
     }
 }
 

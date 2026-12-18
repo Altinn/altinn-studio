@@ -41,9 +41,8 @@ public class ValidationIssueDataElementAnalyzerTests
         Assert.Equal(2, diagnostics.Count);
         Assert.All(diagnostics, d => Assert.Equal(Diagnostics.Validation.IncompleteIssueLocation.Id, d.Id));
         Assert.All(diagnostics, d => Assert.Equal(DiagnosticSeverity.Warning, d.Severity));
-        Assert.All(
-            diagnostics,
-            d => Assert.StartsWith("This ValidationIssue sets Field but not DataElementId.", d.GetMessage())
+        Assert.All(diagnostics, d =>
+            Assert.StartsWith("This ValidationIssue sets Field but not DataElementId.", d.GetMessage())
         );
         await Verify(diagnostics);
     }
@@ -84,9 +83,8 @@ public class ValidationIssueDataElementAnalyzerTests
         Assert.Equal(2, diagnostics.Count);
         Assert.All(diagnostics, d => Assert.Equal(Diagnostics.Validation.IncompleteIssueLocation.Id, d.Id));
         Assert.All(diagnostics, d => Assert.Equal(DiagnosticSeverity.Warning, d.Severity));
-        Assert.All(
-            diagnostics,
-            d => Assert.StartsWith("This ValidationIssue sets RowIndexes but not ComponentId.", d.GetMessage())
+        Assert.All(diagnostics, d =>
+            Assert.StartsWith("This ValidationIssue sets RowIndexes but not ComponentId.", d.GetMessage())
         );
     }
 

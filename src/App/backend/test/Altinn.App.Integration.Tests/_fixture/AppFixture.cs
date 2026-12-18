@@ -504,14 +504,11 @@ public sealed partial class AppFixture : IAsyncDisposable
         await DeleteDirectoryBestEffort(logger, generatedDirectory);
         Directory.CreateDirectory(generatedDirectory);
 
-        CopyDirectory(
-            sourceDirectory,
-            generatedDirectory,
-            static relativePath =>
-                ContainsPathSegment(relativePath, "_packages")
-                || ContainsPathSegment(relativePath, "_shared")
-                || ContainsPathSegment(relativePath, "bin")
-                || ContainsPathSegment(relativePath, "obj")
+        CopyDirectory(sourceDirectory, generatedDirectory, static relativePath =>
+            ContainsPathSegment(relativePath, "_packages")
+            || ContainsPathSegment(relativePath, "_shared")
+            || ContainsPathSegment(relativePath, "bin")
+            || ContainsPathSegment(relativePath, "obj")
         );
 
         await SyncPackages(generatedDirectory, cancellationToken);
@@ -575,17 +572,14 @@ public sealed partial class AppFixture : IAsyncDisposable
 
         var servicesDirectory = Path.Join(scenarioDirectory, "services");
         if (Directory.Exists(servicesDirectory))
-            CopyDirectory(
-                servicesDirectory,
-                Path.Join(appDirectory, "scenario-overrides", "services"),
-                static _ => false
+            CopyDirectory(servicesDirectory, Path.Join(appDirectory, "scenario-overrides", "services"), static _ =>
+                false
             );
     }
 
     private static void PatchApplicationId(string metadataPath, string appId)
     {
-        var metadata =
-            JsonNode.Parse(File.ReadAllText(metadataPath))?.AsObject()
+        var metadata = JsonNode.Parse(File.ReadAllText(metadataPath))?.AsObject()
             ?? throw new InvalidOperationException($"Invalid application metadata JSON in {metadataPath}");
         metadata["id"] = appId;
         File.WriteAllText(metadataPath, metadata.ToJsonString(_jsonSerializerOptionsIndented));

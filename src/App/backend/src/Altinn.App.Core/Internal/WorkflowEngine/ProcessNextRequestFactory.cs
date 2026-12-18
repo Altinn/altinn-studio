@@ -286,12 +286,10 @@ internal sealed class ProcessNextRequestFactory
             prefill,
             notification
         );
-        string fromTaskId =
-            processStateChange.OldProcessState?.CurrentTask?.ElementId
+        string fromTaskId = processStateChange.OldProcessState?.CurrentTask?.ElementId
             ?? processStateChange.NewProcessState?.StartEvent
             ?? "Start event";
-        string toTaskId =
-            processStateChange.NewProcessState?.CurrentTask?.ElementId
+        string toTaskId = processStateChange.NewProcessState?.CurrentTask?.ElementId
             ?? processStateChange.NewProcessState?.EndEvent
             ?? "End event";
 
@@ -486,8 +484,8 @@ internal sealed class ProcessNextRequestFactory
                 // The BPMN element these steps run for, which is the task for every event that has one
                 // and the end event for process end — where CurrentTask is deliberately null, the ended
                 // state having no current task.
-                string? eventElementId =
-                    instanceEvent.ProcessInfo?.CurrentTask?.ElementId ?? instanceEvent.ProcessInfo?.EndEvent;
+                string? eventElementId = instanceEvent.ProcessInfo?.CurrentTask?.ElementId
+                    ?? instanceEvent.ProcessInfo?.EndEvent;
 
                 // Task-end/abandon steps go in the first group, task-start steps in the second.
                 // CommitProcessState goes between them, so each group runs while Storage holds the task it
@@ -560,9 +558,8 @@ internal sealed class ProcessNextRequestFactory
                     {
                         StartPipeline = ResolveProcessTaskPipeline(altinnTaskType, LifecyclePhase.Start),
                         ServiceTask = ResolveServiceTask(serviceTaskType),
-                        StartingHook = FindTaskHook<IOnTaskStartingHandler>(
-                            taskId,
-                            (hook, id) => hook.ShouldRunForTask(id)
+                        StartingHook = FindTaskHook<IOnTaskStartingHandler>(taskId, (hook, id) =>
+                            hook.ShouldRunForTask(id)
                         ),
                         IsInitialTaskStart = isInitialTaskStart,
                         IsInstantiation = isInstantiation,

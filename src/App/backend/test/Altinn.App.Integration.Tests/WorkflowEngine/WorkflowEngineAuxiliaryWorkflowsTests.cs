@@ -88,14 +88,12 @@ public class WorkflowEngineAuxiliaryWorkflowsTests(ITestOutputHelper output, App
             // The primary ExecuteServiceTask ran (and was waited on) in the primary workflow; the
             // MovedToAltinnEvent moved to its own auxiliary workflow.
             workflows = await ListWorkflows(engineClient, ns, collectionKey);
-            EngineWorkflow serviceTaskPrimary = Assert.Single(
-                workflows,
-                w => !IsAuxiliaryWorkflow(w) && w.OperationId.EndsWith("-> Task_Service", StringComparison.Ordinal)
+            EngineWorkflow serviceTaskPrimary = Assert.Single(workflows, w =>
+                !IsAuxiliaryWorkflow(w) && w.OperationId.EndsWith("-> Task_Service", StringComparison.Ordinal)
             );
             Assert.Equal("Completed", serviceTaskPrimary.OverallStatus);
-            EngineWorkflow acquireWorkflow = Assert.Single(
-                workflows,
-                w => w.OperationId == "Process next: Mark instance as processing"
+            EngineWorkflow acquireWorkflow = Assert.Single(workflows, w =>
+                w.OperationId == "Process next: Mark instance as processing"
             );
             Assert.Equal("Completed", acquireWorkflow.OverallStatus);
 
@@ -107,28 +105,24 @@ public class WorkflowEngineAuxiliaryWorkflowsTests(ITestOutputHelper output, App
                 .. workflows.SelectMany(w => w.Steps).Select(s => s.StateOut).OfType<string>(),
             ];
             Assert.NotEmpty(storedStates);
-            Assert.All(
-                storedStates,
-                state =>
-                    Assert.StartsWith(
-                        "enc.v1.",
-                        JsonDocument.Parse(state).RootElement.GetProperty("payload").GetString(),
-                        StringComparison.Ordinal
-                    )
+            Assert.All(storedStates, state =>
+                Assert.StartsWith(
+                    "enc.v1.",
+                    JsonDocument.Parse(state).RootElement.GetProperty("payload").GetString(),
+                    StringComparison.Ordinal
+                )
             );
             Assert.Equal("AcquireProcessingStatus", Assert.Single(acquireWorkflow.Steps).OperationId);
             Assert.DoesNotContain(serviceTaskPrimary.Steps, s => s.OperationId == "AcquireProcessingStatus");
             // A simple IServiceTask's pipeline is one stage, so its one step names item 0.
-            EngineStep executeServiceTaskStep = Assert.Single(
-                serviceTaskPrimary.Steps,
-                s => s.OperationId == "ExecuteServiceTask: 0"
+            EngineStep executeServiceTaskStep = Assert.Single(serviceTaskPrimary.Steps, s =>
+                s.OperationId == "ExecuteServiceTask: 0"
             );
             Assert.Equal("Completed", executeServiceTaskStep.Status);
             Assert.DoesNotContain(serviceTaskPrimary.Steps, s => s.OperationId == "MovedToAltinnEvent");
 
-            EngineWorkflow serviceTaskAuxiliary = Assert.Single(
-                workflows,
-                w => IsAuxiliaryWorkflow(w) && w.OperationId.Contains("-> Task_Service", StringComparison.Ordinal)
+            EngineWorkflow serviceTaskAuxiliary = Assert.Single(workflows, w =>
+                IsAuxiliaryWorkflow(w) && w.OperationId.Contains("-> Task_Service", StringComparison.Ordinal)
             );
             EngineStep movedToStep = Assert.Single(serviceTaskAuxiliary.Steps);
             Assert.Equal("MovedToAltinnEvent", movedToStep.OperationId);
@@ -138,9 +132,8 @@ public class WorkflowEngineAuxiliaryWorkflowsTests(ITestOutputHelper output, App
             // The service task and the transition to the end completed while the event
             // registrations are still running. Process transitions must not wait on those siblings.
             Assert.NotEqual("Completed", serviceTaskAuxiliary.OverallStatus);
-            EngineWorkflow endPrimary = Assert.Single(
-                workflows,
-                w => !IsAuxiliaryWorkflow(w) && w.OperationId.EndsWith("-> EndEvent_1", StringComparison.Ordinal)
+            EngineWorkflow endPrimary = Assert.Single(workflows, w =>
+                !IsAuxiliaryWorkflow(w) && w.OperationId.EndsWith("-> EndEvent_1", StringComparison.Ordinal)
             );
             Assert.Equal("Completed", endPrimary.OverallStatus);
 
@@ -176,9 +169,8 @@ public class WorkflowEngineAuxiliaryWorkflowsTests(ITestOutputHelper output, App
 
             // The key is the engine's own id for the step that raised the event, which is what makes it
             // stable across that step's retries. Matched against the step captured before the release.
-            RegisteredEvent movedToServiceTask = Assert.Single(
-                registeredEvents,
-                e => e.EventType == "app.instance.process.movedTo.Task_Service"
+            RegisteredEvent movedToServiceTask = Assert.Single(registeredEvents, e =>
+                e.EventType == "app.instance.process.movedTo.Task_Service"
             );
             Assert.Equal(movedToStep.DatabaseId.ToString(), movedToServiceTask.IdempotencyKey);
         }

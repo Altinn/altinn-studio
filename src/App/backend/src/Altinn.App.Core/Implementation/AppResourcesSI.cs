@@ -74,8 +74,7 @@ internal sealed class AppResourcesSI : IAppResources
             return Task.FromResult<TextResource?>(null);
         }
 
-        TextResource textResource =
-            Deserialize<TextResource>(bytes.Span, _jsonSerializerOptions)
+        TextResource textResource = Deserialize<TextResource>(bytes.Span, _jsonSerializerOptions)
             ?? throw new System.Text.Json.JsonException("Failed to deserialize text resource");
         textResource.Id = $"{org}-{app}-{language}";
         textResource.Org = org;
@@ -274,8 +273,7 @@ internal sealed class AppResourcesSI : IAppResources
             pages.Add(PageComponent.Parse(document.RootElement, page, folderId));
         }
 
-        var dataType =
-            dataTypes.Find(d => d.Id == settings?.DefaultDataType)
+        var dataType = dataTypes.Find(d => d.Id == settings?.DefaultDataType)
             ?? dataTypes.Find(d => d.AppLogic?.ClassRef is not null)
             ?? throw new InvalidOperationException(
                 $"Layout folder {folderId} default data type missing, or does not exist in applicationmetadata.json"

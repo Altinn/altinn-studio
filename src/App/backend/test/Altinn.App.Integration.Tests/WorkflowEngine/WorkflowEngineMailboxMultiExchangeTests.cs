@@ -170,9 +170,8 @@ public class WorkflowEngineMailboxMultiExchangeTests(ITestOutputHelper output, A
 
         // ---- Reply 2: the archive's reply handler completes its stage, and the pipeline carries on ----
         await ForwardReply(fixture, archiveId, idempotencyKey: "archive-receipt-1", payload: ReceiptPayload);
-        MultiExchangeState afterContinuation = await WaitForState(
-            fixture,
-            state => state.Mailboxes.ContainsKey(JournalStage)
+        MultiExchangeState afterContinuation = await WaitForState(fixture, state =>
+            state.Mailboxes.ContainsKey(JournalStage)
         );
 
         List<HandoverSample> samples = await sampler;

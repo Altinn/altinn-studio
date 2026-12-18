@@ -296,8 +296,7 @@ public class LayoutEvaluatorState
     /// </example>
     public async Task<DataReference> AddInidicies(ModelBinding binding, ComponentContext context)
     {
-        var formDataWrapper =
-            await DataAccessor.GetFormDataWrapper(binding, context.DataElementIdentifier)
+        var formDataWrapper = await DataAccessor.GetFormDataWrapper(binding, context.DataElementIdentifier)
             ?? throw new NullReferenceException($"No data element found for {binding.DataType} {binding.Field}");
 
         if (formDataWrapper.DataElement == null)
@@ -307,8 +306,7 @@ public class LayoutEvaluatorState
             );
         }
 
-        var field =
-            formDataWrapper.AddIndexToPath(binding.Field, context.RowIndices)
+        var field = formDataWrapper.AddIndexToPath(binding.Field, context.RowIndices)
             ?? throw new InvalidOperationException(
                 $"Failed to add indexes to path {binding.Field} with indexes "
                     + $"{(context.RowIndices is null ? "null" : string.Join(", ", context.RowIndices))} on {formDataWrapper.DataElement?.Id}"
@@ -329,8 +327,7 @@ public class LayoutEvaluatorState
         int[]? indexes
     )
     {
-        var formDataWrapper =
-            await DataAccessor.GetFormDataWrapper(binding, dataElementIdentifier)
+        var formDataWrapper = await DataAccessor.GetFormDataWrapper(binding, dataElementIdentifier)
             ?? throw new NullReferenceException($"No data element found for {binding.DataType} {binding.Field}");
 
         if (formDataWrapper.DataElement == null)
@@ -343,8 +340,7 @@ public class LayoutEvaluatorState
         return new DataReference()
         {
             DataElementIdentifier = formDataWrapper.DataElement,
-            Field =
-                formDataWrapper.AddIndexToPath(binding.Field, indexes)
+            Field = formDataWrapper.AddIndexToPath(binding.Field, indexes)
                 ?? throw new InvalidOperationException(
                     $"Failed to add indexes to path {binding.Field} with indexes {(indexes == null ? "null" : string.Join(", ", indexes))} on {formDataWrapper.DataElement?.Id}"
                 ),

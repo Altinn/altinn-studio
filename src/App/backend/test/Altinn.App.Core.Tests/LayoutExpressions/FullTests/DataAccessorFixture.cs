@@ -158,8 +158,8 @@ public sealed class DataAccessorFixture
     /// </summary>
     private async Task AddLayouts(List<LayoutSetSpec> specs, string callerFilePath)
     {
-        var directory =
-            Path.GetDirectoryName(callerFilePath) ?? throw new InvalidOperationException("Could not get directory");
+        var directory = Path.GetDirectoryName(callerFilePath)
+            ?? throw new InvalidOperationException("Could not get directory");
         List<UiFolderComponent> layouts = [];
 
         foreach (var spec in specs)

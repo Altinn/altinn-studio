@@ -52,11 +52,10 @@ internal sealed record AppFilesMutationHook(Func<AppFiles, AppFiles> Mutate)
             return;
         }
 
-        var accessor =
-            services
-                .Where(d => d.ServiceType == typeof(AppFilesAccessor))
-                .Select(d => d.ImplementationInstance as AppFilesAccessor)
-                .SingleOrDefault(a => a is not null)
+        var accessor = services
+            .Where(d => d.ServiceType == typeof(AppFilesAccessor))
+            .Select(d => d.ImplementationInstance as AppFilesAccessor)
+            .SingleOrDefault(a => a is not null)
             ?? throw new InvalidOperationException(
                 $"No loaded {nameof(AppFilesAccessor)} is registered. AddAltinnAppServices must run before the test services."
             );

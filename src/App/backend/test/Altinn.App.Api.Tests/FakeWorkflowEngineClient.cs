@@ -350,26 +350,23 @@ internal sealed class FakeWorkflowEngineClient : IWorkflowEngineClient
         CancellationToken cancellationToken = default
     )
     {
-        MailboxResponse mailbox = _mailboxesByIdempotencyKey.GetOrAdd(
-            CreateBatchKey(ns, request.IdempotencyKey),
-            _ =>
+        MailboxResponse mailbox = _mailboxesByIdempotencyKey.GetOrAdd(CreateBatchKey(ns, request.IdempotencyKey), _ =>
+        {
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            return new MailboxResponse
             {
-                DateTimeOffset now = DateTimeOffset.UtcNow;
-                return new MailboxResponse
-                {
-                    Id = Guid.CreateVersion7(now),
-                    Namespace = ns,
-                    IdempotencyKey = request.IdempotencyKey,
-                    CollectionKey = request.CollectionKey,
-                    Timeout = request.Timeout,
-                    Deadline = now + request.Timeout,
-                    Status = MailboxStatus.Open,
-                    NextIdx = 0,
-                    NextSeq = 0,
-                    CreatedAt = now,
-                };
-            }
-        );
+                Id = Guid.CreateVersion7(now),
+                Namespace = ns,
+                IdempotencyKey = request.IdempotencyKey,
+                CollectionKey = request.CollectionKey,
+                Timeout = request.Timeout,
+                Deadline = now + request.Timeout,
+                Status = MailboxStatus.Open,
+                NextIdx = 0,
+                NextSeq = 0,
+                CreatedAt = now,
+            };
+        });
 
         return Task.FromResult<MailboxMintResult>(new MailboxMintResult.Minted(mailbox));
     }
@@ -569,10 +566,9 @@ internal sealed class FakeWorkflowEngineClient : IWorkflowEngineClient
                 continue;
             }
 
-            AppCommandData appCommandData =
-                JsonSerializer.Deserialize<AppCommandData>(
-                    step.CommandData ?? throw new InvalidOperationException("App command data is required.")
-                ) ?? throw new InvalidOperationException("Failed to deserialize AppCommandData");
+            AppCommandData appCommandData = JsonSerializer.Deserialize<AppCommandData>(
+                step.CommandData ?? throw new InvalidOperationException("App command data is required.")
+            ) ?? throw new InvalidOperationException("Failed to deserialize AppCommandData");
 
             if (IsAltinnEventCommand(appCommandData.CommandKey))
             {

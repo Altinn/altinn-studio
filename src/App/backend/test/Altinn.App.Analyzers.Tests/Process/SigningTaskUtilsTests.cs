@@ -506,16 +506,14 @@ public class SigningTaskUtilsTests
                 Assert.Equal("<altinn:signeeStatesDataTypeId", Text(process, d));
             }
         );
-        Assert.All(
-            diagnostics,
-            d =>
-                Assert.EndsWith(
-                    "grant that action to the service owner only in config/authorization/policy.xml. The app reads "
-                        + "and writes the data as the service owner. The data holds national identity numbers. If "
-                        + "users are to read it, set actionRequiredToRead to another action and grant that one to "
-                        + "them and the service owner.",
-                    d.GetMessage()
-                )
+        Assert.All(diagnostics, d =>
+            Assert.EndsWith(
+                "grant that action to the service owner only in config/authorization/policy.xml. The app reads "
+                    + "and writes the data as the service owner. The data holds national identity numbers. If "
+                    + "users are to read it, set actionRequiredToRead to another action and grant that one to "
+                    + "them and the service owner.",
+                d.GetMessage()
+            )
         );
     }
 
@@ -695,16 +693,15 @@ public class SigningTaskUtilsTests
         + RunDefaultValidator
         + "</altinn:signatureConfig>";
 
-    private static string Metadata(params string[] dataTypes) =>
-        $$"""
-            {
-              "id": "ttd/app",
-              "org": "ttd",
-              "dataTypes": [
-                {{string.Join(",\n    ", dataTypes)}}
-              ]
-            }
-            """;
+    private static string Metadata(params string[] dataTypes) => $$"""
+        {
+          "id": "ttd/app",
+          "org": "ttd",
+          "dataTypes": [
+            {{string.Join(",\n    ", dataTypes)}}
+          ]
+        }
+        """;
 
     /// <summary>A signing task that keeps its signatures in the data type <c>signatures</c>.</summary>
     private static string SigningTask(string id, string config) =>
@@ -714,18 +711,17 @@ public class SigningTaskUtilsTests
             $"<altinn:signatureConfig><altinn:signatureDataType>signatures</altinn:signatureDataType>{config}</altinn:signatureConfig>"
         );
 
-    private static string Task(string id, string taskType, string config) =>
-        $"""
-                <bpmn:task id="{id}">
-                  <bpmn:extensionElements>
-                    <altinn:taskExtension>
-                      <altinn:taskType>{taskType}</altinn:taskType>
-                      {config}
-                    </altinn:taskExtension>
-                  </bpmn:extensionElements>
-                </bpmn:task>
+    private static string Task(string id, string taskType, string config) => $"""
+            <bpmn:task id="{id}">
+              <bpmn:extensionElements>
+                <altinn:taskExtension>
+                  <altinn:taskType>{taskType}</altinn:taskType>
+                  {config}
+                </altinn:taskExtension>
+              </bpmn:extensionElements>
+            </bpmn:task>
 
-            """;
+        """;
 
     private static string Process(string task) => Process(connected: true, task);
 
@@ -736,16 +732,15 @@ public class SigningTaskUtilsTests
         );
 
     /// <summary>A process with a start event <c>StartEvent_1</c> and an end event <c>EndEvent_1</c>.</summary>
-    private static string Process(string nodes, string flows) =>
-        $"""
-            <?xml version="1.0" encoding="UTF-8"?>
-            <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:altinn="http://altinn.no/process" id="Definitions_1">
-              <bpmn:process id="Altinn_Process_Definition" isExecutable="true">
-                <bpmn:startEvent id="StartEvent_1" />
-            {nodes}    <bpmn:endEvent id="EndEvent_1" />
-            {flows}  </bpmn:process>
-            </bpmn:definitions>
-            """;
+    private static string Process(string nodes, string flows) => $"""
+        <?xml version="1.0" encoding="UTF-8"?>
+        <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:altinn="http://altinn.no/process" id="Definitions_1">
+          <bpmn:process id="Altinn_Process_Definition" isExecutable="true">
+            <bpmn:startEvent id="StartEvent_1" />
+        {nodes}    <bpmn:endEvent id="EndEvent_1" />
+        {flows}  </bpmn:process>
+        </bpmn:definitions>
+        """;
 
     private static string Flow(string id, string source, string target, string? condition = null) =>
         $"""    <bpmn:sequenceFlow id="{id}" sourceRef="{source}" targetRef="{target}">"""

@@ -43,8 +43,8 @@ public sealed class DecidesOnceServiceTask(IHttpContextAccessor accessor) : ISer
 
         if (run == 1)
         {
-            var httpContext =
-                accessor.HttpContext ?? throw new InvalidOperationException("The callback has no HTTP context.");
+            var httpContext = accessor.HttpContext
+                ?? throw new InvalidOperationException("The callback has no HTTP context.");
             httpContext.Items[typeof(LoseAnswerFilter)] = true;
             return Task.FromResult(ServiceTaskResult.EndTask());
         }

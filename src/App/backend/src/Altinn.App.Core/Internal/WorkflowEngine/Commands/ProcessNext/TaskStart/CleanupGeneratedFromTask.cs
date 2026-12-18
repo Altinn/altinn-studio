@@ -27,17 +27,14 @@ internal sealed class CleanupGeneratedFromTask : IUnitOfWorkCommand
         Instance instance = instanceDataMutator.Instance;
         string taskId = instance.Process.CurrentTask.ElementId;
 
-        var dataElements =
-            instance
-                .Data?.Where(de =>
-                    de.References?.Exists(r =>
-                        r.Relation == RelationType.GeneratedFrom
-                        && r.ValueType == ReferenceType.Task
-                        && r.Value == taskId
-                    )
-                        is true
+        var dataElements = instance
+            .Data?.Where(de =>
+                de.References?.Exists(r =>
+                    r.Relation == RelationType.GeneratedFrom && r.ValueType == ReferenceType.Task && r.Value == taskId
                 )
-                .ToList()
+                    is true
+            )
+            .ToList()
             ?? [];
 
         foreach (var dataElement in dataElements)

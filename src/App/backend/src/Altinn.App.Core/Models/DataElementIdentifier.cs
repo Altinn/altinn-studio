@@ -133,8 +133,7 @@ public readonly struct DataElementIdentifier : IEquatable<DataElementIdentifier>
                 );
             }
 
-            string id =
-                reader.GetString()
+            string id = reader.GetString()
                 ?? throw new UnreachableException("GetString should not return null when the token type is String");
             return new DataElementIdentifier(id);
         }

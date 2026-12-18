@@ -153,10 +153,9 @@ internal sealed class PaymentProcessTask : IProcessTask
         if (payment.Status != PaymentStatus.Skipped)
         {
             string paymentProcessorId = payment.OrderDetails.PaymentProcessorId;
-            IPaymentProcessor paymentProcessor =
-                _appImplementationFactory
-                    .GetAll<IPaymentProcessor>()
-                    .FirstOrDefault(pp => pp.PaymentProcessorId == paymentProcessorId)
+            IPaymentProcessor paymentProcessor = _appImplementationFactory
+                .GetAll<IPaymentProcessor>()
+                .FirstOrDefault(pp => pp.PaymentProcessorId == paymentProcessorId)
                 ?? throw new PaymentException($"Payment processor with ID '{paymentProcessorId}' not found.");
 
             bool success = await paymentProcessor.TerminatePayment(

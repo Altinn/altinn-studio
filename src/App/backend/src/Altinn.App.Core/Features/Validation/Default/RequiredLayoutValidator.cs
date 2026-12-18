@@ -46,8 +46,7 @@ internal sealed class RequiredLayoutValidator : IValidator
         string? language
     )
     {
-        var evaluationState =
-            dataAccessor.GetLayoutEvaluatorState()
+        var evaluationState = dataAccessor.GetLayoutEvaluatorState()
             ?? throw new InvalidOperationException($"The evaluation state for task {taskId} could not be found.");
         return await LayoutEvaluator.RunLayoutValidationsForRequired(evaluationState);
     }

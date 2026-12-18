@@ -35,8 +35,7 @@ internal static class SignatureHashes
             signDocument.RootElement.GetProperty("dataElementSignatures").EnumerateArray()
         );
         Assert.Equal(modelId.ToString(), elementSignature.GetProperty("dataElementId").GetString());
-        string signedHash =
-            elementSignature.GetProperty("sha256Hash").GetString()
+        string signedHash = elementSignature.GetProperty("sha256Hash").GetString()
             ?? throw new InvalidOperationException("The sign document has no hash");
 
         byte[] stored = await ReadStorageBytes(fixture, instance.Id, modelId, serviceOwnerToken);

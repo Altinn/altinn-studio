@@ -75,15 +75,12 @@ public class ServiceTaskReplyForwarderTests
         string? observedNamespace = null;
         Guid observedMailboxId = default;
         MailboxDeliveryRequest? observedRequest = null;
-        SetupDelivery(
-            HttpStatusCode.Accepted,
-            (ns, id, request) =>
-            {
-                observedNamespace = ns;
-                observedMailboxId = id;
-                observedRequest = request;
-            }
-        );
+        SetupDelivery(HttpStatusCode.Accepted, (ns, id, request) =>
+        {
+            observedNamespace = ns;
+            observedMailboxId = id;
+            observedRequest = request;
+        });
 
         await CreateSut().ForwardReply(mailboxId, TaskType, Body, Key);
 

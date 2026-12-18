@@ -76,16 +76,13 @@ public sealed partial class ProcessEngineTest
         );
         Assert.Same(sourceTask, events[0].ProcessInfo.CurrentTask);
         Assert.Same(target, events[1].ProcessInfo);
-        Assert.All(
-            change.Events,
-            e =>
-            {
-                Assert.Equal(instance.Id, e.InstanceId);
-                Assert.Equal(instance.InstanceOwner.PartyId, e.InstanceOwnerPartyId);
-                Assert.Null(e.Created);
-                Assert.Null(e.User);
-            }
-        );
+        Assert.All(change.Events, e =>
+        {
+            Assert.Equal(instance.Id, e.InstanceId);
+            Assert.Equal(instance.InstanceOwner.PartyId, e.InstanceOwnerPartyId);
+            Assert.Null(e.Created);
+            Assert.Null(e.User);
+        });
     }
 
     [Fact]
@@ -115,14 +112,11 @@ public sealed partial class ProcessEngineTest
             events.Select(e => e.EventType)
         );
         Assert.All(events.Skip(1), e => Assert.Same(target, e.ProcessInfo));
-        Assert.All(
-            change.Events,
-            e =>
-            {
-                Assert.Null(e.Created);
-                Assert.Null(e.User);
-            }
-        );
+        Assert.All(change.Events, e =>
+        {
+            Assert.Null(e.Created);
+            Assert.Null(e.User);
+        });
     }
 
     public static TheoryData<Actor, PlatformUser> TransitionActors =>
@@ -255,15 +249,12 @@ public sealed partial class ProcessEngineTest
         ProcessStateChange transition = Assert.IsType<ProcessStateChange>(enqueue.Arguments[1]);
         Assert.Equal(_executionTime.UtcDateTime, transition.NewProcessState?.CurrentTask?.Started);
         Assert.NotNull(transition.Events);
-        Assert.All(
-            transition.Events,
-            e =>
-            {
-                Assert.Equal(_executionTime.UtcDateTime, e.Created);
-                Assert.Equal("ttd", e.User.OrgId);
-                Assert.Equal(3, e.User.AuthenticationLevel);
-            }
-        );
+        Assert.All(transition.Events, e =>
+        {
+            Assert.Equal(_executionTime.UtcDateTime, e.Created);
+            Assert.Equal("ttd", e.User.OrgId);
+            Assert.Equal(3, e.User.AuthenticationLevel);
+        });
         Assert.Equal(originalProcess, JsonSerializer.Serialize(instance.Process));
     }
 

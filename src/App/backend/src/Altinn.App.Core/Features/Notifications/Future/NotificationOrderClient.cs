@@ -61,8 +61,7 @@ internal sealed class NotificationOrderClient : INotificationOrderClient
                     );
                 }
 
-                var orderResponse =
-                    JsonSerializer.Deserialize<NotificationOrderResponse>(httpContent)
+                var orderResponse = JsonSerializer.Deserialize<NotificationOrderResponse>(httpContent)
                     ?? throw new JsonException("Couldn't deserialize notification order response.");
 
                 _telemetry?.RecordNotificationOrder(

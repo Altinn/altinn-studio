@@ -66,16 +66,11 @@ public class FormDataReaderTests
         var persistedModel = (object?)null;
 
         var service = CreateService();
-        await service.ProcessLoadedFormData(
-            instance,
-            dataElement,
-            model,
-            persistFormData: (updatedModel, _) =>
-            {
-                persistedModel = updatedModel;
-                return Task.CompletedTask;
-            }
-        );
+        await service.ProcessLoadedFormData(instance, dataElement, model, persistFormData: (updatedModel, _) =>
+        {
+            persistedModel = updatedModel;
+            return Task.CompletedTask;
+        });
 
         Assert.Same(model, persistedModel);
     }
@@ -126,16 +121,11 @@ public class FormDataReaderTests
         int persistCount = 0;
 
         var service = CreateService();
-        await service.ProcessLoadedFormData(
-            instance,
-            dataElement,
-            model,
-            persistFormData: (_, _) =>
-            {
-                persistCount++;
-                return Task.CompletedTask;
-            }
-        );
+        await service.ProcessLoadedFormData(instance, dataElement, model, persistFormData: (_, _) =>
+        {
+            persistCount++;
+            return Task.CompletedTask;
+        });
 
         Assert.Equal("after", model.Name);
         Assert.Equal(persisted ? 1 : 0, persistCount);
@@ -208,17 +198,11 @@ public class FormDataReaderTests
         int persistCount = 0;
 
         var service = CreateService();
-        await service.ProcessLoadedFormData(
-            instance,
-            dataElement,
-            model,
-            includeRowId: true,
-            persistFormData: (_, _) =>
-            {
-                persistCount++;
-                return Task.CompletedTask;
-            }
-        );
+        await service.ProcessLoadedFormData(instance, dataElement, model, includeRowId: true, persistFormData: (_, _) =>
+        {
+            persistCount++;
+            return Task.CompletedTask;
+        });
 
         Assert.Equal("from-hook", model.Name);
         Assert.NotEqual(Guid.Empty, model.Rows.Single().AltinnRowId);
@@ -241,17 +225,11 @@ public class FormDataReaderTests
         int persistCount = 0;
 
         var service = CreateService();
-        await service.ProcessLoadedFormData(
-            instance,
-            dataElement,
-            model,
-            includeRowId: true,
-            persistFormData: (_, _) =>
-            {
-                persistCount++;
-                return Task.CompletedTask;
-            }
-        );
+        await service.ProcessLoadedFormData(instance, dataElement, model, includeRowId: true, persistFormData: (_, _) =>
+        {
+            persistCount++;
+            return Task.CompletedTask;
+        });
 
         Assert.Equal(existingRowId, model.Rows.Single().AltinnRowId);
         Assert.Equal(0, persistCount);
@@ -272,17 +250,11 @@ public class FormDataReaderTests
         int persistCount = 0;
 
         var service = CreateService();
-        await service.ProcessLoadedFormData(
-            instance,
-            dataElement,
-            model,
-            includeRowId: true,
-            persistFormData: (_, _) =>
-            {
-                persistCount++;
-                return Task.CompletedTask;
-            }
-        );
+        await service.ProcessLoadedFormData(instance, dataElement, model, includeRowId: true, persistFormData: (_, _) =>
+        {
+            persistCount++;
+            return Task.CompletedTask;
+        });
 
         Assert.Equal(existingRowId, model.Rows.Single().AltinnRowId);
         Assert.Equal(0, persistCount);

@@ -143,9 +143,8 @@ public class UnknownEngineValuesSharedTests
 
     private static void AssertOneWarningNaming(string value, FakeLogger logger)
     {
-        FakeLogRecord warning = Assert.Single(
-            logger.Collector.GetSnapshot(),
-            record => record.Message.Contains(value, StringComparison.Ordinal)
+        FakeLogRecord warning = Assert.Single(logger.Collector.GetSnapshot(), record =>
+            record.Message.Contains(value, StringComparison.Ordinal)
         );
         Assert.Equal(LogLevel.Warning, warning.Level);
     }

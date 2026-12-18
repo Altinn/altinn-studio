@@ -213,8 +213,7 @@ internal sealed class SigningCallToActionService(
 
         if (string.IsNullOrWhiteSpace(appName))
         {
-            appName =
-                appMetadata.Title?.GetValueOrDefault(language)
+            appName = appMetadata.Title?.GetValueOrDefault(language)
                 ?? appMetadata.Title?.FirstOrDefault().Value
                 ?? appMetadata.Id;
         }

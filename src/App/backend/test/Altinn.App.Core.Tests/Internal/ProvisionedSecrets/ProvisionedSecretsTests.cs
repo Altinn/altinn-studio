@@ -145,15 +145,14 @@ public sealed class ProvisionedSecretsTests
                 .Build()
         );
 
-    private static string CreateSettingsJson(string clientId) =>
-        $$"""
-            {
-              "MaskinportenSettings": {
-                "authority": "https://test.maskinporten.no/",
-                "clientId": "{{clientId}}"
-              }
-            }
-            """;
+    private static string CreateSettingsJson(string clientId) => $$"""
+        {
+          "MaskinportenSettings": {
+            "authority": "https://test.maskinporten.no/",
+            "clientId": "{{clientId}}"
+          }
+        }
+        """;
 
     /// <summary>
     /// A runtime directory. <see cref="Path"/> is its provisioned secrets, where the tests write.

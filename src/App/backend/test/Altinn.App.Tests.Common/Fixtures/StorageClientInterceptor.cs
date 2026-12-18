@@ -481,8 +481,8 @@ public class StorageClientInterceptor : HttpMessageHandler
         var queryParam = HttpUtility.ParseQueryString(
             request.RequestUri?.Query ?? throw new Exception("Request URI is null")
         );
-        var dataTypeString =
-            queryParam["dataType"] ?? throw new Exception("Data type is not specified in PostData request");
+        var dataTypeString = queryParam["dataType"]
+            ?? throw new Exception("Data type is not specified in PostData request");
 
         var dataType = AppMetadata.DataTypes.FirstOrDefault(dt => dt.Id == dataTypeString);
         if (dataType == null)
@@ -785,8 +785,7 @@ public class StorageClientInterceptor : HttpMessageHandler
                 continue;
             }
 
-            string? filename =
-                HeaderUtilities.RemoveQuotes(contentDisposition.FileNameStar).Value
+            string? filename = HeaderUtilities.RemoveQuotes(contentDisposition.FileNameStar).Value
                 ?? HeaderUtilities.RemoveQuotes(contentDisposition.FileName).Value;
             contentParts[name] = new MutationContentPart(
                 bytes,
@@ -1575,14 +1574,11 @@ public class StorageClientInterceptor : HttpMessageHandler
 
     private string EnsureDataBlobVersionId(Guid dataId)
     {
-        return _dataBlobVersions.GetOrAdd(
-            dataId,
-            id =>
-            {
-                int contentVersion = _dataContentVersions.GetOrAdd(id, 1);
-                return CreateBlobVersionId(contentVersion);
-            }
-        );
+        return _dataBlobVersions.GetOrAdd(dataId, id =>
+        {
+            int contentVersion = _dataContentVersions.GetOrAdd(id, 1);
+            return CreateBlobVersionId(contentVersion);
+        });
     }
 
     public static string CreateBlobVersionId(int contentVersion)

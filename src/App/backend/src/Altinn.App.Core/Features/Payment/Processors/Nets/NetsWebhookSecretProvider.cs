@@ -36,8 +36,7 @@ internal sealed class NetsWebhookSecretProvider(
 
     public string GetSigningSecret()
     {
-        AppCode code =
-            AppCodeRotation.SelectSigningCode(GetCodes(), _timeProvider.GetUtcNow())
+        AppCode code = AppCodeRotation.SelectSigningCode(GetCodes(), _timeProvider.GetUtcNow())
             ?? throw new PaymentException(
                 "AppCodes:PaymentsCallback contains only expired codes. At least one non-expired code is required "
                     + "to register a Nets webhook."

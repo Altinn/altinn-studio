@@ -378,8 +378,7 @@ internal sealed class DefaultEFormidlingService : IEFormidlingService
                 continue;
             }
 
-            DataType dataType =
-                applicationMetadata.DataTypes.Find(d => d.Id == dataElement.DataType)
+            DataType dataType = applicationMetadata.DataTypes.Find(d => d.Id == dataElement.DataType)
                 ?? throw new InvalidOperationException(
                     $"DataType {dataElement.DataType} not found in application metadata"
                 );

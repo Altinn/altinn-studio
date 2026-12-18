@@ -73,6 +73,7 @@
     },
     Content: {
       Headers: {
+        Content-Length: 528,
         Content-Type: application/json; charset=utf-8
       },
       Value: {

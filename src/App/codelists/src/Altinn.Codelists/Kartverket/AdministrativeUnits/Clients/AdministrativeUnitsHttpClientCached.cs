@@ -39,16 +39,13 @@ internal sealed class AdministrativeUnitsHttpClientCached : IAdministrativeUnits
     /// <inheritdoc/>
     public async Task<List<County>> GetCounties()
     {
-        var counties = await _memoryCache.GetOrCreateAsync(
-            COUNTIES_CACHE_KEY,
-            async cacheEntry =>
-            {
-                var cacheEntryOptions = _getCacheEntryOptions.Invoke();
-                cacheEntry.SetOptions(cacheEntryOptions);
+        var counties = await _memoryCache.GetOrCreateAsync(COUNTIES_CACHE_KEY, async cacheEntry =>
+        {
+            var cacheEntryOptions = _getCacheEntryOptions.Invoke();
+            cacheEntry.SetOptions(cacheEntryOptions);
 
-                return await _administrativeUnitsClient.GetCounties();
-            }
-        );
+            return await _administrativeUnitsClient.GetCounties();
+        });
 
         return counties ?? new List<County>();
     }
@@ -56,23 +53,20 @@ internal sealed class AdministrativeUnitsHttpClientCached : IAdministrativeUnits
     /// <inheritdoc/>
     public async Task<List<Municipality>> GetMunicipalities()
     {
-        var municipalities = await _memoryCache.GetOrCreateAsync(
-            MUNICIPALITIES_CACHE_KEY_BASE,
-            async cacheEntry =>
+        var municipalities = await _memoryCache.GetOrCreateAsync(MUNICIPALITIES_CACHE_KEY_BASE, async cacheEntry =>
+        {
+            var cacheEntryOptions = _getCacheEntryOptions.Invoke();
+            cacheEntry.SetOptions(cacheEntryOptions);
+            var data = await _administrativeUnitsClient.GetMunicipalities();
+
+            if (data is null)
             {
-                var cacheEntryOptions = _getCacheEntryOptions.Invoke();
-                cacheEntry.SetOptions(cacheEntryOptions);
-                var data = await _administrativeUnitsClient.GetMunicipalities();
-
-                if (data is null)
-                {
-                    cacheEntry.Dispose();
-                    return null;
-                }
-
-                return data;
+                cacheEntry.Dispose();
+                return null;
             }
-        );
+
+            return data;
+        });
 
         return municipalities ?? new List<Municipality>();
     }

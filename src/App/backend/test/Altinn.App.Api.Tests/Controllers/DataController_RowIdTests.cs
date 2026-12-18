@@ -530,29 +530,24 @@ public sealed class DataControllerRowIdTests : ApiTestBase
             )
             .ReturnsAsync(new XacmlJsonResponse { Response = [new XacmlJsonResult { Decision = "Permit" }] });
 
-        return GetRootedUserClient(
-            Org,
-            App,
-            partyId: InstanceOwnerPartyId,
-            configureServices: services =>
+        return GetRootedUserClient(Org, App, partyId: InstanceOwnerPartyId, configureServices: services =>
+        {
+            services.Replace(ServiceDescriptor.Singleton(dataClient.Object));
+            services.Replace(ServiceDescriptor.Singleton(metadataDataClient.Object));
+            services.Replace(ServiceDescriptor.Singleton(mutationClient.Object));
+            services.Replace(ServiceDescriptor.Singleton(instanceClient.Object));
+            services.Replace(ServiceDescriptor.Singleton(metadataInstanceClient.Object));
+            services.RemoveAll<IPDP>();
+            services.AddSingleton(pdp.Object);
+            if (dataProcessor is not null)
             {
-                services.Replace(ServiceDescriptor.Singleton(dataClient.Object));
-                services.Replace(ServiceDescriptor.Singleton(metadataDataClient.Object));
-                services.Replace(ServiceDescriptor.Singleton(mutationClient.Object));
-                services.Replace(ServiceDescriptor.Singleton(instanceClient.Object));
-                services.Replace(ServiceDescriptor.Singleton(metadataInstanceClient.Object));
-                services.RemoveAll<IPDP>();
-                services.AddSingleton(pdp.Object);
-                if (dataProcessor is not null)
-                {
-                    services.AddSingleton(dataProcessor.Object);
-                }
-                if (formDataReader is not null)
-                {
-                    services.Replace(ServiceDescriptor.Singleton(formDataReader.Object));
-                }
+                services.AddSingleton(dataProcessor.Object);
             }
-        );
+            if (formDataReader is not null)
+            {
+                services.Replace(ServiceDescriptor.Singleton(formDataReader.Object));
+            }
+        });
     }
 
     private static Mock<IDataClient> CreateDataClient(TestState state, Func<Skjema> getStoredModel)

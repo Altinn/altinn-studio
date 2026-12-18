@@ -396,17 +396,14 @@ public class LocaltestValidationTests
         }
 
         Assert.Equal(4, results.Count);
-        Assert.All(
-            results.Take(3),
-            result =>
-            {
-                Assert.NotNull(result);
-                var error = Assert.IsType<VersionResult.UnknownError>(result);
-                Assert.Equal(errorMessage, error.Exception.Message);
+        Assert.All(results.Take(3), result =>
+        {
+            Assert.NotNull(result);
+            var error = Assert.IsType<VersionResult.UnknownError>(result);
+            Assert.Equal(errorMessage, error.Exception.Message);
 
-                Assert.False(lifetime.ApplicationStopping.IsCancellationRequested);
-            }
-        );
+            Assert.False(lifetime.ApplicationStopping.IsCancellationRequested);
+        });
 
         var ok = Assert.IsType<VersionResult.Ok>(results.Last());
         Assert.Equal(expectedVersion, ok.Version);

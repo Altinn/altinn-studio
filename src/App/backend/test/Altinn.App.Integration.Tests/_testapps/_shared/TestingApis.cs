@@ -52,8 +52,7 @@ public static class TestingApis
                     httpClient.Timeout = TimeSpan.FromSeconds(5);
 
                     // Get PDF service URL from configuration (as set in AppFixture.cs)
-                    var pdfServiceUrl =
-                        configuration["PlatformSettings:ApiPdf2Endpoint"]
+                    var pdfServiceUrl = configuration["PlatformSettings:ApiPdf2Endpoint"]
                         ?? throw new Exception("PlatformSettings.ApiPdf2Endpoint not configured");
 
                     var uri = new Uri(pdfServiceUrl);
@@ -102,8 +101,7 @@ public static class TestingApis
                     httpClient.Timeout = TimeSpan.FromSeconds(5);
 
                     // Get localtest URL from configuration
-                    var localtestBaseUrl =
-                        configuration["PlatformSettings:ApiStorageEndpoint"]
+                    var localtestBaseUrl = configuration["PlatformSettings:ApiStorageEndpoint"]
                         ?? throw new Exception("PlatformSettings.ApiStorageEndpoint not configured");
 
                     // Extract base URL and construct health endpoint
@@ -150,37 +148,31 @@ public static class TestingApis
                 "Service collection not captured. Ensure CaptureServiceCollection is called during service registration"
             );
         }
-        app.MapGet(
-            "/{org}/{app}/api/testing/hostedservices",
-            async ([FromServices] IServiceProvider serviceProvider) =>
-            {
-                var hostedServices = serviceProvider.GetServices<IHostedService>().ToArray();
-                var hostedServicesDescriptors = _services!
-                    .Where(sd => sd.ServiceType == typeof(IHostedService))
-                    .Select(
-                        (sd, i) =>
-                            new
-                            {
-                                IsImplementationFactory = sd.ImplementationFactory is not null,
-                                IsImplementationType = sd.ImplementationType is not null,
-                                IsImplementationInstance = sd.ImplementationInstance is not null,
-                                Lifetime = sd.Lifetime,
-                                MaterializedType = hostedServices[i].GetType().FullName,
-                            }
-                    )
-                    .ToArray();
-                return Results.Json(hostedServicesDescriptors);
-            }
-        );
+        app.MapGet("/{org}/{app}/api/testing/hostedservices", async ([FromServices] IServiceProvider serviceProvider) =>
+        {
+            var hostedServices = serviceProvider.GetServices<IHostedService>().ToArray();
+            var hostedServicesDescriptors = _services!
+                .Where(sd => sd.ServiceType == typeof(IHostedService))
+                .Select(
+                    (sd, i) =>
+                        new
+                        {
+                            IsImplementationFactory = sd.ImplementationFactory is not null,
+                            IsImplementationType = sd.ImplementationType is not null,
+                            IsImplementationInstance = sd.ImplementationInstance is not null,
+                            Lifetime = sd.Lifetime,
+                            MaterializedType = hostedServices[i].GetType().FullName,
+                        }
+                )
+                .ToArray();
+            return Results.Json(hostedServicesDescriptors);
+        });
 
-        app.MapPost(
-                "/test/fixture-configuration/reload",
-                () =>
-                {
-                    FixtureConfigurationService.Instance.Reload();
-                    return Results.Ok();
-                }
-            )
+        app.MapPost("/test/fixture-configuration/reload", () =>
+            {
+                FixtureConfigurationService.Instance.Reload();
+                return Results.Ok();
+            })
             .AllowAnonymous()
             .WithName("API testing - POST - reload fixture configuration");
 
@@ -206,59 +198,51 @@ public static class TestingApis
             .WithName("API testing - GET - metadata");
 
         // GET endpoint with instanceGuid - should be protected with read scope
-        app.MapGet(
-                "/{org}/{app}/api/testing/authorization/{instanceGuid:guid}",
-                (Guid instanceGuid) => Results.Ok(new { instanceGuid })
+        app.MapGet("/{org}/{app}/api/testing/authorization/{instanceGuid:guid}", (Guid instanceGuid) =>
+                Results.Ok(new { instanceGuid })
             )
             .WithName("API testing - GET - instanceGuid");
 
         // POST endpoint with instanceGuid - should be protected with write scope
-        app.MapPost(
-                "/{org}/{app}/api/testing/authorization/{instanceGuid:guid}",
-                (Guid instanceGuid, object data) => Results.Ok(new { instanceGuid })
+        app.MapPost("/{org}/{app}/api/testing/authorization/{instanceGuid:guid}", (Guid instanceGuid, object data) =>
+                Results.Ok(new { instanceGuid })
             )
             .WithName("API testing - POST - instanceGuid");
 
         // GET endpoint with instanceOwnerPartyId - should be protected with read scope
-        app.MapGet(
-                "/{org}/{app}/api/testing/authorization/{instanceOwnerPartyId:int}",
-                (int instanceOwnerPartyId) => Results.Ok(new { instanceOwnerPartyId })
+        app.MapGet("/{org}/{app}/api/testing/authorization/{instanceOwnerPartyId:int}", (int instanceOwnerPartyId) =>
+                Results.Ok(new { instanceOwnerPartyId })
             )
             .WithName("API testing - GET - instanceOwnerPartyId");
 
         // POST endpoint with instanceOwnerPartyId - should be protected with write scope
-        app.MapPost(
-                "/{org}/{app}/api/testing/authorization/{instanceOwnerPartyId:int}",
-                (int instanceOwnerPartyId) => Results.Ok(new { instanceOwnerPartyId })
+        app.MapPost("/{org}/{app}/api/testing/authorization/{instanceOwnerPartyId:int}", (int instanceOwnerPartyId) =>
+                Results.Ok(new { instanceOwnerPartyId })
             )
             .WithName("API testing - POST - instanceOwnerPartyId");
 
         // Anonymous endpoint - should NOT be protected
-        app.MapGet(
-                "/{org}/{app}/api/testing/authorization/public",
-                () => Results.Ok(new { message = "public endpoint" })
+        app.MapGet("/{org}/{app}/api/testing/authorization/public", () =>
+                Results.Ok(new { message = "public endpoint" })
             )
             .AllowAnonymous()
             .WithName("API testing - GET - public");
 
-        app.MapGet(
-                "/{org}/{app}/api/testing/telemetry/current-activity",
-                () =>
-                {
-                    var activity = Activity.Current;
-                    return Results.Json(
-                        new CurrentActivityResult
-                        {
-                            TraceId = activity?.TraceId.ToString(),
-                            SpanId = activity?.SpanId.ToString(),
-                            ParentSpanId = activity?.ParentSpanId.ToString(),
-                            ParentId = activity?.ParentId,
-                            Recorded = activity?.ActivityTraceFlags.HasFlag(ActivityTraceFlags.Recorded),
-                            IsAllDataRequested = activity?.IsAllDataRequested,
-                        }
-                    );
-                }
-            )
+        app.MapGet("/{org}/{app}/api/testing/telemetry/current-activity", () =>
+            {
+                var activity = Activity.Current;
+                return Results.Json(
+                    new CurrentActivityResult
+                    {
+                        TraceId = activity?.TraceId.ToString(),
+                        SpanId = activity?.SpanId.ToString(),
+                        ParentSpanId = activity?.ParentSpanId.ToString(),
+                        ParentId = activity?.ParentId,
+                        Recorded = activity?.ActivityTraceFlags.HasFlag(ActivityTraceFlags.Recorded),
+                        IsAllDataRequested = activity?.IsAllDataRequested,
+                    }
+                );
+            })
             .AllowAnonymous()
             .WithName("API testing - GET - current activity");
 

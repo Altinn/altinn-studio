@@ -23,8 +23,7 @@ public sealed class CardsComponent : ReferenceComponent
             );
         }
 
-        var cards =
-            cardsElement.Deserialize<List<CardsConfig>>()
+        var cards = cardsElement.Deserialize<List<CardsConfig>>()
             ?? throw new JsonException("Failed to deserialize cards in CardsComponent.");
 
         return new CardsComponent()

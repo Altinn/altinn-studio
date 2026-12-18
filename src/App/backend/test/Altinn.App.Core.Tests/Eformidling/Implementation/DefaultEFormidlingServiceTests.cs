@@ -96,8 +96,7 @@ public class DefaultEFormidlingServiceTests
         {
             Id = $"1337/{instanceGuid}",
             InstanceOwner = new InstanceOwner { PartyId = "1337" },
-            Data =
-                data?.ToList()
+            Data = data?.ToList()
                 ??
                 [
                     new DataElement { Id = Guid.NewGuid().ToString(), DataType = ModelDataType },
@@ -347,15 +346,12 @@ public class DefaultEFormidlingServiceTests
     public async Task SendEFormidlingShipment_throws_exception_if_send_fails()
     {
         // Arrange
-        await using var fixture = CreateFixture(
-            data: [],
-            setupEFormidlingClient: static eFormidlingClient =>
-            {
-                eFormidlingClient
-                    .Setup(ec => ec.SendMessage(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-                    .ThrowsAsync(new Exception("XUnit expected exception"));
-            }
-        );
+        await using var fixture = CreateFixture(data: [], setupEFormidlingClient: static eFormidlingClient =>
+        {
+            eFormidlingClient
+                .Setup(ec => ec.SendMessage(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new Exception("XUnit expected exception"));
+        });
         var (sp, _, instanceGuid, dataAccessor) = fixture;
         var defaultEformidlingService = sp.GetRequiredService<IEFormidlingService>();
 
@@ -430,9 +426,8 @@ public class DefaultEFormidlingServiceTests
     public async Task SendEFormidlingShipment_resumes_unsent_message_on_duplicate_create()
     {
         // Arrange
-        await using var fixture = CreateFixture(
-            data: [],
-            setupEFormidlingClient: static c => SetupDuplicateCreate(c, "opprettet")
+        await using var fixture = CreateFixture(data: [], setupEFormidlingClient: static c =>
+            SetupDuplicateCreate(c, "opprettet")
         );
         var (sp, _, instanceGuid, dataAccessor) = fixture;
         var defaultEformidlingService = sp.GetRequiredService<IEFormidlingService>();
@@ -457,9 +452,8 @@ public class DefaultEFormidlingServiceTests
     public async Task SendEFormidlingShipment_skips_when_duplicate_already_sent()
     {
         // Arrange
-        await using var fixture = CreateFixture(
-            data: [],
-            setupEFormidlingClient: static c => SetupDuplicateCreate(c, "opprettet", "sendt", "levert")
+        await using var fixture = CreateFixture(data: [], setupEFormidlingClient: static c =>
+            SetupDuplicateCreate(c, "opprettet", "sendt", "levert")
         );
         var (sp, _, instanceGuid, dataAccessor) = fixture;
         var defaultEformidlingService = sp.GetRequiredService<IEFormidlingService>();
@@ -486,9 +480,8 @@ public class DefaultEFormidlingServiceTests
     public async Task SendEFormidlingShipment_throws_when_duplicate_message_has_failed()
     {
         // Arrange
-        await using var fixture = CreateFixture(
-            data: [],
-            setupEFormidlingClient: static c => SetupDuplicateCreate(c, "opprettet", "levetid_utlopt")
+        await using var fixture = CreateFixture(data: [], setupEFormidlingClient: static c =>
+            SetupDuplicateCreate(c, "opprettet", "levetid_utlopt")
         );
         var (sp, _, _, dataAccessor) = fixture;
         var defaultEformidlingService = sp.GetRequiredService<IEFormidlingService>();
@@ -629,20 +622,18 @@ public class DefaultEFormidlingServiceTests
     public async Task GetEFormidlingShipmentStatus_classifies_the_reported_statuses()
     {
         // Arrange
-        await using var fixture = CreateFixture(
-            data: [],
-            setupEFormidlingClient: static c =>
-                c.Setup(ec => ec.GetMessageStatusById(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-                    .ReturnsAsync(
-                        new Statuses
-                        {
-                            Content =
-                            [
-                                new Statuses.Entry { Status = "sendt" },
-                                new Statuses.Entry { Status = "levert", Description = "Levert til mottaker" },
-                            ],
-                        }
-                    )
+        await using var fixture = CreateFixture(data: [], setupEFormidlingClient: static c =>
+            c.Setup(ec => ec.GetMessageStatusById(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(
+                    new Statuses
+                    {
+                        Content =
+                        [
+                            new Statuses.Entry { Status = "sendt" },
+                            new Statuses.Entry { Status = "levert", Description = "Levert til mottaker" },
+                        ],
+                    }
+                )
         );
         var (sp, _, instanceGuid, dataAccessor) = fixture;
         var defaultEformidlingService = sp.GetRequiredService<IEFormidlingService>();

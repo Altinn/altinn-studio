@@ -114,8 +114,7 @@ internal sealed class TranslationService : ITranslationService
         for (var i = 0; i < values.Length; i++)
         {
             var source = template.Variables[i];
-            values[i] =
-                await EvaluateSource(key, source, state, language, context, customTextParameters)
+            values[i] = await EvaluateSource(key, source, state, language, context, customTextParameters)
                 ?? source.DefaultValue
                 ?? KeyAsWritten(source);
         }
@@ -205,16 +204,15 @@ internal sealed class TranslationService : ITranslationService
             var index = 0;
             foreach (var variable in resourceElement.Variables)
             {
-                var replacement =
-                    await EvaluateTextVariable(
-                        resourceElement.Id,
-                        variable.DataSource,
-                        variable.Key,
-                        state,
-                        language,
-                        context,
-                        customTextParameters
-                    ) ?? variable.DefaultValue;
+                var replacement = await EvaluateTextVariable(
+                    resourceElement.Id,
+                    variable.DataSource,
+                    variable.Key,
+                    state,
+                    language,
+                    context,
+                    customTextParameters
+                ) ?? variable.DefaultValue;
                 value = value.Replace("{" + index + "}", replacement ?? variable.Key);
                 index++;
             }
@@ -287,8 +285,7 @@ internal sealed class TranslationService : ITranslationService
         {
             // Without a component, "default" is the data type of the layout-set. If there's no layout-set (e.g., some
             // service tasks), GetDefaultDataType() returns null.
-            var defaultDataType =
-                state.GetDefaultDataType()?.Id
+            var defaultDataType = state.GetDefaultDataType()?.Id
                 ?? throw new InvalidOperationException(
                     $"Text resource '{textResourceId}' uses 'dataModel.default' but no layout-set is available to determine the default data type. "
                         + "Use an explicit data type name instead (e.g., 'dataModel.MyDataType')."

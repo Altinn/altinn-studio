@@ -64,17 +64,13 @@ public sealed class PaymentControllerProcessStatusGuardTests : ApiTestBase
                         },
                     }
                 );
-            using HttpClient client = GetRootedUserClient(
-                Org,
-                App,
-                configureServices: services =>
-                {
-                    services.RemoveAll<IProcessReader>();
-                    services.RemoveAll<IPaymentService>();
-                    services.AddSingleton(processReader.Object);
-                    services.AddSingleton(paymentService.Object);
-                }
-            );
+            using HttpClient client = GetRootedUserClient(Org, App, configureServices: services =>
+            {
+                services.RemoveAll<IProcessReader>();
+                services.RemoveAll<IPaymentService>();
+                services.AddSingleton(processReader.Object);
+                services.AddSingleton(paymentService.Object);
+            });
             await TestData.SetProcessStatus(Org, App, InstanceOwnerPartyId, instanceGuid, status);
             Instance before = await TestData.GetInstance(Org, App, InstanceOwnerPartyId, instanceGuid);
 
@@ -150,17 +146,13 @@ public sealed class PaymentControllerProcessStatusGuardTests : ApiTestBase
                         },
                     }
                 );
-            using HttpClient client = GetRootedUserClient(
-                Org,
-                App,
-                configureServices: services =>
-                {
-                    services.RemoveAll<IProcessReader>();
-                    services.RemoveAll<IPaymentService>();
-                    services.AddSingleton(processReader.Object);
-                    services.AddSingleton(paymentService.Object);
-                }
-            );
+            using HttpClient client = GetRootedUserClient(Org, App, configureServices: services =>
+            {
+                services.RemoveAll<IProcessReader>();
+                services.RemoveAll<IPaymentService>();
+                services.AddSingleton(processReader.Object);
+                services.AddSingleton(paymentService.Object);
+            });
             await TestData.SetProcessStatus(Org, App, InstanceOwnerPartyId, instanceGuid, ProcessStatus.Processing);
 
             using HttpResponseMessage response = await client.GetAsync(

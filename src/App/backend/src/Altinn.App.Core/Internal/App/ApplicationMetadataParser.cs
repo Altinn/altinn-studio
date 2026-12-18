@@ -22,9 +22,9 @@ internal static class ApplicationMetadataParser
         try
         {
             return JsonSerializer.Deserialize<ApplicationMetadata>(
-                    appFiles.ApplicationMetadata.Span,
-                    _jsonSerializerOptions
-                )
+                appFiles.ApplicationMetadata.Span,
+                _jsonSerializerOptions
+            )
                 ?? throw new ApplicationConfigException(
                     "Deserialization returned null, Could indicate problems with deserialization of config/applicationmetadata.json"
                 );

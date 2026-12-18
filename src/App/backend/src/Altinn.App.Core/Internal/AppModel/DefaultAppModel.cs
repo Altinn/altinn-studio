@@ -28,8 +28,7 @@ internal sealed class DefaultAppModel : IAppModel
     public Type GetModelType(string classRef)
     {
         _logger.LogInformation($"GetAppModelType {classRef}");
-        var assembly =
-            Assembly.GetEntryAssembly()
+        var assembly = Assembly.GetEntryAssembly()
             ?? throw new Exception("Could not get entry assembly while resolving model type");
         // ! TODO: need some way to handle this for the next major version
         return assembly.GetType(classRef, true)!;

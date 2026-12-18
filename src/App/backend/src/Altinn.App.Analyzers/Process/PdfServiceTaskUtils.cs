@@ -279,13 +279,12 @@ internal static class PdfServiceTaskUtils
 
             // The runtime binds autoPdfTaskIds under the task extension that declares the task type. Blank
             // entries render nothing, so they do not count as listing a task.
-            var entries =
-                taskType
-                    .Parent?.Element(ProcessFile.Altinn + "pdfConfig")
-                    ?.Element(ProcessFile.Altinn + "autoPdfTaskIds")
-                    ?.Elements(ProcessFile.Altinn + "taskId")
-                    .Select(e => e.Value)
-                    .ToList()
+            var entries = taskType
+                .Parent?.Element(ProcessFile.Altinn + "pdfConfig")
+                ?.Element(ProcessFile.Altinn + "autoPdfTaskIds")
+                ?.Elements(ProcessFile.Altinn + "taskId")
+                .Select(e => e.Value)
+                .ToList()
                 ?? [];
             var autoPdfTaskIds = entries.Where(v => !string.IsNullOrWhiteSpace(v)).ToList();
 

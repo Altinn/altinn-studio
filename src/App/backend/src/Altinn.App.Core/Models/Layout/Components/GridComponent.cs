@@ -22,8 +22,7 @@ public sealed class GridComponent : ReferenceComponent
             throw new JsonException("GridComponent must have a \"rows\" property.");
         }
 
-        var rows =
-            rowsElement.Deserialize<List<GridRowConfig>>()
+        var rows = rowsElement.Deserialize<List<GridRowConfig>>()
             ?? throw new JsonException("Failed to deserialize rows in GridComponent.");
 
         return new GridComponent

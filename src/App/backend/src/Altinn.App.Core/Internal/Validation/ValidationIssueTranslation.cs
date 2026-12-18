@@ -32,9 +32,11 @@ internal static class ValidationIssueTranslation
         {
             // File validation runs before the data element exists, and during instantiation before the instance exists.
             // There is no instance data, data element or field to translate with, so only the language is used.
-            issue.Description =
-                await translationService.TranslateTextKey(issue.CustomTextKey, language, issue.CustomTextParameters)
-                ?? issue.Description;
+            issue.Description = await translationService.TranslateTextKey(
+                issue.CustomTextKey,
+                language,
+                issue.CustomTextParameters
+            ) ?? issue.Description;
         }
     }
 }

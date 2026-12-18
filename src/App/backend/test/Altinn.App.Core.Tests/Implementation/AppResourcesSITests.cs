@@ -58,8 +58,7 @@ public class AppResourcesSITests
 
             AppResourcesSI appResources = CreateAppResources(tempDir);
 
-            UiConfiguration ui =
-                appResources.GetUiConfiguration()
+            UiConfiguration ui = appResources.GetUiConfiguration()
                 ?? throw new InvalidOperationException("Expected UI configuration to be loaded");
 
             ui.Settings.Should().NotBeNull();
@@ -90,8 +89,7 @@ public class AppResourcesSITests
             File.WriteAllText(Path.Join(uiDir, "Task_2", "Settings.json"), """{ "pages": { "order": ["page1"] } }""");
             File.WriteAllText(Path.Join(uiDir, "Settings.json"), """{ "requiredIndicatorStyle": "asterisk" }""");
 
-            UiConfiguration ui =
-                CreateAppResources(tempDir).GetUiConfiguration()
+            UiConfiguration ui = CreateAppResources(tempDir).GetUiConfiguration()
                 ?? throw new InvalidOperationException("Expected UI configuration to be loaded");
 
             ui.Settings!.RequiredIndicatorStyle.Should().Be(RequiredIndicatorStyle.Asterisk);

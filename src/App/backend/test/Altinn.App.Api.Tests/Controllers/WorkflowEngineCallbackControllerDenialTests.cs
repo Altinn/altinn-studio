@@ -110,12 +110,8 @@ public class WorkflowEngineCallbackControllerDenialTests : ApiTestBase
         var snapshot = await GetTelemetrySnapshot(numberOfActivities: 1, numberOfMetrics: 0);
         Assert.NotNull(snapshot.Activities);
         var callback = Assert.Single(snapshot.Activities, a => a.Name == "process.callback");
-        Assert.Contains(
-            callback.Tags,
-            tag =>
-                tag.Key == Telemetry.InternalLabels.ServiceOwnerAuthorizationDenied
-                && tag.Value is bool denied
-                && denied
+        Assert.Contains(callback.Tags, tag =>
+            tag.Key == Telemetry.InternalLabels.ServiceOwnerAuthorizationDenied && tag.Value is bool denied && denied
         );
         Assert.Equal(ActivityStatusCode.Error, callback.Status);
     }

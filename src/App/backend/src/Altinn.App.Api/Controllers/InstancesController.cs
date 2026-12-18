@@ -430,8 +430,7 @@ public class InstancesController : ControllerBase
         Party party;
         try
         {
-            party =
-                await LookupParty(instanceTemplate.InstanceOwner, cancellationToken)
+            party = await LookupParty(instanceTemplate.InstanceOwner, cancellationToken)
                 ?? throw new Exception("Unknown party");
             instanceTemplate.InstanceOwner = await InstantiationHelper.PartyToInstanceOwner(
                 party,
@@ -702,8 +701,7 @@ public class InstancesController : ControllerBase
         Party party;
         try
         {
-            party =
-                await LookupParty(instantiationInstance.InstanceOwner, cancellationToken)
+            party = await LookupParty(instantiationInstance.InstanceOwner, cancellationToken)
                 ?? throw new Exception("Unknown party");
 
             instantiationInstance.InstanceOwner = await InstantiationHelper.PartyToInstanceOwner(
@@ -788,8 +786,7 @@ public class InstancesController : ControllerBase
 
         if (isCopyRequest)
         {
-            string[] sourceSplit =
-                instantiationInstance.SourceInstanceId?.Split("/")
+            string[] sourceSplit = instantiationInstance.SourceInstanceId?.Split("/")
                 ?? throw new ArgumentException("SourceInstanceId is null or not in the correct format");
             Guid sourceInstanceGuid = Guid.Parse(sourceSplit[1]);
 
@@ -1718,9 +1715,10 @@ public class InstancesController : ControllerBase
         Instance sourceInstance
     )
     {
-        Dictionary<string, string> dataValues =
-            SelectIncludedValues(application.CopyInstanceSettings?.IncludedDataValues, sourceInstance.DataValues)
-            ?? new Dictionary<string, string>(1);
+        Dictionary<string, string> dataValues = SelectIncludedValues(
+            application.CopyInstanceSettings?.IncludedDataValues,
+            sourceInstance.DataValues
+        ) ?? new Dictionary<string, string>(1);
 
         // Order matters: the included values are selected first, and TryAdd only sets the key when they do not
         // already contain it. If the app lists the key in IncludedDataValues and the source already has it, the
@@ -2446,8 +2444,7 @@ public class InstancesController : ControllerBase
         }
 
         language ??= LanguageConst.Nb;
-        string title =
-            application.Title?.GetValueOrDefault(language)
+        string title = application.Title?.GetValueOrDefault(language)
             ?? application.Title?.GetValueOrDefault(LanguageConst.Nb)
             ?? application.Id;
         string encodedTitle = HtmlEncoder.Default.Encode(title);

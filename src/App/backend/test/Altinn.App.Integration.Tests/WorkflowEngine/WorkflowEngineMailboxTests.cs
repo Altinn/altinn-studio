@@ -201,26 +201,21 @@ public class WorkflowEngineMailboxTests(ITestOutputHelper output, AppFixtureClas
             .Where(w => w.OperationId.StartsWith(MailboxReceiveOperationIdPrefix, StringComparison.Ordinal))
             .ToList();
         Assert.Equal(2, receivers.Count);
-        Assert.All(
-            receivers,
-            receiver =>
-            {
-                Assert.Equal("Completed", receiver.OverallStatus);
-                EngineStep step = Assert.Single(receiver.Steps);
-                // A receive step carries its stage's own index, the same as the send's: item 1.
-                Assert.Equal("ExecuteServiceTask: 1", step.OperationId);
-            }
-        );
+        Assert.All(receivers, receiver =>
+        {
+            Assert.Equal("Completed", receiver.OverallStatus);
+            EngineStep step = Assert.Single(receiver.Steps);
+            // A receive step carries its stage's own index, the same as the send's: item 1.
+            Assert.Equal("ExecuteServiceTask: 1", step.OperationId);
+        });
 
         // The stage after the external stage rides a workflow of its own, enqueued by the receive step that
         // completed the stage, after the close.
-        EngineWorkflow secondReceiver = Assert.Single(
-            receivers,
-            receiver => receiver.OperationId == $"{MailboxReceiveOperationIdPrefix} Task_Service · after message 0"
+        EngineWorkflow secondReceiver = Assert.Single(receivers, receiver =>
+            receiver.OperationId == $"{MailboxReceiveOperationIdPrefix} Task_Service · after message 0"
         );
-        EngineWorkflow recordWorkflow = Assert.Single(
-            workflows,
-            w => w.OperationId == $"{ServiceTaskStageOperationIdPrefix} Task_Service · 2"
+        EngineWorkflow recordWorkflow = Assert.Single(workflows, w =>
+            w.OperationId == $"{ServiceTaskStageOperationIdPrefix} Task_Service · 2"
         );
         Assert.Equal(["ExecuteServiceTask: 2"], recordWorkflow.Steps.Select(s => s.OperationId).ToList());
         Assert.Equal(secondReceiver.Steps[^1].DatabaseId.ToString(), recordWorkflow.IdempotencyKey);

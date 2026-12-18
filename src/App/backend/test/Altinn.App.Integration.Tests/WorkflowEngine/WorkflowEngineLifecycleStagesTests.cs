@@ -48,9 +48,8 @@ public class WorkflowEngineLifecycleStagesTests(ITestOutputHelper output, AppFix
         using var instanceAfterFailure = await instanceAfterFailureResponse.Read<Instance>();
         Assert.Equal("Task_2", instanceAfterFailure.Data.Model!.Process.CurrentTask!.ElementId);
         // Stage A's save committed with its own step, so its data is there although stage B failed.
-        DataElement recordAfterFailure = Assert.Single(
-            instanceAfterFailure.Data.Model.Data,
-            d => d.DataType == "attachment"
+        DataElement recordAfterFailure = Assert.Single(instanceAfterFailure.Data.Model.Data, d =>
+            d.DataType == "attachment"
         );
         Assert.Equal("stage-a.txt", recordAfterFailure.Filename);
 
@@ -73,9 +72,8 @@ public class WorkflowEngineLifecycleStagesTests(ITestOutputHelper output, AppFix
         using var instanceAfterRecovery = await instanceAfterRecoveryResponse.Read<Instance>();
         Assert.Equal("Task_2", instanceAfterRecovery.Data.Model!.Process.CurrentTask!.ElementId);
         // Still the one record: stage A did not run again on recovery.
-        DataElement recordAfterRecovery = Assert.Single(
-            instanceAfterRecovery.Data.Model.Data,
-            d => d.DataType == "attachment"
+        DataElement recordAfterRecovery = Assert.Single(instanceAfterRecovery.Data.Model.Data, d =>
+            d.DataType == "attachment"
         );
         Assert.Equal(recordAfterFailure.Id, recordAfterRecovery.Id);
 

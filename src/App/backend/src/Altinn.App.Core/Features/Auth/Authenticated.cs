@@ -320,8 +320,7 @@ public abstract class Authenticated
             if (_extra is not null)
                 return _extra;
 
-            var userProfile =
-                await _getUserProfile(UserId)
+            var userProfile = await _getUserProfile(UserId)
                 ?? throw new AuthenticationContextException($"Could not get user profile for logged in user: {UserId}");
             if (userProfile.Party is null)
                 throw new AuthenticationContextException($"Could not get user party from profile for user: {UserId}");

@@ -83,8 +83,7 @@ public class UserHelper
             throw new Exception("Could not get user profile - could not retrieve user ID from claims");
         }
 
-        UserProfile userProfile =
-            await _profileClient.GetUserProfile(userContext.UserId)
+        UserProfile userProfile = await _profileClient.GetUserProfile(userContext.UserId)
             ?? throw new Exception("Could not get user profile while getting user context");
 
         if (partyCookieValue is not null)

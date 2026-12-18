@@ -273,9 +273,8 @@ public class TestCleanDataRowIssues(ITestOutputHelper outputHelper)
         var issue = Assert.Single(issues, i => i.Source == validator.ValidationSource);
         Assert.Equal("extraName", issue.ComponentId);
         Assert.Equal([1], issue.RowIndexes);
-        Assert.DoesNotContain(
-            serviceProvider.GetFakeLogCollector().GetSnapshot(),
-            record => record.Level == LogLevel.Error
+        Assert.DoesNotContain(serviceProvider.GetFakeLogCollector().GetSnapshot(), record =>
+            record.Level == LogLevel.Error
         );
     }
 

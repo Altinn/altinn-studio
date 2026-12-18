@@ -67,8 +67,7 @@ internal sealed class WorkflowDataEncryptor
         _timeProvider = timeProvider ?? TimeProvider.System;
         // Only development is left readable, so staging runs what production runs. An environment name the app does
         // not recognize encrypts, so a misnamed production environment is covered.
-        EncryptsOnWrite =
-            appSettings.Value.EncryptWorkflowEngineData
+        EncryptsOnWrite = appSettings.Value.EncryptWorkflowEngineData
             ?? AltinnEnvironments.GetHostingEnvironment(hostEnvironment) is not HostingEnvironment.Development;
     }
 
@@ -225,8 +224,7 @@ internal sealed class WorkflowDataEncryptor
             );
         }
 
-        AppCode code =
-            codes.FirstOrDefault(c => c.Id == codeId)
+        AppCode code = codes.FirstOrDefault(c => c.Id == codeId)
             ?? throw new WorkflowCallbackStateException("Encrypted workflow data references an unknown secret.");
 
         if (_timeProvider.GetUtcNow() > code.ExpiresAt + _clockSkew)

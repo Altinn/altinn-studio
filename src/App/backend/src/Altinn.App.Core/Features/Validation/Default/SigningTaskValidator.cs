@@ -83,9 +83,9 @@ internal sealed class SigningTaskValidator : IValidator
         string? language
     )
     {
-        AltinnSignatureConfiguration signingConfiguration =
-            (_processReader.GetAltinnTaskExtension(taskId)?.SignatureConfiguration)
-            ?? throw new ApplicationConfigException("Signing configuration not found in AltinnTaskExtension");
+        AltinnSignatureConfiguration signingConfiguration = (
+            _processReader.GetAltinnTaskExtension(taskId)?.SignatureConfiguration
+        ) ?? throw new ApplicationConfigException("Signing configuration not found in AltinnTaskExtension");
 
         ApplicationMetadata appMetadataResult = _appMetadata.ApplicationMetadata;
 
@@ -95,9 +95,9 @@ internal sealed class SigningTaskValidator : IValidator
             CancellationToken.None
         );
 
-        DataType signatureDataType =
-            appMetadataResult.DataTypes.FirstOrDefault(x => x.Id == signingConfiguration.SignatureDataType)
-            ?? throw new ApplicationConfigException("Didn't find signature data type in app metadata");
+        DataType signatureDataType = appMetadataResult.DataTypes.FirstOrDefault(x =>
+            x.Id == signingConfiguration.SignatureDataType
+        ) ?? throw new ApplicationConfigException("Didn't find signature data type in app metadata");
 
         int signedCount = signeeContextsResult.Count(signeeContext => signeeContext.SignDocument is not null);
         bool haveMinimumAmountOfSignatures = signedCount >= signatureDataType.MinCount;

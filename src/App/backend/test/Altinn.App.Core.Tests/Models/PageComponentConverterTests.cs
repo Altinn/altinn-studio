@@ -45,16 +45,15 @@ public class PageComponentConverterTests
     private List<HierarchyTestModel>? GenerateTestHierarchy(BaseComponent component)
     {
         var children = new List<HierarchyTestModel>();
-        var childComponents =
-            component switch
-            {
-                PageComponent page => page.ChildComponents,
-                ReferenceComponent referenceComponent => referenceComponent.AllChildren,
-                NoReferenceComponent => [],
-                _ => throw new NotSupportedException(
-                    $"Component type {component.GetType().Name} is not supported for hierarchy generation."
-                ),
-            } ?? throw new Exception("Component has no children.");
+        var childComponents = component switch
+        {
+            PageComponent page => page.ChildComponents,
+            ReferenceComponent referenceComponent => referenceComponent.AllChildren,
+            NoReferenceComponent => [],
+            _ => throw new NotSupportedException(
+                $"Component type {component.GetType().Name} is not supported for hierarchy generation."
+            ),
+        } ?? throw new Exception("Component has no children.");
         foreach (var child in childComponents)
         {
             children.Add(new HierarchyTestModel { Id = child.Id, Children = GenerateTestHierarchy(child) });

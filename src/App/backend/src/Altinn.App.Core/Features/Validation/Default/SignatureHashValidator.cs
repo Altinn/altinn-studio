@@ -62,8 +62,9 @@ internal sealed class SignatureHashValidator(
 
         Instance instance = dataAccessor.Instance;
 
-        AltinnSignatureConfiguration signingConfiguration =
-            processReader.GetAltinnTaskExtension(taskId)?.SignatureConfiguration
+        AltinnSignatureConfiguration signingConfiguration = processReader
+            .GetAltinnTaskExtension(taskId)
+            ?.SignatureConfiguration
             ?? throw new ApplicationConfigException("Signing configuration not found in AltinnTaskExtension");
 
         ApplicationMetadata applicationMetadata = appMetadata.ApplicationMetadata;
@@ -76,8 +77,10 @@ internal sealed class SignatureHashValidator(
 
         foreach (SigneeContext signeeContext in signeeContextsResults)
         {
-            List<SignDocument.DataElementSignature> dataElementSignatures =
-                signeeContext.SignDocument?.DataElementSignatures ?? [];
+            List<SignDocument.DataElementSignature> dataElementSignatures = signeeContext
+                .SignDocument
+                ?.DataElementSignatures
+                ?? [];
 
             foreach (SignDocument.DataElementSignature dataElementSignature in dataElementSignatures)
             {

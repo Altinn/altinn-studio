@@ -144,11 +144,9 @@ internal sealed class SigningService(
             return;
         }
 
-        Party instanceOwnerParty =
-            await GetInstanceOwnerParty(instance.InstanceOwner, cancellationToken)
+        Party instanceOwnerParty = await GetInstanceOwnerParty(instance.InstanceOwner, cancellationToken)
             ?? throw new SigningException("Failed to lookup instance owner party. Unable to delegate signing rights.");
-        Guid instanceOwnerPartyUuid =
-            instanceOwnerParty.PartyUuid
+        Guid instanceOwnerPartyUuid = instanceOwnerParty.PartyUuid
             ?? throw new SigningException(
                 "PartyUuid was missing on instance owner party. Unable to delegate signing rights."
             );
@@ -246,8 +244,7 @@ internal sealed class SigningService(
     /// </summary>
     internal static Guid CreateCallToActionIdempotentKey(Guid stepId, Party signingParty)
     {
-        string signee =
-            signingParty.PartyUuid?.ToString("D")
+        string signee = signingParty.PartyUuid?.ToString("D")
             ?? $"partyId:{signingParty.PartyId.ToString(CultureInfo.InvariantCulture)}";
         Span<byte> hash = stackalloc byte[SHA256.HashSizeInBytes];
         SHA256.HashData(Encoding.UTF8.GetBytes($"signing-call-to-action:{stepId:D}:{signee}"), hash);
@@ -463,14 +460,12 @@ internal sealed class SigningService(
 
             string instanceIdCombo = instanceDataMutator.Instance.Id;
             InstanceOwner instanceOwner = instanceDataMutator.Instance.InstanceOwner;
-            Party instanceOwnerParty =
-                await GetInstanceOwnerParty(instanceOwner, cancellationToken)
+            Party instanceOwnerParty = await GetInstanceOwnerParty(instanceOwner, cancellationToken)
                 ?? throw new SigningException(
                     "Failed to lookup instance owner party. Unable to revoke signing rights."
                 );
 
-            Guid instanceOwnerPartyUuid =
-                instanceOwnerParty.PartyUuid
+            Guid instanceOwnerPartyUuid = instanceOwnerParty.PartyUuid
                 ?? throw new SigningException(
                     "PartyUuid was missing on instance owner party. Unable to revoke signing rights."
                 );

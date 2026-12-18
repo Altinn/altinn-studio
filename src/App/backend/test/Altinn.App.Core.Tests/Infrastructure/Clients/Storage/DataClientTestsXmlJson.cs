@@ -109,42 +109,36 @@ public class DataClientTestsXmlJson
         Assert.Equal(4, _mockedServiceCollection.Storage.RequestsResponses.Count);
 
         // Verify content of requests
-        Assert.All(
-            _mockedServiceCollection.Storage.RequestsResponses,
-            requestResponse =>
+        Assert.All(_mockedServiceCollection.Storage.RequestsResponses, requestResponse =>
+        {
+            Assert.Equal(HttpMethod.Post, requestResponse.RequestMethod);
+            Assert.Equal(
+                $"/storage/api/v1/instances/{InstanceOwnerPartyId}/{_instanceId}/data?dataType={dataType}",
+                requestResponse.RequestUrl?.PathAndQuery
+            );
+            Assert.Equal(requestContentType, requestResponse.RequestContentHeaders?.GetValues("Content-Type").Single());
+            if (requestContentType == "application/json")
             {
-                Assert.Equal(HttpMethod.Post, requestResponse.RequestMethod);
-                Assert.Equal(
-                    $"/storage/api/v1/instances/{InstanceOwnerPartyId}/{_instanceId}/data?dataType={dataType}",
-                    requestResponse.RequestUrl?.PathAndQuery
-                );
-                Assert.Equal(
-                    requestContentType,
-                    requestResponse.RequestContentHeaders?.GetValues("Content-Type").Single()
-                );
-                if (requestContentType == "application/json")
-                {
-                    Assert.Equal("""{"name":"ivar","age":36}""", requestResponse.RequestBody);
-                }
-                else if (requestContentType == "application/xml")
-                {
-                    Assert.Equal(
-                        """
-                        <?xml version="1.0" encoding="utf-8"?>
-                        <TestData xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
-                            <Name>ivar</Name>
-                            <Age>36</Age>
-                        </TestData>
-                        """.Replace("\r\n", "", StringComparison.Ordinal).Replace(
-                            "\n",
-                            "",
-                            StringComparison.Ordinal
-                        ).Replace("  ", "", StringComparison.Ordinal),
-                        requestResponse.RequestBody
-                    );
-                }
+                Assert.Equal("""{"name":"ivar","age":36}""", requestResponse.RequestBody);
             }
-        );
+            else if (requestContentType == "application/xml")
+            {
+                Assert.Equal(
+                    """
+                    <?xml version="1.0" encoding="utf-8"?>
+                    <TestData xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+                        <Name>ivar</Name>
+                        <Age>36</Age>
+                    </TestData>
+                    """.Replace("\r\n", "", StringComparison.Ordinal).Replace(
+                        "\n",
+                        "",
+                        StringComparison.Ordinal
+                    ).Replace("  ", "", StringComparison.Ordinal),
+                    requestResponse.RequestBody
+                );
+            }
+        });
 
         _mockedServiceCollection.VerifyMocks();
     }
@@ -242,36 +236,33 @@ public class DataClientTestsXmlJson
             Assert.Equal(requestContentType, updatedElement.ContentType);
             Assert.Equal(oldElement.Id, updatedElement.Id);
 
-            Assert.All(
-                _mockedServiceCollection.Storage.RequestsResponses,
-                requestResponse =>
-                {
-                    Assert.Equal(HttpMethod.Put, requestResponse.RequestMethod);
-                    Assert.Equal(
-                        $"/storage/api/v1/instances/{InstanceOwnerPartyId}/{_instanceId}/data/{oldElement.Id}",
-                        requestResponse.RequestUrl?.PathAndQuery
-                    );
-                    Assert.Equal(
-                        requestContentType,
-                        requestResponse.RequestContentHeaders?.GetValues("Content-Type").Single()
-                    );
+            Assert.All(_mockedServiceCollection.Storage.RequestsResponses, requestResponse =>
+            {
+                Assert.Equal(HttpMethod.Put, requestResponse.RequestMethod);
+                Assert.Equal(
+                    $"/storage/api/v1/instances/{InstanceOwnerPartyId}/{_instanceId}/data/{oldElement.Id}",
+                    requestResponse.RequestUrl?.PathAndQuery
+                );
+                Assert.Equal(
+                    requestContentType,
+                    requestResponse.RequestContentHeaders?.GetValues("Content-Type").Single()
+                );
 
-                    Assert.Equal(
-                        """
-                        <?xml version="1.0" encoding="utf-8"?>
-                        <TestData xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
-                            <Name>ivar</Name>
-                            <Age>36</Age>
-                        </TestData>
-                        """.Replace("\r\n", "", StringComparison.Ordinal).Replace(
-                            "\n",
-                            "",
-                            StringComparison.Ordinal
-                        ).Replace("  ", "", StringComparison.Ordinal),
-                        requestResponse.RequestBody
-                    );
-                }
-            );
+                Assert.Equal(
+                    """
+                    <?xml version="1.0" encoding="utf-8"?>
+                    <TestData xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+                        <Name>ivar</Name>
+                        <Age>36</Age>
+                    </TestData>
+                    """.Replace("\r\n", "", StringComparison.Ordinal).Replace(
+                        "\n",
+                        "",
+                        StringComparison.Ordinal
+                    ).Replace("  ", "", StringComparison.Ordinal),
+                    requestResponse.RequestBody
+                );
+            });
             _mockedServiceCollection.VerifyMocks();
         }
         else
@@ -437,13 +428,10 @@ public class DataClientTestsXmlJson
             dataClient.GetFormData<TestData>(_instance, wrongDataElement)
         );
 
-        Assert.All(
-            _mockedServiceCollection.Storage.RequestsResponses,
-            requestResponse =>
-            {
-                Assert.Equal(HttpStatusCode.NotFound, requestResponse.ResponseStatusCode);
-            }
-        );
+        Assert.All(_mockedServiceCollection.Storage.RequestsResponses, requestResponse =>
+        {
+            Assert.Equal(HttpStatusCode.NotFound, requestResponse.ResponseStatusCode);
+        });
     }
 
     [Fact]

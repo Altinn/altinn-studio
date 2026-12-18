@@ -352,9 +352,8 @@ public class NotificationCallbackControllerTests
         // Assert
         var result = Assert.IsType<StatusCodeResult>(actionResult.Result);
         Assert.Equal(StatusCodes.Status500InternalServerError, result.StatusCode);
-        var record = Assert.Single(
-            sp.GetRequiredService<FakeLogCollector>().GetSnapshot(),
-            r => r.Exception == exception
+        var record = Assert.Single(sp.GetRequiredService<FakeLogCollector>().GetSnapshot(), r =>
+            r.Exception == exception
         );
         Assert.Equal(expectedLevel, record.Level);
     }

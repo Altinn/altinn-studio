@@ -694,8 +694,7 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
     /// </summary>
     private static string? ExtractTargetTask(IReadOnlyList<WorkflowStatusResponse> workflows, Guid headDatabaseId)
     {
-        WorkflowStatusResponse? workflow =
-            workflows.FirstOrDefault(candidate => candidate.DatabaseId == headDatabaseId)
+        WorkflowStatusResponse? workflow = workflows.FirstOrDefault(candidate => candidate.DatabaseId == headDatabaseId)
             ?? workflows.OrderByDescending(candidate => candidate.CreatedAt).FirstOrDefault();
 
         return ExtractTargetTask(workflow?.Labels);
@@ -855,8 +854,7 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
 
     internal static string CreateProcessNextIdempotencyKey(Instance instance, StorageVersionMetadata instanceVersions)
     {
-        int instanceVersion =
-            instanceVersions.InstanceVersion
+        int instanceVersion = instanceVersions.InstanceVersion
             ?? throw new InvalidOperationException(
                 "Process-next workflow enqueue requires the authoritative instance version captured in callback state."
             );

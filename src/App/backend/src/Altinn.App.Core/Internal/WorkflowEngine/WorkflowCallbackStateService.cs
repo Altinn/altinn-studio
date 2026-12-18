@@ -44,8 +44,7 @@ internal sealed class WorkflowCallbackStateService
         _appModel = appModel;
         _stateSigner = stateSigner;
         _encryptor = encryptor;
-        _cacheFormData =
-            appSettings.Value.CacheFormDataInWorkflowState
+        _cacheFormData = appSettings.Value.CacheFormDataInWorkflowState
             ?? AltinnEnvironments.GetHostingEnvironment(hostEnvironment) is HostingEnvironment.Development;
     }
 
@@ -196,8 +195,7 @@ internal sealed class WorkflowCallbackStateService
         WorkflowCallbackState callbackState;
         try
         {
-            callbackState =
-                JsonSerializer.Deserialize<WorkflowCallbackState>(payload)
+            callbackState = JsonSerializer.Deserialize<WorkflowCallbackState>(payload)
                 ?? throw new WorkflowCallbackStateException(
                     "Workflow callback state deserialized to null from callback payload."
                 );

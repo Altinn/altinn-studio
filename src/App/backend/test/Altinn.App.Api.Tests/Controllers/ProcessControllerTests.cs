@@ -134,88 +134,82 @@ public class ProcessControllerTests : ApiTestBase
         int formReads = 0;
         var callbackVersionReads = new List<(string? BlobVersionId, StorageAuthenticationMethod? Auth)>();
         var requestReadVersions = new HashSet<string?>();
-        using var client = GetRootedUserClient(
-            Org,
-            App,
-            1337,
-            InstanceOwnerPartyId,
-            configureServices: services =>
-            {
-                var authentication = TestAuthentication.GetUserAuthentication(
-                    userPartyId: InstanceOwnerPartyId,
-                    profileSettingPreference: new() { Language = language }
-                );
-                var authenticationContext = new Mock<IAuthenticationContext>(MockBehavior.Strict);
-                authenticationContext
-                    .SetupGet(a => a.Current)
-                    .Returns(() =>
-                    {
-                        authenticationReadAfterCallbackStarted |= callbackStarted;
-                        return authentication;
-                    });
-                services.AddSingleton(authenticationContext.Object);
-                services.AddSingleton(processClient.Object);
-                services.AddSingleton(SetupPdfGeneratorMock().Object);
-                services.Configure<AppSettings>(settings => settings.CacheFormDataInWorkflowState = cacheFormData);
-                services.AddTransient<IInstanceMutationClient>(sp => new CallbackPrincipalAcquireMutationClient(
-                    (IInstanceMutationClient)sp.GetRequiredService<IDataClient>(),
-                    () =>
-                    {
-                        callbackStarted = true;
-                        sp.GetRequiredService<IHttpContextAccessor>().HttpContext!.User = new ClaimsPrincipal(
-                            new ClaimsIdentity(authenticationType: WorkflowCallbackAuthentication.Scheme)
-                        );
-                    }
-                ));
-                services.AddTransient<IDataClientWithStorageMetadata>(sp =>
+        using var client = GetRootedUserClient(Org, App, 1337, InstanceOwnerPartyId, configureServices: services =>
+        {
+            var authentication = TestAuthentication.GetUserAuthentication(
+                userPartyId: InstanceOwnerPartyId,
+                profileSettingPreference: new() { Language = language }
+            );
+            var authenticationContext = new Mock<IAuthenticationContext>(MockBehavior.Strict);
+            authenticationContext
+                .SetupGet(a => a.Current)
+                .Returns(() =>
                 {
-                    var underlying = (IDataClientWithStorageMetadata)sp.GetRequiredService<IDataClient>();
-                    var guard = new Mock<IDataClientWithStorageMetadata>(MockBehavior.Strict);
-                    guard
-                        .Setup(d =>
-                            d.GetDataBytesWithExpectedBlobVersionId(
-                                It.IsAny<int>(),
-                                It.IsAny<Guid>(),
-                                It.IsAny<Guid>(),
-                                It.IsAny<StorageAuthenticationMethod?>(),
-                                It.IsAny<string?>(),
-                                It.IsAny<CancellationToken>()
-                            )
-                        )
-                        .Returns(
-                            (
-                                int partyId,
-                                Guid instanceId,
-                                Guid dataId,
-                                StorageAuthenticationMethod? auth,
-                                string? version,
-                                CancellationToken cancellationToken
-                            ) =>
-                            {
-                                formReadAfterCallbackStarted |= callbackStarted;
-                                formReads++;
-                                if (callbackStarted)
-                                {
-                                    callbackVersionReads.Add((version, auth));
-                                }
-                                else
-                                {
-                                    requestReadVersions.Add(version);
-                                }
-                                return underlying.GetDataBytesWithExpectedBlobVersionId(
-                                    partyId,
-                                    instanceId,
-                                    dataId,
-                                    auth,
-                                    version,
-                                    cancellationToken
-                                );
-                            }
-                        );
-                    return guard.Object;
+                    authenticationReadAfterCallbackStarted |= callbackStarted;
+                    return authentication;
                 });
-            }
-        );
+            services.AddSingleton(authenticationContext.Object);
+            services.AddSingleton(processClient.Object);
+            services.AddSingleton(SetupPdfGeneratorMock().Object);
+            services.Configure<AppSettings>(settings => settings.CacheFormDataInWorkflowState = cacheFormData);
+            services.AddTransient<IInstanceMutationClient>(sp => new CallbackPrincipalAcquireMutationClient(
+                (IInstanceMutationClient)sp.GetRequiredService<IDataClient>(),
+                () =>
+                {
+                    callbackStarted = true;
+                    sp.GetRequiredService<IHttpContextAccessor>().HttpContext!.User = new ClaimsPrincipal(
+                        new ClaimsIdentity(authenticationType: WorkflowCallbackAuthentication.Scheme)
+                    );
+                }
+            ));
+            services.AddTransient<IDataClientWithStorageMetadata>(sp =>
+            {
+                var underlying = (IDataClientWithStorageMetadata)sp.GetRequiredService<IDataClient>();
+                var guard = new Mock<IDataClientWithStorageMetadata>(MockBehavior.Strict);
+                guard
+                    .Setup(d =>
+                        d.GetDataBytesWithExpectedBlobVersionId(
+                            It.IsAny<int>(),
+                            It.IsAny<Guid>(),
+                            It.IsAny<Guid>(),
+                            It.IsAny<StorageAuthenticationMethod?>(),
+                            It.IsAny<string?>(),
+                            It.IsAny<CancellationToken>()
+                        )
+                    )
+                    .Returns(
+                        (
+                            int partyId,
+                            Guid instanceId,
+                            Guid dataId,
+                            StorageAuthenticationMethod? auth,
+                            string? version,
+                            CancellationToken cancellationToken
+                        ) =>
+                        {
+                            formReadAfterCallbackStarted |= callbackStarted;
+                            formReads++;
+                            if (callbackStarted)
+                            {
+                                callbackVersionReads.Add((version, auth));
+                            }
+                            else
+                            {
+                                requestReadVersions.Add(version);
+                            }
+                            return underlying.GetDataBytesWithExpectedBlobVersionId(
+                                partyId,
+                                instanceId,
+                                dataId,
+                                auth,
+                                version,
+                                cancellationToken
+                            );
+                        }
+                    );
+                return guard.Object;
+            });
+        });
         using var response = await client.PutAsync($"{Org}/{App}/instances/{_instanceId}/process/next", null);
         Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
         Assert.True(callbackStarted);
@@ -234,14 +228,11 @@ public class ProcessControllerTests : ApiTestBase
         {
             Assert.NotEmpty(callbackVersionReads);
             string capturedBlobVersionId = Assert.Single(requestReadVersions)!;
-            Assert.All(
-                callbackVersionReads,
-                read =>
-                {
-                    Assert.Equal(capturedBlobVersionId, read.BlobVersionId);
-                    Assert.Equal(StorageAuthenticationMethod.ServiceOwner(), read.Auth);
-                }
-            );
+            Assert.All(callbackVersionReads, read =>
+            {
+                Assert.Equal(capturedBlobVersionId, read.BlobVersionId);
+                Assert.Equal(StorageAuthenticationMethod.ServiceOwner(), read.Auth);
+            });
         }
         Assert.True(formReads > 0);
         var instance = await TestData.GetInstance(Org, App, InstanceOwnerPartyId, _instanceGuid);
@@ -252,9 +243,8 @@ public class ProcessControllerTests : ApiTestBase
                 Services.GetRequiredService<Altinn.App.Core.Models.AppIdentifier>().ToString(),
                 _instanceGuid.ToString()
             );
-        var acquireWorkflow = Assert.Single(
-            workflows,
-            w => w.Steps.Count == 1 && w.Steps[0].OperationId == ProcessingStatusAcquirer.Key
+        var acquireWorkflow = Assert.Single(workflows, w =>
+            w.Steps.Count == 1 && w.Steps[0].OperationId == ProcessingStatusAcquirer.Key
         );
         var continuation = Assert.Single(workflows, w => w.Steps.Any(s => s.OperationId == CommitProcessState.Key));
         Assert.NotNull(acquireWorkflow.Labels);
@@ -279,17 +269,11 @@ public class ProcessControllerTests : ApiTestBase
         var workflowEngineService = new Mock<IWorkflowEngineService>(MockBehavior.Strict);
         await TestData.SetProcessStatus(Org, App, InstanceOwnerPartyId, _instanceGuid, ProcessStatus.Idle);
         var before = await TestData.GetInstance(Org, App, InstanceOwnerPartyId, _instanceGuid);
-        using var client = GetRootedUserClient(
-            Org,
-            App,
-            1337,
-            InstanceOwnerPartyId,
-            configureServices: services =>
-            {
-                services.AddSingleton(processClient.Object);
-                services.AddSingleton(workflowEngineService.Object);
-            }
-        );
+        using var client = GetRootedUserClient(Org, App, 1337, InstanceOwnerPartyId, configureServices: services =>
+        {
+            services.AddSingleton(processClient.Object);
+            services.AddSingleton(workflowEngineService.Object);
+        });
 
         using var response = await client.PutAsync($"{Org}/{App}/instances/{_instanceId}/process/next", null);
 
@@ -501,8 +485,8 @@ public class ProcessControllerTests : ApiTestBase
             .Returns(async () =>
             {
                 string path = TestData.GetInstancePath(Org, App, InstanceOwnerPartyId, _instanceGuid);
-                JsonNode root =
-                    JsonNode.Parse(await File.ReadAllTextAsync(path)) ?? throw new InvalidOperationException();
+                JsonNode root = JsonNode.Parse(await File.ReadAllTextAsync(path))
+                    ?? throw new InvalidOperationException();
                 JsonObject process = root["process"] as JsonObject ?? throw new InvalidOperationException();
                 process["currentTask"] = null;
                 process["endEvent"] = "EndEvent_1";
@@ -1459,18 +1443,11 @@ public class ProcessControllerTests : ApiTestBase
 
     private HttpClient GetClientWithProcessEngine(
         Mock<Altinn.App.Core.Internal.Process.IProcessEngine> processEngineMock
-    ) =>
-        GetRootedUserClient(
-            Org,
-            App,
-            1337,
-            InstanceOwnerPartyId,
-            configureServices: services =>
-            {
-                services.RemoveAll<Altinn.App.Core.Internal.Process.IProcessEngine>();
-                services.AddSingleton(processEngineMock.Object);
-            }
-        );
+    ) => GetRootedUserClient(Org, App, 1337, InstanceOwnerPartyId, configureServices: services =>
+        {
+            services.RemoveAll<Altinn.App.Core.Internal.Process.IProcessEngine>();
+            services.AddSingleton(processEngineMock.Object);
+        });
 
     private static Mock<IPdfGeneratorClient> SetupPdfGeneratorMock()
     {

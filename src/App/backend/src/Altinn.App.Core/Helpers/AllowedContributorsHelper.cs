@@ -69,8 +69,7 @@ internal static class AllowedContributorsHelper
             return;
         }
 
-        DataType dataType =
-            metadata.DataTypes.Find(x => x.Id == dataTypeId)
+        DataType dataType = metadata.DataTypes.Find(x => x.Id == dataTypeId)
             ?? throw new ApplicationConfigException($"Data type {dataTypeId} not found in applicationmetadata.json");
 #pragma warning disable CS0618 // Type or member is obsolete
         List<string>? allowedContributors = dataType.AllowedContributers;

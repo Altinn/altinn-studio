@@ -96,16 +96,14 @@ internal abstract class Signee
         Party? personParty = null;
         if (string.IsNullOrEmpty(ssn) is false)
         {
-            personParty =
-                await lookupParty(new PartyLookup { Ssn = ssn })
+            personParty = await lookupParty(new PartyLookup { Ssn = ssn })
                 ?? throw new ArgumentException($"No party found with SSN {ssn}");
         }
 
         Party? orgParty = null;
         if (string.IsNullOrEmpty(orgNr) is false)
         {
-            orgParty =
-                await lookupParty(new PartyLookup { OrgNo = orgNr })
+            orgParty = await lookupParty(new PartyLookup { OrgNo = orgNr })
                 ?? throw new ArgumentException($"No party found with org number {orgNr}");
         }
 
@@ -200,8 +198,7 @@ internal abstract class Signee
             Func<PartyLookup, Task<Party>> lookupParty
         )
         {
-            Party personParty =
-                await lookupParty(new PartyLookup { Ssn = ssn })
+            Party personParty = await lookupParty(new PartyLookup { Ssn = ssn })
                 ?? throw new ArgumentException($"No party found with SSN {ssn}");
 
             return new PersonOnBehalfOfOrgSignee

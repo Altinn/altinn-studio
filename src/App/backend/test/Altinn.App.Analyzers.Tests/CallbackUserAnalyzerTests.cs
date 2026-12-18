@@ -69,209 +69,209 @@ public class CallbackUserAnalyzerTests
         {
             {
                 """
-                    public sealed class Hook(IHttpContextAccessor accessor) : IInstantiationProcessor
+                public sealed class Hook(IHttpContextAccessor accessor) : IInstantiationProcessor
+                {
+                    public Task DataCreation(Instance instance, object data, Dictionary<string, string>? prefill)
                     {
-                        public Task DataCreation(Instance instance, object data, Dictionary<string, string>? prefill)
-                        {
-                            var user = accessor.HttpContext?.User;
-                            return Task.CompletedTask;
-                        }
+                        var user = accessor.HttpContext?.User;
+                        return Task.CompletedTask;
                     }
-                    """,
+                }
+                """,
                 "'Hook.DataCreation' reads HttpContext.User, and v9 runs it in a workflow-engine callback for IInstantiationProcessor.DataCreation."
             },
             {
                 """
-                    public sealed class Hook(IHttpContextAccessor accessor) : IInstantiationProcessor
-                    {
-                        public Task DataCreation(Instance instance, object data, Dictionary<string, string>? prefill) =>
-                            Task.CompletedTask;
+                public sealed class Hook(IHttpContextAccessor accessor) : IInstantiationProcessor
+                {
+                    public Task DataCreation(Instance instance, object data, Dictionary<string, string>? prefill) =>
+                        Task.CompletedTask;
 
-                        public Task DataCreation(IInstanceDataMutator mutator, object data, Dictionary<string, string>? prefill)
-                        {
-                            var user = accessor.HttpContext?.User;
-                            return Task.CompletedTask;
-                        }
+                    public Task DataCreation(IInstanceDataMutator mutator, object data, Dictionary<string, string>? prefill)
+                    {
+                        var user = accessor.HttpContext?.User;
+                        return Task.CompletedTask;
                     }
-                    """,
+                }
+                """,
                 "'Hook.DataCreation' reads HttpContext.User, and v9 runs it in a workflow-engine callback for IInstantiationProcessor.DataCreation."
             },
             {
                 """
-                    public sealed class Hook(IHttpContextAccessor accessor) : IInstantiationProcessor
+                public sealed class Hook(IHttpContextAccessor accessor) : IInstantiationProcessor
+                {
+                    Task IInstantiationProcessor.DataCreation(Instance instance, object data, Dictionary<string, string>? prefill)
                     {
-                        Task IInstantiationProcessor.DataCreation(Instance instance, object data, Dictionary<string, string>? prefill)
-                        {
-                            var user = accessor.HttpContext?.User;
-                            return Task.CompletedTask;
-                        }
+                        var user = accessor.HttpContext?.User;
+                        return Task.CompletedTask;
                     }
-                    """,
+                }
+                """,
                 "'Hook.DataCreation' reads HttpContext.User, and v9 runs it in a workflow-engine callback for IInstantiationProcessor.DataCreation."
             },
             {
                 """
-                    public class BaseHook : IInstantiationProcessor
-                    {
-                        public virtual Task DataCreation(Instance instance, object data, Dictionary<string, string>? prefill) =>
-                            Task.CompletedTask;
-                    }
+                public class BaseHook : IInstantiationProcessor
+                {
+                    public virtual Task DataCreation(Instance instance, object data, Dictionary<string, string>? prefill) =>
+                        Task.CompletedTask;
+                }
 
-                    public sealed class Hook(IHttpContextAccessor accessor) : BaseHook
+                public sealed class Hook(IHttpContextAccessor accessor) : BaseHook
+                {
+                    public override Task DataCreation(Instance instance, object data, Dictionary<string, string>? prefill)
                     {
-                        public override Task DataCreation(Instance instance, object data, Dictionary<string, string>? prefill)
-                        {
-                            var user = accessor.HttpContext?.User;
-                            return Task.CompletedTask;
-                        }
+                        var user = accessor.HttpContext?.User;
+                        return Task.CompletedTask;
                     }
-                    """,
+                }
+                """,
                 "'Hook.DataCreation' reads HttpContext.User, and v9 runs it in a workflow-engine callback for IInstantiationProcessor.DataCreation."
             },
             {
                 """
-                    public sealed class Hook(IHttpContextAccessor accessor) : IOnTaskStartingHandler
-                    {
-                        public bool ShouldRunForTask(string taskId) => true;
+                public sealed class Hook(IHttpContextAccessor accessor) : IOnTaskStartingHandler
+                {
+                    public bool ShouldRunForTask(string taskId) => true;
 
-                        public Task<HandlerResult> Execute(OnTaskStartingContext context)
-                        {
-                            var user = accessor.HttpContext?.User;
-                            return Task.FromResult(HandlerResult.Success());
-                        }
+                    public Task<HandlerResult> Execute(OnTaskStartingContext context)
+                    {
+                        var user = accessor.HttpContext?.User;
+                        return Task.FromResult(HandlerResult.Success());
                     }
-                    """,
+                }
+                """,
                 "'Hook.Execute' reads HttpContext.User, and v9 runs it in a workflow-engine callback for IOnTaskStartingHandler.Execute."
             },
             {
                 """
-                    public sealed class Hook(IHttpContextAccessor accessor) : IOnTaskEndingHandler
-                    {
-                        public bool ShouldRunForTask(string taskId) => accessor.HttpContext?.User is not null;
+                public sealed class Hook(IHttpContextAccessor accessor) : IOnTaskEndingHandler
+                {
+                    public bool ShouldRunForTask(string taskId) => accessor.HttpContext?.User is not null;
 
-                        public Task<HandlerResult> Execute(OnTaskEndingContext context) =>
-                            Task.FromResult(HandlerResult.Success());
-                    }
-                    """,
+                    public Task<HandlerResult> Execute(OnTaskEndingContext context) =>
+                        Task.FromResult(HandlerResult.Success());
+                }
+                """,
                 "'Hook.ShouldRunForTask' reads HttpContext.User, and v9 runs it in a workflow-engine callback for IOnTaskEndingHandler.ShouldRunForTask."
             },
             {
                 """
-                    public sealed class Hook(IHttpContextAccessor accessor) : IOnTaskAbandoningHandler
-                    {
-                        public ProcessStepOptions? StepOptions => accessor.HttpContext?.User is null ? null : new ProcessStepOptions();
+                public sealed class Hook(IHttpContextAccessor accessor) : IOnTaskAbandoningHandler
+                {
+                    public ProcessStepOptions? StepOptions => accessor.HttpContext?.User is null ? null : new ProcessStepOptions();
 
-                        public bool ShouldRunForTask(string taskId) => true;
+                    public bool ShouldRunForTask(string taskId) => true;
 
-                        public Task<HandlerResult> Execute(OnTaskAbandoningContext context) =>
-                            Task.FromResult(HandlerResult.Success());
-                    }
-                    """,
+                    public Task<HandlerResult> Execute(OnTaskAbandoningContext context) =>
+                        Task.FromResult(HandlerResult.Success());
+                }
+                """,
                 "'Hook.StepOptions' reads HttpContext.User, and v9 runs it in a workflow-engine callback for IOnTaskAbandoningHandler.StepOptions."
             },
             {
                 """
-                    public sealed class Hook(IHttpContextAccessor accessor) : IOnProcessEndedHandler
+                public sealed class Hook(IHttpContextAccessor accessor) : IOnProcessEndedHandler
+                {
+                    public Task<HandlerResult> Execute(OnProcessEndedContext context)
                     {
-                        public Task<HandlerResult> Execute(OnProcessEndedContext context)
-                        {
-                            var user = accessor.HttpContext?.User;
-                            return Task.FromResult(HandlerResult.Success());
-                        }
+                        var user = accessor.HttpContext?.User;
+                        return Task.FromResult(HandlerResult.Success());
                     }
-                    """,
+                }
+                """,
                 "'Hook.Execute' reads HttpContext.User, and v9 runs it in a workflow-engine callback for IOnProcessEndedHandler.Execute."
             },
             {
                 """
-                    public sealed class Hook(IHttpContextAccessor accessor) : IServiceTask
-                    {
-                        public string Type => "custom";
+                public sealed class Hook(IHttpContextAccessor accessor) : IServiceTask
+                {
+                    public string Type => "custom";
 
-                        public void DefineExecute(PipelineBuilder.ServiceTask pipeline) =>
-                            pipeline.Stage(context =>
-                            {
-                                var user = accessor.HttpContext?.User;
-                                return Task.FromResult(ServiceTaskResult.Completed());
-                            });
-                    }
-                    """,
+                    public void DefineExecute(PipelineBuilder.ServiceTask pipeline) =>
+                        pipeline.Stage(context =>
+                        {
+                            var user = accessor.HttpContext?.User;
+                            return Task.FromResult(ServiceTaskResult.Completed());
+                        });
+                }
+                """,
                 "'Hook.DefineExecute' reads HttpContext.User, and v9 runs it in a workflow-engine callback for IServiceTask.DefineExecute."
             },
             {
                 """
-                    public sealed class Hook(IHttpContextAccessor accessor) : IProcessTask
-                    {
-                        public string Type => "custom";
+                public sealed class Hook(IHttpContextAccessor accessor) : IProcessTask
+                {
+                    public string Type => "custom";
 
-                        public void DefineStart(PipelineBuilder.Lifecycle pipeline)
-                        {
-                            var user = accessor.HttpContext?.User;
-                        }
+                    public void DefineStart(PipelineBuilder.Lifecycle pipeline)
+                    {
+                        var user = accessor.HttpContext?.User;
                     }
-                    """,
+                }
+                """,
                 "'Hook.DefineStart' reads HttpContext.User, and v9 runs it in a workflow-engine callback for IProcessTask.DefineStart."
             },
             {
                 """
-                    public sealed class Hook(IHttpContextAccessor accessor) : Altinn.App.Core.Features.Signing.ISigneeProvider
-                    {
-                        public string Id { get; init; } = "signees";
+                public sealed class Hook(IHttpContextAccessor accessor) : Altinn.App.Core.Features.Signing.ISigneeProvider
+                {
+                    public string Id { get; init; } = "signees";
 
-                        public Task<Altinn.App.Core.Features.Signing.SigneeProviderResult> GetSignees(
-                            Altinn.App.Core.Features.Signing.GetSigneesParameters parameters
-                        )
-                        {
-                            var user = accessor.HttpContext?.User;
-                            return Task.FromResult(new Altinn.App.Core.Features.Signing.SigneeProviderResult { Signees = [] });
-                        }
+                    public Task<Altinn.App.Core.Features.Signing.SigneeProviderResult> GetSignees(
+                        Altinn.App.Core.Features.Signing.GetSigneesParameters parameters
+                    )
+                    {
+                        var user = accessor.HttpContext?.User;
+                        return Task.FromResult(new Altinn.App.Core.Features.Signing.SigneeProviderResult { Signees = [] });
                     }
-                    """,
+                }
+                """,
                 "'Hook.GetSignees' reads HttpContext.User, and v9 runs it in a workflow-engine callback for ISigneeProvider.GetSignees."
             },
             {
                 """
-                    public sealed class Hook(IHttpContextAccessor accessor) : Altinn.App.Core.EFormidling.Interface.IEFormidlingReceivers
+                public sealed class Hook(IHttpContextAccessor accessor) : Altinn.App.Core.EFormidling.Interface.IEFormidlingReceivers
+                {
+                    public Task<List<Altinn.App.Core.EFormidling.Models.SBD.Receiver>> GetEFormidlingReceivers(
+                        IInstanceDataAccessor dataAccessor,
+                        string? receiverFromConfig
+                    )
                     {
-                        public Task<List<Altinn.App.Core.EFormidling.Models.SBD.Receiver>> GetEFormidlingReceivers(
-                            IInstanceDataAccessor dataAccessor,
-                            string? receiverFromConfig
-                        )
-                        {
-                            var user = accessor.HttpContext?.User;
-                            return Task.FromResult(new List<Altinn.App.Core.EFormidling.Models.SBD.Receiver>());
-                        }
+                        var user = accessor.HttpContext?.User;
+                        return Task.FromResult(new List<Altinn.App.Core.EFormidling.Models.SBD.Receiver>());
                     }
-                    """,
+                }
+                """,
                 "'Hook.GetEFormidlingReceivers' reads HttpContext.User, and v9 runs it in a workflow-engine callback for IEFormidlingReceivers.GetEFormidlingReceivers."
             },
             {
                 """
-                    public sealed class Hook(IHttpContextAccessor accessor) : Altinn.App.Clients.Fiks.FiksArkiv.IFiksArkivMessageHandler
+                public sealed class Hook(IHttpContextAccessor accessor) : Altinn.App.Clients.Fiks.FiksArkiv.IFiksArkivMessageHandler
+                {
+                    public Task HandleMessage(
+                        Altinn.App.Clients.Fiks.FiksArkiv.Models.FiksArkivReceivedMessage message,
+                        StageContext context
+                    )
                     {
-                        public Task HandleMessage(
-                            Altinn.App.Clients.Fiks.FiksArkiv.Models.FiksArkivReceivedMessage message,
-                            StageContext context
-                        )
-                        {
-                            var user = accessor.HttpContext?.User;
-                            return Task.CompletedTask;
-                        }
+                        var user = accessor.HttpContext?.User;
+                        return Task.CompletedTask;
                     }
-                    """,
+                }
+                """,
                 "'Hook.HandleMessage' reads HttpContext.User, and v9 runs it in a workflow-engine callback for IFiksArkivMessageHandler.HandleMessage."
             },
             {
                 """
-                    public sealed class Stages(IHttpContextAccessor accessor)
+                public sealed class Stages(IHttpContextAccessor accessor)
+                {
+                    public Task<StageResult> Archive(StageContext context)
                     {
-                        public Task<StageResult> Archive(StageContext context)
-                        {
-                            var user = accessor.HttpContext?.User;
-                            return Task.FromResult(StageResult.Completed());
-                        }
+                        var user = accessor.HttpContext?.User;
+                        return Task.FromResult(StageResult.Completed());
                     }
-                    """,
+                }
+                """,
                 "'Stages.Archive' reads HttpContext.User, and v9 runs it in a workflow-engine callback for a process stage."
             },
         };
@@ -482,9 +482,8 @@ public class CallbackUserAnalyzerTests
             ],
             diagnostics.Select(d => (d.Id, d.GetMessage().Split(' ')[0])).ToList()
         );
-        Assert.All(
-            diagnostics.Take(5),
-            d => Assert.Contains("for IInstantiationProcessor.DataCreation.", d.GetMessage())
+        Assert.All(diagnostics.Take(5), d =>
+            Assert.Contains("for IInstantiationProcessor.DataCreation.", d.GetMessage())
         );
     }
 

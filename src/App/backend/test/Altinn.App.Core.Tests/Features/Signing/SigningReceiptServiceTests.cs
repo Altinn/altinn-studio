@@ -57,8 +57,8 @@ public class SigningReceiptServiceTests(ITestOutputHelper output)
     )
     {
         Mock<IAppResources> appResourcesMock = new();
-        TextResource textResource =
-            textResourceOverride ?? new TextResource { Resources = additionalTextResourceElements ?? [] };
+        TextResource textResource = textResourceOverride
+            ?? new TextResource { Resources = additionalTextResourceElements ?? [] };
         textResource.Resources.AddRange(additionalTextResourceElements ?? []);
         appResourcesMock
             .Setup(m => m.GetTexts(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))

@@ -29,10 +29,8 @@ public sealed class EFormidlingStartupTests : IDisposable
     [InlineData("tt02")]
     public async Task An_App_Whose_EFormidling_Task_Is_Turned_Off_Starts_Without_The_Address(string environment)
     {
-        await using WebApplication app = Build(
-            environment,
-            disabled: true,
-            services => AddLibrariesEFormidling(services)
+        await using WebApplication app = Build(environment, disabled: true, services =>
+            AddLibrariesEFormidling(services)
         );
 
         await app.StartAsync();
@@ -47,10 +45,8 @@ public sealed class EFormidlingStartupTests : IDisposable
         string problem
     )
     {
-        await using WebApplication app = Build(
-            environment,
-            disabled: false,
-            services => AddLibrariesEFormidling(services)
+        await using WebApplication app = Build(environment, disabled: false, services =>
+            AddLibrariesEFormidling(services)
         );
 
         var exception = await Assert.ThrowsAsync<ApplicationConfigException>(() => app.StartAsync());
@@ -62,10 +58,8 @@ public sealed class EFormidlingStartupTests : IDisposable
     [Fact]
     public async Task An_App_With_Its_Own_Scoped_EFormidling_Service_Starts()
     {
-        await using WebApplication app = Build(
-            RuntimeRequirements.LocalEnvironment,
-            disabled: false,
-            services => services.AddScoped<IEFormidlingService, AppEFormidlingService>()
+        await using WebApplication app = Build(RuntimeRequirements.LocalEnvironment, disabled: false, services =>
+            services.AddScoped<IEFormidlingService, AppEFormidlingService>()
         );
 
         await app.StartAsync();
@@ -122,47 +116,46 @@ public sealed class EFormidlingStartupTests : IDisposable
         );
     }
 
-    private static string Process(bool disabled) =>
-        $"""
-            <?xml version="1.0" encoding="utf-8"?>
-            <bpmn:definitions id="Definitions" xmlns:altinn="http://altinn.no/process"
-                              xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
-                              targetNamespace="http://bpmn.io/schema/bpmn">
-              <bpmn:process id="Process" isExecutable="false">
-                <bpmn:startEvent id="Start"><bpmn:outgoing>Flow_1</bpmn:outgoing></bpmn:startEvent>
-                <bpmn:task id="Task_1">
-                  <bpmn:incoming>Flow_1</bpmn:incoming>
-                  <bpmn:outgoing>Flow_2</bpmn:outgoing>
-                  <bpmn:extensionElements>
-                    <altinn:taskExtension><altinn:taskType>data</altinn:taskType></altinn:taskExtension>
-                  </bpmn:extensionElements>
-                </bpmn:task>
-                <bpmn:serviceTask id="Task_2">
-                  <bpmn:incoming>Flow_2</bpmn:incoming>
-                  <bpmn:outgoing>Flow_3</bpmn:outgoing>
-                  <bpmn:extensionElements>
-                    <altinn:taskExtension>
-                      <altinn:taskType>eFormidling</altinn:taskType>
-                      <altinn:eFormidlingConfig>
-                        {(disabled ? "<altinn:disabled env=\"Development\">true</altinn:disabled>" : "")}
-                        <altinn:receiver>123456789</altinn:receiver>
-                        <altinn:process>urn:no:difi:profile:arkivmelding:administrasjon:ver1.0</altinn:process>
-                        <altinn:standard>urn:no:difi:arkivmelding:xsd::arkivmelding</altinn:standard>
-                        <altinn:typeVersion>2.0</altinn:typeVersion>
-                        <altinn:type>arkivmelding</altinn:type>
-                        <altinn:securityLevel>3</altinn:securityLevel>
-                        <altinn:dataTypes><altinn:dataType>default</altinn:dataType></altinn:dataTypes>
-                      </altinn:eFormidlingConfig>
-                    </altinn:taskExtension>
-                  </bpmn:extensionElements>
-                </bpmn:serviceTask>
-                <bpmn:endEvent id="End"><bpmn:incoming>Flow_3</bpmn:incoming></bpmn:endEvent>
-                <bpmn:sequenceFlow id="Flow_1" sourceRef="Start" targetRef="Task_1" />
-                <bpmn:sequenceFlow id="Flow_2" sourceRef="Task_1" targetRef="Task_2" />
-                <bpmn:sequenceFlow id="Flow_3" sourceRef="Task_2" targetRef="End" />
-              </bpmn:process>
-            </bpmn:definitions>
-            """;
+    private static string Process(bool disabled) => $"""
+        <?xml version="1.0" encoding="utf-8"?>
+        <bpmn:definitions id="Definitions" xmlns:altinn="http://altinn.no/process"
+                          xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+                          targetNamespace="http://bpmn.io/schema/bpmn">
+          <bpmn:process id="Process" isExecutable="false">
+            <bpmn:startEvent id="Start"><bpmn:outgoing>Flow_1</bpmn:outgoing></bpmn:startEvent>
+            <bpmn:task id="Task_1">
+              <bpmn:incoming>Flow_1</bpmn:incoming>
+              <bpmn:outgoing>Flow_2</bpmn:outgoing>
+              <bpmn:extensionElements>
+                <altinn:taskExtension><altinn:taskType>data</altinn:taskType></altinn:taskExtension>
+              </bpmn:extensionElements>
+            </bpmn:task>
+            <bpmn:serviceTask id="Task_2">
+              <bpmn:incoming>Flow_2</bpmn:incoming>
+              <bpmn:outgoing>Flow_3</bpmn:outgoing>
+              <bpmn:extensionElements>
+                <altinn:taskExtension>
+                  <altinn:taskType>eFormidling</altinn:taskType>
+                  <altinn:eFormidlingConfig>
+                    {(disabled ? "<altinn:disabled env=\"Development\">true</altinn:disabled>" : "")}
+                    <altinn:receiver>123456789</altinn:receiver>
+                    <altinn:process>urn:no:difi:profile:arkivmelding:administrasjon:ver1.0</altinn:process>
+                    <altinn:standard>urn:no:difi:arkivmelding:xsd::arkivmelding</altinn:standard>
+                    <altinn:typeVersion>2.0</altinn:typeVersion>
+                    <altinn:type>arkivmelding</altinn:type>
+                    <altinn:securityLevel>3</altinn:securityLevel>
+                    <altinn:dataTypes><altinn:dataType>default</altinn:dataType></altinn:dataTypes>
+                  </altinn:eFormidlingConfig>
+                </altinn:taskExtension>
+              </bpmn:extensionElements>
+            </bpmn:serviceTask>
+            <bpmn:endEvent id="End"><bpmn:incoming>Flow_3</bpmn:incoming></bpmn:endEvent>
+            <bpmn:sequenceFlow id="Flow_1" sourceRef="Start" targetRef="Task_1" />
+            <bpmn:sequenceFlow id="Flow_2" sourceRef="Task_1" targetRef="Task_2" />
+            <bpmn:sequenceFlow id="Flow_3" sourceRef="Task_2" targetRef="End" />
+          </bpmn:process>
+        </bpmn:definitions>
+        """;
 
     private static void CopyDirectory(string source, string target)
     {

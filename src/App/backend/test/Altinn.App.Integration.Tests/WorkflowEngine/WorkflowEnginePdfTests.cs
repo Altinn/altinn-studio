@@ -87,22 +87,16 @@ public class WorkflowEnginePdfTests(ITestOutputHelper output, AppFixtureClassFix
         using var instance = await instantiationResponse.Read<Instance>();
         Assert.Equal(HttpStatusCode.Created, instance.Response.StatusCode);
 
-        string[] formReaders = await GetReadersDuring(
-            fixture,
-            async () =>
-            {
-                using var response = await fixture.Instances.GetPdfPreview(token, instance);
-                Assert.Equal(HttpStatusCode.OK, response.Response.StatusCode);
-            }
-        );
-        string[] pdfTaskReaders = await GetReadersDuring(
-            fixture,
-            async () =>
-            {
-                using var response = await fixture.Instances.GetPdfPreview(token, instance, "Task_Pdf");
-                Assert.Equal(HttpStatusCode.OK, response.Response.StatusCode);
-            }
-        );
+        string[] formReaders = await GetReadersDuring(fixture, async () =>
+        {
+            using var response = await fixture.Instances.GetPdfPreview(token, instance);
+            Assert.Equal(HttpStatusCode.OK, response.Response.StatusCode);
+        });
+        string[] pdfTaskReaders = await GetReadersDuring(fixture, async () =>
+        {
+            using var response = await fixture.Instances.GetPdfPreview(token, instance, "Task_Pdf");
+            Assert.Equal(HttpStatusCode.OK, response.Response.StatusCode);
+        });
 
         Assert.Equal(["User 1337"], formReaders);
         Assert.Equal(["ServiceOwner ttd"], pdfTaskReaders);

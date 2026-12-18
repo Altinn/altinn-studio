@@ -55,8 +55,7 @@ internal class DataService : IDataService
         CancellationToken cancellationToken = default
     )
     {
-        DataElement dataElement =
-            instance.Data.SingleOrDefault(d => d.Id == dataElementId.ToString())
+        DataElement dataElement = instance.Data.SingleOrDefault(d => d.Id == dataElementId.ToString())
             ?? throw new ArgumentNullException(
                 $"Failed to locate data element with id {dataElementId} in instance {instance.Id}"
             );

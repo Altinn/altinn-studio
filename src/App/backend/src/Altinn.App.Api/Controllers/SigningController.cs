@@ -111,9 +111,9 @@ public class SigningController : ControllerBase
             language
         );
 
-        AltinnSignatureConfiguration signingConfiguration =
-            (_processReader.GetAltinnTaskExtension(finalTaskId)?.SignatureConfiguration)
-            ?? throw new ApplicationConfigException("Signing configuration not found in AltinnTaskExtension");
+        AltinnSignatureConfiguration signingConfiguration = (
+            _processReader.GetAltinnTaskExtension(finalTaskId)?.SignatureConfiguration
+        ) ?? throw new ApplicationConfigException("Signing configuration not found in AltinnTaskExtension");
 
         List<SigneeContext> signeeContexts = await _signingService.GetSigneeContexts(
             instanceDataAccessor,
@@ -220,9 +220,9 @@ public class SigningController : ControllerBase
             language
         );
 
-        AltinnSignatureConfiguration signingConfiguration =
-            (_processReader.GetAltinnTaskExtension(finalTaskId)?.SignatureConfiguration)
-            ?? throw new ApplicationConfigException("Signing configuration not found in AltinnTaskExtension");
+        AltinnSignatureConfiguration signingConfiguration = (
+            _processReader.GetAltinnTaskExtension(finalTaskId)?.SignatureConfiguration
+        ) ?? throw new ApplicationConfigException("Signing configuration not found in AltinnTaskExtension");
 
         Authenticated currentAuth = _authenticationContext.Current;
 
@@ -297,9 +297,9 @@ public class SigningController : ControllerBase
             return NotSigningTask();
         }
 
-        AltinnSignatureConfiguration? signingConfiguration =
-            (_processReader.GetAltinnTaskExtension(finalTaskId)?.SignatureConfiguration)
-            ?? throw new ApplicationConfigException("Signing configuration not found in AltinnTaskExtension");
+        AltinnSignatureConfiguration? signingConfiguration = (
+            _processReader.GetAltinnTaskExtension(finalTaskId)?.SignatureConfiguration
+        ) ?? throw new ApplicationConfigException("Signing configuration not found in AltinnTaskExtension");
 
         List<DataElement> dataElements =
         [

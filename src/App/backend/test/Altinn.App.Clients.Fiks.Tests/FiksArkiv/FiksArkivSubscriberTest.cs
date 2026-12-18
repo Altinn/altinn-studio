@@ -200,7 +200,7 @@ public class FiksArkivSubscriberTest
 
         Assert.Empty(forwarded);
         svarSenderMock.Verify(x => x.AckAsync(), Times.Once);
-        svarSenderMock.Verify(x => x.NackWithRequeueAsync(), Times.Never);
+        svarSenderMock.Verify(x => x.RejectWithRequeueAsync(), Times.Never);
         loggerMock.Verify(
             TestHelpers.MatchLogEntry(LogLevel.Error, "no usable correlation id", loggerMock.Object),
             Times.Once
@@ -253,7 +253,7 @@ public class FiksArkivSubscriberTest
 
         await fixture.FiksArkivSubscriber.IncomingMessageListener(message);
 
-        svarSenderMock.Verify(x => x.NackWithRequeueAsync(), expectRedelivery ? Times.Once : Times.Never);
+        svarSenderMock.Verify(x => x.RejectWithRequeueAsync(), expectRedelivery ? Times.Once : Times.Never);
         svarSenderMock.Verify(x => x.AckAsync(), expectRedelivery ? Times.Never : Times.Once);
     }
 

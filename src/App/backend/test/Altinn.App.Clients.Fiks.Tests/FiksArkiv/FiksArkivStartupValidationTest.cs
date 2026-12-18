@@ -23,9 +23,8 @@ public class FiksArkivStartupValidationTest
         Exception? exception = await StartupValidation(logger, _ => { });
 
         Assert.Null(exception);
-        FakeLogRecord warning = Assert.Single(
-            logger.Collector.GetSnapshot(),
-            record => record.Level == LogLevel.Warning
+        FakeLogRecord warning = Assert.Single(logger.Collector.GetSnapshot(), record =>
+            record.Level == LogLevel.Warning
         );
         Assert.StartsWith("Service task type 'fiksArkiv' is registered", warning.Message);
     }

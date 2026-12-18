@@ -116,8 +116,7 @@ internal sealed class PrefillSI : IPrefill
 
         if (profilePrefill != null)
         {
-            var userProfileDict =
-                profilePrefill.ToObject<Dictionary<string, string>>()
+            var userProfileDict = profilePrefill.ToObject<Dictionary<string, string>>()
                 ?? throw new Exception("Unexpectedly failed to convert profilePrefill JToken to dictionary");
 
             if (userProfileDict.Count > 0)
@@ -151,8 +150,7 @@ internal sealed class PrefillSI : IPrefill
         JToken? enhetsregisteret = prefillConfiguration.SelectToken(_erKey);
         if (enhetsregisteret != null)
         {
-            var enhetsregisterPrefill =
-                enhetsregisteret.ToObject<Dictionary<string, string>>()
+            var enhetsregisterPrefill = enhetsregisteret.ToObject<Dictionary<string, string>>()
                 ?? throw new Exception("Unexpectedly failed to convert enhetsregisteret JToken to dictionary");
 
             if (enhetsregisterPrefill.Count > 0)
@@ -180,8 +178,7 @@ internal sealed class PrefillSI : IPrefill
         JToken? folkeregisteret = prefillConfiguration.SelectToken(_dsfKey);
         if (folkeregisteret != null)
         {
-            var folkeregisterPrefill =
-                folkeregisteret.ToObject<Dictionary<string, string>>()
+            var folkeregisterPrefill = folkeregisteret.ToObject<Dictionary<string, string>>()
                 ?? throw new Exception("Unexpectedly failed to convert folkeregisteret JToken to dictionary");
 
             if (folkeregisterPrefill.Count > 0)
@@ -260,8 +257,7 @@ internal sealed class PrefillSI : IPrefill
                 if (propertyValue == null)
                 {
                     // the object does not exist, create a new one with the property type
-                    propertyValue =
-                        Activator.CreateInstance(property.PropertyType)
+                    propertyValue = Activator.CreateInstance(property.PropertyType)
                         ?? throw new Exception(
                             $"Could not create instance of type {property.PropertyType.Name} while prefilling"
                         );

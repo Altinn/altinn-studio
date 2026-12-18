@@ -121,8 +121,9 @@ internal class PaymentService : IPaymentService
                 }
             }
             var paymentProcessors = _appImplementationFactory.GetAll<IPaymentProcessor>();
-            IPaymentProcessor paymentProcessor =
-                paymentProcessors.FirstOrDefault(p => p.PaymentProcessorId == orderDetails.PaymentProcessorId)
+            IPaymentProcessor paymentProcessor = paymentProcessors.FirstOrDefault(p =>
+                p.PaymentProcessorId == orderDetails.PaymentProcessorId
+            )
                 ?? throw new PaymentException(
                     $"Payment processor with ID '{orderDetails.PaymentProcessorId}' not found for instance {instance.Id}."
                 );
@@ -174,8 +175,8 @@ internal class PaymentService : IPaymentService
         CancellationToken cancellationToken = default
     )
     {
-        string taskId =
-            instance.Process?.CurrentTask?.ElementId ?? throw new PaymentException("Instance has no current task.");
+        string taskId = instance.Process?.CurrentTask?.ElementId
+            ?? throw new PaymentException("Instance has no current task.");
         return CheckPaymentStatusInternal(
             instance,
             paymentConfiguration,
@@ -265,12 +266,11 @@ internal class PaymentService : IPaymentService
         string paymentProcessorId = paymentInformation.OrderDetails.PaymentProcessorId;
 
         var paymentProcessors = _appImplementationFactory.GetAll<IPaymentProcessor>();
-        IPaymentProcessor paymentProcessor =
-            paymentProcessors.FirstOrDefault(p => p.PaymentProcessorId == paymentProcessorId)
-            ?? throw new PaymentException($"Payment processor with ID '{paymentProcessorId}' not found.");
+        IPaymentProcessor paymentProcessor = paymentProcessors.FirstOrDefault(p =>
+            p.PaymentProcessorId == paymentProcessorId
+        ) ?? throw new PaymentException($"Payment processor with ID '{paymentProcessorId}' not found.");
 
-        PaymentDetails paymentDetails =
-            paymentInformation.PaymentDetails
+        PaymentDetails paymentDetails = paymentInformation.PaymentDetails
             ?? throw new PaymentException("Payment details unexpectedly missing from payment information.");
 
         (PaymentStatus paymentStatus, PaymentDetails updatedPaymentDetails) = await paymentProcessor.GetPaymentStatus(
@@ -346,12 +346,11 @@ internal class PaymentService : IPaymentService
         }
 
         var paymentProcessors = _appImplementationFactory.GetAll<IPaymentProcessor>();
-        IPaymentProcessor paymentProcessor =
-            paymentProcessors.FirstOrDefault(p => p.PaymentProcessorId == paymentProcessorId)
-            ?? throw new PaymentException($"Payment processor with ID '{paymentProcessorId}' not found.");
+        IPaymentProcessor paymentProcessor = paymentProcessors.FirstOrDefault(p =>
+            p.PaymentProcessorId == paymentProcessorId
+        ) ?? throw new PaymentException($"Payment processor with ID '{paymentProcessorId}' not found.");
 
-        PaymentDetails paymentDetails =
-            paymentInformation.PaymentDetails
+        PaymentDetails paymentDetails = paymentInformation.PaymentDetails
             ?? throw new PaymentException("Payment details unexpectedly missing from payment information.");
 
         (PaymentStatus paymentStatus, PaymentDetails updatedPaymentDetails) = await paymentProcessor.GetPaymentStatus(
@@ -467,9 +466,9 @@ internal class PaymentService : IPaymentService
         {
             string paymentProcessorId = paymentInformation.OrderDetails.PaymentProcessorId;
             var paymentProcessors = _appImplementationFactory.GetAll<IPaymentProcessor>();
-            IPaymentProcessor paymentProcessor =
-                paymentProcessors.FirstOrDefault(pp => pp.PaymentProcessorId == paymentProcessorId)
-                ?? throw new PaymentException($"Payment processor with ID '{paymentProcessorId}' not found.");
+            IPaymentProcessor paymentProcessor = paymentProcessors.FirstOrDefault(pp =>
+                pp.PaymentProcessorId == paymentProcessorId
+            ) ?? throw new PaymentException($"Payment processor with ID '{paymentProcessorId}' not found.");
 
             bool success = await paymentProcessor.TerminatePayment(instance, paymentInformation, cancellationToken);
             string paymentId = paymentInformation.PaymentDetails?.PaymentId ?? "missing";

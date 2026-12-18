@@ -28,14 +28,13 @@ internal static class PolicyFixtures
     internal static string StandardOrgRules =>
         OrgRule(["read", "write", "instantiate"]) + OrgRule(["complete"], endEvent: ProcessFixtures.EndEventId);
 
-    internal static string Policy(params string[] rules) =>
-        $"""
-            <?xml version="1.0" encoding="utf-8"?>
-            <xacml:Policy PolicyId="urn:altinn:resource:app_org_app:policyid:1" Version="1.0" RuleCombiningAlgId="urn:oasis:names:tc:xacml:3.0:rule-combining-algorithm:deny-overrides" xmlns:xacml="urn:oasis:names:tc:xacml:3.0:core:schema:wd-17">
-              <xacml:Target />
-            {string.Concat(rules)}
-            </xacml:Policy>
-            """;
+    internal static string Policy(params string[] rules) => $"""
+        <?xml version="1.0" encoding="utf-8"?>
+        <xacml:Policy PolicyId="urn:altinn:resource:app_org_app:policyid:1" Version="1.0" RuleCombiningAlgId="urn:oasis:names:tc:xacml:3.0:rule-combining-algorithm:deny-overrides" xmlns:xacml="urn:oasis:names:tc:xacml:3.0:core:schema:wd-17">
+          <xacml:Target />
+        {string.Concat(rules)}
+        </xacml:Policy>
+        """;
 
     /// <summary>A rule granting the org subject the given actions on this app.</summary>
     internal static string OrgRule(
@@ -124,11 +123,10 @@ internal static class PolicyFixtures
             """;
     }
 
-    private static string Match(string matchId, string value, string attributeId, string category) =>
-        $"""
-            <xacml:Match MatchId="{matchId}">
-              <xacml:AttributeValue DataType="{StringType}">{value}</xacml:AttributeValue>
-              <xacml:AttributeDesignator AttributeId="{attributeId}" Category="{category}" DataType="{StringType}" MustBePresent="false" />
-            </xacml:Match>
-            """;
+    private static string Match(string matchId, string value, string attributeId, string category) => $"""
+        <xacml:Match MatchId="{matchId}">
+          <xacml:AttributeValue DataType="{StringType}">{value}</xacml:AttributeValue>
+          <xacml:AttributeDesignator AttributeId="{attributeId}" Category="{category}" DataType="{StringType}" MustBePresent="false" />
+        </xacml:Match>
+        """;
 }

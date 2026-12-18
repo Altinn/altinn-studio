@@ -366,11 +366,9 @@ public class WorkflowEngineCallbackControllerStepRerunTests : ApiTestBase
         string denial = ServiceOwnerAuthorizationDiagnostics.Describe(
             Services.GetRequiredService<IAppMetadata>().ApplicationMetadata
         );
-        Assert.DoesNotContain(
-            Services.GetRequiredService<FakeLogCollector>().GetSnapshot(),
-            record =>
-                record.Exception is InstanceMutationCallerResultForbiddenException
-                || record.Message.Contains(denial, StringComparison.Ordinal)
+        Assert.DoesNotContain(Services.GetRequiredService<FakeLogCollector>().GetSnapshot(), record =>
+            record.Exception is InstanceMutationCallerResultForbiddenException
+            || record.Message.Contains(denial, StringComparison.Ordinal)
         );
     }
 
@@ -626,11 +624,9 @@ public class WorkflowEngineCallbackControllerStepRerunTests : ApiTestBase
         var storage = Services.GetRequiredService<ApiTestStorageMetadata>();
         Assert.Equal(1, storage.CommittedMutationLookupCount);
         Assert.Equal(0, storage.AggregateMutationRequestCount);
-        var log = Assert.Single(
-            Services.GetRequiredService<FakeLogCollector>().GetSnapshot(),
-            record =>
-                record.Level == LogLevel.Error
-                && record.StructuredState?.Contains(new("ReadFailureOutcome", "NoMatchingSave")) == true
+        var log = Assert.Single(Services.GetRequiredService<FakeLogCollector>().GetSnapshot(), record =>
+            record.Level == LogLevel.Error
+            && record.StructuredState?.Contains(new("ReadFailureOutcome", "NoMatchingSave")) == true
         );
         Assert.Null(log.Exception);
         Assert.NotNull(log.StructuredState);
@@ -979,48 +975,44 @@ public class WorkflowEngineCallbackControllerStepRerunTests : ApiTestBase
 
     private async Task Start(ScriptedTask task, byte[]? file = null, bool formData = false)
     {
-        _client = GetRootedClient(
-            Org,
-            App,
-            configureServices: services =>
-            {
-                services.AddSingleton<IServiceTask>(task);
-                services.Configure<AppSettings>(settings => settings.CacheFormDataInWorkflowState = formData);
-                services.AddSingleton<IWorkflowEngineCommand>(new UncaughtReadCommand());
-                services.AddSingleton<IWorkflowEngineClient>(_engine);
-                var processEngine = new Mock<IProcessEngine>();
-                processEngine
-                    .Setup(x =>
-                        x.EnqueueProcessNext(
-                            It.IsAny<IInstanceDataAccessor>(),
-                            It.IsAny<Actor>(),
-                            It.IsAny<Guid>(),
-                            It.IsAny<string>(),
-                            It.IsAny<string>(),
-                            It.IsAny<DateTimeOffset>(),
-                            It.IsAny<string?>(),
-                            It.IsAny<string>(),
-                            It.IsAny<CancellationToken>()
-                        )
+        _client = GetRootedClient(Org, App, configureServices: services =>
+        {
+            services.AddSingleton<IServiceTask>(task);
+            services.Configure<AppSettings>(settings => settings.CacheFormDataInWorkflowState = formData);
+            services.AddSingleton<IWorkflowEngineCommand>(new UncaughtReadCommand());
+            services.AddSingleton<IWorkflowEngineClient>(_engine);
+            var processEngine = new Mock<IProcessEngine>();
+            processEngine
+                .Setup(x =>
+                    x.EnqueueProcessNext(
+                        It.IsAny<IInstanceDataAccessor>(),
+                        It.IsAny<Actor>(),
+                        It.IsAny<Guid>(),
+                        It.IsAny<string>(),
+                        It.IsAny<string>(),
+                        It.IsAny<DateTimeOffset>(),
+                        It.IsAny<string?>(),
+                        It.IsAny<string>(),
+                        It.IsAny<CancellationToken>()
                     )
-                    .Callback<
-                        IInstanceDataAccessor,
-                        Actor,
-                        Guid,
-                        string,
-                        string,
-                        DateTimeOffset,
-                        string?,
-                        string,
-                        CancellationToken
-                    >(
-                        (_, _, _, _, state, _, action, idempotencyKey, _) =>
-                            _engine.Enqueue(idempotencyKey, $"process/next {action}", state)
-                    )
-                    .Returns(Task.CompletedTask);
-                services.AddSingleton(processEngine.Object);
-            }
-        );
+                )
+                .Callback<
+                    IInstanceDataAccessor,
+                    Actor,
+                    Guid,
+                    string,
+                    string,
+                    DateTimeOffset,
+                    string?,
+                    string,
+                    CancellationToken
+                >(
+                    (_, _, _, _, state, _, action, idempotencyKey, _) =>
+                        _engine.Enqueue(idempotencyKey, $"process/next {action}", state)
+                )
+                .Returns(Task.CompletedTask);
+            services.AddSingleton(processEngine.Object);
+        });
         _client.DefaultRequestHeaders.Add("Collection-Key", $"{InstanceOwnerPartyId}/{_instanceGuid}");
         _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
             "Bearer",
@@ -1253,14 +1245,11 @@ public class WorkflowEngineCallbackControllerStepRerunTests : ApiTestBase
         }
 
         Assert.Equal(mailboxClosed, _engine.Closed.Contains(_mailboxId));
-        Assert.All(
-            runs,
-            run =>
-            {
-                Assert.Equal(HttpStatusCode.OK, run.Status);
-                AssertState(run.Returned!);
-            }
-        );
+        Assert.All(runs, run =>
+        {
+            Assert.Equal(HttpStatusCode.OK, run.Status);
+            AssertState(run.Returned!);
+        });
 
         void AssertState(WorkflowCallbackState state)
         {

@@ -118,8 +118,10 @@ public class HomeController : Controller
             }
 
             string? frontendVersion = Request.Query[FrontendVersionOverride.QueryParameterName].FirstOrDefault();
-            string? appFrontendAssetBaseUrlOverride =
-                FrontendVersionOverride.GetAssetBaseUrl(frontendVersion, AltinnEnvironments.GetHostingEnvironment(_env))
+            string? appFrontendAssetBaseUrlOverride = FrontendVersionOverride.GetAssetBaseUrl(
+                frontendVersion,
+                AltinnEnvironments.GetHostingEnvironment(_env)
+            )
                 ?? (
                     _env.IsDevelopment() && !string.IsNullOrWhiteSpace(_appSettings.AppFrontendAssetBaseUrl)
                         ? _appSettings.AppFrontendAssetBaseUrl.Trim().TrimEnd('/')

@@ -201,27 +201,24 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
             return formDataChange.CurrentFormDataWrapper;
         }
 
-        return await _formDataCache.GetOrCreate(
-            dataElementIdentifier,
-            async () =>
+        return await _formDataCache.GetOrCreate(dataElementIdentifier, async () =>
+        {
+            var dataType = this.GetDataType(dataElementIdentifier);
+            if (dataType.AppLogic?.ClassRef is null)
             {
-                var dataType = this.GetDataType(dataElementIdentifier);
-                if (dataType.AppLogic?.ClassRef is null)
-                {
-                    throw new InvalidOperationException(
-                        $"Data element {dataElementIdentifier.Id} is of data type {dataType.Id} which doesn't have app logic in application metadata and cant be used as form data"
-                    );
-                }
-                var binaryData = await GetBinaryData(dataElementIdentifier);
-                var dataElement = GetDataElement(dataElementIdentifier);
-                object model =
-                    !_changesForBinaryUpdate.ContainsKey(dataElementIdentifier)
-                    && _normalizedFormModels.TryRemove(dataElementIdentifier, out object? normalizedModel)
-                        ? normalizedModel
-                        : _modelSerializationService.DeserializeFromStorage(binaryData.Span, dataType, dataElement);
-                return FormDataWrapperFactory.Create(model, dataType, dataElement);
+                throw new InvalidOperationException(
+                    $"Data element {dataElementIdentifier.Id} is of data type {dataType.Id} which doesn't have app logic in application metadata and cant be used as form data"
+                );
             }
-        );
+            var binaryData = await GetBinaryData(dataElementIdentifier);
+            var dataElement = GetDataElement(dataElementIdentifier);
+            object model =
+                !_changesForBinaryUpdate.ContainsKey(dataElementIdentifier)
+                && _normalizedFormModels.TryRemove(dataElementIdentifier, out object? normalizedModel)
+                    ? normalizedModel
+                    : _modelSerializationService.DeserializeFromStorage(binaryData.Span, dataType, dataElement);
+            return FormDataWrapperFactory.Create(model, dataType, dataElement);
+        });
     }
 
     /// <inheritdoc />
@@ -434,12 +431,10 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
 
         ValidateBinaryData(dataType, contentType, bytes);
 
-        PreviousBinaryState previousState = _previousBinaryUpdates.GetOrAdd(
-            dataElementIdentifier,
-            identifier =>
-                _binaryCache.TryGetCachedValue(identifier, out var cachedBinaryData)
-                    ? new PreviousBinaryState(IsAvailable: true, Data: cachedBinaryData)
-                    : new PreviousBinaryState(IsAvailable: false, Data: default)
+        PreviousBinaryState previousState = _previousBinaryUpdates.GetOrAdd(dataElementIdentifier, identifier =>
+            _binaryCache.TryGetCachedValue(identifier, out var cachedBinaryData)
+                ? new PreviousBinaryState(IsAvailable: true, Data: cachedBinaryData)
+                : new PreviousBinaryState(IsAvailable: false, Data: default)
         );
         ReadOnlyMemory<byte>? previousBinaryData = null;
         if (previousState.IsAvailable)
@@ -1116,8 +1111,7 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
     private void ApplyStagedProcessState(StorageInstanceMutationRequest request)
     {
         // Storage replaces the whole process object, including status; version fences protect this snapshot copy.
-        ProcessState? state =
-            _stagedProcessStateChange?.NewProcessState?.Copy()
+        ProcessState? state = _stagedProcessStateChange?.NewProcessState?.Copy()
             ?? (_stagedProcessingRelease ? _instance.Process?.Copy() : null);
         if (state is null)
         {
@@ -1470,8 +1464,9 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
         {
             DataElementChange change = mutationPlan.CreatedChanges[i];
             Guid dataElementId = result.CreatedDataElementIds[i];
-            DataElement dataElement =
-                Instance.Data.FirstOrDefault(dataElement => dataElement.Id == dataElementId.ToString())
+            DataElement dataElement = Instance.Data.FirstOrDefault(dataElement =>
+                dataElement.Id == dataElementId.ToString()
+            )
                 ?? throw new InvalidOperationException(
                     $"Storage mutation response did not contain created data element {dataElementId}"
                 );
@@ -1481,8 +1476,9 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
 
         foreach (var change in changes.AllChanges.Where(change => change.Type == ChangeType.Updated))
         {
-            DataElement dataElement =
-                Instance.Data.FirstOrDefault(dataElement => dataElement.Id == change.DataElementIdentifier.Id)
+            DataElement dataElement = Instance.Data.FirstOrDefault(dataElement =>
+                dataElement.Id == change.DataElementIdentifier.Id
+            )
                 ?? throw new InvalidOperationException(
                     $"Storage mutation response did not contain updated data element {change.DataElementIdentifier.Id}"
                 );
@@ -1671,9 +1667,8 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
         // Verify that the data element exists on the instance
         GetDataElement(dataElementIdentifier);
 
-        return await _binaryCache.GetOrCreate(
-            dataElementIdentifier,
-            async () => NormalizeFormDataBytes(dataElementIdentifier, await GetDataBytes(dataElementIdentifier))
+        return await _binaryCache.GetOrCreate(dataElementIdentifier, async () =>
+            NormalizeFormDataBytes(dataElementIdentifier, await GetDataBytes(dataElementIdentifier))
         );
     }
 
@@ -1799,9 +1794,9 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
 
         foreach (var previousChange in previousChanges.AllChanges)
         {
-            var currentChange =
-                changes.AllChanges.FirstOrDefault(c => c.DataElement?.Id == previousChange.DataElement?.Id)
-                ?? throw new InvalidOperationException("Number of data elements have changed by validators");
+            var currentChange = changes.AllChanges.FirstOrDefault(c =>
+                c.DataElement?.Id == previousChange.DataElement?.Id
+            ) ?? throw new InvalidOperationException("Number of data elements have changed by validators");
 
             var equal = (currentChange, previousChange) switch
             {

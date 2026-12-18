@@ -120,8 +120,7 @@ internal sealed class SigningDelegationService(
                         From = new DelegationParty { Value = instanceOwnerPartyUuid.ToString() },
                         To = new DelegationParty
                         {
-                            Value =
-                                partyUuid?.ToString()
+                            Value = partyUuid?.ToString()
                                 ?? throw new InvalidOperationException("Delegatee: PartyUuid is null"),
                         },
                         Rights = CreateRights(appIdentifier, taskId, signeeContext.AdditionalActionsToDelegate),

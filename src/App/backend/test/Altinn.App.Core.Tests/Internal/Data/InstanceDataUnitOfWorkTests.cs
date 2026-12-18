@@ -99,11 +99,9 @@ public sealed class InstanceDataUnitOfWorkTests
 
         await setup.DataMutator.SaveChanges(setup.DataMutator.GetDataElementChanges(initializeAltinnRowId: false));
 
-        RequestResponse mutationRequest = Assert.Single(
-            setup.Services.Storage.RequestsResponses,
-            request =>
-                request.RequestMethod == HttpMethod.Post
-                && request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
+        RequestResponse mutationRequest = Assert.Single(setup.Services.Storage.RequestsResponses, request =>
+            request.RequestMethod == HttpMethod.Post
+            && request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
         );
         StorageInstanceMutationRequest mutation = DeserializeMutationRequest(mutationRequest.RequestBody!);
         Assert.Null(mutation.ExpectedProcessStatus);
@@ -129,9 +127,8 @@ public sealed class InstanceDataUnitOfWorkTests
         );
 
         Assert.Contains(processStatus.ToString().ToLowerInvariant(), exception.Message, StringComparison.Ordinal);
-        Assert.DoesNotContain(
-            setup.Services.Storage.RequestsResponses,
-            request => request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
+        Assert.DoesNotContain(setup.Services.Storage.RequestsResponses, request =>
+            request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
         );
     }
 
@@ -145,9 +142,8 @@ public sealed class InstanceDataUnitOfWorkTests
 
         await setup.DataMutator.GetPersistedBinaryData(setup.DataElement);
 
-        var request = Assert.Single(
-            setup.Services.Storage.RequestsResponses,
-            request => request.RequestMethod == HttpMethod.Get && request.RequestHeaders.IfMatch.Count > 0
+        var request = Assert.Single(setup.Services.Storage.RequestsResponses, request =>
+            request.RequestMethod == HttpMethod.Get && request.RequestHeaders.IfMatch.Count > 0
         );
         Assert.Equal(DataETag(1), Assert.Single(request.RequestHeaders.IfMatch).ToString());
     }
@@ -159,9 +155,8 @@ public sealed class InstanceDataUnitOfWorkTests
 
         await setup.DataMutator.GetPersistedBinaryData(setup.DataElement);
 
-        var request = Assert.Single(
-            setup.Services.Storage.RequestsResponses,
-            request => request.RequestMethod == HttpMethod.Get
+        var request = Assert.Single(setup.Services.Storage.RequestsResponses, request =>
+            request.RequestMethod == HttpMethod.Get
         );
         Assert.Empty(request.RequestHeaders.IfMatch);
     }
@@ -174,14 +169,12 @@ public sealed class InstanceDataUnitOfWorkTests
 
         await setup.DataMutator.GetPersistedBinaryData(setup.DataElement);
 
-        DataElement instanceDataElement = Assert.Single(
-            setup.DataMutator.Instance.Data,
-            dataElement => dataElement.Id == setup.DataElement.Id
+        DataElement instanceDataElement = Assert.Single(setup.DataMutator.Instance.Data, dataElement =>
+            dataElement.Id == setup.DataElement.Id
         );
         Assert.Null(instanceDataElement.BlobVersionId);
-        var contentRead = Assert.Single(
-            setup.Services.Storage.RequestsResponses,
-            request => request.RequestMethod == HttpMethod.Get
+        var contentRead = Assert.Single(setup.Services.Storage.RequestsResponses, request =>
+            request.RequestMethod == HttpMethod.Get
         );
         Assert.Empty(contentRead.RequestHeaders.IfMatch);
         Assert.Equal(DataETag(1), contentRead.ResponseHeaders.ETag?.ToString());
@@ -193,11 +186,9 @@ public sealed class InstanceDataUnitOfWorkTests
         );
         await setup.DataMutator.SaveChanges(setup.DataMutator.GetDataElementChanges(initializeAltinnRowId: false));
 
-        var mutationRequest = Assert.Single(
-            setup.Services.Storage.RequestsResponses,
-            request =>
-                request.RequestMethod == HttpMethod.Post
-                && request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
+        var mutationRequest = Assert.Single(setup.Services.Storage.RequestsResponses, request =>
+            request.RequestMethod == HttpMethod.Post
+            && request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
         );
         StorageInstanceMutationRequest mutation = DeserializeMutationRequest(mutationRequest.RequestBody!);
         Assert.Null(Assert.Single(mutation.UpdateDataElements).ExpectedCurrentBlobVersion);
@@ -215,11 +206,9 @@ public sealed class InstanceDataUnitOfWorkTests
 
         await setup.DataMutator.SaveChanges(setup.DataMutator.GetDataElementChanges(initializeAltinnRowId: false));
 
-        var mutationRequest = Assert.Single(
-            setup.Services.Storage.RequestsResponses,
-            request =>
-                request.RequestMethod == HttpMethod.Post
-                && request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
+        var mutationRequest = Assert.Single(setup.Services.Storage.RequestsResponses, request =>
+            request.RequestMethod == HttpMethod.Post
+            && request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
         );
         StorageInstanceMutationRequest mutation = DeserializeMutationRequest(mutationRequest.RequestBody!);
         Assert.Null(Assert.Single(mutation.UpdateDataElements).ExpectedCurrentBlobVersion);
@@ -239,9 +228,8 @@ public sealed class InstanceDataUnitOfWorkTests
 
         Assert.Equal(HttpStatusCode.BadRequest, exception.Response.StatusCode);
         Assert.Null(setup.DataMutator.ReadFailure);
-        var request = Assert.Single(
-            setup.Services.Storage.RequestsResponses,
-            request => request.RequestMethod == HttpMethod.Get
+        var request = Assert.Single(setup.Services.Storage.RequestsResponses, request =>
+            request.RequestMethod == HttpMethod.Get
         );
         Assert.Equal("\"not!a!blob!version!id!\"", Assert.Single(request.RequestHeaders.IfMatch).ToString());
     }
@@ -522,20 +510,16 @@ public sealed class InstanceDataUnitOfWorkTests
         DataElementChanges changes = setup.DataMutator.GetDataElementChanges(initializeAltinnRowId: false);
         await setup.DataMutator.SaveChanges(changes);
 
-        var mutationRequest = Assert.Single(
-            setup.Services.Storage.RequestsResponses,
-            request =>
-                request.RequestMethod == HttpMethod.Post
-                && request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
+        var mutationRequest = Assert.Single(setup.Services.Storage.RequestsResponses, request =>
+            request.RequestMethod == HttpMethod.Post
+            && request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
         );
         Assert.Equal("1", mutationRequest.RequestHeaders.GetValues("If-Process-State-Version-Match").Single());
         Assert.False(
             mutationRequest.RequestHeaders.Contains(StoragePreconditionHeaders.IfInstanceVersionMatchHeaderName)
         );
-        Assert.DoesNotContain(
-            setup.Services.Storage.RequestsResponses,
-            request =>
-                request.RequestMethod == HttpMethod.Put && request.RequestUrl?.AbsolutePath.Contains("/data/") == true
+        Assert.DoesNotContain(setup.Services.Storage.RequestsResponses, request =>
+            request.RequestMethod == HttpMethod.Put && request.RequestUrl?.AbsolutePath.Contains("/data/") == true
         );
 
         (_, var storedData) = setup.Services.Storage.GetInstanceAndData(setup.InstanceOwnerPartyId, setup.InstanceGuid);
@@ -584,9 +568,8 @@ public sealed class InstanceDataUnitOfWorkTests
         Assert.Equal(concurrentForm.CustomerName, refreshedForm.CustomerName);
         RequestResponse[] formDataRequests = GetDataRequests(setup, formDataElement);
         Assert.Equal(2, formDataRequests.Length);
-        Assert.Contains(
-            formDataRequests,
-            request => Assert.Single(request.RequestHeaders.IfMatch).ToString() == DataETag(2)
+        Assert.Contains(formDataRequests, request =>
+            Assert.Single(request.RequestHeaders.IfMatch).ToString() == DataETag(2)
         );
     }
 
@@ -632,11 +615,9 @@ public sealed class InstanceDataUnitOfWorkTests
         Assert.Equal(WorkflowAggregateSaveKind.Saved, firstOutcome.Kind);
         Assert.DoesNotContain(setup.DataMutator.Instance.Data, dataElement => dataElement.Id == formDataElement.Id);
         Assert.DoesNotContain(derivedFieldId, setup.DataMutator.Instance.DataValues.Keys);
-        RequestResponse mutationRequest = Assert.Single(
-            setup.Services.Storage.RequestsResponses,
-            request =>
-                request.RequestMethod == HttpMethod.Post
-                && request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
+        RequestResponse mutationRequest = Assert.Single(setup.Services.Storage.RequestsResponses, request =>
+            request.RequestMethod == HttpMethod.Post
+            && request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
         );
         StorageInstanceMutationRequest mutation = NewtonsoftJson.DeserializeObject<StorageInstanceMutationRequest>(
             mutationRequest.RequestBody!
@@ -652,11 +633,9 @@ public sealed class InstanceDataUnitOfWorkTests
         );
 
         Assert.Equal(WorkflowAggregateSaveKind.NothingToSave, secondOutcome.Kind);
-        Assert.Single(
-            setup.Services.Storage.RequestsResponses,
-            request =>
-                request.RequestMethod == HttpMethod.Post
-                && request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
+        Assert.Single(setup.Services.Storage.RequestsResponses, request =>
+            request.RequestMethod == HttpMethod.Post
+            && request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
         );
     }
 
@@ -709,11 +688,9 @@ public sealed class InstanceDataUnitOfWorkTests
         );
 
         Assert.Equal(WorkflowAggregateSaveKind.Saved, outcome.Kind);
-        RequestResponse mutationRequest = Assert.Single(
-            setup.Services.Storage.RequestsResponses,
-            request =>
-                request.RequestMethod == HttpMethod.Post
-                && request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
+        RequestResponse mutationRequest = Assert.Single(setup.Services.Storage.RequestsResponses, request =>
+            request.RequestMethod == HttpMethod.Post
+            && request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
         );
         StorageInstanceMutationRequest? mutation = NewtonsoftJson.DeserializeObject<StorageInstanceMutationRequest>(
             Assert.IsType<string>(mutationRequest.RequestBody)
@@ -881,11 +858,9 @@ public sealed class InstanceDataUnitOfWorkTests
         DataElementChanges changes = setup.DataMutator.GetDataElementChanges(initializeAltinnRowId: false);
         await setup.DataMutator.SaveChanges(changes);
 
-        var mutationRequest = Assert.Single(
-            setup.Services.Storage.RequestsResponses,
-            request =>
-                request.RequestMethod == HttpMethod.Post
-                && request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
+        var mutationRequest = Assert.Single(setup.Services.Storage.RequestsResponses, request =>
+            request.RequestMethod == HttpMethod.Post
+            && request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
         );
         Assert.Contains("\"createDataElements\"", mutationRequest.RequestBody, StringComparison.Ordinal);
         Assert.Contains("\"updateDataElements\"", mutationRequest.RequestBody, StringComparison.Ordinal);
@@ -905,9 +880,8 @@ public sealed class InstanceDataUnitOfWorkTests
         );
 
         Assert.NotNull(createdChange.DataElement);
-        Assert.DoesNotContain(
-            setup.DataMutator.Instance.Data,
-            dataElement => dataElement.Id == setup.DataElements[1].Id
+        Assert.DoesNotContain(setup.DataMutator.Instance.Data, dataElement =>
+            dataElement.Id == setup.DataElements[1].Id
         );
         Assert.Equal("paid", setup.DataMutator.Instance.DataValues["paymentStatus"]);
         Assert.Equal("New Name", setup.DataMutator.Instance.PresentationTexts["customerName"]);
@@ -1215,11 +1189,9 @@ public sealed class InstanceDataUnitOfWorkTests
         DataElementChanges changes = setup.DataMutator.GetDataElementChanges(initializeAltinnRowId: false);
         await setup.DataMutator.SaveChanges(changes);
 
-        var mutationRequest = Assert.Single(
-            setup.Services.Storage.RequestsResponses,
-            request =>
-                request.RequestMethod == HttpMethod.Post
-                && request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
+        var mutationRequest = Assert.Single(setup.Services.Storage.RequestsResponses, request =>
+            request.RequestMethod == HttpMethod.Post
+            && request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
         );
         Assert.Contains(
             "\"dataValues\":{\"paymentStatus\":null}",
@@ -1263,11 +1235,9 @@ public sealed class InstanceDataUnitOfWorkTests
 
         await setup.DataMutator.SaveChanges(setup.DataMutator.GetDataElementChanges(initializeAltinnRowId: false));
 
-        RequestResponse mutationRequest = Assert.Single(
-            setup.Services.Storage.RequestsResponses,
-            request =>
-                request.RequestMethod == HttpMethod.Post
-                && request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
+        RequestResponse mutationRequest = Assert.Single(setup.Services.Storage.RequestsResponses, request =>
+            request.RequestMethod == HttpMethod.Post
+            && request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
         );
         StorageInstanceMutationRequest mutation = DeserializeMutationRequest(mutationRequest.RequestBody!);
         Assert.Equal(
@@ -1308,9 +1278,8 @@ public sealed class InstanceDataUnitOfWorkTests
         Assert.False(setup.DataMutator.HasInstanceFieldChanges());
         await setup.DataMutator.SaveChanges(setup.DataMutator.GetDataElementChanges(initializeAltinnRowId: false));
 
-        Assert.DoesNotContain(
-            setup.Services.Storage.RequestsResponses,
-            request => request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
+        Assert.DoesNotContain(setup.Services.Storage.RequestsResponses, request =>
+            request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
         );
     }
 
@@ -1352,9 +1321,8 @@ public sealed class InstanceDataUnitOfWorkTests
             exception.Message,
             StringComparison.Ordinal
         );
-        Assert.DoesNotContain(
-            setup.Services.Storage.RequestsResponses,
-            request => request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
+        Assert.DoesNotContain(setup.Services.Storage.RequestsResponses, request =>
+            request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
         );
     }
 
@@ -1377,11 +1345,9 @@ public sealed class InstanceDataUnitOfWorkTests
             CancellationToken.None
         );
 
-        RequestResponse mutationRequest = Assert.Single(
-            setup.Services.Storage.RequestsResponses,
-            request =>
-                request.RequestMethod == HttpMethod.Post
-                && request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
+        RequestResponse mutationRequest = Assert.Single(setup.Services.Storage.RequestsResponses, request =>
+            request.RequestMethod == HttpMethod.Post
+            && request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
         );
         StorageInstanceMutationRequest mutation = DeserializeMutationRequest(mutationRequest.RequestBody!);
         Assert.Equal(WorkflowAggregateSaveKind.Saved, outcome.Kind);
@@ -1429,9 +1395,8 @@ public sealed class InstanceDataUnitOfWorkTests
             CancellationToken.None
         );
 
-        RequestResponse mutationRequest = Assert.Single(
-            setup.Services.Storage.RequestsResponses,
-            request => request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
+        RequestResponse mutationRequest = Assert.Single(setup.Services.Storage.RequestsResponses, request =>
+            request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
         );
         StorageInstanceMutationRequest mutation = DeserializeMutationRequest(mutationRequest.RequestBody!);
         Assert.Equal(WorkflowAggregateSaveKind.Saved, outcome.Kind);
@@ -1486,9 +1451,8 @@ public sealed class InstanceDataUnitOfWorkTests
 
         Assert.Null(committed);
         Assert.Equal(requestsBefore + 1, setup.Services.Storage.RequestsResponses.Count);
-        RequestResponse lookup = Assert.Single(
-            setup.Services.Storage.RequestsResponses,
-            request => request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
+        RequestResponse lookup = Assert.Single(setup.Services.Storage.RequestsResponses, request =>
+            request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
         );
         StorageInstanceMutationRequest mutation = DeserializeMutationRequest(lookup.RequestBody!);
         Assert.Empty(mutation.UpdateDataElements);
@@ -1582,11 +1546,9 @@ public sealed class InstanceDataUnitOfWorkTests
             CancellationToken.None
         );
 
-        var mutationRequest = Assert.Single(
-            setup.Services.Storage.RequestsResponses,
-            request =>
-                request.RequestMethod == HttpMethod.Post
-                && request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
+        var mutationRequest = Assert.Single(setup.Services.Storage.RequestsResponses, request =>
+            request.RequestMethod == HttpMethod.Post
+            && request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
         );
         Assert.Equal(WorkflowAggregateSaveKind.Saved, outcome.Kind);
         Assert.Equal("7", mutationRequest.RequestHeaders.GetValues("If-Instance-Version-Match").Single());
@@ -1594,9 +1556,8 @@ public sealed class InstanceDataUnitOfWorkTests
         Assert.Equal("workflow-save-key", mutationRequest.RequestHeaders.GetValues("Idempotency-Key").Single());
         StorageInstanceMutationRequest mutation = DeserializeMutationRequest(mutationRequest.RequestBody!);
         Assert.Equal(BlobVersion(1), Assert.Single(mutation.UpdateDataElements).ExpectedCurrentBlobVersion);
-        Assert.DoesNotContain(
-            setup.Services.Storage.RequestsResponses,
-            request => request.RequestMethod == HttpMethod.Get && request.RequestHeaders.IfMatch.Count > 0
+        Assert.DoesNotContain(setup.Services.Storage.RequestsResponses, request =>
+            request.RequestMethod == HttpMethod.Get && request.RequestHeaders.IfMatch.Count > 0
         );
 
         (_, var storedData) = setup.Services.Storage.GetInstanceAndData(setup.InstanceOwnerPartyId, setup.InstanceGuid);
@@ -1640,11 +1601,9 @@ public sealed class InstanceDataUnitOfWorkTests
         );
 
         Assert.Equal(WorkflowAggregateSaveKind.Saved, outcome.Kind);
-        var mutationRequest = Assert.Single(
-            setup.Services.Storage.RequestsResponses,
-            request =>
-                request.RequestMethod == HttpMethod.Post
-                && request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
+        var mutationRequest = Assert.Single(setup.Services.Storage.RequestsResponses, request =>
+            request.RequestMethod == HttpMethod.Post
+            && request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
         );
         StorageInstanceMutationUpdateDataElement update = Assert.Single(
             DeserializeMutationRequest(mutationRequest.RequestBody!).UpdateDataElements
@@ -1653,9 +1612,8 @@ public sealed class InstanceDataUnitOfWorkTests
         Assert.Equal([referencedElement], update.Refs);
         ReadOnlyMemory<byte> readAfterSave = await setup.DataMutator.GetBinaryData(setup.DataElement);
         Assert.True(readAfterSave.Span.SequenceEqual(updatedBytes));
-        Assert.Single(
-            setup.Services.Storage.RequestsResponses,
-            request => request.RequestMethod == HttpMethod.Get && request.RequestHeaders.IfMatch.Count > 0
+        Assert.Single(setup.Services.Storage.RequestsResponses, request =>
+            request.RequestMethod == HttpMethod.Get && request.RequestHeaders.IfMatch.Count > 0
         );
     }
 
@@ -1704,11 +1662,9 @@ public sealed class InstanceDataUnitOfWorkTests
             CancellationToken.None
         );
 
-        RequestResponse mutationRequest = Assert.Single(
-            setup.Services.Storage.RequestsResponses,
-            request =>
-                request.RequestMethod == HttpMethod.Post
-                && request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
+        RequestResponse mutationRequest = Assert.Single(setup.Services.Storage.RequestsResponses, request =>
+            request.RequestMethod == HttpMethod.Post
+            && request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
         );
         StorageInstanceMutationRequest mutation = DeserializeMutationRequest(mutationRequest.RequestBody!);
         Assert.Equal(WorkflowAggregateSaveKind.Saved, outcome.Kind);
@@ -1755,11 +1711,9 @@ public sealed class InstanceDataUnitOfWorkTests
             CancellationToken.None
         );
 
-        RequestResponse mutationRequest = Assert.Single(
-            setup.Services.Storage.RequestsResponses,
-            request =>
-                request.RequestMethod == HttpMethod.Post
-                && request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
+        RequestResponse mutationRequest = Assert.Single(setup.Services.Storage.RequestsResponses, request =>
+            request.RequestMethod == HttpMethod.Post
+            && request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
         );
         StorageInstanceMutationRequest mutation = DeserializeMutationRequest(mutationRequest.RequestBody!);
         Assert.Equal(WorkflowAggregateSaveKind.Saved, outcome.Kind);
@@ -1788,11 +1742,9 @@ public sealed class InstanceDataUnitOfWorkTests
             CancellationToken.None
         );
 
-        RequestResponse mutationRequest = Assert.Single(
-            setup.Services.Storage.RequestsResponses,
-            request =>
-                request.RequestMethod == HttpMethod.Post
-                && request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
+        RequestResponse mutationRequest = Assert.Single(setup.Services.Storage.RequestsResponses, request =>
+            request.RequestMethod == HttpMethod.Post
+            && request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
         );
         StorageInstanceMutationRequest mutation = DeserializeMutationRequest(mutationRequest.RequestBody!);
         Assert.Equal(WorkflowAggregateSaveKind.Saved, outcome.Kind);
@@ -1871,9 +1823,8 @@ public sealed class InstanceDataUnitOfWorkTests
         );
 
         Assert.Contains("ServiceOwner authentication", exception.Message, StringComparison.Ordinal);
-        Assert.DoesNotContain(
-            setup.Services.Storage.RequestsResponses,
-            request => request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
+        Assert.DoesNotContain(setup.Services.Storage.RequestsResponses, request =>
+            request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
         );
     }
 
@@ -1893,9 +1844,8 @@ public sealed class InstanceDataUnitOfWorkTests
         );
 
         Assert.Contains("SaveWorkflowOwnedAggregate", exception.Message, StringComparison.Ordinal);
-        Assert.DoesNotContain(
-            setup.Services.Storage.RequestsResponses,
-            request => request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
+        Assert.DoesNotContain(setup.Services.Storage.RequestsResponses, request =>
+            request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
         );
     }
 
@@ -1923,11 +1873,9 @@ public sealed class InstanceDataUnitOfWorkTests
             CancellationToken.None
         );
 
-        RequestResponse mutationRequest = Assert.Single(
-            setup.Services.Storage.RequestsResponses,
-            request =>
-                request.RequestMethod == HttpMethod.Post
-                && request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
+        RequestResponse mutationRequest = Assert.Single(setup.Services.Storage.RequestsResponses, request =>
+            request.RequestMethod == HttpMethod.Post
+            && request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
         );
         StorageInstanceMutationRequest mutation = NewtonsoftJson.DeserializeObject<StorageInstanceMutationRequest>(
             mutationRequest.RequestBody!
@@ -1949,11 +1897,9 @@ public sealed class InstanceDataUnitOfWorkTests
         );
 
         Assert.Equal(WorkflowAggregateSaveKind.NothingToSave, secondOutcome.Kind);
-        Assert.Single(
-            setup.Services.Storage.RequestsResponses,
-            request =>
-                request.RequestMethod == HttpMethod.Post
-                && request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
+        Assert.Single(setup.Services.Storage.RequestsResponses, request =>
+            request.RequestMethod == HttpMethod.Post
+            && request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
         );
     }
 
@@ -2088,15 +2034,13 @@ public sealed class InstanceDataUnitOfWorkTests
             ),
         ];
         Assert.Equal(2, mutationRequests.Count);
-        Assert.All(
-            mutationRequests,
-            request =>
-                Assert.DoesNotContain(
-                    Newtonsoft.Json.Linq.JObject.Parse(ExtractMutationJson(request.RequestBody!)).Descendants(),
-                    token =>
-                        token is Newtonsoft.Json.Linq.JProperty property
-                        && property.Name.Equals("newProcessStatus", StringComparison.OrdinalIgnoreCase)
-                )
+        Assert.All(mutationRequests, request =>
+            Assert.DoesNotContain(
+                Newtonsoft.Json.Linq.JObject.Parse(ExtractMutationJson(request.RequestBody!)).Descendants(),
+                token =>
+                    token is Newtonsoft.Json.Linq.JProperty property
+                    && property.Name.Equals("newProcessStatus", StringComparison.OrdinalIgnoreCase)
+            )
         );
     }
 
@@ -2210,14 +2154,11 @@ public sealed class InstanceDataUnitOfWorkTests
 
         Assert.Equal(WorkflowAggregateSaveKind.Saved, retryOutcome.Kind);
         Assert.Equal(2, capturedMutations.Count);
-        Assert.All(
-            capturedMutations,
-            mutation =>
-            {
-                Assert.Equal(ProcessStatus.Processing, mutation.ExpectedProcessStatus);
-                Assert.Equal(ProcessStatus.Idle, mutation.ProcessState?.State?.Status);
-            }
-        );
+        Assert.All(capturedMutations, mutation =>
+        {
+            Assert.Equal(ProcessStatus.Processing, mutation.ExpectedProcessStatus);
+            Assert.Equal(ProcessStatus.Idle, mutation.ProcessState?.State?.Status);
+        });
         Assert.Equal(ProcessStatus.Idle, unitOfWork.Instance.Process?.Status);
         mutationClientMock.Verify(
             x =>
@@ -2250,9 +2191,8 @@ public sealed class InstanceDataUnitOfWorkTests
         );
 
         Assert.Equal(WorkflowAggregateSaveKind.NothingToSave, outcome.Kind);
-        Assert.DoesNotContain(
-            setup.Services.Storage.RequestsResponses,
-            request => request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
+        Assert.DoesNotContain(setup.Services.Storage.RequestsResponses, request =>
+            request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
         );
     }
 
@@ -2331,11 +2271,9 @@ public sealed class InstanceDataUnitOfWorkTests
             CancellationToken.None
         );
 
-        var mutationRequest = Assert.Single(
-            setup.Services.Storage.RequestsResponses,
-            request =>
-                request.RequestMethod == HttpMethod.Post
-                && request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
+        var mutationRequest = Assert.Single(setup.Services.Storage.RequestsResponses, request =>
+            request.RequestMethod == HttpMethod.Post
+            && request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
         );
         Assert.Equal(WorkflowAggregateSaveKind.Saved, outcome.Kind);
         Assert.Contains(
@@ -2404,9 +2342,8 @@ public sealed class InstanceDataUnitOfWorkTests
 
         Assert.Empty(changes.AllChanges);
         Assert.Equal(WorkflowAggregateSaveKind.NothingToSave, outcome.Kind);
-        Assert.DoesNotContain(
-            setup.Services.Storage.RequestsResponses,
-            request => request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
+        Assert.DoesNotContain(setup.Services.Storage.RequestsResponses, request =>
+            request.RequestUrl?.AbsolutePath.EndsWith("/mutations", StringComparison.Ordinal) == true
         );
     }
 
@@ -2893,9 +2830,8 @@ public sealed class InstanceDataUnitOfWorkTests
                 .Single(setup.DataMutator.Instance.Data, dataElement => dataElement.Id == setup.DataElement.Id)
                 .BlobVersionId
         );
-        Assert.DoesNotContain(
-            setup.Services.Storage.RequestsResponses,
-            request => request.RequestMethod == HttpMethod.Get
+        Assert.DoesNotContain(setup.Services.Storage.RequestsResponses, request =>
+            request.RequestMethod == HttpMethod.Get
         );
     }
 

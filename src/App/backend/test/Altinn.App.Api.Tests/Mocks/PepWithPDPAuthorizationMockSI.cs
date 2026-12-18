@@ -299,8 +299,7 @@ public class PepWithPDPAuthorizationMockSI : Altinn.Common.PEP.Interfaces.IPDP
         if (File.Exists(rolesPath))
         {
             string content = File.ReadAllText(rolesPath);
-            roles =
-                JsonConvert.DeserializeObject<List<Role>>(content)
+            roles = JsonConvert.DeserializeObject<List<Role>>(content)
                 ?? throw new InvalidDataException(
                     $"Something went wrong deserializing json for roles from path {rolesPath}"
                 );

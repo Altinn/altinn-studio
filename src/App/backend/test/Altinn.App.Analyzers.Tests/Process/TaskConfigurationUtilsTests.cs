@@ -220,9 +220,8 @@ public class TaskConfigurationUtilsTests
         var diagnostics = Collect(reached ? Process(task) : UnconnectedProcess(task));
 
         // The startup check runs for every signing task, so the missing signature data type is reported regardless.
-        Assert.Contains(
-            diagnostics,
-            d => d.GetMessage().StartsWith("Task 'Task_Sign' has no <altinn:signatureConfig><altinn:signatureDataType>")
+        Assert.Contains(diagnostics, d =>
+            d.GetMessage().StartsWith("Task 'Task_Sign' has no <altinn:signatureConfig><altinn:signatureDataType>")
         );
         Assert.Equal(
             reported,
@@ -1175,18 +1174,17 @@ public class TaskConfigurationUtilsTests
             element: "bpmn:serviceTask"
         );
 
-    private static string Task(string id, string taskType, string config = "", string element = "bpmn:task") =>
-        $"""
-                <{element} id="{id}">
-                  <bpmn:extensionElements>
-                    <altinn:taskExtension>
-                      <altinn:taskType>{taskType}</altinn:taskType>
-                      {config}
-                    </altinn:taskExtension>
-                  </bpmn:extensionElements>
-                </{element}>
+    private static string Task(string id, string taskType, string config = "", string element = "bpmn:task") => $"""
+            <{element} id="{id}">
+              <bpmn:extensionElements>
+                <altinn:taskExtension>
+                  <altinn:taskType>{taskType}</altinn:taskType>
+                  {config}
+                </altinn:taskExtension>
+              </bpmn:extensionElements>
+            </{element}>
 
-            """;
+        """;
 
     /// <summary>
     /// A process whose start event leads to Task_1 and to each task and service task in <paramref name="elements"/>,
