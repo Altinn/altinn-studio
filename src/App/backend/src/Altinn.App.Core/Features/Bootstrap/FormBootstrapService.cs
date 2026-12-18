@@ -605,7 +605,7 @@ internal sealed class FormBootstrapService
         InstanceDataUnitOfWork.PreparedSave? save
     )
     {
-        if (save is null)
+        if (save is null || dataAccessor.HasAbandonIssues)
         {
             return;
         }

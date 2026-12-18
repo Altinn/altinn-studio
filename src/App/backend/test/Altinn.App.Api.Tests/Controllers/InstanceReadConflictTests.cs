@@ -250,6 +250,30 @@ public class InstanceReadConflictTests : ApiTestBase
     }
 
     [Fact]
+    public async Task BootstrapForm_ValidatorAbandonsChanges_SavesNothing()
+    {
+        var readHook = new ReadHook((_, data) => ((Skjema)data).Melding!.Name = "Ada");
+        var validator = new InstanceValidator(dataAccessor =>
+            ((IInstanceDataMutator)dataAccessor).AbandonAllChanges([
+                new ValidationIssue { Code = "abandoned", Severity = ValidationIssueSeverity.Error },
+            ])
+        );
+        OverrideServicesForThisTest = services =>
+        {
+            services.AddSingleton<IDataProcessor>(readHook);
+            services.AddSingleton<IValidator>(validator);
+        };
+        using HttpClient client = GetRootedUserClient(Org, App, userId: 1337, InstanceOwnerPartyId);
+
+        using HttpResponseMessage response = await client.GetAsync($"{_instanceUrl}/bootstrap-form/Task_1");
+
+        OutputHelper.WriteLine(await response.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(validator.Ran);
+        Assert.Empty(_storageMetadata.SentMutations);
+    }
+
+    [Fact]
     public async Task Validate_DataSavedAfterInstanceWasRead_ReturnsIssues()
     {
         using HttpClient client = GetRootedUserClient(Org, App, userId: 1337, InstanceOwnerPartyId);
