@@ -1622,7 +1622,7 @@ spec:
             "options": [],
             "query": "prometheus",
             "refresh": 1,
-            "regex": "Managed_Prometheus_$org-$env-amw",
+            "regex": "Managed_Prometheus_${AZURE_MONITOR_WORKSPACE}",
             "type": "datasource"
           },
           {
