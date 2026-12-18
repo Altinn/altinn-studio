@@ -14,9 +14,13 @@ namespace WorkflowEngine.Repository.Tests;
 /// fixture's server, since the fixture's database is already at the latest migration.
 /// </summary>
 [Collection(PostgresCollection.Name)]
-public sealed class MigrationTests(PostgresFixture fixture)
+public sealed class MigrationTests(PostgresFixture fixture) : IAsyncLifetime
 {
     private const int RetiredStatus = 7;
+
+    public async ValueTask InitializeAsync() => await fixture.Reset();
+
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
     [Fact]
     public async Task WorkflowInTheRetiredStatus_IsFailedAfterTheMigrations_WithItsUpdatedAtKept()
