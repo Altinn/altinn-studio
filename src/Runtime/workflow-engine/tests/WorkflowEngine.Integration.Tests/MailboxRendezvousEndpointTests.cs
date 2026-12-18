@@ -59,7 +59,7 @@ public sealed class MailboxRendezvousEndpointTests(EngineAppFixture<Program> fix
 
         await _client.WaitForWorkflowStatus(receiver, PersistentItemStatus.Completed);
 
-        Assert.Contains(fixture.WireMock.LogEntries, e => e.RequestMessage.Path == "/receive");
+        Assert.Contains(fixture.WireMock.LogEntries, e => e.RequestMessage!.Path == "/receive");
     }
 
     [Fact]

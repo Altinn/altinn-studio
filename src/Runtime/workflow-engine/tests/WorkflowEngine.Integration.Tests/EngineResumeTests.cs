@@ -412,12 +412,9 @@ public sealed class EngineResumeTests : IAsyncLifetime, IEngineDatabaseFixture
         await WaitForTerminalStatus(parentId, PersistentItemStatus.Completed);
         await WaitForTerminalStatus(dependentId, PersistentItemStatus.Completed, TimeSpan.FromSeconds(30));
 
-        var parentRunStarted = _wireMock
-            .LogEntries.Where(e => e.RequestMessage.Path == parentPath)
-            .Max(e => e.RequestMessage.DateTime);
-        var dependentRunStarted = Assert
-            .Single(_wireMock.LogEntries, e => e.RequestMessage.Path == dependentPath)
-            .RequestMessage.DateTime;
+        var requests = _wireMock.LogEntries.Select(log => log.RequestMessage!).ToArray();
+        var parentRunStarted = requests.Where(r => r.Path == parentPath).Max(r => r.DateTime);
+        var dependentRunStarted = Assert.Single(requests, r => r.Path == dependentPath).DateTime;
         Assert.True(
             dependentRunStarted >= parentRunStarted + parentRunTime,
             $"Dependent ran at {dependentRunStarted:O}, its dependency from {parentRunStarted:O} for {parentRunTime}."
