@@ -338,4 +338,66 @@ public sealed class PolicyDocumentTests
     {
         Assert.Throws<ArgumentException>(() => PolicyAllOf.Of());
     }
+
+    [Theory]
+    // Anyone with the role, and the rule names no action.
+    [InlineData("role", "ttd", "myapp", null, true)]
+    // The service owner alone, however its code is cased, and also by a placeholder.
+    [InlineData("org:TTD", "ttd", "myapp", null, false)]
+    [InlineData("org:[ORG]", "[ORG]", "[APP]", null, false)]
+    // Another service owner.
+    [InlineData("org:nav", "ttd", "myapp", null, true)]
+    // Another app, or another action.
+    [InlineData("role", "ttd", "other", null, false)]
+    [InlineData("role", "nav", "myapp", null, false)]
+    [InlineData("role", "ttd", "myapp", "write", false)]
+    [InlineData("role", "ttd", "myapp", "READ", true)]
+    public void ARuleCanGrantAnActionToOthersUnlessItsTargetRulesThatOut(
+        string subject,
+        string org,
+        string app,
+        string? action,
+        bool canGrantOthers
+    )
+    {
+        string who = subject == "role" ? Match("urn:altinn:rolecode", "dagl") : Match("urn:altinn:org", subject[4..]);
+        string what = AnyOf(
+            Match("urn:altinn:org", org, Resource, Equal) + Match("urn:altinn:app", app, Resource, Equal)
+        );
+        var document = action is null
+            ? Policy(Rule("a", AnyOf(who), what))
+            : Policy(Rule("a", AnyOf(who), what, AnyOf(Action(action))));
+
+        Assert.Equal(
+            canGrantOthers,
+            V9ServiceOwnerPolicy.CanGrantOthers(Parsed(document, 0), ["ttd", "[ORG]"], ["myapp", "[APP]"], "read")
+        );
+    }
+
+    [Fact]
+    public void ARuleCanGrantOthersWhenEitherReadingOfItsTargetLetsIt()
+    {
+        // As XACML reads it, the AllOf with the role holds for anyone with the role. As Altinn authorization reads
+        // it, one category at a time, the subjects are the service owner or the role, and the actions read or sign.
+        var document = Policy(
+            Rule(
+                "mixed",
+                AnyOf(
+                    Match("urn:altinn:org", "ttd") + Action("sign"),
+                    Match("urn:altinn:rolecode", "dagl") + Action("read")
+                )
+            ),
+            Rule(
+                "unknown",
+                AnyOf(
+                    Match("urn:altinn:org", "ttd", Subject, "urn:oasis:names:tc:xacml:1.0:function:string-regexp-match")
+                )
+            ),
+            Rule("owner", AnyOf(Match("urn:altinn:org", "ttd")), AnyOf(Action("sign")))
+        );
+
+        Assert.True(V9ServiceOwnerPolicy.CanGrantOthers(Parsed(document, 0), ["ttd"], ["myapp"], "sign"));
+        Assert.True(V9ServiceOwnerPolicy.CanGrantOthers(Parsed(document, 1), ["ttd"], ["myapp"], "sign"));
+        Assert.False(V9ServiceOwnerPolicy.CanGrantOthers(Parsed(document, 2), ["ttd"], ["myapp"], "sign"));
+    }
 }
