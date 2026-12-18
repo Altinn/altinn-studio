@@ -756,14 +756,14 @@ public sealed class SignDocumentManagerTests : IDisposable
             r =>
                 r.Message
                 == "Creating signee context from sign document 22222222-2222-2222-2222-222222222222 "
-                    + "for organisation (null) for task Task_1."
+                    + "for organization (null) for task Task_1."
         );
         Assert.Contains(
             records,
             r =>
                 r.Message
                 == "Creating signee context from sign document 33333333-3333-3333-3333-333333333333 "
-                    + "for organisation 310000001 for task Task_1."
+                    + "for organization 310000001 for task Task_1."
         );
         foreach (FakeLogRecord record in records)
         {
