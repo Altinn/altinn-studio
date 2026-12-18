@@ -4,6 +4,5 @@ namespace Altinn.App.Core.Features;
 
 partial class Telemetry
 {
-    internal Activity? StartGetApplicationLanguageActivity() =>
-        LibraryActivitySource.StartActivity("ApplicationLanguage.Get");
+    internal Activity? StartGetApplicationLanguageActivity() => LibraryActivitySource.StartActivity("language.get");
 }

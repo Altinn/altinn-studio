@@ -281,6 +281,18 @@ public sealed class ProjectFileDocumentTests
         Assert.Equal(expected, Write(text, writer => Assert.True(writer.RemoveFileItems("a.cer"))));
 
     [Fact]
+    public void APatternIsRemovedWithEitherSeparatorButNotExpanded()
+    {
+        const string text =
+            "<Project><ItemGroup><None Update=\"**\\RuleHandler.js\" /><None Update=\"**/RuleHandler.js\" /><None Update=\"ui/RuleHandler.js\" /></ItemGroup></Project>";
+
+        Assert.Equal(
+            "<Project><ItemGroup><None Update=\"ui/RuleHandler.js\" /></ItemGroup></Project>",
+            Write(text, writer => Assert.True(writer.RemoveFileItems("**/RuleHandler.js")))
+        );
+    }
+
+    [Fact]
     public void FileItemsForOtherFilesStay()
     {
         const string text =

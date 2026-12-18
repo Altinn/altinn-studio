@@ -1155,6 +1155,7 @@ public sealed class DataTypeTaskBindingTests
     private static IAuthorization Authorization()
     {
         var authorization = new Mock<IAuthorization>(MockBehavior.Strict);
+        authorization.Setup(service => service.IsCalledByApp(It.IsAny<Instance>())).Returns(false);
         authorization
             .Setup(service =>
                 service.AuthorizeInstanceAction(
@@ -1257,11 +1258,7 @@ public sealed class DataTypeTaskBindingTests
             settings,
             authorization,
             Mock.Of<IAuthorizationService>(),
-            new ProcessAuthorizer(
-                authorization,
-                Mock.Of<IClaimsPrincipalProvider>(provider => provider.GetUser() == httpContext.User),
-                settings
-            )
+            new ProcessAuthorizer(authorization, settings)
         )
         {
             ControllerContext = new ControllerContext { HttpContext = httpContext },

@@ -90,6 +90,39 @@ func TestRenderUpgradeStepsKeepsMultilineTextAligned(t *testing.T) {
 	}
 }
 
+func TestRenderUpgradeStepsShowsLocationsUnderActionableMessages(t *testing.T) {
+	sites := []studioctlserver.AppUpgradeLocation{
+		{Path: "App/Program.cs", Line: 12, Symbol: "Configure"},
+		{Path: "App/Startup.cs", Line: 7},
+		{Path: "App/App.csproj"},
+	}
+	got := renderedLines(t, []studioctlserver.AppUpgradeStep{{
+		Name: "APIs",
+		Messages: []studioctlserver.AppUpgradeMessage{
+			{Text: "Replace this API. Found at:", Status: studioctlserver.AppUpgradeStatusTodo, Evidence: sites},
+			{Text: "Review", Status: studioctlserver.AppUpgradeStatusWarn, Evidence: sites[1:2]},
+			{Text: "Failed", Status: studioctlserver.AppUpgradeStatusFail, Evidence: sites[2:]},
+			{Text: "Check App/App.csproj", Status: studioctlserver.AppUpgradeStatusWarn, Evidence: sites[2:]},
+			{Text: "Staged", Status: studioctlserver.AppUpgradeStatusOK, Evidence: sites},
+		},
+	}})
+	want := []string{
+		" TODO  APIs  Replace this API. Found at:",
+		"               App/Program.cs:12  Configure",
+		"               App/Startup.cs:7",
+		"               App/App.csproj",
+		" WARN  APIs  Review",
+		"               App/Startup.cs:7",
+		" FAIL  APIs  Failed",
+		"               App/App.csproj",
+		" WARN  APIs  Check App/App.csproj",
+		" OK    APIs  Staged",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("lines = %q, want %q", got, want)
+	}
+}
+
 func TestRenderUpgradeStepsSummarizesSkippedSteps(t *testing.T) {
 	skip := studioctlserver.AppUpgradeMessage{Text: "No change", Status: studioctlserver.AppUpgradeStatusSkip}
 	skipped := studioctlserver.AppUpgradeStep{

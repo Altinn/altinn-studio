@@ -20,14 +20,14 @@ partial class Telemetry
 
     internal Activity? StartDelegateSigneeRightsActivity(string taskId)
     {
-        Activity? activity = LibraryActivitySource.StartActivity("SigningDelegationService.DelegateSigneeRights");
+        Activity? activity = LibraryActivitySource.StartActivity("signing.delegate_signee_rights");
         activity?.SetTag(Labels.TaskId, taskId);
         return activity;
     }
 
     internal Activity? StartRevokeSigneeRightsActivity(string taskId)
     {
-        Activity? activity = LibraryActivitySource.StartActivity("SigningDelegationService.RevokeSigneeRights");
+        Activity? activity = LibraryActivitySource.StartActivity("signing.revoke_signee_rights");
         activity?.SetTag(Labels.TaskId, taskId);
         return activity;
     }

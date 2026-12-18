@@ -15,21 +15,21 @@ partial class Telemetry
 
     internal Activity? StartNotificationConditionTokenGenerateActivity(Guid instanceGuid)
     {
-        var activity = LibraryActivitySource.StartActivity("Notifications.Condition.GenerateToken");
+        var activity = LibraryActivitySource.StartActivity("notification.generate_condition_token");
         activity?.SetTag(InternalLabels.NotificationOrderId, instanceGuid);
         return activity;
     }
 
     internal Activity? StartNotificationConditionValidateActivity(Guid instanceGuid)
     {
-        var activity = LibraryActivitySource.StartActivity("Notifications.Condition.ValidateCode");
+        var activity = LibraryActivitySource.StartActivity("notification.validate_condition_code");
         activity?.SetTag(InternalLabels.NotificationOrderId, instanceGuid);
         return activity;
     }
 
     internal Activity? StartNotificationOrderActivity(OrderType type)
     {
-        var activity = LibraryActivitySource.StartActivity("Notifications.Order");
+        var activity = LibraryActivitySource.StartActivity("notification.order");
         activity?.SetTag(InternalLabels.NotificationType, type.ToStringFast(useMetadataAttributes: true));
         return activity;
     }
@@ -43,7 +43,7 @@ partial class Telemetry
 
     internal Activity? StartNotificationOrderCancelActivity(Guid orderId)
     {
-        var activity = LibraryActivitySource.StartActivity("Notifications.Order.Cancel");
+        var activity = LibraryActivitySource.StartActivity("notification.cancel_order");
         activity?.SetTag(InternalLabels.NotificationOrderId, orderId);
         return activity;
     }

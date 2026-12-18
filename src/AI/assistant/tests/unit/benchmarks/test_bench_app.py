@@ -17,8 +17,9 @@ from benchmarks.bench_app import BenchApp, BenchAppError, app_name, build_app_tr
 NOW = datetime(2026, 11, 25, 9, 30, 15, tzinfo=UTC)
 API_KEY = "secret-api-key"
 DEVELOPER = "bench-dev"
-# What RepositoryService.CreateServiceMetadata copies, and the file CreateAltinnStudioSettings writes.
-COPIED_FILES = {"Dockerfile", "App.sln", ".gitignore", ".dockerignore", ".editorconfig", ".gitattributes"}
+# What CreateServiceMetadata copies (the Docker files for v8), and the file CreateAltinnStudioSettings writes.
+COPIED_FILES = {"App.sln", ".gitignore", ".editorconfig", ".gitattributes"}
+DOCKER_FILES = {"Dockerfile", ".dockerignore"}
 STUDIO_SETTINGS = ".altinnstudio/settings.json"
 
 
@@ -54,8 +55,11 @@ def test_the_tree_has_designers_steps(tree, template):
 
 def test_the_tree_has_only_what_designer_copies(tree, template):
     files = {path.relative_to(tree).as_posix() for path in tree.rglob("*") if path.is_file()}
-    assert all(f.split("/")[0] in ("App", "deployment") or f in COPIED_FILES | {STUDIO_SETTINGS} for f in files)
+    allowed = COPIED_FILES | DOCKER_FILES | {STUDIO_SETTINGS}
+    assert all(f.split("/")[0] in ("App", "deployment") or f in allowed for f in files)
     assert files >= COPIED_FILES
+    source = app_templates.template_source(template)
+    assert files & DOCKER_FILES == {name for name in DOCKER_FILES if (source / name).is_file()}
     assert "App/TestDummy.cs" not in files
     version = re.search(r'Include="Altinn\.App\.Api" Version="(\d+)\.', (tree / "App/App.csproj").read_text())
     assert version and version.group(1) == template.removeprefix("v")

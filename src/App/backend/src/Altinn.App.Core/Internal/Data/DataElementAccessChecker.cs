@@ -5,6 +5,7 @@ using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Auth;
 using Altinn.App.Core.Internal.Pdf;
 using Altinn.App.Core.Internal.Process;
+using Altinn.App.Core.Internal.WorkflowEngine.Authentication;
 using Altinn.App.Core.Models;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.AspNetCore.Http;
@@ -279,7 +280,7 @@ internal class DataElementAccessChecker : IDataElementAccessChecker
 
     private async Task<bool> HasRequiredActionAuthorization(Instance instance, string requiredAction)
     {
-        if (string.IsNullOrWhiteSpace(requiredAction))
+        if (string.IsNullOrWhiteSpace(requiredAction) || IsAppsOwnWork())
         {
             return true;
         }
@@ -291,4 +292,10 @@ internal class DataElementAccessChecker : IDataElementAccessChecker
             requiredAction
         );
     }
+
+    /// <summary>
+    /// The app's own code in a workflow engine callback. It reaches Storage as the service owner, which Storage lets
+    /// past required actions.
+    /// </summary>
+    private bool IsAppsOwnWork() => WorkflowCallbackAuthentication.IsCallback(_httpContextAccessor.HttpContext?.User);
 }
