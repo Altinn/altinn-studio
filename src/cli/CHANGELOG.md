@@ -33,6 +33,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - `studioctl app upgrade v9` removes `UseOpenTelemetry`, `UseOpenTelemetryCollector`, `OTEL_*` and the `ApplicationInsights` settings from `appsettings*.json`, deletes unused `Microsoft.ApplicationInsights` usings, and reports other code that uses the Application Insights SDK or `UseOtlpExporter()`, with what to use instead. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 - `studioctl app upgrade v9` removes `LoadAppConfig()` and the app's own `AddUserSecrets<T>()`, which v9 does in their place, and what that leaves empty. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 - `studioctl app upgrade v9` removes the settings the runtime supplies, such as the platform addresses and the address the app listens on, from `appsettings*.json`. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
+- `studioctl app build` and `studioctl app run --mode container` build an app without a Dockerfile with Studio's default for its line of base images, as a deploy does. ([#22379](https://github.com/Altinn/altinn-studio/pull/22379))
 
 ### Changed
 
