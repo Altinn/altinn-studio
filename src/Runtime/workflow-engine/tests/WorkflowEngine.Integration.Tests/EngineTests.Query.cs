@@ -261,9 +261,8 @@ public partial class EngineTests
         Assert.Equal(workflowId, enqueuedFromApi[0].DatabaseId);
         Assert.Equal(workflowId, scheduledFromDb.Single().DatabaseId);
 
-        var logs = fixture.WireMock.LogEntries;
-        Assert.Single(logs);
-        Assert.Contains("/scheduled", logs[0].RequestMessage.AbsolutePath, StringComparison.OrdinalIgnoreCase);
+        var callback = Assert.Single(fixture.WireMock.LogEntries).RequestMessage!;
+        Assert.Contains("/scheduled", callback.AbsolutePath, StringComparison.OrdinalIgnoreCase);
     }
 
     private static async Task<List<T>> PollUntilFound<T>(
