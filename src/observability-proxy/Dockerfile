@@ -23,7 +23,7 @@ RUN dotnet publish src/Altinn.Studio.Observability.Proxy/Altinn.Studio.Observabi
     /p:CSharpier_Bypass=true \
     /p:TreatWarningsAsErrors=false
 
-FROM mcr.microsoft.com/dotnet/runtime-deps:10.0-noble-chiseled@sha256:2c2757fcb6e0dbf9030f6a47d950233e21008d0da838583587044418b4e80d46 AS final
+FROM mcr.microsoft.com/dotnet/runtime-deps:10.0-noble-chiseled@sha256:60f122b04983d628ade272415da828786a987d929162c9e73c7e7baf6a8c2871 AS final
 WORKDIR /app
 
 # 8080 serves traffic and 9090 only /metrics: ObservabilityProxy:Port and
