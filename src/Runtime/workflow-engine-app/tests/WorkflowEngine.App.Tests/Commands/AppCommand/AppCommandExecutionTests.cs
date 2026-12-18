@@ -392,6 +392,58 @@ public class AppCommandExecutionTests
         Assert.Equal(404, result.HttpStatusCode);
     }
 
+    // --- Error type ---
+
+    // What the app's callback controller answers with when a command throws: the same title for every instance
+    // the bug hits, and a trace id and detail that differ.
+    [Theory]
+    [InlineData(HttpStatusCode.InternalServerError, ExecutionStatus.RetryableError)]
+    [InlineData((HttpStatusCode)422, ExecutionStatus.CriticalError)]
+    public async Task Execute_ProblemDetailsFailure_NamesTheTitleAsErrorType(
+        HttpStatusCode statusCode,
+        ExecutionStatus expectedStatus
+    )
+    {
+        using var fixture = AppCommandTestFixture.Create();
+        fixture.HttpHandler.ResponseStatusCode = statusCode;
+        fixture.HttpHandler.ResponseContent = """
+            {"title": "System.NullReferenceException", "detail": "Object reference not set for instance 512/abc.", "traceId": "00-4bf9-01"}
+            """;
+        var command = GetAppCommand(fixture);
+        var data = CreateCommandData("test-command");
+        var step = AppCommandTestFixture.CreateStep(CreateCommand("test-command"));
+        var workflow = AppCommandTestFixture.CreateWorkflow(step);
+        var context = AppCommandTestFixture.CreateExecutionContext(workflow, step, data);
+
+        var result = await command.Execute(context, TestContext.Current.CancellationToken);
+
+        Assert.Equal(expectedStatus, result.Status);
+        Assert.Equal("System.NullReferenceException", result.ErrorType);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("<html><body><h1>502 Bad Gateway</h1></body></html>")]
+    [InlineData("""{"detail": "No title here."}""")]
+    [InlineData("""{"title": 500}""")]
+    [InlineData("""["System.NullReferenceException"]""")]
+    public async Task Execute_FailureWithoutProblemTitle_NamesNoErrorType(string body)
+    {
+        using var fixture = AppCommandTestFixture.Create();
+        fixture.HttpHandler.ResponseStatusCode = HttpStatusCode.BadGateway;
+        fixture.HttpHandler.ResponseContent = body;
+        var command = GetAppCommand(fixture);
+        var data = CreateCommandData("test-command");
+        var step = AppCommandTestFixture.CreateStep(CreateCommand("test-command"));
+        var workflow = AppCommandTestFixture.CreateWorkflow(step);
+        var context = AppCommandTestFixture.CreateExecutionContext(workflow, step, data);
+
+        var result = await command.Execute(context, TestContext.Current.CancellationToken);
+
+        Assert.Equal(ExecutionStatus.RetryableError, result.Status);
+        Assert.Null(result.ErrorType);
+    }
+
     // --- StateOut handling ---
 
     [Fact]
