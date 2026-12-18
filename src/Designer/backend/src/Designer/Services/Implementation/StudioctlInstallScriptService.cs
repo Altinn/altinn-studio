@@ -1,7 +1,8 @@
 using System;
 using System.Collections.Concurrent;
 using System.Diagnostics;
-using System.Globalization;
+using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Json;
@@ -16,6 +17,7 @@ using Altinn.Studio.Designer.Telemetry;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using NuGet.Versioning;
 
 namespace Altinn.Studio.Designer.Services.Implementation;
 
@@ -33,7 +35,6 @@ public class StudioctlInstallScriptService : IStudioctlInstallScriptService
     private const int MaxReleaseMetadataBytes = 8 * 1024 * 1024;
     private const int ReleaseLookupPageSize = 100;
     private const int ReleaseLookupMaxPages = 10;
-    private const string StudioctlPreviewSuffix = "-preview.";
 
     // Short-term fallback until release discovery no longer depends on the GitHub API.
     private const string FallbackStudioctlReleaseTag = "studioctl/v0.1.0-preview.26";
@@ -300,10 +301,10 @@ public class StudioctlInstallScriptService : IStudioctlInstallScriptService
         using var activity = ServiceTelemetry.Source.StartActivity(
             $"{nameof(StudioctlInstallScriptService)}.{nameof(ResolveLatestStudioctlReleaseAsync)}"
         );
-        StudioctlTagVersion? highestStableVersion = null;
+        NuGetVersion? highestStableVersion = null;
         string? highestStableTag = null;
-        StudioctlTagVersion? highestPreviewVersion = null;
-        string? highestPreviewTag = null;
+        NuGetVersion? highestPrereleaseVersion = null;
+        string? highestPrereleaseTag = null;
 
         for (int page = 1; page <= ReleaseLookupMaxPages; page++)
         {
@@ -382,18 +383,18 @@ public class StudioctlInstallScriptService : IStudioctlInstallScriptService
                     continue;
                 }
 
-                if (!TryParseStudioctlTagVersion(release.TagName, out StudioctlTagVersion tagVersion))
+                if (!TryParseStudioctlTagVersion(release.TagName, out NuGetVersion? tagVersion))
                 {
                     continue;
                 }
-                if (!tagVersion.IsPreview && release.Prerelease)
+                if (!tagVersion.IsPrerelease && release.Prerelease)
                 {
                     continue;
                 }
 
-                if (!tagVersion.IsPreview)
+                if (!tagVersion.IsPrerelease)
                 {
-                    if (highestStableVersion is null || CompareCoreVersions(tagVersion, highestStableVersion.Value) > 0)
+                    if (highestStableVersion is null || tagVersion > highestStableVersion)
                     {
                         highestStableVersion = tagVersion;
                         highestStableTag = release.TagName;
@@ -401,13 +402,10 @@ public class StudioctlInstallScriptService : IStudioctlInstallScriptService
                     continue;
                 }
 
-                if (
-                    highestPreviewVersion is null
-                    || ComparePreviewVersions(tagVersion, highestPreviewVersion.Value) > 0
-                )
+                if (highestPrereleaseVersion is null || tagVersion > highestPrereleaseVersion)
                 {
-                    highestPreviewVersion = tagVersion;
-                    highestPreviewTag = release.TagName;
+                    highestPrereleaseVersion = tagVersion;
+                    highestPrereleaseTag = release.TagName;
                 }
             }
 
@@ -422,13 +420,13 @@ public class StudioctlInstallScriptService : IStudioctlInstallScriptService
             return new ReleaseLookupResult(StudioctlInstallScriptStatus.Ok, highestStableTag);
         }
 
-        if (highestPreviewTag is not null)
+        if (highestPrereleaseTag is not null)
         {
             _logger.LogInformation(
-                "No stable studioctl release tag was found upstream; using preview {Tag}",
-                highestPreviewTag
+                "No stable studioctl release tag was found upstream; using prerelease {Tag}",
+                highestPrereleaseTag
             );
-            return new ReleaseLookupResult(StudioctlInstallScriptStatus.Ok, highestPreviewTag);
+            return new ReleaseLookupResult(StudioctlInstallScriptStatus.Ok, highestPrereleaseTag);
         }
 
         _logger.LogInformation("No stable studioctl release tag was found upstream");
@@ -486,135 +484,27 @@ public class StudioctlInstallScriptService : IStudioctlInstallScriptService
     }
 
     // TODO: Consolidate studioctl tag parsing/comparison with releaser into a shared library to avoid drift.
-    private static bool TryParseStudioctlTagVersion(string? tagName, out StudioctlTagVersion version)
+    private static bool TryParseStudioctlTagVersion(string? tagName, [NotNullWhen(true)] out NuGetVersion? version)
     {
-        version = default;
-        if (string.IsNullOrWhiteSpace(tagName))
-        {
-            return false;
-        }
-
-        ReadOnlySpan<char> tag = tagName.AsSpan();
-        ReadOnlySpan<char> prefix = StudioctlTagPrefix.AsSpan();
-        if (!tag.StartsWith(prefix, StringComparison.Ordinal))
-        {
-            return false;
-        }
-
-        ReadOnlySpan<char> tagVersion = tag[prefix.Length..];
-        int previewIndex = tagVersion.IndexOf(StudioctlPreviewSuffix.AsSpan());
-        if (previewIndex < 0)
-        {
-            if (tagVersion.Contains('-'))
-            {
-                return false;
-            }
-
-            if (!TryParseVersionCore(tagVersion, out int major, out int minor, out int patch))
-            {
-                return false;
-            }
-
-            version = new StudioctlTagVersion(major, minor, patch, 0, false);
-            return true;
-        }
-
-        ReadOnlySpan<char> versionCore = tagVersion[..previewIndex];
-        ReadOnlySpan<char> previewNumber = tagVersion[(previewIndex + StudioctlPreviewSuffix.Length)..];
-        if (previewNumber.Length == 0 || previewNumber.Contains('-'))
-        {
-            return false;
-        }
-
+        version = null;
         if (
-            !TryParseVersionCore(versionCore, out int previewMajor, out int previewMinor, out int previewPatch)
-            || !TryParseVersionNumber(previewNumber, out int previewNumberValue)
+            tagName is null
+            || !tagName.StartsWith(StudioctlTagPrefix, StringComparison.Ordinal)
+            || !NuGetVersion.TryParseStrict(tagName[StudioctlTagPrefix.Length..], out NuGetVersion? parsed)
+            || parsed.HasMetadata
+            || (parsed.IsPrerelease && !IsStudioctlPrereleaseLabel(parsed.ReleaseLabels.ToArray()))
         )
         {
             return false;
         }
 
-        version = new StudioctlTagVersion(previewMajor, previewMinor, previewPatch, previewNumberValue, true);
+        version = parsed;
         return true;
     }
 
-    private static bool TryParseVersionCore(ReadOnlySpan<char> version, out int major, out int minor, out int patch)
-    {
-        major = 0;
-        minor = 0;
-        patch = 0;
-
-        int firstDot = version.IndexOf('.');
-        if (firstDot <= 0)
-        {
-            return false;
-        }
-
-        ReadOnlySpan<char> majorSpan = version[..firstDot];
-        ReadOnlySpan<char> afterFirstDot = version[(firstDot + 1)..];
-        int secondDot = afterFirstDot.IndexOf('.');
-        if (secondDot <= 0)
-        {
-            return false;
-        }
-
-        ReadOnlySpan<char> minorSpan = afterFirstDot[..secondDot];
-        ReadOnlySpan<char> patchSpan = afterFirstDot[(secondDot + 1)..];
-        if (patchSpan.Length == 0 || patchSpan.IndexOf('.') >= 0)
-        {
-            return false;
-        }
-
-        return TryParseVersionNumber(majorSpan, out major)
-            && TryParseVersionNumber(minorSpan, out minor)
-            && TryParseVersionNumber(patchSpan, out patch);
-    }
-
-    private static bool TryParseVersionNumber(ReadOnlySpan<char> value, out int versionNumber)
-    {
-        versionNumber = 0;
-        if (value.Length == 0)
-        {
-            return false;
-        }
-        foreach (char c in value)
-        {
-            if (c < '0' || c > '9')
-            {
-                return false;
-            }
-        }
-
-        return int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out versionNumber);
-    }
-
-    private static int CompareCoreVersions(StudioctlTagVersion left, StudioctlTagVersion right)
-    {
-        int major = left.Major.CompareTo(right.Major);
-        if (major != 0)
-        {
-            return major;
-        }
-
-        int minor = left.Minor.CompareTo(right.Minor);
-        if (minor != 0)
-        {
-            return minor;
-        }
-
-        return left.Patch.CompareTo(right.Patch);
-    }
-
-    private static int ComparePreviewVersions(StudioctlTagVersion left, StudioctlTagVersion right)
-    {
-        int core = CompareCoreVersions(left, right);
-        if (core != 0)
-        {
-            return core;
-        }
-
-        return left.PreviewNumber.CompareTo(right.PreviewNumber);
-    }
+    // studioctl releases preview.N and then rc.N, and studioctl itself parses no other prerelease versions.
+    private static bool IsStudioctlPrereleaseLabel(string[] labels) =>
+        labels is ["preview" or "rc", var number] && number.All(char.IsAsciiDigit);
 
     private sealed record class GitHubRelease
     {
@@ -629,14 +519,6 @@ public class StudioctlInstallScriptService : IStudioctlInstallScriptService
     }
 
     private readonly record struct ReleaseLookupResult(StudioctlInstallScriptStatus Status, string? TagName);
-
-    private readonly record struct StudioctlTagVersion(
-        int Major,
-        int Minor,
-        int Patch,
-        int PreviewNumber,
-        bool IsPreview
-    );
 
     internal sealed record StudioctlInstallScriptCacheEntry(byte[] Content, DateTimeOffset FetchedAt);
 }

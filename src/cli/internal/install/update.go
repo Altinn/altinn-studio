@@ -24,7 +24,8 @@ const (
 	githubAPIReposBaseURL = "https://api.github.com/repos"
 	httpTimeout           = 5 * time.Minute
 	studioctlTagPrefix    = "studioctl/v"
-	studioctlPreview      = "-preview."
+	channelPreview        = "preview"
+	channelRC             = "rc"
 	releasePageSize       = 100
 	releaseMaxPages       = 10
 	versionCorePartCount  = 3
@@ -219,58 +220,58 @@ func (d httpDownloader) resolveLatestStudioctlVersion(ctx context.Context, repo 
 }
 
 type studioctlTagVersion struct {
-	major     int
-	minor     int
-	patch     int
-	preview   int
-	isPreview bool
+	// channel is the prerelease channel, channelPreview or channelRC, and empty for a stable release.
+	channel string
+	major   int
+	minor   int
+	patch   int
+	// number is the prerelease number after the channel, such as 2 in rc.2.
+	number int
+}
+
+func (v studioctlTagVersion) isPrerelease() bool {
+	return v.channel != ""
+}
+
+// channelRank orders the versions of one core: preview.N, then rc.N, then the stable release.
+func channelRank(channel string) int {
+	switch channel {
+	case channelPreview:
+		return 0
+	case channelRC:
+		return 1
+	default:
+		return 2
+	}
 }
 
 // TODO: Consolidate studioctl tag parsing/comparison with releaser into a shared package to prevent selection drift.
 func parseStudioctlTagVersion(tag string) (studioctlTagVersion, bool) {
+	var empty studioctlTagVersion
 	if !strings.HasPrefix(tag, studioctlTagPrefix) {
-		var empty studioctlTagVersion
 		return empty, false
 	}
 
 	version := strings.TrimPrefix(tag, studioctlTagPrefix)
-	core, previewNumber, hasPreview := strings.Cut(version, studioctlPreview)
-	if !hasPreview {
-		if strings.Contains(version, "-") {
-			var empty studioctlTagVersion
-			return empty, false
-		}
-		major, minor, patch, ok := parseVersionCore(version)
-		if !ok {
-			var empty studioctlTagVersion
-			return empty, false
-		}
-		return studioctlTagVersion{major: major, minor: minor, patch: patch, preview: 0, isPreview: false}, true
-	}
-
-	if core == "" || previewNumber == "" || strings.Contains(previewNumber, "-") {
-		var empty studioctlTagVersion
-		return empty, false
-	}
-
+	core, prerelease, hasPrerelease := strings.Cut(version, "-")
 	major, minor, patch, ok := parseVersionCore(core)
 	if !ok {
-		var empty studioctlTagVersion
 		return empty, false
 	}
-	preview, ok := parseVersionNumber(previewNumber)
+	if !hasPrerelease {
+		return studioctlTagVersion{channel: "", major: major, minor: minor, patch: patch, number: 0}, true
+	}
+
+	channel, rawNumber, _ := strings.Cut(prerelease, ".")
+	if channel != channelPreview && channel != channelRC {
+		return empty, false
+	}
+	number, ok := parseVersionNumber(rawNumber)
 	if !ok {
-		var empty studioctlTagVersion
 		return empty, false
 	}
 
-	return studioctlTagVersion{
-		major:     major,
-		minor:     minor,
-		patch:     patch,
-		preview:   preview,
-		isPreview: true,
-	}, true
+	return studioctlTagVersion{channel: channel, major: major, minor: minor, patch: patch, number: number}, true
 }
 
 func parseVersionCore(version string) (int, int, int, bool) {
@@ -322,11 +323,14 @@ func compareCoreVersion(a, b studioctlTagVersion) int {
 	return compareInt(a.patch, b.patch)
 }
 
-func comparePreviewVersion(a, b studioctlTagVersion) int {
+func compareVersion(a, b studioctlTagVersion) int {
 	if cmp := compareCoreVersion(a, b); cmp != 0 {
 		return cmp
 	}
-	return compareInt(a.preview, b.preview)
+	if cmp := compareInt(channelRank(a.channel), channelRank(b.channel)); cmp != 0 {
+		return cmp
+	}
+	return compareInt(a.number, b.number)
 }
 
 // IsNewerReleaseVersion reports whether candidate is a strictly newer studioctl
@@ -344,18 +348,7 @@ func IsNewerReleaseVersion(current, candidate string) bool {
 		return false
 	}
 
-	if core := compareCoreVersion(cand, cur); core != 0 {
-		return core > 0
-	}
-	// Same core version: a stable release supersedes any preview of that core,
-	// and among previews the higher preview number wins.
-	if cand.isPreview != cur.isPreview {
-		return !cand.isPreview
-	}
-	if !cand.isPreview {
-		return false
-	}
-	return cand.preview > cur.preview
+	return compareVersion(cand, cur) > 0
 }
 
 // IsReleaseVersion reports whether version parses as a studioctl release version
@@ -445,10 +438,10 @@ func (d httpDownloader) fetchReleasesPage(
 }
 
 type releaseCandidates struct {
-	bestStableTag  string
-	bestPreviewTag string
-	bestStable     studioctlTagVersion
-	bestPreview    studioctlTagVersion
+	bestStableTag     string
+	bestPrereleaseTag string
+	bestStable        studioctlTagVersion
+	bestPrerelease    studioctlTagVersion
 }
 
 func (c *releaseCandidates) include(releases []githubRelease) {
@@ -461,14 +454,14 @@ func (c *releaseCandidates) include(releases []githubRelease) {
 		if !ok {
 			continue
 		}
-		if !tag.isPreview && rel.Prerelease {
+		if !tag.isPrerelease() && rel.Prerelease {
 			continue
 		}
 
-		if tag.isPreview {
-			if c.bestPreviewTag == "" || comparePreviewVersion(tag, c.bestPreview) > 0 {
-				c.bestPreview = tag
-				c.bestPreviewTag = rel.TagName
+		if tag.isPrerelease() {
+			if c.bestPrereleaseTag == "" || compareVersion(tag, c.bestPrerelease) > 0 {
+				c.bestPrerelease = tag
+				c.bestPrereleaseTag = rel.TagName
 			}
 			continue
 		}
@@ -484,8 +477,8 @@ func (c *releaseCandidates) resolveTag() (string, bool) {
 	if c.bestStableTag != "" {
 		return c.bestStableTag, true
 	}
-	if c.bestPreviewTag != "" {
-		return c.bestPreviewTag, true
+	if c.bestPrereleaseTag != "" {
+		return c.bestPrereleaseTag, true
 	}
 	return "", false
 }
