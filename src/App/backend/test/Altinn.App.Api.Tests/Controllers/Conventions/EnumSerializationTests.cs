@@ -62,30 +62,26 @@ public class EnumSerializationTests : ApiTestBase
     }
 
     [Fact]
-    public async Task ValidateInstantiation_SerializesPartyTypesAllowedAsNumber()
+    public async Task GetParties_SerializesPartyTypeAsNumber()
     {
         // Arrange
         using var client = GetRootedUserClient(Org, App, 1337, PartyId);
 
         // Act
-        var response = await client.PostAsync(
-            $"{Org}/{App}/api/v1/parties/validateInstantiation?partyId={PartyId}",
-            null
-        );
+        var response = await client.GetAsync($"{Org}/{App}/api/v1/parties?allowedToInstantiateFilter=true");
         response.Should().HaveStatusCode(HttpStatusCode.OK);
         var content = await response.Content.ReadAsStringAsync();
 
         var partyTypeEnumJson = JsonDocument
             .Parse(content)
-            .RootElement.GetProperty("validParties")
-            .EnumerateArray()
+            .RootElement.EnumerateArray()
             .First()
             .GetProperty("partyTypeName");
 
         // Assert
         partyTypeEnumJson.Should().NotBeNull();
         partyTypeEnumJson.TryGetInt32(out var partyTypeJsonValue);
-        partyTypeJsonValue.Should().Be(1, "PartyTypesAllowed should be serialized as its numeric value");
+        partyTypeJsonValue.Should().Be(1, "PartyType should be serialized as its numeric value");
     }
 }
 
