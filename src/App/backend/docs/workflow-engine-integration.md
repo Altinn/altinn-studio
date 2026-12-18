@@ -30,9 +30,13 @@ these rules:
 - `CleanupGeneratedFromTask` runs before the task-start hooks, so they never see data that an earlier visit to the
   task generated.
 - A process hook gets a step only when one of the app's handlers runs for the task, or for the process end, so a
-  transition carries no steps that have nothing to run. When more than one runs for it, the step fails permanently.
-  Startup validation catches that first for every handler it can create, and a planner that refused the transition
-  would fail a callback that the engine retries.
+  transition carries no steps that have nothing to run. When more than one runs for it, the one step runs them in
+  registration order under its step ID and saves once, after the last. If a handler fails, the step stops and the
+  error names that handler, unless it read a missing or replaced element: the callback then reports the read, as
+  [Callbacks](#callbacks) explains. A retry runs all of them again. The `StepOptions` of the first handler that
+  declares any apply to the step, so to all of them together, and what the others declare is ignored.
+  The app refuses to start when a handler class is registered twice by type for the same hook, since the step
+  would run it twice.
 - `StartTask`, `EndTask` and `AbandonTask` each run one stage of the task type's lifecycle pipeline
   (`IProcessTask.DefineStart`, `DefineEnd` and `DefineAbandon`), as `StartTask: 0`, `StartTask: 1`, …, so a failed
   stage retries without the ones before it. The default composes no stages, so a task type with nothing to do at a
@@ -47,20 +51,27 @@ these rules:
 
 ## Callbacks
 
-A callback checks the callback token, restores the callback state, runs the command, saves what it staged in one save,
-and returns the re-signed state.
+A callback checks the token and verifies the signed state for the instance. A unit-of-work command can stage
+changes to the instance. The callback saves them in one Storage request and returns the re-signed state.
+
+A snapshot command runs from verified state without contacting Storage, even on retry. It can change only the
+workflow bookkeeping. `MintMailbox` adds the [mailbox](#mailboxes) to the state, and the callback signs it again
+with the original instance, versions and form data. When the bookkeeping is unchanged, the callback returns the
+incoming state byte for byte. The step that enqueues [auxiliary workflows](#auxiliary-workflows) and every step
+in those workflows rely on this path because the instance may have moved on or been deleted.
 
 | Response                | Meaning                                                                                          |
 | ----------------------- | ------------------------------------------------------------------------------------------------ |
 | 200                     | The step succeeded. The engine passes the returned state to the next step.                       |
 | 200 with a `defer` part | The step waits. The engine parks the workflow and runs the step again later.                     |
 | 401                     | The callback token is missing, invalid or expired, or does not cover the instance or command.    |
-| 404                     | No command has the key. The problem details carry the `nonRetryable` marker.                     |
 | 409                     | A handler reported a version conflict from a separate unit of work.                              |
 | 422                     | A permanent failure, such as invalid state, a stale save or a stale read with no save to follow. |
 | 500                     | A retryable failure, including an exception that a command throws.                               |
 
-- The 404 and 422 answers set `nonRetryable: true` in their problem details. The engine fails the step on a 4xx other
+- A pod that cannot read the callback, such as one with no command for the key, defers the step, as
+  [in-flight workflows](#in-flight-workflows) explains.
+- The 422 answers set `nonRetryable: true` in their problem details. The engine fails the step on a 4xx other
   than 408, 418 and 429, but retries a 404 without the marker, since that means no route matched: a pod on an app
   version without callbacks, during a rolling deploy or after a rollback. After a rollback to such a version, deploying
   one with callbacks within the step's retry budget, a day by default, lets the workflow continue. A wrong callback URL
@@ -68,8 +79,8 @@ and returns the re-signed state.
 - Every command is idempotent, because the engine retries steps.
 - An exception escaping a command normally gives the engine a retryable 500. If the callback's unit of work reports a
   missing or replaced element, the callback first [looks up the committed save](#saving-to-storage).
-- Commands and app hooks stage changes on the instance data unit of work and never write to Storage. While the
-  instance is processing, Storage rejects data and process writes that do not come from the workflow's own save.
+- Unit-of-work commands and app hooks leave the write to the callback. While the instance is processing, Storage rejects
+  data and process writes that do not come from the workflow's own save.
 - A deferral saves nothing and returns the incoming state, so the next attempt starts where this one did. A deferring
   step that changed data fails with a 422.
 
@@ -94,17 +105,16 @@ acquiring.
 
 ## Saving to Storage
 
-Each callback saves through Storage's aggregate mutation endpoint, with the engine's step ID as the `Idempotency-Key`.
+Unit-of-work commands save through Storage's aggregate mutation endpoint, with the step ID as the `Idempotency-Key`.
 Storage replays a save with the same key and previous instance version without comparing the body, since a retry can
 produce different bytes. On replay the callback discards its staged changes and uses the instance and versions
 returned with the committed save. A separate instance read could pick up a later write.
 
 The engine sets `earlierAttemptUnsettled` when a previous attempt failed, timed out or was interrupted. That
 attempt may have committed before the engine lost contact. The flag stays set across deferrals. Without it,
-the callback skips the initial lookup. Enqueuing auxiliary workflows, registering events and sending notifications
-also skip it. These steps can run from callback state after Storage has deleted the instance.
+the callback skips the initial lookup.
 
-For other flagged steps, the callback asks Storage for a save matching the step ID and the versions it would
+For a flagged unit-of-work command, the callback asks Storage for a save matching the step ID and the versions it would
 send on a write. On a match, the callback uses the committed result without running the handler or saving
 again. If there is no match, including when Storage returns 412 because the instance has advanced, the command
 runs. A read-only step can finish, and Storage checks the versions again on any write. Other lookup failures
@@ -312,6 +322,11 @@ keeps the wait going.
   The heads alone cannot show this, since a receive workflow heads the chain from its enqueue while the segment
   before it still runs, so the wait lists the chain when a head is parked.
 - The server logs the detail of a failure. Clients get a generic message and the kind of failure.
+- The engine deploys ahead of released apps, so it can report a status or role that this version does not know. The
+  app counts a workflow with an unknown status as still running, and the process waits on a workflow with an unknown
+  role. Neither a workflow nor a step with an unknown status counts as failed or completed. The app waits on a
+  workflow's own status, the engine's verdict on its steps, so an unknown step status alone does not hold the wait.
+  The app logs each unknown value once.
 
 When the stream is refused, cannot be opened, breaks, ends before the wait is decided or stays silent for longer
 than a few missed sweeps, the wait opens it again, all within the same time limit. When the stream falls silent a
@@ -335,11 +350,32 @@ Reads report the current task's transition: idle, processing or failed, the targ
 and the workflow ID as a support reference. A deferred step also reports the task's reason for waiting. A read fails
 with a 500 when the engine does not answer within a few seconds, since an app cannot work without it.
 
+## Creating an instance
+
+When the workflow that creates an instance fails, the request usually answers within about a minute and deletes the
+instance, so that the caller can create it again, as in v8.
+
+- Each step of that workflow is retried for at most 30 seconds, and an attempt is cut off after 20 seconds. A step
+  that asks for less keeps its own limits. A step that keeps failing or hangs therefore usually fails the workflow
+  while the request waits, and the answer names the step and its last error. If the steps together take longer than
+  the request waits, the answer is a timeout that names no step, and the instance is kept. A service task that is the
+  first task keeps its own retries, since it may take longer.
+- When the workflow the request enqueued failed before the instance was created, the request releases the instance as
+  the service owner, at the versions read once the workflow failed, and then deletes it as the caller. Storage deletes
+  only an `idle` instance. The caller needs the `delete` right, which the default policy gives end users but not the
+  service owner.
+- The instance counts as created, and is kept for a resume, once the failed step is the enqueue of the auxiliary
+  workflows or the release, since the events and the notification may have gone out. So it is when the first task is a
+  service task that has started, when a later workflow of the chain failed, when the instance is no longer held or has
+  changed since the workflow failed, and when the wait ran out while the workflow still runs. A caller without the
+  `delete` right, or a rights check that fails, keeps it too.
+
 ## Recovering from failures
 
-Every failure after the acquire step stays resumable, and the app never abandons a workflow. If an operator abandoned
-the newest one, the request reports that the action never ran. The engine deletes terminal workflows after its
-retention period, which bounds how long a resume is possible.
+Every failure after the acquire step stays resumable, except the creation of an instance that the request deleted, or
+released without confirming that it was deleted. The app never abandons a workflow. If an operator abandoned the
+newest one, the request reports that the action never ran. The engine deletes terminal workflows after its retention
+period, which bounds how long a resume is possible.
 
 - A failed primary workflow leaves the instance stuck until someone calls `process/resume`. It resumes the failed
   workflow with cascade, so the condemned workflows run too, and waits like `process/next`. The frontend offers the
@@ -400,12 +436,46 @@ delivers messages.
 ## In-flight workflows
 
 A workflow runs its later steps on whatever app version is running then, with the callback token, callback state,
-command keys, payloads and step lists that the enqueueing version wrote. A change to any of them decides whether those
-workflows keep working or fail with a permanent error that names the problem.
+command keys, payloads and step lists that the enqueueing version wrote. During a rolling deploy a step can reach a pod
+on either version, and after a rollback the older one.
 
-A step names its pipeline item by position, so reshaping a pipeline in flight is the same problem. The
-[authoring guide](service-task-pipelines.md#redeploys-and-in-flight-workflows) leaves it to the app developer, and the
-app does not guard against it. Names would not help either, since a redeploy can change what a stage does.
+A pod that cannot read a callback defers the step, so the engine runs it again until a pod that can read it answers.
+It cannot read a command key it has no command for, a service task type it has no service task for, or callback state
+or a command payload with a field it does not know, without a field it needs, or that is not JSON. The pod hands the
+state back as it came.
+
+- The first deferral waits 5 seconds, and each next one twice as long, up to 5 minutes.
+- A deferral is not a retry, so a step with no retries left waits too, such as a receive step that a late reply
+  releases.
+- When the step's wait budget runs out, a day by default, the engine fails the step, and a resume runs it again.
+
+The library changes what it writes in these ways only:
+
+- The callback state and command payloads gain fields, and never lose or rename one. A field a pod cannot do without
+  is `required`. A new field never is: it has a default that does what the version before it did, since steps enqueued
+  before the deploy lack it.
+- The library's own state and payload types reject fields they do not know, with
+  `[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]`. The Storage types they carry, such as
+  `Instance` and `DataElement`, do not, since Storage adds fields to them.
+- The stages of a built-in service task never change, and a built-in service task is never removed.
+  `BuiltInServiceTaskStagesTests` fails on a change. New behavior comes as a new command or service task.
+- The callback token's actor, the signed envelope and the format of encrypted values stay readable by the previous
+  version, since a pod reads them before it can tell whether it reads the rest.
+
+Some limits remain:
+
+- During a deploy, a command whose meaning changed but whose shape did not can run with the old meaning.
+- After a rollback, steps that the newer version wrote wait until the budget runs out, and need a resume once a version
+  that reads them runs.
+- A command that no running version has any more waits out the budget too, where it used to fail at once. So does a
+  service task type, which used to fail once the step's retries ran out.
+- Only pods with this rule defer. A pod on an earlier v9 version fails a callback it cannot read, so the first rollout
+  from such a version can still fail steps that the newer version wrote.
+
+A step names its pipeline item by position, so reshaping an app's own pipeline in flight is a problem of the same
+kind. The [authoring guide](service-task-pipelines.md#redeploys-and-in-flight-workflows) leaves it to the app
+developer, and the app does not guard against it. Names would not help either, since a redeploy can change what a
+stage does.
 
 - A step whose item no longer fits fails permanently with a code that names the index. It never moves to a neighboring
   item, which could read another stage's message.
@@ -414,8 +484,8 @@ app does not guard against it. Names would not help either, since a redeploy can
   runs under the step's id and each later stage under an id derived from it and the stage's position, the same on
   every attempt, so calls keyed on the step id stay apart. Only the first stage can defer, since the step cannot save
   between stages; a later stage that defers fails the step permanently with `ProcessTaskStageDeferredAfterOthers`.
-- A hook step runs the handler that matches when it runs, and does nothing if a redeploy removed it. A handler that a
-  redeploy adds runs only where the transition already has a step for its hook. A workflow from a version that
+- A hook step runs the handlers that match when it runs, and does nothing if a redeploy removed them. A handler that
+  a redeploy adds runs only where the transition already has a step for its hook. A workflow from a version that
   planned every hook step has one, but a transition planned without a handler does not.
 - To recover, resume the workflow on the code that enqueued it, or abandon it. An open mailbox stays open until its
   deadline or until someone closes it.
@@ -424,6 +494,12 @@ app does not guard against it. Names would not help either, since a redeploy can
 
 ## Known gaps
 
+- The workflow of an instance that was deleted because its creation failed stays as a failed workflow. When Storage
+  does not confirm the release or the delete, the answer recommends `inspectInstance`. The instance may then be left
+  `idle` and half-created, and its workflow cannot be resumed.
+- A resume of that failed workflow, for example from the admin panel, that starts while the create request cleans up
+  can lose the instance: the request releases and deletes it under the running resume. Closing this needs an engine
+  operation that claims a failed workflow, so that the cleanup and a resume cannot both win.
 - After the save's idempotency record expires, a step that reads a replaced element can no longer recover the
   committed save and fails with a 422. A deleted element leads to retries until the engine gives up.
 - An ended process reports `idle` without asking the engine, and `process/resume` refuses it with a 409. A failure

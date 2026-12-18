@@ -26,7 +26,7 @@ sealed partial class NanoYamlReader
         {
             if (IsEof)
             {
-                return NoNode("Unterminated flow sequence.", start);
+                return NoNode(NanoReadErrorKind.UnterminatedCollection, "Unterminated flow sequence.", start);
             }
 
             int item = ReadFlowNode(nextDepth);
@@ -41,7 +41,7 @@ sealed partial class NanoYamlReader
 
             if (IsEof)
             {
-                return NoNode("Unterminated flow sequence.", start);
+                return NoNode(NanoReadErrorKind.UnterminatedCollection, "Unterminated flow sequence.", start);
             }
 
             if (_input[_pos] == ',')
@@ -51,7 +51,7 @@ sealed partial class NanoYamlReader
             }
             else if (_input[_pos] != ']')
             {
-                return NoNode("Expected ',' or ']' in flow sequence.", _pos);
+                return NoNode(NanoReadErrorKind.MissingSeparator, "Expected ',' or ']' in flow sequence.", _pos);
             }
         }
 
@@ -80,7 +80,7 @@ sealed partial class NanoYamlReader
         {
             if (IsEof)
             {
-                return NoNode("Unterminated flow mapping.", start);
+                return NoNode(NanoReadErrorKind.UnterminatedCollection, "Unterminated flow mapping.", start);
             }
 
             int key = ReadFlowNode(nextDepth);
@@ -109,7 +109,7 @@ sealed partial class NanoYamlReader
             }
             else
             {
-                return NoNode("Expected ':' in flow mapping.", _pos);
+                return NoNode(NanoReadErrorKind.MissingColon, "Expected ':' in flow mapping.", _pos);
             }
 
             Link(mapping, ref last, key);
@@ -119,7 +119,7 @@ sealed partial class NanoYamlReader
 
             if (IsEof)
             {
-                return NoNode("Unterminated flow mapping.", start);
+                return NoNode(NanoReadErrorKind.UnterminatedCollection, "Unterminated flow mapping.", start);
             }
 
             if (_input[_pos] == ',')
@@ -129,7 +129,7 @@ sealed partial class NanoYamlReader
             }
             else if (_input[_pos] != '}')
             {
-                return NoNode("Expected ',' or '}' in flow mapping.", _pos);
+                return NoNode(NanoReadErrorKind.MissingSeparator, "Expected ',' or '}' in flow mapping.", _pos);
             }
         }
 
@@ -159,7 +159,11 @@ sealed partial class NanoYamlReader
 
         if (IsEof)
         {
-            return NoNode("Unexpected end of input in flow collection.", start);
+            return NoNode(
+                NanoReadErrorKind.UnterminatedCollection,
+                "Unexpected end of input in flow collection.",
+                start
+            );
         }
 
         char c = _input[_pos];

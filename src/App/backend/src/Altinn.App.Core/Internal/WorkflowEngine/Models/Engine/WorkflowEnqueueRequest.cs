@@ -7,6 +7,7 @@ namespace Altinn.App.Core.Internal.WorkflowEngine.Models.Engine;
 /// <summary>
 /// A request to enqueue one or more workflows for execution.
 /// </summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 internal sealed record WorkflowEnqueueRequest
 {
     /// <summary>

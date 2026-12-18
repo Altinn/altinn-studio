@@ -6,7 +6,6 @@ import { getConfig as getAccordionConfig } from 'src/layout/Accordion/config.run
 import { getConfig as getAccordionGroupConfig } from 'src/layout/AccordionGroup/config.runtime.generated';
 import { getConfig as getActionButtonConfig } from 'src/layout/ActionButton/config.runtime.generated';
 import { getConfig as getAddressConfig } from 'src/layout/Address/config.runtime.generated';
-import { getConfig as getAddToListConfig } from 'src/layout/AddToList/config.runtime.generated';
 import { getConfig as getAlertConfig } from 'src/layout/Alert/config.runtime.generated';
 import { getConfig as getAttachmentListConfig } from 'src/layout/AttachmentList/config.runtime.generated';
 import { getConfig as getAudioConfig } from 'src/layout/Audio/config.runtime.generated';
@@ -54,7 +53,6 @@ import { getConfig as getRepeatingGroupConfig } from 'src/layout/RepeatingGroup/
 import { getConfig as getSigneeListConfig } from 'src/layout/SigneeList/config.runtime.generated';
 import { getConfig as getSigningActionsConfig } from 'src/layout/SigningActions/config.runtime.generated';
 import { getConfig as getSigningDocumentListConfig } from 'src/layout/SigningDocumentList/config.runtime.generated';
-import { getConfig as getSimpleTableConfig } from 'src/layout/SimpleTable/config.runtime.generated';
 import { getConfig as getSubformConfig } from 'src/layout/Subform/config.runtime.generated';
 import { getConfig as getSummaryConfig } from 'src/layout/Summary/config.runtime.generated';
 import { getConfig as getSummary2Config } from 'src/layout/Summary2/config.runtime.generated';
@@ -70,7 +68,6 @@ function createComponentConfigs() {
     AccordionGroup: getAccordionGroupConfig(),
     ActionButton: getActionButtonConfig(),
     Address: getAddressConfig(),
-    AddToList: getAddToListConfig(),
     Alert: getAlertConfig(),
     AttachmentList: getAttachmentListConfig(),
     Audio: getAudioConfig(),
@@ -118,7 +115,6 @@ function createComponentConfigs() {
     SigneeList: getSigneeListConfig(),
     SigningActions: getSigningActionsConfig(),
     SigningDocumentList: getSigningDocumentListConfig(),
-    SimpleTable: getSimpleTableConfig(),
     Subform: getSubformConfig(),
     Summary: getSummaryConfig(),
     Summary2: getSummary2Config(),
@@ -137,4 +133,4 @@ export function getComponentConfigs() {
 
 export type ComponentTypeConfigs = GeneratedComponentTypeConfigs;
 
-// Source hash: 4dff842046a34fc6c36fa9a90ac592458f830941b60757af68219176f30022ab
+// Source hash: 75b9d1b7486ea1c028d79572e50e595534cd63be9c00cb22b408f9aac24b5064

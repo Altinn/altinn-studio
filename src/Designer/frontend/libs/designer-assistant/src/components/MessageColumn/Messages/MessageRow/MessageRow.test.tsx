@@ -7,10 +7,16 @@ const label = 'Sender name';
 const childText = 'Message body';
 
 describe('MessageRow', () => {
-  it('renders the sender label', () => {
+  it('renders the sender label as a level 3 heading', () => {
     renderMessageRow();
 
-    expect(screen.getByText(label)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 3, name: label })).toBeInTheDocument();
+  });
+
+  it('renders no heading when there is no sender label', () => {
+    renderMessageRow({ label: '' });
+
+    expect(screen.queryByRole('heading')).not.toBeInTheDocument();
   });
 
   it('renders the children', () => {

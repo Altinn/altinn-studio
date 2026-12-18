@@ -34,8 +34,16 @@ ARG TARGETARCH
 # at the highest pin of that major or later: rollForward latestFeature and latestMinor never cross a
 # major, so an SDK 10 cannot build a project pinned to SDK 8, 9 or 11. Most apps in production target
 # net8.0 and some pin 8.0.427, a few pin 9.0, Designer and the Runtime services are on 10, and App v9
-# with its libraries and test apps on 11. Move a version together with its global.json pins.
-ARG DOTNET_SDK_VERSIONS="8.0.428 9.0.321 10.0.404 11.0.100"
+# with its libraries and test apps on 11. Renovate moves each to the newest SDK of its major, as it
+# moves the global.json pins.
+# renovate: datasource=dotnet-version depName=dotnet-sdk
+ARG DOTNET_8_SDK_VERSION=8.0.428
+# renovate: datasource=dotnet-version depName=dotnet-sdk
+ARG DOTNET_9_SDK_VERSION=9.0.321
+# renovate: datasource=dotnet-version depName=dotnet-sdk
+ARG DOTNET_10_SDK_VERSION=10.0.405
+# renovate: datasource=dotnet-version depName=dotnet-sdk
+ARG DOTNET_11_SDK_VERSION=11.0.101
 ARG DOTNET_INSTALL_SCRIPT_COMMIT=6f559c420847ded38591392dafe785ad511f39f5
 ARG DOTNET_INSTALL_SCRIPT_SHA256=082f7685e156738a1b2e2ed8381a621870d4ce8e8c59278034556f05c186eb2e
 ARG GO_VERSION=1.27.3
@@ -58,7 +66,8 @@ RUN case "${TARGETARCH}" in \
         "https://raw.githubusercontent.com/dotnet/install-scripts/${DOTNET_INSTALL_SCRIPT_COMMIT}/src/dotnet-install.sh" \
         -o /tmp/dotnet-install.sh \
     && echo "${DOTNET_INSTALL_SCRIPT_SHA256}  /tmp/dotnet-install.sh" | sha256sum -c - \
-    && for version in ${DOTNET_SDK_VERSIONS}; do \
+    && for version in "${DOTNET_8_SDK_VERSION}" "${DOTNET_9_SDK_VERSION}" "${DOTNET_10_SDK_VERSION}" \
+        "${DOTNET_11_SDK_VERSION}"; do \
         bash /tmp/dotnet-install.sh \
             --architecture "${DOTNET_ARCH}" \
             --install-dir "${DOTNET_ROOT}" \
@@ -238,7 +247,8 @@ COPY --chmod=0755 common/studioctl-auth-init.sh /usr/local/libexec/agent-studioc
 RUN systemctl enable agent-studioctl-auth-init.service \
     && scratch="$(mktemp -d)" \
     && HOME="${scratch}" TMPDIR="${scratch}" XDG_RUNTIME_DIR="${scratch}" \
-        DOTNET_SDK_VERSIONS="${DOTNET_SDK_VERSIONS}" sh -c ' \
+        DOTNET_SDK_VERSIONS="${DOTNET_8_SDK_VERSION} ${DOTNET_9_SDK_VERSION} \
+            ${DOTNET_10_SDK_VERSION} ${DOTNET_11_SDK_VERSION}" sh -c ' \
         dotnet --list-sdks \
         && for version in ${DOTNET_SDK_VERSIONS}; do \
             dotnet --list-sdks | grep -q "^${version} " || exit 1; \
@@ -351,9 +361,13 @@ RUN case "${TARGETARCH}" in \
     && rm -rf /tmp/cargo-machete.tar.gz "/tmp/${CARGO_MACHETE_NAME}" \
     && test "$(cargo-machete --version)" = "${CARGO_MACHETE_VERSION}"
 
+# renovate: datasource=github-releases depName=fluxcd/flux2
 ARG FLUX_VERSION=2.9.6
+# renovate: datasource=github-releases depName=helm/helm
 ARG HELM_VERSION=3.22.1
+# renovate: datasource=github-releases depName=kubernetes-sigs/kind
 ARG KIND_VERSION=0.33.0
+# renovate: datasource=github-releases depName=kubernetes/kubernetes
 ARG KUBECTL_VERSION=1.35.9
 
 RUN case "${TARGETARCH}" in \

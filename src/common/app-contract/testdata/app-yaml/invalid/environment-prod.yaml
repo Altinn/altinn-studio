@@ -1,4 +1,4 @@
-# expect: /spec/environments/prod UnknownEnvironment name=prod
+# expect: /spec/environments/prod 6:5-6:9 UnknownEnvironment name=prod
 apiVersion: altinn.studio/v1
 kind: App
 spec:

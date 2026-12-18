@@ -3,7 +3,6 @@ import { render, screen } from '@testing-library/react';
 import { AppMetricPlaceholder } from './AppMetricPlaceholder';
 import { textMock } from '@designer/testing/mocks/i18nMock';
 import type { AppMetric } from 'admin/features/apps/types/metrics/AppMetric';
-import { altinnDocsUrl } from 'app-shared/ext-urls';
 
 vi.mock('react-chartjs-2');
 
@@ -17,9 +16,12 @@ const defaultMetric: AppMetric = {
   logsUrl: '',
 };
 
+const monitoringDocsUrl = 'https://docs.altinn.studio/nb/altinn-studio/v8/monitoring/';
+
 const defaultProps = {
   range: 5,
   metric: defaultMetric,
+  monitoringDocsUrl,
 };
 
 describe('AppMetricPlaceholder', () => {
@@ -41,17 +43,14 @@ describe('AppMetricPlaceholder', () => {
     expect(screen.getByText(textMock('admin.metrics.app.no_data'))).toBeInTheDocument();
   });
 
-  it('renders a link to the OpenTelemetry docs', () => {
+  it('renders a link to the given monitoring docs', () => {
     renderAppMetricPlaceholder();
 
     const link = screen.getByRole('link', {
       name: textMock('admin.metrics.app.no_data_link'),
     });
-    const expectedUrl = altinnDocsUrl({
-      relativeUrl: 'altinn-studio/v8/guides/administration/monitor-and-instrument/',
-    });
 
-    expect(link).toHaveAttribute('href', expectedUrl);
+    expect(link).toHaveAttribute('href', monitoringDocsUrl);
     expect(link).toHaveAttribute('target', '_blank');
   });
 });

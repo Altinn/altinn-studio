@@ -53,7 +53,7 @@ public sealed class DashboardMailboxEndpointTests(EngineAppFixture<Program> fixt
         using var response = await client.GetAsync(query, TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var json = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
-        return JsonDocument.Parse(json).RootElement.Clone();
+        return JsonElement.Parse(json);
     }
 
     private static JsonElement Mailboxes(JsonElement root) => root.GetProperty("mailboxes");

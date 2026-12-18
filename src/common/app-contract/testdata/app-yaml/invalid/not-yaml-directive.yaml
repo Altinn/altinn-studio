@@ -1,0 +1,8 @@
+# expect: / 2:1-2:1 NotYaml reason=Unsupported
+%YAML 1.2
+---
+apiVersion: altinn.studio/v1
+kind: App
+spec:
+  secrets:
+    all: true

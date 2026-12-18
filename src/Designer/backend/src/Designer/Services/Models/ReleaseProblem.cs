@@ -1,55 +1,65 @@
 using System;
 using System.Collections.Generic;
+using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Designer.Services.Models;
 
 /// <summary>
 /// Why Studio refuses a release, as the frontend reads it: a kind, where in a file it is, and the values its text
-/// needs. The frontend has a text for each kind, <c>api_errors.{error code}.{kind}</c>.
+/// needs. The frontend has a text for each kind, <c>api_errors.problems.{kind}</c>, and can have one for a kind's
+/// <c>reason</c> value, <c>api_errors.problems.{kind}_{reason}</c>.
 /// </summary>
 /// <param name="Kind">The kind of problem.</param>
 /// <param name="Path">Where in <c>deployment/app.yaml</c> it is, or <c>null</c> when it is not in the file.</param>
+/// <param name="Range">
+/// Where in the text of <c>deployment/app.yaml</c> it is, or <c>null</c> when it is not at one place in the file.
+/// </param>
 /// <param name="Values">What the text needs, by the names it uses.</param>
-public sealed record ReleaseProblem(string Kind, string? Path, IReadOnlyDictionary<string, object> Values)
+public sealed record ReleaseProblem(
+    string Kind,
+    string? Path,
+    TextRange? Range,
+    IReadOnlyDictionary<string, object> Values
+)
 {
     private static readonly IReadOnlyDictionary<string, object> _none = new Dictionary<string, object>();
 
     /// <summary>A file that accepting the release needs is larger than Studio reads.</summary>
     public static ReleaseProblem FileTooLarge(string file, long maxMebibytes) =>
-        new(nameof(FileTooLarge), null, ValuesOf(("file", file), ("maxMebibytes", maxMebibytes)));
+        new(nameof(FileTooLarge), null, null, ValuesOf(("file", file), ("maxMebibytes", maxMebibytes)));
 
     /// <summary>
     /// A path that accepting the release needs is not a regular file in the commit, such as a symbolic link, which
     /// the build would follow.
     /// </summary>
-    public static ReleaseProblem NotAFile(string file) => new(nameof(NotAFile), null, ValuesOf(("file", file)));
+    public static ReleaseProblem NotAFile(string file) => new(nameof(NotAFile), null, null, ValuesOf(("file", file)));
 
     /// <summary>The app has more files that accepting the release needs than Studio reads.</summary>
-    public static ReleaseProblem TooManyFiles(int max) => new(nameof(TooManyFiles), null, ValuesOf(("max", max)));
+    public static ReleaseProblem TooManyFiles(int max) => new(nameof(TooManyFiles), null, null, ValuesOf(("max", max)));
 
     /// <summary>The commit's archive has more entries than Studio reads.</summary>
     public static ReleaseProblem TooManyFilesInRepository(int max) =>
-        new(nameof(TooManyFilesInRepository), null, ValuesOf(("max", max)));
+        new(nameof(TooManyFilesInRepository), null, null, ValuesOf(("max", max)));
 
     /// <summary>The commit's archive holds more bytes than Studio reads.</summary>
     public static ReleaseProblem RepositoryTooLarge(long maxMebibytes) =>
-        new(nameof(RepositoryTooLarge), null, ValuesOf(("maxMebibytes", maxMebibytes)));
+        new(nameof(RepositoryTooLarge), null, null, ValuesOf(("maxMebibytes", maxMebibytes)));
 
     /// <summary>
     /// A <c>.gitattributes</c> names an attribute that can make the commit's archive differ from what the build checks
     /// out.
     /// </summary>
     public static ReleaseProblem ExportAttribute(string file, string attribute) =>
-        new(nameof(ExportAttribute), null, ValuesOf(("file", file), ("attribute", attribute)));
+        new(nameof(ExportAttribute), null, null, ValuesOf(("file", file), ("attribute", attribute)));
 
     /// <summary>The problem in <c>deployment/app.yaml</c>.</summary>
     public static ReleaseProblem Of(AppSpecProblem problem) =>
         problem switch
         {
             AppSpecProblem.NotUtf8 => At(problem),
-            AppSpecProblem.NotYaml p => At(p, ("line", p.Line), ("column", p.Column)),
-            AppSpecProblem.TooDeep p => At(p, ("line", p.Line), ("column", p.Column), ("maxDepth", p.MaxDepth)),
+            AppSpecProblem.NotYaml p => At(p, ("reason", p.Reason.ToString())),
+            AppSpecProblem.TooDeep p => At(p, ("maxDepth", p.MaxDepth)),
             AppSpecProblem.RecordTooLarge p => At(p, ("maxKibibytes", p.MaxKibibytes)),
             AppSpecProblem.Empty => At(problem),
             AppSpecProblem.SeveralDocuments p => At(p, ("count", p.Count)),
@@ -64,6 +74,7 @@ public sealed record ReleaseProblem(string Kind, string? Path, IReadOnlyDictiona
             AppSpecProblem.NotABoolean p => At(p, ("value", p.Value)),
             AppSpecProblem.NotAStringOrNumber p => At(p, ("value", p.Value)),
             AppSpecProblem.UnknownField p => At(p, ("name", p.Name), ("known", p.Known)),
+            AppSpecProblem.DuplicateField p => At(p, ("name", p.Name)),
             AppSpecProblem.MissingField p => At(p, ("name", p.Name)),
             AppSpecProblem.MissingConstant p => At(p, ("name", p.Name), ("value", p.Value)),
             AppSpecProblem.NotTheConstant p => At(p, ("name", p.Name), ("expected", p.Expected), ("value", p.Value)),
@@ -123,11 +134,29 @@ public sealed record ReleaseProblem(string Kind, string? Path, IReadOnlyDictiona
             _ => throw new ArgumentOutOfRangeException(nameof(refusal), refusal.GetType().Name, null),
         };
 
+    /// <summary>Why the app, which has no Dockerfile, cannot be built with Studio's default one.</summary>
+    public static ReleaseProblem Of(DockerfileRefusal refusal) =>
+        refusal switch
+        {
+            DockerfileRefusal.NotOnRuntimeVersion or DockerfileRefusal.OtherKindOfApp => Refusal(refusal),
+            DockerfileRefusal.NoBaseImageLine => Refusal(refusal, ("project", AppPaths.Project)),
+            DockerfileRefusal.OtherAssemblyName r => Refusal(
+                r,
+                ("project", AppPaths.Project),
+                ("name", r.Name),
+                ("expected", ReleaseDockerfile.FormsAppDefault.AssemblyName)
+            ),
+            _ => throw new ArgumentOutOfRangeException(nameof(refusal), refusal.GetType().Name, null),
+        };
+
     private static ReleaseProblem At(AppSpecProblem problem, params (string Name, object Value)[] values) =>
-        new(problem.GetType().Name, problem.Path, ValuesOf(values));
+        new(problem.GetType().Name, problem.Path, problem.Range, ValuesOf(values));
 
     private static ReleaseProblem Refusal(RuntimeVersionRefusal refusal, params (string Name, object Value)[] values) =>
-        new(refusal.GetType().Name, null, ValuesOf(values));
+        new(refusal.GetType().Name, null, null, ValuesOf(values));
+
+    private static ReleaseProblem Refusal(DockerfileRefusal refusal, params (string Name, object Value)[] values) =>
+        new(refusal.GetType().Name, null, null, ValuesOf(values));
 
     private static IReadOnlyDictionary<string, object> ValuesOf(params (string Name, object Value)[] values)
     {

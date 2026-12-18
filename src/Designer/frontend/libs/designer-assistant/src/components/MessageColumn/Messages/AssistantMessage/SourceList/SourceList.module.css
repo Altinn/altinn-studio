@@ -1,32 +1,41 @@
-.sourceRow {
+.sourceList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-size-2);
+  margin-top: var(--ds-size-4);
+  font-size: var(--ds-body-sm-font-size);
+}
+
+.label {
+  font-size: inherit;
+}
+
+.chips {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: var(--ds-size-1);
-  margin-top: var(--ds-size-2);
-}
-
-.sourceLabel {
-  font-size: var(--ds-font-size-small);
+  gap: var(--ds-size-2);
   color: var(--ds-color-text-subtle);
-  margin-right: var(--ds-size-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
-.sourceChip {
+.chip {
   display: inline-flex;
-  align-items: center;
-  padding: 0 var(--ds-size-2);
-  font-size: var(--ds-font-size-small);
-  color: var(--ds-color-text-default);
-  background-color: var(--ds-color-surface-subtle);
-  border: 1px solid var(--ds-color-border-subtle);
+  padding: var(--ds-size-1) var(--ds-size-3);
+  color: inherit;
+  border: 1px solid var(--ds-color-border-strong);
   border-radius: var(--ds-border-radius-full);
-  text-decoration: none;
 }
 
-a.sourceChip:hover,
-a.sourceChip:focus {
-  background-color: var(--ds-color-accent-background-tinted);
-  border-color: var(--ds-color-accent-subtle);
-  text-decoration: underline;
+a.chip:hover {
+  background-color: var(--ds-color-surface-hover);
+}
+
+a.chip:active {
+  background-color: var(--ds-color-surface-active);
+}
+
+.chip svg {
+  flex-shrink: 0;
 }

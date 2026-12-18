@@ -9,13 +9,13 @@ namespace Altinn.App.Core.Internal.WorkflowEngine.Commands.ProcessNext.ProcessEn
 /// and the process-ended hook has run. The hard delete of the instance belongs to
 /// <see cref="ReleaseProcessingStatus"/>, which must stage it together with the release.
 /// </summary>
-internal sealed class DeleteDataOnProcessEnd(IAppMetadata appMetadata) : IWorkflowEngineCommand
+internal sealed class DeleteDataOnProcessEnd(IAppMetadata appMetadata) : IUnitOfWorkCommand
 {
     public static string Key => "DeleteDataOnProcessEnd";
 
     public string GetKey() => Key;
 
-    public Task<WorkflowEngineCommandResult> Execute(WorkflowEngineCommandContext parameters)
+    public Task<WorkflowEngineCommandResult> Execute(UnitOfWorkCommandContext parameters)
     {
         IInstanceDataMutator dataMutator = parameters.InstanceDataMutator;
         if (dataMutator.Instance.Process?.Ended is null)

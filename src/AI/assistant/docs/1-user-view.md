@@ -17,7 +17,7 @@ flowchart LR
 
 _The three columns of the assistant page._
 
-Under the input field there is a switch: "Tillat endringer i appen" (allow changes in the app). The switch selects one of two modes:
+Under the input field there is a switch: "Tillat endringer" (allow changes). The switch selects one of two modes:
 
 - **Switch off: chat mode.** The assistant answers questions about Altinn and about the app. It does not change files. If an answer needs a change, the assistant shows a permission prompt in the chat. If the user accepts, the session changes to workflow mode.
 - **Switch on: workflow mode.** The assistant changes the app files. It validates the changes and commits them to a new branch with the name `assistant_` + 8 characters of the thread id.
@@ -65,17 +65,17 @@ Some requests do not give changes:
 
 ## A second user: the assistant developer
 
-The developers of the assistant use a different interface: the benchmark workbench in a terminal. They run it after they change a prompt, a tool, a model or the loop code. One command runs the evals, compares the result with the accepted baseline and writes a report page, `src/AI/assistant/benchmarks/reports/workbench.html`.
+The developers of the assistant use a different interface: the benchmark in a terminal. They run it after they change a prompt, a tool, a model or the loop code. One command runs the evals, compares the result with the baseline and writes a report page, `src/AI/assistant/benchmarks/reports/benchmark.html`.
 
-The usual command is `python -m benchmarks.runner check --label "what changed"`. The slow end to end builds run only with `--include-e2e`.
+The usual command is `python -m benchmarks.runner check --include-e2e --label "what changed"`. Without `--include-e2e`, the slow end-to-end builds do not run, and the run does not compare with the baseline.
 
 ```mermaid
 flowchart LR
   A["Change a prompt, tool, model or code"] --> B["runner check"]
-  B --> C["Read workbench.html"]
+  B --> C["Read benchmark.html"]
   C --> D{"No regressions?"}
   D -- No --> A
-  D -- Yes --> E["Adopt as baseline, commit BASELINE.json"]
+  D -- Yes --> E["Make the run the baseline, commit BASELINE.json"]
 ```
 
 _The developer loop. The new baseline goes into the same pull request as the change._
