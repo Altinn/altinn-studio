@@ -9,7 +9,9 @@ The engine queues workflows in PostgreSQL and runs each workflow's steps in orde
 that fails is retried, and a workflow that cannot finish is left in an explicit error state, never lost.
 
 - **The database is the only queue.** The processor claims work with `FOR UPDATE SKIP LOCKED`, so several engine
-  instances can run against one database without processing a workflow twice.
+  instances can run against one database without two of them claiming the same workflow. A claim lasts only while
+  heartbeats keep landing, so a paused worker can lose a workflow it is still running. [Correctness](correctness.md)
+  says what that costs and what it rests on.
 - **Commands are pluggable.** The engine knows nothing about what a step does. A host registers commands, and the
   engine looks them up by type string.
 
@@ -131,9 +133,10 @@ Each `true` that turns out wrong costs a careful command one check:
 
 The happy path is never flagged: a step that runs once, or defers and is checked again without a failure, gets `false`.
 
-No flag can fix one overlap. The engine does not stop the call of an attempt whose host lost its lease, so that attempt
-can still be running when the flagged one checks, find nothing yet, and both do the work. Only a command whose external
-effects are keyed on the step, or that can stop the old attempt, avoids doing them twice.
+No flag can fix one overlap. A host that lost its lease cancels its call only when a
+[heartbeat](#heartbeat--stale-recovery) finds that out, and the app may still finish the work after that. So the old
+attempt can still be running when the flagged one checks and finds nothing yet, and both do the work. Only a command
+whose external effects are keyed on the step, or that can stop the old attempt, avoids doing them twice.
 
 ## Deferral (durable yield)
 
@@ -245,8 +248,11 @@ more pooled connection without a slot.
 ## Heartbeat & stale recovery
 
 A worker updates `HeartbeatAt` on its in-flight workflows at every `HeartbeatInterval`. When a heartbeat is older than
-`StaleWorkflowThreshold`, the processor reclaims the workflow: it resets it to `Enqueued` and runs it again. After
-`MaxReclaimCount` reclaims the workflow fails. If one engine instance crashes, another reclaims its work.
+`StaleWorkflowThreshold`, the maintenance sweep reclaims the workflow: it resets it to `Enqueued` and runs it again.
+After `MaxReclaimCount` reclaims the workflow fails. If one engine instance crashes, another reclaims its work. The
+sweep cannot tell a crashed worker from a paused one, so the threshold must cover pauses and clock skew as well as
+the heartbeat interval (see [Clocks and pauses](correctness.md#clocks-and-pauses)). A heartbeat that finds a
+workflow's lease gone cancels that workflow's command, and the worker lets go of it without writing.
 
 The engine recovers a workflow whose write-back the database refused in the same way. Its worker lets go of it
 without changing its status, so the row stays `Processing` until the reclaim takes it.
@@ -264,8 +270,9 @@ and `WorkflowHandler` marks them `Canceled`. Cancellation is idempotent: a repea
 
 ### Immediate vs. distributed cancellation
 
-The flag guarantees that the workflow will be canceled. When it stops depends on where it runs, and
-`canceledImmediately` in the response says which path the call took:
+The flag guarantees that the workflow stops, as `Canceled` unless it finishes first or fails at `MaxReclaimCount`
+because its worker died. When it stops depends on where it runs, and `canceledImmediately` in the response says which
+path the call took:
 
 - **`true`**: the pod that received the request runs the workflow. It cancels the token before it answers, which
   aborts the running step's in-flight work, such as its HTTP call, as fast as the command honors the token.
@@ -551,14 +558,15 @@ claims open mailboxes past their `deadline` and runs **exactly the routine a clo
 two half-closures.
 
 **`MailboxSweepInterval` is a term in the callback-token lifetime bound** derived on `MaxMailboxTimeout`. A receiver
-parks until its deadline plus at most one interval, so raising the interval raises the worst case, and
-`CallbackTokenLifetimeInvariantTests` fails rather than letting a receiver park past its token's validity.
+parks until its deadline plus one interval, or longer if its mailbox's row is locked when the sweep runs. Raising the
+interval raises the worst case, and `CallbackTokenLifetimeInvariantTests` fails rather than letting a receiver park past
+its token's validity.
 
 - **The claim is the lock.** `FOR UPDATE SKIP LOCKED` takes the row lock the close needs, and leaves a mailbox someone
   else holds for the next tick.
 - **One transaction per mailbox.** A close that throws leaves only that mailbox open. Otherwise one failure would wedge
   the sweep, since it orders candidates by deadline and that mailbox would lead every batch.
-- **A tick drains.** Passes repeat until nothing is overdue, so "at most one interval" holds during a mass timeout. A
+- **A tick drains.** Passes repeat until nothing is overdue, so a mass timeout does not spill into later ticks. A
   pass that closes nothing ends the tick, so failing mailboxes wait for the next tick instead of spinning.
 - **Nothing is enqueued.** The workflow that concludes the exchange already exists, and closing releases it.
 

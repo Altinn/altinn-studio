@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using WorkflowEngine.Models;
 using WorkflowEngine.Repository.Tests.Fixtures;
+using WorkflowEngine.TestKit;
 
 namespace WorkflowEngine.Repository.Tests;
 
@@ -145,6 +146,7 @@ public sealed class FetchAndLockTests(PostgresFixture fixture) : IAsyncLifetime
         Assert.True(dbWf.HeartbeatAt > pastTime);
     }
 
+    [BreaksEngineInvariants("Gives a completed row a lease to isolate the status guard.")]
     [Fact]
     public async Task BatchUpdateHeartbeats_OnlyUpdatesProcessingWorkflows()
     {
@@ -154,6 +156,9 @@ public sealed class FetchAndLockTests(PostgresFixture fixture) : IAsyncLifetime
         // Create one Processing and one Completed workflow
         var processing = await WorkflowTestHelper.InsertAndSetStatus(repo, context, PersistentItemStatus.Processing);
         var completed = await WorkflowTestHelper.InsertAndSetStatus(repo, context, PersistentItemStatus.Completed);
+
+        // A completed row never holds a lease; give it one so only the heartbeat's status guard can skip it.
+        await WorkflowTestHelper.AssignLeaseToken(context, completed);
 
         var pastTime = DateTimeOffset.UtcNow.AddMinutes(-5);
         await context.Database.ExecuteSqlAsync(

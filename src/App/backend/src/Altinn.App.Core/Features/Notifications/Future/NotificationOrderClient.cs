@@ -2,9 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using Altinn.App.Core.Configuration;
-using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Models.Notifications.Future;
-using Altinn.Common.AccessTokenClient.Services;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -15,26 +13,20 @@ internal sealed class NotificationOrderClient : INotificationOrderClient
     private readonly ILogger<NotificationOrderClient> _logger;
     private readonly HttpClient _httpClient;
     private readonly PlatformSettings _platformSettings;
-    private readonly IAppMetadata _appMetadata;
-    private readonly IAccessTokenGenerator _accessTokenGenerator;
     private readonly Telemetry? _telemetry;
     private readonly TimeProvider _timeProvider;
 
     public NotificationOrderClient(
         ILogger<NotificationOrderClient> logger,
         HttpClient httpClient,
-        IOptions<PlatformSettings> platformSettings,
-        IAppMetadata appMetadata,
-        IAccessTokenGenerator accessTokenGenerator,
+        IOptionsMonitor<PlatformSettings> platformSettings,
         Telemetry? telemetry = null,
         TimeProvider? timeProvider = null
     )
     {
         _logger = logger;
         _httpClient = httpClient;
-        _platformSettings = platformSettings.Value;
-        _appMetadata = appMetadata;
-        _accessTokenGenerator = accessTokenGenerator;
+        _platformSettings = platformSettings.CurrentValue;
         _telemetry = telemetry;
         _timeProvider = timeProvider ?? TimeProvider.System;
     }
@@ -48,8 +40,6 @@ internal sealed class NotificationOrderClient : INotificationOrderClient
 
         try
         {
-            var application = _appMetadata.ApplicationMetadata;
-
             var uri = _platformSettings.ApiNotificationEndpoint.TrimEnd('/') + "/future/orders";
             var body = JsonSerializer.Serialize(OmitSendTimeIfDue(request));
 
@@ -58,10 +48,6 @@ internal sealed class NotificationOrderClient : INotificationOrderClient
                 Content = new StringContent(body, new MediaTypeHeaderValue("application/json")),
             };
             httpRequestMessage.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
-            httpRequestMessage.Headers.Add(
-                Constants.General.PlatformAccessTokenHeaderName,
-                _accessTokenGenerator.GenerateAccessToken(application.Org, application.AppIdentifier.App)
-            );
 
             using var httpResponseMessage = await _httpClient.SendAsync(httpRequestMessage, cancellationToken);
             string? httpContent = null;

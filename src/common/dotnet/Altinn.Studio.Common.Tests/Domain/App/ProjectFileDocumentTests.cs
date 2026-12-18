@@ -268,6 +268,27 @@ public sealed class ProjectFileDocumentTests
             Write(text, writer => Assert.True(writer.RemovePackageReference("Swashbuckle.AspNetCore")))
         );
 
+    [Theory]
+    [InlineData(
+        "<Project>\n  <ItemGroup>\n    <None Update=\"a.cer\">\n      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>\n    </None>\n    <None Update=\"b.cer\" />\n  </ItemGroup>\n</Project>",
+        "<Project>\n  <ItemGroup>\n    <None Update=\"b.cer\" />\n  </ItemGroup>\n</Project>"
+    )]
+    [InlineData(
+        "<Project>\n  <ItemGroup>\n    <None Update=\".\\A.CER\" />\n  </ItemGroup>\n  <ItemGroup>\n    <Content Include=\" ./a.cer \" />\n  </ItemGroup>\n</Project>",
+        "<Project>\n</Project>"
+    )]
+    public void AFileItemIsRemovedWithAnItemGroupItLeavesEmpty(string text, string expected) =>
+        Assert.Equal(expected, Write(text, writer => Assert.True(writer.RemoveFileItems("a.cer"))));
+
+    [Fact]
+    public void FileItemsForOtherFilesStay()
+    {
+        const string text =
+            "<Project><ItemGroup><None Update=\"x/a.cer\" /><None Include=\"a.cer;b.cer\" /><None Remove=\"a.cer\" /><PackageReference Include=\"a.cer\" /></ItemGroup></Project>";
+
+        Assert.Equal(text, Write(text, writer => Assert.False(writer.RemoveFileItems("a.cer"))));
+    }
+
     [Fact]
     public void RemovingAPackageTheFileDoesNotReferenceChangesNothing()
     {

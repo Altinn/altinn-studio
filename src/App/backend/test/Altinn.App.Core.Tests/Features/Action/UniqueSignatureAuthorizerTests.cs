@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Security.Claims;
+using Altinn.App.Core.Constants;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Action;
 using Altinn.App.Core.Internal.App;
@@ -11,7 +12,6 @@ using Altinn.App.Core.Internal.Process.Elements.Base;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Tests.TestUtils;
 using Altinn.Platform.Storage.Interface.Models;
-using AltinnCore.Authentication.Constants;
 using FluentAssertions;
 using Moq;
 
@@ -81,9 +81,9 @@ public sealed class UniqueSignatureAuthorizerTests : IDisposable
             new ClaimsIdentity(
                 new List<Claim>()
                 {
-                    new(AltinnCoreClaimTypes.UserId, "1000"),
-                    new(AltinnCoreClaimTypes.AuthenticationLevel, "2"),
-                    new(AltinnCoreClaimTypes.Org, "tdd"),
+                    new(AltinnClaimTypes.UserId, "1000"),
+                    new(AltinnClaimTypes.AuthenticationLevel, "2"),
+                    new(AltinnClaimTypes.Org, "tdd"),
                 }
             )
         );
@@ -110,9 +110,9 @@ public sealed class UniqueSignatureAuthorizerTests : IDisposable
             new ClaimsIdentity(
                 new List<Claim>()
                 {
-                    new(AltinnCoreClaimTypes.UserId, "1000"),
-                    new(AltinnCoreClaimTypes.AuthenticationLevel, "2"),
-                    new(AltinnCoreClaimTypes.Org, "tdd"),
+                    new(AltinnClaimTypes.UserId, "1000"),
+                    new(AltinnClaimTypes.AuthenticationLevel, "2"),
+                    new(AltinnClaimTypes.Org, "tdd"),
                 }
             )
         );
@@ -152,9 +152,9 @@ public sealed class UniqueSignatureAuthorizerTests : IDisposable
             new ClaimsIdentity(
                 new List<Claim>()
                 {
-                    new(AltinnCoreClaimTypes.UserId, "1000"),
-                    new(AltinnCoreClaimTypes.AuthenticationLevel, "2"),
-                    new(AltinnCoreClaimTypes.Org, "tdd"),
+                    new(AltinnClaimTypes.UserId, "1000"),
+                    new(AltinnClaimTypes.AuthenticationLevel, "2"),
+                    new(AltinnClaimTypes.Org, "tdd"),
                 }
             )
         );
@@ -214,9 +214,9 @@ public sealed class UniqueSignatureAuthorizerTests : IDisposable
             new ClaimsIdentity(
                 new List<Claim>()
                 {
-                    new(AltinnCoreClaimTypes.UserId, "1337"),
-                    new(AltinnCoreClaimTypes.AuthenticationLevel, "2"),
-                    new(AltinnCoreClaimTypes.Org, "tdd"),
+                    new(AltinnClaimTypes.UserId, "1337"),
+                    new(AltinnClaimTypes.AuthenticationLevel, "2"),
+                    new(AltinnClaimTypes.Org, "tdd"),
                 }
             )
         );
@@ -334,9 +334,9 @@ public sealed class UniqueSignatureAuthorizerTests : IDisposable
             new ClaimsIdentity(
                 new List<Claim>()
                 {
-                    new(AltinnCoreClaimTypes.UserId, "1337"),
-                    new(AltinnCoreClaimTypes.AuthenticationLevel, "2"),
-                    new(AltinnCoreClaimTypes.Org, "tdd"),
+                    new(AltinnClaimTypes.UserId, "1337"),
+                    new(AltinnClaimTypes.AuthenticationLevel, "2"),
+                    new(AltinnClaimTypes.Org, "tdd"),
                 }
             )
         );
@@ -378,9 +378,9 @@ public sealed class UniqueSignatureAuthorizerTests : IDisposable
             new ClaimsIdentity(
                 new List<Claim>()
                 {
-                    new(AltinnCoreClaimTypes.UserId, "1337"),
-                    new(AltinnCoreClaimTypes.AuthenticationLevel, "2"),
-                    new(AltinnCoreClaimTypes.Org, "tdd"),
+                    new(AltinnClaimTypes.UserId, "1337"),
+                    new(AltinnClaimTypes.AuthenticationLevel, "2"),
+                    new(AltinnClaimTypes.Org, "tdd"),
                 }
             )
         );
@@ -443,9 +443,9 @@ public sealed class UniqueSignatureAuthorizerTests : IDisposable
             new ClaimsIdentity(
                 new List<Claim>()
                 {
-                    new(AltinnCoreClaimTypes.UserId, "1337"),
-                    new(AltinnCoreClaimTypes.AuthenticationLevel, "2"),
-                    new(AltinnCoreClaimTypes.Org, "tdd"),
+                    new(AltinnClaimTypes.UserId, "1337"),
+                    new(AltinnClaimTypes.AuthenticationLevel, "2"),
+                    new(AltinnClaimTypes.Org, "tdd"),
                 }
             )
         );
@@ -508,9 +508,9 @@ public sealed class UniqueSignatureAuthorizerTests : IDisposable
             new ClaimsIdentity(
                 new List<Claim>()
                 {
-                    new(AltinnCoreClaimTypes.UserId, "1337"),
-                    new(AltinnCoreClaimTypes.AuthenticationLevel, "2"),
-                    new(AltinnCoreClaimTypes.Org, "tdd"),
+                    new(AltinnClaimTypes.UserId, "1337"),
+                    new(AltinnClaimTypes.AuthenticationLevel, "2"),
+                    new(AltinnClaimTypes.Org, "tdd"),
                 }
             )
         );
@@ -573,9 +573,9 @@ public sealed class UniqueSignatureAuthorizerTests : IDisposable
             new ClaimsIdentity(
                 new List<Claim>()
                 {
-                    new(AltinnCoreClaimTypes.UserId, "1337"),
-                    new(AltinnCoreClaimTypes.AuthenticationLevel, "2"),
-                    new(AltinnCoreClaimTypes.Org, "tdd"),
+                    new(AltinnClaimTypes.UserId, "1337"),
+                    new(AltinnClaimTypes.AuthenticationLevel, "2"),
+                    new(AltinnClaimTypes.Org, "tdd"),
                 }
             )
         );

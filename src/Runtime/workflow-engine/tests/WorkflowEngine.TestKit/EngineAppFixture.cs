@@ -20,7 +20,7 @@ namespace WorkflowEngine.TestKit;
 /// All tests within the same collection share one fixture instance;
 /// each test calls <see cref="Reset"/> to restore a clean state.
 /// </summary>
-public abstract class EngineAppFixture : IAsyncLifetime
+public abstract class EngineAppFixture : IAsyncLifetime, IEngineDatabaseFixture
 {
     public const string DefaultOrg = "ttd";
     public const string DefaultApp = "e2e-tests";
@@ -36,6 +36,9 @@ public abstract class EngineAppFixture : IAsyncLifetime
     private Func<HttpClient> _createEngineClient = null!;
     private Func<DelegatingHandler[], HttpClient> _createEngineClientWithHandlers = null!;
     private IServiceProvider _services = null!;
+
+    /// <inheritdoc/>
+    public string EngineConnectionString => _postgres.GetConnectionString();
 
     /// <summary>
     /// Constructs a new <see cref="EngineDbContext"/> for the test database.

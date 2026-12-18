@@ -993,4 +993,113 @@ public sealed class ProcessDocumentTests
         Assert.True(new V8ProcessParser(after).TryParse(after.Tasks[0], out var result, out _));
         Assert.Equal("confirmation", result.TaskType);
     }
+
+    private static string Signing(string id, string extension) =>
+        $"<bpmn:task id=\"{id}\">\n      <bpmn:extensionElements>\n        <altinn:taskExtension>\n          <altinn:taskType>signing</altinn:taskType>\n{extension}        </altinn:taskExtension>\n      </bpmn:extensionElements>\n    </bpmn:task>";
+
+    [Fact]
+    public void TheSignatureConfigurationAndTheActionsOfATaskAreReadAsTheAppReadsThem()
+    {
+        var document = Process(
+            Signing(
+                "Task_1",
+                "          <altinn:actions><altinn:action>sign</altinn:action><altinn:action>reject</altinn:action></altinn:actions>\n"
+                    + "          <altinn:signatureConfig><altinn:signatureDataType>signatures</altinn:signatureDataType><altinn:signeeStatesDataTypeId>states</altinn:signeeStatesDataTypeId><altinn:signeeProviderId>provider</altinn:signeeProviderId><altinn:runDefaultValidator>true</altinn:runDefaultValidator></altinn:signatureConfig>\n"
+            ),
+            Signing(
+                "Task_2",
+                "          <altinn:signatureConfig><altinn:signatureDataType></altinn:signatureDataType><altinn:signeeProviderId /></altinn:signatureConfig>\n"
+            ),
+            Signing("Task_3", ""),
+            Signing(
+                "Task_4",
+                "          <altinn:signatureConfig><altinn:runDefaultValidator>yes</altinn:runDefaultValidator></altinn:signatureConfig>\n"
+            ),
+            Signing(
+                "Task_5",
+                "          <altinn:signatureConfig><altinn:signatureDataType>a</altinn:signatureDataType><altinn:signatureDataType>b</altinn:signatureDataType></altinn:signatureConfig>\n"
+            )
+        );
+        var parser = new V9ProcessParser(document);
+
+        Assert.True(parser.TryParseSignatureConfig(document.Tasks[0], out var full, out _));
+        Assert.NotNull(full);
+        Assert.Equal(
+            ("signatures", "states", true, true, true),
+            (
+                full.SignatureDataType,
+                full.SigneeStatesDataType,
+                full.HasSigneeProvider,
+                full.RunDefaultValidator,
+                full.WritesRunDefaultValidator
+            )
+        );
+        Assert.Equal(["sign", "reject"], parser.Actions(document.Tasks[0]));
+
+        // An empty element names nothing, and the validator does not run where it is not written.
+        Assert.True(parser.TryParseSignatureConfig(document.Tasks[1], out var empty, out _));
+        Assert.NotNull(empty);
+        Assert.Equal(
+            (null, null, false, false, false),
+            (
+                empty.SignatureDataType,
+                empty.SigneeStatesDataType,
+                empty.HasSigneeProvider,
+                empty.RunDefaultValidator,
+                empty.WritesRunDefaultValidator
+            )
+        );
+        Assert.Empty(parser.Actions(document.Tasks[1]));
+
+        Assert.True(parser.TryParseSignatureConfig(document.Tasks[2], out var none, out _));
+        Assert.Null(none);
+        Assert.False(parser.TryParseSignatureConfig(document.Tasks[3], out _, out var notBoolean));
+        Assert.Equal(AppFileProblemKind.WrongType, notBoolean.Kind);
+        Assert.False(parser.TryParseSignatureConfig(document.Tasks[4], out _, out var repeated));
+        Assert.Equal(AppFileProblemKind.Repeated, repeated.Kind);
+    }
+
+    [Fact]
+    public void TheSigningValidatorIsTurnedOnAndTheSignatureDataTypeNamedWithEverythingElseAsItIs()
+    {
+        const string before =
+            "          <altinn:signatureConfig>\n            <altinn:signatureDataType><![CDATA[signatures]]></altinn:signatureDataType>\n            <!-- </altinn:signatureConfig> -->\n          </altinn:signatureConfig>\n";
+        const string written =
+            "          <altinn:signatureConfig>\n            <altinn:signatureDataType>a&lt;b</altinn:signatureDataType>\n            <!-- </altinn:signatureConfig> -->\n            <altinn:runDefaultValidator>true</altinn:runDefaultValidator>\n          </altinn:signatureConfig>\n";
+        const string off =
+            "          <altinn:signatureConfig><altinn:signatureDataType>s</altinn:signatureDataType><altinn:runDefaultValidator>false</altinn:runDefaultValidator></altinn:signatureConfig>\n";
+        var document = Process(Signing("Task_1", before), Signing("Task_2", off), Signing("Task_3", ""));
+        var edit = document.Edit();
+        var writer = new V9ProcessWriter(edit);
+
+        writer.SetSignatureDataType(document.Tasks[0], "a<b");
+        writer.SetRunDefaultValidator(document.Tasks[0]);
+        writer.SetRunDefaultValidator(document.Tasks[1]);
+
+        Assert.Equal(
+            Process(
+                Signing("Task_1", written),
+                Signing("Task_2", off.Replace(">false<", ">true<")),
+                Signing("Task_3", "")
+            ).Content.Value,
+            edit.ToContent().Value
+        );
+        Assert.Throws<InvalidOperationException>(() => writer.SetRunDefaultValidator(document.Tasks[2]));
+        Assert.Throws<InvalidOperationException>(() => writer.SetSignatureDataType(document.Tasks[2], "a"));
+    }
+
+    [Fact]
+    public void TheValuesOfTheAltinnExtensionElementsAreGivenWhereverTheyAreWritten()
+    {
+        var document = Process(
+            Signing(
+                "Task_1",
+                "          <altinn:actions><altinn:action> sign </altinn:action></altinn:actions>\n"
+                    + "          <altinn:signatureConfig><altinn:signatureDataType><![CDATA[signatures]]></altinn:signatureDataType><altinn:dataTypesToSign><altinn:dataType>model</altinn:dataType></altinn:dataTypesToSign><altinn:signeeProviderId /></altinn:signatureConfig>\n"
+            ),
+            "<bpmn:exclusiveGateway id=\"Gw\"><bpmn:extensionElements><altinn:connectedDataTypeId>model-2</altinn:connectedDataTypeId></bpmn:extensionElements><bpmn:outgoing>Flow_1</bpmn:outgoing></bpmn:exclusiveGateway>"
+        );
+
+        Assert.Equal(["signing", "sign", "signatures", "model", "model-2"], document.ExtensionValues());
+    }
 }

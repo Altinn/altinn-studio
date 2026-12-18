@@ -117,6 +117,36 @@ sealed class FormsProcessDocument : IAppDocument
         return null;
     }
 
+    /// <summary>
+    /// The value of every Altinn extension element in the file that holds a text and no element, in document order
+    /// and trimmed: what the configuration names, such as data types, wherever in the file it is written.
+    /// </summary>
+    public ValueList<string> ExtensionValues()
+    {
+        var values = new System.Collections.Generic.List<string>();
+        AddExtensionValues(_xml.Root, values);
+        return [.. values];
+    }
+
+    private static void AddExtensionValues(XmlSourceElement element, System.Collections.Generic.List<string> values)
+    {
+        if (element.Children.Count == 0)
+        {
+            string value = element.Text.Trim();
+            if (element.NamespaceUri == FormsProcess.AltinnNamespace && value.Length > 0)
+            {
+                values.Add(value);
+            }
+
+            return;
+        }
+
+        foreach (XmlSourceElement child in element.Children)
+        {
+            AddExtensionValues(child, values);
+        }
+    }
+
     /// <summary>The text of the file.</summary>
     public TextContent Content { get; }
 

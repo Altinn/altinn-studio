@@ -83,11 +83,23 @@ abstract record AppSpecProblem
     /// </summary>
     public TextRange? Range { get; }
 
+    /// <summary>
+    /// What is wrong, and what to do about it, in English, with the problem's values. A host that shows
+    /// <see cref="Path"/> shows it before the message.
+    /// </summary>
+    public abstract string Message { get; }
+
+    // A list of fields, as a message names them.
+    private static string Join(ValueList<string> names) => string.Join(", ", names);
+
     /// <summary>The file is not UTF-8.</summary>
     public sealed record NotUtf8 : AppSpecProblem
     {
         internal NotUtf8(string path, TextRange? range)
             : base(path, range) { }
+
+        /// <inheritdoc />
+        public override string Message => "The file is not saved as UTF-8. Save it as UTF-8.";
     }
 
     /// <summary>The file is not YAML.</summary>
@@ -108,6 +120,33 @@ abstract record AppSpecProblem
 
         /// <summary>The YAML parser's own description, in English, for logs rather than for users.</summary>
         public string ParserMessage { get; }
+
+        /// <inheritdoc />
+        public override string Message =>
+            Reason switch
+            {
+                NanoReadErrorKind.Indentation =>
+                    "The line is indented differently from the lines above it. Indent it as the fields at its level are, "
+                        + "and check that the field above has a colon after its name.",
+                NanoReadErrorKind.TabIndentation => "The line is indented with a tab. Indent it with spaces.",
+                NanoReadErrorKind.InvalidEscape =>
+                    "The text has a backslash (\\) before a character it cannot escape. Write two backslashes, or put "
+                        + "the text in single quotes.",
+                NanoReadErrorKind.MissingColon =>
+                    "The name of the field has no colon after it. Write the name, a colon, a space and the value.",
+                NanoReadErrorKind.MissingSeparator =>
+                    "A comma is missing here, or a [ or { further up is not closed with ] or }. Add what is missing.",
+                NanoReadErrorKind.NeedsQuotes =>
+                    "The value has characters that mean something else in YAML, such as a colon or a hyphen followed by "
+                        + "a space, or @ first. Put text in quotes, or move fields or a list to the lines below, indented.",
+                NanoReadErrorKind.Unsupported =>
+                    "Studio does not read this part of YAML, such as lines that start with % or ?. Remove it, and write "
+                        + "fields with a name, a colon and a value.",
+                NanoReadErrorKind.UnterminatedCollection =>
+                    "The [ or { that starts here is not closed with ] or }. Add it.",
+                NanoReadErrorKind.UnterminatedString => "The text that starts here has no closing quote. Add it.",
+                _ => "The file is not valid YAML. Fix the YAML here.",
+            };
     }
 
     /// <summary>
@@ -123,6 +162,10 @@ abstract record AppSpecProblem
 
         /// <summary>How deep the file can nest.</summary>
         public int MaxDepth { get; }
+
+        /// <inheritdoc />
+        public override string Message =>
+            $"The file nests fields and lists more than {MaxDepth} levels deep. Fix the YAML here.";
     }
 
     /// <summary>
@@ -139,6 +182,10 @@ abstract record AppSpecProblem
 
         /// <summary>How large the record can be, in KiB.</summary>
         public int MaxKibibytes { get; }
+
+        /// <inheritdoc />
+        public override string Message =>
+            $"The settings in the file come to more than {MaxKibibytes} KiB, more than Studio can record with a release. Remove values the app does not need, such as shared secrets it does not use.";
     }
 
     /// <summary>The file has no YAML document.</summary>
@@ -146,6 +193,9 @@ abstract record AppSpecProblem
     {
         internal Empty(string path, TextRange? range)
             : base(path, range) { }
+
+        /// <inheritdoc />
+        public override string Message => "The file is empty. Fill it in, or delete it.";
     }
 
     /// <summary>The file has more than one YAML document.</summary>
@@ -159,6 +209,9 @@ abstract record AppSpecProblem
 
         /// <summary>How many it has.</summary>
         public int Count { get; }
+
+        /// <inheritdoc />
+        public override string Message => $"The file has {Count} YAML documents. Merge them into one.";
     }
 
     /// <summary>The file uses an anchor or an alias, which no setting needs.</summary>
@@ -166,6 +219,9 @@ abstract record AppSpecProblem
     {
         internal AnchorOrAlias(string path, TextRange? range)
             : base(path, range) { }
+
+        /// <inheritdoc />
+        public override string Message => "The file uses an anchor or an alias (& or *). Write the value out in full.";
     }
 
     /// <summary>The file uses a tag, which could change what a value is.</summary>
@@ -173,6 +229,9 @@ abstract record AppSpecProblem
     {
         internal Tag(string path, TextRange? range)
             : base(path, range) { }
+
+        /// <inheritdoc />
+        public override string Message => "The file uses a tag, a value that starts with !. Remove the tag.";
     }
 
     /// <summary>A key is not a string.</summary>
@@ -180,6 +239,9 @@ abstract record AppSpecProblem
     {
         internal KeyNotAString(string path, TextRange? range)
             : base(path, range) { }
+
+        /// <inheritdoc />
+        public override string Message => "The name of a field has to be text.";
     }
 
     /// <summary>A mapping of fields goes here.</summary>
@@ -187,6 +249,9 @@ abstract record AppSpecProblem
     {
         internal NotAMapping(string path, TextRange? range)
             : base(path, range) { }
+
+        /// <inheritdoc />
+        public override string Message => "Fields with values go here, not a single value or a list.";
     }
 
     /// <summary>A list goes here.</summary>
@@ -194,6 +259,9 @@ abstract record AppSpecProblem
     {
         internal NotAList(string path, TextRange? range)
             : base(path, range) { }
+
+        /// <inheritdoc />
+        public override string Message => "A list goes here.";
     }
 
     /// <summary>A single value goes here, not a mapping or a list.</summary>
@@ -201,6 +269,9 @@ abstract record AppSpecProblem
     {
         internal NotASingleValue(string path, TextRange? range)
             : base(path, range) { }
+
+        /// <inheritdoc />
+        public override string Message => "A single value goes here, not fields or a list.";
     }
 
     /// <summary>A whole number goes here.</summary>
@@ -214,6 +285,9 @@ abstract record AppSpecProblem
 
         /// <summary>The value as written.</summary>
         public string Value { get; }
+
+        /// <inheritdoc />
+        public override string Message => $"{Value} is not a whole number. Write a whole number, such as 2.";
     }
 
     /// <summary>A string goes here. Quoting a value makes it one.</summary>
@@ -227,6 +301,9 @@ abstract record AppSpecProblem
 
         /// <summary>The value as written.</summary>
         public string Value { get; }
+
+        /// <inheritdoc />
+        public override string Message => $"{Value} is not text. Put the value in quotes.";
     }
 
     /// <summary><c>true</c> or <c>false</c> goes here.</summary>
@@ -240,6 +317,9 @@ abstract record AppSpecProblem
 
         /// <summary>The value as written.</summary>
         public string Value { get; }
+
+        /// <inheritdoc />
+        public override string Message => $"The value has to be true or false, not {Value}.";
     }
 
     /// <summary>A string or a number goes here.</summary>
@@ -253,6 +333,9 @@ abstract record AppSpecProblem
 
         /// <summary>The value as written.</summary>
         public string Value { get; }
+
+        /// <inheritdoc />
+        public override string Message => $"The value has to be text or a number, not {Value}.";
     }
 
     /// <summary>A field the file cannot have here.</summary>
@@ -270,6 +353,12 @@ abstract record AppSpecProblem
 
         /// <summary>The fields this place can have, which may be none.</summary>
         public ValueList<string> Known { get; }
+
+        /// <inheritdoc />
+        public override string Message =>
+            Known.Count == 0
+                ? $"The field {Name} does not belong here, where no fields can be. Remove it."
+                : $"The field {Name} does not belong here. Use one of {Join(Known)}.";
     }
 
     /// <summary>A field that a mapping has more than once. The problem is where it is repeated.</summary>
@@ -283,6 +372,9 @@ abstract record AppSpecProblem
 
         /// <summary>The field.</summary>
         public string Name { get; }
+
+        /// <inheritdoc />
+        public override string Message => $"The field {Name} is here twice. Remove one of them.";
     }
 
     /// <summary>A field the file has to have.</summary>
@@ -296,6 +388,9 @@ abstract record AppSpecProblem
 
         /// <summary>The field.</summary>
         public string Name { get; }
+
+        /// <inheritdoc />
+        public override string Message => $"The field {Name} is missing. Add it.";
     }
 
     /// <summary>A field the file has to have, which has only one value.</summary>
@@ -313,6 +408,9 @@ abstract record AppSpecProblem
 
         /// <summary>The only value it can have.</summary>
         public string Value { get; }
+
+        /// <inheritdoc />
+        public override string Message => $"The field {Name} is missing. Add it, with the value {Value}.";
     }
 
     /// <summary>A field with another value than the only one it can have.</summary>
@@ -334,6 +432,9 @@ abstract record AppSpecProblem
 
         /// <summary>The value it has.</summary>
         public string Value { get; }
+
+        /// <inheritdoc />
+        public override string Message => $"{Name} has to be {Expected}, not {Value}.";
     }
 
     /// <summary>A mapping that sets none of its fields, which has to set at least one.</summary>
@@ -347,6 +448,9 @@ abstract record AppSpecProblem
 
         /// <summary>Its fields.</summary>
         public ValueList<string> Fields { get; }
+
+        /// <inheritdoc />
+        public override string Message => $"Set at least one of the fields {Join(Fields)}.";
     }
 
     /// <summary>A choice that sets none, or more than one, of the fields it chooses between.</summary>
@@ -360,6 +464,9 @@ abstract record AppSpecProblem
 
         /// <summary>The fields of which exactly one is set.</summary>
         public ValueList<string> Choices { get; }
+
+        /// <inheritdoc />
+        public override string Message => $"Set exactly one of the fields {Join(Choices)}.";
     }
 
     /// <summary>A whole number outside the range the field allows.</summary>
@@ -381,6 +488,9 @@ abstract record AppSpecProblem
 
         /// <summary>The largest number allowed.</summary>
         public int Max { get; }
+
+        /// <inheritdoc />
+        public override string Message => $"{Value} is not allowed here. Write a number from {Min} to {Max}.";
     }
 
     /// <summary>A whole number that is not a runtime version.</summary>
@@ -398,6 +508,9 @@ abstract record AppSpecProblem
 
         /// <summary>The first runtime version.</summary>
         public int First { get; }
+
+        /// <inheritdoc />
+        public override string Message => $"{Value} is not a runtime version. The first runtime version is {First}.";
     }
 
     /// <summary>A name that is not an environment's, such as <c>prod</c> for <c>production</c>.</summary>
@@ -411,6 +524,10 @@ abstract record AppSpecProblem
 
         /// <summary>The name.</summary>
         public string Name { get; }
+
+        /// <inheritdoc />
+        public override string Message =>
+            $"{Name} is not an environment. Use production, or a test environment such as tt02.";
     }
 
     /// <summary>Autoscaling's <c>min</c> is more than its <c>max</c>.</summary>
@@ -428,40 +545,9 @@ abstract record AppSpecProblem
 
         /// <summary>The value of <c>max</c>.</summary>
         public int Max { get; }
-    }
 
-    /// <summary>The CPU request is more than the CPU limit.</summary>
-    public sealed record CpuRequestAboveLimit : AppSpecProblem
-    {
-        internal CpuRequestAboveLimit(string path, TextRange? range, string request, string limit)
-            : base(path, range)
-        {
-            Request = request;
-            Limit = limit;
-        }
-
-        /// <summary>The request, as written.</summary>
-        public string Request { get; }
-
-        /// <summary>The limit, as written.</summary>
-        public string Limit { get; }
-    }
-
-    /// <summary>The memory request is more than the memory limit.</summary>
-    public sealed record MemoryRequestAboveLimit : AppSpecProblem
-    {
-        internal MemoryRequestAboveLimit(string path, TextRange? range, string request, string limit)
-            : base(path, range)
-        {
-            Request = request;
-            Limit = limit;
-        }
-
-        /// <summary>The request, as written.</summary>
-        public string Request { get; }
-
-        /// <summary>The limit, as written.</summary>
-        public string Limit { get; }
+        /// <inheritdoc />
+        public override string Message => $"min ({Min}) is more than max ({Max}). Lower min, or raise max.";
     }
 
     /// <summary>A value that is not an amount of CPU, such as <c>250m</c> or <c>0.5</c>.</summary>
@@ -475,6 +561,10 @@ abstract record AppSpecProblem
 
         /// <summary>The value as written.</summary>
         public string Value { get; }
+
+        /// <inheritdoc />
+        public override string Message =>
+            $"{Value} is not an amount of CPU. Write millicores, such as 250m, or cores, such as 1 or 0.5.";
     }
 
     /// <summary>A value that is not an amount of memory, such as <c>512Mi</c> or <c>1Gi</c>.</summary>
@@ -488,6 +578,9 @@ abstract record AppSpecProblem
 
         /// <summary>The value as written.</summary>
         public string Value { get; }
+
+        /// <inheritdoc />
+        public override string Message => $"{Value} is not an amount of memory. Write Mi or Gi, such as 512Mi or 1Gi.";
     }
 
     /// <summary><c>all</c> is <c>false</c>, which it cannot be. The secrets an app reads are listed in <c>names</c>.</summary>
@@ -495,6 +588,10 @@ abstract record AppSpecProblem
     {
         internal AllIsFalse(string path, TextRange? range)
             : base(path, range) { }
+
+        /// <inheritdoc />
+        public override string Message =>
+            "all can only be true. Remove all, and list the shared secrets the app uses under names.";
     }
 
     /// <summary>A name that is not a secret's: 1 to 127 letters, digits and hyphens.</summary>
@@ -508,6 +605,10 @@ abstract record AppSpecProblem
 
         /// <summary>The value as written.</summary>
         public string Value { get; }
+
+        /// <inheritdoc />
+        public override string Message =>
+            $"{Value} is not the name of a secret. Use 1 to 127 letters, digits and hyphens.";
     }
 
     /// <summary>A secret is in the list twice.</summary>
@@ -521,5 +622,87 @@ abstract record AppSpecProblem
 
         /// <summary>The secret.</summary>
         public string Name { get; }
+
+        /// <inheritdoc />
+        public override string Message => $"{Name} is in the list twice. Remove one of them.";
+    }
+
+    /// <summary>
+    /// A value that is not a client id: a GUID in lower case, such as <c>00000000-0000-0000-0000-000000000000</c>.
+    /// </summary>
+    public sealed record NotAClientId : AppSpecProblem
+    {
+        internal NotAClientId(string path, TextRange? range, string value)
+            : base(path, range)
+        {
+            Value = value;
+        }
+
+        /// <summary>The value as written.</summary>
+        public string Value { get; }
+
+        /// <inheritdoc />
+        public override string Message =>
+            $"{Value} is not a client id. Write the client id of the identity in Microsoft Entra ID in lower case, such as "
+            + "0f8fad5b-d9cb-469f-a165-70867728950e.";
+    }
+
+    /// <summary>
+    /// A value that is not a path the app can answer under: a path that starts and ends with <c>/</c>, of names of
+    /// letters, digits, <c>.</c>, <c>_</c>, <c>~</c> and <c>-</c>, at most <see cref="AppRoutes.MaxPathLength"/>
+    /// characters long.
+    /// </summary>
+    public sealed record NotARoutePath : AppSpecProblem
+    {
+        internal NotARoutePath(string path, TextRange? range, string value)
+            : base(path, range)
+        {
+            Value = value;
+        }
+
+        /// <summary>The value as written.</summary>
+        public string Value { get; }
+
+        /// <inheritdoc />
+        public override string Message =>
+            $"{Value} is not a path the app can answer under. Start and end it with /, such as /api/, and use letters, "
+            + $"digits, ., _, ~ and -, at most {AppRoutes.MaxPathLength} characters.";
+    }
+
+    /// <summary>A path under one of <see cref="AppRoutes.RuntimePaths"/>, which the runtime answers under.</summary>
+    public sealed record RoutePathOfRuntime : AppSpecProblem
+    {
+        internal RoutePathOfRuntime(string path, TextRange? range, string value, string runtimePath)
+            : base(path, range)
+        {
+            Value = value;
+            RuntimePath = runtimePath;
+        }
+
+        /// <summary>The value as written.</summary>
+        public string Value { get; }
+
+        /// <summary>The runtime's path it is under, such as <c>/runtime/</c>.</summary>
+        public string RuntimePath { get; }
+
+        /// <inheritdoc />
+        public override string Message =>
+            $"{Value} is under {RuntimePath}, which the runtime answers under. Use a path outside {RuntimePath}.";
+    }
+
+    /// <summary>A value is in the list twice.</summary>
+    public sealed record DuplicateValue : AppSpecProblem
+    {
+        internal DuplicateValue(string path, TextRange? range, string value)
+            : base(path, range)
+        {
+            Value = value;
+        }
+
+        /// <summary>The value.</summary>
+        public string Value { get; }
+
+        /// <inheritdoc />
+        public override string Message => $"{Value} is in the list twice. Remove one of them.";
     }
 }

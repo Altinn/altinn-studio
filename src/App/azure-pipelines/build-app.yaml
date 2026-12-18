@@ -9,6 +9,7 @@
   # APP_RUNTIME_VERSION: '' # Empty for a release without a runtime version
   # APP_FORMS_APP_LIBRARY_VERSION: ''
   # APP_SPEC: '' # The app spec as JSON, with a runtime version
+  # APP_FORMS_APP_BASE_IMAGE_LINE: '' # For an app without a Dockerfile, the line of base images whose default builds it
   # APP_OWNER: ''
   # APP_REPO: ''
   # GITEA_ENVIRONMENT: ''
@@ -70,12 +71,38 @@ jobs:
     inputs:
       targetType: inline
       script: |
+        DOCKERFILE=()
+        PACKAGING=""
         if [ -f "$(APP_COMMIT_ID)/Dockerfile" ]; then
           echo "Found Dockerfile on root. Navigating to: $(APP_COMMIT_ID)"
           cd "$(APP_COMMIT_ID)"
-        else
+        elif [ -f "$(APP_COMMIT_ID)/App/Dockerfile" ]; then
           echo "Found Dockerfile in App folder. Navigating to: $(APP_COMMIT_ID)/App"
           cd "$(APP_COMMIT_ID)/App"
+        elif [ -n "${APP_FORMS_APP_BASE_IMAGE_LINE:-}" ]; then
+          # Designer gives the line of base images when it accepted a release without a Dockerfile, for Studio's
+          # default of that line. It is in src/App/base-images at the pipeline's own commit, and only this path fetches
+          # it, outside the job's working directory.
+          LINE="$APP_FORMS_APP_BASE_IMAGE_LINE"
+          STUDIO="$(Agent.TempDirectory)/studio"
+          DEFAULT="src/App/base-images/$LINE/app.Dockerfile"
+          git init -q "$STUDIO" \
+            && git -C "$STUDIO" remote add origin "$(Build.Repository.Uri)" \
+            && git -C "$STUDIO" fetch -q --depth 1 --filter=blob:none origin "$(Build.SourceVersion)" || exit 1
+          if [ -z "$(git -C "$STUDIO" ls-tree FETCH_HEAD -- "$DEFAULT")" ]; then
+            echo "##[error]The app has no Dockerfile, and Studio has no default one for $LINE (the app libraries' major, then the .NET version). Add a Dockerfile to the app."
+            exit 1
+          fi
+          git -C "$STUDIO" checkout -q FETCH_HEAD -- "$DEFAULT" "$DEFAULT.dockerignore" || exit 1
+          echo "The app has no Dockerfile. Building it with Studio's default for $LINE."
+          cd "$(APP_COMMIT_ID)"
+          DOCKERFILE=(--file "$STUDIO/$DEFAULT")
+          # The app's files are in /App on the base image, started as the default starts them. No Dockerfile of an
+          # app's own can say so, since the check below refuses the label then.
+          PACKAGING=default
+        else
+          echo "##[error]The app has no Dockerfile."
+          exit 1
         fi
 
         SCOPES="${APP_MASKINPORTEN_SCOPES}"
@@ -87,6 +114,7 @@ jobs:
           "studio.altinn.app-runtime.version APP_RUNTIME_VERSION"
           "studio.altinn.forms-app.library.version APP_FORMS_APP_LIBRARY_VERSION"
           "studio.altinn.app.spec APP_SPEC"
+          "studio.altinn.forms-app.packaging PACKAGING"
         )
         for LABEL in "${STUDIO_LABELS[@]}"; do
           read -r NAME VARIABLE <<< "$LABEL"
@@ -96,7 +124,7 @@ jobs:
         done
 
         IMAGE="$(APP_OWNER)altinnregistry01.azurecr.io/$(APP_OWNER)-$(APP_REPO):$(TAGNAME)"
-        docker build "${LABELS[@]}" -t "$IMAGE" .
+        docker build "${DOCKERFILE[@]}" "${LABELS[@]}" -t "$IMAGE" .
 
         if [ $? -ne 0 ]; then
           echo "Build failed."

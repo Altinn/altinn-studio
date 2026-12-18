@@ -40,9 +40,10 @@ Copy the shape of a sample and its test.
 - **C# code is the exception to parsers and writers.** A migration gets a C# file as the compiler's syntax tree and gives it another tree. Leave everything a change does not need as it is in the tree, so that comments and spacing stay.
 - **A C# file comes with what its names mean when the app's project could be loaded.** `Semantics` is the compiler's semantic model of the app as the migration sees it, or `null`. A migration must do something safe without it: decide from what the file itself says, or leave the code and tell a person. It never guesses that a name is the app library's.
 - **Files a migration only moves, deletes or copies are raw files** (`RawFiles`): it gets their bytes and does not look into them. [RawFilesTests](../../studioctl-server-tests/Upgrade/FileOperationsTests.cs) shows how. A file whose content a migration reads or changes has a document in the domain model.
+- **Read the app's description** (`ReadsApp`) for what the domain model says about the app as the migrations before yours left it, such as the line of base images it builds on. It reads the files the description is read from, so the migration runs after every one before it that edits one of them. [FormsAppBaseImages](V8ToV9/FormsAppBaseImages.cs) shows how. A migration does not describe the app from files itself.
 - **Read the app before the upgrade** (`ReadsSource`) for what a later migration removes. A migration that reads it waits for no other.
 - **Require the migration whose work you need**, such as the move to task folders for one that works in a task folder. A file you share with it only orders you after it.
 - **Say what was changed in a finding**, one for each thing changed, with the path the app has the file at.
 - **A migration does the same when it is run again.** [UpgradeRun](../../studioctl-server-tests/Upgrade/UpgradeRun.cs) runs a migration in a test as the engine does, on an app that exists only in memory, and checks this.
 
-[DesignTests](../../studioctl-server-tests/Upgrade/DesignTests.cs) fails when a migration reads or writes files, takes JSON apart, starts a program, or refers to the host.
+[DesignTests](../../studioctl-server-tests/Upgrade/DesignTests.cs) fails when a migration reads or writes files, takes JSON apart, describes the app itself, starts a program, or refers to the host.

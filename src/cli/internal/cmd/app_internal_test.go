@@ -15,6 +15,7 @@ import (
 	envlocaltest "altinn.studio/studioctl/internal/cmd/env/localtest"
 	"altinn.studio/studioctl/internal/config"
 	"altinn.studio/studioctl/internal/envtopology"
+	"altinn.studio/studioctl/internal/studioctlserver"
 	"altinn.studio/studioctl/internal/ui"
 )
 
@@ -116,6 +117,9 @@ func TestRunEnvNamesAndCreatesTheSecretsDirectory(t *testing.T) {
 	cfg := &config.Config{Home: home, DataDir: filepath.Join(home, "data"), Version: config.NewVersion("test-version")}
 	var out bytes.Buffer
 	command := &AppCommand{
+		localRuns: fakeLocalRuns{
+			acceptance: studioctlserver.LocalRunAcceptance{Setup: studioctlserver.LocalRunWithoutRuntimeVersion},
+		},
 		out:     ui.NewOutput(&out, io.Discard, false),
 		cfg:     cfg,
 		service: appsvc.NewService(cfg),
@@ -130,7 +134,7 @@ func TestRunEnvNamesAndCreatesTheSecretsDirectory(t *testing.T) {
 		t.Fatalf("json.Unmarshal() error = %v", err)
 	}
 
-	wantDir := filepath.Join(home, "apps", "ttd", "test-app", "secrets")
+	wantDir := filepath.Join(home, "apps", "ttd", "test-app", "runtime", "provisioned-secrets")
 	assertEnvCommandValue(t, got, "RUNTIME_APP_SECRETS_DIR", wantDir)
 	assertEnvCommandValue(t, got, "RUNTIME_APP_SECRETS_MASKINPORTEN_FILENAME", "maskinporten-settings.json")
 	assertEnvCommandValue(t, got, "RUNTIME_APP_SECRETS_APPCODES_FILENAME", "app-codes.json")
@@ -171,6 +175,9 @@ func TestRunEnvFailsWhileLegacyLocaltestIsRunning(t *testing.T) {
 	cfg := &config.Config{Home: home, DataDir: filepath.Join(home, "data"), Version: config.NewVersion("test-version")}
 	var out bytes.Buffer
 	command := &AppCommand{
+		localRuns: fakeLocalRuns{
+			acceptance: studioctlserver.LocalRunAcceptance{Setup: studioctlserver.LocalRunWithoutRuntimeVersion},
+		},
 		out:     ui.NewOutput(&out, io.Discard, false),
 		cfg:     cfg,
 		service: appsvc.NewService(cfg),
@@ -481,6 +488,150 @@ func TestResolveCloneEnvironment(t *testing.T) {
 // newEnvCommand builds the command with a studioctl home, because `app env` names the app's secrets
 // directory and creates it: without somewhere to place it, the command fails rather than print an
 // environment the app cannot use. newEnvCommandWithoutHome is that case.
+func TestRunEnvGivesAnAppOnARuntimeVersionOnlyThatVersionsSetup(t *testing.T) {
+	t.Parallel()
+
+	appRoot := writeEnvCommandApp(t)
+	command, out := newEnvCommand(t)
+	command.localRuns = fakeLocalRuns{acceptance: studioctlserver.LocalRunAcceptance{
+		Setup:          studioctlserver.LocalRunOnRuntimeVersion,
+		RuntimeVersion: 9,
+	}}
+
+	if err := command.runEnv(t.Context(), []string{"-p", appRoot, "--json"}); err != nil {
+		t.Fatalf("runEnv() error = %v", err)
+	}
+
+	var got map[string]string
+	if err := json.Unmarshal([]byte(strings.TrimSpace(out.String())), &got); err != nil {
+		t.Fatalf("json.Unmarshal() error = %v", err)
+	}
+	assertEnvCommandValue(t, got, "ALTINN_ENVIRONMENT", "local")
+	assertEnvCommandValue(t, got, "ALTINN_APP_VERSION", "local")
+	assertEnvCommandValue(t, got, "OTEL_SERVICE_NAME", "test-app")
+	assertEnvCommandValue(
+		t,
+		got,
+		"OTEL_RESOURCE_ATTRIBUTES",
+		"altinn.service_owner=ttd,altinn.app=test-app,service.version=local,altinn.app_runtime.version=9",
+	)
+	for _, name := range []string{"ALTINN_RUNTIME_DIRECTORY", "ALTINN_KEYS_DIRECTORY"} {
+		if got[name] == "" {
+			t.Errorf("%s is not set", name)
+		}
+	}
+	for name := range got {
+		if strings.HasPrefix(name, "PlatformSettings__") || strings.HasPrefix(name, "RUNTIME_APP_SECRETS") ||
+			strings.HasPrefix(name, "AppSettings__UseOpenTelemetry") {
+			t.Errorf("%s is set, which only the setup of v8 apps has", name)
+		}
+	}
+}
+
+func TestRunEnvGivesAV8AppNoRuntimeDirectory(t *testing.T) {
+	t.Parallel()
+
+	appRoot := writeEnvCommandApp(t)
+	command, out := newEnvCommand(t)
+
+	if err := command.runEnv(t.Context(), []string{"-p", appRoot, "--json"}); err != nil {
+		t.Fatalf("runEnv() error = %v", err)
+	}
+
+	var got map[string]string
+	if err := json.Unmarshal([]byte(strings.TrimSpace(out.String())), &got); err != nil {
+		t.Fatalf("json.Unmarshal() error = %v", err)
+	}
+	for _, name := range []string{"ALTINN_RUNTIME_DIRECTORY", "ALTINN_ENVIRONMENT", "ALTINN_APP_VERSION"} {
+		if value, ok := got[name]; ok {
+			t.Errorf("%s = %q, which only an app on a runtime version gets", name, value)
+		}
+	}
+	if got["RUNTIME_APP_SECRETS_DIR"] == "" {
+		t.Error("RUNTIME_APP_SECRETS_DIR is not set")
+	}
+}
+
+func TestRunEnvPassesTheRuntimeVersionTheDeveloperNamesToStudioctlServer(t *testing.T) {
+	t.Parallel()
+
+	appRoot := writeEnvCommandApp(t)
+	command, out := newEnvCommand(t)
+	var asked studioctlserver.LocalRun
+	command.localRuns = fakeLocalRuns{
+		asked: &asked,
+		acceptance: studioctlserver.LocalRunAcceptance{
+			Setup:          studioctlserver.LocalRunOnRuntimeVersion,
+			RuntimeVersion: 9,
+		},
+	}
+
+	if err := command.runEnv(t.Context(), []string{"-p", appRoot, "--runtime-version", "9", "--json"}); err != nil {
+		t.Fatalf("runEnv() error = %v", err)
+	}
+
+	if asked.RuntimeVersion != 9 || asked.AppRoot == "" {
+		t.Errorf("studioctl-server was asked for %+v, want runtime version 9 for the app", asked)
+	}
+	if !strings.Contains(out.String(), "ALTINN_RUNTIME_DIRECTORY") {
+		t.Errorf("output = %q, want runtime version 9's setup", out.String())
+	}
+}
+
+func TestRunEnvAsksStudioctlServerWithoutARuntimeVersionWhenNoneIsNamed(t *testing.T) {
+	t.Parallel()
+
+	appRoot := writeEnvCommandApp(t)
+	command, _ := newEnvCommand(t)
+	var asked studioctlserver.LocalRun
+	command.localRuns = fakeLocalRuns{
+		asked:      &asked,
+		acceptance: studioctlserver.LocalRunAcceptance{Setup: studioctlserver.LocalRunWithoutRuntimeVersion},
+	}
+
+	if err := command.runEnv(t.Context(), []string{"-p", appRoot, "--json"}); err != nil {
+		t.Fatalf("runEnv() error = %v", err)
+	}
+
+	if asked.RuntimeVersion != 0 {
+		t.Errorf("studioctl-server was asked with runtime version %d, want none", asked.RuntimeVersion)
+	}
+}
+
+func TestRunEnvRefusesARuntimeVersionThatIsNotAWholeNumber(t *testing.T) {
+	t.Parallel()
+
+	for _, value := range []string{"0", "-1", "9.0", "nine"} {
+		t.Run(value, func(t *testing.T) {
+			t.Parallel()
+
+			appRoot := writeEnvCommandApp(t)
+			command, _ := newEnvCommand(t)
+
+			err := command.runEnv(t.Context(), []string{"-p", appRoot, "--runtime-version", value})
+			if err == nil || !strings.Contains(err.Error(), "-runtime-version: must be a positive whole number") {
+				t.Fatalf("runEnv() error = %v, want the flag's error", err)
+			}
+		})
+	}
+}
+
+// fakeLocalRuns answers for studioctl-server with a setup a test chooses, and keeps what it was asked.
+type fakeLocalRuns struct {
+	asked      *studioctlserver.LocalRun
+	acceptance studioctlserver.LocalRunAcceptance
+}
+
+func (f fakeLocalRuns) AcceptLocalRun(
+	_ context.Context,
+	run studioctlserver.LocalRun,
+) (studioctlserver.LocalRunAcceptance, error) {
+	if f.asked != nil {
+		*f.asked = run
+	}
+	return f.acceptance, nil
+}
+
 func newEnvCommand(t *testing.T) (*AppCommand, *bytes.Buffer) {
 	t.Helper()
 
@@ -491,6 +642,9 @@ func newEnvCommand(t *testing.T) (*AppCommand, *bytes.Buffer) {
 		out:     ui.NewOutput(&out, io.Discard, false),
 		cfg:     cfg,
 		service: appsvc.NewService(cfg),
+		localRuns: fakeLocalRuns{
+			acceptance: studioctlserver.LocalRunAcceptance{Setup: studioctlserver.LocalRunWithoutRuntimeVersion},
+		},
 	}, &out
 }
 
@@ -501,6 +655,9 @@ func newEnvCommandWithoutHome() (*AppCommand, *bytes.Buffer) {
 		out:     ui.NewOutput(&out, io.Discard, false),
 		cfg:     cfg,
 		service: appsvc.NewService(cfg),
+		localRuns: fakeLocalRuns{
+			acceptance: studioctlserver.LocalRunAcceptance{Setup: studioctlserver.LocalRunWithoutRuntimeVersion},
+		},
 	}, &out
 }
 

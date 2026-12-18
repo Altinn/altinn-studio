@@ -84,15 +84,24 @@ public sealed record ReleaseProblem(
             AppSpecProblem.NotARuntimeVersion p => At(p, ("value", p.Value), ("first", p.First)),
             AppSpecProblem.UnknownEnvironment p => At(p, ("name", p.Name)),
             AppSpecProblem.MinAboveMax p => At(p, ("min", p.Min), ("max", p.Max)),
-            AppSpecProblem.CpuRequestAboveLimit p => At(p, ("request", p.Request), ("limit", p.Limit)),
-            AppSpecProblem.MemoryRequestAboveLimit p => At(p, ("request", p.Request), ("limit", p.Limit)),
             AppSpecProblem.NotACpuQuantity p => At(p, ("value", p.Value)),
             AppSpecProblem.NotAMemoryQuantity p => At(p, ("value", p.Value)),
             AppSpecProblem.AllIsFalse => At(problem),
             AppSpecProblem.NotASecretName p => At(p, ("value", p.Value)),
             AppSpecProblem.DuplicateSecretName p => At(p, ("name", p.Name)),
+            AppSpecProblem.NotAClientId p => At(p, ("value", p.Value)),
+            AppSpecProblem.NotARoutePath p => At(p, ("value", p.Value), ("maxLength", AppRoutes.MaxPathLength)),
+            AppSpecProblem.RoutePathOfRuntime p => At(p, ("value", p.Value), ("runtimePath", p.RuntimePath)),
+            AppSpecProblem.DuplicateValue p => At(p, ("value", p.Value)),
             _ => throw new ArgumentOutOfRangeException(nameof(problem), problem.GetType().Name, null),
         };
+
+    /// <summary>
+    /// A route path in <c>deployment/app.yaml</c> under the path of the apps of the release's owner, where each of its
+    /// apps answers under its own path.
+    /// </summary>
+    public static ReleaseProblem RoutePathOfApps(RoutePathOfApps path, string appsPath) =>
+        new(nameof(RoutePathOfApps), path.Path, null, ValuesOf(("value", path.Value), ("appsPath", appsPath)));
 
     /// <summary>Why the runtime version of the release is not clear.</summary>
     public static ReleaseProblem Of(RuntimeVersionRefusal refusal) =>
@@ -131,6 +140,22 @@ public sealed record ReleaseProblem(
             ),
             RuntimeVersionRefusal.UnknownInSpecFile r => Refusal(r, ("runtimeVersion", r.Declared.Number)),
             RuntimeVersionRefusal.MissingInSpecFile r => Refusal(r),
+            RuntimeVersionRefusal.SpecFileNotValid r => Refusal(r),
+            _ => throw new ArgumentOutOfRangeException(nameof(refusal), refusal.GetType().Name, null),
+        };
+
+    /// <summary>Why the app, which has no Dockerfile, cannot be built with Studio's default one.</summary>
+    public static ReleaseProblem Of(DockerfileRefusal refusal) =>
+        refusal switch
+        {
+            DockerfileRefusal.NotOnRuntimeVersion or DockerfileRefusal.OtherKindOfApp => Refusal(refusal),
+            DockerfileRefusal.NoBaseImageLine => Refusal(refusal, ("project", AppPaths.Project)),
+            DockerfileRefusal.OtherAssemblyName r => Refusal(
+                r,
+                ("project", AppPaths.Project),
+                ("name", r.Name),
+                ("expected", ReleaseDockerfile.FormsAppDefault.AssemblyName)
+            ),
             _ => throw new ArgumentOutOfRangeException(nameof(refusal), refusal.GetType().Name, null),
         };
 
@@ -138,6 +163,9 @@ public sealed record ReleaseProblem(
         new(problem.GetType().Name, problem.Path, problem.Range, ValuesOf(values));
 
     private static ReleaseProblem Refusal(RuntimeVersionRefusal refusal, params (string Name, object Value)[] values) =>
+        new(refusal.GetType().Name, null, null, ValuesOf(values));
+
+    private static ReleaseProblem Refusal(DockerfileRefusal refusal, params (string Name, object Value)[] values) =>
         new(refusal.GetType().Name, null, null, ValuesOf(values));
 
     private static IReadOnlyDictionary<string, object> ValuesOf(params (string Name, object Value)[] values)

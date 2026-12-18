@@ -36,18 +36,7 @@ internal sealed class V8ToV9Upgrade(
     private StudioProjects? _studioProjects;
     private ProjectReferenceItems? _parentBuildProps;
 
-    internal static DockerfileImages Dockerfile() =>
-        new(
-            V9Framework.Base,
-            path =>
-                path is null
-                    ? null
-                    : Finding.Manual(
-                        "project.noDotnetImage",
-                        "No .NET base image found in the Dockerfile. Update the .NET version by hand to match the app.",
-                        [new Evidence(path)]
-                    )
-        );
+    internal static FormsAppBaseImages Dockerfile() => new();
 
     public async Task<Finding?> Preflight(string appFolder, CancellationToken token)
     {
@@ -266,13 +255,13 @@ internal sealed class V8ToV9Upgrade(
         );
         IMigration[] after =
         [
-            Dockerfile(),
             new DependentProjects(),
-            // After DockerfileImages and DependentProjects so a blocked assembly rename does not keep them
-            // from reporting what they find when project.framework needs manual work.
+            // After DependentProjects so a blocked assembly rename does not keep it
+            // from reporting what it finds when project.framework needs manual work.
             new AssemblyName(),
             .. V9Packages.Removals.Select(removal => new RemovedPackage(removal)),
             new ImplicitUsings(),
+            new JwtValidationCert(),
             // After RemovedPackage so removed packages are not checked. Studio projects use local references.
             .. (useStudioProjects ? Array.Empty<IMigration>() : [new PackagesForV9(), new PackageFloors()]),
             new UnusedPdfFormatters(),
@@ -289,6 +278,8 @@ internal sealed class V8ToV9Upgrade(
             // Before the migrations that move names to v9, while the code still compiles against v8: it changes only
             // what it can check there.
             new ServiceInterfaces(),
+            // Also while the code compiles against v8, where the method that reads a secret is GetSecretAsync.
+            new SecretsClientCalls(),
             // Before the using directives of IServiceTask move, while the code still compiles against v8.
             new ServiceTaskExecute(),
             new MovedNamespaces(
@@ -333,6 +324,13 @@ internal sealed class V8ToV9Upgrade(
             new RemovedTextService(),
             new AppMetadataProperties(),
             new AppResourcesParameterNames(),
+            // Before RemovedApis, which then reports only the Application Insights code that is left.
+            new UnusedApplicationInsightsUsings(),
+            new AuthenticationPackageDependencyUsings(),
+            new AppConfigurationCalls(),
+            new SubscriptionKeyHeaders(),
+            // After the migrations that remove code, so that a using directive they leave unused goes.
+            new AuthenticationPackageUsings(),
             new RedundantUsings(),
             // Reports what the C# migrations leave, so it waits for them as they wait for the framework.
             new Requiring(new RemovedApis(), ProjectFramework.MigrationId, onlyToEdit: false),
@@ -350,6 +348,11 @@ internal sealed class V8ToV9Upgrade(
             new MaskinportenSettingsSection(),
             new ObsoletePathSettings(),
             new ObsoleteSettings(),
+            new TelemetrySettings(),
+            new PlatformCredentialSettings(),
+            // After the settings migrations above, so that a section is removed when their removals and its own leave it
+            // empty.
+            new RuntimeSettings(),
             new AppFileNameCase(),
             new LaunchSettings(),
             new TextResourceKeys(),
@@ -404,9 +407,16 @@ internal sealed class V8ToV9Upgrade(
             new RemoveHiddenDataSetting(),
             new FiksArkivSettings(),
             new AllowedContributors(),
+            // After the data types have their v9 taskIds and allowedContributors, and the process its service tasks.
+            new SigningSetup(),
             new GeneratedFileContentTypes(),
+            new DeploymentSpec(),
             // Last app migration: rewrites $schema across every JSON file under App/, including files created or moved earlier.
             new SchemaRefs(usePackageVersion: !useStudioProjects),
+            // Last, so that the description of the app it reads, and the Dockerfile it compares, are as the upgrade
+            // leaves them. Reading the description orders it after every migration that edits a file the description
+            // is read from, such as the assembly rename.
+            Dockerfile(),
         ];
         // An app must never end up with v9 code or configuration on v8 packages. Checks can still report.
         return [framework, .. after.Select(migration => new Requiring(migration, framework.Id, onlyToEdit: true))];
