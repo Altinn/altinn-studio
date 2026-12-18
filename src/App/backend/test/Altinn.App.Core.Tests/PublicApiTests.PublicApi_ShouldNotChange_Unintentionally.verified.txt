@@ -23,8 +23,6 @@ namespace Altinn.App.Core.Configuration
         public string RuntimeCookieName { get; set; }
         public string RuntimeCssFileName { get; set; }
         public string ServiceStylesConfigFileName { get; set; }
-        public bool UseOpenTelemetry { get; set; }
-        public bool UseOpenTelemetryCollector { get; set; }
         public bool ValidateWithoutHiddenData { get; set; }
         public bool XsdValidation { get; set; }
     }
@@ -66,7 +64,6 @@ namespace Altinn.App.Core.Configuration
         public string ApiRegisterEndpoint { get; set; }
         public string ApiStorageEndpoint { get; set; }
         public string ApiWorkflowEngineEndpoint { get; set; }
-        public string SubscriptionKey { get; set; }
     }
 }
 namespace Altinn.App.Core.Constants
@@ -88,9 +85,7 @@ namespace Altinn.App.Core.Constants
         public const string AppTokenName = "AltinnToken";
         public const string AuthorizationTokenHeaderName = "Authorization";
         public const string DesignerCookieName = "AltinnStudioDesigner";
-        public const string EFormidlingAccessTokenHeaderName = "AltinnIntegrationPointToken";
         public const string RuntimeCookieName = "AltinnStudioRuntime";
-        public const string SubscriptionKeyHeaderName = "Ocp-Apim-Subscription-Key";
     }
     public enum HostingEnvironment
     {
@@ -542,10 +537,6 @@ namespace Altinn.App.Core.Extensions
         public static int? GetUserIdAsInt(this System.Security.Claims.ClaimsPrincipal? user) { }
         public static string? GetUserOrOrgId(this System.Security.Claims.ClaimsPrincipal user) { }
     }
-    public static class ConfigurationBuilderExtensions
-    {
-        public static void LoadAppConfig(this Microsoft.Extensions.Configuration.IConfigurationBuilder builder, string[]? args = null) { }
-    }
     public static class DataProtectionConfiguration
     {
         public static void ConfigureDataProtection(this Microsoft.Extensions.DependencyInjection.IServiceCollection services) { }
@@ -556,12 +547,12 @@ namespace Altinn.App.Core.Extensions
     }
     public static class HttpClientExtension
     {
-        public static System.Threading.Tasks.Task<System.Net.Http.HttpResponseMessage> DeleteAsync(this System.Net.Http.HttpClient httpClient, string authorizationToken, string requestUri, string? platformAccessToken = null, System.Threading.CancellationToken cancellationToken = default) { }
-        public static System.Threading.Tasks.Task<System.Net.Http.HttpResponseMessage> GetAsync(this System.Net.Http.HttpClient httpClient, string authorizationToken, string requestUri, string? platformAccessToken = null, System.Threading.CancellationToken cancellationToken = default) { }
-        public static System.Threading.Tasks.Task<System.Net.Http.HttpResponseMessage> GetStreamingAsync(this System.Net.Http.HttpClient httpClient, string authorizationToken, string requestUri, string? platformAccessToken = null, System.Threading.CancellationToken cancellationToken = default) { }
-        public static System.Threading.Tasks.Task<System.Net.Http.HttpResponseMessage> PatchAsync(this System.Net.Http.HttpClient httpClient, string authorizationToken, string requestUri, System.Net.Http.HttpContent? content, string? platformAccessToken = null, System.Threading.CancellationToken cancellationToken = default) { }
-        public static System.Threading.Tasks.Task<System.Net.Http.HttpResponseMessage> PostAsync(this System.Net.Http.HttpClient httpClient, string authorizationToken, string requestUri, System.Net.Http.HttpContent? content, string? platformAccessToken = null, System.Threading.CancellationToken cancellationToken = default) { }
-        public static System.Threading.Tasks.Task<System.Net.Http.HttpResponseMessage> PutAsync(this System.Net.Http.HttpClient httpClient, string authorizationToken, string requestUri, System.Net.Http.HttpContent? content, string? platformAccessToken = null, System.Threading.CancellationToken cancellationToken = default) { }
+        public static System.Threading.Tasks.Task<System.Net.Http.HttpResponseMessage> DeleteAsync(this System.Net.Http.HttpClient httpClient, string authorizationToken, string requestUri, System.Threading.CancellationToken cancellationToken = default) { }
+        public static System.Threading.Tasks.Task<System.Net.Http.HttpResponseMessage> GetAsync(this System.Net.Http.HttpClient httpClient, string authorizationToken, string requestUri, System.Threading.CancellationToken cancellationToken = default) { }
+        public static System.Threading.Tasks.Task<System.Net.Http.HttpResponseMessage> GetStreamingAsync(this System.Net.Http.HttpClient httpClient, string authorizationToken, string requestUri, System.Threading.CancellationToken cancellationToken = default) { }
+        public static System.Threading.Tasks.Task<System.Net.Http.HttpResponseMessage> PatchAsync(this System.Net.Http.HttpClient httpClient, string authorizationToken, string requestUri, System.Net.Http.HttpContent? content, System.Threading.CancellationToken cancellationToken = default) { }
+        public static System.Threading.Tasks.Task<System.Net.Http.HttpResponseMessage> PostAsync(this System.Net.Http.HttpClient httpClient, string authorizationToken, string requestUri, System.Net.Http.HttpContent? content, System.Threading.CancellationToken cancellationToken = default) { }
+        public static System.Threading.Tasks.Task<System.Net.Http.HttpResponseMessage> PutAsync(this System.Net.Http.HttpClient httpClient, string authorizationToken, string requestUri, System.Net.Http.HttpContent? content, System.Threading.CancellationToken cancellationToken = default) { }
     }
     public static class HttpContextExtensions
     {
@@ -1029,34 +1020,35 @@ namespace Altinn.App.Core.Features
     }
     public sealed class Telemetry : System.IDisposable
     {
-        public Telemetry(Altinn.App.Core.Models.AppIdentifier appIdentifier, Microsoft.Extensions.Options.IOptions<Altinn.App.Core.Configuration.AppSettings> appSettings) { }
+        public Telemetry(Altinn.App.Core.Models.AppIdentifier appIdentifier) { }
         public System.Diagnostics.ActivitySource ActivitySource { get; }
         public System.Diagnostics.Metrics.Meter Meter { get; }
         public void Dispose() { }
         public static class Labels
         {
-            public const string CorrespondenceId = "correspondence.id";
-            public const string FiksInReplyToMessage = "fiks.message.inReplyTo";
-            public const string FiksMessageCorrelationId = "fiks.message.correlationId";
-            public const string FiksMessageId = "fiks.message.id";
-            public const string FiksMessageRecipient = "fiks.message.recipient";
-            public const string FiksMessageSender = "fiks.message.sender";
-            public const string FiksMessageType = "fiks.message.type";
-            public const string FiksSendersReference = "fiks.message.sendersReference";
-            public const string NotificationSendersReference = "notification.sendersReference";
-            public const string OrganizationName = "organization.name";
-            public const string OrganizationNumber = "organization.number";
-            public const string OrganizationSystemUserId = "organization.systemuser.id";
-            public const string UserAuthenticationInAltinnPortal = "user.authentication.inAltinnPortal";
-            public const string UserAuthenticationLevel = "user.authentication.level";
-            public const string UserAuthenticationMethod = "user.authentication.method";
-            public const string UserAuthenticationTokenClientId = "user.authentication.token.clientId";
-            public const string UserAuthenticationTokenIsExchanged = "user.authentication.token.isExchanged";
-            public const string UserAuthenticationTokenIssuer = "user.authentication.token.issuer";
-            public const string UserAuthenticationType = "user.authentication.type";
-            public const string UserId = "user.id";
-            public const string UserName = "user.name";
-            public const string UserPartyId = "user.party.id";
+            public const string CorrespondenceId = "altinn.correspondence.id";
+            public const string FiksInReplyToMessage = "altinn.fiks.message.in_reply_to";
+            public const string FiksMessageCorrelationId = "altinn.fiks.message.correlation_id";
+            public const string FiksMessageId = "altinn.fiks.message.id";
+            public const string FiksMessageRecipient = "altinn.fiks.message.recipient";
+            public const string FiksMessageSender = "altinn.fiks.message.sender";
+            public const string FiksMessageType = "altinn.fiks.message.type";
+            public const string FiksSendersReference = "altinn.fiks.message.senders_reference";
+            public const string NotificationSendersReference = "altinn.notification.senders_reference";
+            public const string OrganizationName = "altinn.organization.name";
+            public const string OrganizationNumber = "altinn.organization.number";
+            public const string OrganizationSystemUserId = "enduser.id";
+            public const string Sampling = "altinn.sampling";
+            public const string UserAuthenticationInAltinnPortal = "altinn.user.authentication.in_altinn_portal";
+            public const string UserAuthenticationLevel = "altinn.user.authentication.level";
+            public const string UserAuthenticationMethod = "altinn.user.authentication.method";
+            public const string UserAuthenticationTokenClientId = "altinn.user.authentication.token.client_id";
+            public const string UserAuthenticationTokenIsExchanged = "altinn.user.authentication.token.is_exchanged";
+            public const string UserAuthenticationTokenIssuer = "altinn.user.authentication.token.issuer";
+            public const string UserAuthenticationType = "altinn.user.authentication.type";
+            public const string UserId = "enduser.id";
+            public const string UserName = "altinn.user.name";
+            public const string UserPartyId = "altinn.user.party.id";
             public static readonly string DataGuid;
             public static readonly string DataType;
             public static readonly string InstanceEventsCount;
@@ -1071,6 +1063,7 @@ namespace Altinn.App.Core.Features
     }
     public static class TelemetryActivityExtensions
     {
+        public static System.Diagnostics.Activity SetAlwaysSample(this System.Diagnostics.Activity activity) { }
         public static System.Diagnostics.Activity SetAuthenticationLevel(this System.Diagnostics.Activity activity, int? authenticationLevel) { }
         public static System.Diagnostics.Activity SetAuthenticationMethod(this System.Diagnostics.Activity activity, string? authenticationMethod) { }
         public static System.Diagnostics.Activity SetDataElementId(this System.Diagnostics.Activity activity, Altinn.Platform.Storage.Interface.Models.DataElement? dataElement) { }
@@ -3723,16 +3716,6 @@ namespace Altinn.App.Core.Internal.Registers
     public interface IPersonClient
     {
         System.Threading.Tasks.Task<Altinn.Platform.Register.Models.Person?> GetPerson(string nationalIdentityNumber, string lastName, Altinn.App.Core.Features.StorageAuthenticationMethod? authenticationMethod = null, System.Threading.CancellationToken cancellationToken = default);
-    }
-}
-namespace Altinn.App.Core.Internal.Secrets
-{
-    public interface ISecretsClient
-    {
-        System.Threading.Tasks.Task<byte[]> GetCertificate(string certificateName);
-        System.Threading.Tasks.Task<Microsoft.Azure.KeyVault.WebKey.JsonWebKey> GetKey(string keyName);
-        Microsoft.Azure.KeyVault.KeyVaultClient GetKeyVaultClient();
-        System.Threading.Tasks.Task<string> GetSecret(string secretName);
     }
 }
 namespace Altinn.App.Core.Internal.Sign

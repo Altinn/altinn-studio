@@ -503,8 +503,7 @@ internal sealed class FakeWorkflowEngineClient : IWorkflowEngineClient
                 .Where(workflow =>
                     workflow.DependencyIds.All(dependencyId =>
                         _workflows.TryGetValue(dependencyId, out StoredWorkflow? dependency)
-                        // Abandoned satisfies a dependency: terminal, and its failure is written off.
-                        && dependency.Status is PersistentItemStatus.Completed or PersistentItemStatus.Abandoned
+                        && dependency.Status == PersistentItemStatus.Completed
                     )
                 )
                 .OrderBy(workflow => workflow.CreatedAt)

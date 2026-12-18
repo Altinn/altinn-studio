@@ -77,6 +77,16 @@ internal sealed class MigrationRun
         return [.. app.Find(input.Declared.Kind.Pattern).Select(file => new RawSource(file.Path, file.Content.Bytes))];
     }
 
+    /// <summary>
+    /// The app as the migrations before this one left it, as the domain model describes it. Every run on the same
+    /// state of the app gets the same description.
+    /// </summary>
+    public AppDescription Read(AppInput input)
+    {
+        Declared(input.By);
+        return _app.Description;
+    }
+
     /// <summary>The file, with the changes made to it in this run, or <c>null</c> when the app has none.</summary>
     public OpenFile<T>? Open<T>(FileEdit<T> edit)
         where T : class, IAppDocument =>

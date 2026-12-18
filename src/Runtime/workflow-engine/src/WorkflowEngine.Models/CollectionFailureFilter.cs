@@ -5,8 +5,6 @@ namespace WorkflowEngine.Models;
 /// collections containing at least one unsuccessfully terminal workflow
 /// (<see cref="PersistentItemStatus.Failed"/>, <see cref="PersistentItemStatus.Canceled"/>,
 /// <see cref="PersistentItemStatus.DependencyFailed"/>).
-/// <see cref="PersistentItemStatus.Abandoned"/> never matches — it is the engine's adjudication
-/// marker for a written-off failure.
 /// </summary>
 public enum CollectionFailureFilter
 {

@@ -73,7 +73,14 @@ public sealed class AppContractTests
         RuntimeVersionSetup setup = Assert.IsType<RuntimeVersionSetup>(contract.Find(nine.Version));
         Assert.Equal([new Port("http", 5005)], setup.Ports);
         Assert.Equal([new Route("/{org}/{app}/", "http")], setup.Routes);
-        Assert.Equal(new HealthCheck("http", "/health"), setup.Health.Liveness);
+        Assert.Equal(
+            new HealthChecks(
+                new HealthCheck("http", "/health/startup"),
+                new HealthCheck("http", "/health/ready"),
+                new HealthCheck("http", "/health/live")
+            ),
+            setup.Health
+        );
         StartupValue resourceAttributes = setup.StartupValues.Single(v => v.Name == "OTEL_RESOURCE_ATTRIBUTES");
         StartupValueSource.Attributes attributes = Assert.IsType<StartupValueSource.Attributes>(
             resourceAttributes.Deployed
@@ -133,8 +140,12 @@ public sealed class AppContractTests
         foreach (RuntimeVersionSetup setup in TestContract.Value.RuntimeVersions)
         {
             Assert.Equal(
-                [ConfigurationSource.AppSecrets, ConfigurationSource.RuntimeConfiguration],
-                setup.FormsApp.ConfigurationOrder.Skip(setup.FormsApp.ConfigurationOrder.Count - 2)
+                [
+                    ConfigurationSource.AppSecrets,
+                    ConfigurationSource.ProvisionedServices,
+                    ConfigurationSource.RuntimeConfiguration,
+                ],
+                setup.FormsApp.ConfigurationOrder.Skip(setup.FormsApp.ConfigurationOrder.Count - 3)
             );
         }
     }

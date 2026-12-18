@@ -2,15 +2,12 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using Altinn.App.Core.Configuration;
-using Altinn.App.Core.Constants;
 using Altinn.App.Core.Extensions;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Helpers;
-using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Auth;
 using Altinn.App.Core.Internal.Profile;
 using Altinn.App.Core.Models;
-using Altinn.Common.AccessTokenClient.Services;
 using Altinn.Platform.Profile.Models;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
@@ -41,8 +38,6 @@ internal sealed class ProfileClient : IProfileClient
     private readonly ILogger _logger;
     private readonly HttpClient _client;
     private readonly IServiceProvider _serviceProvider;
-    private readonly IAppMetadata _appMetadata;
-    private readonly IAccessTokenGenerator _accessTokenGenerator;
     private readonly Telemetry? _telemetry;
 
     private readonly AuthenticationMethod _defaultAuthenticationMethod = StorageAuthenticationMethod.CurrentUser();
@@ -63,13 +58,10 @@ internal sealed class ProfileClient : IProfileClient
     {
         _serviceProvider = serviceProvider;
         _logger = serviceProvider.GetRequiredService<ILogger<ProfileClient>>();
-        _appMetadata = serviceProvider.GetRequiredService<IAppMetadata>();
-        _accessTokenGenerator = serviceProvider.GetRequiredService<IAccessTokenGenerator>();
         _telemetry = serviceProvider.GetService<Telemetry>();
 
-        var platformSettings = serviceProvider.GetRequiredService<IOptions<PlatformSettings>>().Value;
+        var platformSettings = serviceProvider.GetRequiredService<IOptionsMonitor<PlatformSettings>>().CurrentValue;
         httpClient.BaseAddress = new Uri(platformSettings.ApiProfileEndpoint);
-        httpClient.DefaultRequestHeaders.Add(General.SubscriptionKeyHeaderName, platformSettings.SubscriptionKey);
         httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         _client = httpClient;
     }
@@ -94,13 +86,7 @@ internal sealed class ProfileClient : IProfileClient
         JwtToken token = await GetAuthTokenResolver()
             .GetAccessToken(authenticationMethod ?? _defaultAuthenticationMethod, cancellationToken);
 
-        ApplicationMetadata applicationMetadata = _appMetadata.ApplicationMetadata;
-        using HttpResponseMessage response = await _client.GetAsync(
-            token,
-            endpointUrl,
-            _accessTokenGenerator.GenerateAccessToken(applicationMetadata.Org, applicationMetadata.AppIdentifier.App),
-            cancellationToken
-        );
+        using HttpResponseMessage response = await _client.GetAsync(token, endpointUrl, cancellationToken);
         if (response.StatusCode == System.Net.HttpStatusCode.OK)
         {
             userProfile = await JsonSerializerPermissive.Deserialize<UserProfile>(response.Content, cancellationToken);
@@ -136,15 +122,8 @@ internal sealed class ProfileClient : IProfileClient
         JwtToken token = await GetAuthTokenResolver()
             .GetAccessToken(authenticationMethod ?? _defaultAuthenticationMethod, cancellationToken);
 
-        ApplicationMetadata applicationMetadata = _appMetadata.ApplicationMetadata;
         StringContent content = new(JsonSerializer.Serialize(ssn), Encoding.UTF8, "application/json");
-        using HttpResponseMessage response = await _client.PostAsync(
-            token,
-            endpointUrl,
-            content,
-            _accessTokenGenerator.GenerateAccessToken(applicationMetadata.Org, applicationMetadata.AppIdentifier.App),
-            cancellationToken
-        );
+        using HttpResponseMessage response = await _client.PostAsync(token, endpointUrl, content, cancellationToken);
 
         UserProfile? userProfile = null;
 
@@ -174,13 +153,7 @@ internal sealed class ProfileClient : IProfileClient
         string endpointUrl = $"users/byuuid/{userUuid}";
         JwtToken token = await GetAuthTokenResolver().GetAccessToken(_defaultAuthenticationMethod, cancellationToken);
 
-        ApplicationMetadata applicationMetadata = _appMetadata.ApplicationMetadata;
-        using HttpResponseMessage response = await _client.GetAsync(
-            token,
-            endpointUrl,
-            _accessTokenGenerator.GenerateAccessToken(applicationMetadata.Org, applicationMetadata.AppIdentifier.App),
-            cancellationToken
-        );
+        using HttpResponseMessage response = await _client.GetAsync(token, endpointUrl, cancellationToken);
         if (response.StatusCode == System.Net.HttpStatusCode.OK)
         {
             return await JsonSerializerPermissive.Deserialize<UserProfile>(response.Content, cancellationToken);

@@ -10,6 +10,9 @@ variables:
   # AZURE_SUBSCRIPTION_ID_PLATFORM_STAGING: ''
   # AZURE_SUBSCRIPTION_ID_PLATFORM_TEST: ''
 
+  # Variables that may be set in the pipeline
+  # SERVICE_OWNER_HOST_NAMES: '' # The other names of each service owner that has any, as JSON such as {"example-owner":["example-other"]}. Every app of a service owner on a runtime version answers on its own path on each of them.
+
   # Variables to be passed when triggering the pipeline
   # ALTINN_STUDIO_HOSTNAME: ''
   # APP_COMMIT_ID: ''
@@ -792,7 +795,8 @@ steps:
           --deployment-id "${DEPLOYMENT_ID}" \
           --build-id "${BUILD_BUILDID}" \
           --traceparent "${TRACEPARENT:-}" \
-          --tracestate "${TRACESTATE:-}"
+          --tracestate "${TRACESTATE:-}" \
+          ${SERVICE_OWNER_HOST_NAMES:+--service-owner-host-names "${SERVICE_OWNER_HOST_NAMES}"}
 
         echo "Rendered HelmRelease:"
         yq eval 'del(.spec.values.platformProxy)' "${FLUX_ARTIFACT_DIR}/${HELMRELEASE_FILE}"

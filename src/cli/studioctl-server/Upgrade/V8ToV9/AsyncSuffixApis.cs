@@ -8,10 +8,10 @@ namespace Altinn.Studio.Cli.Upgrade.V8ToV9;
 
 /// <summary>
 /// v9 drops the <c>Async</c> suffix from methods of the app library: the providers and services of options and data
-/// lists, <c>IExternalApiClient</c>, <c>IProcessExclusiveGateway.FilterAsync</c>, <c>ISecretsClient</c>,
-/// <c>JsonSerializerPermissive</c>, <c>ModelDeserializer</c> and <c>LayoutEvaluator.RemoveHiddenDataAsync</c>. The
-/// code of the app is renamed to match where the method is the library's. A method of the same name in .NET or another
-/// library keeps it.
+/// lists, <c>IExternalApiClient</c>, <c>IProcessExclusiveGateway.FilterAsync</c>, <c>JsonSerializerPermissive</c>,
+/// <c>ModelDeserializer</c> and <c>LayoutEvaluator.RemoveHiddenDataAsync</c>. The code of the app is renamed to match
+/// where the method is the library's. A method of the same name in .NET or another library keeps it. v9 has no
+/// <c>ISecretsClient</c>: <see cref="SecretsClientCalls"/> reads the secrets from configuration instead.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -33,13 +33,6 @@ internal sealed class AsyncSuffixApis : IMigration
     private const string RemoveHiddenData = "RemoveHiddenData";
     private const string RemoveHiddenDataAsync = "RemoveHiddenDataAsync";
 
-    private static readonly string[] _secretsClient =
-    [
-        "Altinn.App.Core.Internal.Secrets.ISecretsClient",
-        "Altinn.App.Core.Infrastructure.Clients.KeyVault.SecretsClient",
-        "Altinn.App.Core.Infrastructure.Clients.KeyVault.SecretsLocalClient",
-    ];
-
     private static readonly Dictionary<string, Renamed> _renamed = new(StringComparer.Ordinal)
     {
         ["DeserializeAsync"] = new(
@@ -60,7 +53,6 @@ internal sealed class AsyncSuffixApis : IMigration
             "GetCachedCodeListResponse",
             Interfaces: ["Altinn.App.Core.Features.Options.Altinn3LibraryCodeList.IAltinn3LibraryCodeListService"]
         ),
-        ["GetCertificateAsync"] = new("GetCertificate", Interfaces: _secretsClient[..1], Types: _secretsClient[1..]),
         ["GetDataListAsync"] = new(
             "GetDataList",
             Interfaces:
@@ -81,9 +73,7 @@ internal sealed class AsyncSuffixApis : IMigration
             "GetInstanceDataList",
             Interfaces: ["Altinn.App.Core.Features.IInstanceDataListProvider"]
         ),
-        ["GetKeyAsync"] = new("GetKey", Interfaces: _secretsClient[..1], Types: _secretsClient[1..]),
         ["GetOptionsAsync"] = new("GetOptions", Interfaces: ["Altinn.App.Core.Features.Options.IAppOptionsService"]),
-        ["GetSecretAsync"] = new("GetSecret", Interfaces: _secretsClient[..1], Types: _secretsClient[1..]),
         ["ReadOptionsFromFileAsync"] = new(
             "ReadOptionsFromFile",
             Interfaces: ["Altinn.App.Core.Features.Options.IAppOptionsFileHandler"]

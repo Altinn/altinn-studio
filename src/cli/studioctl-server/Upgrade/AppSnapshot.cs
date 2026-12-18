@@ -99,7 +99,7 @@ internal sealed class AppSnapshot
     /// <summary>The path of every file, in order.</summary>
     public IEnumerable<AppPath> Paths => _files.Values.Select(file => file.Path).Order();
 
-    /// <summary>What the files say about the app.</summary>
+    /// <summary>What the files say about the app, worked out once for the snapshot.</summary>
     public AppDescription Description => _description.Value;
 
     /// <summary>The file at a path, or <c>null</c> when the app has none.</summary>
@@ -214,14 +214,5 @@ internal sealed class AppSnapshot
                 .GetOrAdd(key, static (_, state) => new Lazy<object>(() => state.make(state.app)), (make, app: this))
                 .Value;
 
-    private AppDescription Describe()
-    {
-        var reader = new AppDescriptionReader();
-        foreach (var path in Paths)
-        {
-            if (reader.Needs(path))
-                reader.Read(path, _files[path.Value].Content.Bytes);
-        }
-        return reader.Build();
-    }
+    private AppDescription Describe() => AppDescriptionReader.Describe(Paths, path => _files[path.Value].Content.Bytes);
 }

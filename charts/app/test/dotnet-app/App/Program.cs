@@ -37,7 +37,10 @@ builder
 var app = builder.Build();
 File.WriteAllText(Path.GetTempFileName(), "written");
 app.Services.GetRequiredService<IDataProtectionProvider>().CreateProtector("e2e").Protect("written");
-app.MapGet("/health", () => "Healthy");
+foreach (string check in new[] { "startup", "ready", "live" })
+{
+    app.MapGet($"/health/{check}", () => "Healthy");
+}
 
 // The names go into the paths of requests to the platform, which the proxy sends with the app's key and token, so they
 // are only what an org or app name can be.

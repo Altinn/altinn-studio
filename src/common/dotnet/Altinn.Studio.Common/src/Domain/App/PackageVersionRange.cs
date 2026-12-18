@@ -114,6 +114,11 @@ internal sealed record PackageVersionRange
         return Lowest is not null && Lowest >= version ? Side.AtOrAbove : Side.Either;
     }
 
+    /// <summary>Whether any of the versions is at or after <paramref name="from"/> and before <paramref name="before"/>.</summary>
+    public bool Holds(SemanticVersion from, SemanticVersion before) =>
+        (Highest is null || (HighestIncluded ? Highest >= from : Highest > from))
+        && (Lowest is null || Lowest < before);
+
     // [1.0.0], [1.0.0,2.0.0), (,2.0.0], [1.0.0,) and the like.
     private static PackageVersionRange? Range(string text)
     {

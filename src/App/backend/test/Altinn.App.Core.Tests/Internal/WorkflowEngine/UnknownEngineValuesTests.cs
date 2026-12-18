@@ -135,7 +135,9 @@ public class UnknownEngineValuesSharedTests
     ) =>
         new(
             new HttpClient(new FixedResponseHandler(body, mediaType)),
-            Options.Create(new PlatformSettings { ApiWorkflowEngineEndpoint = "http://workflow-engine/api/v1/" }),
+            new TestOptionsMonitor<PlatformSettings>(
+                new PlatformSettings { ApiWorkflowEngineEndpoint = "http://workflow-engine/api/v1/" }
+            ),
             logger
         );
 

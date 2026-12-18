@@ -95,7 +95,8 @@ runs:
           }
 
           function targetRunArgs(path) {
-            const args = ['run', '--mode', 'process', '--detach', '--random-host-port', '--dev-frontend', '--startup-timeout', '60s', '--path', path];
+            // The test apps reference the libraries' projects, so their files don't show the runtime version.
+            const args = ['run', '--mode', 'process', '--detach', '--random-host-port', '--dev-frontend', '--startup-timeout', '60s', '--runtime-version', '9', '--path', path];
             if (skipAppBuild) {
               args.push('--skip-build');
             }

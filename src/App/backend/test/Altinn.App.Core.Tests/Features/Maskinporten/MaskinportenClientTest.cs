@@ -71,7 +71,7 @@ public class MaskinportenClientTests
                 services.Configure<MemoryCacheOptions>(options => options.Clock = fakeTimeProvider);
                 services.AddSingleton<TimeProvider>(fakeTimeProvider);
                 services.AddSingleton(fakeTimeProvider);
-                services.Configure<GeneralSettings>(options => options.HostName = hostName);
+                services.PostConfigure<GeneralSettings>(options => options.HostName = hostName);
 
                 if (configureMaskinporten)
                 {
@@ -98,7 +98,7 @@ public class MaskinportenClientTests
         ) =>
             new(
                 options,
-                App.Services.GetRequiredService<IOptions<PlatformSettings>>(),
+                App.Services.GetRequiredService<IOptionsMonitor<PlatformSettings>>(),
                 App.Services.GetRequiredService<IHttpClientFactory>(),
                 App.Services.GetRequiredService<HybridCache>(),
                 App.Services.GetRequiredService<IAppMetadata>(),
@@ -113,7 +113,7 @@ public class MaskinportenClientTests
         public MaskinportenClient ClientWithLogCapture(List<string> sink) =>
             new(
                 App.Services.GetRequiredService<IOptionsMonitor<MaskinportenSettings>>(),
-                App.Services.GetRequiredService<IOptions<PlatformSettings>>(),
+                App.Services.GetRequiredService<IOptionsMonitor<PlatformSettings>>(),
                 App.Services.GetRequiredService<IHttpClientFactory>(),
                 App.Services.GetRequiredService<HybridCache>(),
                 App.Services.GetRequiredService<IAppMetadata>(),
@@ -1026,9 +1026,11 @@ public class MaskinportenClientTests
     private static RuntimeEnvironment RuntimeEnvironmentFor(string hostName)
     {
         var generalSettings = new Mock<IOptionsMonitor<GeneralSettings>>();
-        generalSettings.Setup(x => x.CurrentValue).Returns(new GeneralSettings { HostName = hostName });
+        generalSettings
+            .Setup(x => x.CurrentValue)
+            .Returns(TestRuntimeConfiguration.Fill(new GeneralSettings { HostName = hostName }));
         var platformSettings = new Mock<IOptionsMonitor<PlatformSettings>>();
-        platformSettings.Setup(x => x.CurrentValue).Returns(new PlatformSettings());
+        platformSettings.Setup(x => x.CurrentValue).Returns(TestRuntimeConfiguration.PlatformSettings());
 
         return new RuntimeEnvironment(generalSettings.Object, platformSettings.Object);
     }

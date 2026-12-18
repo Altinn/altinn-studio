@@ -44,7 +44,7 @@ public sealed class ReleaseRecordTests
         )!;
 
         AcceptedRelease release = Assert
-            .IsType<ReleaseDecision.Accepted>(reader.Build().AcceptRelease(TestContract.Value))
+            .IsType<ReleaseDecision.Accepted>(reader.Build().AcceptRelease(TestContract.Value, TestContract.Owner))
             .Release;
 
         Assert.Equal(

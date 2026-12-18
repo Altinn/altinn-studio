@@ -11,6 +11,12 @@ public sealed class DockerfileImagesTests
 {
     private const string Id = "project.dockerfile";
 
+    // These apps have no project, so the step keeps the Dockerfile on Microsoft's images and says so.
+    private const string OnDotnetImages = "project.dockerfileOnDotnetImages";
+
+    private static IEnumerable<Finding> TagFindings(UpgradeStep step) =>
+        step.Findings.Where(finding => finding.Code != OnDotnetImages);
+
     private static Task<UpgradeRun> Run(TestApp app) => UpgradeRun.Of(app, V8ToV9Upgrade.Dockerfile());
 
     private static Task<UpgradeRun> Run(string dockerfile) =>
@@ -34,7 +40,7 @@ public sealed class DockerfileImagesTests
         var step = run.Step(Id);
         Assert.Equal(StepStatus.Completed, step.Status);
         Assert.Equal([AppPath.Parse(AppPaths.Dockerfile)], step.ChangedFiles);
-        var finding = Assert.Single(step.Findings);
+        var finding = Assert.Single(TagFindings(step));
         Assert.Equal((FindingKind.Changed, "project.imageTagUpdated"), (finding.Kind, finding.Code));
         Assert.Equal([1, 3], finding.Evidence.Select(site => site.Line));
     }
@@ -62,7 +68,7 @@ public sealed class DockerfileImagesTests
             """,
             run.Text(AppPaths.Dockerfile)
         );
-        var finding = Assert.Single(run.Step(Id).Findings);
+        var finding = Assert.Single(TagFindings(run.Step(Id)));
         Assert.Equal([2, 4], finding.Evidence.Select(site => site.Line));
     }
 
@@ -80,7 +86,7 @@ public sealed class DockerfileImagesTests
         var step = run.Step(Id);
         Assert.Equal(StepStatus.Completed, step.Status);
         Assert.Empty(step.ChangedFiles);
-        Assert.Empty(step.Findings);
+        Assert.Equal(OnDotnetImages, Assert.Single(step.Findings).Code);
     }
 
     [Fact]
@@ -107,7 +113,7 @@ public sealed class DockerfileImagesTests
         Assert.Equal(input, run.Text(AppPaths.Dockerfile));
         var step = run.Step(Id);
         Assert.Equal(StepStatus.Manual, step.Status);
-        var finding = Assert.Single(step.Findings);
+        var finding = Assert.Single(TagFindings(step));
         Assert.Equal((FindingKind.Manual, "project.noDotnetImage"), (finding.Kind, finding.Code));
     }
 

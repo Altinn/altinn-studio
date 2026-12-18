@@ -87,7 +87,7 @@ internal sealed class RedundantUsings : IMigration
     }
 
     // The blank line after the directives that were first would otherwise be the first line of the file.
-    private static CompilationUnitSyntax WithoutBlankLinesAtTheTop(CompilationUnitSyntax root)
+    internal static CompilationUnitSyntax WithoutBlankLinesAtTheTop(CompilationUnitSyntax root)
     {
         var first = root.GetFirstToken(includeZeroWidth: true);
         var blank = first.LeadingTrivia.TakeWhile(UsingDirectives.IsBlank).ToList();

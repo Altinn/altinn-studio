@@ -19,7 +19,8 @@ process state from the backend's API, and renders the forms for each step of the
 ## Development
 
 `yarn start` starts the dev server on port 8080. To run an app against it, use `studioctl run --dev-frontend` as
-[studioctl](../../cli/README.md#run-against-local-builds) describes. To serve a build instead,
+[studioctl](../../cli/README.md#run-against-local-builds) describes, and add `--runtime-version 9` for an app in
+[`src/test/apps`](../../test/apps), which references the libraries' projects. To serve a build instead,
 run `yarn serve 8080 -c-1`. Without `-c-1` the browser caches the old bundle for an hour after you rebuild.
 
 - Avoid `any` and type casts with `as`, and remove them where you can. CI counts the errors under the stricter
