@@ -116,6 +116,29 @@ public sealed class ObsoleteSettingsTests
     }
 
     [Theory]
+    [InlineData(
+        """{"PlatformSettings":{"ApiStorageEndpoint":"http://localhost:5101/storage/api/v1/","ApiPdfEndpoint":"http://localhost:5070/api/v1/"}}""",
+        """{"PlatformSettings":{"ApiStorageEndpoint":"http://localhost:5101/storage/api/v1/"}}"""
+    )]
+    [InlineData(
+        """{"PlatformSettings":{"ApiPdfEndpoint":"https://platform.altinn.no/pdf/api/v1/"},"Kept":1}""",
+        """{"Kept":1}"""
+    )]
+    public async Task RemovesTheAddressOfTheOldPdfServiceWhateverItSays(string settings, string expected)
+    {
+        var run = await UpgradeRun.Of(TestApp.Empty().WithFile(Settings, settings), new ObsoleteSettings());
+
+        Assert.Equal(expected, run.Text(Settings));
+        var finding = Assert.Single(run.Step(Id).Findings);
+        Assert.Equal(("settings.unread", FindingKind.Changed), (finding.Code, finding.Kind));
+        Assert.Equal("PlatformSettings:ApiPdfEndpoint", Assert.Single(finding.Evidence).Symbol);
+
+        var again = await UpgradeRun.Of(TestApp.Empty().WithFile(Settings, expected), new ObsoleteSettings());
+        Assert.Equal(expected, again.Text(Settings));
+        Assert.Empty(again.Step(Id).Findings);
+    }
+
+    [Theory]
     [InlineData("""{"AppSettings":{"EnforceDataTypeTaskIdentity":true}}""")]
     [InlineData(
         """{"AppSettings":{"Hostname":"altinn3local.no"},"MyIntegration":{"HostName":"example.com"},"MySettings":{"JsonObjectInDataResponse":true}}"""
