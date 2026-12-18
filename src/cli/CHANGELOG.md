@@ -9,6 +9,8 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ## [Unreleased]
 
+## [0.1.0-preview.37] - 2026-12-18
+
 ### Added
 
 - `studioctl app upgrade v9` removes the subscription key from the app's settings and code, and lists the platform access token, `JWTCookieAuthentication` and claim type code to change, with what to write instead. ([#21765](https://github.com/Altinn/altinn-studio/issues/21765))
