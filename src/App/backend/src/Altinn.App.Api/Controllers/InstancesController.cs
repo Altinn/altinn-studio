@@ -2157,7 +2157,7 @@ public class InstancesController : ControllerBase
 
     /// <summary>
     /// The kind of identifier <see cref="LookupParty"/> looks the instance owner up by, and its value when it identifies
-    /// no person: a party id, an organisation number or an organisation URN.
+    /// no person: a party id, an organization number or an organization URN.
     /// </summary>
     private static (string Kind, string? Identifier) InstanceOwnerLookup(InstanceOwner? instanceOwner) =>
         instanceOwner switch
