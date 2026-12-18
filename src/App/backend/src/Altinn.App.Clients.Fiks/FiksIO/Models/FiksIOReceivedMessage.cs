@@ -203,9 +203,10 @@ public sealed record FiksIOMessageResponder
     public async Task Nack() => await _svarSender.NackAsync();
 
     /// <summary>
-    /// Acknowledge that the message could not be consumed and request to put it back in the queue to be consumed again.
+    /// Put the message back in the queue to be consumed again. Each requeue counts as a delivery attempt: once
+    /// Fiks IO's delivery limit is reached, the message is dead-lettered and the sender receives an error message.
     /// </summary>
-    public async Task NackWithRequeue() => await _svarSender.NackWithRequeueAsync();
+    public async Task RejectWithRequeue() => await _svarSender.RejectWithRequeueAsync();
 
     private ISvarSender _svarSender { get; init; }
 

@@ -176,7 +176,19 @@ internal sealed class FiksIOClient : IFiksIOClient
         // an expired integration secret, a Maskinporten outage. Retiring the incumbent first would leave a disposed
         // client behind on every such failure, throwing away a connection that still works because a replacement
         // could not be built.
-        var replacement = await _fiksIOClientFactory.CreateClient(fiksConfiguration).WaitAsync(cancellationToken);
+        var creation = _fiksIOClientFactory.CreateClient(fiksConfiguration);
+        IExternalFiksIOClient replacement;
+        try
+        {
+            replacement = await creation.WaitAsync(cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Creation goes on without the caller, and its client would hold an AMQP connection nobody uses.
+            _ = DisposeWhenCreated(creation);
+            throw;
+        }
+
         var retired = _fiksIoClient;
         _fiksIoClient = replacement;
 
@@ -201,6 +213,22 @@ internal sealed class FiksIOClient : IFiksIOClient
         catch (Exception e)
         {
             _logger.LogWarning(e, "Failed to dispose the previous Fiks IO client: {ErrorMessage}", e.Message);
+        }
+    }
+
+    private async Task DisposeWhenCreated(Task<IExternalFiksIOClient> creation)
+    {
+        try
+        {
+            await (await creation).DisposeAsync();
+        }
+        catch (Exception e)
+        {
+            _logger.LogWarning(
+                e,
+                "A Fiks IO client created after its caller gave up failed to start or to dispose: {ErrorMessage}",
+                e.Message
+            );
         }
     }
 

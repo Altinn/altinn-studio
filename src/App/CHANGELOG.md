@@ -12,6 +12,12 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Changed
 
+- Fiks Arkiv: when the workflow engine or signing is unavailable, the app keeps retrying an archive reply for up to 2 minutes before it hands the message back to Fiks IO. Fiks IO now counts each return, and after three it dead-letters the reply and sends the archive a `serverfeil` message. ([#22698](https://github.com/Altinn/altinn-studio/pull/22698))
+- Fiks Arkiv: in production, an archive reply the app cannot read, for example when its Dokumentlager download fails or the private key does not match, is retried the same way for up to 2 minutes and then handed back. Before, it stayed unacknowledged until the app reconnected to Fiks IO. ([#22698](https://github.com/Altinn/altinn-studio/pull/22698))
+- Fiks Arkiv: file names the Fiks IO package refuses are changed before sending. The folder part is dropped, `\` and a drive prefix such as `C:` become `_`, and `mimetype`, `META-INF`, `.` and `..` get the data type's name. A document named `arkivmelding.xml` is numbered. The archive record names the files as sent. ([#22698](https://github.com/Altinn/altinn-studio/pull/22698))
+- Fiks Arkiv: a message the Fiks IO client refuses, such as one with a file name from a custom payload generator, fails the step at once. A recipient account id of all zeros ends the task through `errorHandling`, like an unknown recipient. A NotFound answer from the send API is retried instead of ending the task. ([#22698](https://github.com/Altinn/altinn-studio/pull/22698))
+- Fiks IO: at startup the app reads its account's public key from the Fiks IO catalog and logs an error if its private key does not match. If the catalog host does not answer, connecting waits up to 100 seconds before it goes on. ([#22698](https://github.com/Altinn/altinn-studio/pull/22698))
+- Breaking: `FiksIOMessageResponder.NackWithRequeue` is renamed `RejectWithRequeue`. Each requeue counts toward Fiks IO's delivery limit. ([#22698](https://github.com/Altinn/altinn-studio/pull/22698))
 - Breaking: The v9 app libraries now name spans by area and operation, such as `process.get_next_elements`. Update queries, dashboards and alerts to match the new names and keep the old names for v8 apps. ([Span name mapping](https://github.com/Altinn/altinn-studio/pull/22686), [#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 
 ### Removed
@@ -22,6 +28,10 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
   - `UserActionResult.AddUpdatedDataModel`: `context.DataMutator.ReplaceFormData`
   - `UserHelper`: `IAuthenticationContext`
   - `ValidationIssue.CustomTextParams`: `CustomTextParameters`
+
+### Security
+
+- `Altinn.App.Clients.Fiks` no longer pulls in System.Security.Cryptography.Xml and System.Security.Cryptography.Pkcs 10.0.10, which have known vulnerabilities ([GHSA-7hqp-7c5m-4vq6](https://github.com/advisories/GHSA-7hqp-7c5m-4vq6), [GHSA-c399-9853-6jmj](https://github.com/advisories/GHSA-c399-9853-6jmj), [GHSA-r955-8q5j-3h83](https://github.com/advisories/GHSA-r955-8q5j-3h83), [GHSA-846f-f764-76mx](https://github.com/advisories/GHSA-846f-f764-76mx), [GHSA-2fmv-rv2c-59x7](https://github.com/advisories/GHSA-2fmv-rv2c-59x7)). ([#22698](https://github.com/Altinn/altinn-studio/pull/22698))
 
 ## [9.0.0-preview.19] - 2026-12-18
 
