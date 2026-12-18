@@ -10,6 +10,8 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ## [Unreleased]
 
+## [9.0.0-preview.19] - 2026-12-18
+
 ### Added
 
 - `deployment/app.yaml` sets the app's workload identity (`identity`), more paths into the app on its service owner's host outside `/<org>/` and the runtime's paths (`routes`), the timings of its health checks (`health`), and how long it has to stop (`shutdown`). `scaling.vertical.fixed` sets the CPU and memory each replica is guaranteed. Each can differ per environment. ([#22654](https://github.com/Altinn/altinn-studio/pull/22654))
@@ -53,7 +55,6 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 ### Security
 
 - `IAuthenticationContext.Current` and the token the libraries forward to the platform are the caller the request was authenticated as. When the bearer token and the runtime cookie belong to different users, all three follow the bearer token. A runtime cookie in chunks works, and a `.ALTINNTOKEN` cookie no longer authenticates. ([#22656](https://github.com/Altinn/altinn-studio/pull/22656))
-- The libraries' own logs no longer contain national identity numbers, the values of party URNs, platform request and response bodies, or the file names of Fiks Arkiv payloads. A failed platform call logs its status code. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 - The libraries' own logs no longer contain national identity numbers, usernames, email addresses, the values of party URNs, signees, sign documents, platform request and response bodies, or Fiks Arkiv archive records. A failed platform call or party lookup logs its status code. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 
 ## [9.0.0-preview.18] - 2026-12-16
