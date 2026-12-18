@@ -45,36 +45,36 @@ partial class Telemetry
 
     internal Activity? StartGetInstanceByGuidActivity(Guid? instanceGuid = null)
     {
-        var activity = LibraryActivitySource.StartActivity($"{Prefix}.GetInstanceByGuid");
+        var activity = LibraryActivitySource.StartActivity("instance.get_by_guid");
         activity?.SetInstanceId(instanceGuid);
         return activity;
     }
 
     internal Activity? StartGetInstanceByInstanceActivity(Guid? instanceGuid = null)
     {
-        var activity = LibraryActivitySource.StartActivity($"{Prefix}.GetInstanceByInstance");
+        var activity = LibraryActivitySource.StartActivity("instance.refresh");
         activity?.SetInstanceId(instanceGuid);
         return activity;
     }
 
     internal Activity? StartGetInstancesActivity(Guid? instanceGuid = null)
     {
-        var activity = LibraryActivitySource.StartActivity($"{Prefix}.GetInstances");
+        var activity = LibraryActivitySource.StartActivity("instance.list");
         activity?.SetInstanceId(instanceGuid);
         return activity;
     }
 
-    internal Activity? StartQueryInstancesActivity() => LibraryActivitySource.StartActivity($"{Prefix}.Query");
+    internal Activity? StartQueryInstancesActivity() => LibraryActivitySource.StartActivity("instance.query");
 
     internal Activity? StartCreateInstanceActivity()
     {
-        var activity = LibraryActivitySource.StartActivity($"{Prefix}.Create");
+        var activity = LibraryActivitySource.StartActivity("instance.create");
         return activity;
     }
 
     internal Activity? StartDeleteInstanceActivity(Guid instanceGuid, int instanceOwnerPartyId)
     {
-        var activity = LibraryActivitySource.StartActivity($"{Prefix}.Delete");
+        var activity = LibraryActivitySource.StartActivity("instance.delete");
         activity?.SetInstanceId(instanceGuid);
         activity?.SetInstanceOwnerPartyId(instanceOwnerPartyId);
         return activity;
@@ -82,7 +82,7 @@ partial class Telemetry
 
     internal Activity? StartUpdateProcessActivity(Instance instance, int eventCount = 0)
     {
-        var activity = LibraryActivitySource.StartActivity($"{Prefix}.UpdateProcess");
+        var activity = LibraryActivitySource.StartActivity("instance.update_process");
         activity?.SetInstanceId(instance);
         activity?.SetTag(Labels.InstanceEventsCount, eventCount);
         return activity;
@@ -90,7 +90,7 @@ partial class Telemetry
 
     internal Activity? StartCompleteConfirmationActivity(Guid instanceGuid, int instanceOwnerPartyId)
     {
-        var activity = LibraryActivitySource.StartActivity($"{Prefix}.CompleteConfirmation");
+        var activity = LibraryActivitySource.StartActivity("instance.complete_confirmation");
         activity?.SetInstanceId(instanceGuid);
         activity?.SetInstanceOwnerPartyId(instanceOwnerPartyId);
         return activity;
@@ -98,7 +98,7 @@ partial class Telemetry
 
     internal Activity? StartUpdateReadStatusActivity(Guid instanceGuid, int instanceOwnerPartyId)
     {
-        var activity = LibraryActivitySource.StartActivity($"{Prefix}.UpdateReadStatus");
+        var activity = LibraryActivitySource.StartActivity("instance.update_read_status");
         activity?.SetInstanceId(instanceGuid);
         activity?.SetInstanceOwnerPartyId(instanceOwnerPartyId);
         return activity;
@@ -106,7 +106,7 @@ partial class Telemetry
 
     internal Activity? StartUpdateSubStatusActivity(Guid instanceGuid, int instanceOwnerPartyId)
     {
-        var activity = LibraryActivitySource.StartActivity($"{Prefix}.UpdateSubStatus");
+        var activity = LibraryActivitySource.StartActivity("instance.update_sub_status");
         activity?.SetInstanceId(instanceGuid);
         activity?.SetInstanceOwnerPartyId(instanceOwnerPartyId);
         return activity;
@@ -114,7 +114,7 @@ partial class Telemetry
 
     internal Activity? StartUpdatePresentationTextActivity(Guid instanceGuid, int instanceOwnerPartyId)
     {
-        var activity = LibraryActivitySource.StartActivity($"{Prefix}.UpdatePresentationText");
+        var activity = LibraryActivitySource.StartActivity("instance.update_presentation_text");
         activity?.SetInstanceId(instanceGuid);
         activity?.SetInstanceOwnerPartyId(instanceOwnerPartyId);
         return activity;
@@ -122,7 +122,7 @@ partial class Telemetry
 
     internal Activity? StartUpdateDataValuesActivity(Guid instanceGuid, int instanceOwnerPartyId)
     {
-        var activity = LibraryActivitySource.StartActivity($"{Prefix}.UpdateDataValues");
+        var activity = LibraryActivitySource.StartActivity("instance.update_data_values");
         activity?.SetInstanceId(instanceGuid);
         activity?.SetInstanceOwnerPartyId(instanceOwnerPartyId);
         return activity;
@@ -130,8 +130,6 @@ partial class Telemetry
 
     internal static class Instances
     {
-        internal const string Prefix = "Instance";
-
         internal static readonly string MetricNameInstancesCreated = Metrics.CreateLibName("instances.created");
         internal static readonly string MetricNameInstancesCompleted = Metrics.CreateLibName("instances.completed");
         internal static readonly string MetricNameInstancesDeleted = Metrics.CreateLibName("instances.deleted");

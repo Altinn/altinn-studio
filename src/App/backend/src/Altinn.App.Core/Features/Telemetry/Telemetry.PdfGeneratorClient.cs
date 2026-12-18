@@ -6,7 +6,7 @@ partial class Telemetry
 {
     internal Activity? StartGeneratePdfClientActivity()
     {
-        var activity = LibraryActivitySource.StartActivity("PdfGeneratorClient.GeneratePdf");
+        var activity = LibraryActivitySource.StartActivity("pdf.request_generation");
         return activity;
     }
 }

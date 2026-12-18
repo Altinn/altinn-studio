@@ -176,7 +176,6 @@ async def run_once(state: AgentState, event_sink: EventSink | None = None):
                 "span_type": "AGENT",
                 "full_goal_length": len(str(state.user_goal)),
                 "session_id": str(state.session_id),
-                "developer": state.developer,
                 "app_name": state.app_name,
                 "repo_owner": state.repo_owner,
             },

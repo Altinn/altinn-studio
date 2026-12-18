@@ -2,7 +2,7 @@
   telemetry: {
     Activities: [
       {
-        Name: Validation.RunValidator,
+        Name: validation.run_validator,
         IdFormat: W3C,
         Tags: [
           {
@@ -21,7 +21,7 @@
         HasParent: true
       },
       {
-        Name: Validation.ValidateInstanceAtTask,
+        Name: validation.validate_instance_at_task,
         IdFormat: W3C,
         Tags: [
           {

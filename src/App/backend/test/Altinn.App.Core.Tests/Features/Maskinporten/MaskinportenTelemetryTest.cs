@@ -22,11 +22,11 @@ public class MaskinportenTelemetryTest
         new()
         {
             {
-                "Maskinporten.GetAccessToken",
+                "maskinporten.get_access_token",
                 static (sink, request) => sink.Object.StartGetAccessTokenActivity("client-id", request)
             },
             {
-                "Maskinporten.GetAltinnExchangedAccessToken",
+                "maskinporten.get_altinn_exchanged_access_token",
                 static (sink, request) => sink.Object.StartGetAltinnExchangedAccessTokenActivity("client-id", request)
             },
         };

@@ -10,6 +10,10 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ## [Unreleased]
 
+### Changed
+
+- Breaking: The v9 app libraries now name spans by area and operation, such as `process.get_next_elements`. Update queries, dashboards and alerts to match the new names and keep the old names for v8 apps. ([Span name mapping](https://github.com/Altinn/altinn-studio/pull/22686), [#19775](https://github.com/Altinn/altinn-studio/issues/19775))
+
 ### Fixed
 
 - The page of a service task no longer shows "Ukjent feil" when the task saves data while the page loads. The page and `GET .../validate` now read the data again, up to five times in all, before they answer 409. ([#22664](https://github.com/Altinn/altinn-studio/pull/22664))
@@ -48,6 +52,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - `altinn.app_lib.data.patched` counts form data patches, with `error.type` on the ones that fail. It had recorded nothing since 8.5. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 - A request's span carries the instance's `altinn.instance.guid`, so searching traces by instance also finds the request that worked on it. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 - Rendering a PDF no longer saves what `ProcessDataRead` changed in a subform entry. ([#22259](https://github.com/Altinn/altinn-studio/issues/22259))
+- The process again handles data types with `actionRequiredToRead`. At task start, calculations run on the data elements the app creates. At task end, hidden data, shadow fields and `AltinnRowId` are removed, and the `saveToDataType` copy is made. ([#22257](https://github.com/Altinn/altinn-studio/issues/22257))
 
 ### Removed
 

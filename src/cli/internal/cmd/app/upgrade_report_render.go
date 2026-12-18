@@ -23,7 +23,7 @@ func PrintUpgradeResult(out *ui.Output, result studioctlserver.AppUpgradeResult)
 	printUpgradeVerdict(out, result)
 }
 
-// renderUpgradeSteps prints the steps studioctl-server reported: one line per message, with its status
+// renderUpgradeSteps prints the steps studioctl-server reported: each message with its status
 // label and the migration step it belongs to. For example:
 //
 //	OK    Project file  Altinn.App packages set to 9.0.1
@@ -55,6 +55,7 @@ func renderUpgradeSteps(out *ui.Output, steps []studioctlserver.AppUpgradeStep) 
 				}
 				table.Row(labelCell, stepNameCell, ui.Cell{Text: line, Style: textStyle})
 			}
+			renderUpgradeLocations(table, message)
 		}
 	}
 
@@ -67,6 +68,27 @@ func renderUpgradeSteps(out *ui.Output, steps []studioctlserver.AppUpgradeStep) 
 		summary := ui.NewTable(ui.NewColumn(""))
 		summary.Row(ui.Dim(fmt.Sprintf("%d %s had nothing to change", skipped, noun)))
 		out.RenderTable(summary)
+	}
+}
+
+// Show where to act without listing every successful edit and staged file again.
+func renderUpgradeLocations(table *ui.Table, message studioctlserver.AppUpgradeMessage) {
+	if message.Status != studioctlserver.AppUpgradeStatusTodo &&
+		message.Status != studioctlserver.AppUpgradeStatusWarn &&
+		message.Status != studioctlserver.AppUpgradeStatusFail {
+		return
+	}
+	for _, at := range message.Evidence {
+		location := at.Path
+		if at.Line > 0 {
+			location += fmt.Sprintf(":%d", at.Line)
+		}
+		if at.Symbol != "" {
+			location += "  " + at.Symbol
+		}
+		if at.Line > 0 || at.Symbol != "" || !strings.Contains(message.Text, location) {
+			table.Row(ui.Empty(), ui.Empty(), ui.Text("  "+location))
+		}
 	}
 }
 

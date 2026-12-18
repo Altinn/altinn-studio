@@ -17,8 +17,6 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { here, run } from '../images.mjs';
 import {
-  provisionedFile,
-  runtimeConfiguration,
   setup,
   startupValues,
   writeRuntimeDirectory,
@@ -126,22 +124,7 @@ try {
   const environment = startupValues(deploy);
   const mounted = environment.ALTINN_RUNTIME_DIRECTORY;
 
-  // The setup of the libraries before 9.0.0-preview.19, which have no runtime version: the provisioned secrets in the
-  // directory RUNTIME_APP_SECRETS_DIR names, and the runtime configuration as environment variables. Remove it once
-  // the template is on 9.0.0-preview.19 or later.
-  Object.assign(environment, {
-    RUNTIME_APP_SECRETS_DIR: `${mounted}/${setup.runtimeDirectory.provisionedSecrets.name}`,
-    RUNTIME_APP_SECRETS_MASKINPORTEN_FILENAME: provisionedFile('MaskinportenSettings'),
-    RUNTIME_APP_SECRETS_APPCODES_FILENAME: provisionedFile('AppCodes'),
-  });
-  for (const { name, value } of runtimeConfiguration(deploy.environment))
-    environment[name.replaceAll(':', '__')] = value;
-  // The libraries before 9.0.0-rc.1 answer the health checks only on /health. Remove it with the setup above.
-  const startupPath = /"Altinn\.App\.Api" Version="9\.0\.0-preview\./.test(
-    readFileSync(join(work, 'app', 'App', 'App.csproj'), 'utf8'),
-  )
-    ? '/health'
-    : setup.health.startup.path;
+  const startupPath = setup.health.startup.path;
 
   const port = setup.ports.find((candidate) => candidate.name === 'http').port;
   run(

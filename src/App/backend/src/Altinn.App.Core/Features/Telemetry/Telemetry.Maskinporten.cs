@@ -27,14 +27,14 @@ partial class Telemetry
 
     internal Activity? StartGetAccessTokenActivity(string clientId, MaskinportenTokenRequest request)
     {
-        var activity = LibraryActivitySource.StartActivity("Maskinporten.GetAccessToken");
+        var activity = LibraryActivitySource.StartActivity("maskinporten.get_access_token");
         SetRequestTags(activity, clientId, request);
         return activity;
     }
 
     internal Activity? StartGetAltinnExchangedAccessTokenActivity(string clientId, MaskinportenTokenRequest request)
     {
-        var activity = LibraryActivitySource.StartActivity("Maskinporten.GetAltinnExchangedAccessToken");
+        var activity = LibraryActivitySource.StartActivity("maskinporten.get_altinn_exchanged_access_token");
         SetRequestTags(activity, clientId, request);
         return activity;
     }
