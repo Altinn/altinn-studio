@@ -1,8 +1,11 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Text.Json;
 using Altinn.App.Core.Internal;
+using Altinn.App.Core.Internal.Runtime;
+using Microsoft.Extensions.Configuration.Memory;
 
 namespace Altinn.App.Api.Extensions;
 
@@ -10,14 +13,16 @@ namespace Altinn.App.Api.Extensions;
 /// <para>Imports the environment studioctl would have given the app, for an app studioctl did not start. Every
 /// local run of a v9 app is configured by studioctl; when <c>studioctl app run</c> is not the parent process -
 /// <c>dotnet run</c>, an IDE - this runs <c>studioctl app env --json</c> for the project and adds what it
-/// prints to the app's configuration, so the app is configured the same way either way.</para>
+/// prints to the app's configuration, so the app is configured the same way either way. It names the runtime version
+/// the libraries implement, <see cref="RuntimeContract.Version"/>, since the running libraries are the ones the
+/// app references: studioctl then gives that version's setup to an app whose files don't show the libraries' version,
+/// such as one that references their projects, and refuses an app whose files show another.</para>
 /// <para>Development only, and skipped when <see cref="StudioctlAppEnvironment.AppRunKey"/> is already in the
 /// process environment. A studioctl that is missing or fails leaves the configuration as it was, apart from
 /// <see cref="StudioctlAppEnvironment.ImportFailureKey"/>, which says why: an app is free to run on its own
-/// configuration, and when it cannot, the startup check that finds a value missing names the reason, in
-/// studioctl's own words where it gave any. What the libraries read out of what is imported is
-/// <see cref="StudioctlAppEnvironment"/>'s own key, and the <c>RUNTIME_APP_*</c> variables that say where the
-/// platform provisioned the app's secrets.</para>
+/// configuration, and when it cannot, the startup check that finds the runtime directory missing names the reason,
+/// in studioctl's own words where it gave any. What the libraries read out of what is imported is
+/// <see cref="StudioctlAppEnvironment"/>'s own key, and <see cref="RuntimeDirectory.VariableName"/>.</para>
 /// </summary>
 internal static class StudioctlLocalConfiguration
 {
@@ -35,6 +40,13 @@ internal static class StudioctlLocalConfiguration
             return;
         }
 
+        // Runs at most once per configuration: both AddAltinnAppServices, which needs the OTLP endpoint, and
+        // ConfigureAppWebHost ask for it, in whichever order the app's Program.cs calls them.
+        if (configBuilder.Sources.OfType<StudioctlConfigurationSource>().Any())
+        {
+            return;
+        }
+
         string contentRootPath = hostEnvironment.ContentRootPath;
         StudioctlImport import;
         try
@@ -46,12 +58,20 @@ internal static class StudioctlLocalConfiguration
             import = StudioctlImport.Failed($"'studioctl app env' could not be run: {ex.Message}");
         }
 
-        configBuilder.AddInMemoryCollection(
-            import.Failure is { } failure
-                ? new Dictionary<string, string?> { [StudioctlAppEnvironment.ImportFailureKey] = failure }
-                : NormalizeConfigurationKeys(import.Values)
+        configBuilder.Add(
+            new StudioctlConfigurationSource
+            {
+                InitialData = import.Failure is { } failure
+                    ? new Dictionary<string, string?> { [StudioctlAppEnvironment.ImportFailureKey] = failure }
+                    : NormalizeConfigurationKeys(import.Values),
+            }
         );
     }
+
+    /// <summary>
+    /// The environment imported from studioctl, as a source of its own so that the import happens once.
+    /// </summary>
+    private sealed class StudioctlConfigurationSource : MemoryConfigurationSource;
 
     internal static bool ShouldAdd(IHostEnvironment? hostEnvironment)
     {
@@ -156,6 +176,8 @@ internal static class StudioctlLocalConfiguration
         startInfo.ArgumentList.Add("app");
         startInfo.ArgumentList.Add("env");
         startInfo.ArgumentList.Add("--json");
+        startInfo.ArgumentList.Add("--runtime-version");
+        startInfo.ArgumentList.Add(RuntimeContract.Version.ToString(CultureInfo.InvariantCulture));
         startInfo.ArgumentList.Add("--project");
         startInfo.ArgumentList.Add(projectOrRootPath);
         // studioctl colors its errors whenever NO_COLOR is unset, also into a pipe, and the app shows them as text.

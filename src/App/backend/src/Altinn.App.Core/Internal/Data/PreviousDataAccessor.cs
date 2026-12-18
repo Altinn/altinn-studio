@@ -1,12 +1,12 @@
 using System.Collections.Concurrent;
 using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Features;
-using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Helpers.Serialization;
-using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Expressions;
 using Altinn.App.Core.Internal.Texts;
 using Altinn.App.Core.Models;
+using Altinn.App.Core.Models.Expressions;
+using Altinn.App.Core.Models.Layout;
 using Altinn.Platform.Storage.Interface.Models;
 
 namespace Altinn.App.Core.Internal.Data;
@@ -22,7 +22,6 @@ namespace Altinn.App.Core.Internal.Data;
 internal class PreviousDataAccessor : IInstanceDataAccessor
 {
     private readonly IInstanceDataAccessor _dataAccessor;
-    private readonly IAppResources _appResources;
     private readonly ModelSerializationService _modelSerializationService;
     private readonly FrontEndSettings _frontEndSettings;
     private readonly ITranslationService _translationService;
@@ -33,7 +32,6 @@ internal class PreviousDataAccessor : IInstanceDataAccessor
 
     public PreviousDataAccessor(
         IInstanceDataAccessor dataAccessor,
-        IAppResources appResources,
         ITranslationService translationService,
         ModelSerializationService modelSerializationService,
         FrontEndSettings frontEndSettings,
@@ -41,7 +39,6 @@ internal class PreviousDataAccessor : IInstanceDataAccessor
     )
     {
         _dataAccessor = dataAccessor;
-        _appResources = appResources;
         _translationService = translationService;
         _modelSerializationService = modelSerializationService;
         _frontEndSettings = frontEndSettings;
@@ -58,6 +55,16 @@ internal class PreviousDataAccessor : IInstanceDataAccessor
     public IReadOnlyCollection<DataType> DataTypes => _dataAccessor.DataTypes;
 
     public string? TaskId => _dataAccessor.TaskId;
+
+    LayoutModel? IInstanceDataAccessor.Layout => _dataAccessor.Layout;
+
+    /// <inheritdoc />
+    public Task<string?> TranslateTextKey(
+        string key,
+        ComponentContext? context = null,
+        Dictionary<string, string>? customTextParameters = null
+    ) => _translationService.TranslateTextKey(key, this, context, customTextParameters);
+
     public string? Language => _dataAccessor.Language;
 
     public IReadOnlyDictionary<DataType, StorageAuthenticationMethod> AuthenticationMethodOverrides =>
@@ -97,16 +104,9 @@ internal class PreviousDataAccessor : IInstanceDataAccessor
         return data.Copy();
     }
 
-    public IInstanceDataAccessor GetCleanAccessor(RowRemovalOption rowRemovalOption = RowRemovalOption.SetToNull)
+    public ICleanInstanceDataAccessor GetCleanAccessor()
     {
-        return new CleanInstanceDataAccessor(
-            this,
-            _appResources,
-            _translationService,
-            _frontEndSettings,
-            rowRemovalOption,
-            _telemetry
-        );
+        return new CleanInstanceDataAccessor(this, _translationService, _frontEndSettings, _telemetry);
     }
 
     public IInstanceDataAccessor GetPreviousDataAccessor()

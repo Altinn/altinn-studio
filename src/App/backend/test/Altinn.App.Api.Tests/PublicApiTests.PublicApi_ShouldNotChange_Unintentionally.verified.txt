@@ -278,7 +278,7 @@ namespace Altinn.App.Api.Controllers
     [Microsoft.AspNetCore.Mvc.Route("{org}/{app}")]
     public class HomeController : Microsoft.AspNetCore.Mvc.Controller
     {
-        public HomeController(System.IServiceProvider serviceProvider, Microsoft.AspNetCore.Antiforgery.IAntiforgery antiforgery, Microsoft.Extensions.Options.IOptions<Altinn.App.Core.Configuration.PlatformSettings> platformSettings, Microsoft.AspNetCore.Hosting.IWebHostEnvironment env, Microsoft.Extensions.Options.IOptions<Altinn.App.Core.Configuration.AppSettings> appSettings, Altinn.App.Core.Internal.App.IAppResources appResources, Altinn.App.Core.Internal.App.IAppMetadata appMetadata, Altinn.App.Core.Models.AppIdentifier appId, Microsoft.Extensions.Logging.ILogger<Altinn.App.Api.Controllers.HomeController> logger) { }
+        public HomeController(System.IServiceProvider serviceProvider, Microsoft.AspNetCore.Antiforgery.IAntiforgery antiforgery, Microsoft.AspNetCore.Hosting.IWebHostEnvironment env, Microsoft.Extensions.Options.IOptions<Altinn.App.Core.Configuration.AppSettings> appSettings, Altinn.App.Core.Internal.App.IAppResources appResources, Altinn.App.Core.Internal.App.IAppMetadata appMetadata, Altinn.App.Core.Models.AppIdentifier appId, Microsoft.Extensions.Logging.ILogger<Altinn.App.Api.Controllers.HomeController> logger) { }
         [Microsoft.AspNetCore.Mvc.HttpGet]
         [Microsoft.AspNetCore.Mvc.Route("")]
         [Microsoft.AspNetCore.Mvc.Route("instance-selection")]
@@ -326,6 +326,7 @@ namespace Altinn.App.Api.Controllers
                     Microsoft.Extensions.Hosting.IHostEnvironment env,
                     Altinn.App.Core.Helpers.Serialization.ModelSerializationService serializationService,
                     Altinn.App.Core.Internal.Texts.ITranslationService translationService,
+                    Altinn.App.Core.Internal.Auth.IAuthorizationService authorizationService,
                     System.IServiceProvider serviceProvider) { }
         [Microsoft.AspNetCore.Authorization.Authorize(Policy="InstanceComplete")]
         [Microsoft.AspNetCore.Mvc.HttpPost("{instanceOwnerPartyId:int}/{instanceGuid:guid}/complete")]
@@ -721,7 +722,6 @@ namespace Altinn.App.Api.Controllers
         public WorkflowEngineCallbackController(System.IServiceProvider serviceProvider, Microsoft.Extensions.Logging.ILogger<Altinn.App.Api.Controllers.WorkflowEngineCallbackController> logger, Altinn.App.Core.Features.Telemetry? telemetry = null) { }
         [Microsoft.AspNetCore.Mvc.HttpPost("{commandKey}")]
         [Microsoft.AspNetCore.Mvc.ProducesResponseType(typeof(Altinn.App.Core.Internal.WorkflowEngine.Models.AppCommand.AppCallbackResponse), 200)]
-        [Microsoft.AspNetCore.Mvc.ProducesResponseType(typeof(Microsoft.AspNetCore.Mvc.ProblemDetails), 404)]
         [Microsoft.AspNetCore.Mvc.ProducesResponseType(typeof(Microsoft.AspNetCore.Mvc.ProblemDetails), 409)]
         [Microsoft.AspNetCore.Mvc.ProducesResponseType(typeof(Microsoft.AspNetCore.Mvc.ProblemDetails), 422)]
         [Microsoft.AspNetCore.Mvc.ProducesResponseType(typeof(Microsoft.AspNetCore.Mvc.ProblemDetails), 500)]
@@ -738,10 +738,6 @@ namespace Altinn.App.Api.Controllers.Conventions
 }
 namespace Altinn.App.Api.Extensions
 {
-    public static class HostBuilderExtensions
-    {
-        public static void AddAzureKeyVaultAsConfigProvider(this Microsoft.Extensions.Hosting.IHostApplicationBuilder builder) { }
-    }
     public static class HttpClientBuilderExtensions
     {
         public static Microsoft.Extensions.DependencyInjection.IHttpClientBuilder UseMaskinportenAltinnAuthorization(this Microsoft.Extensions.DependencyInjection.IHttpClientBuilder builder, Altinn.App.Core.Features.Maskinporten.Models.MaskinportenTokenRequest request) { }
@@ -825,14 +821,6 @@ namespace Altinn.App.Api.Infrastructure.Filters
         protected virtual bool ShouldValidate(Microsoft.AspNetCore.Mvc.Filters.AuthorizationFilterContext context) { }
     }
 }
-namespace Altinn.App.Api.Infrastructure.Health
-{
-    public class HealthCheck : Microsoft.Extensions.Diagnostics.HealthChecks.IHealthCheck
-    {
-        public HealthCheck() { }
-        public System.Threading.Tasks.Task<Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckResult> CheckHealthAsync(Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckContext context, System.Threading.CancellationToken cancellationToken = default) { }
-    }
-}
 namespace Altinn.App.Api.Infrastructure.Middleware
 {
     public class SecurityHeadersMiddleware
@@ -843,21 +831,6 @@ namespace Altinn.App.Api.Infrastructure.Middleware
     public static class TelemetryEnrichingMiddlewareExtensions
     {
         public static Microsoft.AspNetCore.Builder.IApplicationBuilder UseTelemetryEnricher(this Microsoft.AspNetCore.Builder.IApplicationBuilder app) { }
-    }
-}
-namespace Altinn.App.Api.Infrastructure.Telemetry
-{
-    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
-    public class HealthTelemetryFilter : Microsoft.ApplicationInsights.Extensibility.ITelemetryProcessor
-    {
-        public HealthTelemetryFilter(Microsoft.ApplicationInsights.Extensibility.ITelemetryProcessor next) { }
-        public void Process(Microsoft.ApplicationInsights.Channel.ITelemetry item) { }
-    }
-    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
-    public class IdentityTelemetryFilter : Microsoft.ApplicationInsights.Extensibility.ITelemetryProcessor
-    {
-        public IdentityTelemetryFilter(Microsoft.ApplicationInsights.Extensibility.ITelemetryProcessor next, Microsoft.AspNetCore.Http.IHttpContextAccessor httpContextAccessor) { }
-        public void Process(Microsoft.ApplicationInsights.Channel.ITelemetry item) { }
     }
 }
 namespace Altinn.App.Api.Mappers

@@ -10,10 +10,8 @@ using Altinn.App.Core.Features.ExternalApi;
 using Altinn.App.Core.Features.FileAnalysis;
 using Altinn.App.Core.Features.Notifications;
 using Altinn.App.Core.Features.Notifications.Cancellation;
-using Altinn.App.Core.Features.Notifications.Email;
 using Altinn.App.Core.Features.Notifications.Future;
 using Altinn.App.Core.Features.Notifications.SecretProvider;
-using Altinn.App.Core.Features.Notifications.Sms;
 using Altinn.App.Core.Features.Options;
 using Altinn.App.Core.Features.Options.Altinn3LibraryCodeList;
 using Altinn.App.Core.Features.Payment.Processors;
@@ -31,7 +29,6 @@ using Altinn.App.Core.Infrastructure.Clients.AccessManagement;
 using Altinn.App.Core.Infrastructure.Clients.Authentication;
 using Altinn.App.Core.Infrastructure.Clients.Authorization;
 using Altinn.App.Core.Infrastructure.Clients.Events;
-using Altinn.App.Core.Infrastructure.Clients.KeyVault;
 using Altinn.App.Core.Infrastructure.Clients.Pdf;
 using Altinn.App.Core.Infrastructure.Clients.Profile;
 using Altinn.App.Core.Infrastructure.Clients.Register;
@@ -56,16 +53,12 @@ using Altinn.App.Core.Internal.Process.ProcessTasks;
 using Altinn.App.Core.Internal.Process.ProcessTasks.ServiceTasks;
 using Altinn.App.Core.Internal.ProvisionedSecrets;
 using Altinn.App.Core.Internal.Registers;
-using Altinn.App.Core.Internal.Secrets;
 using Altinn.App.Core.Internal.Sign;
 using Altinn.App.Core.Internal.Texts;
 using Altinn.App.Core.Internal.Validation;
 using Altinn.App.Core.Internal.WorkflowEngine.DependencyInjection;
-using Altinn.Common.AccessTokenClient.Configuration;
-using Altinn.Common.AccessTokenClient.Services;
 using Altinn.Common.PEP.Implementation;
 using Altinn.Common.PEP.Interfaces;
-using AltinnCore.Authentication.Constants;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -134,8 +127,6 @@ public static class ServiceCollectionExtensions
         services.AddHybridCache();
 
         services.TryAddTransient<IUserTokenProvider, UserTokenProvider>();
-        services.TryAddTransient<AccessTokenGenerator>();
-        services.TryAddTransient<IAccessTokenGenerator, PlatformAccessTokenGenerator>();
         services.TryAddTransient<IApplicationLanguage, Internal.Language.ApplicationLanguage>();
         services.TryAddTransient<IAuthorizationService, AuthorizationService>();
         services.AddTransient<InstanceDataUnitOfWorkInitializer>();
@@ -173,7 +164,6 @@ public static class ServiceCollectionExtensions
         // Services for Altinn App
         services.TryAddTransient<IPDP, PDPAppSI>();
         services.TryAddTransient<IPrefill, PrefillSI>();
-        services.TryAddTransient<ISigningCredentialsResolver, SigningCredentialsResolver>();
         // AppFilesAccessor itself is loaded and registered by AddAltinnAppServices through AppFilesDI.AddAppFiles
         services.TryAddSingleton<IAppMetadata, AppMetadata>();
         services.TryAddSingleton<IAppResources, AppResourcesSI>();
@@ -183,7 +173,6 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<BootstrapGlobalService>();
         services.AddTransient<LayoutAnalysisService>();
         services.TryAddTransient<IReturnUrlService, ReturnUrlService>();
-        services.TryAddTransient<IAppEvents, DefaultAppEvents>();
         services.TryAddTransient<IInstantiationProcessor, NullInstantiationProcessor>();
         services.TryAddTransient<IInstantiationValidator, NullInstantiationValidator>();
         services.TryAddTransient<DataModelFieldCalculator>();
@@ -195,13 +184,13 @@ public static class ServiceCollectionExtensions
         services.TryAddTransient<IDataListsService, DataListsService>();
         services.TryAddTransient<ILayoutEvaluatorStateInitializer, LayoutEvaluatorStateInitializer>();
         services.TryAddTransient<LayoutEvaluatorStateInitializer>();
+        services.TryAddTransient<TaskFormDataCleaner>();
         services.AddTransient<IDataWriteProcessor, DataModelFieldCalculatorProcessor>();
         services.AddSingleton<IAuthenticationTokenResolver, AuthenticationTokenResolver>();
         services.AddTransient<IDataService, DataService>();
         services.AddSingleton<ModelSerializationService>();
         services.Configure<Common.PEP.Configuration.PepSettings>(configuration.GetSection("PEPSettings"));
         services.Configure<Common.PEP.Configuration.PlatformSettings>(configuration.GetSection("PlatformSettings"));
-        services.Configure<AccessTokenSettings>(configuration.GetSection("AccessTokenSettings"));
         services.Configure<FrontEndSettings>(configuration.GetSection(nameof(FrontEndSettings)));
         services.Configure<PlatformFrontendSettings>(configuration.GetSection(nameof(PlatformFrontendSettings)));
         services.Configure<PdfGeneratorSettings>(configuration.GetSection(nameof(PdfGeneratorSettings)));
@@ -223,16 +212,6 @@ public static class ServiceCollectionExtensions
         services.AddWorkflowEngineIntegration();
         AddFileAnalyzerServices(services);
         AddFileValidatorServices(services);
-
-        if (!env.IsDevelopment())
-        {
-            services.TryAddSingleton<ISecretsClient, SecretsClient>();
-            services.Configure<KeyVaultSettings>(configuration.GetSection("kvSetting"));
-        }
-        else
-        {
-            services.TryAddSingleton<ISecretsClient, SecretsLocalClient>();
-        }
     }
 
     private static void AddValidationServices(IServiceCollection services, IConfiguration configuration)
@@ -242,6 +221,7 @@ public static class ServiceCollectionExtensions
         services.AddTransient<IFormDataValidator, DataAnnotationValidator>();
         services.AddTransient<IDataElementValidator, DefaultDataElementValidator>();
         services.AddTransient<ITaskValidator, DefaultTaskValidator>();
+        services.AddTransient<IValidator, PaymentTaskValidator>();
         services.AddTransient<IValidator, SigningTaskValidator>();
         services.AddTransient<IValidator, SignatureHashValidator>();
 
@@ -273,8 +253,6 @@ public static class ServiceCollectionExtensions
 
     private static void AddNotificationServices(IServiceCollection services)
     {
-        services.AddHttpClient<IEmailNotificationClient, EmailNotificationClient>();
-        services.AddHttpClient<ISmsNotificationClient, SmsNotificationClient>();
         services.AddHttpClient<INotificationOrderClient, NotificationOrderClient>();
         services.TryAddTransient<INotificationService, NotificationService>();
         services.TryAddTransient<ICancelInstantiationNotification, SendOnProcessNotEnded>();

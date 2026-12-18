@@ -14,12 +14,12 @@ namespace Altinn.App.Core.Tests.Internal.WorkflowEngine.Commands.ProcessNext.Tas
 
 public class OnTaskAbandonHookTests
 {
-    private static WorkflowEngineCommandContext CreateContext(Instance instance)
+    private static UnitOfWorkCommandContext CreateContext(Instance instance)
     {
         var mutatorMock = new Mock<IInstanceDataMutator>();
         mutatorMock.Setup(x => x.Instance).Returns(instance);
 
-        return new WorkflowEngineCommandContext
+        return new UnitOfWorkCommandContext
         {
             StateCarry = new(),
             AppId = new AppIdentifier("ttd", "test-app"),
@@ -104,14 +104,49 @@ public class OnTaskAbandonHookTests
     }
 
     [Fact]
-    public async Task Execute_WithMultipleMatchingHandlers_ReturnsNonRetryableFailedResult()
+    public async Task Execute_WithMultipleMatchingHandlers_RunsThemInRegistrationOrder()
     {
         // Arrange
-        var handler1 = new Mock<IOnTaskAbandoningHandler>();
-        handler1.Setup(x => x.ShouldRunForTask("Task_1")).Returns(true);
-        var handler2 = new Mock<IOnTaskAbandoningHandler>();
-        handler2.Setup(x => x.ShouldRunForTask("Task_1")).Returns(true);
-        var command = CreateCommand(handler1.Object, handler2.Object);
+        var executed = new List<(Mock<IOnTaskAbandoningHandler> Handler, OnTaskAbandoningContext Context)>();
+        Mock<IOnTaskAbandoningHandler>[] handlers = [new(), new(), new()];
+        foreach (var handler in handlers)
+        {
+            handler
+                .Setup(x => x.Execute(It.IsAny<OnTaskAbandoningContext>()))
+                .Callback((OnTaskAbandoningContext c) => executed.Add((handler, c)))
+                .ReturnsAsync(HandlerResult.Success());
+        }
+        handlers[0].Setup(x => x.ShouldRunForTask("Task_1")).Returns(true);
+        handlers[2].Setup(x => x.ShouldRunForTask("Task_1")).Returns(true);
+        var command = CreateCommand(handlers[0].Object, handlers[1].Object, handlers[2].Object);
+        var context = CreateContext(CreateInstance());
+
+        // Act
+        var result = await command.Execute(context);
+
+        // Assert
+        Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
+        Assert.Equal([handlers[0], handlers[2]], executed.Select(e => e.Handler));
+        Assert.All(
+            executed,
+            e =>
+            {
+                Assert.Same(context.InstanceDataMutator, e.Context.InstanceDataMutator);
+                Assert.Equal(context.Payload.StepId, e.Context.StepId);
+            }
+        );
+    }
+
+    [Fact]
+    public async Task Execute_WhenAHandlerFails_NamesItInTheFailureAndDoesNotRunTheHandlersAfterIt()
+    {
+        // Arrange
+        var passing = new Mock<IOnTaskAbandoningHandler>();
+        passing.Setup(x => x.ShouldRunForTask("Task_1")).Returns(true);
+        passing.Setup(x => x.Execute(It.IsAny<OnTaskAbandoningContext>())).ReturnsAsync(HandlerResult.Success());
+        var next = new Mock<IOnTaskAbandoningHandler>();
+        next.Setup(x => x.ShouldRunForTask("Task_1")).Returns(true);
+        var command = CreateCommand(passing.Object, new FailingHandler(), next.Object);
         var context = CreateContext(CreateInstance());
 
         // Act
@@ -119,15 +154,12 @@ public class OnTaskAbandonHookTests
 
         // Assert
         var failed = Assert.IsType<FailedWorkflowEngineCommandResult>(result);
-        Assert.True(failed.NonRetryable);
-        Assert.Equal("InvalidOperationException", failed.ExceptionType);
-        Assert.Contains("Multiple", failed.ErrorMessage);
-        Assert.Contains("IOnTaskAbandoningHandler", failed.ErrorMessage);
-        Assert.Contains("Task_1", failed.ErrorMessage);
+        Assert.Equal("FailingHandler: Second failed", failed.ErrorMessage);
+        next.Verify(x => x.Execute(It.IsAny<OnTaskAbandoningContext>()), Times.Never);
     }
 
     [Fact]
-    public async Task Execute_WhenHandlerReturnsPermanentFailure_ReturnsNonRetryableFailedResult()
+    public async Task Execute_WhenHandlerReturnsPermanentFailure_NamesTheHandlerAndDoesNotRetry()
     {
         // Arrange
         var handler = new Mock<IOnTaskAbandoningHandler>();
@@ -143,12 +175,12 @@ public class OnTaskAbandonHookTests
 
         // Assert
         var failed = Assert.IsType<FailedWorkflowEngineCommandResult>(result);
-        Assert.Equal("Hook failed", failed.ErrorMessage);
+        Assert.Equal($"{handler.Object.GetType().Name}: Hook failed", failed.ErrorMessage);
         Assert.True(failed.NonRetryable);
     }
 
     [Fact]
-    public async Task Execute_WhenHandlerReturnsRetryableFailure_ReturnsRetryableFailedResult()
+    public async Task Execute_WhenHandlerReturnsRetryableFailure_NamesTheHandlerAndAllowsRetry()
     {
         // Arrange
         var handler = new Mock<IOnTaskAbandoningHandler>();
@@ -164,19 +196,18 @@ public class OnTaskAbandonHookTests
 
         // Assert
         var failed = Assert.IsType<FailedWorkflowEngineCommandResult>(result);
-        Assert.Equal("Transient error", failed.ErrorMessage);
+        Assert.Equal($"{handler.Object.GetType().Name}: Transient error", failed.ErrorMessage);
         Assert.False(failed.NonRetryable);
     }
 
     [Fact]
-    public async Task Execute_WhenHandlerThrows_ReturnsFailedResult()
+    public async Task Execute_WhenHandlerThrows_NamesTheHandlerAndPreservesTheException()
     {
         // Arrange
+        var exception = new InvalidOperationException("Handler exploded");
         var handler = new Mock<IOnTaskAbandoningHandler>();
         handler.Setup(x => x.ShouldRunForTask("Task_1")).Returns(true);
-        handler
-            .Setup(x => x.Execute(It.IsAny<OnTaskAbandoningContext>()))
-            .ThrowsAsync(new InvalidOperationException("Handler exploded"));
+        handler.Setup(x => x.Execute(It.IsAny<OnTaskAbandoningContext>())).ThrowsAsync(exception);
         var command = CreateCommand(handler.Object);
         var context = CreateContext(CreateInstance());
 
@@ -185,7 +216,17 @@ public class OnTaskAbandonHookTests
 
         // Assert
         var failed = Assert.IsType<FailedWorkflowEngineCommandResult>(result);
-        Assert.Equal("Handler exploded", failed.ErrorMessage);
-        Assert.Equal("InvalidOperationException", failed.ExceptionType);
+        Assert.Equal($"{handler.Object.GetType().Name}: Handler exploded", failed.ErrorMessage);
+        Assert.Equal(nameof(InvalidOperationException), failed.ExceptionType);
+        Assert.Same(exception, failed.Exception);
+        Assert.False(failed.NonRetryable);
+    }
+
+    private sealed class FailingHandler : IOnTaskAbandoningHandler
+    {
+        public bool ShouldRunForTask(string taskId) => true;
+
+        public Task<HandlerResult> Execute(OnTaskAbandoningContext context) =>
+            Task.FromResult(HandlerResult.FailedPermanent("Second failed"));
     }
 }

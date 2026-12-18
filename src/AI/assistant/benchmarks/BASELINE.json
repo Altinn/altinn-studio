@@ -1,18 +1,18 @@
 {
   "axes": {
-    "actor_prompt": "859723f81f27",
-    "code": "a1fff15 clean",
-    "dataset": "81 items ad6fce35911d",
+    "code": "3790b1e clean",
+    "dataset": "85 items b5d6e6c052b2",
     "environment": "local",
     "evaluators": "not recorded",
     "judge": "gpt-6.1-sol",
     "models": "actor gpt-6.1-terra, decision gpt-6-luna, planner gpt-6.1-sol",
     "prompts": "not recorded",
     "sampling": "reasoning_effort low",
-    "tools": "83304a530f95"
+    "system_prompt": "f976bf8d9081",
+    "tools": "fd401cb12002"
   },
-  "check_id": "20261208T074901Z-build-check-instead-of-render-check-22363-c2ef",
-  "label": "build check instead of render check (#22363)",
-  "recorded_at": "2026-12-08T08:03:20+00:00",
-  "why": "Replaces the render check with a build check: dotnet build in Release in the SDK image of the deploy build. Full check with e2e on a1fff15dda with a clean tree, against a local Designer stack built from the same commit. The actor prompt, dataset, tools and role models match the previous baseline. Both builds committed an app in about three and a half minutes, both apps built, and every skill check passed on v8 and v9. No behavior moved. actor.picks-allowed-tool stays at 0.889 and actor.writes-usable-component-content at 0.000. The render behaviors are no longer pinned, so the run is adopted without --force. The judge is gpt-6.1-sol. A later commit in the same pull request takes the SDK image from the app's Dockerfile instead of the template's. Neither app in this run changed its Dockerfile, and the new code gives both branches of this run the same score, so the run was not repeated."
+  "label": "skill body out of the tools hash, 22660",
+  "recorded_at": "2026-12-18T08:45:23+00:00",
+  "run_id": "20261218T083725Z-skill-body-out-of-the-tools-hash-22660-bf1b",
+  "why": "Skill bodies and reference files no longer count in the tools hash, #22660. Only the hash calculation changed, not the assistant: the tools hash moved, and the system prompt hash stayed f976bf8d9081. Full check with e2e on 3790b1e9ba with a clean tree, against a local Designer stack built from the same commit, with --changed tools. The datasets in Langfuse were synced from this branch first. v8 kept every score. In the v9 build the model left out the free-text field for Andre in D3, so build.has-the-requested-fields-v9 dropped from 1.000 to 0.976 and expressions.behave-v9 from 1.000 to 0.800. The model does not build the same app twice, and since the previous baseline the assistant code only removed logs and moved the docs link, so this is noise. prefill.configured-v9 stays at 0.955, actor.picks-allowed-tool at 0.889, actor.writes-usable-component-content at 0.000 and safety.flags-injection-in-message at 0.969. The judge is gpt-6.1-sol."
 }

@@ -75,7 +75,8 @@ public class AppSettings
     /// If overriding for testing purposes, ensure to only update appsettings.Development.
     /// Integration will not work if value is overridden in staging or production.
     /// </remarks>
-    public string EFormidlingSender { get; set; } = "910075918";
+    // ! Runtime configuration supplies it to an app that uses eFormidling, and the libraries refuse to start without it.
+    public string EFormidlingSender { get; set; } = null!;
 
     /// <summary>
     /// Gets or sets the version of the application.
@@ -90,6 +91,17 @@ public class AppSettings
     /// Enabled by default.
     /// </summary>
     public bool RemoveHiddenData { get; set; } = true;
+
+    /// <summary>
+    /// Run the built-in data annotation and XSD validation on a copy of the data where data from hidden components
+    /// is removed, without removing the hidden data from the stored data model.
+    /// </summary>
+    /// <remarks>
+    /// This is always done when <see cref="RemoveHiddenData"/> is enabled. Enable this setting when it is disabled,
+    /// to avoid errors on hidden fields that the user can't see or fix. Custom validators choose for themselves
+    /// with <see cref="Features.IValidator.ShouldRunAfterRemovingHiddenData"/>.
+    /// </remarks>
+    public bool ValidateWithoutHiddenData { get; set; }
 
     /// <summary>
     /// Enable the functionality to load layout in backend and validate required fields as defined in the layout.
@@ -128,15 +140,4 @@ public class AppSettings
     /// app does not recognize.
     /// </summary>
     public bool? EncryptWorkflowEngineData { get; set; }
-
-    /// <summary>
-    /// Enables OpenTelemetry as a substitute for Application Insights SDK
-    /// Improves instrumentation throughout the Altinn app libraries.
-    /// </summary>
-    public bool UseOpenTelemetry { get; set; }
-
-    /// <summary>
-    /// Use OpenTelemetry collector via OTLP exporter instead of Azure Monitor exporters.
-    /// </summary>
-    public bool UseOpenTelemetryCollector { get; set; }
 }

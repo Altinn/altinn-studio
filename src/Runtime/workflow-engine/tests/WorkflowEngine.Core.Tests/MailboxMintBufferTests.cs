@@ -310,27 +310,22 @@ public class MailboxMintBufferTests
         try
         {
             await Task.WhenAll(tasks);
-
-            Assert.Equal(
-                new Dictionary<string, long>(StringComparer.Ordinal) { ["mint"] = 2 },
-                meters.ByTag(
-                    "altinn.workflow_engine.mailbox_buffer.flushed",
-                    "altinn.workflow_engine.mailbox.operation"
-                )
-            );
-
-            Assert.Equal(
-                new Dictionary<string, long>(StringComparer.Ordinal) { ["mint"] = 1 },
-                meters.ByTag(
-                    "altinn.workflow_engine.mailbox_buffer.batches",
-                    "altinn.workflow_engine.mailbox.operation"
-                )
-            );
         }
         finally
         {
             using var stopCts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
             await buffer.StopAsync(stopCts.Token);
         }
+
+        // A flush counts after it has answered its callers, and the stop waits for it.
+        Assert.Equal(
+            new Dictionary<string, long>(StringComparer.Ordinal) { ["mint"] = 2 },
+            meters.ByTag("altinn.workflow_engine.mailbox_buffer.flushed", "altinn.workflow_engine.mailbox.operation")
+        );
+
+        Assert.Equal(
+            new Dictionary<string, long>(StringComparer.Ordinal) { ["mint"] = 1 },
+            meters.ByTag("altinn.workflow_engine.mailbox_buffer.batches", "altinn.workflow_engine.mailbox.operation")
+        );
     }
 }

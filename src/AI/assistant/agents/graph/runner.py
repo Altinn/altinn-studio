@@ -1,7 +1,6 @@
 """Runs one turn: the request gate, then spec when there are attachments, then the agentic loop."""
 
 import asyncio
-import logging as _logging
 
 from langfuse import get_client, propagate_attributes
 from opentelemetry import trace as otel_trace
@@ -15,11 +14,14 @@ from shared.utils.langfuse_utils import (
     is_langfuse_enabled,
     propagate_span_attributes,
 )
+from shared.utils.logging_utils import get_logger
 from shared.utils.pii_masking import session_masker
 
 from .nodes.agentic_loop_node import handle as agentic_loop_node
 from .nodes.spec_node import handle as spec_node
 from .state import AgentState
+
+log = get_logger(__name__)
 
 
 class WorkflowCancelled(Exception):
@@ -42,8 +44,6 @@ async def _run_steps(state: AgentState, event_sink: EventSink) -> AgentState:
     _raise_if_cancelled(state, event_sink)
     return await agentic_loop_node(state)
 
-
-_log = _logging.getLogger(__name__)
 
 WORKFLOW_TRACE_NAME = "Altinity Agent Workflow"
 
@@ -83,10 +83,8 @@ async def _gate_goal(state: AgentState, event_sink: EventSink) -> str | None:
     if judgment is None:
         raise GoalRejected(_GATE_UNAVAILABLE_MESSAGE)
     if not judgment.safe:
-        _log.warning("Unsafe goal rejected for session %s: %s", state.session_id, judgment.concern)
         raise GoalRejected(_UNSAFE_GOAL_MESSAGE)
     if not judgment.relevant:
-        _log.info("Goal for session %s is not relevant", state.session_id)
         if state.allow_app_changes:
             raise GoalRejected(_DECLINE_MESSAGE)
         if not _emit_chat_decline(state, event_sink, _DECLINE_MESSAGE):
@@ -268,10 +266,6 @@ async def run_once(state: AgentState, event_sink: EventSink | None = None):
 
 def run_in_background(state: AgentState, event_sink: EventSink | None = None):
     """Start workflow in background task"""
-    import logging
-
-    log = logging.getLogger(__name__)
-
     if event_sink is None:
         event_sink = sink
 
@@ -280,25 +274,28 @@ def run_in_background(state: AgentState, event_sink: EventSink | None = None):
             with session_masker(state.session_id):
                 await run_once(state, event_sink)
         except WorkflowCancelled:
-            log.info(f"🛑 Workflow cancelled for session {state.session_id}")
+            pass
         except GoalRejected as e:
-            event_sink.send(
-                AgentEvent(
-                    type="error",
-                    session_id=state.session_id,
-                    data={
-                        "done": True,
-                        "success": False,
-                        "status": "rejected",
-                        "message": e.message,
-                    },
-                )
+            event_sink.deliver_unless_cancelled(
+                state.session_id,
+                [
+                    AgentEvent(
+                        type="error",
+                        session_id=state.session_id,
+                        data={
+                            "done": True,
+                            "success": False,
+                            "status": "rejected",
+                            "message": e.message,
+                        },
+                    )
+                ],
+                history=("assistant", e.message),
             )
-        except Exception as e:
+        except Exception:
             if event_sink.is_cancelled(state.session_id):
-                log.info(f"🛑 Workflow error after cancellation for session {state.session_id}: {e}")
                 return
-            log.error(f"Workflow failed with exception: {e}", exc_info=True)
+            log.exception("The run failed")
             event_sink.send(
                 AgentEvent(
                     type="error",

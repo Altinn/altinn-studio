@@ -16,6 +16,7 @@ public class SigningTaskUtilsTests
 
     private const string RequiresNoSignature = "ALTINNAPP1031";
     private const string NotRestricted = "ALTINNAPP1032";
+    private const string SignedShadowFields = "ALTINNAPP1033";
 
     private const string Restricted =
         """ "actionRequiredToRead": "signature-access", "actionRequiredToWrite": "signature-access" """;
@@ -572,6 +573,87 @@ public class SigningTaskUtilsTests
             .GetAnalyzerDiagnosticsAsync(CancellationToken.None);
     }
 
+    [Theory]
+    [InlineData("signing")]
+    [InlineData("data")]
+    public void A_Task_Must_Not_Sign_Its_Own_Form_Data_With_Shadow_Fields(string taskType)
+    {
+        var process = Process(Task("Task_Sign", taskType, SignsModel()));
+        var metadata = Metadata(SignatureDataType(""" "minCount": 1 """), Model());
+
+        var diagnostic = Assert.Single(Collect(process, metadata));
+
+        Assert.Equal(SignedShadowFields, diagnostic.Id);
+        Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
+        Assert.Equal(
+            "Task 'Task_Sign' signs the data type 'model', which is a data model bound to the task and has "
+                + "appLogic.shadowFields. The task cannot remove shadow fields from data it has signed without "
+                + "breaking the signature. Remove the shadow fields and appLogic.shadowFields from the data type, and "
+                + "keep throwaway data in a separate data model that the task does not sign.",
+            diagnostic.GetMessage()
+        );
+        Assert.Equal("<altinn:dataType", Text(process, diagnostic));
+        Assert.Empty(Collect(Process(connected: false, Task("Task_Sign", taskType, SignsModel())), metadata));
+    }
+
+    [Fact]
+    public void Form_Data_Bound_To_Another_Task_May_Have_Shadow_Fields()
+    {
+        var process = Process(
+            [Task("Task_Form", "data", ""), Task("Task_Sign", "signing", SignsModel())],
+            ("StartEvent_1", "Task_Form"),
+            ("Task_Form", "Task_Sign"),
+            ("Task_Sign", "EndEvent_1")
+        );
+
+        Assert.Empty(Collect(process, Metadata(SignatureDataType(""" "minCount": 1 """), Model(task: "Task_Form"))));
+    }
+
+    [Fact]
+    public void Form_Data_The_Task_Does_Not_Sign_May_Have_Shadow_Fields()
+    {
+        var process = Process(Task("Task_Sign", "signing", SignsModel()));
+        var metadata = Metadata(
+            SignatureDataType(""" "minCount": 1 """),
+            Model(prefix: null),
+            """{ "id": "scratch", "taskIds": ["Task_Sign"], "appLogic": { "classRef": "Scratch", "shadowFields": { "prefix": "SF_" } } }"""
+        );
+
+        Assert.Empty(Collect(process, metadata));
+    }
+
+    [Theory]
+    [InlineData("""{ "classRef": "Model", "shadowFields": { "prefix": "SF_" } }""", true)]
+    [InlineData("""{ "classRef": "Model", "shadowFields": { "prefix": "" } }""", true)]
+    [InlineData("""{ "ClassRef": "Model", "ShadowFields": { "Prefix": "SF_" } }""", true)]
+    [InlineData("""{ "classRef": "Model" }""", false)]
+    // The app removes shadow fields by their prefix only.
+    [InlineData("""{ "classRef": "Model", "shadowFields": {} }""", false)]
+    [InlineData("""{ "classRef": "Model", "shadowFields": { "prefix": null } }""", false)]
+    // Only form data has fields.
+    [InlineData("""{ "shadowFields": { "prefix": "SF_" } }""", false)]
+    public void Only_Form_Data_With_A_Shadow_Field_Prefix_Is_Reported(string appLogic, bool reported)
+    {
+        var process = Process(Task("Task_Sign", "signing", SignsModel()));
+        var model = $$"""{ "id": "model", "taskIds": ["Task_Sign"], "appLogic": {{appLogic}} }""";
+
+        var diagnostics = Collect(process, Metadata(SignatureDataType(""" "minCount": 1 """), model));
+
+        string[] expected = reported ? [SignedShadowFields] : [];
+        Assert.Equal(expected, diagnostics.Select(d => d.Id));
+    }
+
+    [Fact]
+    public void The_Sign_Action_Matches_The_Data_Types_To_Sign_Ignoring_Case()
+    {
+        var process = Process(Task("Task_Sign", "signing", SignsModel("MODEL")));
+
+        var diagnostic = Assert.Single(Collect(process, Metadata(SignatureDataType(""" "minCount": 1 """), Model())));
+
+        Assert.Equal(SignedShadowFields, diagnostic.Id);
+        Assert.Contains("signs the data type 'model'", diagnostic.GetMessage());
+    }
+
     private static List<Diagnostic> Collect(string process, string metadata)
     {
         var diagnostics = new List<Diagnostic>();
@@ -595,6 +677,23 @@ public class SigningTaskUtilsTests
         $$"""{ "id": "signatures", "allowedContributors": ["app:owned"], {{Restricted}}{{(
             string.IsNullOrWhiteSpace(properties) ? "" : "," + properties
         )}} }""";
+
+    /// <summary>A form data type <c>model</c>, with shadow fields unless <paramref name="prefix"/> is null.</summary>
+    private static string Model(string task = "Task_Sign", string? prefix = "SF_")
+    {
+        var shadowFields = prefix is null ? "" : $$""", "shadowFields": { "prefix": "{{prefix}}" }""";
+        return $$"""{ "id": "model", "taskIds": ["{{task}}"], "appLogic": { "classRef": "Model"{{shadowFields}} } }""";
+    }
+
+    /// <summary>
+    /// The configuration of a task that signs <paramref name="dataType"/> and keeps its signatures in the data type
+    /// <c>signatures</c>.
+    /// </summary>
+    private static string SignsModel(string dataType = "model") =>
+        "<altinn:signatureConfig><altinn:signatureDataType>signatures</altinn:signatureDataType>"
+        + $"<altinn:dataTypesToSign><altinn:dataType>{dataType}</altinn:dataType></altinn:dataTypesToSign>"
+        + RunDefaultValidator
+        + "</altinn:signatureConfig>";
 
     private static string Metadata(params string[] dataTypes) =>
         $$"""

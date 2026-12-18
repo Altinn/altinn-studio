@@ -228,7 +228,7 @@ public sealed class InstanceMutationsControllerReplayLookupTests
     }
 
     [Fact]
-    public async Task CommitMutation_OnlyASubstatusUnderAnIdempotencyKey_ReturnsBadRequestInsteadOfALookup()
+    public async Task CommitMutation_OnlyASubstatusUnderAnIdempotencyKey_CommitsItInsteadOfALookup()
     {
         await using LocalStorageFixture storage = new();
         Instance instance = await storage.CreateInstance();
@@ -243,7 +243,13 @@ public sealed class InstanceMutationsControllerReplayLookupTests
             await IdempotencyHeaders(storage, instance, Guid.NewGuid())
         );
 
-        Assert.IsType<BadRequestObjectResult>(result.Result);
+        Assert.IsType<OkObjectResult>(result.Result);
+        (Instance stored, _) = await storage.InstanceRepository.GetOne(
+            InstanceGuid(instance),
+            false,
+            CancellationToken.None
+        );
+        Assert.Equal("label", stored.Status.Substatus.Label);
     }
 
     [Fact]

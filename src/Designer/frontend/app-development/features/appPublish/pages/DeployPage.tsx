@@ -9,7 +9,7 @@ import { useStudioEnvironmentParams } from 'app-shared/hooks/useStudioEnvironmen
 import { EmailContactProvider } from 'app-shared/getInTouch/providers';
 import { GetInTouchWith } from 'app-shared/getInTouch';
 import { StudioError, StudioLink, StudioPageSpinner } from '@designer/components';
-import { altinnDocsUrl } from 'app-shared/ext-urls';
+import { useAppDocsUrl } from 'app-development/hooks/useAppDocsUrl';
 
 export default function DeployPage() {
   const { org, app } = useStudioEnvironmentParams();
@@ -20,6 +20,10 @@ export default function DeployPage() {
     isPending: permissionsIsPending,
     isError: permissionsIsError,
   } = useDeployPermissionsQuery(org, app);
+  const testLocallyDocsUrl = useAppDocsUrl({
+    v8: 'altinn-studio/v8/reference/testing/local/',
+    v9: 'altinn-studio/v9/test-a-service/testing/local/',
+  });
   useInvalidator();
 
   if (orgsIsPending || permissionsIsPending) {
@@ -41,11 +45,7 @@ export default function DeployPage() {
         </div>
         <div style={{ paddingTop: '2.4rem' }}>
           <Trans i18nKey={'app_deployment.no_env_2'}>
-            <a
-              href={altinnDocsUrl({ relativeUrl: 'altinn-studio/v8/reference/testing/local/' })}
-              target='_new'
-              rel='noopener noreferrer'
-            />
+            <a href={testLocallyDocsUrl} target='_new' rel='noopener noreferrer' />
           </Trans>
         </div>
       </InfoCard>

@@ -42,7 +42,7 @@ func TestUpgradeAppUsesUpgradeTimeoutOnly(t *testing.T) {
 
 				body := `{}`
 				if req.URL.Path == upgradePath {
-					body = `{"message":"upgrade completed","output":"ok","error":"","exitCode":0}`
+					body = `{"message":"upgrade completed","error":"","exitCode":0}`
 				}
 				return &http.Response{
 					StatusCode: http.StatusOK,
@@ -67,8 +67,8 @@ func TestUpgradeAppUsesUpgradeTimeoutOnly(t *testing.T) {
 	if err != nil {
 		t.Fatalf("UpgradeApp() error = %v", err)
 	}
-	if result.Output != "ok" {
-		t.Fatalf("Output = %q, want ok", result.Output)
+	if result.Message != "upgrade completed" {
+		t.Fatalf("Message = %q, want upgrade completed", result.Message)
 	}
 
 	if _, err := client.Status(t.Context()); err != nil {
@@ -80,6 +80,66 @@ func TestUpgradeAppUsesUpgradeTimeoutOnly(t *testing.T) {
 	}
 	if deadlines[statusPath] > 3*time.Second {
 		t.Fatalf("status deadline = %s, want short studioctl-server request timeout", deadlines[statusPath])
+	}
+}
+
+func TestAcceptLocalRunSendsTheRuntimeVersionTheDeveloperNames(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		want string
+		run  LocalRun
+	}{
+		{
+			name: "named",
+			run:  LocalRun{AppRoot: "/app", RuntimeVersion: 9},
+			want: `{"appRoot":"/app","runtimeVersion":9}`,
+		},
+		{
+			name: "none",
+			run:  LocalRun{AppRoot: "/app", RuntimeVersion: 0},
+			want: `{"appRoot":"/app"}`,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			var sent string
+			client := &Client{
+				cfg: testConfig(t),
+				http: &http.Client{
+					Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+						body, err := io.ReadAll(req.Body)
+						if err != nil {
+							t.Fatalf("read request body: %v", err)
+						}
+						sent = string(body)
+						return &http.Response{
+							StatusCode: http.StatusOK,
+							Status:     "200 OK",
+							Body: io.NopCloser(strings.NewReader(
+								`{"setup":"onRuntimeVersion","runtimeVersion":9,"release":null}`,
+							)),
+							Header:  make(http.Header),
+							Request: req,
+						}, nil
+					}),
+				},
+			}
+
+			acceptance, err := client.AcceptLocalRun(t.Context(), tc.run)
+			if err != nil {
+				t.Fatalf("AcceptLocalRun() error = %v", err)
+			}
+			if sent != tc.want {
+				t.Errorf("request = %s, want %s", sent, tc.want)
+			}
+			if acceptance.Setup != LocalRunOnRuntimeVersion || acceptance.RuntimeVersion != 9 {
+				t.Errorf("acceptance = %+v, want runtime version 9", acceptance)
+			}
+		})
 	}
 }
 

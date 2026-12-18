@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -150,7 +149,7 @@ func validateVersionSections(sections []*Section) error {
 		}
 		seen[key] = struct{}{}
 
-		if prev != nil && compareSemver(current, prev) > 0 {
+		if prev != nil && current.Compare(prev) > 0 {
 			return fmt.Errorf("%w: %s appears after %s", ErrVersionOrder, current.String(), prev.String())
 		}
 		prev = current
@@ -160,88 +159,6 @@ func validateVersionSections(sections []*Section) error {
 	// prerelease histories from older lines. Descending SemVer order keeps the
 	// newest line deterministic without requiring stable sections on main.
 	return nil
-}
-
-func compareSemver(a, b *semver.Version) int {
-	switch {
-	case a.Major > b.Major:
-		return 1
-	case a.Major < b.Major:
-		return -1
-	case a.Minor > b.Minor:
-		return 1
-	case a.Minor < b.Minor:
-		return -1
-	case a.Patch > b.Patch:
-		return 1
-	case a.Patch < b.Patch:
-		return -1
-	}
-
-	if !a.IsPrerelease && !b.IsPrerelease {
-		return 0
-	}
-	if !a.IsPrerelease {
-		return 1
-	}
-	if !b.IsPrerelease {
-		return -1
-	}
-
-	return comparePrerelease(a.Prerelease, b.Prerelease)
-}
-
-func comparePrerelease(a, b string) int {
-	aParts := strings.Split(a, ".")
-	bParts := strings.Split(b, ".")
-	limit := min(len(aParts), len(bParts))
-
-	for i := range limit {
-		if aParts[i] == bParts[i] {
-			continue
-		}
-
-		aNum, aIsNum := parseNumericIdentifier(aParts[i])
-		bNum, bIsNum := parseNumericIdentifier(bParts[i])
-		switch {
-		case aIsNum && bIsNum:
-			if aNum > bNum {
-				return 1
-			}
-			return -1
-		case aIsNum && !bIsNum:
-			return -1
-		case !aIsNum && bIsNum:
-			return 1
-		default:
-			return strings.Compare(aParts[i], bParts[i])
-		}
-	}
-
-	switch {
-	case len(aParts) > len(bParts):
-		return 1
-	case len(aParts) < len(bParts):
-		return -1
-	default:
-		return 0
-	}
-}
-
-func parseNumericIdentifier(value string) (int, bool) {
-	if value == "" {
-		return 0, false
-	}
-	for _, char := range value {
-		if char < '0' || char > '9' {
-			return 0, false
-		}
-	}
-	number, err := strconv.Atoi(value)
-	if err != nil {
-		return 0, false
-	}
-	return number, true
 }
 
 // parseContent parses the changelog content into the AST.
@@ -466,7 +383,7 @@ func (c *Changelog) Promote(version string, date time.Time) (*Changelog, error) 
 	newCl.Versions = make([]*Section, 0, len(c.Versions)+1)
 	inserted := false
 	for _, v := range c.Versions {
-		if !inserted && (v == nil || v.Version == nil || compareSemver(ver, v.Version) > 0) {
+		if !inserted && (v == nil || v.Version == nil || ver.Compare(v.Version) > 0) {
 			newCl.Versions = append(newCl.Versions, newVersion)
 			inserted = true
 		}
@@ -697,7 +614,7 @@ func (c *Changelog) latestVersion(matches func(*semver.Version) bool) (*semver.V
 		if !matches(section.Version) {
 			continue
 		}
-		if best == nil || compareSemver(section.Version, best) > 0 {
+		if best == nil || section.Version.Compare(best) > 0 {
 			best = section.Version
 		}
 	}

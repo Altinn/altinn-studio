@@ -159,8 +159,12 @@ public class DelegatedSigningTests(ITestOutputHelper output, AppFixtureClassFixt
         Assert.True(receipt.AttachmentCount > 0);
     }
 
+    /// <summary>
+    /// The signing task signs the form data of the data task before it, which was final before anyone signed it. The
+    /// data Storage archives is the data that was signed.
+    /// </summary>
     [Fact]
-    public async Task SignForOrganization_ThenEndTheTask_RevokesTheOrganizationsDelegation()
+    public async Task SignForOrganization_ThenEndTheTask_RevokesTheDelegationAndArchivesTheDataAsSigned()
     {
         await using var fixtureScope = await classFixture.Get(output, TestApps.Basic, scenario: Scenario);
         var fixture = fixtureScope.Fixture;
@@ -197,6 +201,9 @@ public class DelegatedSigningTests(ITestOutputHelper output, AppFixtureClassFixt
         Assert.Equal(OrganizationPartyUuid, revocation.Recipient);
         Assert.True(revocation.Succeeded);
         Assert.Empty(await ReadLocaltestDelegations(fixture, instance));
+
+        Guid modelId = Guid.Parse(instance.Data.Single(d => d.DataType == "model").Id);
+        Assert.True(await SignatureHashes.StoredDataMatchesSignature(fixture, run.Instance, modelId, output));
     }
 
     private sealed record SigningRun(string Token, AppFixture.ReadApiResponse<Instance> Instance) : IDisposable

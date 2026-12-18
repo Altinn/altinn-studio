@@ -1,0 +1,9 @@
+# expect: / 8:17-8:17 NotYaml reason=UnterminatedString
+apiVersion: altinn.studio/v1
+kind: App
+spec:
+  scaling:
+    vertical:
+      fixed:
+        memory: "512Mi
+        cpu: 250m

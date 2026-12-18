@@ -24,12 +24,12 @@ internal sealed class WorkflowEngineClient : IWorkflowEngineClient
 
     public WorkflowEngineClient(
         HttpClient httpClient,
-        IOptions<PlatformSettings> platformSettings,
+        IOptionsMonitor<PlatformSettings> platformSettings,
         ILogger<WorkflowEngineClient> logger
     )
     {
         _httpClient = httpClient;
-        _platformSettings = platformSettings.Value;
+        _platformSettings = platformSettings.CurrentValue;
         _logger = logger;
     }
 
@@ -55,17 +55,15 @@ internal sealed class WorkflowEngineClient : IWorkflowEngineClient
         using HttpResponseMessage response = await _httpClient.SendAsync(httpRequest, cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
-            string body = await response.Content.ReadAsStringAsync(cancellationToken);
             _logger.LogError(
-                "Workflow engine enqueue failed with status {StatusCode}. URL: {Url}. Response body: {Body}",
+                "Workflow engine enqueue failed with status {StatusCode}. URL: {Url}",
                 response.StatusCode,
-                url,
-                body
+                url
             );
         }
         response.EnsureSuccessStatusCode();
 
-        return await response.Content.ReadFromJsonAsync<WorkflowEnqueueResponse.Accepted>(cancellationToken)
+        return await ReadEngineResponse<WorkflowEnqueueResponse.Accepted>(response, cancellationToken)
             ?? throw new InvalidOperationException(
                 "The expected workflow enqueue response was not found in the response content."
             );
@@ -91,7 +89,7 @@ internal sealed class WorkflowEngineClient : IWorkflowEngineClient
 
         response.EnsureSuccessStatusCode();
 
-        return await response.Content.ReadFromJsonAsync<WorkflowCollectionDetailResponse>(cancellationToken)
+        return await ReadEngineResponse<WorkflowCollectionDetailResponse>(response, cancellationToken)
             ?? throw new InvalidOperationException(
                 "The expected workflow collection detail was not found in the response content."
             );
@@ -124,6 +122,7 @@ internal sealed class WorkflowEngineClient : IWorkflowEngineClient
         );
         await foreach (SseItem<WorkflowCollectionDetailResponse?> item in parser.EnumerateAsync(cancellationToken))
         {
+            UnknownEngineValues.Shared.LogNew(_logger);
             yield return item.Data
                 ?? throw new InvalidOperationException("A collection event carried no collection snapshot.");
         }
@@ -147,7 +146,7 @@ internal sealed class WorkflowEngineClient : IWorkflowEngineClient
 
         response.EnsureSuccessStatusCode();
 
-        return await response.Content.ReadFromJsonAsync<WorkflowStatusResponse>(cancellationToken)
+        return await ReadEngineResponse<WorkflowStatusResponse>(response, cancellationToken)
             ?? throw new InvalidOperationException(
                 "The expected workflow detail was not found in the response content."
             );
@@ -179,7 +178,7 @@ internal sealed class WorkflowEngineClient : IWorkflowEngineClient
             response.EnsureSuccessStatusCode();
 
             var paginated =
-                await response.Content.ReadFromJsonAsync<PaginatedResponse<WorkflowStatusResponse>>(cancellationToken)
+                await ReadEngineResponse<PaginatedResponse<WorkflowStatusResponse>>(response, cancellationToken)
                 ?? throw new InvalidOperationException(
                     "The expected workflow list page was not found in the response content."
                 );
@@ -208,7 +207,7 @@ internal sealed class WorkflowEngineClient : IWorkflowEngineClient
         using HttpResponseMessage response = await _httpClient.SendAsync(httpRequest, cancellationToken);
         response.EnsureSuccessStatusCode();
 
-        return await response.Content.ReadFromJsonAsync<CancelWorkflowResponse>(cancellationToken)
+        return await ReadEngineResponse<CancelWorkflowResponse>(response, cancellationToken)
             ?? throw new InvalidOperationException(
                 "The expected cancel workflow response was not found in the response content."
             );
@@ -231,7 +230,7 @@ internal sealed class WorkflowEngineClient : IWorkflowEngineClient
         using HttpResponseMessage response = await _httpClient.SendAsync(httpRequest, cancellationToken);
         response.EnsureSuccessStatusCode();
 
-        return await response.Content.ReadFromJsonAsync<ResumeWorkflowResponse>(cancellationToken)
+        return await ReadEngineResponse<ResumeWorkflowResponse>(response, cancellationToken)
             ?? throw new InvalidOperationException(
                 "The expected resume workflow response was not found in the response content."
             );
@@ -278,18 +277,16 @@ internal sealed class WorkflowEngineClient : IWorkflowEngineClient
 
         if (!response.IsSuccessStatusCode)
         {
-            string body = await response.Content.ReadAsStringAsync(cancellationToken);
             _logger.LogError(
-                "Workflow engine mailbox mint failed with status {StatusCode}. URL: {Url}. Response body: {Body}",
+                "Workflow engine mailbox mint failed with status {StatusCode}. URL: {Url}",
                 response.StatusCode,
-                url,
-                body
+                url
             );
         }
         response.EnsureSuccessStatusCode();
 
         MailboxResponse mailbox =
-            await response.Content.ReadFromJsonAsync<MailboxResponse>(cancellationToken)
+            await ReadEngineResponse<MailboxResponse>(response, cancellationToken)
             ?? throw new InvalidOperationException("The expected mailbox was not found in the mint response content.");
 
         return new MailboxMintResult.Minted(mailbox);
@@ -320,17 +317,15 @@ internal sealed class WorkflowEngineClient : IWorkflowEngineClient
 
         if (!response.IsSuccessStatusCode)
         {
-            string body = await response.Content.ReadAsStringAsync(cancellationToken);
             _logger.LogError(
-                "Workflow engine mailbox close failed with status {StatusCode}. URL: {Url}. Response body: {Body}",
+                "Workflow engine mailbox close failed with status {StatusCode}. URL: {Url}",
                 response.StatusCode,
-                url,
-                body
+                url
             );
         }
         response.EnsureSuccessStatusCode();
 
-        return await response.Content.ReadFromJsonAsync<MailboxResponse>(cancellationToken)
+        return await ReadEngineResponse<MailboxResponse>(response, cancellationToken)
             ?? throw new InvalidOperationException("The expected mailbox was not found in the close response content.");
     }
 
@@ -361,7 +356,7 @@ internal sealed class WorkflowEngineClient : IWorkflowEngineClient
             MailboxDeliveryResponse? body = null;
             try
             {
-                body = await response.Content.ReadFromJsonAsync<MailboxDeliveryResponse>(cancellationToken);
+                body = await ReadEngineResponse<MailboxDeliveryResponse>(response, cancellationToken);
             }
             catch (Exception ex) when (ex is JsonException or NotSupportedException)
             {
@@ -383,6 +378,16 @@ internal sealed class WorkflowEngineClient : IWorkflowEngineClient
             Body: null,
             ErrorDetail: errorBody.Length > MaxErrorDetailLength ? errorBody[..MaxErrorDetailLength] : errorBody
         );
+    }
+
+    /// <summary>
+    /// Reads a response body, then logs each value in it that this version does not know, once per process.
+    /// </summary>
+    private async Task<T?> ReadEngineResponse<T>(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        T? body = await response.Content.ReadFromJsonAsync<T>(cancellationToken);
+        UnknownEngineValues.Shared.LogNew(_logger);
+        return body;
     }
 
     /// <summary>The <c>detail</c> of a ProblemDetails body, or the raw body when it is not one.</summary>

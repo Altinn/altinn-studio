@@ -48,9 +48,55 @@ type specBody struct {
 // Settings are the settings an environment can set differently. In the spec, a nil field gets the runtime's default.
 // In an environment, a nil field keeps the spec's setting.
 type Settings struct {
-	Scaling *Scaling `json:"scaling,omitempty"`
-	Secrets *Secrets `json:"secrets,omitempty"`
+	Scaling  *Scaling            `json:"scaling,omitempty"`
+	Secrets  *Secrets            `json:"secrets,omitempty"`
+	Identity *WorkloadIdentity   `json:"identity,omitempty"`
+	Routes   *Routes             `json:"routes,omitempty"`
+	Health   *HealthCheckTimings `json:"health,omitempty"`
+	Shutdown *Shutdown           `json:"shutdown,omitempty"`
 }
+
+// WorkloadIdentity is the identity the app has in the cloud. One field is set.
+type WorkloadIdentity struct {
+	Azure *AzureIdentity `json:"azure,omitempty"`
+}
+
+// AzureIdentity is a managed identity or app registration in the service owner's Microsoft Entra ID, which has a
+// federated credential for the app's own service account.
+type AzureIdentity struct {
+	ClientID string `json:"clientId"`
+}
+
+// Routes are more paths into the app than its own, on its service owner's host. Designer writes the list also when
+// it is empty.
+type Routes struct {
+	// Paths are other paths, such as /api/, each with everything under it.
+	Paths []string `json:"paths"`
+}
+
+// HealthCheckTimings are the timings of the health checks. A nil check gets the runtime's default.
+type HealthCheckTimings struct {
+	Startup   *HealthCheckTiming `json:"startup,omitempty"`
+	Readiness *HealthCheckTiming `json:"readiness,omitempty"`
+	Liveness  *HealthCheckTiming `json:"liveness,omitempty"`
+}
+
+// HealthCheckTiming is how often a check runs, how long it waits for an answer, and how many checks in a row fail
+// before the runtime acts. A nil field gets the runtime's default.
+type HealthCheckTiming struct {
+	IntervalSeconds *int `json:"intervalSeconds,omitempty"`
+	TimeoutSeconds  *int `json:"timeoutSeconds,omitempty"`
+	Failures        *int `json:"failures,omitempty"`
+}
+
+// Shutdown is how the app stops: how long it has from when it is asked to stop until it is killed. The runtime adds
+// ShutdownProxySeconds for the network proxy, which stops after the app.
+type Shutdown struct {
+	TimeoutSeconds int `json:"timeoutSeconds"`
+}
+
+// ShutdownProxySeconds is what the runtime adds to the app's time to stop for the network proxy.
+const ShutdownProxySeconds = 10
 
 // Scaling is how the app scales. A nil direction gets the runtime's default.
 type Scaling struct {
@@ -87,15 +133,10 @@ type VerticalScaling struct {
 	Fixed *FixedResources `json:"fixed,omitempty"`
 }
 
-// FixedResources are the same requests and limits all the time. A nil field gets the runtime's default.
+// FixedResources are the same amounts all the time: what each replica is guaranteed, which the cluster sets aside for
+// it. CPU is in millicores such as 250m or in cores such as 0.5, and memory in Mi or Gi such as 512Mi. An empty field
+// gets the runtime's default, and Designer writes at least one.
 type FixedResources struct {
-	Requests *ComputeResources `json:"requests,omitempty"`
-	Limits   *ComputeResources `json:"limits,omitempty"`
-}
-
-// ComputeResources are an amount of CPU, in millicores such as 250m or in cores such as 0.5, and of memory, in Mi or
-// Gi such as 512Mi. An empty field gets the runtime's default.
-type ComputeResources struct {
 	CPU    string `json:"cpu,omitempty"`
 	Memory string `json:"memory,omitempty"`
 }
@@ -156,7 +197,8 @@ func (s Spec) RuntimeVersion() (RuntimeVersion, bool) {
 }
 
 // ForEnvironment returns the settings in an environment. A setting the environment has replaces the same setting as a
-// whole: horizontal, vertical or secrets. The settings are a copy, so changing them does not change the spec.
+// whole: horizontal, vertical, secrets, identity, routes or shutdown, and each health check. The settings
+// are a copy, so changing them does not change the spec.
 func (s Spec) ForEnvironment(in environment.Runtime) Settings {
 	return copySettings(s.body.forEnvironment(in))
 }
@@ -183,7 +225,46 @@ func (s specBody) forEnvironment(in environment.Runtime) Settings {
 	if override.Secrets != nil {
 		settings.Secrets = override.Secrets
 	}
+	if override.Identity != nil {
+		settings.Identity = override.Identity
+	}
+	if override.Routes != nil {
+		settings.Routes = override.Routes
+	}
+	if override.Health != nil {
+		checks := HealthCheckTimings{}
+		if settings.Health != nil {
+			checks = *settings.Health
+		}
+		if override.Health.Startup != nil {
+			checks.Startup = override.Health.Startup
+		}
+		if override.Health.Readiness != nil {
+			checks.Readiness = override.Health.Readiness
+		}
+		if override.Health.Liveness != nil {
+			checks.Liveness = override.Health.Liveness
+		}
+		settings.Health = &checks
+	}
+	if override.Shutdown != nil {
+		settings.Shutdown = override.Shutdown
+	}
 	return settings
+}
+
+// UnmarshalJSON reads azure.
+func (w *WorkloadIdentity) UnmarshalJSON(data []byte) error {
+	type plain WorkloadIdentity
+	var value plain
+	if err := decodeStrict(data, &value); err != nil {
+		return err
+	}
+	if value.Azure == nil {
+		return fmt.Errorf("identity: %w", errNotOneVariant)
+	}
+	*w = WorkloadIdentity(value)
+	return nil
 }
 
 // UnmarshalJSON reads one of fixed, autoscaling and single.

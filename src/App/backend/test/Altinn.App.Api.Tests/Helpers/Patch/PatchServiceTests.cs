@@ -142,16 +142,12 @@ public sealed class PatchServiceTests : IDisposable
         services.AddSingleton(_patchLoggerMock.Object);
         _modelSerializationService = new ModelSerializationService(_appModelMock.Object);
         services.AddSingleton(_modelSerializationService);
-        services.Configure<GeneralSettings>(_ => { });
+        services.Configure<GeneralSettings>(settings => TestRuntimeConfiguration.Fill(settings));
         services.AddSingleton(_hostEnvironment.Object);
 
         _serviceProvider = services.BuildStrictServiceProvider();
         var validatorFactory = _serviceProvider.GetRequiredService<IValidatorFactory>();
-        var validationService = new ValidationService(
-            validatorFactory,
-            _translationServiceMock.Object,
-            _vLoggerMock.Object
-        );
+        var validationService = new ValidationService(validatorFactory, _vLoggerMock.Object);
 
         _patchService = new InternalPatchService(
             validationService,

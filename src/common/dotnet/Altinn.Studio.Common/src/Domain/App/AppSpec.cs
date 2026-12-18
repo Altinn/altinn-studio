@@ -1,12 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Altinn.Studio.Common.Serialization;
 
 namespace Altinn.Studio.Common.Domain.App;
 
 /// <summary>
-/// What an app needs from the runtime, as it says in <c>deployment/app.yaml</c>: its scaling, which shared secrets it
-/// reads, and for an app that is not a forms app its runtime version.
+/// What an app needs from the runtime, as it says in <c>deployment/app.yaml</c>: how it scales, which shared secrets it
+/// reads, how it runs, and for an app that is not a forms app its runtime version.
 /// </summary>
 /// <remarks>
 /// <see cref="AppDescriptionReader"/> creates one from a valid file, and <see cref="Default"/> is the spec of an app
@@ -21,7 +22,7 @@ internal
 sealed record AppSpec
 {
     /// <summary>Where the file is in the app's repository.</summary>
-    public const string FilePath = "deployment/app.yaml";
+    public const string FilePath = AppPaths.Spec;
 
     /// <summary>The only <c>apiVersion</c> the file has.</summary>
     public const string ApiVersion = "altinn.studio/v1";
@@ -62,6 +63,69 @@ sealed record AppSpec
     /// <summary>What each environment sets differently, in the order of the environments' names.</summary>
     public ValueList<EnvironmentSettings> Environments { get; }
 
+    /// <summary>The spec, with the shared secrets the app reads in every environment.</summary>
+    public AppSpec WithSecrets(SecretAccess? secrets) =>
+        new(RuntimeVersion, Settings with { Secrets = secrets }, Environments);
+
+    /// <summary>
+    /// This spec, with each setting it leaves out taken from <paramref name="other"/>, in every environment. Health
+    /// checks are taken one check at a time.
+    /// </summary>
+    public AppSpec AddingFrom(AppSpec other)
+    {
+        SerializationCompat.ThrowIfNull(other, nameof(other));
+        var environments = new List<EnvironmentSettings>();
+        foreach (
+            RuntimeEnvironment environment in Environments
+                .Concat(other.Environments)
+                .Select(e => e.Environment)
+                .Distinct()
+        )
+        {
+            EnvironmentSettings? mine = Environments.FirstOrDefault(e => e.Environment == environment);
+            EnvironmentSettings? theirs = other.Environments.FirstOrDefault(e => e.Environment == environment);
+            environments.Add(
+                (mine, theirs) switch
+                {
+                    ({ } kept, { } added) => new EnvironmentSettings(
+                        environment,
+                        kept.Horizontal ?? added.Horizontal,
+                        kept.Vertical ?? added.Vertical,
+                        kept.Secrets ?? added.Secrets
+                    )
+                    {
+                        Identity = kept.Identity ?? added.Identity,
+                        Routes = kept.Routes ?? added.Routes,
+                        Health = HealthCheckTimings.Merge(added.Health, kept.Health),
+                        Shutdown = kept.Shutdown ?? added.Shutdown,
+                    },
+                    ({ } kept, null) => kept,
+                    (null, { } added) => added,
+                    _ => throw new InvalidOperationException("An environment is in neither spec."),
+                }
+            );
+        }
+
+        DeploymentSettings settings = new DeploymentSettings(
+            new Scaling(
+                Settings.Scaling.Horizontal ?? other.Settings.Scaling.Horizontal,
+                Settings.Scaling.Vertical ?? other.Settings.Scaling.Vertical
+            ),
+            Settings.Secrets ?? other.Settings.Secrets
+        )
+        {
+            Identity = Settings.Identity ?? other.Settings.Identity,
+            Routes = Settings.Routes ?? other.Settings.Routes,
+            Health = HealthCheckTimings.Merge(other.Settings.Health, Settings.Health),
+            Shutdown = Settings.Shutdown ?? other.Settings.Shutdown,
+        };
+        return new AppSpec(
+            RuntimeVersion ?? other.RuntimeVersion,
+            settings,
+            [.. environments.OrderBy(e => e.Environment.RegistryName, StringComparer.Ordinal)]
+        );
+    }
+
     /// <summary>
     /// The settings in an environment. A setting the environment has replaces the same setting of
     /// <see cref="Settings"/> as a whole.
@@ -77,7 +141,13 @@ sealed record AppSpec
         return new DeploymentSettings(
             new Scaling(match.Horizontal ?? Settings.Scaling.Horizontal, match.Vertical ?? Settings.Scaling.Vertical),
             match.Secrets ?? Settings.Secrets
-        );
+        )
+        {
+            Identity = match.Identity ?? Settings.Identity,
+            Routes = match.Routes ?? Settings.Routes,
+            Health = HealthCheckTimings.Merge(Settings.Health, match.Health),
+            Shutdown = match.Shutdown ?? Settings.Shutdown,
+        };
     }
 }
 
@@ -91,11 +161,25 @@ public
 #else
 internal
 #endif
-sealed record DeploymentSettings(Scaling Scaling, SecretAccess? Secrets);
+sealed record DeploymentSettings(Scaling Scaling, SecretAccess? Secrets)
+{
+    /// <summary>The identity the app has in the cloud, or <c>null</c> for none.</summary>
+    public WorkloadIdentity? Identity { get; init; }
+
+    /// <summary>More paths into the app than its own, or <c>null</c> for none.</summary>
+    public AppRoutes? Routes { get; init; }
+
+    /// <summary>How the runtime checks the app's health, or <c>null</c> for the runtime's default.</summary>
+    public HealthCheckTimings? Health { get; init; }
+
+    /// <summary>How the app stops, or <c>null</c> for the runtime's default.</summary>
+    public Shutdown? Shutdown { get; init; }
+}
 
 /// <summary>
 /// What an environment sets differently. Each setting it leaves out, as <c>null</c>, keeps the one of
-/// <see cref="AppSpec.Settings"/>, and one it has replaces it as a whole.
+/// <see cref="AppSpec.Settings"/>, and one it has replaces it as a whole. Health checks are replaced one check at a
+/// time.
 /// </summary>
 /// <param name="Environment">The environment.</param>
 /// <param name="Horizontal">How many replicas the app has there.</param>
@@ -111,7 +195,20 @@ sealed record EnvironmentSettings(
     HorizontalScaling? Horizontal,
     VerticalScaling? Vertical,
     SecretAccess? Secrets
-);
+)
+{
+    /// <summary>The identity the app has in the cloud there.</summary>
+    public WorkloadIdentity? Identity { get; init; }
+
+    /// <summary>The more paths into the app there.</summary>
+    public AppRoutes? Routes { get; init; }
+
+    /// <summary>How the runtime checks the app's health there.</summary>
+    public HealthCheckTimings? Health { get; init; }
+
+    /// <summary>How the app stops there.</summary>
+    public Shutdown? Shutdown { get; init; }
+}
 
 /// <summary>How the app scales. A direction left out gets the runtime's default.</summary>
 /// <param name="Horizontal">How many replicas the app has.</param>
@@ -196,20 +293,25 @@ abstract record VerticalScaling
 {
     private VerticalScaling() { }
 
-    /// <summary>The same requests and limits all the time.</summary>
+    /// <summary>
+    /// The same amounts all the time: what each replica is guaranteed, which the cluster sets aside for it. An amount
+    /// left out gets the runtime's default.
+    /// </summary>
     public sealed record Fixed : VerticalScaling
     {
-        internal Fixed(ComputeResources? requests, ComputeResources? limits)
+        internal Fixed(ComputeResources amounts)
         {
-            Requests = requests;
-            Limits = limits;
+            Amounts = amounts;
         }
 
-        /// <summary>What the app requests, or <c>null</c> for the runtime's default.</summary>
-        public ComputeResources? Requests { get; }
+        /// <summary>The amounts, of which there is at least one.</summary>
+        public ComputeResources Amounts { get; }
 
-        /// <summary>The most the app may use, or <c>null</c> for the runtime's default.</summary>
-        public ComputeResources? Limits { get; }
+        /// <summary>The CPU, or <c>null</c> for the runtime's default.</summary>
+        public CpuQuantity? Cpu => Amounts.Cpu;
+
+        /// <summary>The memory, or <c>null</c> for the runtime's default.</summary>
+        public MemoryQuantity? Memory => Amounts.Memory;
     }
 }
 
@@ -452,6 +554,26 @@ abstract record SecretAccess
         public ValueList<string> Names { get; }
     }
 
+    /// <summary>Every secret in the service owner's vault.</summary>
+    public static SecretAccess Everything { get; } = new All();
+
+    /// <summary>The secrets with these names, each once in the order given, or none when there are none.</summary>
+    /// <exception cref="ArgumentException">A name is not a secret's.</exception>
+    public static SecretAccess Of(IEnumerable<string> names)
+    {
+        SerializationCompat.ThrowIfNull(names, nameof(names));
+        string[] distinct = [.. names.Distinct(StringComparer.Ordinal)];
+        if (distinct.FirstOrDefault(name => !IsName(name)) is { } invalid)
+        {
+            throw new ArgumentException($"{invalid} is not the name of a secret.", nameof(names));
+        }
+
+        return distinct.Length == 0 ? new None() : new Named(distinct[0], distinct.Skip(1));
+    }
+
+    /// <summary>Whether a name is a secret's: 1 to 127 letters, digits and hyphens, as Azure Key Vault allows.</summary>
+    public static bool IsName(string name) => name is not null && IsSecretName(name);
+
     /// <summary>Every secret in the service owner's vault, as v8 apps can read today.</summary>
     public sealed record All : SecretAccess
     {
@@ -461,4 +583,169 @@ abstract record SecretAccess
     // 1 to 127 letters, digits and hyphens, as Azure Key Vault allows.
     internal static bool IsSecretName(string name) =>
         name.Length is > 0 and <= 127 && name.All(c => AsciiText.IsLetterOrDigit(c) || c == '-');
+}
+
+/// <summary>The identity the app has in the cloud, which it uses to call the service owner's cloud resources.</summary>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+abstract record WorkloadIdentity
+{
+    private WorkloadIdentity() { }
+
+    /// <summary>
+    /// A managed identity or app registration in the service owner's Microsoft Entra ID. The service owner gives it a
+    /// federated credential for the app's own service account, which is <c>&lt;org&gt;-&lt;app&gt;-deployment</c>.
+    /// </summary>
+    public sealed record Azure : WorkloadIdentity
+    {
+        internal Azure(string clientId)
+        {
+            ClientId = clientId;
+        }
+
+        /// <summary>The identity's client id, a GUID in lower case.</summary>
+        public string ClientId { get; }
+
+        // A GUID as 8-4-4-4-12 hexadecimal digits, which is how Entra ID writes a client id.
+        internal static bool IsClientId(string value) =>
+            value.Length == 36
+            && value
+                .Select((c, i) => i is 8 or 13 or 18 or 23 ? c == '-' : AsciiText.IsDigit(c) || c is >= 'a' and <= 'f')
+                .All(ok => ok);
+    }
+}
+
+/// <summary>
+/// More paths into the app, besides its own path <c>/&lt;org&gt;/&lt;app&gt;/</c>, on its service owner's host.
+/// </summary>
+/// <param name="Paths">Other paths, such as <c>/api/</c>, each with everything under it. Empty for none.</param>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record AppRoutes(ValueList<string> Paths)
+{
+    /// <summary>The longest path.</summary>
+    public const int MaxPathLength = 200;
+
+    /// <summary>
+    /// The paths the runtime answers under on a service owner's host: its gateway's <c>/runtime/gateway/api/v1</c>
+    /// and the Kubernetes wrapper's <c>/kuberneteswrapper</c>. No app takes a path under them.
+    /// </summary>
+    public static ValueList<string> RuntimePaths { get; } = ["/runtime/", "/kuberneteswrapper/"];
+
+    /// <summary>
+    /// The path of the service owner's apps, <c>/&lt;org&gt;/</c>, under which each app of the service owner answers
+    /// under its own path. No app takes another path under it.
+    /// </summary>
+    /// <param name="org">The service owner.</param>
+    public static string AppsPath(ServiceOwnerCode org) => $"/{org.Value}/";
+
+    // The path of the runtime's that a path is under, or null.
+    internal static string? RuntimePathOf(string path) =>
+        RuntimePaths.FirstOrDefault(reserved => path.StartsWith(reserved, StringComparison.Ordinal));
+
+    // Whether the path is under the path of the service owner's apps.
+    internal static bool IsUnderAppsPath(string path, ServiceOwnerCode org) =>
+        path.StartsWith(AppsPath(org), StringComparison.Ordinal);
+
+    // Whether an app of the service owner can take the path: a path under neither the runtime's paths nor the path of
+    // the service owner's apps.
+    internal static bool CanTake(string path, ServiceOwnerCode org) =>
+        IsPath(path) && RuntimePathOf(path) is null && !IsUnderAppsPath(path, org);
+
+    // A path from the root that ends with a slash, of names of letters, digits and the URL's unreserved . _ ~ -. Neither
+    // . nor .. is a name.
+    internal static bool IsPath(string value)
+    {
+        if (value.Length is < 3 or > MaxPathLength || value[0] != '/' || value[value.Length - 1] != '/')
+        {
+            return false;
+        }
+
+        foreach (string name in value.Substring(1, value.Length - 2).Split('/'))
+        {
+            if (
+                name.Length == 0
+                || name is "." or ".."
+                || !name.All(c => AsciiText.IsLetterOrDigit(c) || c is '.' or '_' or '~' or '-')
+            )
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+}
+
+/// <summary>
+/// How the runtime checks the app's health. A check left out gets the runtime's default.
+/// </summary>
+/// <param name="Startup">The check until the app has started, which holds off the others.</param>
+/// <param name="Readiness">The check that takes the app out of the way of requests while it fails.</param>
+/// <param name="Liveness">The check that restarts the app when it fails.</param>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record HealthCheckTimings(HealthCheckTiming? Startup, HealthCheckTiming? Readiness, HealthCheckTiming? Liveness)
+{
+    // The checks of the spec, with each check an environment has in its place.
+    internal static HealthCheckTimings? Merge(HealthCheckTimings? spec, HealthCheckTimings? environment) =>
+        (spec, environment) switch
+        {
+            (_, null) => spec,
+            (null, _) => environment,
+            _ => new HealthCheckTimings(
+                environment.Startup ?? spec.Startup,
+                environment.Readiness ?? spec.Readiness,
+                environment.Liveness ?? spec.Liveness
+            ),
+        };
+}
+
+/// <summary>
+/// How often the runtime checks, how long it waits for an answer, and how many checks in a row fail before it acts. A
+/// field left out gets the runtime's default.
+/// </summary>
+/// <param name="IntervalSeconds">From 1 to <see cref="MaxSeconds"/>.</param>
+/// <param name="TimeoutSeconds">From 1 to <see cref="MaxSeconds"/>.</param>
+/// <param name="Failures">From 1 to <see cref="MaxFailures"/>.</param>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record HealthCheckTiming(int? IntervalSeconds, int? TimeoutSeconds, int? Failures)
+{
+    /// <summary>The longest interval and timeout, five minutes.</summary>
+    public const int MaxSeconds = 300;
+
+    /// <summary>The most failures in a row.</summary>
+    public const int MaxFailures = 1000;
+}
+
+/// <summary>How the app stops.</summary>
+/// <param name="TimeoutSeconds">
+/// How long the app has from when it is asked to stop until it is killed, from 1 to <see cref="MaxTimeoutSeconds"/>.
+/// The runtime adds <see cref="ProxySeconds"/> for the network proxy, which stops after the app.
+/// </param>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record Shutdown(int TimeoutSeconds)
+{
+    /// <summary>What the runtime adds to the app's time for the network proxy.</summary>
+    public const int ProxySeconds = 10;
+
+    /// <summary>The longest time, an hour.</summary>
+    public const int MaxTimeoutSeconds = 3600;
 }

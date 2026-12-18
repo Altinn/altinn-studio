@@ -37,11 +37,12 @@ public class PdfServiceTests
         new() { }
     );
 
-    private readonly IOptions<GeneralSettings> _generalSettingsOptions = Options.Create<GeneralSettings>(
-        new() { HostName = HostName }
+    private readonly IOptions<GeneralSettings> _generalSettingsOptions = Options.Create(
+        TestRuntimeConfiguration.Fill(new GeneralSettings { HostName = HostName })
     );
 
-    private readonly IOptions<PlatformSettings> _platformSettingsOptions = Options.Create<PlatformSettings>(new() { });
+    private readonly IOptionsMonitor<PlatformSettings> _platformSettingsOptions =
+        new TestOptionsMonitor<PlatformSettings>(TestRuntimeConfiguration.PlatformSettings());
 
     public PdfServiceTests(ITestOutputHelper outputHelper)
     {
@@ -872,7 +873,6 @@ public class PdfServiceTests
         return new InstanceDataUnitOfWorkInitializer(
             Mock.Of<IDataClientWithStorageMetadata>(),
             Mock.Of<IInstanceMutationClient>(),
-            Mock.Of<IInstanceClientWithStorageMetadata>(),
             appMetadata.Object,
             Mock.Of<ITranslationService>(),
             new ModelSerializationService(null!),

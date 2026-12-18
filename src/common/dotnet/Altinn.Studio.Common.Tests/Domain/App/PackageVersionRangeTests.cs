@@ -102,6 +102,18 @@ public sealed class PackageVersionRangeTests
         }.Select(NuGetVersion.Parse),
     ];
 
+    [Theory]
+    [InlineData("[8,9.0.0-0)", false)]
+    [InlineData("[8,9)", true)]
+    public void AnExclusiveNextStableMajorStillAllowsPreReleases(string declaration, bool permitsPreview)
+    {
+        var range = Assert.IsType<PackageVersionRange>(PackageVersionRange.Read(declaration));
+
+        Assert.Equal(permitsPreview, VersionRange.Parse(declaration).Satisfies(NuGetVersion.Parse("9.0.0-preview.17")));
+        Assert.Equal(permitsPreview ? null : 8, range.SingleMajor);
+        Assert.Equal(8, range.TargetMajor);
+    }
+
     public static TheoryData<string, string, int> Comparisons()
     {
         using JsonDocument table = JsonDocument.Parse(
@@ -231,6 +243,25 @@ public sealed class PackageVersionRangeTests
         PackageVersionRange read = Assert.IsType<PackageVersionRange>(PackageVersionRange.Read(text));
 
         Assert.Equal(side, read.RelativeTo(SemanticVersion.Parse("9.0.0-rc.1")).ToString());
+    }
+
+    [Theory]
+    [InlineData("*-*", true)]
+    [InlineData("*", true)]
+    [InlineData("9.*", true)]
+    [InlineData("[8.0.0,9.0.0)", true)]
+    [InlineData("9.0.0-rc.*", true)]
+    [InlineData("[9.4.0,)", true)]
+    [InlineData("(,9.0.0-rc.1]", true)]
+    [InlineData("8.*", false)]
+    [InlineData("(,9.0.0-rc.1)", false)]
+    [InlineData("10.*", false)]
+    [InlineData("[10.0.0,)", false)]
+    public void Holds_SaysWhetherAnyVersionIsInTheRange(string text, bool holds)
+    {
+        PackageVersionRange read = Assert.IsType<PackageVersionRange>(PackageVersionRange.Read(text));
+
+        Assert.Equal(holds, read.Holds(SemanticVersion.Parse("9.0.0-rc.1"), SemanticVersion.Parse("10.0.0-0")));
     }
 
     [Theory]

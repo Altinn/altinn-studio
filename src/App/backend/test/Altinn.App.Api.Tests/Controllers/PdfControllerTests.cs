@@ -43,12 +43,12 @@ public class PdfControllerTests
     private const string SubformDataElementId = "3c9e2d1f-8a7b-4c6d-9e5f-0a1b2c3d4e5f";
 
     private readonly Mock<IAppResources> _appResources = new();
-    private readonly IOptions<PlatformSettings> _platformSettingsOptions = Options.Create<PlatformSettings>(new() { });
+    private readonly IOptionsMonitor<PlatformSettings> _platformSettingsOptions =
+        new TestOptionsMonitor<PlatformSettings>(TestRuntimeConfiguration.PlatformSettings());
     private readonly Mock<IInstanceClient> _instanceClient = new();
     private readonly Mock<IAppModel> _appModel = new();
     private readonly Mock<IProcessReader> _processReader = new();
     private readonly Mock<IAppMetadata> _appMetadata = new();
-    private readonly Mock<IInstanceClientWithStorageMetadata> _instanceClientWithStorageMetadata;
     private readonly Mock<IDataClientWithStorageMetadata> _dataClientWithStorageMetadata;
     private readonly Mock<IInstanceMutationClient> _mutationClient;
 
@@ -77,7 +77,6 @@ public class PdfControllerTests
 
     public PdfControllerTests()
     {
-        _instanceClientWithStorageMetadata = _instanceClient.As<IInstanceClientWithStorageMetadata>();
         _dataClientWithStorageMetadata = new Mock<IDataClientWithStorageMetadata>();
         _mutationClient = new Mock<IInstanceMutationClient>();
         _instanceClient
@@ -112,7 +111,6 @@ public class PdfControllerTests
             new InstanceDataUnitOfWorkInitializer(
                 _dataClientWithStorageMetadata.Object,
                 _mutationClient.Object,
-                _instanceClientWithStorageMetadata.Object,
                 _appMetadata.Object,
                 _translationService.Object,
                 new ModelSerializationService(_appModel.Object),
@@ -137,8 +135,8 @@ public class PdfControllerTests
     [Fact]
     public async Task Request_In_Dev_Should_Generate()
     {
-        IOptions<GeneralSettings> generalSettingsOptions = Options.Create<GeneralSettings>(
-            new() { HostName = "local.altinn.cloud" }
+        IOptions<GeneralSettings> generalSettingsOptions = Options.Create(
+            TestRuntimeConfiguration.Fill(new GeneralSettings { HostName = "local.altinn.cloud" })
         );
 
         var handler = new Mock<HttpMessageHandler>();
@@ -195,8 +193,8 @@ public class PdfControllerTests
     [Fact]
     public async Task Request_In_TT02_Should_Generate()
     {
-        IOptions<GeneralSettings> generalSettingsOptions = Options.Create<GeneralSettings>(
-            new() { HostName = "org.apps.tt02.altinn.no" }
+        IOptions<GeneralSettings> generalSettingsOptions = Options.Create(
+            TestRuntimeConfiguration.Fill(new GeneralSettings { HostName = "org.apps.tt02.altinn.no" })
         );
 
         var handler = new Mock<HttpMessageHandler>();
@@ -696,8 +694,8 @@ public class PdfControllerTests
         string? language = null
     )
     {
-        IOptions<GeneralSettings> generalSettingsOptions = Options.Create<GeneralSettings>(
-            new() { HostName = "local.altinn.cloud" }
+        IOptions<GeneralSettings> generalSettingsOptions = Options.Create(
+            TestRuntimeConfiguration.Fill(new GeneralSettings { HostName = "local.altinn.cloud" })
         );
 
         var handler = new Mock<HttpMessageHandler>();

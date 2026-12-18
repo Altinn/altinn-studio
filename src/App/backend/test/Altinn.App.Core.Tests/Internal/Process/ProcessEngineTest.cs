@@ -11,6 +11,7 @@ using Altinn.App.Core.Helpers.Serialization;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.AppModel;
 using Altinn.App.Core.Internal.Data;
+using Altinn.App.Core.Internal.Expressions;
 using Altinn.App.Core.Internal.Instances;
 using Altinn.App.Core.Internal.Process;
 using Altinn.App.Core.Internal.Process.Elements;
@@ -27,7 +28,6 @@ using Altinn.App.Core.Models.Validation;
 using Altinn.Platform.Profile.Models;
 using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Platform.Storage.Interface.Models;
-using AltinnCore.Authentication.Constants;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -261,7 +261,7 @@ public sealed partial class ProcessEngineTest
         };
 
         ClaimsPrincipal user = new(
-            new ClaimsIdentity(new List<Claim>() { new(AltinnCoreClaimTypes.AuthenticationLevel, "2") })
+            new ClaimsIdentity(new List<Claim>() { new(AltinnClaimTypes.AuthenticationLevel, "2") })
         );
 
         ProcessNextRequest processNextRequest = new ProcessNextRequest()
@@ -423,12 +423,11 @@ public sealed partial class ProcessEngineTest
                     It.IsAny<IInstanceDataAccessor>(),
                     It.IsAny<string>(),
                     It.IsAny<List<string>>(),
-                    null,
                     null
                 )
             )
-            .Callback<IInstanceDataAccessor, string, List<string>?, bool?, string?>(
-                (dataAccessor, _, _, _, _) => dataAccessor.Instance.Should().BeSameAs(postActionInstance)
+            .Callback<IInstanceDataAccessor, string, List<string>?, bool?>(
+                (dataAccessor, _, _, _) => dataAccessor.Instance.Should().BeSameAs(postActionInstance)
             )
             .ReturnsAsync([]);
         LegacyProcessEngine processEngine = fixture.ProcessEngine;
@@ -551,12 +550,11 @@ public sealed partial class ProcessEngineTest
                     It.IsAny<IInstanceDataAccessor>(),
                     It.IsAny<string>(),
                     It.IsAny<List<string>>(),
-                    null,
-                    It.IsAny<string?>()
+                    null
                 )
             )
-            .Callback<IInstanceDataAccessor, string, List<string>?, bool?, string?>(
-                (dataAccessor, _, _, _, _) =>
+            .Callback<IInstanceDataAccessor, string, List<string>?, bool?>(
+                (dataAccessor, _, _, _) =>
                 {
                     handlerRan.Should().BeTrue();
                     dataAccessor.Instance.Should().BeSameAs(authoritativePostSignInstance);
@@ -652,7 +650,7 @@ public sealed partial class ProcessEngineTest
         };
 
         ClaimsPrincipal user = new(
-            new ClaimsIdentity(new List<Claim>() { new(AltinnCoreClaimTypes.AuthenticationLevel, "2") })
+            new ClaimsIdentity(new List<Claim>() { new(AltinnClaimTypes.AuthenticationLevel, "2") })
         );
 
         var processNextRequest = new ProcessNextRequest()
@@ -724,9 +722,9 @@ public sealed partial class ProcessEngineTest
             new ClaimsIdentity(
                 new List<Claim>()
                 {
-                    new(AltinnCoreClaimTypes.UserId, "1337"),
-                    new(AltinnCoreClaimTypes.AuthenticationLevel, "2"),
-                    new(AltinnCoreClaimTypes.Org, "tdd"),
+                    new(AltinnClaimTypes.UserId, "1337"),
+                    new(AltinnClaimTypes.AuthenticationLevel, "2"),
+                    new(AltinnClaimTypes.Org, "tdd"),
                 }
             )
         );
@@ -929,9 +927,9 @@ public sealed partial class ProcessEngineTest
             new ClaimsIdentity(
                 new List<Claim>()
                 {
-                    new(AltinnCoreClaimTypes.UserId, "1337"),
-                    new(AltinnCoreClaimTypes.AuthenticationLevel, "2"),
-                    new(AltinnCoreClaimTypes.Org, "tdd"),
+                    new(AltinnClaimTypes.UserId, "1337"),
+                    new(AltinnClaimTypes.AuthenticationLevel, "2"),
+                    new(AltinnClaimTypes.Org, "tdd"),
                 }
             )
         );
@@ -1008,8 +1006,8 @@ public sealed partial class ProcessEngineTest
             new ClaimsIdentity(
                 new List<Claim>()
                 {
-                    new(AltinnCoreClaimTypes.UserId, "1337"),
-                    new(AltinnCoreClaimTypes.AuthenticationLevel, "2"),
+                    new(AltinnClaimTypes.UserId, "1337"),
+                    new(AltinnClaimTypes.AuthenticationLevel, "2"),
                 }
             )
         );
@@ -1401,13 +1399,7 @@ public sealed partial class ProcessEngineTest
         fixture
             .Mock<IValidationService>()
             .Setup(v =>
-                v.ValidateInstanceAtTask(
-                    It.IsAny<IInstanceDataAccessor>(),
-                    "Task_1",
-                    It.IsAny<List<string>>(),
-                    null,
-                    language
-                )
+                v.ValidateInstanceAtTask(It.IsAny<IInstanceDataAccessor>(), "Task_1", It.IsAny<List<string>>(), null)
             )
             .ReturnsAsync([]);
 
@@ -1638,8 +1630,8 @@ public sealed partial class ProcessEngineTest
             new ClaimsIdentity(
                 new List<Claim>()
                 {
-                    new(AltinnCoreClaimTypes.UserId, "1337"),
-                    new(AltinnCoreClaimTypes.AuthenticationLevel, "2"),
+                    new(AltinnClaimTypes.UserId, "1337"),
+                    new(AltinnClaimTypes.AuthenticationLevel, "2"),
                 }
             )
         );
@@ -1858,7 +1850,6 @@ public sealed partial class ProcessEngineTest
                         It.IsAny<IInstanceDataAccessor>(),
                         It.IsAny<string>(),
                         It.IsAny<List<string>>(),
-                        null,
                         null
                     )
                 )
@@ -1883,6 +1874,13 @@ public sealed partial class ProcessEngineTest
             services.TryAddTransient<IAppResources>(_ => appResourcesMock.Object);
             services.TryAddTransient<ITranslationService>(_ => translationServiceMock.Object);
             services.TryAddTransient<InstanceDataUnitOfWorkInitializer>();
+            services.TryAddTransient<TaskFormDataCleaner>();
+            services.TryAddTransient<ILayoutEvaluatorStateInitializer>(_ =>
+                Moq.Mock.Of<ILayoutEvaluatorStateInitializer>(MockBehavior.Strict)
+            );
+            services.TryAddTransient<IDataElementAccessChecker>(_ =>
+                Moq.Mock.Of<IDataElementAccessChecker>(MockBehavior.Strict)
+            );
             services.TryAddTransient<IValidationService>(_ => validationServiceMock.Object);
             var workflowServiceMock = new Mock<IWorkflowEngineService>(MockBehavior.Strict);
             workflowServiceMock

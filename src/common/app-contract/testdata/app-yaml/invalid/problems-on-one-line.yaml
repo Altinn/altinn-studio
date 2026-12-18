@@ -1,0 +1,5 @@
+# expect: /spec/scaling/horizontal/fixed/replicas 5:49-5:51 OutOfRange value=99 min=0 max=50
+# expect: /spec/replicaCount 5:56-5:68 UnknownField name=replicaCount known=runtimeVersion,scaling,secrets,identity,routes,health,shutdown,environments
+apiVersion: altinn.studio/v1
+kind: App
+spec: {scaling: {horizontal: {fixed: {replicas: 99}}}, replicaCount: 1}

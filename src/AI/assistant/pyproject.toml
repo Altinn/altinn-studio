@@ -90,6 +90,7 @@ select = [
     "PIE",   # flake8-pie: unnecessary statements and duplicate class fields
     "RUF",   # Ruff-specific: mutable class defaults, ambiguous Unicode, lost asyncio tasks
     "ASYNC", # flake8-async: blocking calls in async functions
+    "G",     # flake8-logging-format: no f-strings, format() or % in log messages
 ]
 ignore = [
     "E501",     # Line too long: the formatter controls line length

@@ -1,0 +1,670 @@
+using Altinn.Studio.Cli.Upgrade.Forms;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+
+namespace Altinn.Studio.Cli.Upgrade.V8ToV9;
+
+/// <summary>
+/// Moves the code of an app to the Correspondence API of v9, where the change is certain. v8 took a sender, a time the
+/// notification is sent, a time the system may delete the correspondence and a place an attachment is kept, and sent
+/// none of them. v9 does not have them, so they are removed. A notification has a list of custom recipients instead
+/// of one. The builder has no step for the sender. A payload takes how it authenticates instead of the Maskinporten
+/// enum or a token factory. An attachment takes its data as a stream instead of bytes.
+/// </summary>
+/// <remarks>
+/// <para>
+/// With the project the compiler says what a call, a type and an argument are. Without it a builder method is the
+/// library's in a chain that starts at a builder type of the library, or at a name declared with one, and a type is
+/// the library's where the code imports its namespace and declares no type of that name. Other code is left as it is,
+/// and the compiler reports what v9 does not have.
+/// </para>
+/// <para>
+/// Bytes given to <c>WithData</c> are wrapped in a <c>MemoryStream</c>, and a stream is left. A
+/// <c>ReadOnlyMemory&lt;byte&gt;</c> cannot be wrapped as it is, and data of a type the upgrade cannot tell would not
+/// compile wrapped if it is a stream. A person changes those, and the calls that cannot be removed where they are.
+/// </para>
+/// </remarks>
+internal sealed class CorrespondenceApis : IMigration
+{
+    private const string Builders = CorrespondenceBuilders.Namespace;
+    private const string Models = "Altinn.App.Core.Features.Correspondence.Models";
+    private const string AuthenticationType = "CorrespondenceAuthenticationMethod";
+    private const string Authorisation = "CorrespondenceAuthorisation";
+    private const string SenderStep = "ICorrespondenceRequestBuilderSender";
+    private const string SendersReferenceStep = "ICorrespondenceRequestBuilderSendersReference";
+    private const string Notification = "CorrespondenceNotification";
+    private const string WithData = "WithData";
+    private const string Changed = "csharp.rewrite.replaceCorrespondence";
+    private const string Review = "csharp.rewrite.reviewCorrespondence";
+
+    private static readonly Dictionary<string, HashSet<string>> _ignoredProperties = new(StringComparer.Ordinal)
+    {
+        ["CorrespondenceRequest"] = new(StringComparer.Ordinal) { "Sender", "AllowSystemDeleteAfter" },
+        [Notification] = new(StringComparer.Ordinal) { "RequestedSendTime" },
+        ["CorrespondenceAttachment"] = new(StringComparer.Ordinal) { "DataLocationType" },
+    };
+
+    private static readonly HashSet<string> _createdTypes = new(
+        CorrespondenceBuilders.Payloads.Concat(_ignoredProperties.Keys),
+        StringComparer.Ordinal
+    );
+
+    private static readonly HashSet<string> _changedInitializerProperties = new(StringComparer.Ordinal)
+    {
+        "Sender",
+        "AllowSystemDeleteAfter",
+        "RequestedSendTime",
+        "DataLocationType",
+        "CustomRecipient",
+    };
+
+    public string Id => "csharp.correspondenceApis";
+    public string Name => "Correspondence APIs";
+    public string CleanMessage => "No removed Correspondence APIs in use";
+
+    public void Define(MigrationBuilder migration)
+    {
+        var code = migration.Edits(V8Code.Files);
+        migration.Runs(run =>
+        {
+            var files = run.Open(code);
+            var names = CSharpNames.Of(files.Select(file => file.Root));
+            var hasGlobalAliases = names.HasGlobalAliases(files);
+            foreach (var file in files)
+            {
+                var index = CSharpFileIndex.Of(file.Root);
+                var hasAlias = index.HasUsingAlias || hasGlobalAliases;
+                var changes = new Changes(file, new Meaning(file.Semantics, names, hasAlias), index);
+                changes.Find();
+                foreach (var finding in changes.Findings)
+                    run.Report(finding);
+                if (changes.Replaced.Count == 0 && changes.Removed.Count == 0)
+                    continue;
+
+                var removed = new SyntaxAnnotation();
+                var root = file.Root.ReplaceNodes(
+                    changes.Replaced.Keys.Concat(changes.Removed),
+                    (original, rewritten) =>
+                        changes.Replaced.TryGetValue(original, out var replace)
+                            ? replace(rewritten)
+                            : rewritten.WithAdditionalAnnotations(removed)
+                );
+                root = root.RemoveNodes(root.GetAnnotatedNodes(removed), SyntaxRemoveOptions.KeepNoTrivia) ?? root;
+                file.Replace(UsingDirectives.Add(root, changes.Imports));
+            }
+        });
+    }
+
+    /// <summary>What the changes to a file are, found on the tree it was opened with.</summary>
+    private sealed class Changes(CSharpFile file, Meaning meaning, CSharpFileIndex fileIndex)
+    {
+        public Dictionary<SyntaxNode, Func<SyntaxNode, SyntaxNode>> Replaced { get; } = [];
+        public List<SyntaxNode> Removed { get; } = [];
+        public List<Finding> Findings { get; } = [];
+
+        // The namespaces of the types the replacements write when they are made, which the file must import.
+        public SortedSet<string> Imports { get; } = new(StringComparer.Ordinal);
+
+        private TypeSyntax Kept(WrittenType type)
+        {
+            if (type.Import is { } @namespace)
+                Imports.Add(@namespace);
+            return type.Name;
+        }
+
+        public void Find()
+        {
+            var checkCalls =
+                fileIndex.HasIdentifier(WithData) || fileIndex.HasAnyIdentifier(CorrespondenceBuilders.IgnoredMethods);
+            var checkSender = fileIndex.HasIdentifier(SenderStep);
+            foreach (var node in file.Root.DescendantNodes())
+            {
+                switch (node)
+                {
+                    case InvocationExpressionSyntax call when checkCalls:
+                        Call(call);
+                        break;
+                    case BaseObjectCreationExpressionSyntax creation:
+                        Creation(creation);
+                        break;
+                    case IdentifierNameSyntax { Identifier.Text: SenderStep } name
+                        when checkSender && meaning.IsSenderStep(name):
+                        Replaced[name] = _ => SyntaxFactory.IdentifierName(SendersReferenceStep).WithTriviaFrom(name);
+                        Findings.Add(
+                            Finding.Changed(
+                                Changed,
+                                $"Replaced {SenderStep} with {SendersReferenceStep} in {file.Path}. v9 has no step "
+                                    + "for the sender.",
+                                [Evidence(name, SenderStep)]
+                            )
+                        );
+                        break;
+                }
+            }
+        }
+
+        private void Call(InvocationExpressionSyntax call)
+        {
+            if (AppLibrary.Call(call) is not var (receiver, method))
+                return;
+            string name = method.Identifier.Text;
+            if (name == WithData && call.ArgumentList.Arguments is [var data])
+                Data(call, method, receiver, data);
+            else if (CorrespondenceBuilders.IgnoredMethods.Contains(name) && meaning.IsBuilderCall(call, receiver))
+                Ignored(call, method);
+        }
+
+        // A call of a method whose argument v8 did not use: the statement it is goes, or the chain goes on without it.
+        private void Ignored(InvocationExpressionSyntax call, SimpleNameSyntax method)
+        {
+            string name = method.Identifier.Text;
+            string note = call.ArgumentList.Arguments.Any(argument =>
+                argument.Expression.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>().Any()
+            )
+                ? " What was given to it is no longer worked out, and that includes a call."
+                : "";
+            if (
+                call.Parent is ExpressionStatementSyntax statement
+                && call.Expression is MemberAccessExpressionSyntax { Expression: not InvocationExpressionSyntax }
+            )
+            {
+                Removed.Add(statement);
+            }
+            else if (call.Expression is MemberAccessExpressionSyntax && CanEndChainBefore(call))
+            {
+                bool goesOn = call.Parent is MemberAccessExpressionSyntax;
+                Replaced[call] = rewritten => Before((InvocationExpressionSyntax)rewritten, goesOn);
+            }
+            else
+            {
+                Findings.Add(
+                    Finding.Manual(
+                        Review,
+                        $"{file.Path} calls {name}, which v9 does not have. v8 did not send what it was given. Remove "
+                            + "the call.",
+                        [Evidence(method, name)]
+                    )
+                );
+                return;
+            }
+            Findings.Add(
+                Finding.Changed(
+                    Changed,
+                    $"Removed {name}(..) from {file.Path}. v8 did not send what it was given, and v9 does not have "
+                        + $"it.{note}",
+                    [Evidence(method, name)]
+                )
+            );
+        }
+
+        // What a chain is without its last call. Keeps any comment written on the receiver's line or at the end of the
+        // removed call, moving a comment from the removed call to the end of the receiver's line.
+        private static ExpressionSyntax Before(InvocationExpressionSyntax call, bool goesOn)
+        {
+            var access = (MemberAccessExpressionSyntax)call.Expression;
+            var receiver = access.Expression;
+            var trailing = Trailing(
+                receiver.GetTrailingTrivia(),
+                call.GetTrailingTrivia(),
+                access.OperatorToken.LeadingTrivia,
+                goesOn
+            );
+            return receiver.WithLeadingTrivia(call.GetLeadingTrivia()).WithTrailingTrivia(trailing);
+        }
+
+        private static SyntaxTriviaList Trailing(
+            SyntaxTriviaList receiver,
+            SyntaxTriviaList call,
+            SyntaxTriviaList dotLeading,
+            bool goesOn
+        )
+        {
+            bool receiverHasComment = HasComment(receiver);
+            bool callHasComment = HasComment(call);
+            if (receiverHasComment && callHasComment)
+            {
+                if (!receiver.Any(SyntaxKind.EndOfLineTrivia))
+                    return receiver.AddRange(call);
+                var indent = dotLeading.LastOrDefault(trivia => trivia.IsKind(SyntaxKind.WhitespaceTrivia));
+                var trimmed = call.SkipWhile(trivia => trivia.IsKind(SyntaxKind.WhitespaceTrivia));
+                return receiver.AddRange(indent.IsKind(SyntaxKind.WhitespaceTrivia) ? [indent, .. trimmed] : trimmed);
+            }
+            if (callHasComment)
+                return call;
+            if (receiverHasComment)
+                return receiver;
+            return goesOn && receiver.Any(SyntaxKind.EndOfLineTrivia) ? receiver : call;
+        }
+
+        private static bool HasComment(SyntaxTriviaList trivia) =>
+            trivia.Any(item =>
+                item.Kind()
+                    is SyntaxKind.SingleLineCommentTrivia
+                        or SyntaxKind.MultiLineCommentTrivia
+                        or SyntaxKind.SingleLineDocumentationCommentTrivia
+                        or SyntaxKind.MultiLineDocumentationCommentTrivia
+            );
+
+        // Where the receiver can stand in place of the call: a chain that goes on, a value that is used, or a
+        // statement whose receiver is itself a call.
+        private static bool CanEndChainBefore(InvocationExpressionSyntax call) =>
+            call.Parent switch
+            {
+                MemberAccessExpressionSyntax access => access.Expression == call,
+                EqualsValueClauseSyntax or ReturnStatementSyntax or ArgumentSyntax => true,
+                AssignmentExpressionSyntax assignment => assignment.Right == call,
+                ExpressionStatementSyntax => call.Expression
+                    is MemberAccessExpressionSyntax { Expression: InvocationExpressionSyntax },
+                _ => false,
+            };
+
+        private void Data(
+            InvocationExpressionSyntax call,
+            SimpleNameSyntax method,
+            ExpressionSyntax receiver,
+            ArgumentSyntax data
+        )
+        {
+            switch (meaning.Data(call, receiver, data.Expression))
+            {
+                case Payload.Bytes:
+                    var stream = meaning.TypeAt(call, typeof(MemoryStream).Namespace ?? "", nameof(MemoryStream));
+                    Replaced[data] = rewritten =>
+                    {
+                        var argument = (ArgumentSyntax)rewritten;
+                        return argument.WithExpression(
+                            SyntaxFactory
+                                .ObjectCreationExpression(
+                                    SyntaxFactory.Token(SyntaxKind.NewKeyword).WithTrailingTrivia(SyntaxFactory.Space),
+                                    Kept(stream),
+                                    SyntaxFactory.ArgumentList(
+                                        SyntaxFactory.SingletonSeparatedList(
+                                            SyntaxFactory.Argument(argument.Expression.WithoutTrivia())
+                                        )
+                                    ),
+                                    null
+                                )
+                                .WithTriviaFrom(argument.Expression)
+                        );
+                    };
+                    Findings.Add(
+                        Finding.Changed(
+                            Changed,
+                            $"Wrapped the bytes given to WithData in {file.Path} in a MemoryStream. v9 takes a stream.",
+                            [Evidence(method, WithData)]
+                        )
+                    );
+                    break;
+                case Payload.Memory:
+                    Findings.Add(
+                        Finding.Manual(
+                            Review,
+                            $"{file.Path} gives WithData {data.Expression}, a ReadOnlyMemory<byte>, and v9 takes a "
+                                + "stream. Give it a stream, or new MemoryStream(data.ToArray()), which copies the data.",
+                            [Evidence(method, WithData)]
+                        )
+                    );
+                    break;
+                case Payload.Unknown:
+                    Findings.Add(
+                        Finding.Manual(
+                            Review,
+                            $"{file.Path} gives WithData {data.Expression}, and v9 takes a stream instead of bytes. "
+                                + "The upgrade cannot tell which it is. If it is bytes, wrap it in new MemoryStream(..).",
+                            [Evidence(method, WithData)]
+                        )
+                    );
+                    break;
+            }
+        }
+
+        private void Creation(BaseObjectCreationExpressionSyntax creation)
+        {
+            var hasTwoArgs = creation.ArgumentList?.Arguments.Count >= 2;
+            var hasRelevantInitializer = HasRelevantInitializer(creation.Initializer);
+            if (!hasTwoArgs && !hasRelevantInitializer)
+                return;
+            if (meaning.CreatedType(creation) is not { } type)
+                return;
+            var arguments = new Dictionary<int, Func<ExpressionSyntax, ExpressionSyntax>>();
+            if (
+                CorrespondenceBuilders.Payloads.Contains(type)
+                && creation.ArgumentList?.Arguments is [_, var authentication, ..]
+                && Authenticated(creation, authentication.Expression) is { } replaced
+            )
+                arguments[1] = replaced;
+
+            var removed = new HashSet<int>();
+            int recipient = -1;
+            var assignments = creation.Initializer?.Expressions ?? default;
+            _ignoredProperties.TryGetValue(type, out var ignored);
+            for (int index = 0; index < assignments.Count; index++)
+            {
+                if (assignments[index] is not AssignmentExpressionSyntax { Left: IdentifierNameSyntax property })
+                    continue;
+                string name = property.Identifier.Text;
+                if (ignored?.Contains(name) == true)
+                {
+                    removed.Add(index);
+                    Findings.Add(
+                        Finding.Changed(
+                            Changed,
+                            $"Removed {type}.{name} from {file.Path}. v8 did not send it, and v9 does not have it.",
+                            [Evidence(assignments[index], $"{type}.{name}")]
+                        )
+                    );
+                }
+                else if (type == Notification && name == "CustomRecipient")
+                {
+                    recipient = index;
+                    Findings.Add(
+                        Finding.Changed(
+                            Changed,
+                            $"Replaced CustomRecipient with the list CustomRecipients in {file.Path}, which is what v9 "
+                                + "has.",
+                            [Evidence(assignments[index], "CustomRecipient")]
+                        )
+                    );
+                }
+            }
+            if (arguments.Count == 0 && removed.Count == 0 && recipient < 0)
+                return;
+
+            Replaced[creation] = rewritten =>
+            {
+                var result = (BaseObjectCreationExpressionSyntax)rewritten;
+                if (result.ArgumentList is { } list)
+                {
+                    foreach (var (index, replace) in arguments)
+                    {
+                        var argument = list.Arguments[index];
+                        list = list.WithArguments(
+                            list.Arguments.Replace(
+                                argument,
+                                argument.WithExpression(
+                                    replace(argument.Expression).WithTriviaFrom(argument.Expression)
+                                )
+                            )
+                        );
+                    }
+                    result = result.WithArgumentList(list);
+                }
+                if (result.Initializer is not { } initializer)
+                    return result;
+                var expressions = initializer.Expressions;
+                if (recipient >= 0 && expressions[recipient] is AssignmentExpressionSyntax assignment)
+                {
+                    expressions = expressions.Replace(
+                        assignment,
+                        assignment
+                            .WithLeft(SyntaxFactory.IdentifierName("CustomRecipients").WithTriviaFrom(assignment.Left))
+                            .WithRight(
+                                SyntaxFactory
+                                    .CollectionExpression(
+                                        SyntaxFactory.SingletonSeparatedList<CollectionElementSyntax>(
+                                            SyntaxFactory.ExpressionElement(assignment.Right.WithoutTrivia())
+                                        )
+                                    )
+                                    .WithTriviaFrom(assignment.Right)
+                            )
+                    );
+                }
+                initializer = initializer.WithExpressions(expressions);
+                // Removed together, so that the commas and the lines between them go with them.
+                initializer =
+                    initializer.RemoveNodes(
+                        removed.Select(index => initializer.Expressions[index]),
+                        SyntaxRemoveOptions.KeepNoTrivia
+                    ) ?? initializer;
+                if (initializer.Expressions.Count > 0)
+                    return result.WithInitializer(initializer);
+                return Without(result);
+            };
+        }
+
+        private static bool HasRelevantInitializer(InitializerExpressionSyntax? initializer)
+        {
+            if (initializer is null)
+                return false;
+            foreach (var expression in initializer.Expressions)
+            {
+                if (
+                    expression is AssignmentExpressionSyntax { Left: IdentifierNameSyntax property }
+                    && _changedInitializerProperties.Contains(property.Identifier.Text)
+                )
+                    return true;
+            }
+            return false;
+        }
+
+        // A creation without its initializer, which ends as the initializer did. A type needs parentheses then.
+        private static BaseObjectCreationExpressionSyntax Without(BaseObjectCreationExpressionSyntax creation)
+        {
+            var end = creation.Initializer?.GetTrailingTrivia() ?? default;
+            var list = creation.ArgumentList is { } arguments
+                ? arguments.WithoutTrailingTrivia()
+                : SyntaxFactory.ArgumentList();
+            if (creation is ObjectCreationExpressionSyntax { ArgumentList: null } typed)
+                creation = typed.WithType(typed.Type.WithoutTrailingTrivia());
+            return creation.WithInitializer(null).WithArgumentList(list.WithTrailingTrivia(end));
+        }
+
+        // What v9 takes for the authentication a payload was given, or none when it was given something else.
+        private Func<ExpressionSyntax, ExpressionSyntax>? Authenticated(SyntaxNode at, ExpressionSyntax given)
+        {
+            var method = meaning.TypeAt(at, "Altinn.App.Core.Features", AuthenticationType);
+            if (given is AnonymousFunctionExpressionSyntax)
+            {
+                // A function can only be the token factory of v8.
+                Findings.Add(
+                    Finding.Changed(
+                        Changed,
+                        $"Gave the token factory in {file.Path} to {AuthenticationType}.Custom, which is what v9 takes.",
+                        [Evidence(given, AuthenticationType)]
+                    )
+                );
+                return rewritten => Invoke(Kept(method), "Custom", SyntaxFactory.Argument(rewritten.WithoutTrivia()));
+            }
+            if (!meaning.IsMaskinporten(given))
+                return null;
+            Findings.Add(
+                Finding.Changed(
+                    Changed,
+                    $"Replaced {Authorisation}.Maskinporten with {AuthenticationType}.Default() in {file.Path}, which is "
+                        + "what v9 takes. Default() also asks Maskinporten for altinn:serviceowner/instances.read and "
+                        + "altinn:serviceowner/instances.write, so the Maskinporten client of the app needs those scopes.",
+                    [Evidence(given, Authorisation)]
+                )
+            );
+            return _ => Invoke(Kept(method), "Default");
+        }
+
+        private static InvocationExpressionSyntax Invoke(
+            TypeSyntax type,
+            string method,
+            params ArgumentSyntax[] arguments
+        ) =>
+            SyntaxFactory.InvocationExpression(
+                SyntaxFactory.MemberAccessExpression(
+                    SyntaxKind.SimpleMemberAccessExpression,
+                    type,
+                    SyntaxFactory.IdentifierName(method)
+                ),
+                SyntaxFactory.ArgumentList(SyntaxFactory.SeparatedList(arguments))
+            );
+
+        private Evidence Evidence(SyntaxNode node, string symbol) => CSharpFile.At(file.Path, node, symbol);
+    }
+
+    private enum Payload
+    {
+        Unknown,
+        Bytes,
+        Stream,
+        Memory,
+    }
+
+    /// <summary>What the compiler says a name in the file means, or else what the code of the app says.</summary>
+    private sealed class Meaning(SemanticModel? semantics, CSharpNames names, bool hasAlias)
+    {
+        private const int Depth = 4;
+
+        public bool IsBuilderCall(InvocationExpressionSyntax call, ExpressionSyntax receiver) =>
+            CorrespondenceBuilders.Classify(call, receiver, semantics, names).IsBuilder;
+
+        public bool IsSenderStep(IdentifierNameSyntax name)
+        {
+            if (semantics?.GetSymbolInfo(name).Symbol is { } symbol)
+                return symbol is INamedTypeSymbol { Name: SenderStep } type && AppLibrary.Declares(type);
+            SyntaxNode written =
+                name.Parent is QualifiedNameSyntax qualified && qualified.Right == name ? qualified : name;
+            return names.Refers(written, $"{Builders}.{SenderStep}");
+        }
+
+        // The name of the Correspondence model a creation creates, such as CorrespondenceRequest.
+        public string? CreatedType(BaseObjectCreationExpressionSyntax creation)
+        {
+            if (
+                !hasAlias
+                && creation is ObjectCreationExpressionSyntax typed
+                && (SimpleValueText(typed.Type) is not { } writtenName || !_createdTypes.Contains(writtenName))
+            )
+                return null;
+            if (semantics?.GetTypeInfo(creation).Type is INamedTypeSymbol { TypeKind: not TypeKind.Error } type)
+                return AppLibrary.Declares(type) && InNamespace(type, Models) ? type.Name : null;
+            return
+                ApiUses.CreationTarget(creation) is TypeSyntax written
+                && ApiUses.Simple(written) is { } name
+                && _createdTypes.Contains(name)
+                && names.Refers(written, $"{Models}.{name}")
+                ? name
+                : null;
+        }
+
+        private static string? SimpleValueText(TypeSyntax type) =>
+            type switch
+            {
+                NullableTypeSyntax nullable => SimpleValueText(nullable.ElementType),
+                QualifiedNameSyntax qualified => qualified.Right.Identifier.ValueText,
+                AliasQualifiedNameSyntax alias => alias.Name.Identifier.ValueText,
+                SimpleNameSyntax simple => simple.Identifier.ValueText,
+                _ => null,
+            };
+
+        public bool IsMaskinporten(ExpressionSyntax given)
+        {
+            if (semantics?.GetSymbolInfo(given).Symbol is IFieldSymbol field)
+                return field.ContainingType.Name == Authorisation && AppLibrary.Declares(field);
+            return given is MemberAccessExpressionSyntax { Name.Identifier.Text: "Maskinporten", Expression: var type }
+                && names.Refers(type, $"{Models}.{Authorisation}");
+        }
+
+        // What is given to WithData, when the call is the library's. Data given to any other call is taken for a
+        // stream, which the migration leaves.
+        public Payload Data(InvocationExpressionSyntax call, ExpressionSyntax receiver, ExpressionSyntax data)
+        {
+            var (builder, method) = CorrespondenceBuilders.Classify(call, receiver, semantics, names);
+            if (!builder)
+                return Payload.Stream;
+            if (method is not null && semantics is not null)
+            {
+                return method.Parameters[^1].Type.Name switch
+                {
+                    "ReadOnlyMemory" => semantics.GetTypeInfo(data).Type
+                        is IArrayTypeSymbol { ElementType.SpecialType: SpecialType.System_Byte }
+                        ? Payload.Bytes
+                        : Payload.Memory,
+                    _ => Payload.Stream,
+                };
+            }
+            return Written(data, depth: 0);
+        }
+
+        // What the code says an expression is.
+        private Payload Written(ExpressionSyntax data, int depth)
+        {
+            if (depth > Depth)
+                return Payload.Unknown;
+            switch (data)
+            {
+                case ParenthesizedExpressionSyntax parenthesized:
+                    return Written(parenthesized.Expression, depth + 1);
+                case AwaitExpressionSyntax awaited:
+                    return Written(awaited.Expression, depth + 1);
+                case ObjectCreationExpressionSyntax created:
+                    return Of(created.Type);
+                case ArrayCreationExpressionSyntax array:
+                    return Of(array.Type);
+                case InvocationExpressionSyntax
+                {
+                    Expression: MemberAccessExpressionSyntax
+                    {
+                        Name.Identifier.Text: "ToArray",
+                        Expression: LiteralExpressionSyntax literal
+                    },
+                } when literal.IsKind(SyntaxKind.Utf8StringLiteralExpression):
+                    return Payload.Bytes;
+                case InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access }:
+                    return Returned(access);
+                case IdentifierNameSyntax or MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax }:
+                    var declared = CSharpNames.Declarations(data);
+                    var kinds = declared
+                        .OfType<TypeSyntax>()
+                        .Select(Of)
+                        .Concat(CorrespondenceBuilders.Initializers(data).Select(value => Written(value, depth + 1)))
+                        .Distinct()
+                        .ToList();
+                    return declared.Count > 0 && kinds is [var kind] ? kind : Payload.Unknown;
+                default:
+                    return Payload.Unknown;
+            }
+        }
+
+        // What a method of the framework or the library that gives bytes or a stream gives.
+        private Payload Returned(MemberAccessExpressionSyntax access)
+        {
+            var on = access.Expression;
+            return access.Name.Identifier.Text switch
+            {
+                "FromBase64String" when names.Refers(on, "System.Convert") => Payload.Bytes,
+                "GetBytes"
+                    when on is MemberAccessExpressionSyntax { Expression: var encoding }
+                        && names.Refers(encoding, "System.Text.Encoding") => Payload.Bytes,
+                "GetDataBytes" when IsDataClient(on) => Payload.Bytes,
+                "GetBinaryData" when IsDataClient(on) => Payload.Stream,
+                _ => Payload.Unknown,
+            };
+        }
+
+        private bool IsDataClient(ExpressionSyntax client) =>
+            CSharpNames.Declarations(client) is { Count: > 0 } declared
+            && declared.All(type =>
+                type is not null && names.Refers(type, "Altinn.App.Core.Internal.Data.IDataClient")
+            );
+
+        private static Payload Of(TypeSyntax type) =>
+            type switch
+            {
+                NullableTypeSyntax nullable => Of(nullable.ElementType),
+                ArrayTypeSyntax
+                {
+                    ElementType: PredefinedTypeSyntax { Keyword.RawKind: (int)SyntaxKind.ByteKeyword },
+                    RankSpecifiers: [{ Rank: 1 }],
+                } => Payload.Bytes,
+                GenericNameSyntax
+                {
+                    Identifier.Text: "ReadOnlyMemory" or "Memory",
+                    TypeArgumentList.Arguments: [PredefinedTypeSyntax { Keyword.RawKind: (int)SyntaxKind.ByteKeyword }],
+                } => Payload.Memory,
+                _ when ApiUses.Simple(type)?.EndsWith("Stream", StringComparison.Ordinal) == true => Payload.Stream,
+                _ => Payload.Unknown,
+            };
+
+        public WrittenType TypeAt(SyntaxNode at, string @namespace, string name) =>
+            TypeNames.Written($"{@namespace}.{name}", at, semantics, names);
+
+        private static bool InNamespace(ISymbol symbol, string @namespace) =>
+            symbol.ContainingNamespace?.ToDisplayString() == @namespace;
+    }
+}

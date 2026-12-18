@@ -8,7 +8,8 @@ using Altinn.Studio.Common.Serialization;
 namespace Altinn.Studio.Common.Domain.App;
 
 // Reads deployment/app.yaml as an AppSpec, or gives the problems that keep it from being one. A field it does not
-// know is a problem, so a field that a later version of the file adds is never silently ignored.
+// know is a problem, so a field that a later version of the file adds is never silently ignored. It reads the file the
+// same for every app: what depends on the service owner a release is for, the release decides.
 internal sealed class AppSpecParser
 {
     private const string Fixed = "fixed";
@@ -18,10 +19,23 @@ internal sealed class AppSpecParser
     private const string Vertical = "vertical";
     private const string ScalingField = "scaling";
     private const string SecretsField = "secrets";
+    private const string IdentityField = "identity";
+    private const string RoutesField = "routes";
+    private const string HealthField = "health";
+    private const string ShutdownField = "shutdown";
     private const string RuntimeVersionField = "runtimeVersion";
     private const string EnvironmentsField = "environments";
-    private const string Requests = "requests";
-    private const string Limits = "limits";
+
+    // The settings that the spec and each environment can have, in the order the file has them.
+    private static readonly string[] SettingsFields =
+    [
+        ScalingField,
+        SecretsField,
+        IdentityField,
+        RoutesField,
+        HealthField,
+        ShutdownField,
+    ];
 
     // Deeper than any valid file, to keep nesting bounded.
     private const int MaxDepth = 32;
@@ -31,35 +45,44 @@ internal sealed class AppSpecParser
     private const int MaxRecordKibibytes = 32;
 
     private readonly List<AppSpecProblem> _problems = [];
+    private readonly string _text;
+    private TextLines _lines;
 
-    private AppSpecParser() { }
-
-    private static readonly UTF8Encoding _utf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
-
-    public static AppSpecFile.Present Read(ReadOnlyMemory<byte> content)
+    private AppSpecParser(string text)
     {
-        string text;
-        try
-        {
-            text = _utf8.GetString(content.ToArray());
-        }
-        catch (DecoderFallbackException)
-        {
-            return AppSpecFile.Present.Invalid.Of(new AppSpecProblem.NotUtf8("/"));
-        }
-
-        return Read(text);
+        _text = text;
     }
+
+    public static AppSpecFile.Present Read(ReadOnlyMemory<byte> content) =>
+        TextContent.TryDecode(content.Span, out TextContent? text)
+            ? Read(text.Value)
+            : AppSpecFile.Present.Invalid.Of(new AppSpecProblem.NotUtf8("/", null));
 
     public static AppSpecFile.Present Read(string text)
     {
-        // The spec is built from the reader's values before the reader goes.
-        using var reader = new NanoYamlReader(maxDepth: MaxDepth);
-        var parser = new AppSpecParser();
-        AppSpec? spec = parser.Document(reader, text);
+        // The spec is built from the reader's values before the reader goes. A field that is there twice is a problem
+        // the parser gives, so the reader does not stop at it and the file's other problems are found too.
+        using var reader = new NanoYamlReader(maxDepth: MaxDepth, allowDuplicateKeys: true);
+        var parser = new AppSpecParser(text);
+        AppSpec? spec;
+        try
+        {
+            spec = parser.Document(reader);
+        }
+        finally
+        {
+            parser._lines.Dispose();
+        }
+
         if (parser._problems.Count > 0)
         {
-            return new AppSpecFile.Present.Invalid(parser._problems[0], parser._problems.Skip(1));
+            // The parser reads a mapping's fields before what is in them, so it does not find the problems in the
+            // order of the file.
+            AppSpecProblem[] problems =
+            [
+                .. parser._problems.OrderBy(p => p.Range?.Start.Line ?? 0).ThenBy(p => p.Range?.Start.Column ?? 0),
+            ];
+            return new AppSpecFile.Present.Invalid(problems[0], problems.Skip(1));
         }
 
         if (spec is null)
@@ -68,20 +91,21 @@ internal sealed class AppSpecParser
         }
 
         return Encoding.UTF8.GetByteCount(spec.Record()) > MaxRecordKibibytes * 1024
-            ? AppSpecFile.Present.Invalid.Of(new AppSpecProblem.RecordTooLarge("/", MaxRecordKibibytes))
+            ? AppSpecFile.Present.Invalid.Of(new AppSpecProblem.RecordTooLarge("/", null, MaxRecordKibibytes))
             : new AppSpecFile.Present.Valid(spec);
     }
 
-    private AppSpec? Document(NanoYamlReader reader, string text)
+    private AppSpec? Document(NanoYamlReader reader)
     {
-        if (!reader.TryRead(text, out NanoYamlValue root, out NanoReadError error))
+        if (!reader.TryRead(_text, out NanoYamlValue root, out NanoReadError error))
         {
             Add(
                 "/",
-                p =>
+                Range(error.Index, error.EndIndex ?? error.Index),
+                (p, r) =>
                     error.Kind == NanoReadErrorKind.DepthExceeded
-                        ? new AppSpecProblem.TooDeep(p, error.Line, error.Column, MaxDepth)
-                        : new AppSpecProblem.NotYaml(p, error.Line, error.Column, error.ToString())
+                        ? new AppSpecProblem.TooDeep(p, r, MaxDepth)
+                        : new AppSpecProblem.NotYaml(p, r, error.Kind, error.ToString())
             );
             return null;
         }
@@ -92,7 +116,11 @@ internal sealed class AppSpecParser
             return Root(root);
         }
 
-        Add("/", p => count == 0 ? new AppSpecProblem.Empty(p) : new AppSpecProblem.SeveralDocuments(p, count));
+        Add(
+            "/",
+            range: null,
+            (p, r) => count == 0 ? new AppSpecProblem.Empty(p, r) : new AppSpecProblem.SeveralDocuments(p, r, count)
+        );
         return null;
     }
 
@@ -104,8 +132,8 @@ internal sealed class AppSpecParser
         }
 
         Dictionary<string, NanoYamlValue> fields = Fields(root, string.Empty, "apiVersion", "kind", "spec");
-        Constant(fields, string.Empty, "apiVersion", AppSpec.ApiVersion);
-        Constant(fields, string.Empty, "kind", AppSpec.Kind);
+        Constant(root, fields, string.Empty, "apiVersion", AppSpec.ApiVersion);
+        Constant(root, fields, string.Empty, "kind", AppSpec.Kind);
         if (!fields.TryGetValue("spec", out NanoYamlValue specNode))
         {
             return Spec(null);
@@ -118,7 +146,7 @@ internal sealed class AppSpecParser
     {
         const string path = "/spec";
         Dictionary<string, NanoYamlValue> fields = node is { } present
-            ? Fields(present, path, RuntimeVersionField, ScalingField, SecretsField, EnvironmentsField)
+            ? Fields(present, path, [RuntimeVersionField, .. SettingsFields, EnvironmentsField])
             : [];
 
         RuntimeVersion? runtimeVersion = null;
@@ -133,7 +161,11 @@ internal sealed class AppSpecParser
                 }
                 else
                 {
-                    Add(versionPath, p => new AppSpecProblem.NotARuntimeVersion(p, number.Text, RuntimeVersion.First));
+                    Add(
+                        versionPath,
+                        versionNode,
+                        (p, r) => new AppSpecProblem.NotARuntimeVersion(p, r, number.Text, RuntimeVersion.First)
+                    );
                 }
             }
         }
@@ -162,6 +194,7 @@ internal sealed class AppSpecParser
         }
 
         var environments = new List<EnvironmentSettings>();
+        var names = new HashSet<string>(StringComparer.Ordinal);
         bool valid = true;
         foreach (NanoYamlProperty entry in mapping.EnumerateObject())
         {
@@ -171,12 +204,19 @@ internal sealed class AppSpecParser
                 continue;
             }
 
-            string environmentPath = $"{path}/{Escape(name)}";
+            string environmentPath = $"{path}/{AppFileJson.Escape(name)}";
             // The runtime calls production prod, but the file uses the name that Designer and the values files use.
             if (name == "prod" || !RuntimeEnvironment.TryParse(name, out RuntimeEnvironment environment))
             {
                 valid = false;
-                Add(environmentPath, p => new AppSpecProblem.UnknownEnvironment(p, name));
+                Add(environmentPath, entry.Key, (p, r) => new AppSpecProblem.UnknownEnvironment(p, r, name));
+                continue;
+            }
+
+            if (!names.Add(name))
+            {
+                valid = false;
+                Add(environmentPath, entry.Key, (p, r) => new AppSpecProblem.DuplicateField(p, r, name));
                 continue;
             }
 
@@ -187,7 +227,7 @@ internal sealed class AppSpecParser
             }
 
             DeploymentSettings? settings = Settings(
-                Fields(environmentNode, environmentPath, ScalingField, SecretsField),
+                Fields(environmentNode, environmentPath, SettingsFields),
                 environmentPath
             );
             if (settings is null)
@@ -203,6 +243,12 @@ internal sealed class AppSpecParser
                     settings.Scaling.Vertical,
                     settings.Secrets
                 )
+                {
+                    Identity = settings.Identity,
+                    Routes = settings.Routes,
+                    Health = settings.Health,
+                    Shutdown = settings.Shutdown,
+                }
             );
         }
 
@@ -227,7 +273,235 @@ internal sealed class AppSpecParser
             valid &= secrets is not null;
         }
 
-        return valid ? new DeploymentSettings(scaling, secrets) : null;
+        WorkloadIdentity? identity = Optional(fields, path, IdentityField, IdentityOf, ref valid);
+        AppRoutes? routes = Optional(fields, path, RoutesField, RoutesOf, ref valid);
+        HealthCheckTimings? health = Optional(fields, path, HealthField, HealthOf, ref valid);
+        Shutdown? shutdown = Optional(fields, path, ShutdownField, ShutdownOf, ref valid);
+
+        return valid
+            ? new DeploymentSettings(scaling, secrets)
+            {
+                Identity = identity,
+                Routes = routes,
+                Health = health,
+                Shutdown = shutdown,
+            }
+            : null;
+    }
+
+    // A setting that the file can leave out, or null when it does. A setting that is there and not valid makes the
+    // settings not valid.
+    private static T? Optional<T>(
+        Dictionary<string, NanoYamlValue> fields,
+        string path,
+        string name,
+        Func<NanoYamlValue, string, T?> read,
+        ref bool valid
+    )
+        where T : class
+    {
+        if (!fields.TryGetValue(name, out NanoYamlValue node))
+        {
+            return null;
+        }
+
+        T? value = read(node, $"{path}/{name}");
+        valid &= value is not null;
+        return value;
+    }
+
+    private WorkloadIdentity? IdentityOf(NanoYamlValue node, string path)
+    {
+        if (Variant(node, path, "azure") is not var (name, value))
+        {
+            return null;
+        }
+
+        string variantPath = $"{path}/{name}";
+        if (Mapping(value, variantPath) is not { } mapping)
+        {
+            return null;
+        }
+
+        Dictionary<string, NanoYamlValue> fields = Fields(mapping, variantPath, "clientId");
+        if (!fields.TryGetValue("clientId", out NanoYamlValue clientIdNode))
+        {
+            Add($"{variantPath}/clientId", mapping, (p, r) => new AppSpecProblem.MissingField(p, r, "clientId"));
+            return null;
+        }
+
+        string clientIdPath = $"{variantPath}/clientId";
+        if (String(clientIdNode, clientIdPath) is not { } clientId)
+        {
+            return null;
+        }
+
+        if (!WorkloadIdentity.Azure.IsClientId(clientId))
+        {
+            Add(clientIdPath, clientIdNode, (p, r) => new AppSpecProblem.NotAClientId(p, r, clientId));
+            return null;
+        }
+
+        return new WorkloadIdentity.Azure(clientId);
+    }
+
+    private AppRoutes? RoutesOf(NanoYamlValue node, string path)
+    {
+        if (Mapping(node, path) is not { } mapping)
+        {
+            return null;
+        }
+
+        Dictionary<string, NanoYamlValue> fields = Fields(mapping, path, "paths");
+        if (!fields.TryGetValue("paths", out NanoYamlValue pathsNode))
+        {
+            Add($"{path}/paths", mapping, (p, r) => new AppSpecProblem.MissingField(p, r, "paths"));
+            return null;
+        }
+
+        List<string>? paths = Strings(pathsNode, $"{path}/paths", RoutePathProblem);
+        return paths is null ? null : new AppRoutes([.. paths]);
+    }
+
+    // Why a value is not a path the app can take, or null when it is one.
+    private static Func<string, TextRange?, AppSpecProblem>? RoutePathProblem(string value)
+    {
+        if (!AppRoutes.IsPath(value))
+        {
+            return (p, r) => new AppSpecProblem.NotARoutePath(p, r, value);
+        }
+
+        if (AppRoutes.RuntimePathOf(value) is { } runtimePath)
+        {
+            return (p, r) => new AppSpecProblem.RoutePathOfRuntime(p, r, value, runtimePath);
+        }
+
+        return null;
+    }
+
+    // A list of strings that are each valid and each there once. The problem of a value that is not valid comes from
+    // problemOf, which gives null for a valid one.
+    private List<string>? Strings(
+        NanoYamlValue node,
+        string path,
+        Func<string, Func<string, TextRange?, AppSpecProblem>?> problemOf
+    )
+    {
+        if (!Plain(node, path))
+        {
+            return null;
+        }
+
+        if (node.Type != NanoYamlType.Sequence)
+        {
+            Add(path, node, (p, r) => new AppSpecProblem.NotAList(p, r));
+            return null;
+        }
+
+        var values = new List<string>();
+        var listed = new HashSet<string>(StringComparer.Ordinal);
+        bool valid = true;
+        int i = 0;
+        foreach (NanoYamlValue item in node.EnumerateArray())
+        {
+            string itemPath = $"{path}/{i.ToString(CultureInfo.InvariantCulture)}";
+            i++;
+            if (String(item, itemPath) is not { } value)
+            {
+                valid = false;
+            }
+            else if (problemOf(value) is { } problem)
+            {
+                valid = false;
+                Add(itemPath, item, problem);
+            }
+            else if (!listed.Add(value))
+            {
+                valid = false;
+                Add(itemPath, item, (p, r) => new AppSpecProblem.DuplicateValue(p, r, value));
+            }
+            else
+            {
+                values.Add(value);
+            }
+        }
+
+        return valid ? values : null;
+    }
+
+    private HealthCheckTimings? HealthOf(NanoYamlValue node, string path)
+    {
+        if (Mapping(node, path) is not { } mapping)
+        {
+            return null;
+        }
+
+        string[] checks = ["startup", "readiness", "liveness"];
+        Dictionary<string, NanoYamlValue> fields = Fields(mapping, path, checks);
+        if (fields.Count == 0)
+        {
+            Add(path, mapping, (p, r) => new AppSpecProblem.NoneSet(p, r, [.. checks]));
+            return null;
+        }
+
+        bool valid = true;
+        HealthCheckTiming? startup = Optional(fields, path, "startup", TimingOf, ref valid);
+        HealthCheckTiming? readiness = Optional(fields, path, "readiness", TimingOf, ref valid);
+        HealthCheckTiming? liveness = Optional(fields, path, "liveness", TimingOf, ref valid);
+        return valid ? new HealthCheckTimings(startup, readiness, liveness) : null;
+    }
+
+    private HealthCheckTiming? TimingOf(NanoYamlValue node, string path)
+    {
+        if (Mapping(node, path) is not { } mapping)
+        {
+            return null;
+        }
+
+        string[] names = ["intervalSeconds", "timeoutSeconds", "failures"];
+        Dictionary<string, NanoYamlValue> fields = Fields(mapping, path, names);
+        if (fields.Count == 0)
+        {
+            Add(path, mapping, (p, r) => new AppSpecProblem.NoneSet(p, r, [.. names]));
+            return null;
+        }
+
+        bool valid = true;
+        int? interval = OptionalInteger(fields, path, "intervalSeconds", 1, HealthCheckTiming.MaxSeconds, ref valid);
+        int? timeout = OptionalInteger(fields, path, "timeoutSeconds", 1, HealthCheckTiming.MaxSeconds, ref valid);
+        int? failures = OptionalInteger(fields, path, "failures", 1, HealthCheckTiming.MaxFailures, ref valid);
+        return valid ? new HealthCheckTiming(interval, timeout, failures) : null;
+    }
+
+    private Shutdown? ShutdownOf(NanoYamlValue node, string path)
+    {
+        if (Mapping(node, path) is not { } mapping)
+        {
+            return null;
+        }
+
+        Dictionary<string, NanoYamlValue> fields = Fields(mapping, path, "timeoutSeconds");
+        int? seconds = Required(mapping, fields, path, "timeoutSeconds", 1, Shutdown.MaxTimeoutSeconds);
+        return seconds is { } value ? new Shutdown(value) : null;
+    }
+
+    private int? OptionalInteger(
+        Dictionary<string, NanoYamlValue> fields,
+        string path,
+        string name,
+        int min,
+        int max,
+        ref bool valid
+    )
+    {
+        if (!fields.TryGetValue(name, out NanoYamlValue node))
+        {
+            return null;
+        }
+
+        int? value = Integer(node, $"{path}/{name}", min, max);
+        valid &= value is not null;
+        return value;
     }
 
     private Scaling? ScalingOf(NanoYamlValue node, string path)
@@ -240,7 +514,7 @@ internal sealed class AppSpecParser
         Dictionary<string, NanoYamlValue> fields = Fields(mapping, path, Horizontal, Vertical);
         if (fields.Count == 0)
         {
-            Add(path, p => new AppSpecProblem.NoneSet(p, [Horizontal, Vertical]));
+            Add(path, mapping, (p, r) => new AppSpecProblem.NoneSet(p, r, [Horizontal, Vertical]));
             return null;
         }
 
@@ -268,7 +542,7 @@ internal sealed class AppSpecParser
         if (name == Fixed)
         {
             Dictionary<string, NanoYamlValue> fixedFields = Fields(mapping, variantPath, "replicas");
-            int? replicas = Required(fixedFields, variantPath, "replicas", 0, HorizontalScaling.MaxReplicas);
+            int? replicas = Required(mapping, fixedFields, variantPath, "replicas", 0, HorizontalScaling.MaxReplicas);
             return replicas is { } count ? new HorizontalScaling.Fixed(count) : null;
         }
 
@@ -285,20 +559,25 @@ internal sealed class AppSpecParser
         }
 
         Dictionary<string, NanoYamlValue> fields = Fields(mapping, variantPath, "min", "max", "cpuUtilization");
-        int? min = Required(fields, variantPath, "min", 1, HorizontalScaling.MaxReplicas);
-        int? max = Required(fields, variantPath, "max", 1, HorizontalScaling.MaxReplicas);
-        bool hasCpu = fields.TryGetValue("cpuUtilization", out NanoYamlValue cpuNode);
-        int? cpuUtilization = hasCpu
-            ? Integer(cpuNode, $"{variantPath}/cpuUtilization", 1, HorizontalScaling.MaxCpuUtilization)
-            : null;
-        if (min is not { } fewest || max is not { } most || (hasCpu && cpuUtilization is null))
+        int? min = Required(mapping, fields, variantPath, "min", 1, HorizontalScaling.MaxReplicas);
+        int? max = Required(mapping, fields, variantPath, "max", 1, HorizontalScaling.MaxReplicas);
+        bool valid = true;
+        int? cpuUtilization = OptionalInteger(
+            fields,
+            variantPath,
+            "cpuUtilization",
+            1,
+            HorizontalScaling.MaxCpuUtilization,
+            ref valid
+        );
+        if (min is not { } fewest || max is not { } most || !valid)
         {
             return null;
         }
 
         if (fewest > most)
         {
-            Add(variantPath, p => new AppSpecProblem.MinAboveMax(p, fewest, most));
+            Add(variantPath, mapping, (p, r) => new AppSpecProblem.MinAboveMax(p, r, fewest, most));
             return null;
         }
 
@@ -318,62 +597,20 @@ internal sealed class AppSpecParser
             return null;
         }
 
-        Dictionary<string, NanoYamlValue> fields = Fields(mapping, variantPath, Requests, Limits);
+        Dictionary<string, NanoYamlValue> fields = Fields(mapping, variantPath, "cpu", "memory");
         if (fields.Count == 0)
         {
-            Add(variantPath, p => new AppSpecProblem.NoneSet(p, [Requests, Limits]));
+            Add(variantPath, mapping, (p, r) => new AppSpecProblem.NoneSet(p, r, ["cpu", "memory"]));
             return null;
         }
 
-        bool hasRequests = fields.TryGetValue(Requests, out NanoYamlValue requestsNode);
-        ComputeResources? requests = hasRequests ? Resources(requestsNode, $"{variantPath}/{Requests}") : null;
-        bool hasLimits = fields.TryGetValue(Limits, out NanoYamlValue limitsNode);
-        ComputeResources? limits = hasLimits ? Resources(limitsNode, $"{variantPath}/{Limits}") : null;
-        if ((hasRequests && requests is null) || (hasLimits && limits is null))
-        {
-            return null;
-        }
-
-        if (
-            requests?.Cpu is { } cpuRequest
-            && limits?.Cpu is { } cpuLimit
-            && cpuRequest.Millicores > cpuLimit.Millicores
-        )
-        {
-            Add(variantPath, p => new AppSpecProblem.CpuRequestAboveLimit(p, cpuRequest.Value, cpuLimit.Value));
-            return null;
-        }
-
-        if (
-            requests?.Memory is { } memoryRequest
-            && limits?.Memory is { } memoryLimit
-            && memoryRequest.Mebibytes > memoryLimit.Mebibytes
-        )
-        {
-            Add(
-                variantPath,
-                p => new AppSpecProblem.MemoryRequestAboveLimit(p, memoryRequest.Value, memoryLimit.Value)
-            );
-            return null;
-        }
-
-        return new VerticalScaling.Fixed(requests, limits);
+        ComputeResources? amounts = Resources(fields, variantPath);
+        return amounts is null ? null : new VerticalScaling.Fixed(amounts);
     }
 
-    private ComputeResources? Resources(NanoYamlValue node, string path)
+    // The amounts of CPU and memory among a mapping's fields.
+    private ComputeResources? Resources(Dictionary<string, NanoYamlValue> fields, string path)
     {
-        if (Mapping(node, path) is not { } mapping)
-        {
-            return null;
-        }
-
-        Dictionary<string, NanoYamlValue> fields = Fields(mapping, path, "cpu", "memory");
-        if (fields.Count == 0)
-        {
-            Add(path, p => new AppSpecProblem.NoneSet(p, ["cpu", "memory"]));
-            return null;
-        }
-
         CpuQuantity? cpu = null;
         if (fields.TryGetValue("cpu", out NanoYamlValue cpuNode))
         {
@@ -384,13 +621,13 @@ internal sealed class AppSpecParser
                 string scalarText = Text(scalar);
                 if (scalar.Type is not (NanoYamlType.String or NanoYamlType.Integer or NanoYamlType.Float))
                 {
-                    Add(cpuPath, p => new AppSpecProblem.NotAStringOrNumber(p, scalarText));
+                    Add(cpuPath, cpuNode, (p, r) => new AppSpecProblem.NotAStringOrNumber(p, r, scalarText));
                     return null;
                 }
 
                 if (!CpuQuantity.TryParse(scalarText, out cpu))
                 {
-                    Add(cpuPath, p => new AppSpecProblem.NotACpuQuantity(p, scalarText));
+                    Add(cpuPath, cpuNode, (p, r) => new AppSpecProblem.NotACpuQuantity(p, r, scalarText));
                     return null;
                 }
             }
@@ -411,7 +648,7 @@ internal sealed class AppSpecParser
 
             if (!MemoryQuantity.TryParse(text, out memory))
             {
-                Add(memoryPath, p => new AppSpecProblem.NotAMemoryQuantity(p, text));
+                Add(memoryPath, memoryNode, (p, r) => new AppSpecProblem.NotAMemoryQuantity(p, r, text));
                 return null;
             }
         }
@@ -436,7 +673,7 @@ internal sealed class AppSpecParser
 
             if (!scalar.TryGetBool(out bool all))
             {
-                Add(variantPath, p => new AppSpecProblem.NotABoolean(p, Text(scalar)));
+                Add(variantPath, value, (p, r) => new AppSpecProblem.NotABoolean(p, r, Text(scalar)));
                 return null;
             }
 
@@ -445,7 +682,7 @@ internal sealed class AppSpecParser
                 return new SecretAccess.All();
             }
 
-            Add(variantPath, p => new AppSpecProblem.AllIsFalse(p));
+            Add(variantPath, value, (p, r) => new AppSpecProblem.AllIsFalse(p, r));
             return null;
         }
 
@@ -456,11 +693,12 @@ internal sealed class AppSpecParser
 
         if (value.Type != NanoYamlType.Sequence)
         {
-            Add(variantPath, p => new AppSpecProblem.NotAList(p));
+            Add(variantPath, value, (p, r) => new AppSpecProblem.NotAList(p, r));
             return null;
         }
 
         var names = new List<string>();
+        var listed = new HashSet<string>(StringComparer.Ordinal);
         bool valid = true;
         int i = 0;
         foreach (NanoYamlValue item in value.EnumerateArray())
@@ -474,12 +712,12 @@ internal sealed class AppSpecParser
             else if (!SecretAccess.IsSecretName(secret))
             {
                 valid = false;
-                Add(itemPath, p => new AppSpecProblem.NotASecretName(p, secret));
+                Add(itemPath, item, (p, r) => new AppSpecProblem.NotASecretName(p, r, secret));
             }
-            else if (names.Contains(secret, StringComparer.Ordinal))
+            else if (!listed.Add(secret))
             {
                 valid = false;
-                Add(itemPath, p => new AppSpecProblem.DuplicateSecretName(p, secret));
+                Add(itemPath, item, (p, r) => new AppSpecProblem.DuplicateSecretName(p, r, secret));
             }
             else
             {
@@ -512,7 +750,7 @@ internal sealed class AppSpecParser
 
         if (fields.Count != 1)
         {
-            Add(path, p => new AppSpecProblem.NotOneOf(p, [.. variants]));
+            Add(path, mapping, (p, r) => new AppSpecProblem.NotOneOf(p, r, [.. variants]));
         }
 
         return null;
@@ -528,13 +766,19 @@ internal sealed class AppSpecParser
                 continue;
             }
 
+            string fieldPath = $"{path}/{AppFileJson.Escape(name)}";
             if (Array.IndexOf(known, name) < 0)
             {
-                Add($"{path}/{Escape(name)}", p => new AppSpecProblem.UnknownField(p, name, [.. known]));
-                continue;
+                Add(fieldPath, entry.Key, (p, r) => new AppSpecProblem.UnknownField(p, r, name, [.. known]));
             }
-
-            fields[name] = entry.Value;
+            else if (fields.ContainsKey(name))
+            {
+                Add(fieldPath, entry.Key, (p, r) => new AppSpecProblem.DuplicateField(p, r, name));
+            }
+            else
+            {
+                fields[name] = entry.Value;
+            }
         }
 
         return fields;
@@ -542,36 +786,54 @@ internal sealed class AppSpecParser
 
     private string? Key(NanoYamlValue node, string path)
     {
-        if (node.IsScalar && Plain(node, path) && node.Type == NanoYamlType.String)
+        if (!Plain(node, path))
+        {
+            return null;
+        }
+
+        if (node.Type == NanoYamlType.String)
         {
             return node.GetString();
         }
 
-        Add(path, p => new AppSpecProblem.KeyNotAString(p));
+        Add(path, node, (p, r) => new AppSpecProblem.KeyNotAString(p, r));
         return null;
     }
 
-    private void Constant(Dictionary<string, NanoYamlValue> fields, string path, string name, string expected)
+    private void Constant(
+        NanoYamlValue mapping,
+        Dictionary<string, NanoYamlValue> fields,
+        string path,
+        string name,
+        string expected
+    )
     {
         string fieldPath = $"{path}/{name}";
         if (!fields.TryGetValue(name, out NanoYamlValue node))
         {
-            Add(fieldPath, p => new AppSpecProblem.MissingConstant(p, name, expected));
+            Add(fieldPath, mapping, (p, r) => new AppSpecProblem.MissingConstant(p, r, name, expected));
         }
         else if (String(node, fieldPath) is { } value && value != expected)
         {
-            Add(fieldPath, p => new AppSpecProblem.NotTheConstant(p, name, expected, value));
+            Add(fieldPath, node, (p, r) => new AppSpecProblem.NotTheConstant(p, r, name, expected, value));
         }
     }
 
-    private int? Required(Dictionary<string, NanoYamlValue> fields, string path, string name, int min, int max)
+    private int? Required(
+        NanoYamlValue mapping,
+        Dictionary<string, NanoYamlValue> fields,
+        string path,
+        string name,
+        int min,
+        int max
+    )
     {
         if (fields.TryGetValue(name, out NanoYamlValue node))
         {
             return Integer(node, $"{path}/{name}", min, max);
         }
 
-        Add(path + "/" + name, p => new AppSpecProblem.MissingField(p, name));
+        Add(path + "/" + name, mapping, (p, r) => new AppSpecProblem.MissingField(p, r, name));
         return null;
     }
 
@@ -584,7 +846,7 @@ internal sealed class AppSpecParser
 
         if (number.Value is not { } value || value < min || value > max)
         {
-            Add(path, p => new AppSpecProblem.OutOfRange(p, number.Text, min, max));
+            Add(path, node, (p, r) => new AppSpecProblem.OutOfRange(p, r, number.Text, min, max));
             return null;
         }
 
@@ -601,7 +863,7 @@ internal sealed class AppSpecParser
 
         if (scalar.Type != NanoYamlType.Integer)
         {
-            Add(path, p => new AppSpecProblem.NotAWholeNumber(p, Text(scalar)));
+            Add(path, node, (p, r) => new AppSpecProblem.NotAWholeNumber(p, r, Text(scalar)));
             return null;
         }
 
@@ -620,7 +882,7 @@ internal sealed class AppSpecParser
             return scalar.GetString();
         }
 
-        Add(path, p => new AppSpecProblem.NotAString(p, Text(scalar)));
+        Add(path, node, (p, r) => new AppSpecProblem.NotAString(p, r, Text(scalar)));
         return null;
     }
 
@@ -633,7 +895,7 @@ internal sealed class AppSpecParser
 
         if (!node.IsScalar)
         {
-            Add(path, p => new AppSpecProblem.NotASingleValue(p));
+            Add(path, node, (p, r) => new AppSpecProblem.NotASingleValue(p, r));
             return null;
         }
 
@@ -649,7 +911,7 @@ internal sealed class AppSpecParser
 
         if (node.Type != NanoYamlType.Mapping)
         {
-            Add(path, p => new AppSpecProblem.NotAMapping(p));
+            Add(path, node, (p, r) => new AppSpecProblem.NotAMapping(p, r));
             return null;
         }
 
@@ -659,16 +921,24 @@ internal sealed class AppSpecParser
     // Anchors and aliases could make a small file stand for a large one, and tags could change what a value is.
     private bool Plain(NanoYamlValue node, string path)
     {
-        if (node.Type == NanoYamlType.Alias || node.HasAnchor)
+        if (node.Type == NanoYamlType.Alias)
         {
-            Add(path, p => new AppSpecProblem.AnchorOrAlias(p));
+            Add(path, node, (p, r) => new AppSpecProblem.AnchorOrAlias(p, r));
+            return false;
+        }
+
+        if (node.Anchor is { } anchor)
+        {
+            int start = node.AnchorStart;
+            Add(path, Range(start, start + 1 + anchor.Length), (p, r) => new AppSpecProblem.AnchorOrAlias(p, r));
             return false;
         }
 
         // The non-specific tag ! makes a scalar a string, so it is a tag too.
-        if (node.HasTag)
+        if (node.Tag is { } tag)
         {
-            Add(path, p => new AppSpecProblem.Tag(p));
+            int start = node.TagStart;
+            Add(path, Range(start, start + tag.Length), (p, r) => new AppSpecProblem.Tag(p, r));
             return false;
         }
 
@@ -678,20 +948,23 @@ internal sealed class AppSpecParser
     // What a scalar says: the text of a string, and anything else as the file writes it.
     private static string Text(NanoYamlValue scalar) => scalar.TryGetString(out string text) ? text : scalar.ToString();
 
-    private void Add(string path, Func<string, AppSpecProblem> problem) => _problems.Add(problem(Display(path)));
+    // A problem with what a node says is at the node. A mapping that lacks or combines fields is the node of a
+    // problem with its fields, since a field that is not there has no place of its own.
+    private void Add(string path, NanoYamlValue at, Func<string, TextRange?, AppSpecProblem> problem) =>
+        Add(path, Range(at.Start, at.End), problem);
+
+    private void Add(string path, TextRange? range, Func<string, TextRange?, AppSpecProblem> problem) =>
+        _problems.Add(problem(Display(path), range));
+
+    private TextRange Range(int start, int end)
+    {
+        if (!_lines.HasText)
+        {
+            _lines = new TextLines(_text);
+        }
+
+        return _lines.Range(start, end);
+    }
 
     private static string Display(string path) => path.Length == 0 ? "/" : path;
-
-    // A JSON pointer escapes ~ and / in a name.
-    private static string Escape(string name) =>
-        string.Concat(
-            name.Select(c =>
-                c switch
-                {
-                    '~' => "~0",
-                    '/' => "~1",
-                    _ => c.ToString(),
-                }
-            )
-        );
 }

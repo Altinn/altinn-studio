@@ -82,7 +82,7 @@ public class ScopeAuthorizationServiceTests
             Mock.Of<IAppMetadata>(m => m.ApplicationMetadata == appMetadata),
             [new TestEndpointDataSource(endpoints)],
             Mock.Of<IHostApplicationLifetime>(),
-            Options.Create(new GeneralSettings()),
+            Options.Create(TestRuntimeConfiguration.GeneralSettings()),
             NullLogger<ScopeAuthorizationService>.Instance
         );
     }
