@@ -23,6 +23,10 @@ sealed class V9ApplicationMetadataParser
     internal const string AutoDeleteOnProcessEndName = "autoDeleteOnProcessEnd";
     internal const string OnProcessEndName = "onProcessEnd";
     internal const string ConfirmName = "confirm";
+    internal const string MinCountName = "minCount";
+    internal const string MaxCountName = "maxCount";
+    internal const string ActionRequiredToReadName = "actionRequiredToRead";
+    internal const string ActionRequiredToWriteName = "actionRequiredToWrite";
 
     private readonly FormsApplicationMetadataDocument _document;
 
@@ -97,6 +101,105 @@ sealed class V9ApplicationMetadataParser
             return false;
         }
         autoDeleteOnProcessEnd = enabled;
+        return true;
+    }
+
+    /// <summary>
+    /// Parses how many data elements of a data type an instance must and may have, and the actions a user needs to
+    /// read and to write them, or says what is wrong and where. A v9 app does not start with a count that is not a
+    /// whole number, or an action that is not a string.
+    /// </summary>
+    public bool TryParseAccess(
+        DataTypeEntry dataType,
+        [NotNullWhen(true)] out V9DataTypeAccess? value,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    )
+    {
+        CheckEntry(dataType);
+        value = null;
+        if (dataType.Node.Type != NanoJsonType.Object)
+        {
+            problem = new AppFileProblem(
+                AppFileProblemKind.WrongType,
+                "/" + FormsApplicationMetadataDocument.DataTypesName + "/" + dataType.Index,
+                dataType.Range
+            );
+            return false;
+        }
+
+        if (
+            !TryParseCount(dataType, MinCountName, out int minCount, out problem)
+            || !TryParseCount(dataType, MaxCountName, out int maxCount, out problem)
+            || !TryParseAction(dataType, ActionRequiredToReadName, out string? toRead, out problem)
+            || !TryParseAction(dataType, ActionRequiredToWriteName, out string? toWrite, out problem)
+        )
+        {
+            return false;
+        }
+
+        value = new V9DataTypeAccess(minCount, maxCount, toRead, toWrite);
+        return true;
+    }
+
+    // A count, which is 0 where none is written.
+    private static bool TryParseCount(
+        DataTypeEntry dataType,
+        string name,
+        out int count,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    )
+    {
+        count = 0;
+        problem = null;
+        int written = AppFileJson.Find(dataType.Node, name, out NanoJsonProperty property);
+        if (written == 0)
+        {
+            return true;
+        }
+
+        if (written == 1 && property.Value.TryGetInt32(out count))
+        {
+            return true;
+        }
+
+        count = 0;
+        problem = DataTypeParsing.Problem(
+            dataType,
+            written > 1 ? AppFileProblemKind.Repeated : AppFileProblemKind.WrongType,
+            name,
+            property.Value
+        );
+        return false;
+    }
+
+    // An action, which a data type names none of where none is written, or only spaces are.
+    private static bool TryParseAction(
+        DataTypeEntry dataType,
+        string name,
+        out string? action,
+        [NotNullWhen(false)] out AppFileProblem? problem
+    )
+    {
+        problem = null;
+        if (
+            !AppFileJson.TryReadString(
+                dataType.Node,
+                name,
+                out action,
+                out AppFileProblemKind wrong,
+                out NanoJsonValue at
+            )
+        )
+        {
+            problem = DataTypeParsing.Problem(dataType, wrong, name, at);
+            return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(action))
+        {
+            action = null;
+        }
+
         return true;
     }
 
@@ -334,4 +437,47 @@ sealed record V9DataType
     /// not have its content type. An empty list, like none, allows any.
     /// </summary>
     public ValueList<string>? AllowedContentTypes { get; }
+}
+
+/// <summary>
+/// How many data elements of a data type an instance must and may have, and what a user needs to read and to write
+/// them, as a v9 app reads it: valid, as <see cref="V9ApplicationMetadataParser"/> gave it.
+/// </summary>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record V9DataTypeAccess
+{
+    internal V9DataTypeAccess(int minCount, int maxCount, string? actionRequiredToRead, string? actionRequiredToWrite)
+    {
+        MinCount = minCount;
+        MaxCount = maxCount;
+        ActionRequiredToRead = actionRequiredToRead;
+        ActionRequiredToWrite = actionRequiredToWrite;
+    }
+
+    /// <summary>
+    /// How many data elements of the type an instance must have before it can leave a task the count applies in.
+    /// 0 when none is written.
+    /// </summary>
+    public int MinCount { get; }
+
+    /// <summary>
+    /// How many data elements of the type an instance may have in a task the count applies in. 0 when none is
+    /// written, which is no limit.
+    /// </summary>
+    public int MaxCount { get; }
+
+    /// <summary>
+    /// The action a user needs in order to read data elements of the type, or <c>null</c> when it names none.
+    /// </summary>
+    public string? ActionRequiredToRead { get; }
+
+    /// <summary>
+    /// The action a user needs in order to add, change and delete data elements of the type, or <c>null</c> when it
+    /// names none.
+    /// </summary>
+    public string? ActionRequiredToWrite { get; }
 }

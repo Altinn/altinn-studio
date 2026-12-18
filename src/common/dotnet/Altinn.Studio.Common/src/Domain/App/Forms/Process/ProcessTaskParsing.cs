@@ -13,6 +13,11 @@ internal static class ProcessTaskParsing
     internal const string SubformComponentId = "subformComponentId";
     internal const string SubformDataTypeId = "subformDataTypeId";
     internal const string SubformUiFolder = "subformUiFolder";
+    internal const string SignatureConfig = "signatureConfig";
+    internal const string SignatureDataType = "signatureDataType";
+    internal const string SigneeStatesDataType = "signeeStatesDataTypeId";
+    internal const string SigneeProvider = "signeeProviderId";
+    internal const string RunDefaultValidator = "runDefaultValidator";
 
     // The id, which a task must have, and the task type it is given, or null when it is given none or only spaces.
     internal static bool TryParse(
