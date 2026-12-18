@@ -19,87 +19,104 @@ namespace Altinn.App.Models
     [XmlElement("VurderingsType", Order = 1)]
     [JsonProperty("VurderingsType")]
     [JsonPropertyName("VurderingsType")]
+    [Required(AllowEmptyStrings = true)]
     public string VurderingsType { get; set; }
 
     [XmlElement("BrukerID", Order = 2)]
     [JsonProperty("BrukerID")]
     [JsonPropertyName("BrukerID")]
+    [Required(AllowEmptyStrings = true)]
     public string BrukerID { get; set; }
 
     [XmlElement("BrukerEpost", Order = 3)]
     [JsonProperty("BrukerEpost")]
     [JsonPropertyName("BrukerEpost")]
+    [Required(AllowEmptyStrings = true)]
     public string BrukerEpost { get; set; }
 
     [XmlElement("Læremiddel", Order = 4)]
     [JsonProperty("Læremiddel")]
     [JsonPropertyName("Læremiddel")]
+    [Required(AllowEmptyStrings = true)]
     public string Læremiddel { get; set; }
 
     [XmlElement("LæremiddelLeverandør", Order = 5)]
     [JsonProperty("LæremiddelLeverandør")]
     [JsonPropertyName("LæremiddelLeverandør")]
+    [Required(AllowEmptyStrings = true)]
     public string LæremiddelLeverandør { get; set; }
 
     [XmlElement("Læreplan", Order = 6)]
     [JsonProperty("Læreplan")]
     [JsonPropertyName("Læreplan")]
+    [Required(AllowEmptyStrings = true)]
     public string Læreplan { get; set; }
 
     [XmlElement("Skolenivå", Order = 7)]
     [JsonProperty("Skolenivå")]
     [JsonPropertyName("Skolenivå")]
+    [Required(AllowEmptyStrings = true)]
     public string Skolenivå { get; set; }
 
     [XmlElement("Utdanningsprogram", Order = 8)]
     [JsonProperty("Utdanningsprogram")]
     [JsonPropertyName("Utdanningsprogram")]
+    [Required(AllowEmptyStrings = true)]
     public string Utdanningsprogram { get; set; }
 
     [XmlElement("Programområde", Order = 9)]
     [JsonProperty("Programområde")]
     [JsonPropertyName("Programområde")]
+    [Required(AllowEmptyStrings = true)]
     public string Programområde { get; set; }
 
     [XmlElement("gruppeVurderingsID", Order = 10)]
     [JsonProperty("gruppeVurderingsID")]
     [JsonPropertyName("gruppeVurderingsID")]
+    [Required(AllowEmptyStrings = true)]
     public string gruppeVurderingsID { get; set; }
 
     [RegularExpression(@"^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[1-2][0-9]|3[0-1])$")]
     [XmlElement("VurderingsFrist", Order = 11)]
     [JsonProperty("VurderingsFrist")]
     [JsonPropertyName("VurderingsFrist")]
+    [Required(AllowEmptyStrings = true)]
     public string VurderingsFrist { get; set; }
 
     [XmlElement("MottakerEposter", Order = 12)]
     [JsonProperty("MottakerEposter")]
     [JsonPropertyName("MottakerEposter")]
+    [Required(AllowEmptyStrings = true)]
     public string MottakerEposter { get; set; }
 
     [XmlElement("Navn", Order = 13)]
     [JsonProperty("Navn")]
     [JsonPropertyName("Navn")]
+    [Required(AllowEmptyStrings = true)]
     public string Navn { get; set; }
 
     [XmlElement("BortvalgteSpørsmål", Order = 14)]
     [JsonProperty("BortvalgteSpørsmål")]
     [JsonPropertyName("BortvalgteSpørsmål")]
+    [Required(AllowEmptyStrings = true)]
     public string BortvalgteSpørsmål { get; set; }
 
     [XmlElement("BortvalgteSpørsmålDel1", Order = 15)]
     [JsonProperty("BortvalgteSpørsmålDel1")]
     [JsonPropertyName("BortvalgteSpørsmålDel1")]
+    [Required(AllowEmptyStrings = true)]
     public string BortvalgteSpørsmålDel1 { get; set; }
 
     [XmlElement("BortvalgteSpørsmålDel2", Order = 16)]
     [JsonProperty("BortvalgteSpørsmålDel2")]
     [JsonPropertyName("BortvalgteSpørsmålDel2")]
+    [Required(AllowEmptyStrings = true)]
     public string BortvalgteSpørsmålDel2 { get; set; }
 
     [XmlElement("BortvalgteSpørsmålDel3", Order = 17)]
     [JsonProperty("BortvalgteSpørsmålDel3")]
     [JsonPropertyName("BortvalgteSpørsmålDel3")]
+    [Required(AllowEmptyStrings = true)]
     public string BortvalgteSpørsmålDel3 { get; set; }
 
     [XmlElement("AppLogikk", Order = 18)]
@@ -114,21 +131,25 @@ namespace Altinn.App.Models
     [XmlElement("samledeEposter", Order = 1)]
     [JsonProperty("samledeEposter")]
     [JsonPropertyName("samledeEposter")]
+    [Required(AllowEmptyStrings = true)]
     public string samledeEposter { get; set; }
 
     [XmlElement("feilendeEposter", Order = 2)]
     [JsonProperty("feilendeEposter")]
     [JsonPropertyName("feilendeEposter")]
+    [Required(AllowEmptyStrings = true)]
     public string feilendeEposter { get; set; }
 
     [XmlElement("velgBortSpørsmål", Order = 3)]
     [JsonProperty("velgBortSpørsmål")]
     [JsonPropertyName("velgBortSpørsmål")]
+    [Required(AllowEmptyStrings = true)]
     public string velgBortSpørsmål { get; set; }
 
     [XmlElement("godtarVilkaar", Order = 4)]
     [JsonProperty("godtarVilkaar")]
     [JsonPropertyName("godtarVilkaar")]
+    [Required(AllowEmptyStrings = true)]
     public string godtarVilkaar { get; set; }
 
   }

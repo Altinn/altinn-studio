@@ -69,7 +69,7 @@ public class CsharpModelConversionTestsBase<TTestType> : SchemaConversionTestsBa
         return this as TTestType;
     }
 
-    protected TTestType ModelMetadataConvertedToCsharpClass(bool useRequiredForReferenceTypes = false)
+    protected TTestType ModelMetadataConvertedToCsharpClass(bool useRequiredForReferenceTypes = true)
     {
         CSharpClasses = new JsonMetadataToCsharpConverter(new CSharpGenerationSettings()).CreateModelFromMetadata(
             ModelMetadata,

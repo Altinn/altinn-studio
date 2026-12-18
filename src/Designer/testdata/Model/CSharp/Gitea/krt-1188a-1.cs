@@ -99,6 +99,7 @@ namespace Altinn.App.Models
   {
     [MaxLength(4)]
     [XmlText()]
+    [Required(AllowEmptyStrings = true)]
     public string value { get; set; }
 
     [XmlAttribute("guid")]
@@ -111,6 +112,7 @@ namespace Altinn.App.Models
   {
     [MaxLength(175)]
     [XmlText()]
+    [Required(AllowEmptyStrings = true)]
     public string value { get; set; }
 
     [XmlAttribute("guid")]
@@ -123,6 +125,7 @@ namespace Altinn.App.Models
   {
     [MaxLength(35)]
     [XmlText()]
+    [Required(AllowEmptyStrings = true)]
     public string value { get; set; }
 
     [XmlAttribute("guid")]
@@ -154,6 +157,7 @@ namespace Altinn.App.Models
     [MinLength(9)]
     [MaxLength(9)]
     [XmlText()]
+    [Required(AllowEmptyStrings = true)]
     public string value { get; set; }
 
     [XmlAttribute("guid")]
@@ -166,6 +170,7 @@ namespace Altinn.App.Models
   {
     [MaxLength(255)]
     [XmlText()]
+    [Required(AllowEmptyStrings = true)]
     public string value { get; set; }
 
     [XmlAttribute("guid")]
@@ -280,6 +285,7 @@ namespace Altinn.App.Models
   public class Arkivkode
   {
     [XmlText()]
+    [Required(AllowEmptyStrings = true)]
     public string value { get; set; }
 
     [XmlAttribute("guid")]
@@ -323,6 +329,7 @@ namespace Altinn.App.Models
   public class Epost_S01
   {
     [XmlText()]
+    [Required(AllowEmptyStrings = true)]
     public string value { get; set; }
 
     [XmlAttribute("guid")]
@@ -335,6 +342,7 @@ namespace Altinn.App.Models
   {
     [MaxLength(255)]
     [XmlText()]
+    [Required(AllowEmptyStrings = true)]
     public string value { get; set; }
 
     [XmlAttribute("guid")]
@@ -347,6 +355,7 @@ namespace Altinn.App.Models
   {
     [MaxLength(20)]
     [XmlText()]
+    [Required(AllowEmptyStrings = true)]
     public string value { get; set; }
 
     [XmlAttribute("guid")]
@@ -359,6 +368,7 @@ namespace Altinn.App.Models
   {
     [MaxLength(4)]
     [XmlText()]
+    [Required(AllowEmptyStrings = true)]
     public string value { get; set; }
 
     [XmlAttribute("guid")]
@@ -402,6 +412,7 @@ namespace Altinn.App.Models
   public class Epost_S02
   {
     [XmlText()]
+    [Required(AllowEmptyStrings = true)]
     public string value { get; set; }
 
     [XmlAttribute("guid")]
@@ -414,6 +425,7 @@ namespace Altinn.App.Models
   {
     [MaxLength(255)]
     [XmlText()]
+    [Required(AllowEmptyStrings = true)]
     public string value { get; set; }
 
     [XmlAttribute("guid")]
@@ -426,6 +438,7 @@ namespace Altinn.App.Models
   {
     [MaxLength(20)]
     [XmlText()]
+    [Required(AllowEmptyStrings = true)]
     public string value { get; set; }
 
     [XmlAttribute("guid")]
@@ -438,6 +451,7 @@ namespace Altinn.App.Models
   {
     [MaxLength(4)]
     [XmlText()]
+    [Required(AllowEmptyStrings = true)]
     public string value { get; set; }
 
     [XmlAttribute("guid")]
@@ -468,6 +482,7 @@ namespace Altinn.App.Models
   {
     [RegularExpression(@"^[0-9]{4}$")]
     [XmlText()]
+    [Required(AllowEmptyStrings = true)]
     public string value { get; set; }
 
     [XmlAttribute("guid")]
@@ -479,6 +494,7 @@ namespace Altinn.App.Models
   public class Periodetype
   {
     [XmlText()]
+    [Required(AllowEmptyStrings = true)]
     public string value { get; set; }
 
     [XmlAttribute("guid")]
@@ -502,6 +518,7 @@ namespace Altinn.App.Models
   {
     [MaxLength(50)]
     [XmlText()]
+    [Required(AllowEmptyStrings = true)]
     public string value { get; set; }
 
     [XmlAttribute("guid")]
@@ -515,6 +532,7 @@ namespace Altinn.App.Models
     [MinLength(1)]
     [MaxLength(60)]
     [XmlText()]
+    [Required(AllowEmptyStrings = true)]
     public string value { get; set; }
 
     [XmlAttribute("guid")]
@@ -527,6 +545,7 @@ namespace Altinn.App.Models
   {
     [MaxLength(120)]
     [XmlText()]
+    [Required(AllowEmptyStrings = true)]
     public string value { get; set; }
 
     [XmlAttribute("guid")]
@@ -538,6 +557,7 @@ namespace Altinn.App.Models
   public class Avdeling
   {
     [XmlText()]
+    [Required(AllowEmptyStrings = true)]
     public string value { get; set; }
 
     [XmlAttribute("guid")]
@@ -551,6 +571,7 @@ namespace Altinn.App.Models
     [MinLength(1)]
     [MaxLength(255)]
     [XmlText()]
+    [Required(AllowEmptyStrings = true)]
     public string value { get; set; }
 
     [XmlAttribute("guid")]
@@ -563,6 +584,7 @@ namespace Altinn.App.Models
   {
     [RegularExpression(@"^[0-9]{4}$")]
     [XmlText()]
+    [Required(AllowEmptyStrings = true)]
     public string value { get; set; }
 
     [XmlAttribute("guid")]

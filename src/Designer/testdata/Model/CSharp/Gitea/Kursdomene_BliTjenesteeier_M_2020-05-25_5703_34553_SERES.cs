@@ -50,17 +50,20 @@ namespace Altinn.App.Models
     [XmlElement("navnBokmaal", Order = 1)]
     [JsonProperty("navnBokmaal")]
     [JsonPropertyName("navnBokmaal")]
+    [Required(AllowEmptyStrings = true)]
     public string navnBokmaal { get; set; }
 
     [RegularExpression(@"[0-9]{9}")]
     [XmlElement("organisasjonsnummer", Order = 2)]
     [JsonProperty("organisasjonsnummer")]
     [JsonPropertyName("organisasjonsnummer")]
+    [Required(AllowEmptyStrings = true)]
     public string organisasjonsnummer { get; set; }
 
     [XmlElement("sektor", Order = 3)]
     [JsonProperty("sektor")]
     [JsonPropertyName("sektor")]
+    [Required(AllowEmptyStrings = true)]
     public string sektor { get; set; }
 
     [XmlElement("navnNynorsk", Order = 4, IsNullable = true)]
@@ -76,27 +79,32 @@ namespace Altinn.App.Models
     [XmlElement("akronym", Order = 6)]
     [JsonProperty("akronym")]
     [JsonPropertyName("akronym")]
+    [Required(AllowEmptyStrings = true)]
     public string akronym { get; set; }
 
     [XmlElement("ipAdresse", Order = 7)]
     [JsonProperty("ipAdresse")]
     [JsonPropertyName("ipAdresse")]
+    [Required(AllowEmptyStrings = true)]
     public string ipAdresse { get; set; }
 
     [RegularExpression(@"[0-9]{11}")]
     [XmlElement("adminTEServicearkivFoedselsnr", Order = 8)]
     [JsonProperty("adminTEServicearkivFoedselsnr")]
     [JsonPropertyName("adminTEServicearkivFoedselsnr")]
+    [Required(AllowEmptyStrings = true)]
     public string adminTEServicearkivFoedselsnr { get; set; }
 
     [XmlElement("adminTEServicearkivNavn", Order = 9)]
     [JsonProperty("adminTEServicearkivNavn")]
     [JsonPropertyName("adminTEServicearkivNavn")]
+    [Required(AllowEmptyStrings = true)]
     public string adminTEServicearkivNavn { get; set; }
 
     [XmlElement("adminTEServicearkivTelefon", Order = 10)]
     [JsonProperty("adminTEServicearkivTelefon")]
     [JsonPropertyName("adminTEServicearkivTelefon")]
+    [Required(AllowEmptyStrings = true)]
     public string adminTEServicearkivTelefon { get; set; }
 
   }
@@ -106,16 +114,19 @@ namespace Altinn.App.Models
     [XmlElement("navn", Order = 1)]
     [JsonProperty("navn")]
     [JsonPropertyName("navn")]
+    [Required(AllowEmptyStrings = true)]
     public string navn { get; set; }
 
     [XmlElement("epost", Order = 2)]
     [JsonProperty("epost")]
     [JsonPropertyName("epost")]
+    [Required(AllowEmptyStrings = true)]
     public string epost { get; set; }
 
     [XmlElement("telefonnummer", Order = 3)]
     [JsonProperty("telefonnummer")]
     [JsonPropertyName("telefonnummer")]
+    [Required(AllowEmptyStrings = true)]
     public string telefonnummer { get; set; }
 
   }
@@ -125,6 +136,7 @@ namespace Altinn.App.Models
     [XmlElement("hvaKanViBrukeAltinnTil", Order = 1)]
     [JsonProperty("hvaKanViBrukeAltinnTil")]
     [JsonPropertyName("hvaKanViBrukeAltinnTil")]
+    [Required(AllowEmptyStrings = true)]
     public string hvaKanViBrukeAltinnTil { get; set; }
 
   }

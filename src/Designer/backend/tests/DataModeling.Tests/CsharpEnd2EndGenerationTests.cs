@@ -37,6 +37,38 @@ public class CsharpEnd2EndGenerationTests : CsharpModelConversionTestsBase<Cshar
         And.GeneratedClassesShouldBeEquivalentToExpected(expectedCsharpClassPath);
     }
 
+    // Apps created before useRequiredForReferenceTypes existed get the same models as before: the expected models
+    // without [Required] on strings.
+    [Theory]
+    [InlineData("Model/XmlSchema/Gitea/3422-39646.xsd", "Model/CSharp/Gitea/3422-39646.cs")]
+    [InlineData(
+        "Model/XmlSchema/Gitea/dihe-redusert-foreldrebetaling-bhg.xsd",
+        "Model/CSharp/Gitea/dihe-redusert-foreldrebetaling-bhg.cs"
+    )]
+    [InlineData("Model/XmlSchema/Gitea/udir-vfkl.xsd", "Model/CSharp/Gitea/udir-vfkl.cs")]
+    public void Convert_FromXsdWithoutRequiredForReferenceTypes_EqualsExpectedWithoutRequiredStrings(
+        string xsdSchemaPath,
+        string expectedCsharpClassPath
+    )
+    {
+        string expectedClasses = SharedResourcesHelper.LoadTestDataAsString(expectedCsharpClassPath);
+        string expectedClassesWithoutRequiredStrings = string.Join(
+            '\n',
+            expectedClasses.Split('\n').Where(line => line.Trim() != "[Required(AllowEmptyStrings = true)]")
+        );
+        Assert.NotEqual(expectedClasses.Length, expectedClassesWithoutRequiredStrings.Length);
+
+        Given
+            .That.XsdSchemaLoaded(xsdSchemaPath)
+            .When.LoadedXsdSchemaConvertedToJsonSchema()
+            .And.ConvertedJsonSchemaConvertedToModelMetadata()
+            .And.ModelMetadataConvertedToCsharpClass(useRequiredForReferenceTypes: false)
+            .And.CSharpClassesCompiledToAssembly();
+
+        Assert.DoesNotContain("AllowEmptyStrings", CSharpClasses);
+        And.GeneratedClassesShouldBeEquivalentTo(expectedClassesWithoutRequiredStrings);
+    }
+
     // enum, max/min exclusive, fractions are ignored in c# class.
     [Theory]
     [InlineData("Root", "requiredString", false, false)]
@@ -70,6 +102,31 @@ public class CsharpEnd2EndGenerationTests : CsharpModelConversionTestsBase<Cshar
 
         Assert.NotNull(property);
         Assert.Equal(expectRequired, property.GetCustomAttribute<RequiredAttribute>() is not null);
+    }
+
+    [Theory]
+    [InlineData("Root", "requiredString")]
+    [InlineData("Root", "requiredAttribute")]
+    [InlineData("TextContent", "value")]
+    public void Convert_RequiredString_AllowsEmptyStringAsTheXsdDoes(string className, string propertyName)
+    {
+        Given
+            .That.XsdSchemaLoaded("Model/XmlSchema/General/RequiredReferenceTypes.xsd")
+            .When.LoadedXsdSchemaConvertedToJsonSchema()
+            .And.ConvertedJsonSchemaConvertedToModelMetadata()
+            .And.ModelMetadataConvertedToCsharpClass(useRequiredForReferenceTypes: true)
+            .And.CSharpClassesCompiledToAssembly();
+
+        RequiredAttribute required = CompiledAssembly
+            .GetTypes()
+            .Single(type => type.Name == className)
+            .GetProperty(propertyName)
+            ?.GetCustomAttribute<RequiredAttribute>();
+
+        Assert.NotNull(required);
+        Assert.True(required.AllowEmptyStrings);
+        Assert.True(required.IsValid(""));
+        Assert.False(required.IsValid(null));
     }
 
     [Theory]
@@ -164,6 +221,11 @@ public class CsharpEnd2EndGenerationTests : CsharpModelConversionTestsBase<Cshar
             SharedResourcesHelper.WriteUpdatedTestData(expectedCsharpClassPath, CSharpClasses);
         }
 
+        GeneratedClassesShouldBeEquivalentTo(expectedClasses);
+    }
+
+    private void GeneratedClassesShouldBeEquivalentTo(string expectedClasses)
+    {
         var expectedAssembly = Compiler.CompileToAssembly(expectedClasses);
 
         // Compare root types.

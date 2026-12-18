@@ -136,7 +136,10 @@ public class GenerateDatamodelTests
             useRequiredForReferenceTypes: useRequiredForReferenceTypes
         );
 
-        Assert.Equal(expectRequired, (await ReadGeneratedDatamodel(response)).CsharpClasses.Contains("[Required]"));
+        Assert.Equal(
+            expectRequired,
+            (await ReadGeneratedDatamodel(response)).CsharpClasses.Contains("[Required(AllowEmptyStrings = true)]")
+        );
     }
 
     [Theory]
@@ -275,7 +278,7 @@ public class GenerateDatamodelTests
         string modelName,
         string jsonSchema,
         bool useNullableReferenceTypes = false,
-        bool useRequiredForReferenceTypes = false,
+        bool useRequiredForReferenceTypes = true,
         bool isV9OrNewer = false,
         HttpClient client = null,
         JsonNode applicationMetadata = null

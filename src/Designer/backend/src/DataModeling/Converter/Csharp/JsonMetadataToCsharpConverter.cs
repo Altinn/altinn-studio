@@ -239,7 +239,7 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
             classBuilder.AppendLine(Indent(2) + "[XmlText()]");
             if (required && (isValueType || useRequiredForReferenceTypes))
             {
-                classBuilder.AppendLine(Indent(2) + "[Required]");
+                classBuilder.AppendLine(Indent(2) + RequiredAnnotation(isValueType));
             }
             classBuilder.AppendLine($"{Indent(2)}public {dataType}{nullableReference} value {{ get; set; }}");
             classBuilder.AppendLine();
@@ -264,7 +264,7 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
             {
                 if (required && (isValueType || useRequiredForReferenceTypes))
                 {
-                    classBuilder.AppendLine(Indent(2) + "[Required]");
+                    classBuilder.AppendLine(Indent(2) + RequiredAnnotation(isValueType));
                 }
 
                 if (isValueType)
@@ -438,13 +438,19 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
         {
             if (required && (isValueType || useRequiredForReferenceTypes))
             {
-                classBuilder.AppendLine(Indent(2) + "[Required]");
+                classBuilder.AppendLine(Indent(2) + RequiredAnnotation(isValueType));
             }
             classBuilder.AppendLine(
                 $"{Indent(2)}public {dataType}{nullableReference} {element.Name} {{ get; set; }}\n"
             );
         }
     }
+
+    /// <summary>
+    /// A required string may be empty, as in the XSD. A schema that needs content says so with minLength.
+    /// </summary>
+    private static string RequiredAnnotation(bool isValueType) =>
+        isValueType ? "[Required]" : "[Required(AllowEmptyStrings = true)]";
 
     private void WriteRestrictionAnnotations(StringBuilder classBuilder, ElementMetadata element)
     {

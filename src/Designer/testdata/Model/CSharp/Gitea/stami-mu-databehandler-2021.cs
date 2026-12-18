@@ -27,26 +27,31 @@ namespace Altinn.App.Models
     [XmlElement("signatorNavn", Order = 2)]
     [JsonProperty("signatorNavn")]
     [JsonPropertyName("signatorNavn")]
+    [Required(AllowEmptyStrings = true)]
     public string signatorNavn { get; set; }
 
     [XmlElement("organisasjonsnummer", Order = 3)]
     [JsonProperty("organisasjonsnummer")]
     [JsonPropertyName("organisasjonsnummer")]
+    [Required(AllowEmptyStrings = true)]
     public string organisasjonsnummer { get; set; }
 
     [XmlElement("organisasjonsnavn", Order = 4)]
     [JsonProperty("organisasjonsnavn")]
     [JsonPropertyName("organisasjonsnavn")]
+    [Required(AllowEmptyStrings = true)]
     public string organisasjonsnavn { get; set; }
 
     [XmlElement("agreementCheckbox", Order = 5)]
     [JsonProperty("agreementCheckbox")]
     [JsonPropertyName("agreementCheckbox")]
+    [Required(AllowEmptyStrings = true)]
     public string agreementCheckbox { get; set; }
 
     [XmlElement("authorizedCheckbox", Order = 6)]
     [JsonProperty("authorizedCheckbox")]
     [JsonPropertyName("authorizedCheckbox")]
+    [Required(AllowEmptyStrings = true)]
     public string authorizedCheckbox { get; set; }
 
     [XmlElement("contactEmail", Order = 7)]
