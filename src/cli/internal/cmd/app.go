@@ -40,6 +40,8 @@ type AppCommand struct {
 	// environment's OTLP endpoint, empty while no collector runs. Nil skips both checks.
 	probeLocaltest  func(context.Context, envtopology.Local) (string, error)
 	containerClient containerclient.Connect
+	// localRuns decides the setup of a local run, which studioctl-server does with Designer's rules.
+	localRuns appsvc.LocalRunAcceptor
 }
 
 const (
@@ -102,6 +104,8 @@ func NewAppCommand(cfg *config.Config, out *ui.Output, containerClient container
 		stop:    newStopCommand(cfg, out, service, containerClient),
 		server:  newStudioctlServerAccess(cfg),
 		service: service,
+
+		localRuns: studioctlserver.NewClient(cfg),
 
 		probeLocaltest: func(ctx context.Context, topology envtopology.Local) (string, error) {
 			return probeLocaltestRuntime(ctx, out, containerClient, topology)
@@ -196,7 +200,13 @@ func (c *AppCommand) runBuild(ctx context.Context, args []string) error {
 		return fmt.Errorf("detect app: %w", err)
 	}
 
-	spec, err := appimage.BuildSpecForApp(result, flags.imageTag)
+	var studioDefault *appimage.DefaultDockerfile
+	if !appimage.HasDockerfile(result.AppRoot) {
+		if studioDefault, err = c.defaultDockerfile(ctx, result.AppRoot); err != nil {
+			return err
+		}
+	}
+	spec, err := appimage.BuildSpecForApp(result, flags.imageTag, studioDefault)
 	if err != nil {
 		return fmt.Errorf("build docker image spec: %w", err)
 	}
@@ -229,6 +239,23 @@ func (c *AppCommand) runBuild(ctx context.Context, args []string) error {
 	}
 
 	return output.PrintFinal(c.out)
+}
+
+// defaultDockerfile is Studio's default Dockerfile for an app without a Dockerfile at its root, as studioctl-server
+// gives it from the app's files.
+func (c *AppCommand) defaultDockerfile(ctx context.Context, appRoot string) (*appimage.DefaultDockerfile, error) {
+	if c.cfg == nil {
+		return nil, errStudioctlConfigRequired
+	}
+	if err := c.server.ensure(ctx); err != nil {
+		return nil, startStudioctlServerError(err)
+	}
+	dockerfile, err := appsvc.ResolveDefaultDockerfile(ctx, c.out, c.localRuns, appRoot)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // ResolveDefaultDockerfile says what is wrong, for the developer.
+	}
+	c.out.Verbosef("The app has no Dockerfile. Building it with Studio's default for %s", dockerfile.Line)
+	return dockerfile, nil
 }
 
 func (c *AppCommand) parseAppBuildFlags(args []string) (appBuildFlags, bool, error) {
@@ -280,6 +307,8 @@ type appEnvFlags struct {
 	devFrontend    bool
 	jsonOutput     bool
 	randomHostPort bool
+	// runtimeVersion is the runtime version of the app's libraries that the developer names, or zero.
+	runtimeVersion runtimeVersionFlag
 }
 
 func (c *AppCommand) runEnv(ctx context.Context, args []string) error {
@@ -314,6 +343,16 @@ func (c *AppCommand) runEnv(ctx context.Context, args []string) error {
 			return err
 		}
 	}
+	if c.cfg == nil {
+		return errStudioctlConfigRequired
+	}
+	if ensureErr := c.server.ensure(ctx); ensureErr != nil {
+		return startStudioctlServerError(ensureErr)
+	}
+	setup, err := appsvc.ResolveLocalSetup(ctx, c.out, c.localRuns, result.AppRoot, int(flags.runtimeVersion))
+	if err != nil {
+		return err //nolint:wrapcheck // ResolveLocalSetup says what is wrong, for the developer.
+	}
 	spec, err := c.service.BuildDotnetRunSpec(
 		ctx,
 		result.AppRoot,
@@ -324,6 +363,7 @@ func (c *AppCommand) runEnv(ctx context.Context, args []string) error {
 			OTLPEndpoint:            otlpEndpoint,
 			AppFrontendAssetBaseUrl: appEnvFrontendAssetBaseURL(topology, flags),
 			RandomHostPort:          flags.randomHostPort,
+			Setup:                   setup,
 		},
 	)
 	if err != nil {
@@ -376,6 +416,7 @@ func (c *AppCommand) parseAppEnvFlags(args []string) (appEnvFlags, bool, error) 
 	fs.BoolVar(&flags.devFrontend, "dev-frontend", false, "Use frontend dev server assets")
 	fs.BoolVar(&flags.jsonOutput, "json", false, "Output as JSON")
 	fs.BoolVar(&flags.randomHostPort, "random-host-port", true, "Use a random host port")
+	fs.Var(&flags.runtimeVersion, "runtime-version", "Runtime version of the app's libraries")
 
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -397,7 +438,7 @@ func appEnvFrontendAssetBaseURL(topology envtopology.Local, flags appEnvFlags) s
 func (c *AppCommand) appEnvUsage() string {
 	return joinLines(
 		fmt.Sprintf(
-			"Usage: %s app env [-p PATH] [--project PATH] [--random-host-port] [--dev-frontend] [--json]",
+			"Usage: %s app env [-p PATH] [--project PATH] [--random-host-port] [--dev-frontend] [--runtime-version N] [--json]",
 			osutil.CurrentBin(),
 		),
 		"",
@@ -408,6 +449,7 @@ func (c *AppCommand) appEnvUsage() string {
 		"  --project PATH        App project or directory path",
 		"  --random-host-port    Use a random host port (default: true)",
 		"  --dev-frontend        Use frontend dev server assets",
+		runtimeVersionUsage,
 		"  --json                Output as JSON",
 		"  -h, --help            Show this help",
 	)

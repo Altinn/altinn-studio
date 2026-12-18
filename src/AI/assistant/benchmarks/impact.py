@@ -27,7 +27,7 @@ Measure = Callable[[], dict[str, str | None]]
 # `runner check` records the same hashes, so the two cannot disagree.
 HASHES: tuple[tuple[str, str], ...] = (
     ("system_prompt", "the system prompt of the assistant, with the skill list, for each app version and session mode"),
-    ("tools", "the tool schemas and the skill text of the assistant"),
+    ("tools", "the tool schemas of the assistant, with the skill names"),
 )
 
 EVALS_URL = "https://github.com/Altinn/altinn-studio/blob/main/src/AI/assistant/benchmarks/EVALS.md#what-ci-does"

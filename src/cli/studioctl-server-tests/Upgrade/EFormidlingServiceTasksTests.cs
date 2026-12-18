@@ -157,8 +157,9 @@ public sealed class EFormidlingServiceTasksTests
             .SingleOrDefault(e => e.Name.LocalName == "connectedDataTypeId")
             ?.Value;
 
+    // UpgradeRun also checks that a second run changes nothing.
     [Fact]
-    public async Task LegacyConfig_WithGateEnabled_GetsServiceTaskAndBlockStripped()
+    public async Task LegacyConfig_WithGateOnEverywhere_GetsServiceTaskOffInDevelopmentAndBlockStripped()
     {
         var app = TestApp
             .Empty()
@@ -182,14 +183,67 @@ public sealed class EFormidlingServiceTasksTests
         Assert.Equal("arkivmelding", config.Elements().Single(e => e.Name.LocalName == "type").Value);
         Assert.Equal("3", config.Elements().Single(e => e.Name.LocalName == "securityLevel").Value);
         Assert.Equal("model", config.Descendants().Single(e => e.Name.LocalName == "dataType").Value);
-        Assert.DoesNotContain(config.Elements(), e => e.Name.LocalName == "disabled");
+        Assert.Equal<string?>(["development"], DisabledEnvironments(config));
 
         Assert.DoesNotContain("eFormidling", run.Text(Metadata), StringComparison.Ordinal);
         Assert.DoesNotContain("EnableEFormidling", run.Text(Settings), StringComparison.Ordinal);
         var step = run.Step(Id);
         Assert.Equal(StepStatus.Completed, step.Status);
-        Assert.Empty(step.Findings);
+        var finding = Assert.Single(step.Findings);
+        Assert.Equal("eformidling.disabledForDevelopment", finding.Code);
+        Assert.Equal(FindingKind.Changed, finding.Kind);
+        Assert.Contains("<altinn:disabled env=\"development\">", finding.Message, StringComparison.Ordinal);
+        Assert.Equal(
+            new Evidence(AppPath.Parse(ProcessPath), 0, "EFormidlingTask_Task_1"),
+            Assert.Single(finding.Evidence)
+        );
     }
+
+    [Fact]
+    public async Task GateOffInDevelopment_TaskIsOffInDevelopmentWithoutTheDevelopmentFinding()
+    {
+        var app = TestApp
+            .Empty()
+            .WithFile(Metadata, MetadataWithEFormidling(_fullConfig))
+            .WithFile(ProcessPath, LinearProcess())
+            .WithFile(Settings, GateJson(enabled: true))
+            .WithFile("App/appsettings.Development.json", GateJson(enabled: false))
+            .WithFile(Program, "services.AddEFormidling();");
+
+        var run = await UpgradeRun.Of(app, new EFormidlingServiceTasks());
+
+        var config = EFormidlingConfig(RequireById(ProcessOf(run), "EFormidlingTask_Task_1"));
+        Assert.Equal<string?>(["development"], DisabledEnvironments(config));
+        var gate = Assert.Single(run.Step(Id).Findings);
+        Assert.Equal("eformidling.disabledEnvironments", gate.Code);
+        Assert.Contains("[development]", gate.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task GateOnOnlyInDevelopment_TaskIsOffEverywhereAndNeedsNoRegistration()
+    {
+        var app = TestApp
+            .Empty()
+            .WithFile(Metadata, MetadataWithEFormidling(_fullConfig))
+            .WithFile(ProcessPath, LinearProcess())
+            .WithFile(Settings, GateJson(enabled: false))
+            .WithFile("App/appsettings.Development.json", GateJson(enabled: true));
+
+        var run = await UpgradeRun.Of(app, new EFormidlingServiceTasks());
+
+        var config = EFormidlingConfig(RequireById(ProcessOf(run), "EFormidlingTask_Task_1"));
+        Assert.Equal<string?>(["development", "staging", "production"], DisabledEnvironments(config));
+        var step = run.Step(Id);
+        Assert.Equal(StepStatus.Completed, step.Status);
+        Assert.Equal(
+            ["eformidling.disabledEnvironments", "eformidling.disabledForDevelopment"],
+            step.Findings.Select(f => f.Code)
+        );
+        Assert.Contains("[staging, production]", step.Findings[0].Message, StringComparison.Ordinal);
+    }
+
+    private static IEnumerable<string?> DisabledEnvironments(XElement config) =>
+        config.Elements().Where(e => e.Name.LocalName == "disabled").Select(e => e.Attribute("env")?.Value);
 
     [Fact]
     public async Task EnabledGateWithoutRegistrationRequiresManualWorkButStillInsertsTask()
@@ -243,10 +297,10 @@ public sealed class EFormidlingServiceTasksTests
         var run = await UpgradeRun.Of(app, new EFormidlingServiceTasks());
         var config = EFormidlingConfig(RequireById(ProcessOf(run), "EFormidlingTask_Task_1"));
 
-        var disabled = Assert.Single(config.Elements(), e => e.Name.LocalName == "disabled");
-        Assert.Equal("production", disabled.Attribute("env")?.Value);
-        Assert.Equal("true", disabled.Value);
+        Assert.Equal<string?>(["development", "production"], DisabledEnvironments(config));
+        Assert.All(config.Elements().Where(e => e.Name.LocalName == "disabled"), e => Assert.Equal("true", e.Value));
 
+        Assert.Contains(run.Step(Id).Findings, f => f.Code == "eformidling.disabledForDevelopment");
         var gate = Assert.Single(run.Step(Id).Findings, f => f.Code == "eformidling.disabledEnvironments");
         Assert.Equal(FindingKind.Warning, gate.Kind);
         Assert.Contains("differed per environment", gate.Message, StringComparison.Ordinal);
@@ -519,7 +573,7 @@ public sealed class EFormidlingServiceTasksTests
         var run = await UpgradeRun.Of(app, new EFormidlingServiceTasks());
 
         Assert.Equal(StepStatus.Completed, run.Step(Id).Status);
-        Assert.Empty(run.Step(Id).Findings);
+        Assert.Equal("eformidling.disabledForDevelopment", Assert.Single(run.Step(Id).Findings).Code);
         Assert.DoesNotContain("eFormidling", run.Text(Metadata), StringComparison.Ordinal);
         Assert.DoesNotContain("EnableEFormidling", run.Text(Settings), StringComparison.Ordinal);
         Assert.Contains("\"Other\": 17", run.Text(Settings), StringComparison.Ordinal);
@@ -924,7 +978,7 @@ public sealed class EFormidlingServiceTasksTests
             run.Text(ProcessPath),
             StringComparison.Ordinal
         );
-        Assert.Equal("eformidling.reviewDiagram", Assert.Single(run.Step(Id).Findings).Code);
+        Assert.Single(run.Step(Id).Findings, f => f.Code == "eformidling.reviewDiagram");
     }
 
     [Fact]

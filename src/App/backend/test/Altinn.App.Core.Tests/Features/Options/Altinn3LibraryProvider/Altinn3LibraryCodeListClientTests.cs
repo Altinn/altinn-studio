@@ -1,4 +1,4 @@
-﻿using System.Net;
+using System.Net;
 using Altinn.App.Core.Features.Options.Altinn3LibraryCodeList;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -68,7 +68,7 @@ public class Altinn3LibraryCodeListClientTests
         )
         {
             var mockHandler = new Altinn3LibraryCodeListClientMessageHandlerMock(responseMessage);
-            var serviceCollection = new ServiceCollection();
+            var serviceCollection = new ServiceCollection().AddTestRuntimeConfiguration();
             serviceCollection
                 .AddHttpClient<IAltinn3LibraryCodeListApiClient, Altinn3LibraryCodeListApiClient>()
                 .ConfigurePrimaryHttpMessageHandler(() => mockHandler);

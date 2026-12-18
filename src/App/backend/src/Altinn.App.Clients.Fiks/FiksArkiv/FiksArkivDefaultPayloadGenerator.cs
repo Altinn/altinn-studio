@@ -1,4 +1,3 @@
-using System.Text;
 using Altinn.App.Clients.Fiks.Constants;
 using Altinn.App.Clients.Fiks.Exceptions;
 using Altinn.App.Clients.Fiks.Extensions;
@@ -158,11 +157,13 @@ internal sealed class FiksArkivDefaultPayloadGenerator : IFiksArkivPayloadGenera
             Regel = documentMetadata?.RuleId,
         };
 
-        if (!_hostEnvironment.IsProduction())
-        {
-            string xmlResult = Encoding.UTF8.GetString(archiveRecord.SerializeXml(_indentXmlSerialization).Span);
-            _logger.LogInformation(xmlResult);
-        }
+        _logger.LogInformation(
+            "Generated archive record of type {MessageType} with {DocumentCount} documents for instance {InstanceId} and task {TaskId}",
+            FiksArkivConstants.MessageTypes.CreateArchiveRecord,
+            archiveRecord.AntallFiler,
+            instance.Id,
+            taskId
+        );
 
         return [archiveRecord.ToPayload(_indentXmlSerialization), .. archiveDocuments.ToPayloads()];
     }

@@ -53,6 +53,23 @@ sealed class AppDescriptionReader : IAppSourceReader
     private AppFrontendVersion? _frontendVersion;
     private AppSpecFile _specFile = new AppSpecFile.Absent();
 
+    /// <summary>
+    /// Where the files it may need are, as patterns in which <c>*</c> stands for any part of one name and <c>**</c> for
+    /// any number of folders, such as <c>**/*.csproj</c>. <see cref="Needs"/> asks for no file that none of them
+    /// matches when case is ignored.
+    /// </summary>
+    public static IReadOnlyList<string> FilePatterns { get; } =
+    [
+        .. DockerfilePaths,
+        AppPaths.Spec,
+        "**/" + ExportAttributeUse.FileName,
+        "**/*.csproj",
+        "**/" + AppPaths.BuildPropsName,
+        "**/" + AppPaths.PackagesPropsName,
+        AppPaths.Index,
+        AppPaths.Ui + "/*/" + AppPaths.TaskSettingsFileName,
+    ];
+
     private enum FileKind
     {
         Other,
@@ -100,6 +117,23 @@ sealed class AppDescriptionReader : IAppSourceReader
         {
             Add(path, ProjectFile.TryParse(content, out ProjectFile? file) ? file : null);
         }
+    }
+
+    /// <summary>Describes the app whose files are at the paths, from the content of those it <see cref="Needs"/>.</summary>
+    /// <param name="paths">The path of every file of the app.</param>
+    /// <param name="content">The content of the file at a path, as UTF-8 bytes.</param>
+    public static AppDescription Describe(IEnumerable<AppPath> paths, Func<AppPath, ReadOnlyMemory<byte>> content)
+    {
+        var reader = new AppDescriptionReader();
+        foreach (AppPath path in paths)
+        {
+            if (reader.Needs(path))
+            {
+                reader.Read(path, content(path));
+            }
+        }
+
+        return reader.Build();
     }
 
     /// <summary>Describes the app from the files read so far.</summary>

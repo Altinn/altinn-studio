@@ -35,7 +35,7 @@ public class NotificationServiceTests
             _cdnClientMock.Object,
             _appMetadataMock.Object,
             _partyClientMock.Object,
-            Microsoft.Extensions.Options.Options.Create(new GeneralSettings()),
+            Microsoft.Extensions.Options.Options.Create(TestRuntimeConfiguration.GeneralSettings()),
             _logger.Object
         );
 

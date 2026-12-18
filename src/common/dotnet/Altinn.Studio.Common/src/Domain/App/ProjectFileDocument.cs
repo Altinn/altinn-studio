@@ -36,6 +36,7 @@ sealed class ProjectFileDocument : IAppDocument
         var packageVersions = new List<XmlSourceElement>();
         var projectReferences = new List<XmlSourceElement>();
         var usings = new List<XmlSourceElement>();
+        var fileItems = new List<XmlSourceElement>();
         foreach (XmlSourceElement group in xml.Root.Children)
         {
             ImportsFiles |= Is(group, "Import") || Is(group, "ImportGroup");
@@ -52,6 +53,7 @@ sealed class ProjectFileDocument : IAppDocument
                         : Is(item, "PackageVersion") ? packageVersions
                         : Is(item, "ProjectReference") ? projectReferences
                         : Is(item, "Using") ? usings
+                        : Is(item, "None") || Is(item, "Content") ? fileItems
                         : null;
                     items?.Add(item);
                 }
@@ -63,6 +65,7 @@ sealed class ProjectFileDocument : IAppDocument
         PackageVersions = [.. packageVersions];
         ProjectReferences = [.. projectReferences];
         Usings = [.. usings];
+        FileItems = [.. fileItems];
     }
 
     /// <summary>The text of the file.</summary>
@@ -90,6 +93,12 @@ sealed class ProjectFileDocument : IAppDocument
     /// order they are written.
     /// </summary>
     internal ValueList<XmlSourceElement> Usings { get; }
+
+    /// <summary>
+    /// The <c>None</c> and <c>Content</c> items of the file's item groups, which name files the project copies or
+    /// publishes, in the order they are written.
+    /// </summary>
+    internal ValueList<XmlSourceElement> FileItems { get; }
 
     /// <summary>MSBuild reads a file of any shape that is XML, so nothing keeps the document from its parts.</summary>
     public ValueList<AppFileProblem> Problems { get; } = [];

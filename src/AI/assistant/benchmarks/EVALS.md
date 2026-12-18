@@ -113,14 +113,17 @@ it, and a run costs money and needs secrets. Instead, the job **Benchmark baseli
 `BASELINE.json` when it needs one. The job does not block a merge.
 
 A pull request needs a new baseline when it changes the test data, the scoring code, a prompt in `agents/prompts`, or
-the system prompt, tool schemas or skills of the assistant. Then old and new scores do not compare.
+the system prompt or tool schemas of the assistant. Then old and new scores do not compare.
 
-[impact.py](impact.py) declares which files are test data, scoring code or prompts. For the system prompt, the tools
-and the skills, the job calculates their hashes and compares them with `BASELINE.json`. So it finds a change in any
-file, and it cannot disagree with `check`. The job fails also when a change on main, not your change, made a hash
-different. Then the baseline is already out of date, and your pull request records the new one.
+[impact.py](impact.py) declares which files are test data, scoring code or prompts. For the system prompt and the
+tools, the job calculates their hashes and compares them with `BASELINE.json`. So it finds a change in any file, and it
+cannot disagree with `check`. The job fails also when a change on main, not your change, made a hash different. Then
+the baseline is already out of date, and your pull request records the new one.
 
-A change to other code of the assistant needs no new baseline, because the old baseline is still a correct comparison.
+A change to other code of the assistant, or to the body or the reference files of a skill, needs no new baseline,
+because the old baseline is still a correct comparison. So you can change a skill in the same pull request as the code
+that it describes. A new, removed or renamed skill, or a new description, needs a new baseline, because the system
+prompt lists the skills with their descriptions.
 If you think that a change can make the assistant worse, run `check --include-e2e` before you merge it. A change to
 only the comments, the format or the docstrings of the scoring code needs no new baseline.
 

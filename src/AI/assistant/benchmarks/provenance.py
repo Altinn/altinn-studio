@@ -20,7 +20,7 @@ AXIS_WORDS: dict[str, str] = {
     "sampling": "sampling",
     "prompts": "Langfuse prompts",
     "system_prompt": "system prompt",
-    "tools": "tools and skills",
+    "tools": "tools",
     "dataset": "test data",
     "evaluators": "scoring code",
     "judge": "judge model",
@@ -231,16 +231,12 @@ def _hash_system_prompt() -> str:
 
 
 def _hash_tools() -> str:
-    """Hash each tool schema that the actor gets, and every file that the skill tool can return."""
+    """Hash each tool schema that the actor gets."""
     from agents.core.skills import discover_skills
     from agents.graph.nodes.agentic_loop_node import _build_registry
 
-    skills = discover_skills()
-    schema = _build_registry(skills).to_schema()
-    skill_files = {
-        skill.name: {path: skill.load_file(path) for path in ("SKILL.md", *skill.linked_files())} for skill in skills
-    }
-    payload = json.dumps({"schema": schema, "skills": skill_files}, sort_keys=True).encode()
+    schema = _build_registry(discover_skills()).to_schema()
+    payload = json.dumps(schema, sort_keys=True).encode()
     return hashlib.sha256(payload).hexdigest()[:12]
 
 

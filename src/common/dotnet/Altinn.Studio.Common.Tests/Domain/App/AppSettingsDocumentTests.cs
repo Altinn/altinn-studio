@@ -100,14 +100,36 @@ public sealed class AppSettingsDocumentTests
         Assert.Equal(expected, edit.ToContent().Value);
     }
 
+    [Theory]
+    [InlineData(
+        "{\n  \"Section\": {\n    \"Text\": \"a\",\n    \"Inner\": { \"Flag\": true }\n  },\n  \"Other\": 1\n}",
+        "{\n  \"Other\": 1\n}"
+    )]
+    [InlineData("""{"Section":{"Text":"a","Inner":{"Flag":true,"Kept":1}}}""", """{"Section":{"Inner":{"Kept":1}}}""")]
+    [InlineData("""{"Section":{"Text":"a","Empty":{}},"Before":{}}""", """{"Section":{"Empty":{}},"Before":{}}""")]
+    [InlineData("""{"Section":{"Text":"a","List":[]}}""", """{"Section":{"List":[]}}""")]
+    [InlineData("""{"Section:Inner":{"Flag":false},"Section":{"Text":null}}""", """{}""")]
+    public void SettingsAreRemovedWithTheSectionsThatAreLeftWithNothingInThem(string text, string expected)
+    {
+        var document = Document(text);
+        var edit = document.Edit();
+
+        Assert.True(
+            new AppSettingsWriter(document, edit).RemoveWithEmptiedSections([_text, AppSetting.Text(_flag.Key)])
+        );
+
+        Assert.Equal(expected, edit.ToContent().Value);
+    }
+
     [Fact]
     public void RemovingASettingTheFileDoesNotGiveChangesNothing()
     {
-        var document = Document("""{"Section":{"Text":{"Nested":1}}}""");
+        var document = Document("""{"Section":{"Text":{"Nested":1}},"Empty":{}}""");
         var edit = document.Edit();
 
         Assert.False(new AppSettingsWriter(document, edit).Remove(_text));
         Assert.False(new AppSettingsWriter(document, edit).Remove(_flag));
+        Assert.False(new AppSettingsWriter(document, edit).RemoveWithEmptiedSections([_text]));
 
         Assert.Same(document.Content, edit.ToContent());
         Assert.Throws<ArgumentException>(() => new AppSettingsWriter(Document("{}"), edit));
@@ -231,6 +253,62 @@ public sealed class AppSettingsDocumentTests
     {
         Assert.False(new AppSettingsParser(Document(text)).TryFindSection(query, out var section));
         Assert.Null(section);
+    }
+
+    [Theory]
+    [InlineData(
+        "{\n  \"Logging\": {\n    \"LogLevel\": { \"Default\": \"Warning\" },\n    \"ApplicationInsights\": {\n      \"LogLevel\": { \"Default\": \"Information\" }\n    }\n  }\n}",
+        "{\n  \"Logging\": {\n    \"LogLevel\": { \"Default\": \"Warning\" }\n  }\n}"
+    )]
+    [InlineData("""{"logging:applicationinsights":{"LogLevel":[]},"Other":1}""", """{"Other":1}""")]
+    [InlineData(
+        """{"Logging":{"ApplicationInsights:LogLevel:Default":"Information"},"Logging:ApplicationInsights":null}""",
+        """{"Logging":{}}"""
+    )]
+    [InlineData(
+        """{"Logging":{"ApplicationInsights":"text","ApplicationInsightsOther":1},"Other":{"ApplicationInsights":1}}""",
+        """{"Logging":{"ApplicationInsightsOther":1},"Other":{"ApplicationInsights":1}}"""
+    )]
+    public void RemoveAllRemovesAKeyWithWhateverItIsGivenAndTheKeysUnderIt(string text, string expected)
+    {
+        var document = Document(text);
+        var edit = document.Edit();
+
+        Assert.True(new AppSettingsWriter(document, edit).RemoveAll("Logging:ApplicationInsights"));
+
+        Assert.Equal(expected, edit.ToContent().Value);
+    }
+
+    [Fact]
+    public void RemoveAllOfAKeyTheFileDoesNotGiveChangesNothing()
+    {
+        var document = Document("""{"Logging":{"Application":{"Insights":1}},"LoggingApplicationInsights":2}""");
+        var edit = document.Edit();
+
+        Assert.False(new AppSettingsWriter(document, edit).RemoveAll("Logging:ApplicationInsights"));
+
+        Assert.Same(document.Content, edit.ToContent());
+    }
+
+    [Fact]
+    public void KeysListsTheKeysGivenAValueAsWrittenInOrder()
+    {
+        var document = Document(
+            """
+            {
+              "OTEL_SERVICE_NAME": "app",
+              "Logging": { "LogLevel": { "Default": "Info" } },
+              "Section:Text": null,
+              "List": [1],
+              "Empty": {}
+            }
+            """
+        );
+
+        Assert.Equal(
+            ["OTEL_SERVICE_NAME", "Logging:LogLevel:Default", "Section:Text"],
+            new AppSettingsParser(document).Keys()
+        );
     }
 
     [Fact]

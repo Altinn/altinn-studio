@@ -9,8 +9,7 @@ spec:
         max: 10
     vertical:
       fixed:
-        requests:
-          cpu: 250m
+        cpu: 250m
   secrets:
     names:
       - Shared-ApiKey
@@ -19,5 +18,4 @@ spec:
       scaling:
         vertical:
           fixed:
-            limits:
-              memory: 2Gi
+            memory: 2Gi
