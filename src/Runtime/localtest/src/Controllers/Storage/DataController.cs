@@ -31,7 +31,7 @@ namespace Altinn.Platform.Storage.Controllers;
 /// </summary>
 [Route("storage/api/v1/instances/{instanceOwnerPartyId:int}/{instanceGuid:guid}")]
 [ApiController]
-public class DataController : ControllerBase
+public class DataController : StorageControllerBase
 {
     private const long RequestSizeLimit = 2000 * 1024 * 1024;
 
@@ -177,11 +177,11 @@ public class DataController : ControllerBase
             return conflict;
         }
 
-        (VersionPreconditions preconditions, ActionResult versionError) =
+        (VersionPreconditions preconditions, ProblemDetails versionProblem) =
             VersionPreconditionHelper.TryParse(Request);
-        if (versionError is not null)
+        if (versionProblem is not null)
         {
-            return versionError;
+            return Problem(versionProblem);
         }
 
         dataElement.LastChangedBy = User.GetUserOrOrgNo();
@@ -213,7 +213,7 @@ public class DataController : ControllerBase
         }
         catch (StorageVersionMismatchException exception)
         {
-            return VersionPreconditionHelper.VersionMismatch(Response, exception);
+            return Problem(VersionPreconditionHelper.VersionMismatch(Response, exception));
         }
         catch (ProcessStatusConflictException exception)
         {
@@ -651,11 +651,11 @@ public class DataController : ControllerBase
             return conflict;
         }
 
-        (VersionPreconditions preconditions, ActionResult versionError) =
+        (VersionPreconditions preconditions, ProblemDetails versionProblem) =
             VersionPreconditionHelper.TryParse(Request);
-        if (versionError is not null)
+        if (versionProblem is not null)
         {
-            return versionError;
+            return Problem(versionProblem);
         }
 
         var streamAndDataElement = await ReadRequestAndCreateDataElementAsync(
@@ -764,7 +764,7 @@ public class DataController : ControllerBase
                 blobVersionId,
                 application.StorageAccountNumber
             );
-            return VersionPreconditionHelper.VersionMismatch(Response, exception);
+            return Problem(VersionPreconditionHelper.VersionMismatch(Response, exception));
         }
         catch (RepositoryException exception) when (exception.StatusCodeSuggestion.HasValue)
         {
@@ -906,11 +906,11 @@ public class DataController : ControllerBase
             return Conflict($"Data element {dataGuid} is deleted and cannot be updated");
         }
 
-        (VersionPreconditions preconditions, ActionResult versionError) =
+        (VersionPreconditions preconditions, ProblemDetails versionProblem) =
             VersionPreconditionHelper.TryParse(Request);
-        if (versionError is not null)
+        if (versionProblem is not null)
         {
-            return versionError;
+            return Problem(versionProblem);
         }
 
         if (
@@ -918,11 +918,13 @@ public class DataController : ControllerBase
             && preconditions.ProcessStateVersion != snapshotVersions.ProcessStateVersion
         )
         {
-            return VersionPreconditionHelper.VersionMismatch(
-                Response,
-                new ProcessStateVersionMismatchException(
-                    snapshotVersions.InstanceVersion,
-                    snapshotVersions.ProcessStateVersion
+            return Problem(
+                VersionPreconditionHelper.VersionMismatch(
+                    Response,
+                    new ProcessStateVersionMismatchException(
+                        snapshotVersions.InstanceVersion,
+                        snapshotVersions.ProcessStateVersion
+                    )
                 )
             );
         }
@@ -1099,7 +1101,7 @@ public class DataController : ControllerBase
                 blobVersionId,
                 application.StorageAccountNumber
             );
-            return VersionPreconditionHelper.VersionMismatch(Response, exception);
+            return Problem(VersionPreconditionHelper.VersionMismatch(Response, exception));
         }
         catch (RepositoryException exception)
         {
@@ -1226,11 +1228,11 @@ public class DataController : ControllerBase
             return conflict;
         }
 
-        (VersionPreconditions preconditions, ActionResult versionError) =
+        (VersionPreconditions preconditions, ProblemDetails versionProblem) =
             VersionPreconditionHelper.TryParse(Request);
-        if (versionError is not null)
+        if (versionProblem is not null)
         {
-            return versionError;
+            return Problem(versionProblem);
         }
 
         Dictionary<string, object> propertyList = new()
@@ -1264,7 +1266,7 @@ public class DataController : ControllerBase
         }
         catch (StorageVersionMismatchException exception)
         {
-            return VersionPreconditionHelper.VersionMismatch(Response, exception);
+            return Problem(VersionPreconditionHelper.VersionMismatch(Response, exception));
         }
         catch (RepositoryException exception) when (exception.StatusCodeSuggestion.HasValue)
         {
@@ -1456,7 +1458,7 @@ public class DataController : ControllerBase
         }
         catch (StorageVersionMismatchException exception)
         {
-            return VersionPreconditionHelper.VersionMismatch(Response, exception);
+            return Problem(VersionPreconditionHelper.VersionMismatch(Response, exception));
         }
         catch (ProcessStatusConflictException exception)
         {
