@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 
 namespace Altinn.Studio.Common.Domain.App;
@@ -22,15 +21,6 @@ namespace Altinn.Studio.Common.Domain.App;
 /// versions, which one the app gets is NuGet's to say. A version that comes from a property or a central version is
 /// not known when a file it is read from imports another. A project that the app's project does not reference, such
 /// as its tests, says that the app is a forms app but not which generation it is written for.
-/// <para>
-/// An app can build the libraries from their source instead: its project, or one it references, has a
-/// <c>ProjectReference</c> to <see cref="FormsAppLibrary.LibraryProjectNames">Altinn.App.Api.csproj or
-/// Altinn.App.Core.csproj</see>, itself or through the nearest <c>Directory.Build.props</c>. The libraries declare the
-/// runtime version they implement in <see cref="RuntimeVersionProperty"/>, which the reader reads from the referenced
-/// project and its nearest <c>Directory.Build.props</c>. Those files are usually outside the app's folder, in the
-/// checkout that holds it, so a reader that is told how far up the checkout goes asks for them with
-/// <see cref="NeedsOutside"/>, and so for the <c>Directory.Build.props</c> above the app's folder.
-/// </para>
 /// </remarks>
 #if ALTINN_STUDIO_COMMON_PUBLIC
 public
@@ -48,21 +38,6 @@ sealed class AppDescriptionReader : IAppSourceReader
     // property's value and of the names an item lists. The project files of an app need a few thousand. Projects
     // past the limit are not read, so that a repository made to cost more does not.
     private const int MaxWork = 1_000_000;
-
-    /// <summary>
-    /// The MSBuild property in which the Altinn.App libraries' source declares the runtime version it implements, such
-    /// as <c>9</c>.
-    /// </summary>
-    public const string RuntimeVersionProperty = "AltinnRuntimeVersion";
-
-    // The version the libraries' source builds when no release tag says otherwise, whose major is theirs.
-    private const string DefaultVersionProperty = "PackageDefaultBaseVersion";
-
-    private readonly int _foldersAbove;
-    private readonly HashSet<string> _askedOutside = new(StringComparer.Ordinal);
-
-    // Projects outside the app's folder, by their path from the app's root. A malformed file is null.
-    private readonly Dictionary<string, ProjectFile?> _outsideProjects = new(StringComparer.Ordinal);
 
     private readonly Dictionary<AppPath, ProjectFile> _projects = [];
     private readonly HashSet<AppPath> _malformedProjects = [];
@@ -94,21 +69,6 @@ sealed class AppDescriptionReader : IAppSourceReader
         AppPaths.Index,
         AppPaths.Ui + "/*/" + AppPaths.TaskSettingsFileName,
     ];
-
-    /// <summary>A reader of an app's files.</summary>
-    /// <param name="foldersAbove">
-    /// How many folders above the app's root the checkout that holds the app goes, so that <see cref="NeedsOutside"/>
-    /// may ask for files up to there. With 0, the default, the reader reads only the app's own files.
-    /// </param>
-    public AppDescriptionReader(int foldersAbove = 0)
-    {
-        if (foldersAbove < 0)
-        {
-            throw new ArgumentOutOfRangeException(nameof(foldersAbove), foldersAbove, "A count of folders.");
-        }
-
-        _foldersAbove = foldersAbove;
-    }
 
     private enum FileKind
     {
@@ -162,19 +122,9 @@ sealed class AppDescriptionReader : IAppSourceReader
     /// <summary>Describes the app whose files are at the paths, from the content of those it <see cref="Needs"/>.</summary>
     /// <param name="paths">The path of every file of the app.</param>
     /// <param name="content">The content of the file at a path, as UTF-8 bytes.</param>
-    /// <param name="foldersAbove">How many folders above the app's root its checkout goes, as the constructor takes it.</param>
-    /// <param name="outside">
-    /// The content of a file outside the app's folder that <see cref="NeedsOutside"/> asks for, or <c>null</c> when the
-    /// checkout has no such file. Without it the reader reads only the app's own files.
-    /// </param>
-    public static AppDescription Describe(
-        IEnumerable<AppPath> paths,
-        Func<AppPath, ReadOnlyMemory<byte>> content,
-        int foldersAbove = 0,
-        Func<OutsidePath, byte[]?>? outside = null
-    )
+    public static AppDescription Describe(IEnumerable<AppPath> paths, Func<AppPath, ReadOnlyMemory<byte>> content)
     {
-        var reader = new AppDescriptionReader(outside is null ? 0 : foldersAbove);
+        var reader = new AppDescriptionReader();
         foreach (AppPath path in paths)
         {
             if (reader.Needs(path))
@@ -183,124 +133,7 @@ sealed class AppDescriptionReader : IAppSourceReader
             }
         }
 
-        if (outside is not null)
-        {
-            reader.ReadOutside(outside);
-        }
-
         return reader.Build();
-    }
-
-    /// <summary>
-    /// The files outside the app's folder, up to the checkout's root, that the files read so far lead to and that the
-    /// reader has not asked for before: the <c>Directory.Build.props</c> of each folder above the app, a project of the
-    /// libraries' source that the app references, and the <c>Directory.Build.props</c> of each folder that holds that
-    /// project. Ask after every file of the app's own is read, and again after the files it names are read, until it
-    /// names none. A file that is not in the checkout is not read.
-    /// </summary>
-    public IReadOnlyList<OutsidePath> NeedsOutside()
-    {
-        var wanted = new List<OutsidePath>();
-        string folder = string.Empty;
-        for (int up = 1; up <= _foldersAbove; up++)
-        {
-            folder = up == 1 ? ".." : folder + "/..";
-            AskOutside(folder + "/" + AppPaths.BuildPropsName, wanted);
-        }
-
-        // Which projects the app references is known once the Directory.Build.props above it are read.
-        if (wanted.Count > 0)
-        {
-            return wanted;
-        }
-
-        DescribedProjects described = DescribeProjects();
-        foreach (string project in LibraryProjects(described.AppProject, described.ByPath))
-        {
-            if (!AskOutside(project, wanted))
-            {
-                continue;
-            }
-
-            for (string? directory = DirectoryOf(project); directory is not null; directory = ParentOf(directory))
-            {
-                AskOutside(directory + "/" + AppPaths.BuildPropsName, wanted);
-            }
-        }
-
-        return wanted;
-    }
-
-    /// <summary>Reads a file that <see cref="NeedsOutside"/> asked for, as UTF-8 bytes valid only during the call.</summary>
-    public void Read(OutsidePath path, ReadOnlyMemory<byte> content)
-    {
-        ProjectFile? file = ProjectFile.TryParse(content, out ProjectFile? parsed) ? parsed : null;
-        switch (Kind(path.Down))
-        {
-            case FileKind.BuildProps:
-                _buildProps[DirectoryOf(path.Value)] = file;
-                break;
-            case FileKind.Project:
-                _outsideProjects[path.Value] = file;
-                break;
-        }
-    }
-
-    /// <summary>
-    /// Reads the files outside the app's folder that <see cref="NeedsOutside"/> asks for, for as long as it asks.
-    /// </summary>
-    /// <param name="content">
-    /// The content of a file as UTF-8 bytes, or <c>null</c> when the checkout has no such file.
-    /// </param>
-    public void ReadOutside(Func<OutsidePath, byte[]?> content)
-    {
-        for (IReadOnlyList<OutsidePath> wanted = NeedsOutside(); wanted.Count > 0; wanted = NeedsOutside())
-        {
-            foreach (OutsidePath path in wanted)
-            {
-                if (content(path) is { } bytes)
-                {
-                    Read(path, bytes);
-                }
-            }
-        }
-    }
-
-    // Asks for a file outside the app's folder, unless it was asked for before. Returns false for a path inside the
-    // app's folder or above the checkout's root.
-    private bool AskOutside(string path, List<OutsidePath> wanted)
-    {
-        if (!TryOutside(path, out OutsidePath? outside))
-        {
-            return false;
-        }
-
-        if (_askedOutside.Add(outside.Value))
-        {
-            wanted.Add(outside);
-        }
-
-        return true;
-    }
-
-    private bool TryOutside(string path, [NotNullWhen(true)] out OutsidePath? outside)
-    {
-        outside = null;
-        int up = 0;
-        int start = 0;
-        while (string.CompareOrdinal(path, start, "../", 0, 3) == 0)
-        {
-            up++;
-            start += 3;
-        }
-
-        if (up == 0 || up > _foldersAbove || !AppPath.TryParse(path.Substring(start), out AppPath? down))
-        {
-            return false;
-        }
-
-        outside = new OutsidePath(up, down);
-        return true;
     }
 
     /// <summary>Describes the app from the files read so far.</summary>
@@ -318,15 +151,7 @@ sealed class AppDescriptionReader : IAppSourceReader
             ],
         };
 
-    // Every project of the app, described, with what describing them left of the budget.
-    private sealed record DescribedProjects(
-        ProjectDescription? AppProject,
-        ProjectDescription[] All,
-        Dictionary<AppPath, ProjectDescription> ByPath,
-        WorkBudget Budget
-    );
-
-    private DescribedProjects DescribeProjects()
+    private AppDescription Describe()
     {
         var paths = new List<AppPath>(_projects.Keys);
         paths.AddRange(_malformedProjects);
@@ -360,20 +185,7 @@ sealed class AppDescriptionReader : IAppSourceReader
             projects[i] = project;
         }
 
-        return new DescribedProjects(
-            appProjectPath is null ? null : described[appProjectPath],
-            projects,
-            described,
-            budget
-        );
-    }
-
-    private AppDescription Describe()
-    {
-        DescribedProjects describedProjects = DescribeProjects();
-        ProjectDescription? appProject = describedProjects.AppProject;
-        ProjectDescription[] projects = describedProjects.All;
-        Dictionary<AppPath, ProjectDescription> described = describedProjects.ByPath;
+        ProjectDescription? appProject = appProjectPath is null ? null : described[appProjectPath];
         ValueList<ProjectDescription> all = [.. projects];
         (PackageReference? reference, bool disagree) = FindLibraryReference(appProject, described);
         FormsAppLibrary? package = null;
@@ -411,19 +223,6 @@ sealed class AppDescriptionReader : IAppSourceReader
                 disagree ? UnknownGenerationReason.ProjectsDisagree
                 : reference.Version is null ? UnknownGenerationReason.VersionNotResolved
                 : UnknownGenerationReason.VersionNotReadable
-            );
-        }
-
-        if (FindLibrarySource(appProject, described, describedProjects.Budget) is { } source)
-        {
-            return new AppDescription.FormsApp.LibrarySource(
-                appProject,
-                all,
-                frontend,
-                spec,
-                source.Projects,
-                source.RuntimeVersion,
-                source.LibraryMajor
             );
         }
 
@@ -617,7 +416,7 @@ sealed class AppDescriptionReader : IAppSourceReader
                 // A path is resolved only when it is written out, since .. would otherwise take a property away.
                 if (
                     !IsExpression(part)
-                    && Resolve(path.Directory, part.Trim(), foldersAbove: 0) is { } resolved
+                    && Resolve(path.Directory, part.Trim()) is { } resolved
                     && projectsByPath.TryGetValue(resolved, out AppPath? referenced)
                     && seen.Add(referenced)
                 )
@@ -630,10 +429,9 @@ sealed class AppDescriptionReader : IAppSourceReader
         return references;
     }
 
-    // The path of the file that a reference leads to from a folder, relative to the app's root, with a .. for each
-    // folder above it, or null when it leads more than so many folders above the app's root or to no file. Projects
-    // written on Windows separate the segments with \.
-    private static string? Resolve(string directory, string reference, int foldersAbove)
+    // The path that a project reference leads to, relative to the app's root, or null when it leads out of the app.
+    // Projects written on Windows separate the segments with \.
+    private static string? Resolve(string directory, string reference)
     {
         var segments = new List<string>();
         if (directory.Length > 0)
@@ -645,14 +443,12 @@ sealed class AppDescriptionReader : IAppSourceReader
         {
             if (segment == "..")
             {
-                if (segments.Count > 0 && segments[segments.Count - 1] != "..")
+                if (segments.Count == 0)
                 {
-                    segments.RemoveAt(segments.Count - 1);
+                    return null;
                 }
-                else
-                {
-                    segments.Add("..");
-                }
+
+                segments.RemoveAt(segments.Count - 1);
             }
             else if (segment.Length > 0 && segment != ".")
             {
@@ -660,223 +456,7 @@ sealed class AppDescriptionReader : IAppSourceReader
             }
         }
 
-        int up = 0;
-        while (up < segments.Count && segments[up] == "..")
-        {
-            up++;
-        }
-
-        return up > foldersAbove || up == segments.Count || !AppPaths.IsRelative(string.Join("/", segments.Skip(up)))
-            ? null
-            : string.Join("/", segments);
-    }
-
-    // The folder of a path from the app's root, which is empty for the root itself.
-    private static string DirectoryOf(string path)
-    {
-        int slash = path.LastIndexOf('/');
-        return slash < 0 ? string.Empty : path.Substring(0, slash);
-    }
-
-    // The folder above a folder, as a path from the app's root, or null above the checkout's root.
-    private string? ParentOf(string directory)
-    {
-        if (directory.Length == 0)
-        {
-            return _foldersAbove > 0 ? ".." : null;
-        }
-
-        int slash = directory.LastIndexOf('/');
-        if (string.CompareOrdinal(directory, slash + 1, "..", 0, int.MaxValue) == 0)
-        {
-            // A folder above the app's root is all .., three characters each but the last.
-            return (directory.Length + 1) / 3 < _foldersAbove ? directory + "/.." : null;
-        }
-
-        return slash < 0 ? string.Empty : directory.Substring(0, slash);
-    }
-
-    // The projects of the libraries' source that the app's project references, or else the nearest projects it
-    // references, as the search for the library's package goes. A project references them in its own file or in the
-    // nearest Directory.Build.props, as the in-repo test apps do.
-    private List<string> LibraryProjects(
-        ProjectDescription? appProject,
-        Dictionary<AppPath, ProjectDescription> projects
-    )
-    {
-        if (appProject is null)
-        {
-            return [];
-        }
-
-        var seen = new HashSet<AppPath> { appProject.Path };
-        List<ProjectDescription> level = [appProject];
-        while (level.Count > 0)
-        {
-            var found = new List<string>();
-            var next = new List<ProjectDescription>();
-            foreach (ProjectDescription project in level)
-            {
-                if (project is not ProjectDescription.WellFormed wellFormed)
-                {
-                    continue;
-                }
-
-                AddLibraryProjects(wellFormed.Path, found);
-                foreach (AppPath path in wellFormed.ProjectReferences)
-                {
-                    if (seen.Add(path) && projects.TryGetValue(path, out ProjectDescription? referenced))
-                    {
-                        next.Add(referenced);
-                    }
-                }
-            }
-
-            if (found.Count > 0)
-            {
-                return found;
-            }
-
-            level = next;
-        }
-
-        return [];
-    }
-
-    private void AddLibraryProjects(AppPath path, List<string> found)
-    {
-        if (!_projects.TryGetValue(path, out ProjectFile? project))
-        {
-            return;
-        }
-
-        (string? propsDirectory, ProjectFile? buildProps) = NearestIn(_buildProps, path.Directory);
-        Add(project.References, path.Directory);
-        if (buildProps is not null && propsDirectory is not null)
-        {
-            Add(buildProps.References, propsDirectory);
-        }
-
-        void Add(ProjectReferenceItems references, string declaredIn)
-        {
-            foreach (ProjectReferenceItems.Item item in references.Projects)
-            {
-                if (item.Conditional || item.Operation != ProjectReferenceItems.Operation.Include)
-                {
-                    continue;
-                }
-
-                foreach (string part in item.Name.Split(';'))
-                {
-                    if (
-                        ResolveProjectReference(part.Trim(), declaredIn, path.Directory) is { } resolved
-                        && FormsAppLibrary.IsLibraryProject(FileNameOf(resolved))
-                        && !found.Contains(resolved)
-                    )
-                    {
-                        found.Add(resolved);
-                    }
-                }
-            }
-        }
-    }
-
-    private static string FileNameOf(string path) => path.Substring(path.LastIndexOf('/') + 1);
-
-    // Where a project reference leads: from the project's folder, or from the folder of the file that declares it when
-    // it starts with $(MSBuildThisFileDirectory), which MSBuild ends with a separator. Any other expression leads to
-    // what only MSBuild knows.
-    private string? ResolveProjectReference(string reference, string declaredIn, string projectDirectory)
-    {
-        const string thisFileDirectory = "$(MSBuildThisFileDirectory)";
-        const string projectDirectoryProperty = "$(MSBuildProjectDirectory)";
-        string from = projectDirectory;
-        string rest = reference;
-        if (reference.StartsWith(thisFileDirectory, StringComparison.OrdinalIgnoreCase))
-        {
-            from = declaredIn;
-            rest = reference.Substring(thisFileDirectory.Length);
-        }
-        else if (
-            reference.StartsWith(projectDirectoryProperty, StringComparison.OrdinalIgnoreCase)
-            && reference.Length > projectDirectoryProperty.Length
-            && reference[projectDirectoryProperty.Length] is '/' or '\\'
-        )
-        {
-            rest = reference.Substring(projectDirectoryProperty.Length);
-        }
-
-        return IsExpression(rest) ? null : Resolve(from, rest, _foldersAbove);
-    }
-
-    // What the projects of the libraries' source that the app references declare. Each has to declare the same runtime
-    // version, from files the reader was given.
-    private LibrarySourceFound? FindLibrarySource(
-        ProjectDescription? appProject,
-        Dictionary<AppPath, ProjectDescription> projects,
-        WorkBudget budget
-    )
-    {
-        List<string> found = LibraryProjects(appProject, projects);
-        (RuntimeVersion Version, int? Major)? first = null;
-        foreach (string project in found)
-        {
-            if (Declaration(project, budget) is not { } declared || (first is { } seen && seen != declared))
-            {
-                return null;
-            }
-
-            first = declared;
-        }
-
-        return first is { } declaration
-            ? new LibrarySourceFound([.. found], declaration.Version, declaration.Major)
-            : null;
-    }
-
-    private sealed record LibrarySourceFound(
-        ValueList<string> Projects,
-        RuntimeVersion RuntimeVersion,
-        int? LibraryMajor
-    );
-
-    // The runtime version a project of the libraries' source declares, from its nearest Directory.Build.props and the
-    // project itself, as MSBuild sets them, and the major of the version it builds when that is set too.
-    private (RuntimeVersion Version, int? Major)? Declaration(string path, WorkBudget budget)
-    {
-        ProjectFile? project =
-            AppPath.TryParse(path, out AppPath? inside)
-                ? (_projects.TryGetValue(inside, out ProjectFile? own) ? own : null)
-            : _outsideProjects.TryGetValue(path, out ProjectFile? outside) ? outside
-            : null;
-        if (project is null)
-        {
-            return null;
-        }
-
-        var properties = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
-        foreach (ProjectFile? file in new[] { Nearest(_buildProps, DirectoryOf(path)), project })
-        {
-            if (file is not null && !file.SetProperties(properties, budget))
-            {
-                return null;
-            }
-        }
-
-        if (
-            !properties.TryGetValue(RuntimeVersionProperty, out string? declared)
-            || !RuntimeVersion.TryParse(declared?.Trim(), out RuntimeVersion version)
-        )
-        {
-            return null;
-        }
-
-        int? major =
-            properties.TryGetValue(DefaultVersionProperty, out string? value)
-            && SemanticVersion.TryParse(value?.Trim(), out SemanticVersion? semantic)
-                ? semantic.Major
-                : null;
-        return (version, major);
+        return string.Join("/", segments);
     }
 
     // MSBuild names the assembly after the project when AssemblyName is empty.
@@ -1122,20 +702,22 @@ sealed class AppDescriptionReader : IAppSourceReader
     }
 
     // The file of the nearest directory that has one, which is null when that file is malformed.
-    private ProjectFile? Nearest(Dictionary<string, ProjectFile?> files, string directory) =>
-        NearestIn(files, directory).File;
-
-    // The nearest directory that has a file, up to the checkout's root, and its file.
-    private (string? Directory, ProjectFile? File) NearestIn(Dictionary<string, ProjectFile?> files, string directory)
+    private static ProjectFile? Nearest(Dictionary<string, ProjectFile?> files, string directory)
     {
-        for (string? current = directory; current is not null; current = ParentOf(current))
+        while (true)
         {
-            if (files.TryGetValue(current, out ProjectFile? file))
+            if (files.TryGetValue(directory, out ProjectFile? file))
             {
-                return (current, file);
+                return file;
             }
-        }
 
-        return (null, null);
+            if (directory.Length == 0)
+            {
+                return null;
+            }
+
+            int slash = directory.LastIndexOf('/');
+            directory = slash < 0 ? string.Empty : directory.Substring(0, slash);
+        }
     }
 }

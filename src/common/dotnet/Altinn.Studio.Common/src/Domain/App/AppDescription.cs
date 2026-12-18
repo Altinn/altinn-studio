@@ -60,8 +60,8 @@ abstract record AppDescription
 
     /// <summary>
     /// Accepts a release of the app, or refuses it. Only an export attribute in <c>.gitattributes</c>, an invalid
-    /// <c>deployment/app.yaml</c>, an app that builds the libraries from their source, a runtime version that is not
-    /// clear and no Dockerfile where Studio's default does not fit refuse a release, in that order.
+    /// <c>deployment/app.yaml</c>, a runtime version that is not clear and no Dockerfile where Studio's default does
+    /// not fit refuse a release, in that order.
     /// </summary>
     /// <param name="contract">The contract, with the runtime versions this build knows.</param>
     public ReleaseDecision AcceptRelease(AppContract contract) => ReleaseDecision.Accept(this, contract);
@@ -100,9 +100,8 @@ abstract record AppDescription
 
     /// <summary>
     /// A forms app: an app built on the forms app library, with or without a user interface. It is the kind of app
-    /// that Altinn Studio has. The files show one by a project that references an Altinn.App package, by a project that
-    /// references the libraries' source and the runtime version that source declares, or by an index page that loads
-    /// the app frontend.
+    /// that Altinn Studio has. The files show one by a project that references an Altinn.App package, or by an index
+    /// page that loads the app frontend.
     /// </summary>
     /// <remarks>
     /// It has what the files say, and each case adds what that proves.
@@ -225,58 +224,6 @@ abstract record AppDescription
 
             /// <summary>What only this generation has.</summary>
             public V9Description V9 { get; }
-        }
-
-        /// <summary>
-        /// A forms app that builds the Altinn.App libraries from their source: no project the app is built from
-        /// references an Altinn.App package, and one references <see cref="FormsAppLibrary.LibraryProjectNames"/> in the
-        /// checkout that holds the app, as the in-repo test apps and an app built against a checkout of the libraries
-        /// do. The referenced projects declare the runtime version they implement, which proves it, and Studio has no
-        /// release of such an app, since it builds only apps on the Altinn.App packages.
-        /// </summary>
-        public sealed record LibrarySource : FormsApp
-        {
-            internal LibrarySource(
-                ProjectDescription? appProject,
-                ValueList<ProjectDescription> projects,
-                AppFrontendVersion? frontendVersion,
-                AppSpecFile specFile,
-                ValueList<string> libraryProjects,
-                RuntimeVersion runtimeVersion,
-                int? libraryMajor
-            )
-                : base(appProject, projects, specFile, library: null)
-            {
-                FrontendVersion = frontendVersion;
-                LibraryProjects = libraryProjects;
-                RuntimeVersion = runtimeVersion;
-                LibraryMajor = libraryMajor;
-            }
-
-            /// <summary>The app references no Altinn.App package, so it is <c>null</c>.</summary>
-            public override PackageReference? LibraryReference => null;
-
-            /// <inheritdoc />
-            public override AppFrontendVersion? FrontendVersion { get; }
-
-            /// <summary>
-            /// The projects of the libraries' source that the app references, from the app's root, with a <c>..</c>
-            /// for each folder above it, such as <c>../../App/backend/src/Altinn.App.Api/Altinn.App.Api.csproj</c>.
-            /// There is at least one.
-            /// </summary>
-            public ValueList<string> LibraryProjects { get; }
-
-            /// <summary>
-            /// The runtime version the projects declare in
-            /// <see cref="AppDescriptionReader.RuntimeVersionProperty"/>, which each of them declares the same.
-            /// </summary>
-            public RuntimeVersion RuntimeVersion { get; }
-
-            /// <summary>
-            /// The major of the versions the source builds, from the version it builds when no release tag says
-            /// otherwise, such as 9 for <c>9.0.0-preview.0</c>, or <c>null</c> when the projects do not set one.
-            /// </summary>
-            public int? LibraryMajor { get; }
         }
 
         /// <summary>
@@ -621,30 +568,6 @@ sealed record FormsAppLibrary
                 ? new FormsAppLibrary(name, version, versions)
                 : null;
         return package is not null;
-    }
-
-    /// <summary>
-    /// The project files of the Altinn.App libraries' source that an app can reference instead of
-    /// <see cref="PackageNames"/>, <c>Altinn.App.Api.csproj</c> first.
-    /// </summary>
-    public static IReadOnlyList<string> LibraryProjectNames { get; } =
-    [ApiPackageName + ".csproj", CorePackageName + ".csproj"];
-
-    /// <summary>
-    /// Whether a file name is one of <see cref="LibraryProjectNames"/>, in any case, since a file system that ignores
-    /// case finds the file by either.
-    /// </summary>
-    public static bool IsLibraryProject(string? fileName)
-    {
-        foreach (string name in LibraryProjectNames)
-        {
-            if (string.Equals(name, fileName, StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     /// <summary>

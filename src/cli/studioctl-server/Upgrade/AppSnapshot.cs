@@ -67,17 +67,14 @@ internal sealed class AppSnapshot
     private readonly ConcurrentDictionary<object, Lazy<object>> _views;
     private readonly Lazy<AppDescription> _description;
     private readonly bool _ignoreCase;
-    private readonly EnclosingCheckout? _checkout;
 
     private AppSnapshot(
         ImmutableDictionary<string, SnapshotFile> files,
-        EnclosingCheckout? checkout,
         ImmutableDictionary<IDerived, object?>? given = null,
         ConcurrentDictionary<object, Lazy<object>>? views = null
     )
     {
         _files = files;
-        _checkout = checkout;
         _given = given ?? ImmutableDictionary<IDerived, object?>.Empty;
         _views = views ?? new();
         _ignoreCase = ReferenceEquals(files.KeyComparer, StringComparer.OrdinalIgnoreCase);
@@ -86,20 +83,15 @@ internal sealed class AppSnapshot
 
     /// <summary>
     /// A snapshot of the files given. Paths that differ only in case name one file when the app is on a file system
-    /// that ignores case. The files of the checkout that holds the app, outside its folder, are what the app's project
-    /// imports and references there, which no upgrade changes.
+    /// that ignores case.
     /// </summary>
-    public static AppSnapshot Create(
-        IEnumerable<KeyValuePair<AppPath, AppFileContent>> files,
-        bool ignoreCase = false,
-        EnclosingCheckout? checkout = null
-    )
+    public static AppSnapshot Create(IEnumerable<KeyValuePair<AppPath, AppFileContent>> files, bool ignoreCase = false)
     {
         var comparer = ignoreCase ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
         var builder = ImmutableDictionary.CreateBuilder<string, SnapshotFile>(comparer);
         foreach (var (path, content) in files)
             builder.Add(path.Value, new SnapshotFile(path, content));
-        return new AppSnapshot(builder.ToImmutable(), checkout);
+        return new AppSnapshot(builder.ToImmutable());
     }
 
     internal bool IgnoreCase => _ignoreCase;
@@ -127,12 +119,11 @@ internal sealed class AppSnapshot
     public AppSnapshot With(AppPath path, AppFileContent content)
     {
         var updated = new SnapshotFile(Find(path)?.Path ?? path, content);
-        return new(_files.SetItem(path.Value, updated), _checkout, _given, NextViews([(updated.Path, updated)]));
+        return new(_files.SetItem(path.Value, updated), _given, NextViews([(updated.Path, updated)]));
     }
 
     /// <summary>The snapshot without the file at a path.</summary>
-    public AppSnapshot Without(AppPath path) =>
-        new(_files.Remove(path.Value), _checkout, _given, NextViews([(path, null)]));
+    public AppSnapshot Without(AppPath path) => new(_files.Remove(path.Value), _given, NextViews([(path, null)]));
 
     /// <summary>The snapshot with a batch of writes applied together.</summary>
     internal AppSnapshot Apply(IReadOnlyList<FileWrite> writes)
@@ -162,7 +153,7 @@ internal sealed class AppSnapshot
                 changes.Add((spelled, updated));
             }
         }
-        return new(builder.ToImmutable(), _checkout, _given, NextViews(changes));
+        return new(builder.ToImmutable(), _given, NextViews(changes));
     }
 
     private ConcurrentDictionary<object, Lazy<object>>? NextViews(
@@ -207,7 +198,7 @@ internal sealed class AppSnapshot
     /// in memory has no project to restore, for one.
     /// </summary>
     public AppSnapshot Given<T>(Derived<T> derived, T? value)
-        where T : class => new(_files, _checkout, _given.SetItem(derived, value));
+        where T : class => new(_files, _given.SetItem(derived, value));
 
     /// <summary>Whether a derived value is at hand, and the value.</summary>
     internal bool TryGiven(IDerived derived, out object? value) => _given.TryGetValue(derived, out value);
@@ -223,11 +214,5 @@ internal sealed class AppSnapshot
                 .GetOrAdd(key, static (_, state) => new Lazy<object>(() => state.make(state.app)), (make, app: this))
                 .Value;
 
-    private AppDescription Describe() =>
-        AppDescriptionReader.Describe(
-            Paths,
-            path => _files[path.Value].Content.Bytes,
-            _checkout?.FoldersAbove ?? 0,
-            _checkout is null ? null : _checkout.Read
-        );
+    private AppDescription Describe() => AppDescriptionReader.Describe(Paths, path => _files[path.Value].Content.Bytes);
 }
