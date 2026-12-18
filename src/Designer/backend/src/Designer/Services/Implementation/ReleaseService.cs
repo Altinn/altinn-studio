@@ -11,6 +11,7 @@ using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Studio.Common.Domain.App;
 using Altinn.Studio.Designer.Configuration;
 using Altinn.Studio.Designer.Constants;
+using Altinn.Studio.Designer.Filters.Deployments;
 using Altinn.Studio.Designer.Helpers;
 using Altinn.Studio.Designer.Infrastructure.Models;
 using Altinn.Studio.Designer.Models;
@@ -197,6 +198,7 @@ public class ReleaseService : IReleaseService
     }
 
     // Deploys read the same file and fail the same way, so a build that cannot read it would not deploy either.
+    // A missing status is allowed, so that workflows from before app statuses keep building.
     private async Task<AppStatus?> GetCommittedAppStatus(ReleaseEntity release)
     {
         string appMetadataJson = await _applicationMetadataService.GetApplicationMetadataJsonFromSpecificReference(
@@ -204,8 +206,24 @@ public class ReleaseService : IReleaseService
             release.App,
             release.TargetCommitish
         );
-        AppStatus? committedAppStatus = ApplicationMetadataJsonHelper.GetStatus(appMetadataJson);
-        return committedAppStatus?.IsReleaseStatus() == true ? committedAppStatus : null;
+        if (
+            ApplicationMetadataJsonHelper.TryGetStatus(appMetadataJson, out AppStatus? status, out string value)
+            && status?.IsReleaseStatus() != false
+        )
+        {
+            return status;
+        }
+
+        throw new ReleaseRefusedException(
+            ReleaseErrorCodes.AppStatusInvalid,
+            [
+                ReleaseProblem.InvalidAppStatus(
+                    ApplicationMetadataService.ApplicationMetadataFilePath,
+                    value,
+                    AppStatusExtensions.ReleaseStatuses.Select(s => s.ToString())
+                ),
+            ]
+        );
     }
 
     private async Task ValidateUniquenessOfRelease(ReleaseEntity release, CancellationToken _)

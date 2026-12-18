@@ -50,6 +50,15 @@ describe('Release', () => {
     ).toBeInTheDocument();
   });
 
+  it('renders a deprecated app status, which only the API can set', () => {
+    renderRelease({ ...release, appStatus: 'Deprecated' });
+    expect(
+      screen.getByText(
+        `${textMock('app_release.release_app_status')} ${textMock('app_create_release.app_status_deprecated')}`,
+      ),
+    ).toBeInTheDocument();
+  });
+
   it('renders that the app status is not set for releases without one', () => {
     renderRelease(release);
     expect(

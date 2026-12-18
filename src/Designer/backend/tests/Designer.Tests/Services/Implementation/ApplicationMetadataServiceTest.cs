@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Studio.Designer.Clients.Interfaces;
+using Altinn.Studio.Designer.Helpers;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Models.App;
 using Altinn.Studio.Designer.Services.Implementation;
@@ -160,6 +161,47 @@ public class ApplicationMetadataServiceTest
 
             """;
         Assert.Equal(expectedJson.ReplaceLineEndings("\n"), committedJson?.ReplaceLineEndings("\n"));
+    }
+
+    [Fact]
+    public async Task CommitAppStatusAsync_ReplacesAnInvalidCommittedStatus()
+    {
+        // Arrange
+        var fixture = Fixture.Create();
+        string? committedJson = null;
+        SetupAppMetadataFile(fixture, """{ "id": "ttd/app", "status": "Done" }""");
+        SetupLatestCommit(fixture, "master", BaseCommitId);
+        fixture
+            .MockGiteaClient.Setup(x =>
+                x.UpdateFileAsync(
+                    "ttd",
+                    "app",
+                    AppMetadataFilePath,
+                    It.IsAny<string>(),
+                    FileSha,
+                    "master",
+                    It.IsAny<string>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .Callback(
+                (string _, string _, string _, string content, string _, string _, string _, CancellationToken _) =>
+                    committedJson = content
+            )
+            .ReturnsAsync(StatusCommitId);
+
+        // Act
+        string commitId = await fixture.Service.CommitAppStatusAsync(
+            "ttd",
+            "app",
+            "master",
+            BaseCommitId,
+            AppStatus.Completed
+        );
+
+        // Assert
+        Assert.Equal(StatusCommitId, commitId);
+        Assert.Equal(AppStatus.Completed, ApplicationMetadataJsonHelper.GetStatus(committedJson!));
     }
 
     [Theory]
