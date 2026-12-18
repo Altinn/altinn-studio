@@ -717,7 +717,12 @@ public class InstancesController : ControllerBase
             {
                 if (sexp.StatusCode.Equals(HttpStatusCode.Unauthorized))
                 {
-                    _logger.LogWarning("Party lookup returned Unauthorized (401)");
+                    (string lookupKind, string? lookupIdentifier) = InstanceOwnerLookup(lookup);
+                    _logger.LogWarning(
+                        "Party lookup by {LookupKind} {LookupIdentifier} returned Unauthorized (401)",
+                        lookupKind,
+                        lookupIdentifier
+                    );
                     return StatusCode(StatusCodes.Status403Forbidden);
                 }
             }
@@ -2024,9 +2029,10 @@ public class InstancesController : ControllerBase
         if (response?.Response == null)
         {
             _logger.LogInformation(
-                "Authorization of action {Action} for party {PartyId} got no decision",
+                "Authorization of action {Action} for party {PartyId} and instance {InstanceGuid} got no decision",
                 action,
-                partyId
+                partyId,
+                instanceGuid
             );
             return enforcementResult;
         }
@@ -2067,14 +2073,13 @@ public class InstancesController : ControllerBase
         }
         else
         {
-            string lookupKind = "none";
+            (string lookupKind, string? lookupIdentifier) = InstanceOwnerLookup(instanceOwner);
             string lookupNumber = "personNumber or organisationNumber";
             string personOrOrganizationNumber = instanceOwner.PersonNumber ?? instanceOwner.OrganisationNumber;
             try
             {
                 if (!string.IsNullOrEmpty(instanceOwner.ExternalIdentifier))
                 {
-                    lookupKind = "externalIdentifier";
                     var partyId = await _altinnPartyClient.GetPartyIdByUrn(
                         instanceOwner.ExternalIdentifier,
                         cancellationToken
@@ -2090,7 +2095,7 @@ public class InstancesController : ControllerBase
                 }
                 if (!string.IsNullOrEmpty(instanceOwner.PersonNumber))
                 {
-                    lookupKind = lookupNumber = "personNumber";
+                    lookupNumber = "personNumber";
                     return await _altinnPartyClient.LookupParty(
                         new PartyLookup { Ssn = instanceOwner.PersonNumber },
                         cancellationToken: cancellationToken
@@ -2098,7 +2103,7 @@ public class InstancesController : ControllerBase
                 }
                 else if (!string.IsNullOrEmpty(instanceOwner.OrganisationNumber))
                 {
-                    lookupKind = lookupNumber = "organisationNumber";
+                    lookupNumber = "organisationNumber";
                     return await _altinnPartyClient.LookupParty(
                         new PartyLookup { OrgNo = instanceOwner.OrganisationNumber },
                         cancellationToken: cancellationToken
@@ -2106,7 +2111,6 @@ public class InstancesController : ControllerBase
                 }
                 else if (!string.IsNullOrEmpty(instanceOwner.Username))
                 {
-                    lookupKind = "username";
                     var email = instanceOwner.Username.StartsWith("epost:", StringComparison.InvariantCultureIgnoreCase)
                         ? instanceOwner.Username[6..]
                         : instanceOwner.Username;
@@ -2137,8 +2141,9 @@ public class InstancesController : ControllerBase
             {
                 // The exception's message can carry the number, username or URN looked up, so the record has the kind and status.
                 _logger.LogWarning(
-                    "Failed to lookup party by {LookupKind}: {LookupStatus}",
+                    "Failed to lookup party by {LookupKind} {LookupIdentifier}: {LookupStatus}",
                     lookupKind,
+                    lookupIdentifier,
                     LookupFailureStatus(e)
                 );
                 throw new ServiceException(
@@ -2149,6 +2154,24 @@ public class InstancesController : ControllerBase
             }
         }
     }
+
+    /// <summary>
+    /// The kind of identifier <see cref="LookupParty"/> looks the instance owner up by, and its value when it identifies
+    /// no person: a party id, an organisation number or an organisation URN.
+    /// </summary>
+    private static (string Kind, string? Identifier) InstanceOwnerLookup(InstanceOwner? instanceOwner) =>
+        instanceOwner switch
+        {
+            { PartyId: { } partyId } => ("partyId", partyId),
+            { ExternalIdentifier: { Length: > 0 } urn } => (
+                "externalIdentifier",
+                urn.StartsWith($"{AltinnUrns.OrganizationNumber}:", StringComparison.Ordinal) ? urn : null
+            ),
+            { PersonNumber: { Length: > 0 } } => ("personNumber", null),
+            { OrganisationNumber: { Length: > 0 } organisationNumber } => ("organisationNumber", organisationNumber),
+            { Username: { Length: > 0 } } => ("username", null),
+            _ => ("none", null),
+        };
 
     private static string LookupFailureStatus(Exception exception) =>
         exception switch

@@ -297,7 +297,7 @@ public class FiksArkivDefaultPayloadGeneratorTest
     }
 
     [Fact]
-    internal async Task GeneratePayload_LogsTheMessageTypeAndDocumentCountButNotTheRecord()
+    internal async Task GeneratePayload_LogsTheMessageTypeDocumentCountInstanceAndTaskButNotTheRecord()
     {
         // Arrange: a person sends uploaded files in Development, where nothing is held back by the environment.
         var testCase = TestCases.Select(x => (TestCase)x[0]).Single(x => x.TestIdentifier == "7") with
@@ -311,7 +311,7 @@ public class FiksArkivDefaultPayloadGeneratorTest
 
         // Act
         await fixture.FiksArkivPayloadGenerator.GeneratePayload(
-            "",
+            "Task_2",
             testCase.Recipient,
             FiksArkivConstants.MessageTypes.CreateArchiveRecord,
             _now,
@@ -322,7 +322,8 @@ public class FiksArkivDefaultPayloadGeneratorTest
         IReadOnlyList<FakeLogRecord> records = logger.Collector.GetSnapshot();
         FakeLogRecord record = Assert.Single(records, r => r.Message.StartsWith("Generated archive record"));
         Assert.Equal(
-            $"Generated archive record of type {FiksArkivConstants.MessageTypes.CreateArchiveRecord} with 5 documents",
+            $"Generated archive record of type {FiksArkivConstants.MessageTypes.CreateArchiveRecord} with 5 documents "
+                + "for instance 12345/88d9baf8-2f9f-4e66-9a2f-7d345e60ed90 and task Task_2",
             record.Message
         );
         foreach (FakeLogRecord r in records)
