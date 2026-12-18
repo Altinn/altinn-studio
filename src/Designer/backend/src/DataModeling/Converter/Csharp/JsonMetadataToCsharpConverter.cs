@@ -237,9 +237,12 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
         else if (element.IsTagContent)
         {
             classBuilder.AppendLine(Indent(2) + "[XmlText()]");
-            if (required && (isValueType || useRequiredForReferenceTypes))
+            // No [Required] on text strings: the XSD has no required text, and empty text reaches validation as null,
+            // since XmlSerializer and ObjectUtils.PrepareModelForXmlStorage read it that way.
+            // Empty text is not a valid number, so value types keep [Required].
+            if (required && isValueType)
             {
-                classBuilder.AppendLine(Indent(2) + RequiredAnnotation(isValueType));
+                classBuilder.AppendLine(Indent(2) + "[Required]");
             }
             classBuilder.AppendLine($"{Indent(2)}public {dataType}{nullableReference} value {{ get; set; }}");
             classBuilder.AppendLine();

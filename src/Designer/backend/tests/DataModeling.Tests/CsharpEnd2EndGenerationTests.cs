@@ -1,4 +1,7 @@
-﻿using System.ComponentModel.DataAnnotations;
+﻿using System;
+using System.Collections.Generic;
+using System.ComponentModel.DataAnnotations;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Xml.Serialization;
@@ -40,7 +43,7 @@ public class CsharpEnd2EndGenerationTests : CsharpModelConversionTestsBase<Cshar
     // Apps created before useRequiredForReferenceTypes existed get the same models as before: the expected models
     // without [Required] on strings.
     [Theory]
-    [InlineData("Model/XmlSchema/Gitea/3422-39646.xsd", "Model/CSharp/Gitea/3422-39646.cs")]
+    [InlineData("Model/XmlSchema/Gitea/bokskjema.xsd", "Model/CSharp/Gitea/bokskjema.cs")]
     [InlineData(
         "Model/XmlSchema/Gitea/dihe-redusert-foreldrebetaling-bhg.xsd",
         "Model/CSharp/Gitea/dihe-redusert-foreldrebetaling-bhg.cs"
@@ -75,8 +78,9 @@ public class CsharpEnd2EndGenerationTests : CsharpModelConversionTestsBase<Cshar
     [InlineData("Root", "requiredString", true, true)]
     [InlineData("Root", "requiredAttribute", false, false)]
     [InlineData("Root", "requiredAttribute", true, true)]
+    // Empty text reaches validation as null, so [Required] on text would reject empty text that the XSD allows.
     [InlineData("TextContent", "value", false, false)]
-    [InlineData("TextContent", "value", true, true)]
+    [InlineData("TextContent", "value", true, false)]
     [InlineData("Root", "optionalString", true, false)]
     [InlineData("Root", "optionalAttribute", true, false)]
     [InlineData("Root", "requiredInt", false, true)]
@@ -107,7 +111,6 @@ public class CsharpEnd2EndGenerationTests : CsharpModelConversionTestsBase<Cshar
     [Theory]
     [InlineData("Root", "requiredString")]
     [InlineData("Root", "requiredAttribute")]
-    [InlineData("TextContent", "value")]
     public void Convert_RequiredString_AllowsEmptyStringAsTheXsdDoes(string className, string propertyName)
     {
         Given
@@ -127,6 +130,35 @@ public class CsharpEnd2EndGenerationTests : CsharpModelConversionTestsBase<Cshar
         Assert.True(required.AllowEmptyStrings);
         Assert.True(required.IsValid(""));
         Assert.False(required.IsValid(null));
+    }
+
+    // XmlSerializer reads empty text as null, so the generated annotations must accept null where the XSD allows
+    // empty text.
+    [Fact]
+    public void Convert_RequiredReferenceTypes_ValidatesXmlThatIsValidAgainstTheXsd()
+    {
+        Given
+            .That.XsdSchemaLoaded("Model/XmlSchema/General/RequiredReferenceTypes.xsd")
+            .When.LoadedXsdSchemaConvertedToJsonSchema()
+            .And.ConvertedJsonSchemaConvertedToModelMetadata()
+            .And.ModelMetadataConvertedToCsharpClass(useRequiredForReferenceTypes: true)
+            .And.CSharpClassesCompiledToAssembly();
+
+        const string xml =
+            "<Root requiredAttribute=\"\"><requiredString></requiredString><requiredInt>1</requiredInt>"
+            + "<textContent orid=\"1234\"></textContent></Root>";
+        Type rootType = CompiledAssembly.GetTypes().Single(type => type.Name == "Root");
+        object root = new XmlSerializer(rootType).Deserialize(new StringReader(xml));
+        object textContent = rootType.GetProperty("textContent")?.GetValue(root);
+
+        Assert.NotNull(textContent);
+        Assert.Null(textContent.GetType().GetProperty("value")?.GetValue(textContent));
+        foreach (object model in new[] { root, textContent })
+        {
+            var errors = new List<ValidationResult>();
+            Validator.TryValidateObject(model, new ValidationContext(model), errors, validateAllProperties: true);
+            Assert.Empty(errors);
+        }
     }
 
     [Theory]
