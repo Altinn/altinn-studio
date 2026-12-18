@@ -36,7 +36,7 @@ BUILD_DIR = "/build/"
 PROJECT_SUFFIX = f" [{BUILD_DIR}App.csproj]"
 # The FROM line of the stage that builds the app. Docker reads its keywords and stage names in any case.
 BUILD_STAGE = re.compile(r"^FROM\s+(\S+)\s+AS\s+build\s*$", re.IGNORECASE | re.MULTILINE)
-# Studio's default Dockerfile for an app without one, in the folder of each line of forms app base images.
+# Studio's default Dockerfile for v9, in the folder of each line of forms app base images.
 BASE_IMAGES_DIR = TEMPLATES_DIR.parent / "base-images"
 TARGET_FRAMEWORK = re.compile(r"<TargetFramework>net(\d+\.\d+)</TargetFramework>")
 # The assembly that Studio's default Dockerfile starts, ReleaseDockerfile.FormsAppDefault.AssemblyName.
@@ -61,7 +61,7 @@ def run(app_dir: Path) -> list[Score]:
 
 
 def sdk_image(app_dir: Path) -> str | None:
-    """The build stage image of the app's Dockerfile, or of Studio's default one when the app has none."""
+    """The build stage image of the app's Dockerfile for v8, or of Studio's default for v9."""
     dockerfile = app_dir / "Dockerfile"
     if not dockerfile.is_file():
         dockerfile = default_dockerfile(app_dir)

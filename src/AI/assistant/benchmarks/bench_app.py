@@ -32,7 +32,7 @@ COMMIT_EMAIL_DOMAIN = "noreply.altinn.studio"
 APP_NAME_PATTERN = re.compile(r"^(?!datamodels$)[a-z][a-z0-9-]{1,28}[a-z0-9]$")
 
 # What RepositoryService.CreateServiceMetadata copies from a template. It copies the Docker files only when the
-# template has them.
+# template has them: v8 has them, and v9 builds with Studio's default.
 COPIED_FOLDERS = ("App", "deployment")
 COPIED_FILES = ("App.sln", ".gitignore", ".editorconfig", ".gitattributes")
 DOCKER_FILES = ("Dockerfile", ".dockerignore")

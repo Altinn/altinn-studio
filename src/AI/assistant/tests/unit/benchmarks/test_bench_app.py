@@ -17,7 +17,7 @@ from benchmarks.bench_app import BenchApp, BenchAppError, app_name, build_app_tr
 NOW = datetime(2026, 11, 25, 9, 30, 15, tzinfo=UTC)
 API_KEY = "secret-api-key"
 DEVELOPER = "bench-dev"
-# What CreateServiceMetadata copies (the Docker files when present), and the file CreateAltinnStudioSettings writes.
+# What CreateServiceMetadata copies (the Docker files for v8), and the file CreateAltinnStudioSettings writes.
 COPIED_FILES = {"App.sln", ".gitignore", ".editorconfig", ".gitattributes"}
 DOCKER_FILES = {"Dockerfile", ".dockerignore"}
 STUDIO_SETTINGS = ".altinnstudio/settings.json"

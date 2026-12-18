@@ -77,7 +77,7 @@ class TestTheImage:
 
     @pytest.mark.parametrize("template", template_ids())
     def test_each_template_has_a_build_image(self, template):
-        """Each bench app starts as a copy of a template, which has a Dockerfile or builds with Studio's default."""
+        """Each bench app starts as a copy of a template: v8 with its Dockerfile, v9 with Studio's default."""
         image = build_check.sdk_image(template_source(template)) or ""
 
         assert image.startswith(
