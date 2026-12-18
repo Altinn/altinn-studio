@@ -14,13 +14,6 @@ public static class LayoutEvaluator
     /// <summary>
     /// Get a list of fields that are only referenced in hidden components in <see cref="LayoutEvaluatorState" />
     /// </summary>
-    [Obsolete("Use the overload with evaluateRemoveWhenHidden parameter")]
-    public static async Task<List<DataReference>> GetHiddenFieldsForRemoval(LayoutEvaluatorState state) =>
-        await GetHiddenFieldsForRemoval(state, evaluateRemoveWhenHidden: false);
-
-    /// <summary>
-    /// Get a list of fields that are only referenced in hidden components in <see cref="LayoutEvaluatorState" />
-    /// </summary>
     public static async Task<List<DataReference>> GetHiddenFieldsForRemoval(
         LayoutEvaluatorState state,
         bool evaluateRemoveWhenHidden

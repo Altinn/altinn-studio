@@ -92,18 +92,9 @@ func render(args []string) error {
 	if err = json.Unmarshal(data, &labels); err != nil {
 		return fmt.Errorf("parse the image labels: %w", err)
 	}
-	record, err := app.ReadReleaseRecord(labels, contract)
+	release, err := releaseOnRuntimeVersion(labels, contract)
 	if err != nil {
 		return fmt.Errorf("render: %w", err)
-	}
-	var release app.ReleaseOnRuntimeVersion
-	switch record := record.(type) {
-	case app.ReleaseOnRuntimeVersion:
-		release = record
-	case app.ReleaseWithoutRuntimeVersion:
-		return fmt.Errorf("render: %w", errWithoutRuntimeVersion)
-	default:
-		return fmt.Errorf("render: %w: %T", errUnknownRecord, record)
 	}
 	library, _ := release.LibraryVersion()
 	fmt.Fprintf(os.Stderr, "Runtime version %d, forms app library %s, app spec %s\n",
@@ -122,6 +113,21 @@ func render(args []string) error {
 		return fmt.Errorf("render: %w", err)
 	}
 	return write(filepath.Join(*out, "helmrelease.yaml"), helmRelease)
+}
+
+func releaseOnRuntimeVersion(labels map[string]string, contract app.Contract) (app.ReleaseOnRuntimeVersion, error) {
+	record, err := app.ReadReleaseRecord(labels, contract)
+	if err != nil {
+		return nil, fmt.Errorf("read the release record: %w", err)
+	}
+	switch record := record.(type) {
+	case app.ReleaseOnRuntimeVersion:
+		return record, nil
+	case app.ReleaseWithoutRuntimeVersion:
+		return nil, errWithoutRuntimeVersion
+	default:
+		return nil, fmt.Errorf("%w: %T", errUnknownRecord, record)
+	}
 }
 
 // write writes an object as YAML, without the empty status and creationTimestamp that typed objects carry.

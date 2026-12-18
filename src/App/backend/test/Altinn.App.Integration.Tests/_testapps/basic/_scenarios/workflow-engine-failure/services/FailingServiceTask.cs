@@ -52,7 +52,7 @@ public sealed class WorkflowEngineFailureEndpoints : IEndpointConfigurator
             "/test/workflow-engine-failure/park-in-service-task-as-v8/{instanceOwnerPartyId:int}/{instanceGuid:guid}",
             async (int instanceOwnerPartyId, Guid instanceGuid, IAppMetadata appMetadata, IInstanceClient instances) =>
             {
-                string[] appId = (await appMetadata.GetApplicationMetadata()).Id.Split('/');
+                string[] appId = appMetadata.ApplicationMetadata.Id.Split('/');
                 Instance instance = await instances.GetInstance(
                     appId[1],
                     appId[0],

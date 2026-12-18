@@ -51,21 +51,22 @@ Code: `src/AI/assistant/agents/graph/nodes/agentic_loop_node.py`
 
 This node prepares the loop and handles the result. It finds the app version (v8 or v9), builds the system prompt and registers the tools. In chat mode it connects the permission broker, so a write tool can ask the user.
 
-Only the model saves edits, with `commit_session_branch`. The node does not save edits for the model. The reason: the answer of the model says what is done. A save after the answer can make the answer wrong.
+Only the model saves edits, with `save_changes`. The node does not save edits for the model. The reason: the answer of the model says what is done. A save after the answer can make the answer wrong.
 
-An edit is saved when it is on the remote session branch, because the user cannot see an edit that stays in the container. After the loop, the node asks git which edits are not saved. It names these files in the answer and removes them from `filesChanged`. The run is then not a success. The next turn does not keep these edits, as [Git and repo](git-and-repo.md) describes.
+Only a saved edit goes into the change set. After the loop, the node asks git which edits are not saved. It names these files in the answer, and the run is then not a success. The next turn starts from the files that Designer sends, as [Git and repo](git-and-repo.md) describes.
 
 ```mermaid
 flowchart TD
   A["Find app version, build prompt and tools"] --> B["run_loop"]
   B --> U{"Are some edits not saved?"}
-  U -->|"Yes: name the files in the answer"| E["Send assistant_message and done"]
-  U -->|No| E
+  U -->|"Yes: name the files in the answer"| C["Send the change set to Designer"]
+  U -->|No| C
+  C --> E["Send assistant_message with the files that Designer wrote, and done"]
 ```
 
 _The node steps._
 
-An event bridge changes loop events into events for the user. It sends model text at most once each 100 ms. It changes tool calls into Norwegian status lines with a phase: reading, writing, verifying, committing or thinking.
+An event bridge changes loop events into events for the user. It sends model text at most once each 100 ms. It changes tool calls into Norwegian status lines with a phase: reading, writing, verifying, saving or thinking.
 
 ```mermaid
 flowchart LR
@@ -80,5 +81,5 @@ _The event bridge. A `tool_use_id` lets the frontend replace a placeholder line 
 
 The final message can also have these fields:
 
-- `pushedBranch` is the session branch, if the assistant pushed a commit after the previous final message. A cancelled turn sends no final message, so the next final message has its push. [System context](../2-system-context.md) says what Designer does with the field.
+- `filesChanged` lists the files that Designer wrote from the change set, which [Git and repo](git-and-repo.md) describes. The model writes its text before Designer gets the change set, so the answer ends with a sentence that says whether the app has the changes, and why if it does not. A cancelled turn sends no change set, so its changes do not go into the app. [System context](../2-system-context.md#changes-come-back) says how Designer gets the change set.
 - `attachmentInstructionFlagged` tells Designer to show the injection warning.

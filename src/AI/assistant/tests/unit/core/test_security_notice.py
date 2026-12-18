@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from types import SimpleNamespace
 from typing import cast
@@ -86,6 +87,7 @@ def _completion_events(
         allow_app_changes=True,
         tests_passed=True,
         trace_id=None,
+        branch=None,
         attachments=[object()] if with_attachment else [],
         form_spec=None,
     )
@@ -96,9 +98,11 @@ def _completion_events(
         error=None,
         messages=[],
     )
-    ctx = SimpleNamespace(extras={"sources": []})
-    _emit_workflow_completion(
-        cast(AgentState, state), result, cast(LoopContext, ctx), unsaved_files=list(unsaved_files)
+    ctx = SimpleNamespace(extras={"sources": []}, start_commit=None)
+    asyncio.run(
+        _emit_workflow_completion(
+            cast(AgentState, state), result, cast(LoopContext, ctx), unsaved_files=list(unsaved_files)
+        )
     )
     return sent
 

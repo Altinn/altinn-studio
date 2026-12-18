@@ -13,6 +13,15 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 - `studioctl app upgrade v9` removes the items in `App/App.csproj` that copy `RuleHandler.js`, as the v9 template has none. v9 does not read `RuleHandler.js`. ([#22679](https://github.com/Altinn/altinn-studio/pull/22679))
 
+### Changed
+
+- `studioctl app upgrade` ([upgrade guide](https://docs.altinn.studio/nb/altinn-studio/v9/new-in-v9/upgrade/), [#22648](https://github.com/Altinn/altinn-studio/pull/22648), [#22649](https://github.com/Altinn/altinn-studio/pull/22649))
+    - Selects one upgrade from the app directory when you omit the kind.
+    - Replaces `Altinn.App.Api.Experimental` and `Altinn.App.Core.Experimental` with regular packages on major upgrades.
+    - Shows live progress, groups changes by file and highlights blockers.
+    - `--dry-run` previews changes without editing or staging files.
+    - `--verbose` includes migration messages. `--json --summary` returns only the report and `exitCode`.
+
 ## [0.1.0-preview.37] - 2026-12-18
 
 ### Added

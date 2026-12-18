@@ -72,6 +72,26 @@ internal abstract record StudioProjects
         return new Ready(fullRoot, [.. targets]);
     }
 
+    // After conversion the API project can be outside the app snapshot, so there is no package version to infer from.
+    public static bool ReferencesApi(AppDescription app, string? studioRoot, string appFolder)
+    {
+        if (
+            app.AppProject is not ProjectDescription.WellFormed project
+            || !project.Path.Equals(AppPaths.Project, StringComparison.OrdinalIgnoreCase)
+            || project.Declarations.Packages.Any(item => FormsAppLibrary.FindName(item.Name) is not null)
+            || Inspect(studioRoot, appFolder) is not Ready ready
+        )
+            return false;
+
+        var api = ready.Targets.Single(target => target.PackageId == FormsAppLibrary.ApiPackageName);
+        return api.RelativePath is { } path
+            && project.Declarations.Projects.Any(item =>
+                item.Operation == ProjectReferenceItems.Operation.Include
+                && !item.Conditional
+                && item.Name.Replace('\\', '/') == path.Replace('\\', '/')
+            );
+    }
+
     /// <summary>
     /// Reads a parent <c>Directory.Build.props</c> within the enclosing Studio root or Git repository when the app
     /// folder itself has none (such as in-repo Studio test apps under <c>src/test/apps/</c>).

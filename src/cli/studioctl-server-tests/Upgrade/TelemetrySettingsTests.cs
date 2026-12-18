@@ -138,6 +138,7 @@ public sealed class TelemetrySettingsTests
         );
         var finding = Assert.Single(run.Step(Id).Findings);
         Assert.Equal(("settings.review", FindingKind.Changed), (finding.Code, finding.Kind));
+        Assert.True(finding.NeedsReview);
         Assert.Contains("connection string it held is not read", finding.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("00000000", finding.Message, StringComparison.Ordinal);
     }

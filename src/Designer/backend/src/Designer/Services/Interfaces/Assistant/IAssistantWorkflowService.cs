@@ -8,8 +8,9 @@ using Altinn.Studio.Designer.Services.Models;
 namespace Altinn.Studio.Designer.Services.Interfaces.Assistant;
 
 /// <summary>
-/// Sends the developer's commands for the assistant workflow in a chat thread.
-/// Each command first checks that the developer can use the assistant in the repository and owns the thread.
+/// Sends the developer's commands for the assistant workflow in a chat thread, and writes the changes of the
+/// assistant's answers into the developer's working copy.
+/// Each method first checks that the developer can use the assistant in the repository and owns the thread.
 /// </summary>
 public interface IAssistantWorkflowService
 {
@@ -41,6 +42,17 @@ public interface IAssistantWorkflowService
         Guid threadId,
         string requestId,
         bool granted,
+        CancellationToken cancellationToken
+    );
+
+    /// <summary>
+    /// Writes the change set of an answer in the thread into the developer's working copy, and tells each tab of the
+    /// developer that has the app open to read the app again.
+    /// </summary>
+    Task<AssistantChangesResult> ApplyChanges(
+        AltinnRepoEditingContext editingContext,
+        Guid threadId,
+        ApplyAssistantChangesRequest request,
         CancellationToken cancellationToken
     );
 }

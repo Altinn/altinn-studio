@@ -307,7 +307,6 @@ public class CallbackUserAnalyzerTests
                 "context.Request.Headers.TryGetValue(value: out var value, key: \"Authorization\")"
             },
             { "_ = await context.GetTokenAsync(\"access_token\");", "context.GetTokenAsync(\"access_token\")" },
-            { "_ = await userHelper.GetUserContext(context);", "userHelper.GetUserContext(context)" },
             { "_ = AuthenticationHelper.GetUserId(context);", "AuthenticationHelper.GetUserId(context)" },
             { "_ = tokenProvider.GetUserToken();", "tokenProvider.GetUserToken()" },
             {
@@ -1235,42 +1234,6 @@ public class CallbackUserAnalyzerTests
     }
 
     [Fact]
-    public async Task Leaves_GetUserContext_Outside_Callback_Code_To_The_Obsolete_Warning()
-    {
-        var diagnostics = await Analyze(
-            Usings
-                + """
-                public sealed class UserService(UserHelper userHelper, IHttpContextAccessor accessor)
-                {
-                    public async Task<int> UserId()
-                    {
-                        var context = accessor.HttpContext ?? throw new InvalidOperationException("No HTTP context");
-                        return (await userHelper.GetUserContext(context)).UserId;
-                    }
-                }
-
-                public sealed class Processor(UserHelper userHelper, IHttpContextAccessor accessor)
-                    : IInstantiationProcessor, IDataProcessor
-                {
-                    public Task DataCreation(Instance instance, object data, Dictionary<string, string>? prefill) =>
-                        Task.CompletedTask;
-
-                    public Task ProcessDataRead(Instance instance, Guid? dataId, object data, string? language) =>
-                        Task.CompletedTask;
-
-                    public async Task ProcessDataWrite(Instance instance, Guid? dataId, object data, object? previousData, string? language)
-                    {
-                        var context = accessor.HttpContext ?? throw new InvalidOperationException("No HTTP context");
-                        var user = await userHelper.GetUserContext(context);
-                    }
-                }
-                """
-        );
-
-        Assert.Empty(diagnostics);
-    }
-
-    [Fact]
     public async Task Allows_Reads_In_The_Request_Pipeline()
     {
         var diagnostics = await Analyze(
@@ -1380,7 +1343,7 @@ public class CallbackUserAnalyzerTests
         + "using Microsoft.AspNetCore.Authentication;\n"
         + "using Microsoft.Net.Http.Headers;\n"
         + $$"""
-            {{declaration}}(IHttpContextAccessor accessor, UserHelper userHelper, IUserTokenProvider tokenProvider)
+            {{declaration}}(IHttpContextAccessor accessor, IUserTokenProvider tokenProvider)
                 : {{baseList}}
             {
                 public async Task DataCreation(Instance instance, object data, Dictionary<string, string>? prefill)
@@ -1405,7 +1368,7 @@ public class CallbackUserAnalyzerTests
     )
     {
         // Load the assemblies the snippets use, so they are among the references.
-        _ = typeof(Altinn.App.Core.Helpers.UserHelper).Assembly;
+        _ = typeof(Altinn.App.Core.Helpers.AuthenticationHelper).Assembly;
         _ = typeof(Altinn.App.Clients.Fiks.FiksArkiv.IFiksArkivMessageHandler).Assembly;
         _ = typeof(Altinn.Platform.Storage.Interface.Models.Instance).Assembly;
         _ = typeof(Microsoft.AspNetCore.Authentication.AuthenticationHttpContextExtensions).Assembly;

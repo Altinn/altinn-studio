@@ -64,7 +64,8 @@ internal sealed class RuntimeSettings : IMigration
                             "runtimeSettings.review",
                             $"Removed {keys} from {file.Path}, which gave them values of its own. The runtime's values replace them, so check that the app does not depend on them."
                                 + (features is null ? "" : $" A local run does not have {features}."),
-                            where
+                            where,
+                            needsReview: true
                         )
                 );
                 Report(

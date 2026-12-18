@@ -28,6 +28,17 @@ public sealed class ProjectFileDocumentTests
     private static string Property(string text) => Assert.Single(ProjectFile.Read(Document(text)).Properties).Value;
 
     [Fact]
+    public void ReplacesAPackageAndItsVersionWithoutLosingMetadata()
+    {
+        const string xml =
+            """<Project><ItemGroup><PackageReference include="Old" PrivateAssets="all"><Version>1</Version></PackageReference></ItemGroup></Project>""";
+        Assert.Equal(
+            xml.Replace("Old", "New").Replace(">1<", ">2<"),
+            Write(xml, writer => writer.SetPackageReferenceVersion("old", "2", "New"))
+        );
+    }
+
+    [Fact]
     public void ReplacesOnlyMatchingPropertyValues()
     {
         const string text =

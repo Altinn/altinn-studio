@@ -1,14 +1,8 @@
-"""The agentic loop step: builds the prompt and tool registry, runs the loop,
-bridges its events to the EventSink, and reflects the outcome onto AgentState.
-
-`state.allow_app_changes` gates the write tools, so a read-only run can still
-scan, read, load skills and fetch docs.
-"""
+"""The agentic loop step, which runs the loop and gives its events to the EventSink and its result to AgentState."""
 
 from __future__ import annotations
 
 import os
-import posixpath
 import re
 import subprocess
 import time
@@ -17,7 +11,6 @@ from typing import Any
 from agents.altinn.app_version import detect_app_version_profile
 from agents.core import (
     AssistantMessage,
-    CommitSessionBranchTool,
     DatamodelSyncTool,
     DiscardFileChangesTool,
     EditFileTool,
@@ -27,6 +20,7 @@ from agents.core import (
     LoopResult,
     PolicySubjectsTool,
     ReadFileTool,
+    SaveChangesTool,
     ScanRepoTool,
     SessionContext,
     Skill,
@@ -46,8 +40,9 @@ from agents.core import (
     run_loop,
 )
 from agents.graph.state import AgentState
+from agents.services.designer import ChangeDelivery, ChangeDeliveryError, deliver_changes
 from agents.services.events import AgentEvent, permission_broker, sink
-from agents.services.git import git_ops, repo_manager
+from agents.services.git import git_ops
 from shared.telemetry import ERROR_TYPE, error_type
 from shared.utils.langfuse_utils import get_current_trace_id
 from shared.utils.logging_utils import get_logger
@@ -63,7 +58,7 @@ _TOOL_STATUS_MESSAGES = {
     "write_file": "Skriver",
     "discard_file_changes": "Tilbakestiller",
     "verify_changes": "Validerer endringer",
-    "commit_session_branch": "Lagrer endringer",
+    "save_changes": "Lagrer endringer",
     "skill": "Henter kunnskap om",
     "web_fetch": "Leser dokumentasjon",
 }
@@ -103,7 +98,7 @@ _TOOL_PENDING_MESSAGES = {
     "write_file": "Skriver fil",
     "discard_file_changes": "Tilbakestiller fil",
     "verify_changes": "Validerer endringer",
-    "commit_session_branch": "Lagrer endringer",
+    "save_changes": "Lagrer endringer",
     "skill": "Henter kunnskap",
     "web_fetch": "Leser dokumentasjon",
 }
@@ -124,7 +119,7 @@ def _status_for_tool_pending(name: str) -> str | None:
 _PHASE_READING = "reading"
 _PHASE_WRITING = "writing"
 _PHASE_VERIFYING = "verifying"
-_PHASE_COMMITTING = "committing"
+_PHASE_SAVING = "saving"
 _PHASE_THINKING = "thinking"
 
 _TOOL_PHASES: dict[str, str] = {
@@ -139,7 +134,7 @@ _TOOL_PHASES: dict[str, str] = {
     "discard_file_changes": _PHASE_WRITING,
     "altinn_datamodel_sync": _PHASE_WRITING,
     "verify_changes": _PHASE_VERIFYING,
-    "commit_session_branch": _PHASE_COMMITTING,
+    "save_changes": _PHASE_SAVING,
 }
 
 
@@ -205,6 +200,8 @@ async def handle(state: AgentState) -> AgentState:
         allow_app_changes=state.allow_app_changes,
         form_spec_summary=state.form_spec.to_summary() if state.form_spec else None,
         developer=state.developer,
+        org=state.repo_owner,
+        app=state.app_name,
         app_version_profile=app_version_profile,
     )
     skills = discover_skills()
@@ -250,28 +247,24 @@ async def handle(state: AgentState) -> AgentState:
         return state
     unsaved_files = _unsaved_files(ctx)
     _fail_if_unsaved(state, unsaved_files)
-    _emit_workflow_completion(state, result, ctx, unsaved_files=unsaved_files)
+    await _emit_workflow_completion(state, result, ctx, unsaved_files=unsaved_files)
     return state
 
 
 def _record_response(state: AgentState, result: LoopResult, ctx: LoopContext) -> None:
     """Record the response for the trace output."""
-    state.assistant_response = {
-        "text": result.final_text,
-        "sources": ctx.extras.get("sources", []),
-        "commit": ctx.extras.get("commit"),
-    }
+    state.assistant_response = {"text": result.final_text, "sources": ctx.extras.get("sources", [])}
 
 
 def _fail_if_unsaved(state: AgentState, unsaved_files: list[str]) -> None:
-    """Make the run fail if the assistant did not save all its edits, and name the files in the notes.
+    """Make the run fail if edits are not saved, and name the files in the notes, also of a run that already failed."""
+    # The model can say that the task is complete when the edits are not saved.
+    if unsaved_files:
+        _fail(state, f"The assistant did not save its edits to these files: {', '.join(unsaved_files)}")
 
-    The model can say that the task is complete, also if the edits are not saved. A run that already failed also
-    gets the note, so that the trace output shows each run that ends with edits that are not saved.
-    """
-    if not unsaved_files:
-        return
-    note = f"The assistant did not save its edits to these files: {', '.join(unsaved_files)}"
+
+def _fail(state: AgentState, note: str) -> None:
+    """Make the run fail, and add the note to the notes of a run that already failed."""
     if state.tests_passed:
         state.tests_passed = False
         state.verify_notes = [note]
@@ -280,21 +273,77 @@ def _fail_if_unsaved(state: AgentState, unsaved_files: list[str]) -> None:
 
 
 def _unsaved_files(ctx: LoopContext) -> list[str]:
-    """Return the files that the assistant edited but did not save.
-
-    An edit is saved if it is on the remote session branch. The session has its
-    own clone of the app, and each turn starts from the saved state. Thus all
-    changes in the clone are edits of this turn. The function asks git,
-    because a flag of a tool cannot show that a later edit is not saved. If
-    git cannot read the clone, each file that the tools edited is unsaved.
-    """
+    """Return the files that the assistant edited but did not save."""
     try:
-        return sorted({*git_ops.uncommitted_files(ctx.repo_path), *git_ops.unpushed_files(ctx.repo_path)})
+        return git_ops.uncommitted_files(ctx.repo_path)
     except (OSError, subprocess.SubprocessError) as exc:
         log.warning(
-            "Git could not read the clone, so the tools' list of edits is used", extra={ERROR_TYPE: error_type(exc)}
+            "Git could not read the working copy, so the tools' list of edits is used",
+            extra={ERROR_TYPE: error_type(exc)},
         )
         return sorted(ctx.extras.get("changed_files") or set())
+
+
+def _change_set(ctx: LoopContext) -> list[git_ops.FileChange]:
+    """Return the saved changes for Designer, or an empty list if git cannot read the working copy."""
+    if not ctx.start_commit:
+        return []
+    try:
+        return git_ops.change_set(ctx.repo_path, ctx.start_commit)
+    except OSError, subprocess.SubprocessError:
+        log.exception("Cannot read the saved changes of session %s", ctx.session_id)
+        return []
+
+
+_DELIVERY_FAILED = "Noe gikk galt, og endringene ble ikke lagt inn i appen. Spør meg igjen, så gjør jeg dem på nytt."
+
+
+async def _deliver_change_set(state: AgentState, change_set: list[git_ops.FileChange]) -> ChangeDelivery | None:
+    """Send the saved changes to Designer, and return what it did with them, or None if it did not get them."""
+    if not change_set:
+        return ChangeDelivery(files_changed=[])
+    if state.experiment is not None:
+        sink.record_change_set(state.session_id, change_set)
+        return ChangeDelivery(files_changed=[change["path"] for change in change_set])
+    if not state.designer_api_key or not state.branch:
+        _fail_delivery(state, "The run has no API key or branch for Designer.")
+        return None
+    try:
+        return await deliver_changes(
+            org=state.repo_owner,
+            app=state.app_name,
+            thread_id=state.session_id,
+            branch=state.branch,
+            changes=change_set,
+            api_key=state.designer_api_key,
+        )
+    except ChangeDeliveryError as exc:
+        _fail_delivery(state, str(exc))
+        return None
+
+
+def _fail_delivery(state: AgentState, reason: str) -> None:
+    """Make the run fail, so that the trace shows that the app did not get the saved changes."""
+    log.error("Designer did not get the changes of session %s: %s", state.session_id, reason)
+    _fail(state, f"Designer did not get the saved changes: {reason}")
+
+
+def _delivery_sentence(delivery: ChangeDelivery | None, *, finished: bool) -> str | None:
+    """Return the sentence that tells the user if the app got the saved changes, or None if there are none."""
+    if delivery is None:
+        return _DELIVERY_FAILED
+    if delivery.branch_changed:
+        return "Jeg la ikke inn endringene i appen, fordi du byttet gren mens jeg jobbet."
+    if delivery.conflicts:
+        files = _norwegian_list([f"`{path}`" for path in delivery.conflicts])
+        return (
+            f"Jeg la ikke inn endringene i appen, fordi du endret {files} mens jeg jobbet. "
+            "Be meg om endringene igjen hvis du fortsatt vil ha dem."
+        )
+    if delivery.files_changed:
+        changes = "Endringene" if finished else "Endringene jeg rakk å gjøre,"
+        return f"{changes} er lagt inn i appen. Du kan se over dem og dele dem når du vil."
+    return None
 
 
 def _augment_goal_for_missing_spec(state: AgentState) -> str:
@@ -330,7 +379,7 @@ def _internal_tools(skills: list[Skill]) -> list[Tool]:
         WriteFileTool(),
         DiscardFileChangesTool(),
         VerifyChangesTool(),
-        CommitSessionBranchTool(),
+        SaveChangesTool(),
         SkillTool(skills),
         LayoutPropsTool(),
         PolicySubjectsTool(),
@@ -451,30 +500,29 @@ def _turn_carried_attachment_content(state: AgentState) -> bool:
     return bool(state.attachments) or state.form_spec is not None
 
 
-def _emit_workflow_completion(
+async def _emit_workflow_completion(
     state: AgentState,
     result: LoopResult,
     ctx: LoopContext,
     *,
     unsaved_files: list[str],
 ) -> None:
-    """Send the final `assistant_message` and `done`.
-
-    Without these two events, the frontend shows empty bubbles and does not
-    end the run. For example, it does not check out the pushed branch.
-    """
-    changes = _changes_sentence(unsaved_files, pushed=bool(ctx.extras.get("session_pushed")))
-    summary, security_notice = _extract_security_notice(_final_summary_text(result, changes=changes))
-    if unsaved_files and result.reason is TerminationReason.COMPLETED:
-        # The model can say that the change is done when the edits are not
-        # saved. Thus the answer ends with the data from git.
+    """Send the change set to Designer, then the final `assistant_message` and `done`."""
+    delivery = await _deliver_change_set(state, _change_set(ctx))
+    completed = result.reason is TerminationReason.COMPLETED
+    changes = _changes_sentence(unsaved_files, delivery, finished=completed)
+    summary, security_notice = _extract_security_notice(
+        _final_summary_text(result, changes=changes or "Jeg gjorde ingen endringer.")
+    )
+    if completed and changes:
+        # Only git and Designer know which changes the app got: Designer gets
+        # them after the model writes its text, and the model can end without
+        # saving its edits.
         summary = f"{summary}\n\n{changes}"
     message_data = {
         "author": "assistant",
         "content": summary,
-        # The user reads this list as the files that changed in the app.
-        # The tools record the path as the model wrote it, such as `./App/a.json`. Git gives `App/a.json`.
-        "filesChanged": [path for path in state.changed_files if posixpath.normpath(path) not in unsaved_files],
+        "filesChanged": delivery.files_changed if delivery else [],
         "sources": _sources_the_user_can_open(ctx),
     }
     if security_notice:
@@ -485,11 +533,6 @@ def _emit_workflow_completion(
             # Only the flag crosses into Designer; attacker-influenced prose is
             # never rendered to the user.
             message_data["attachmentInstructionFlagged"] = True
-    # A cancelled turn sends no final message. Thus the repo manager keeps the
-    # push, and the final message of the next turn gives the branch.
-    pushed_branch = repo_manager.get_repo_manager().take_unreported_push(state.session_id)
-    if pushed_branch:
-        message_data["pushedBranch"] = pushed_branch
     trace_id = state.trace_id or get_current_trace_id()
     if trace_id:
         message_data["traceId"] = trace_id
@@ -559,21 +602,16 @@ def _strip_sources_line(text: str) -> str:
     return _SOURCES_LINE_RE.sub("", text)
 
 
-def _changes_sentence(unsaved_files: list[str], *, pushed: bool) -> str:
-    """Tell the user if the changes are saved.
-
-    A run that stopped before the end has no text from the model, thus the
-    sentence is the only report. A completed run gets the sentence after the
-    text of the model if edits are not saved. The sentence gives only the
-    file names, which git shows. The model tells the user why, for example
-    that the validation failed.
-    """
+def _changes_sentence(unsaved_files: list[str], delivery: ChangeDelivery | None, *, finished: bool) -> str | None:
+    """Return the sentences that tell the user which changes the app got, or None if the turn changed nothing."""
+    sentences = []
     if unsaved_files:
         files = _norwegian_list([f"`{path}`" for path in unsaved_files])
-        return f"Endringene i {files} er ikke lagret."
-    if pushed:
-        return "Endringene jeg rakk å gjøre, er lagret i sesjons-grenen."
-    return "Jeg gjorde ingen endringer."
+        sentences.append(f"Endringene i {files} er ikke lagret.")
+    delivered = _delivery_sentence(delivery, finished=finished and not unsaved_files)
+    if delivered:
+        sentences.append(delivered)
+    return " ".join(sentences) or None
 
 
 def _norwegian_list(items: list[str]) -> str:

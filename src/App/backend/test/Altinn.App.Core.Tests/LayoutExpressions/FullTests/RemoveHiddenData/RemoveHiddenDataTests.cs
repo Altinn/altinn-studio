@@ -112,7 +112,7 @@ public class RemoveHiddenDataTests
         );
         var data = DynamicClassBuilder.DataObjectFromJsonDocument(jsonDoc.RootElement);
         var state = await LayoutTestUtils.GetLayoutModelTools(data, "RemoveHiddenData");
-        var hidden = await LayoutEvaluator.GetHiddenFieldsForRemoval(state);
+        var hidden = await LayoutEvaluator.GetHiddenFieldsForRemoval(state, evaluateRemoveWhenHidden: false);
 
         await Verify(hidden);
     }
