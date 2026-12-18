@@ -14,6 +14,15 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 - Breaking: The v9 app libraries now name spans by area and operation, such as `process.get_next_elements`. Update queries, dashboards and alerts to match the new names and keep the old names for v8 apps. ([Span name mapping](https://github.com/Altinn/altinn-studio/pull/22686), [#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 
+### Removed
+
+- Breaking: The remaining obsolete app library APIs are removed, along with the `parties/validateInstantiation` endpoint. Use their replacements: ([#22124](https://github.com/Altinn/altinn-studio/issues/22124))
+  - `IAppMetadata.GetApplicationMetadata()`: the `ApplicationMetadata` property
+  - `IDataClient` overloads that take `org` and `app`: the overloads that take the `Instance`
+  - `IInstanceValidator`: `ITaskValidator`, `IFormDataValidator` or `IDataElementValidator`
+  - `UserHelper`: `IAuthenticationContext`
+  - `ValidationIssue.CustomTextParams`: `CustomTextParameters`
+
 ## [9.0.0-preview.19] - 2026-12-18
 
 ### Added
