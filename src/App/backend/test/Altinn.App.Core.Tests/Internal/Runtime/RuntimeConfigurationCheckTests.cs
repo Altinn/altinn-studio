@@ -155,6 +155,49 @@ public sealed class RuntimeConfigurationCheckTests : IDisposable
         Assert.Contains("uses brokerFileTransfer, which local does not supply", exception.Message);
     }
 
+    private const string LayoutWithCommentsAndTrailingCommas = """
+        {
+          // The app's own note
+          "data": {
+            "layout": [
+              { "id": "name", "type": "Input", },
+              /* the component the check looks for */
+              { "id": "upload", "type": "COMPONENT", },
+            ],
+          },
+        }
+        """;
+
+    [Fact]
+    public async Task A_Layout_With_Comments_And_Trailing_Commas_Starts()
+    {
+        var (check, _) = CreateCheck(
+            environment: RuntimeRequirements.LocalEnvironment,
+            layout: LayoutWithCommentsAndTrailingCommas.Replace("COMPONENT", "Paragraph", StringComparison.Ordinal)
+        );
+
+        await check.StartAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task A_Component_In_A_Layout_With_Comments_And_Trailing_Commas_Is_Found()
+    {
+        var (check, _) = CreateCheck(
+            environment: RuntimeRequirements.LocalEnvironment,
+            layout: LayoutWithCommentsAndTrailingCommas.Replace(
+                "COMPONENT",
+                "BrokerFileTransfer",
+                StringComparison.Ordinal
+            )
+        );
+
+        var exception = await Assert.ThrowsAsync<ApplicationConfigException>(() =>
+            check.StartAsync(CancellationToken.None)
+        );
+
+        Assert.Contains("uses brokerFileTransfer, which local does not supply", exception.Message);
+    }
+
     [Theory]
     [InlineData(null, true, true)]
     [InlineData("true", true, false)]
