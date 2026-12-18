@@ -1,6 +1,8 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Text.Json;
 using Altinn.App.Core.Internal;
+using Altinn.App.Core.Internal.Runtime;
 using Microsoft.Extensions.Configuration.Memory;
 
 namespace Altinn.App.Api.Extensions;
@@ -9,7 +11,10 @@ namespace Altinn.App.Api.Extensions;
 /// <para>Imports the environment studioctl would have given the app, for an app studioctl did not start. Every
 /// local run of a v9 app is configured by studioctl; when <c>studioctl app run</c> is not the parent process -
 /// <c>dotnet run</c>, an IDE - this runs <c>studioctl app env --json</c> for the project and adds what it
-/// prints to the app's configuration, so the app is configured the same way either way.</para>
+/// prints to the app's configuration, so the app is configured the same way either way. It names the runtime version
+/// the libraries implement, <see cref="LibraryRuntimeVersion.Number"/>, since the running libraries are the ones the
+/// app references: studioctl then gives that version's setup to an app whose files don't show the libraries' version,
+/// such as one that references their projects, and refuses an app whose files show another.</para>
 /// <para>Development only, and skipped when <see cref="StudioctlAppEnvironment.AppRunKey"/> is already in the
 /// process environment. A studioctl that is missing or fails leaves the configuration as it was, with the
 /// failure written to the debug output and nothing else: an app is free to run on its own configuration.
@@ -162,6 +167,8 @@ internal static class StudioctlLocalConfiguration
         startInfo.ArgumentList.Add("app");
         startInfo.ArgumentList.Add("env");
         startInfo.ArgumentList.Add("--json");
+        startInfo.ArgumentList.Add("--runtime-version");
+        startInfo.ArgumentList.Add(LibraryRuntimeVersion.Number.ToString(CultureInfo.InvariantCulture));
         startInfo.ArgumentList.Add("--project");
         startInfo.ArgumentList.Add(projectOrRootPath);
 

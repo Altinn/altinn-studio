@@ -94,7 +94,10 @@ internal sealed record RuntimeDirectory(string Path)
         $"The app libraries read the values the runtime owns from the runtime directory, and {what}. "
         + "A deployed app is most likely released without a runtime version: reference one exact version of the "
         + "Altinn.App packages, such as 9.0.0, and create a new release. A local run gets the directory from "
-        + "studioctl: start the app with 'studioctl app run', or have studioctl on PATH for 'dotnet run'.";
+        + $"studioctl: start the app with 'studioctl app run --runtime-version {LibraryRuntimeVersion.Number}', or "
+        + "have studioctl on PATH for 'dotnet run' and an IDE. 'studioctl app env --runtime-version "
+        + $"{LibraryRuntimeVersion.Number}' in the app's folder shows the setup studioctl gives the app, or why it "
+        + "refuses one.";
 }
 
 /// <summary>

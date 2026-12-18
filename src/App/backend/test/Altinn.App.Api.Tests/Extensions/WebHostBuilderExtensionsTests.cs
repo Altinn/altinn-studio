@@ -71,13 +71,13 @@ public sealed class WebHostBuilderExtensionsTests
     }
 
     [Fact]
-    public void CreateStartInfo_UsesStudioctlAppEnvWithDefaultRandomHostPort()
+    public void CreateStartInfo_UsesStudioctlAppEnvWithTheLibrariesRuntimeVersionAndDefaultRandomHostPort()
     {
         var startInfo = StudioctlLocalConfiguration.CreateStartInfo("/apps/test/App/App.csproj");
 
         Assert.Equal("studioctl", startInfo.FileName);
         Assert.Equal(
-            new[] { "app", "env", "--json", "--project", "/apps/test/App/App.csproj" },
+            new[] { "app", "env", "--json", "--runtime-version", "9", "--project", "/apps/test/App/App.csproj" },
             startInfo.ArgumentList
         );
         Assert.DoesNotContain("--random-host-port=false", startInfo.ArgumentList);
