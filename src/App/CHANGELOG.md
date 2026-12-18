@@ -10,6 +10,8 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ## [Unreleased]
 
+## [9.0.0-rc.1] - 2026-12-18
+
 ## [9.0.0-preview.19] - 2026-12-18
 
 ### Added
