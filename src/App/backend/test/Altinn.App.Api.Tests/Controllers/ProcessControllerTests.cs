@@ -1086,12 +1086,6 @@ public class ProcessControllerTests : ApiTestBase
                     },
                     new()
                     {
-                        Code = "test-fixed",
-                        Description = "test-fixed-description",
-                        Severity = ValidationIssueSeverity.Fixed,
-                    },
-                    new()
-                    {
                         Code = "test-informational",
                         Description = "test-informational-description",
                         Severity = ValidationIssueSeverity.Informational,

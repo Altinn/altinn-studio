@@ -14,11 +14,6 @@ public class GeneralSettings
     public string SoftValidationPrefix { get; set; } = "*WARNING*";
 
     /// <summary>
-    /// Gets or sets the fixed validation prefix.
-    /// </summary>
-    public string FixedValidationPrefix { get; set; } = "*FIXED*";
-
-    /// <summary>
     /// Gets or sets the info validation prefix.
     /// </summary>
     public string InfoValidationPrefix { get; set; } = "*INFO*";

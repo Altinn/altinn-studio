@@ -26,9 +26,6 @@ public class ValidationIssueWithSource
             Source = source,
             NoIncrementalUpdates = noIncrementalUpdates,
             CustomTextKey = issue.CustomTextKey,
-#pragma warning disable CS0618 // Type or member is obsolete
-            CustomTextParams = issue.CustomTextParams,
-#pragma warning restore CS0618 // Type or member is obsolete
             CustomTextParameters = issue.CustomTextParameters,
         };
     }
@@ -41,7 +38,6 @@ public class ValidationIssueWithSource
     /// 1: Error (something needs to be fixed)
     /// 2: Warning (does not prevent submission)
     /// 3: Information (hint shown to the user)
-    /// 4: Fixed (obsolete, only used for v3 of frontend)
     /// 5: Success (Inform the user that something was completed with success)
     /// </remarks>
     [JsonPropertyName("severity")]
@@ -109,19 +105,6 @@ public class ValidationIssueWithSource
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonPropertyName("customTextKey")]
     public string? CustomTextKey { get; set; }
-
-    /// <summary>
-    /// <see cref="CustomTextKey"/> might include some parameters (typically the field value, or some derived value)
-    /// that should be included in error message.
-    /// </summary>
-    /// <example>
-    /// The localized text for the key might be "Date must be between {0} and {1}"
-    /// and the param will provide the dynamical range of allowable dates (eg the reporting period)
-    /// </example>
-    [Obsolete("Use customTextParameters instead")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    [JsonPropertyName("customTextParams")]
-    public List<string>? CustomTextParams { get; set; }
 
     /// <summary>
     /// <see cref="CustomTextKey"/> might include some parameters (typically the field value, or some derived value)

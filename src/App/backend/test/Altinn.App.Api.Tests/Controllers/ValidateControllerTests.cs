@@ -157,7 +157,7 @@ public class ValidateControllerTests
                 Code = "dummy",
                 Description = "dummy",
                 Field = "dummy",
-                Severity = ValidationIssueSeverity.Fixed,
+                Severity = ValidationIssueSeverity.Error,
                 Source = "dummy",
                 NoIncrementalUpdates = true,
             },

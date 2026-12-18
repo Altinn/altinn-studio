@@ -8,7 +8,6 @@ void RegisterCustomAppServices(IServiceCollection services, IConfiguration confi
 {
     // Register your apps custom service implementations here.
     services.AddTransient<IDataProcessor, DataProcessor>();
-    services.AddTransient<IInstanceValidator, InstanceValidator>();
     services.AddTransient<IInstantiationProcessor, InstantiationProcessor>();
     services.AddTransient<IInstantiationValidator, InstantiationValidator>();
 }
