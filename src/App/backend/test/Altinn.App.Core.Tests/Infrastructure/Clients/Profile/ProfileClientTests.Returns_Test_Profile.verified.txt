@@ -1,7 +1,7 @@
 ﻿{
   Activities: [
     {
-      Name: ProfileClient.GetUserProfile,
+      Name: profile.get_by_user_id,
       IdFormat: W3C,
       Tags: [
         {

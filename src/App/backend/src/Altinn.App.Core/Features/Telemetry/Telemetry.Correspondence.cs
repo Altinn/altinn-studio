@@ -12,12 +12,12 @@ partial class Telemetry
 
     internal Activity? StartSendCorrespondenceActivity()
     {
-        return LibraryActivitySource.StartActivity("Correspondence.Send");
+        return LibraryActivitySource.StartActivity("correspondence.send");
     }
 
     internal Activity? StartCorrespondenceStatusActivity(Guid correspondenceId)
     {
-        var activity = LibraryActivitySource.StartActivity("Correspondence.Status");
+        var activity = LibraryActivitySource.StartActivity("correspondence.get_status");
         activity?.AddTag(Labels.CorrespondenceId, correspondenceId);
         return activity;
     }

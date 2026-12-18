@@ -1089,10 +1089,7 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
 
         var telemetrySnapshot = await GetTelemetrySnapshot(numberOfActivities: 1, numberOfMetrics: 0);
 
-        var activity = Assert.Single(
-            telemetrySnapshot.Activities!,
-            a => a.Name == "SerializationService.DeserializeXml"
-        );
+        var activity = Assert.Single(telemetrySnapshot.Activities!, a => a.Name == "serialization.deserialize_xml");
         var activityEvent = Assert.Single(activity.Events, e => e.Name == "exception");
         var tag = Assert.Single(activityEvent.Tags, t => t.Key == "exception.type");
         Assert.Equal("System.InvalidOperationException", tag.Value);

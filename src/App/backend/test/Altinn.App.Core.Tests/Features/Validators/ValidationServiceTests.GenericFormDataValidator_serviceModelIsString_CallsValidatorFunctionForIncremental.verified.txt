@@ -2,7 +2,7 @@
   telemetry: {
     Activities: [
       {
-        Name: Validation.RunValidator,
+        Name: validation.run_validator,
         IdFormat: W3C,
         Tags: [
           {
@@ -24,7 +24,7 @@
         HasParent: true
       },
       {
-        Name: Validation.ValidateIncremental,
+        Name: validation.validate_incremental,
         IdFormat: W3C,
         Tags: [
           {
