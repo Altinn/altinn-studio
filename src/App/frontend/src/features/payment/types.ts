@@ -4,6 +4,7 @@ export enum PaymentStatus {
   Uninitialized = 'Uninitialized',
   Paid = 'Paid',
   Failed = 'Failed',
+  Cancelled = 'Cancelled',
 }
 
 export interface PaymentResponsePayload {

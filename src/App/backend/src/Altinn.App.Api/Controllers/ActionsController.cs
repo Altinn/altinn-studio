@@ -221,7 +221,7 @@ public class ActionsController : ControllerBase
 
         var changes = dataMutator.GetDataElementChanges(initializeAltinnRowId: true);
 
-        await dataMutator.SaveChanges(changes);
+        await dataMutator.SaveChanges(changes, requireInstanceVersion: actionHandler is PaymentUserAction);
 
         var validationIssues = await GetIncrementalValidations(dataMutator, changes, actionRequest.IgnoredValidators);
 

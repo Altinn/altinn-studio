@@ -12,6 +12,7 @@
 | `MissingSignatures` | Error | `validation_errors.missing_signatures` | `signedCount`, `signeeCount`, `minCount`, `dataType` |
 | `InvalidSignatureHash` | Error | `validation_errors.invalid_signature_hash` | `dataElementId`, `filename`, `dataType` |
 | `PaymentNotCompleted` | Error | `validation_errors.payment_not_completed` | none |
+| `PaymentAlreadyCompleted` | Error | `validation_errors.payment_already_completed` | none |
 | `required` | Error | `validation_errors.required` | `field`, `layoutId`, `pageId`, `componentId`, `bindingName`, `pageName`, `componentTitle` |
 | `Xsd` | Error | `validation_errors.xsd` | `schema`, `message`, `path` |
 
@@ -185,6 +186,18 @@ Code `PaymentNotCompleted`, severity Error.
 | nb | Betalingen er ikke fullført. |
 | nn | Betalinga er ikkje fullført. |
 | en | The payment is not complete. |
+
+## `validation_errors.payment_already_completed`
+
+A paid order cannot be changed by going back from the payment task.
+
+Code `PaymentAlreadyCompleted`, severity Error.
+
+| Language | Default text |
+|---|---|
+| nb | Du har allerede betalt. Gå videre for å fullføre. |
+| nn | Du har allereie betalt. Gå vidare for å fullføre. |
+| en | You have already paid. Continue to finish. |
 
 ## `validation_errors.required`
 

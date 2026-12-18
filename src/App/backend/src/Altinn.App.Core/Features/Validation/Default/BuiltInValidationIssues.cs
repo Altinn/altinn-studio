@@ -281,6 +281,25 @@ internal static class BuiltInValidationIssues
     public static ValidationIssue PaymentNotCompleted() =>
         PaymentNotCompletedDefinition.Create(dataElementId: null, field: null, []);
 
+    public static readonly ValidationIssueDefinition PaymentAlreadyCompletedDefinition = new()
+    {
+        Code = "PaymentAlreadyCompleted",
+        Severity = ValidationIssueSeverity.Error,
+        Description = "A paid order cannot be changed by going back from the payment task.",
+        TextResource = new()
+        {
+            Key = "validation_errors.payment_already_completed",
+            Texts = new LocalizedText(
+                nb: "Du har allerede betalt. Gå videre for å fullføre.",
+                nn: "Du har allereie betalt. Gå vidare for å fullføre.",
+                en: "You have already paid. Continue to finish."
+            ),
+        },
+    };
+
+    public static ValidationIssue PaymentAlreadyCompleted() =>
+        PaymentAlreadyCompletedDefinition.Create(dataElementId: null, field: null, []);
+
     // Data model
 
     public static readonly ValidationIssueDefinition RequiredDefinition = new()
@@ -366,6 +385,7 @@ internal static class BuiltInValidationIssues
         MissingSignaturesDefinition,
         InvalidSignatureHashDefinition,
         PaymentNotCompletedDefinition,
+        PaymentAlreadyCompletedDefinition,
         RequiredDefinition,
         XsdValidationDefinition,
     ];

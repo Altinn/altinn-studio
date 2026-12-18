@@ -23,8 +23,18 @@ internal sealed class IntegrationPaymentProcessor : IPaymentProcessor, IEndpoint
 
     private readonly ConcurrentDictionary<string, PaymentStatus> _payments = new();
 
+    private readonly ConcurrentDictionary<string, Barrier> _concurrentCheckouts = new();
+
     public void ConfigureEndpoints(WebApplication app)
     {
+        app.MapPost(
+            "/test/payment/race/{partyId}/{instanceId}",
+            (string partyId, string instanceId) =>
+            {
+                _concurrentCheckouts[$"{partyId}/{instanceId}"] = new Barrier(2);
+                return Results.Ok();
+            }
+        );
         app.MapPost(
             "/test/payment/complete/{paymentId}",
             (string paymentId) =>
@@ -41,6 +51,13 @@ internal sealed class IntegrationPaymentProcessor : IPaymentProcessor, IEndpoint
         CancellationToken cancellationToken = default
     )
     {
+        // Both requests must have read the same empty order before either tries to save the checkout.
+        if (_concurrentCheckouts.TryGetValue(instance.Id, out var barrier))
+        {
+            if (!barrier.SignalAndWait(TimeSpan.FromSeconds(10), cancellationToken))
+                throw new TimeoutException("The second checkout did not arrive.");
+            _concurrentCheckouts.TryRemove(instance.Id, out _);
+        }
         string paymentId = Guid.NewGuid().ToString();
         _payments[paymentId] = PaymentStatus.Created;
         return Task.FromResult(Details(paymentId));

@@ -1,6 +1,7 @@
 import { toast } from 'react-toastify';
 
 import { useInstanceDataQuery } from 'src/core/queries/instance';
+import { useInvalidatePaymentInformation } from 'src/core/queries/payment';
 import {
   useCommitProcessTransition,
   useInvalidateProcessFormData,
@@ -102,6 +103,7 @@ function useProcessNextInternal({ action, beforeProcessNext, onValidationIssues 
 export function useProcessNext({ action }: ProcessNextProps = {}) {
   const onFormSubmitValidation = useOnFormSubmitValidation();
   const showValidationIssues = useShowValidationIssues();
+  const refreshPayment = useInvalidatePaymentInformation(useLaxInstanceId());
   const setIssuesAfterReload = FormStore.validation.useSetIssuesAfterReload();
   const invalidateFormData = useInvalidateProcessFormData();
 
@@ -109,6 +111,11 @@ export function useProcessNext({ action }: ProcessNextProps = {}) {
     action,
     beforeProcessNext: async () => await onFormSubmitValidation(),
     onValidationIssues: async (validationIssues) => {
+      if (action === 'reject' && validationIssues.some((issue) => issue.code === 'PaymentAlreadyCompleted')) {
+        // Back can discover a completed payment before the form does. Offer confirmation on the same page.
+        await refreshPayment();
+        return;
+      }
       if (action === 'sign') {
         // A sign can remove row ids and hidden data from the task's form data in Storage before validation, so the
         // issues are about the form data as Storage now holds it. The form is loaded again, and shows them.

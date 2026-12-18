@@ -119,6 +119,8 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Fixed
 
+- You can go back to change an unpaid order or retry a cancelled payment. After payment, the form keeps the order intact and asks you to continue. Nets orders count as paid only when the full amount has been charged. ([#22565](https://github.com/Altinn/altinn-studio/pull/22565))
+- Two simultaneous Pay requests now return only one checkout. Retrying a free order also keeps a single payment record. ([#22565](https://github.com/Altinn/altinn-studio/pull/22565))
 - Confirming a payment too early no longer leaves the form stuck. The app returns HTTP 409 with `PaymentNotCompleted`, so you can pay and confirm again. Full validation also reports this issue. API clients should refresh the status with `GET /payment` before confirming. ([#22563](https://github.com/Altinn/altinn-studio/pull/22563))
 - The steps that create an instance are retried for at most 30 seconds, instead of a day, except a first service task. If the workflow fails before the instance is ready for use, the app tries to delete the instance, as in v8, when the caller has the `delete` right. `recommendedAction: retryInstanceCreation` confirms that it is deleted. ([#22561](https://github.com/Altinn/altinn-studio/pull/22561))
 - Notifications ordered with `INotificationOrderClient`, or as instantiation notifications:
