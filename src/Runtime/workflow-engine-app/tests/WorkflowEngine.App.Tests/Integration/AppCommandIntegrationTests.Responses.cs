@@ -107,10 +107,7 @@ public sealed partial class AppCommandIntegrationTests
 
         await _client.WaitForWorkflowStatus(workflowId, PersistentItemStatus.Completed);
 
-        var logs = fixture.WireMock.LogEntries;
-        Assert.Single(logs);
-
-        var body = logs[0].RequestMessage.Body;
+        var body = Assert.Single(fixture.WireMock.LogEntries).RequestMessage!.Body;
         Assert.NotNull(body);
 
         await VerifyJson(body).ScrubMembers("workflowId");
