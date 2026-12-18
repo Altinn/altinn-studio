@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="utf-8"?>
+<xsd:schema xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:seres="http://seres.no/xsd/forvaltningsdata" xmlns:xs="http://www.w3.org/2001/XMLSchema" attributeFormDefault="unqualified" elementFormDefault="qualified" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+  <xs:annotation>
+    <xs:documentation>
+      <xsd:attribute name="XSLT-skriptnavn" fixed="SERES_XSD_GEN" />
+      <xsd:attribute name="XSD-generatorversjon" fixed="2.0.17" />
+      <xsd:attribute name="XSLT-prosessor" fixed="SAXON versjon 9.1.0.7" />
+      <xsd:attribute name="generert" fixed="2016-12-14T13:28:58.147+01:00" />
+      <xsd:attribute name="navneromprefix" fixed="http://seres.no/xsd" />
+      <xsd:attribute name="namespace" fixed="http://seres.no/xsd/altinn/test/basic" />
+      <xsd:attribute name="meldingsnavn" fixed="melding" />
+      <xsd:attribute name="domenenavn" fixed="altinn-test" />
+      <xsd:attribute name="modellnavn" fixed="melding-modell" />
+      <xsd:attribute name="metamodellversjon" fixed="1.2" />
+      <xsd:attribute name="guid" fixed="true" />
+      <xsd:attribute name="orid" fixed="false" />
+      <xsd:attribute name="nillable" fixed="true" />
+      <xsd:attribute name="tillat-gjenbruk" fixed="true" />
+      <xsd:attribute name="elementtype" fixed="true" />
+      <xsd:attribute name="forvaltningsdata" fixed="true" />
+      <xsd:attribute name="forvaltningsdata-navnerom" fixed="http://seres.no/xsd/forvaltningsdata" />
+      <xsd:attribute name="saernorske-bokstaver-i-navn" fixed="false" />
+      <xsd:attribute name="ft_guid_som_attributt" fixed="false" />
+      <xsd:attribute name="sem-ref" fixed="false" />
+      <xsd:attribute name="kodebibliotek" fixed="false" />
+      <xsd:attribute name="spraak" fixed="" />
+      <xsd:attribute name="XSD-variant" fixed="Altinn 1.3.1" />
+    </xs:documentation>
+  </xs:annotation>
+  <xs:element name="melding">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="SeresValue" type="SeresType" />
+        <xs:element name="t1" type="stringMinMaxLengthRestrictions" />
+        <xs:element name="t2" type="stringLengthRestrictions" />
+        <xs:element name="t3" type="stringEnumRestrictions" />
+        <xs:element name="t4" type="stringPatternRestrictions" />
+        <xs:element name="n1" type="numberRestrictions" />
+        <xs:element name="n2" type="numberRestrictions2" />
+        <xs:element name="f1" type="numberRestrictionsFractional0" />
+        <xs:element name="f2" type="numberRestrictionsFractional1" />
+        <xs:element name="f3" type="numberRestrictionsFractional2" />
+        <xs:element name="f4" type="numberRestrictionsFractional3" />
+        <xs:element name="f5" type="numberRestrictionsFractional4" />
+        <xs:element name="f6" type="numberRestrictionsFractional5" />
+        <xs:element minOccurs="0" name="c0" type="complexStructure" />
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+  <xs:simpleType seres:elementtype="Datakodeliste" seres:guid="http://seres.no/guid/Kursdomene/Datakodeliste/GeekType/784953" name="SeresType">
+    <xs:restriction base="xs:string">
+      <xs:enumeration seres:elementtype="Datakodeelement" seres:guid="http://seres.no/guid/Kursdomene/Datakodeelement/frontend/784952" value="frontend" />
+      <xs:enumeration seres:elementtype="Datakodeelement" seres:guid="http://seres.no/guid/Kursdomene/Datakodeelement/backend/784951" value="backend" />
+      <xs:enumeration seres:elementtype="Datakodeelement" seres:guid="http://seres.no/guid/Kursdomene/Datakodeelement/other/784950" value="other" />
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="simpleString">
+    <xs:restriction base="xs:string" />
+  </xs:simpleType>
+  <xs:simpleType name="stringMinMaxLengthRestrictions">
+    <xs:restriction base="xs:string">
+      <xs:maxLength value="20" />
+      <xs:minLength value="5" />
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="stringLengthRestrictions">
+    <xs:restriction base="simpleString">
+      <xs:length value="10" />
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="stringEnumRestrictions">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="v1" />
+      <xs:enumeration value="v2" />
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="stringPatternRestrictions">
+    <xs:restriction base="xs:string">
+      <xs:pattern value="^\d\.\d\.\d$" />
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="numberRestrictions">
+    <xs:restriction base="xs:decimal">
+      <xs:totalDigits value="10" />
+      <xs:maxInclusive value="100" />
+      <xs:minInclusive value="-100.3" />
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="numberRestrictions2">
+    <xs:restriction base="xs:decimal">
+      <xs:totalDigits value="10" />
+      <xs:maxExclusive value="100.5" />
+      <xs:minExclusive value="-100" />
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="numberRestrictionsFractional0">
+    <xs:restriction base="xs:decimal">
+      <xs:fractionDigits value="0" />
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="numberRestrictionsFractional1">
+    <xs:restriction base="xs:decimal">
+      <xs:fractionDigits value="1" />
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="numberRestrictionsFractional2">
+    <xs:restriction base="xs:decimal">
+      <xs:fractionDigits value="2" />
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="numberRestrictionsFractional3">
+    <xs:restriction base="xs:decimal">
+      <xs:fractionDigits value="3" />
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="numberRestrictionsFractional4">
+    <xs:restriction base="xs:decimal">
+      <xs:fractionDigits value="4" />
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="numberRestrictionsFractional5">
+    <xs:restriction base="xs:decimal">
+      <xs:fractionDigits value="5" />
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="complexStructure">
+    <xs:restriction base="stringLengthRestrictions">
+      <xs:pattern value="^\d+$" />
+    </xs:restriction>
+  </xs:simpleType>
+</xsd:schema>

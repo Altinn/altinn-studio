@@ -13,10 +13,6 @@ public class JsonSchemaToXmlSchemaConverter : IJsonSchemaToXmlSchemaConverter
 {
     private readonly IJsonSchemaNormalizer _normalizer;
 
-    private JsonSchema _jsonSchema;
-    private IJsonSchemaConverterStrategy _strategy;
-    private XmlSchema _xmlSchema;
-
     /// <summary>
     /// Creates an instance of this class providing a normalizer that normalizes and simplifies
     /// the json structure before converting it to a xml schema.
@@ -29,21 +25,9 @@ public class JsonSchemaToXmlSchemaConverter : IJsonSchemaToXmlSchemaConverter
     /// <inheritdoc/>
     public XmlSchema Convert(JsonSchema schema)
     {
-        _jsonSchema = _normalizer.Normalize(schema);
-        _strategy = JsonSchemaConverterStrategyFactory.SelectStrategy(_jsonSchema);
-        ConvertUsingStrategy();
-        return _xmlSchema;
-    }
-
-    /// <summary>
-    /// Use the selected strategy to convert the Json Schema to Xml Schema
-    /// </summary>
-    private void ConvertUsingStrategy()
-    {
-        var analyzer = _strategy.GetAnalyzer();
-        var converter = _strategy.GetConverter();
-
-        JsonSchemaXsdMetadata result = analyzer.AnalyzeSchema(_jsonSchema);
-        _xmlSchema = converter.Convert(_jsonSchema, result);
+        JsonSchema jsonSchema = _normalizer.Normalize(schema);
+        IJsonSchemaConverterStrategy strategy = JsonSchemaConverterStrategyFactory.SelectStrategy(jsonSchema);
+        JsonSchemaXsdMetadata metadata = strategy.GetAnalyzer().AnalyzeSchema(jsonSchema);
+        return strategy.GetConverter().Convert(jsonSchema, metadata);
     }
 }
