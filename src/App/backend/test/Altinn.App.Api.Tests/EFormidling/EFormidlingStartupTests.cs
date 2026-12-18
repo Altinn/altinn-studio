@@ -40,7 +40,7 @@ public sealed class EFormidlingStartupTests : IDisposable
     }
 
     [Theory]
-    [InlineData(RuntimeRequirements.LocalEnvironment, "The app uses eFormidling, which local does not supply.")]
+    [InlineData(RuntimeRequirements.LocalEnvironment, "The app uses eFormidling, which a local run does not have.")]
     [InlineData("tt02", $"{BaseUrlKey} has no value.")]
     public async Task An_App_Whose_EFormidling_Task_Is_On_Is_Refused_Where_The_Runtime_Has_No_Address(
         string environment,

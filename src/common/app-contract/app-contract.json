@@ -12,7 +12,7 @@
     "runtimeVersions": [
       {
         "runtimeVersion": 9,
-        "libraryVersions": { "from": "9.0.0-rc.1", "before": "10.0.0-0" }
+        "libraryVersions": { "from": "9.0.0-preview.19", "before": "10.0.0-0" }
       }
     ]
   }

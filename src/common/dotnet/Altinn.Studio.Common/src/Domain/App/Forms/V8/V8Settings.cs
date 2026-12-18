@@ -82,6 +82,12 @@ static class V8Settings
     public const string AccessTokenSettingsSection = "AccessTokenSettings";
 
     /// <summary>
+    /// The address of the old PDF service. The libraries stopped reading it when that service went, in v8, but the
+    /// template kept it.
+    /// </summary>
+    public static AppSetting<string> ApiPdfEndpoint { get; } = AppSetting.Text("PlatformSettings:ApiPdfEndpoint");
+
+    /// <summary>
     /// What the keys of the OpenTelemetry SDK's own settings start with, ignoring case. The SDK reads them from the root
     /// of the configuration, where they are usually environment variables.
     /// </summary>

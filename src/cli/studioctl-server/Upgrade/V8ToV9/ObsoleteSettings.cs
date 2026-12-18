@@ -5,8 +5,9 @@ namespace Altinn.Studio.Cli.Upgrade.V8ToV9;
 
 /// <summary>
 /// Removes the settings v9 no longer reads because it always does what they turned on. An app that had one of them off
-/// gets the behavior it had turned off, so the finding says what to look at. <see cref="RuntimeSettings"/> removes
-/// the settings v9 takes from the runtime.
+/// gets the behavior it had turned off, so the finding says what to look at. Also removes the address of the old PDF
+/// service, which no version reads any more. <see cref="RuntimeSettings"/> removes the settings v9 takes from the
+/// runtime.
 /// </summary>
 internal sealed class ObsoleteSettings : IMigration
 {
@@ -34,6 +35,18 @@ internal sealed class ObsoleteSettings : IMigration
                     "always refuses changes through the app APIs to a data type's data outside the tasks it is bound to",
                     "If the app writes such data in another task, fix a data binding that points at another task's data model, or, if that task writes it on purpose, add the task to the data type's taskIds in applicationmetadata.json."
                 );
+
+                // Whatever it says, nothing reads it, and the section it leaves empty goes with it.
+                var pdf = V8Settings.ApiPdfEndpoint;
+                _ = parser.TryParse(pdf, out var pdfValue, out _);
+                if (writer.RemoveWithEmptiedSections([pdf]))
+                    run.Report(
+                        Finding.Changed(
+                            "settings.unread",
+                            $"Removed {pdf.Key} from {file.Path}: no version of the libraries reads it since the old PDF service was removed.",
+                            [new Evidence(file.Path, pdfValue?.Range.Start.Line ?? 0, pdf.Key)]
+                        )
+                    );
 
                 // A switch that was not on, or that says something else than on or off, turned off what v9 always
                 // does.
