@@ -205,9 +205,44 @@ public sealed class HealthPathsTests : IDisposable
         Assert.Equal(HttpStatusCode.OK, await StatusOf(client, "/health"));
     }
 
+    /// <summary>
+    /// An app that sets up its own pipeline instead of <c>UseAltinnAppCommonConfiguration</c> answers the three paths
+    /// all the same, ahead of its own routes such as <c>{org}/{app}</c>. Its own <c>/health</c> stays its own, and
+    /// runs every check, the libraries' too.
+    /// </summary>
+    [Fact]
+    public async Task EveryPath_IsAnswered_WithTheAppsOwnPipeline()
+    {
+        await using WebApplication app = await Start(
+            _platformHostName,
+            configurePipeline: app =>
+            {
+                app.UseHealthChecks("/health");
+                app.MapControllers();
+            }
+        );
+        using HttpClient client = ClientFor(app);
+
+        Assert.Equal(
+            [
+                HttpStatusCode.OK,
+                HttpStatusCode.ServiceUnavailable,
+                HttpStatusCode.OK,
+                HttpStatusCode.ServiceUnavailable,
+            ],
+            await StatusOf(client, _paths)
+        );
+
+        RuntimeDirectoryTestEnvironment.WriteAppCodes(_runtimeDirectory);
+        RuntimeDirectoryTestEnvironment.WriteMaskinportenClient(_runtimeDirectory);
+        await ReadyTurns(client, HttpStatusCode.OK);
+        Assert.Equal(_paths.Select(_ => HttpStatusCode.OK), await StatusOf(client, _paths));
+    }
+
     private async Task<WebApplication> Start(
         string hostName,
-        Action<IServiceCollection>? registerCustomAppServices = null
+        Action<IServiceCollection>? registerCustomAppServices = null,
+        Action<WebApplication>? configurePipeline = null
     )
     {
         RuntimeDirectoryTestEnvironment.WriteEnvironmentConfiguration(
@@ -224,7 +259,8 @@ public sealed class HealthPathsTests : IDisposable
                 new("urls", "http://127.0.0.1:0"),
                 new("GeneralSettings:DisableLocaltestValidation", "true"),
             ],
-            registerCustomAppServices: registerCustomAppServices
+            registerCustomAppServices: registerCustomAppServices,
+            configurePipeline: configurePipeline
         );
         await app.StartAsync();
         return app;

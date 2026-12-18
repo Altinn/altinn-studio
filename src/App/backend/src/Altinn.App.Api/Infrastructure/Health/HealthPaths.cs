@@ -1,5 +1,8 @@
+using Altinn.App.Api.Extensions;
 using Altinn.App.Core.Internal.ProvisionedSecrets;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.AspNetCore.Http.Features;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 
 namespace Altinn.App.Api.Infrastructure.Health;
@@ -51,27 +54,55 @@ internal static class HealthPaths
     /// Adds the libraries' health checks, which only <see cref="Startup"/> and <see cref="Ready"/> run.
     /// </summary>
     /// <param name="services">The app's services.</param>
-    internal static void AddHealthChecks(IServiceCollection services) =>
+    private static void AddHealthChecks(IServiceCollection services) =>
         services
             .AddHealthChecks()
             .AddCheck<StartedHealthCheck>("started", tags: [StartupTag])
             .AddCheck<ProvisionedSecretsHealthCheck>("provisioned_secrets", tags: [ReadinessTag]);
 
     /// <summary>
-    /// Maps <see cref="Startup"/>, <see cref="Ready"/> and <see cref="Live"/> as endpoints, which a route such as
-    /// <c>{org}/{app}</c> cannot take.
+    /// Adds the libraries' health checks, and answers <see cref="Startup"/>, <see cref="Ready"/> and
+    /// <see cref="Live"/> through <see cref="ProbesStartupFilter"/>.
     /// </summary>
-    /// <param name="endpoints">The app's endpoints.</param>
-    internal static void Map(IEndpointRouteBuilder endpoints)
+    /// <param name="services">The app's services.</param>
+    internal static void Add(IServiceCollection services)
     {
-        endpoints.MapHealthChecks(Startup, Runs(check => check.Tags.Contains(StartupTag)));
-        endpoints.MapHealthChecks(
+        AddHealthChecks(services);
+        services.TryAddEnumerable(ServiceDescriptor.Transient<IStartupFilter, ProbesStartupFilter>());
+    }
+
+    /// <summary>
+    /// Answers <see cref="Startup"/>, <see cref="Ready"/> and <see cref="Live"/> ahead of the app's own middleware, so
+    /// every app answers them whatever its pipeline, and no route of the app, such as <c>{org}/{app}</c>, takes them.
+    /// </summary>
+    /// <param name="app">The app.</param>
+    internal static void UseProbes(IApplicationBuilder app)
+    {
+        // Probes are not traffic: the trace instrumentation leaves them out, and this keeps them out of the request
+        // metrics, whatever middleware the app adds.
+        app.Use(
+            (context, next) =>
+            {
+                if (ServiceCollectionExtensions.IsProbe(context.Request))
+                {
+                    var metrics = context.Features.Get<IHttpMetricsTagsFeature>();
+                    if (metrics is not null)
+                    {
+                        metrics.MetricsDisabled = true;
+                    }
+                }
+
+                return next(context);
+            }
+        );
+        app.UseHealthChecks(Startup, Runs(check => check.Tags.Contains(StartupTag)));
+        app.UseHealthChecks(
             Ready,
             Runs(check =>
                 check.Tags.Contains(StartupTag) || check.Tags.Contains(ReadinessTag) || check.Tags.Contains(AppReadyTag)
             )
         );
-        endpoints.MapHealthChecks(Live, Runs(check => check.Tags.Contains(AppLiveTag)));
+        app.UseHealthChecks(Live, Runs(check => check.Tags.Contains(AppLiveTag)));
     }
 
     /// <summary>
@@ -86,6 +117,19 @@ internal static class HealthPaths
 
     private static HealthCheckOptions Runs(Func<HealthCheckRegistration, bool> predicate) =>
         new() { Predicate = predicate };
+}
+
+/// <summary>
+/// Puts <see cref="HealthPaths.UseProbes"/> in front of the app's own pipeline.
+/// </summary>
+internal sealed class ProbesStartupFilter : IStartupFilter
+{
+    public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) =>
+        app =>
+        {
+            HealthPaths.UseProbes(app);
+            next(app);
+        };
 }
 
 /// <summary>
