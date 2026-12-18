@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Altinn.App.Api.Tests.Data;
+using Altinn.App.Api.Tests.Data.apps.tdd.contributer_restriction.models;
 using Altinn.App.Api.Tests.Mocks;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Models;
@@ -15,7 +16,8 @@ namespace Altinn.App.Api.Tests.Controllers;
 
 /// <summary>
 /// A service task can save while its page loads. The save replaces data that the page's request is about to read at
-/// the version the instance listed, which Storage refuses.
+/// the version the instance listed, which Storage refuses, and the request reads everything again. So bootstrap saves
+/// what the read hooks changed only after all its reads.
 /// </summary>
 public class InstanceReadConflictTests : ApiTestBase
 {
@@ -74,7 +76,8 @@ public class InstanceReadConflictTests : ApiTestBase
     public async Task BootstrapForm_DataSavedBeforeValidatorReadsIt_SavesReadHookChangesOnce()
     {
         var validator = new AttachmentValidator(onFirstRun: () => SaveBeforeNextReadOf(_attachmentGuid));
-        var readHook = new OpenedTimeReadHook();
+        int runs = 0;
+        var readHook = new ReadHook((instance, _) => instance.DataValues = new() { ["opened"] = $"run {++runs}" });
         OverrideServicesForThisTest = services =>
         {
             services.AddSingleton<IValidator>(validator);
@@ -88,6 +91,60 @@ public class InstanceReadConflictTests : ApiTestBase
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(2, readHook.Runs);
         Assert.Equal(1, _storageMetadata.AggregateMutationRequestCount);
+    }
+
+    [Fact]
+    public async Task BootstrapForm_ElementOnlyValidatorsRead_StaysAsStored()
+    {
+        var draftGuid = Guid.NewGuid();
+        var draft = new DataElement
+        {
+            Id = draftGuid.ToString(),
+            InstanceGuid = _instanceGuid.ToString(),
+            DataType = "userInteractionUnspecified",
+            ContentType = "application/xml",
+        };
+        // Saved by an earlier version of the app, with a field the model has since dropped
+        const string storedXml =
+            "<Skjema><melding><name>Ada</name><reference>123</reference><toggle>true</toggle></melding></Skjema>";
+        string blobPath = TestData.GetDataBlobPath(Org, App, InstanceOwnerPartyId, _instanceGuid, draftGuid);
+        await File.WriteAllTextAsync(
+            TestData.GetDataElementPath(Org, App, InstanceOwnerPartyId, _instanceGuid, draftGuid),
+            JsonSerializer.Serialize(draft, JsonSerializerOptions.Web)
+        );
+        await File.WriteAllTextAsync(blobPath, storedXml);
+        using HttpClient client = GetRootedUserClient(Org, App, userId: 1337, InstanceOwnerPartyId);
+
+        using HttpResponseMessage response = await client.GetAsync($"{_instanceUrl}/bootstrap-form/Task_1");
+
+        OutputHelper.WriteLine(await response.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(2, _storageMetadata.ContentReadCount);
+        Assert.Equal(storedXml, await File.ReadAllTextAsync(blobPath));
+    }
+
+    [Fact]
+    public async Task BootstrapForm_ReadHookSetsEmptyXmlText_ValidatesDataAsStored()
+    {
+        var readHook = new ReadHook(
+            (_, data) => ((Skjema)data).Melding!.TagWithAttribute = new TagWithAttribute { value = "" }
+        );
+        OverrideServicesForThisTest = services => services.AddSingleton<IDataProcessor>(readHook);
+        using HttpClient client = GetRootedUserClient(Org, App, userId: 1337, InstanceOwnerPartyId);
+
+        using HttpResponseMessage response = await client.GetAsync($"{_instanceUrl}/bootstrap-form/Task_1");
+
+        string body = await response.Content.ReadAsStringAsync();
+        OutputHelper.WriteLine(body);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using JsonDocument form = JsonDocument.Parse(body);
+        JsonElement dataModel = form.RootElement.GetProperty("dataModels").GetProperty("default");
+        JsonElement message = dataModel.GetProperty("initialData").GetProperty("melding");
+        Assert.Equal(JsonValueKind.Null, message.GetProperty("tag-with-attribute").ValueKind);
+        Assert.DoesNotContain(
+            dataModel.GetProperty("initialValidationIssues").EnumerateArray(),
+            issue => issue.GetProperty("source").GetString() == "DataAnnotations"
+        );
     }
 
     [Fact]
@@ -110,15 +167,14 @@ public class InstanceReadConflictTests : ApiTestBase
             dataElementId
         );
 
-    private sealed class OpenedTimeReadHook : IDataProcessor
+    private sealed class ReadHook(Action<Instance, object> onRead) : IDataProcessor
     {
         public int Runs { get; private set; }
 
         public Task ProcessDataRead(Instance instance, Guid? dataId, object data, string? language)
         {
             Runs++;
-            instance.DataValues ??= [];
-            instance.DataValues["opened"] = $"run {Runs}";
+            onRead(instance, data);
             return Task.CompletedTask;
         }
 
