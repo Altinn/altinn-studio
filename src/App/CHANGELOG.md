@@ -35,12 +35,15 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
   - request counts are those of the kept traces: count with metrics
   - request names start with `/`, as in `POST /{org}/{app}/instances`
   - the role name stays the app's name
+- The preview of a `pdf` or `subformPdf` task uses the service owner's rights, as the stored PDF does, when the user may read the stored PDFs (`ref-data-as-pdf`). `authContext` still answers for the task the instance is in. Other previews, such as the preview button in a form task, still use the user's rights. ([#22259](https://github.com/Altinn/altinn-studio/issues/22259))
+- Breaking: the `PdfController` constructor takes an `IAppMetadata` and an `IDataElementAccessChecker`. Pass both if your code creates or extends the controller. ([#22259](https://github.com/Altinn/altinn-studio/issues/22259))
 
 ### Fixed
 
 - `altinn.app_lib.processes.ended` and `altinn.app_lib.processes.duration` record each process end again, and `altinn.app_lib.processes.started` no longer counts an instantiation that then fails. ([#20672](https://github.com/Altinn/altinn-studio/issues/20672))
 - `altinn.app_lib.data.patched` counts form data patches, with `error.type` on the ones that fail. It had recorded nothing since 8.5. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 - A request's span carries the instance's `altinn.instance.guid`, so searching traces by instance also finds the request that worked on it. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
+- Rendering a PDF no longer saves what `ProcessDataRead` changed in a subform entry. ([#22259](https://github.com/Altinn/altinn-studio/issues/22259))
 
 ### Removed
 

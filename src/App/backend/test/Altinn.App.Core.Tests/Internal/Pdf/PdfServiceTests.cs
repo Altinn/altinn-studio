@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Features;
@@ -204,6 +205,39 @@ public class PdfServiceTests
         // The diagnostic content is copied onto the exception, so disposing the response does not empty it.
         Assert.Equal("pdf generator exploded", thrown.Data["responseContent"]);
         Assert.Equal(nameof(HttpStatusCode.RequestTimeout), thrown.Data["responseStatusCode"]);
+    }
+
+    [Fact]
+    public async Task GeneratePdf_SendsTheRenderCookieForTheAppsHost()
+    {
+        string? requestBody = null;
+        DelegatingHandlerStub delegatingHandler = new(
+            async (HttpRequestMessage request, CancellationToken token) =>
+            {
+                requestBody = await request.Content!.ReadAsStringAsync(token);
+                return new HttpResponseMessage { StatusCode = HttpStatusCode.OK, Content = new StringContent("PDF") };
+            }
+        );
+        var pdfGeneratorClient = new PdfGeneratorClient(
+            new Mock<ILogger<PdfGeneratorClient>>().Object,
+            new HttpClient(delegatingHandler),
+            _pdfGeneratorSettingsOptions,
+            _platformSettingsOptions,
+            CreateAuthenticationTokenResolver(TestAuthentication.GetUserToken()).Object
+        );
+
+        await pdfGeneratorClient.GeneratePdf(
+            new Uri("https://org.apps.example/appId/instance/instanceId"),
+            CancellationToken.None
+        );
+
+        using JsonDocument request = JsonDocument.Parse(requestBody!);
+        JsonElement cookie = Assert.Single(
+            request.RootElement.GetProperty("cookies").EnumerateArray(),
+            cookie => cookie.GetProperty("name").GetString() == PdfGeneratorClient.RenderCookieName
+        );
+        Assert.Equal("true", cookie.GetProperty("value").GetString());
+        Assert.Equal("org.apps.example", cookie.GetProperty("domain").GetString());
     }
 
     [Fact]
