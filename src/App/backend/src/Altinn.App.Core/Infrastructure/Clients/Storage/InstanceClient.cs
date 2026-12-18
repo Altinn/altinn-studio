@@ -217,7 +217,6 @@ internal sealed class InstanceClient : IInstanceClient, IInstanceClientWithStora
         );
 
         string processStateString = JsonConvert.SerializeObject(processState);
-        _logger.LogInformation($"update process state: {processStateString}");
 
         StringContent httpContent = new(processStateString, Encoding.UTF8, "application/json");
         using HttpResponseMessage response = await _client.PutAsync(
@@ -283,7 +282,6 @@ internal sealed class InstanceClient : IInstanceClient, IInstanceClientWithStora
 
         var update = new ProcessStateUpdate { State = processState, Events = events };
         string updateString = JsonConvert.SerializeObject(update);
-        _logger.LogInformation($"update process state: {updateString}");
 
         StringContent httpContent = new(updateString, Encoding.UTF8, "application/json");
         using HttpResponseMessage response = await SendStorageRequest(
@@ -358,9 +356,7 @@ internal sealed class InstanceClient : IInstanceClient, IInstanceClientWithStora
             return CreateInstanceResult(createdInstance, response);
         }
 
-        _logger.LogError(
-            $"Unable to create instance {response.StatusCode} - {await response.Content.ReadAsStringAsync(CancellationToken.None)}"
-        );
+        _logger.LogError("Creating an instance failed with status code {StatusCode}", response.StatusCode);
         throw await PlatformHttpException.Create(response, cancellationToken);
     }
 

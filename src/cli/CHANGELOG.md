@@ -30,6 +30,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
     - removes the argument from `LayoutEvaluator.RemoveHiddenData`, `GetCleanAccessor`, `RemoveField` and `RemoveDataField`
     - lists calls that kept hidden rows, such as `SetToNull` or `GetCleanAccessor()` without an argument, for you to check, since row indexes change
 - `studioctl app upgrade v9` lists where an app uses the components `SimpleTable` and `AddToList`, which v9 no longer has, and says what to replace them with. ([#22046](https://github.com/Altinn/altinn-studio/issues/22046))
+- `studioctl app upgrade v9` removes `UseOpenTelemetry`, `UseOpenTelemetryCollector`, `OTEL_*` and the `ApplicationInsights` settings from `appsettings*.json`, deletes unused `Microsoft.ApplicationInsights` usings, and reports other code that uses the Application Insights SDK or `UseOtlpExporter()`, with what to use instead. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 
 ### Changed
 

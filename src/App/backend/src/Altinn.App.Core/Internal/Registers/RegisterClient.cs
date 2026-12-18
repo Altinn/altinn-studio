@@ -132,11 +132,9 @@ internal sealed class RegisterClient : IRegisterClient
         }
         else
         {
-            var errorMessage = await response.Content.ReadAsStringAsync(cancellationToken);
             _logger.LogError(
-                "Getting partylist from party IDs failed with statuscode {StatusCode} and error message: {ErrorMessage}",
-                response.StatusCode,
-                errorMessage
+                "Getting the party list for party IDs failed with status code {StatusCode}",
+                response.StatusCode
             );
             throw new ServiceException(HttpStatusCode.Unauthorized, "Unauthorized for party");
         }

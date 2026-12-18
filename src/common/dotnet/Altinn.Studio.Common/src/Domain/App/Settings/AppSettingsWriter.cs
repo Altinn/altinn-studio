@@ -48,6 +48,43 @@ sealed class AppSettingsWriter
     }
 
     /// <summary>
+    /// Removes a key with whatever the file gives it, such as a whole section, and every key under it, however they
+    /// are written, nested or flattened. Returns whether the file gave the key or a key under it anything.
+    /// </summary>
+    /// <param name="key">The configuration key, with <c>:</c> between a section and what is in it.</param>
+    public bool RemoveAll(string key)
+    {
+        SerializationCompat.ThrowIfNull(key, nameof(key));
+        return RemoveAll(_document.Root, null, key);
+    }
+
+    private bool RemoveAll(NanoJsonValue container, string? prefix, string key)
+    {
+        bool removed = false;
+        foreach (NanoJsonProperty property in container.EnumerateObject())
+        {
+            string written = prefix is null ? property.Name : prefix + ":" + property.Name;
+            if (
+                string.Equals(written, key, StringComparison.OrdinalIgnoreCase)
+                || written.StartsWith(key + ":", StringComparison.OrdinalIgnoreCase)
+            )
+            {
+                _edit.Json.Remove(container, property);
+                removed = true;
+            }
+            else if (
+                property.Value.Type == NanoJsonType.Object
+                && key.StartsWith(written + ":", StringComparison.OrdinalIgnoreCase)
+            )
+            {
+                removed |= RemoveAll(property.Value, written, key);
+            }
+        }
+
+        return removed;
+    }
+
+    /// <summary>
     /// Sets a flag setting in place when already written, or adds it to its section (creating missing sections as
     /// nested objects). Returns <c>false</c> without changing the edit when an ancestor section is repeated or is not a
     /// JSON object.

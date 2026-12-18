@@ -25,6 +25,7 @@ public class AltinnPartyClientTest
     private const string PlatformAccessToken = "platform-access-token";
     private const string SubscriptionKey = "subscription-key";
     private const string ApiRegisterEndpoint = "https://localhost/api/v1/";
+    private const string NationalIdentityNumber = "01017512345";
 
     [Fact]
     public async Task GetParty_OK_CallsCorrectUrl_SetsCorrectHeaders()
@@ -125,21 +126,40 @@ public class AltinnPartyClientTest
     {
         // Arrange
         var fixture = Fixture.Create();
-        fixture
-            .HttpMessageHandlerMock.Protected()
-            .Setup<Task<HttpResponseMessage>>(
-                "SendAsync",
-                ItExpr.IsAny<HttpRequestMessage>(),
-                ItExpr.IsAny<CancellationToken>()
-            )
-            .ReturnsAsync(new HttpResponseMessage(HttpStatusCode.BadRequest));
+        fixture.RespondWith(HttpStatusCode.BadRequest, NationalIdentityNumber);
 
         // Act
-        var act = async () => await fixture.Client.LookupParty(new PartyLookup());
+        var act = async () => await fixture.Client.LookupParty(new PartyLookup { Ssn = NationalIdentityNumber });
 
         // Assert
         await Assert.ThrowsAsync<PlatformHttpException>(act);
-        fixture.LoggerMock.VerifyCall(LogLevel.Error, "failed with statuscode", Times.Once());
+        fixture.LoggerMock.VerifyCall(
+            LogLevel.Error,
+            "Looking up a party by national identity number failed with status code BadRequest",
+            Times.Once()
+        );
+        fixture.LoggerMock.VerifyCall(LogLevel.Error, NationalIdentityNumber, Times.Never());
+    }
+
+    [Fact]
+    public async Task GetPartyIdByUrn_Error_Logs_The_Urns_Type_Without_Its_Value()
+    {
+        // Arrange
+        var fixture = Fixture.Create();
+        fixture.RespondWith(HttpStatusCode.BadRequest, NationalIdentityNumber);
+
+        // Act
+        var act = async () =>
+            await fixture.Client.GetPartyIdByUrn($"urn:altinn:person:identifier-no:{NationalIdentityNumber}");
+
+        // Assert
+        await Assert.ThrowsAsync<PlatformHttpException>(act);
+        fixture.LoggerMock.VerifyCall(
+            LogLevel.Error,
+            "a URN of type urn:altinn:person:identifier-no failed",
+            Times.Once()
+        );
+        fixture.LoggerMock.VerifyCall(LogLevel.Error, NationalIdentityNumber, Times.Never());
     }
 
     private sealed record Fixture(
@@ -148,6 +168,17 @@ public class AltinnPartyClientTest
         Mock<ILogger<AltinnPartyClient>> LoggerMock
     )
     {
+        /// <summary>Answers every request with <paramref name="statusCode"/> and a body that repeats <paramref name="body"/>.</summary>
+        public void RespondWith(HttpStatusCode statusCode, string body) =>
+            HttpMessageHandlerMock
+                .Protected()
+                .Setup<Task<HttpResponseMessage>>(
+                    "SendAsync",
+                    ItExpr.IsAny<HttpRequestMessage>(),
+                    ItExpr.IsAny<CancellationToken>()
+                )
+                .ReturnsAsync(() => new HttpResponseMessage(statusCode) { Content = new StringContent(body) });
+
         public static Fixture Create(
             string userToken = UserToken,
             string platformAccessToken = PlatformAccessToken,
