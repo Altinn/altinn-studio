@@ -540,7 +540,6 @@ namespace Altinn.App.Core.Extensions
         public static int? GetUserIdAsInt(this System.Security.Claims.ClaimsPrincipal? user) { }
         public static string? GetUserOrOrgId(this System.Security.Claims.ClaimsPrincipal user) { }
     }
-    public static class ConfigurationBuilderExtensions { }
     public static class DataProtectionConfiguration
     {
         public static void ConfigureDataProtection(this Microsoft.Extensions.DependencyInjection.IServiceCollection services) { }
@@ -3720,16 +3719,6 @@ namespace Altinn.App.Core.Internal.Registers
     public interface IPersonClient
     {
         System.Threading.Tasks.Task<Altinn.Platform.Register.Models.Person?> GetPerson(string nationalIdentityNumber, string lastName, Altinn.App.Core.Features.StorageAuthenticationMethod? authenticationMethod = null, System.Threading.CancellationToken cancellationToken = default);
-    }
-}
-namespace Altinn.App.Core.Internal.Secrets
-{
-    public interface ISecretsClient
-    {
-        System.Threading.Tasks.Task<byte[]> GetCertificate(string certificateName);
-        System.Threading.Tasks.Task<Microsoft.Azure.KeyVault.WebKey.JsonWebKey> GetKey(string keyName);
-        Microsoft.Azure.KeyVault.KeyVaultClient GetKeyVaultClient();
-        System.Threading.Tasks.Task<string> GetSecret(string secretName);
     }
 }
 namespace Altinn.App.Core.Internal.Sign

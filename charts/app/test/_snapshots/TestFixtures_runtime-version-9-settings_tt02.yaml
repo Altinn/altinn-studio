@@ -177,29 +177,37 @@ spec:
           volumeMounts:
             - name: datakeys
               mountPath: /mnt/keys
-            - name: runtime-directory
-              mountPath: /mnt/altinn-runtime
+            # One volume for each subdirectory of the runtime directory, since a projected volume cannot put the whole
+            # of a Secret into a subdirectory, and a mount inside a read-only volume needs a mount point there.
+            - name: runtime-config
+              mountPath: /mnt/altinn-runtime/runtime-config
+              readOnly: true
+            - name: app-secrets
+              mountPath: /mnt/altinn-runtime/app-secrets
+              readOnly: true
+            - name: provisioned-secrets
+              mountPath: /mnt/altinn-runtime/provisioned-secrets
               readOnly: true
             # The root file system is read-only, and .NET and ASP.NET Core write temporary files here.
             - name: tmp
               mountPath: /tmp
           startupProbe:
             httpGet:
-              path: /health
+              path: /health/startup
               port: http
             failureThreshold: 30
             periodSeconds: 10
             timeoutSeconds: 5
           readinessProbe:
             httpGet:
-              path: /health
+              path: /health/ready
               port: http
             failureThreshold: 3
             periodSeconds: 3
             timeoutSeconds: 3
           livenessProbe:
             httpGet:
-              path: /health
+              path: /health/live
               port: http
             failureThreshold: 3
             periodSeconds: 10
@@ -215,36 +223,30 @@ spec:
         # container's memory limit.
         - name: tmp
           emptyDir: {}
-        - name: runtime-directory
-          projected:
-            sources:
-              # Runtime version 9's runtime configuration, from infra/runtime/apps-config. Not optional, so an app
-              # whose cluster lacks it does not start.
-              - configMap:
-                  name: runtime-version-9-runtime-configuration
-                  items:
-                    - key: 10-common.json
-                      path: runtime-config/10-common.json
-                    - key: 20-environment.json
-                      path: runtime-config/20-environment.json
-              # The runtime operator writes the app's secrets. Not optional, so a new app's pods start only once
-              # the operator has written them.
-              - secret:
-                  name: ttd-runtime-version-9-settings-deployment-app-secrets
-                  items:
-                    - key: secrets.json
-                      path: app-secrets/secrets.json
-              - secret:
-                  name: ttd-runtime-version-9-settings-deployment-secrets
-                  items:
-                    - key: app-codes.json
-                      path: provisioned-secrets/app-codes.json
-              - secret:
-                  name: ttd-runtime-version-9-settings-deployment-secrets
-                  optional: true
-                  items:
-                    - key: maskinporten-settings.json
-                      path: provisioned-secrets/maskinporten-settings.json
+        # Runtime version 9's runtime configuration, from infra/runtime/apps-config. Not optional, so an app whose
+        # cluster lacks it does not start.
+        - name: runtime-config
+          configMap:
+            name: runtime-version-9-runtime-configuration
+            items:
+              - key: 10-common.json
+                path: 10-common.json
+              - key: 20-environment.json
+                path: 20-environment.json
+        # The runtime operator writes the app's secrets. Not optional, so a new app's pods start only once the
+        # operator has written them.
+        - name: app-secrets
+          secret:
+            secretName: ttd-runtime-version-9-settings-deployment-app-secrets
+            items:
+              - key: secrets.json
+                path: secrets.json
+        # Every file the runtime operator writes into the app's Secret: the ones the app libraries host, and the
+        # settings of each service the platform provisioned for the app, such as a database, which the app reads as
+        # configuration. A new service needs no change here.
+        - name: provisioned-secrets
+          secret:
+            secretName: ttd-runtime-version-9-settings-deployment-secrets
 ---
 # Source: deployment/templates/horizontalPodAutoscaler.yaml
 apiVersion: autoscaling/v2

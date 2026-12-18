@@ -10,7 +10,8 @@ public static class AppBuilder
         WebApplicationBuilder? builder = default,
         IEnumerable<KeyValuePair<string, string?>>? configData = default,
         Action<IServiceCollection>? registerCustomAppServices = default,
-        Action<IServiceCollection>? overrideAltinnAppServices = default
+        Action<IServiceCollection>? overrideAltinnAppServices = default,
+        Action<WebApplication>? configurePipeline = default
     )
     {
         // Follow the generated app startup order, with an additional test-only override callback
@@ -51,9 +52,16 @@ public static class AppBuilder
         // 5. ConfigureAppWebHost
         Api.Extensions.WebHostBuilderExtensions.ConfigureAppWebHost(builder.WebHost, []);
 
-        // 6. UseAltinnAppCommonConfiguration
+        // 6. UseAltinnAppCommonConfiguration, or the app's own pipeline
         var app = builder.Build();
-        Api.Extensions.WebApplicationBuilderExtensions.UseAltinnAppCommonConfiguration(app);
+        if (configurePipeline is null)
+        {
+            Api.Extensions.WebApplicationBuilderExtensions.UseAltinnAppCommonConfiguration(app);
+        }
+        else
+        {
+            configurePipeline(app);
+        }
 
         return app;
     }

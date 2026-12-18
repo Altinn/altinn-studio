@@ -29,7 +29,6 @@ using Altinn.App.Core.Infrastructure.Clients.AccessManagement;
 using Altinn.App.Core.Infrastructure.Clients.Authentication;
 using Altinn.App.Core.Infrastructure.Clients.Authorization;
 using Altinn.App.Core.Infrastructure.Clients.Events;
-using Altinn.App.Core.Infrastructure.Clients.KeyVault;
 using Altinn.App.Core.Infrastructure.Clients.Pdf;
 using Altinn.App.Core.Infrastructure.Clients.Profile;
 using Altinn.App.Core.Infrastructure.Clients.Register;
@@ -54,7 +53,6 @@ using Altinn.App.Core.Internal.Process.ProcessTasks;
 using Altinn.App.Core.Internal.Process.ProcessTasks.ServiceTasks;
 using Altinn.App.Core.Internal.ProvisionedSecrets;
 using Altinn.App.Core.Internal.Registers;
-using Altinn.App.Core.Internal.Secrets;
 using Altinn.App.Core.Internal.Sign;
 using Altinn.App.Core.Internal.Texts;
 using Altinn.App.Core.Internal.Validation;
@@ -63,7 +61,6 @@ using Altinn.Common.AccessTokenClient.Configuration;
 using Altinn.Common.AccessTokenClient.Services;
 using Altinn.Common.PEP.Implementation;
 using Altinn.Common.PEP.Interfaces;
-using AltinnCore.Authentication.Constants;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -221,16 +218,6 @@ public static class ServiceCollectionExtensions
         services.AddWorkflowEngineIntegration();
         AddFileAnalyzerServices(services);
         AddFileValidatorServices(services);
-
-        if (!env.IsDevelopment())
-        {
-            services.TryAddSingleton<ISecretsClient, SecretsClient>();
-            services.Configure<KeyVaultSettings>(configuration.GetSection("kvSetting"));
-        }
-        else
-        {
-            services.TryAddSingleton<ISecretsClient, SecretsLocalClient>();
-        }
     }
 
     private static void AddValidationServices(IServiceCollection services, IConfiguration configuration)

@@ -738,10 +738,6 @@ namespace Altinn.App.Api.Controllers.Conventions
 }
 namespace Altinn.App.Api.Extensions
 {
-    public static class HostBuilderExtensions
-    {
-        public static void AddAzureKeyVaultAsConfigProvider(this Microsoft.Extensions.Hosting.IHostApplicationBuilder builder) { }
-    }
     public static class HttpClientBuilderExtensions
     {
         public static Microsoft.Extensions.DependencyInjection.IHttpClientBuilder UseMaskinportenAltinnAuthorization(this Microsoft.Extensions.DependencyInjection.IHttpClientBuilder builder, Altinn.App.Core.Features.Maskinporten.Models.MaskinportenTokenRequest request) { }
@@ -823,14 +819,6 @@ namespace Altinn.App.Api.Infrastructure.Filters
         public ValidateAntiforgeryTokenIfAuthCookieAuthorizationFilter(Microsoft.AspNetCore.Antiforgery.IAntiforgery antiforgery, Microsoft.Extensions.Options.IOptionsMonitor<Altinn.App.Core.Configuration.AppSettings> settings) { }
         public System.Threading.Tasks.Task OnAuthorizationAsync(Microsoft.AspNetCore.Mvc.Filters.AuthorizationFilterContext context) { }
         protected virtual bool ShouldValidate(Microsoft.AspNetCore.Mvc.Filters.AuthorizationFilterContext context) { }
-    }
-}
-namespace Altinn.App.Api.Infrastructure.Health
-{
-    public class HealthCheck : Microsoft.Extensions.Diagnostics.HealthChecks.IHealthCheck
-    {
-        public HealthCheck() { }
-        public System.Threading.Tasks.Task<Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckResult> CheckHealthAsync(Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckContext context, System.Threading.CancellationToken cancellationToken = default) { }
     }
 }
 namespace Altinn.App.Api.Infrastructure.Middleware

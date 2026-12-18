@@ -2,9 +2,9 @@
   "ports": [{ "name": "http", "port": 5005 }],
   "routes": [{ "path": "/{org}/{app}/", "port": "http" }],
   "health": {
-    "startup": { "port": "http", "path": "/health" },
-    "readiness": { "port": "http", "path": "/health" },
-    "liveness": { "port": "http", "path": "/health" }
+    "startup": { "port": "http", "path": "/health/startup" },
+    "readiness": { "port": "http", "path": "/health/ready" },
+    "liveness": { "port": "http", "path": "/health/live" }
   },
   "startupValues": [
     {
@@ -128,6 +128,7 @@
       "environmentVariables",
       "commandLine",
       "appSecrets",
+      "provisionedServices",
       "runtimeConfiguration"
     ],
     "provisionedSecrets": {

@@ -1,4 +1,5 @@
 using Altinn.App.Core.Internal.App;
+using Altinn.App.Core.Internal.ProvisionedSecrets;
 using Altinn.App.Core.Internal.Runtime;
 using Microsoft.Extensions.Configuration.EnvironmentVariables;
 using Microsoft.Extensions.Configuration.Json;
@@ -13,6 +14,7 @@ namespace Altinn.App.Api.Extensions;
 /// <item>in Development only: user secrets, then <c>appsettings.Local.json</c></item>
 /// <item>environment variables, then the command line</item>
 /// <item>the app's secrets, from the runtime directory</item>
+/// <item>the services the platform provisioned for the app, from the runtime directory's provisioned secrets</item>
 /// <item>runtime configuration, from the runtime directory</item>
 /// </list>
 /// <para>ASP.NET Core adds the app settings files, user secrets, environment variables and the command line. Both
@@ -59,6 +61,13 @@ internal static class AppConfiguration
         IConfiguration configuration = builder as IConfiguration ?? builder.Build();
         RuntimeDirectory directory = RuntimeDirectory.Require(configuration);
         builder.Add(new RuntimeFilesConfigurationSource(directory.AppSecrets, RuntimeLayer.AppSecrets));
+        // The libraries read the files they host there through ProvisionedSecrets, and never as configuration.
+        builder.Add(
+            new RuntimeFilesConfigurationSource(directory.ProvisionedSecrets, RuntimeLayer.ProvisionedServices)
+            {
+                Excluded = ProvisionedSecretFiles.FileNames,
+            }
+        );
         builder.Add(
             new RuntimeFilesConfigurationSource(directory.RuntimeConfiguration, RuntimeLayer.RuntimeConfiguration)
         );

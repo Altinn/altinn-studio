@@ -14,6 +14,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 - `deployment/app.yaml` sets the app's workload identity (`identity`), more paths into the app on its service owner's host outside `/<org>/` and the runtime's paths (`routes`), the timings of its health checks (`health`), and how long it has to stop (`shutdown`). `scaling.vertical.fixed` sets the CPU and memory each replica is guaranteed. Each can differ per environment. ([#22654](https://github.com/Altinn/altinn-studio/pull/22654))
 - `activity.SetAlwaysSample()` marks a span so that the runtime's collectors keep its whole trace, for rare work where each case matters. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
+- The app reads the settings of each service the platform provisions for it as configuration. ([#22655](https://github.com/Altinn/altinn-studio/pull/22655))
 
 ### Changed
 
@@ -24,6 +25,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - Breaking: The library's metrics come from the meter `Altinn.App` and have `altinn.app_lib.` names, such as `altinn.app_lib.instances.created`. A failure is in `error.type` instead of `result`. v8 apps keep the old names, so queries should read both. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 - Breaking: The app's version reaches telemetry only as `service.version`, which the runtime sets, and no longer from `AppSettings:AppVersion`. `Telemetry.ActivitySource` and `Telemetry.Meter` have no version, and the `Telemetry` constructor takes only the `AppIdentifier`. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 - Breaking: A v9 app gets the platform's addresses and its secrets from the runtime, which override `appsettings.json` and environment variables. Configuration the app adds after them stops it at startup. `appsettings.Local.json` is read only in Development. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
+- A v9 app answers health checks on `/health/startup`, `/health/ready` and `/health/live`, whatever its `Program.cs` sets up. A deployed app is not ready until it has a Maskinporten client with a usable private key and callback codes of at least 32 bytes. The app's own checks affect readiness only when tagged `ready`, liveness only when tagged `live`. `/health` runs them all. ([#22655](https://github.com/Altinn/altinn-studio/pull/22655))
 - `http.server.request.duration` no longer counts health probes, and no longer has the token's client ID. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 - ASP.NET Core's own log records reach the collector only from Warning. The console still gets them all. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 - In Application Insights, v9 apps' telemetry differs from v8's: ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
@@ -43,6 +45,8 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - Breaking: The experimental components `SimpleTable` and `AddToList` are removed, with the feature flag `SimpleTableEnabled`. Use `RepeatingGroup` for rows in the data model, or `List` with `secure` and an `IInstanceDataListProvider` for other rows, such as from an external API. ([#22046](https://github.com/Altinn/altinn-studio/issues/22046))
 - Breaking: The Application Insights SDK is removed, with `AppSettings:UseOpenTelemetry`, `AppSettings:UseOpenTelemetryCollector`, the `ApplicationInsights` settings, `IdentityTelemetryFilter` and `HealthTelemetryFilter`. Record telemetry with `ILogger`, `ActivitySource` or `Meter`, and write a telemetry processor as an OpenTelemetry processor. `studioctl app upgrade v9` removes the settings and reports the code. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 - Breaking: `LoadAppConfig()` is removed, with `RUNTIME_APP_SECRETS_DIR` and the JSON files the app read from it, since v9 sets up the app's configuration itself. `studioctl app upgrade v9` removes the call. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
+- Breaking: `ISecretsClient` and `AddAzureKeyVaultAsConfigProvider()` are removed. The runtime puts the app's secrets into its configuration: read the secret `Section--Key` as `configuration["Section:Key"]`. `studioctl app upgrade v9` rewrites the calls it can, and lists the rest. ([#22655](https://github.com/Altinn/altinn-studio/pull/22655))
+- Breaking: `Altinn.App.Api.Infrastructure.Health.HealthCheck` is removed, with the always healthy check `default_health_check` it registered. `/health` passes without it. ([#22655](https://github.com/Altinn/altinn-studio/pull/22655))
 
 ### Security
 

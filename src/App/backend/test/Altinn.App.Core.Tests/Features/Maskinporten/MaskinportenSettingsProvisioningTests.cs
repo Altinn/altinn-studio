@@ -125,6 +125,62 @@ public sealed class MaskinportenSettingsProvisioningTests
     }
 
     /// <summary>
+    /// A client the app cannot sign with is refused when the credentials are read, not on the first token request:
+    /// the key has to be one the client's own conversion accepts. The message names the field, never the key.
+    /// </summary>
+    [Theory]
+    [InlineData(null, null, "has no private key")]
+    [InlineData("""{ "kty": "RSA", "kid": "half-a-key", "d": "private-part" }""", null, "Jwk is not a usable")]
+    [InlineData(null, "not-base64-private-part", "JwkBase64 is not a usable")]
+    [InlineData(null, "eyJrdHkiOiJSU0EiLCJkIjoicHJpdmF0ZS1wYXJ0In0=", "JwkBase64 is not a usable")]
+    public async Task Options_FailValidation_WhenTheClientHasNoUsableKey(string? jwk, string? jwkBase64, string failure)
+    {
+        using var tempDirectory = new TempDirectory();
+        string key =
+            (jwk is null ? "" : $", \"jwk\": {jwk}") + (jwkBase64 is null ? "" : $", \"jwkBase64\": \"{jwkBase64}\"");
+        await File.WriteAllTextAsync(
+            Path.Join(tempDirectory.Path, _fileName),
+            $$"""{ "MaskinportenSettings": { "authority": "https://test.maskinporten.no/", "clientId": "keyless-client"{{key}} } }"""
+        );
+
+        await using var serviceProvider = BuildAppProvider(_platformHostName, tempDirectory.Path);
+
+        var exception = Assert.Throws<OptionsValidationException>(() =>
+            serviceProvider.GetRequiredService<IOptions<MaskinportenSettings>>().Value
+        );
+        Assert.Contains(failure, exception.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("private-part", exception.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("keyless-client", exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A client without a usable key stops a deployed app at startup, and a local run starts all the same.
+    /// </summary>
+    [Theory]
+    [InlineData(_platformHostName, false)]
+    [InlineData(_localtestHostName, true)]
+    public async Task Host_StartsOnlyLocally_WhenTheClientHasNoKey(string hostName, bool starts)
+    {
+        using var tempDirectory = new TempDirectory();
+        await File.WriteAllTextAsync(
+            Path.Join(tempDirectory.Path, _fileName),
+            """{ "MaskinportenSettings": { "authority": "https://test.maskinporten.no/", "clientId": "keyless-client" } }"""
+        );
+        using IHost host = BuildAppHost(hostName, tempDirectory.Path);
+
+        if (starts)
+        {
+            await host.StartAsync();
+            await host.StopAsync();
+        }
+        else
+        {
+            var exception = await Assert.ThrowsAsync<OptionsValidationException>(() => host.StartAsync());
+            Assert.Contains("has no private key", exception.Message, StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>
     /// Operator key rotation reaches a running app: the channel polls, and the change token it publishes is
     /// what <see cref="IOptionsMonitor{TOptions}"/> rebinds on.
     /// </summary>
@@ -190,19 +246,57 @@ public sealed class MaskinportenSettingsProvisioningTests
     }
 
     /// <summary>
-    /// Studio provisions every app's Maskinporten client, so a deployed app with none does not start: that is
-    /// a deployment an operator has to see, not a token request that fails hours in.
+    /// The platform can write the client after a deployed app has started, so the app starts without one, says what
+    /// it waits for, and is not ready until the file is there.
     /// </summary>
     [Fact]
-    public async Task Host_DoesNotStart_WhenNothingIsProvisionedOnThePlatform()
+    public async Task Host_Starts_WhenNothingIsProvisionedOnThePlatformYet()
     {
         using var tempDirectory = new TempDirectory();
+        using IHost host = BuildAppHost(_platformHostName, tempDirectory.Path);
+
+        await host.StartAsync();
+        await host.StopAsync();
+
+        FakeLogRecord startupLine = Assert.Single(
+            host.Services.GetFakeLogCollector().GetSnapshot(),
+            log => log.Level == LogLevel.Information && log.Message.Contains(_fileName, StringComparison.Ordinal)
+        );
+        Assert.Contains(tempDirectory.Path, startupLine.Message, StringComparison.Ordinal);
+        Assert.Contains("is not ready until it has", startupLine.Message, StringComparison.Ordinal);
+        Assert.Equal(
+            [_file],
+            host.Services.GetRequiredService<ProvisionedSecretsWait>().Missing().Where(file => file == _file)
+        );
+    }
+
+    /// <summary>
+    /// Studio provisions every app's Maskinporten client, so a deployed app with an incomplete one does not start:
+    /// that is a deployment an operator has to see, not a token request that fails hours in.
+    /// </summary>
+    [Fact]
+    public async Task Host_DoesNotStart_WhenTheProvisionedClientIsIncompleteOnThePlatform()
+    {
+        using var tempDirectory = new TempDirectory();
+        await File.WriteAllTextAsync(Path.Join(tempDirectory.Path, _fileName), "{}");
         using IHost host = BuildAppHost(_platformHostName, tempDirectory.Path);
 
         var exception = await Assert.ThrowsAsync<OptionsValidationException>(() => host.StartAsync());
 
         Assert.Contains(Path.Join(tempDirectory.Path, _fileName), exception.Message, StringComparison.Ordinal);
         Assert.Contains("where the platform provisions them", exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A local run waits for nothing: what it lacks, the developer stores.
+    /// </summary>
+    [Fact]
+    public async Task Wait_IsForNothing_InALocalRun()
+    {
+        using var tempDirectory = new TempDirectory();
+        await using var serviceProvider = BuildAppProvider(_localtestHostName, tempDirectory.Path);
+
+        Assert.Empty(serviceProvider.GetRequiredService<ProvisionedSecretsWait>().Missing());
     }
 
     /// <summary>
@@ -343,14 +437,7 @@ public sealed class MaskinportenSettingsProvisioningTests
     }
 
     private static string SettingsJson(string clientId) =>
-        $$"""
-            {
-              "MaskinportenSettings": {
-                "authority": "https://test.maskinporten.no/",
-                "clientId": "{{clientId}}"
-              }
-            }
-            """;
+        RuntimeDirectoryTestEnvironment.CreateMaskinportenSettingsJson(clientId);
 
     /// <summary>
     /// A runtime directory. <see cref="Path"/> is its provisioned secrets, where the tests write.

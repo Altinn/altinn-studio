@@ -273,6 +273,8 @@ internal sealed class V8ToV9Upgrade(
             // Before the migrations that move names to v9, while the code still compiles against v8: it changes only
             // what it can check there.
             new ServiceInterfaces(),
+            // Also while the code compiles against v8, where the method that reads a secret is GetSecretAsync.
+            new SecretsClientCalls(),
             new MovedNamespaces(
                 "csharp.serviceTaskNamespace",
                 "IServiceTask namespace",

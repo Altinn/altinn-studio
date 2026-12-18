@@ -11,6 +11,8 @@ namespace Altinn.Studio.Cli.Upgrade.V8ToV9;
 /// <list type="bullet">
 /// <item><c>LoadAppConfig(args)</c>, which v9 does not have. The libraries set up the app's configuration
 /// themselves.</item>
+/// <item><c>AddAzureKeyVaultAsConfigProvider()</c>, which v9 does not have. The runtime writes the app's secrets into
+/// its configuration, and <c>secrets</c> in <c>deployment/app.yaml</c> says which shared secrets it reads.</item>
 /// <item><c>AddUserSecrets&lt;T&gt;()</c> for a <c>T</c> of the app. ASP.NET Core already loads the app's user secrets
 /// in Development. A second source added after the libraries' would let the secrets override values the runtime owns,
 /// and the libraries refuse to start with one.</item>
@@ -20,14 +22,16 @@ namespace Altinn.Studio.Cli.Upgrade.V8ToV9;
 /// </summary>
 /// <remarks>
 /// With the project loaded, the compiler says which method a call is and where <c>T</c> is declared. Without it,
-/// <c>LoadAppConfig</c> is the library's where the file or the project file imports its namespace, and is left for a
-/// person where neither does. <c>T</c> is the app's when the app declares a type of that name. A name the app declares
+/// <c>LoadAppConfig</c> and <c>AddAzureKeyVaultAsConfigProvider</c> are the library's where the file or the project
+/// file imports their namespace, and are left for a person where neither does. <c>T</c> is the app's when the app declares a type of that name. A name the app declares
 /// a method of is the app's own.
 /// </remarks>
 internal sealed class AppConfigurationCalls : IMigration
 {
     private const string LoadAppConfig = "LoadAppConfig";
     private const string LoadAppConfigNamespace = "Altinn.App.Core.Extensions";
+    private const string AddKeyVault = "AddAzureKeyVaultAsConfigProvider";
+    private const string AddKeyVaultNamespace = "Altinn.App.Api.Extensions";
     private const string AddUserSecrets = "AddUserSecrets";
     private const string UserSecretsExtensions =
         "Microsoft.Extensions.Configuration.UserSecretsConfigurationExtensions";
@@ -35,11 +39,12 @@ internal sealed class AppConfigurationCalls : IMigration
     {
         LoadAppConfig,
         AddUserSecrets,
+        AddKeyVault,
     };
 
     public string Id => "csharp.appConfigurationCalls";
     public string Name => "App configuration calls";
-    public string CleanMessage => "No LoadAppConfig() or AddUserSecrets<T>() calls";
+    public string CleanMessage => "No LoadAppConfig(), AddAzureKeyVaultAsConfigProvider() or AddUserSecrets<T>() calls";
 
     public void Define(MigrationBuilder migration)
     {
@@ -47,10 +52,10 @@ internal sealed class AppConfigurationCalls : IMigration
         var code = migration.Edits(V8Code.Files);
         migration.Runs(run =>
         {
-            // The project file can import the namespace in every file.
-            bool imported =
-                run.Read(project) is { } projectFile
-                && ProjectGlobalUsings.Of(ProjectFile.Read(projectFile.Document)).Contains(LoadAppConfigNamespace);
+            // The project file can import the namespaces in every file.
+            var global = run.Read(project) is { } projectFile
+                ? ProjectGlobalUsings.Of(ProjectFile.Read(projectFile.Document))
+                : new HashSet<string>(StringComparer.Ordinal);
             var files = run.Open(code);
             // Only a file with one of the names can call or declare one of the methods.
             var withCalls = files.Where(file => CSharpFileIndex.Of(file.Root).HasAnyIdentifier(_methods)).ToList();
@@ -73,7 +78,7 @@ internal sealed class AppConfigurationCalls : IMigration
                 foreach (var call in file.Root.DescendantNodes().OfType<InvocationExpressionSyntax>())
                 {
                     if (
-                        Reason(call, file.Semantics, names, imported, appMethods, topLevel)
+                        Reason(call, file.Semantics, names, global, appMethods, topLevel)
                         is not var (method, reason, sure)
                     )
                         continue;
@@ -113,7 +118,7 @@ internal sealed class AppConfigurationCalls : IMigration
         InvocationExpressionSyntax call,
         SemanticModel? semantics,
         CSharpNames names,
-        bool imported,
+        IReadOnlySet<string> global,
         HashSet<string> appMethods,
         bool topLevel
     )
@@ -132,7 +137,17 @@ internal sealed class AppConfigurationCalls : IMigration
                     return AppLibrary.Declares(bound) ? (LoadAppConfig, Why, true) : null;
                 return appMethods.Contains(LoadAppConfig)
                     ? null
-                    : (LoadAppConfig, Why, imported || names.Imports(call, LoadAppConfigNamespace));
+                    : (LoadAppConfig, Why, Imports(call, LoadAppConfigNamespace, names, global));
+
+            case IdentifierNameSyntax { Identifier.ValueText: AddKeyVault } when call.ArgumentList.Arguments.Count == 0:
+                const string Secrets =
+                    "v9 does not read Key Vault. The runtime writes the app's secrets into its configuration, and "
+                    + "secrets in deployment/app.yaml says which of the service owner's shared secrets the app reads.";
+                if (bound is not null)
+                    return AppLibrary.Declares(bound) ? (AddKeyVault, Secrets, true) : null;
+                return appMethods.Contains(AddKeyVault)
+                    ? null
+                    : (AddKeyVault, Secrets, Imports(call, AddKeyVaultNamespace, names, global));
 
             case GenericNameSyntax { Identifier.ValueText: AddUserSecrets, TypeArgumentList.Arguments: [var type] }:
                 bool appSecrets = bound is not null
@@ -156,6 +171,9 @@ internal sealed class AppConfigurationCalls : IMigration
                 return null;
         }
     }
+
+    private static bool Imports(SyntaxNode at, string @namespace, CSharpNames names, IReadOnlySet<string> global) =>
+        global.Contains(@namespace) || names.Imports(at, @namespace);
 
     private static bool DeclaredByTheApp(TypeSyntax type, CSharpNames names, bool topLevel)
     {

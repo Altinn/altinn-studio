@@ -13,16 +13,28 @@ namespace Altinn.App.Core.Internal.Runtime;
 /// <param name="Layer">Which layer of the app's configuration it is.</param>
 internal sealed record RuntimeFilesConfigurationSource(string Directory, RuntimeLayer Layer) : IConfigurationSource
 {
+    /// <summary>
+    /// The files in the subdirectory that are not part of the app's configuration, by name, without regard to case.
+    /// </summary>
+    public IReadOnlySet<string> Excluded { get; init; } = new HashSet<string>();
+
     public IConfigurationProvider Build(IConfigurationBuilder builder) => new RuntimeFilesConfigurationProvider(this);
 }
 
 /// <summary>
-/// The layers of the app's configuration that come from the runtime directory, the two highest.
+/// The layers of the app's configuration that come from the runtime directory, the three highest.
 /// </summary>
 internal enum RuntimeLayer
 {
     /// <summary>The app's secrets, below runtime configuration so that no secret can change a value we own.</summary>
     AppSecrets,
+
+    /// <summary>
+    /// The services the platform provisioned for the app, such as a database: every JSON file in the provisioned
+    /// secrets that the libraries do not host, one for each service. Above the app's secrets, since the platform owns
+    /// them.
+    /// </summary>
+    ProvisionedServices,
 
     /// <summary>Runtime configuration, the highest layer.</summary>
     RuntimeConfiguration,
@@ -50,6 +62,7 @@ internal sealed class RuntimeFilesConfigurationProvider : ConfigurationProvider,
                 .IO.Directory.GetFiles(source.Directory, "*.json", SearchOption.TopDirectoryOnly)
                 .Select(Path.GetFileName)
                 .OfType<string>()
+                .Where(file => !source.Excluded.Contains(file))
                 .Order(StringComparer.Ordinal),
         ];
         _fileProvider = new PhysicalFileProvider(source.Directory)
