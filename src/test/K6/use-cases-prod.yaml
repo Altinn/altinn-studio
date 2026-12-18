@@ -9,6 +9,8 @@ pr: none
 
 variables:
   runtimetoken: ''
+  pid: '27898975172'
+  instanceOwnerOrgnr: '910488856'
 
 schedules:
 - cron: "*/15 * * * *"
@@ -71,7 +73,7 @@ steps:
   condition: and(succeededOrFailed(), eq(variables['availability'], 'up'))
 
 - script: |
-   k6 run  --quiet $(pwd)/src/tests/platform/register/register.js -e env=$(environment) -e org=$(org) -e level2app=$(level2app) -e pid=$(pid) -e testidppwd=$(testidppwd) -e runtimetoken=$(runtimetoken) -e appsaccesskey=$(appsAccessSubsKey)
+   k6 run  --quiet $(pwd)/src/tests/platform/register/register.js -e env=$(environment) -e org=$(org) -e level2app=$(level2app) -e pid=$(pid) -e testidppwd=$(testidppwd) -e runtimetoken=$(runtimetoken) -e appsaccesskey=$(appsAccessSubsKey) -e instanceOwnerOrgnr=$(instanceOwnerOrgnr)
 
   workingDirectory: '$(Build.SourcesDirectory)/src/test/K6'
   displayName: 'Register'
