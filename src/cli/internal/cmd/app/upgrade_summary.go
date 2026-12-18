@@ -143,16 +143,6 @@ func renderFindings(out *ui.Output, report *studioctlserver.AppUpgradeReport) {
 }
 
 func renderFinding(out *ui.Output, item studioctlserver.AppUpgradeFinding) {
-	var locations []string
-	for _, at := range item.Evidence {
-		location := at.Path
-		if at.Line != nil && *at.Line > 0 {
-			location += fmt.Sprintf(":%d", *at.Line)
-		}
-		if !strings.Contains(item.Message, location) && !slices.Contains(locations, location) {
-			locations = append(locations, location)
-		}
-	}
 	// Wrap prose at word boundaries, keeping preformatted diagnostics intact.
 	prefix := "  • "
 	width, _, terminal := out.TerminalSize()
@@ -170,8 +160,10 @@ func renderFinding(out *ui.Output, item studioctlserver.AppUpgradeFinding) {
 		out.Println(prefix + line)
 		prefix = "    "
 	}
-	if len(locations) > 0 {
-		out.Println("    " + upgradeStyle(out, ui.ColorStyle(ui.ColorCyan), strings.Join(locations, ", ")))
+	for _, at := range item.Evidence {
+		if location := upgradeLocation(item.Message, at); location != "" {
+			out.Println("    " + upgradeStyle(out, ui.ColorStyle(ui.ColorCyan), location))
+		}
 	}
 }
 

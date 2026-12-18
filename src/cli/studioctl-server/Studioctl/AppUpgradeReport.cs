@@ -30,10 +30,8 @@ internal sealed record AppUpgradeReport(
         string Code,
         string Kind,
         string Message,
-        IReadOnlyList<Location> Evidence
+        IReadOnlyList<UpgradeLocation> Evidence
     );
-
-    internal sealed record Location(string Path, int? Line, string? Symbol);
 
     public static AppUpgradeReport From(
         AppUpgradeRequest request,
@@ -102,16 +100,7 @@ internal sealed record AppUpgradeReport(
                 group.Key.Code,
                 group.Key.Kind.ToString(),
                 group.Key.Message,
-                [
-                    .. group
-                        .SelectMany(item => item.Finding.Evidence)
-                        .Distinct()
-                        .Select(e => new Location(
-                            e.Path.Value,
-                            e.Line > 0 ? e.Line : null,
-                            e.Symbol.Length > 0 ? e.Symbol : null
-                        )),
-                ]
+                [.. group.SelectMany(item => item.Finding.Evidence).Distinct().Select(UpgradeLocation.From)]
             ));
 
     private static IEnumerable<string> Labels(UpgradeStep step, AppDescription? target)

@@ -86,17 +86,24 @@ func renderUpgradeLocations(table *ui.Table, message studioctlserver.AppUpgradeM
 		return
 	}
 	for _, at := range message.Evidence {
-		location := at.Path
-		if at.Line > 0 {
-			location += fmt.Sprintf(":%d", at.Line)
-		}
-		if at.Symbol != "" {
-			location += "  " + at.Symbol
-		}
-		if at.Line > 0 || at.Symbol != "" || !strings.Contains(message.Text, location) {
+		if location := upgradeLocation(message.Text, at); location != "" {
 			table.Row(ui.Empty(), ui.Empty(), ui.Text("  "+location))
 		}
 	}
+}
+
+func upgradeLocation(message string, at studioctlserver.AppUpgradeLocation) string {
+	if at.Line == 0 && at.Symbol == "" && strings.Contains(message, at.Path) {
+		return ""
+	}
+	location := at.Path
+	if at.Line > 0 {
+		location += fmt.Sprintf(":%d", at.Line)
+	}
+	if at.Symbol != "" {
+		location += "  " + at.Symbol
+	}
+	return location
 }
 
 func splitByNewLines(text string) []string {

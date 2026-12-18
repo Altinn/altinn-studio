@@ -235,14 +235,7 @@ type AppUpgradeFinding struct {
 	Code     string               `json:"code"`
 	Kind     string               `json:"kind"`
 	Message  string               `json:"message"`
-	Evidence []AppUpgradeEvidence `json:"evidence"`
-}
-
-// AppUpgradeEvidence locates a finding in the app.
-type AppUpgradeEvidence struct {
-	Line   *int    `json:"line"`
-	Symbol *string `json:"symbol"`
-	Path   string  `json:"path"`
+	Evidence []AppUpgradeLocation `json:"evidence"`
 }
 
 // AppUpgradeResult describes a studioctl-server upgrade result.

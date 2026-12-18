@@ -439,11 +439,7 @@ public sealed class AppUpgradeEndpointsTests
         Assert.Equal("test.grant", report.Findings[0].Code);
         Assert.All(
             report.Findings,
-            f =>
-                Assert.Equal(
-                    new AppUpgradeReport.Location("App/Program.cs", 12, "Configure"),
-                    Assert.Single(f.Evidence)
-                )
+            f => Assert.Equal(new UpgradeLocation("App/Program.cs", 12, "Configure"), Assert.Single(f.Evidence))
         );
         var changedEvidence = Assert
             .Single(serviceResult.Steps.SelectMany(s => s.Findings), f => f.Code == "test.changed")

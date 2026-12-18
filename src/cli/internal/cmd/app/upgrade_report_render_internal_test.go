@@ -158,7 +158,6 @@ func TestManualUpgradeShowsTheServerVerdict(t *testing.T) {
 
 func TestUpgradeReportPutsBlockersBeforeFilesAndKeepsDetailsOptIn(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
-	line := 42
 	result := studioctlserver.AppUpgradeResult{
 		ExitCode: studioctlserver.AppUpgradeExitManualRequired,
 		Steps: []studioctlserver.AppUpgradeStep{
@@ -175,7 +174,7 @@ func TestUpgradeReportPutsBlockersBeforeFilesAndKeepsDetailsOptIn(t *testing.T) 
 			Findings: []studioctlserver.AppUpgradeFinding{
 				{Kind: "Warning", Message: "Check the policy"},
 				{Kind: "Manual", StepID: "layout", Message: "Fix the layout",
-					Evidence: []studioctlserver.AppUpgradeEvidence{{Path: "layout.json", Line: &line}}},
+					Evidence: []studioctlserver.AppUpgradeLocation{{Path: "layout.json", Line: 42}}},
 			},
 			Changes: []studioctlserver.AppUpgradeChange{{
 				Path: "App/App.csproj", Operation: "Replace", Applied: true, Steps: []string{"Packages", "net11.0"},
@@ -204,6 +203,28 @@ func TestUpgradeReportPutsBlockersBeforeFilesAndKeepsDetailsOptIn(t *testing.T) 
 	PrintUpgradeResult(out, result, true)
 	if !strings.Contains(output.String(), "Individual edit") {
 		t.Errorf("missing migration details in %q", output.String())
+	}
+}
+
+func TestUpgradeFindingKeepsDifferentSymbolsOnTheSameLine(t *testing.T) {
+	var output bytes.Buffer
+	renderFinding(ui.NewOutput(&output, io.Discard, false), studioctlserver.AppUpgradeFinding{
+		Message: "Replace these calls. Found at:",
+		Evidence: []studioctlserver.AppUpgradeLocation{
+			{Path: "App/Program.cs", Line: 12, Symbol: "First"},
+			{Path: "App/Program.cs", Line: 12, Symbol: "Second"},
+			{Path: "App/App.csproj"},
+		},
+	})
+	want := strings.Join([]string{
+		"  • Replace these calls. Found at:",
+		"    App/Program.cs:12  First",
+		"    App/Program.cs:12  Second",
+		"    App/App.csproj",
+		"",
+	}, osutil.LineBreak)
+	if got := output.String(); got != want {
+		t.Errorf("finding = %q, want %q", got, want)
 	}
 }
 
