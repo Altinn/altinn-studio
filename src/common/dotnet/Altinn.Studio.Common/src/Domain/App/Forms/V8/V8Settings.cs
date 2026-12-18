@@ -70,6 +70,18 @@ static class V8Settings
         AppSetting.Text(ApplicationInsightsLogging + ":LogLevel:Default");
 
     /// <summary>
+    /// The app's APIM subscription key, which v8 sends with each call to the platform. v9 sends none, since the
+    /// platform proxy adds the app's own.
+    /// </summary>
+    public static AppSetting<string> SubscriptionKey { get; } = AppSetting.Text("PlatformSettings:SubscriptionKey");
+
+    /// <summary>
+    /// The section of the settings v8 signs the app's platform access token with. v9 signs none, since the platform
+    /// proxy adds the token.
+    /// </summary>
+    public const string AccessTokenSettingsSection = "AccessTokenSettings";
+
+    /// <summary>
     /// The address of the old PDF service. The libraries stopped reading it when that service went, in v8, but the
     /// template kept it.
     /// </summary>

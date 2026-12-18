@@ -9,7 +9,6 @@ using Altinn.App.Core.Internal.AccessManagement.Models;
 using Altinn.App.Core.Internal.AccessManagement.Models.Shared;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Models;
-using Altinn.Common.AccessTokenClient.Services;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -122,7 +121,8 @@ public class AccessManagementClientTests
         capturedRequest!.RequestUri.Should().NotBeNull();
         capturedRequest!.RequestUri!.ToString().Should().Be(expectedUri);
         capturedRequest!.Method.Should().Be(HttpMethod.Post);
-        capturedRequest!.Headers.Should().ContainKey("PlatformAccessToken");
+        // The platform proxy adds the app's platform access token.
+        capturedRequest!.Headers.Should().NotContainKey("PlatformAccessToken");
         capturedRequest!.Content!.Headers.ContentType!.MediaType.Should().Be("application/json");
 
         await Verify(telemetrySink?.GetSnapshot());
@@ -338,7 +338,8 @@ public class AccessManagementClientTests
         capturedRequest!.RequestUri.Should().NotBeNull();
         capturedRequest!.RequestUri!.ToString().Should().Be(expectedUri);
         capturedRequest!.Method.Should().Be(HttpMethod.Post);
-        capturedRequest!.Headers.Should().ContainKey("PlatformAccessToken");
+        // The platform proxy adds the app's platform access token.
+        capturedRequest!.Headers.Should().NotContainKey("PlatformAccessToken");
         capturedRequest!.Content!.Headers.ContentType!.MediaType.Should().Be("application/json");
 
         await Verify(telemetrySink?.GetSnapshot());
@@ -709,10 +710,6 @@ public class AccessManagementClientTests
         var applicationMetadata = new ApplicationMetadata($"testorg/{appId}") { Org = "testorg" };
         appDataMock.Setup(a => a.ApplicationMetadata).Returns(applicationMetadata);
         services.AddSingleton(appDataMock.Object);
-
-        var accessTokenGenerator = new Mock<IAccessTokenGenerator>();
-        accessTokenGenerator.Setup(a => a.GenerateAccessToken(It.IsAny<string>(), It.IsAny<string>())).Returns("token");
-        services.AddSingleton(accessTokenGenerator.Object);
 
         services.AddSingleton<IOptionsMonitor<PlatformSettings>>(
             new TestOptionsMonitor<PlatformSettings>(

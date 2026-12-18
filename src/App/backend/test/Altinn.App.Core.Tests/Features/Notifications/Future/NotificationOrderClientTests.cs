@@ -5,7 +5,6 @@ using Altinn.App.Core.Features.Notifications.Future;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Notifications.Future;
-using Altinn.Common.AccessTokenClient.Services;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
@@ -131,17 +130,10 @@ public class NotificationOrderClientTests
         var handler = new CapturingHandler();
         using var httpClient = new HttpClient(handler);
 
-        var appMetadata = new Mock<IAppMetadata>();
-        appMetadata.Setup(a => a.ApplicationMetadata).Returns(new ApplicationMetadata("ttd/test-app"));
-        var accessTokenGenerator = new Mock<IAccessTokenGenerator>();
-        accessTokenGenerator.Setup(a => a.GenerateAccessToken(It.IsAny<string>(), It.IsAny<string>())).Returns("token");
-
         var client = new NotificationOrderClient(
             NullLogger<NotificationOrderClient>.Instance,
             httpClient,
             new TestOptionsMonitor<PlatformSettings>(TestRuntimeConfiguration.PlatformSettings()),
-            appMetadata.Object,
-            accessTokenGenerator.Object,
             timeProvider: _time
         );
 

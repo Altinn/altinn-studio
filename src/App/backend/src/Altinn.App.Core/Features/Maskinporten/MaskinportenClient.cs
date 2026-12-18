@@ -300,10 +300,6 @@ internal sealed class MaskinportenClient : IMaskinportenClient, IDisposable
             using HttpClient client = _httpClientFactory.CreateClient();
 
             using var request = new HttpRequestMessage(HttpMethod.Get, exchangeUri);
-            request.Headers.TryAddWithoutValidation(
-                General.SubscriptionKeyHeaderName,
-                platformSettings.SubscriptionKey
-            );
             request.Headers.Authorization = new AuthenticationHeaderValue(
                 AuthorizationSchemes.Bearer,
                 maskinportenToken.Value

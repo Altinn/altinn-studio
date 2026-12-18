@@ -1,6 +1,5 @@
 using System.Net.Http.Headers;
 using Altinn.App.Core.Configuration;
-using Altinn.App.Core.Constants;
 using Altinn.App.Core.Extensions;
 using Altinn.App.Core.Features.Auth;
 using Altinn.App.Core.Internal.Auth;
@@ -34,10 +33,6 @@ internal sealed class AuthenticationClient : IAuthenticationClient
     {
         _logger = logger;
         httpClient.BaseAddress = new Uri(platformSettings.CurrentValue.ApiAuthenticationEndpoint);
-        httpClient.DefaultRequestHeaders.Add(
-            General.SubscriptionKeyHeaderName,
-            platformSettings.CurrentValue.SubscriptionKey
-        );
         httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         _client = httpClient;
         _authenticationContext = authenticationContext;

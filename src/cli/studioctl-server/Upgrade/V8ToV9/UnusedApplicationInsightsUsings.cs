@@ -75,58 +75,8 @@ internal sealed class UnusedApplicationInsightsUsings : IMigration
                     && IsSdk(Written(name))
                 );
 
-    // Whether anything in the file but its using directives may use the SDK. Without the compiler's word that it
-    // does not, it may.
-    private static bool UsesSdk(CSharpSource file)
-    {
-        if (
-            file.Semantics is not { } semantics
-            || semantics.GetDiagnostics().Any(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
-            || CSharpFileIndex.Of(file.Root).HasDisabledText
-        )
-            return true;
-
-        return file
-            .Root.DescendantNodes(node => node is not UsingDirectiveSyntax)
-            .Where(node => node is not UsingDirectiveSyntax)
-            .SelectMany(node => Bound(semantics, node))
-            .Any(IsSdk);
-    }
-
-    // What a node refers to, also what it calls without naming it, such as an extension Add of a collection
-    // initializer, GetEnumerator or GetAwaiter, which a using directive can bring in as well.
-    private static IEnumerable<ISymbol> Bound(SemanticModel semantics, SyntaxNode node)
-    {
-        IEnumerable<ISymbol?> symbols = node switch
-        {
-            SimpleNameSyntax or AttributeSyntax or QueryClauseSyntax or OrderingSyntax or SelectOrGroupClauseSyntax =>
-                Symbols(semantics.GetSymbolInfo(node)),
-            CommonForEachStatementSyntax loop => ForEach(semantics.GetForEachStatementInfo(loop)),
-            AwaitExpressionSyntax awaited => [semantics.GetAwaitExpressionInfo(awaited).GetAwaiterMethod],
-            ExpressionSyntax element
-                when node.Parent is InitializerExpressionSyntax initializer
-                    && initializer.IsKind(SyntaxKind.CollectionInitializerExpression) => Symbols(
-                semantics.GetCollectionInitializerSymbolInfo(element)
-            ),
-            _ => [],
-        };
-        return symbols.OfType<ISymbol>();
-    }
-
-    private static IEnumerable<ISymbol?> Symbols(SymbolInfo info) => [info.Symbol, .. info.CandidateSymbols];
-
-    private static IEnumerable<ISymbol?> ForEach(ForEachStatementInfo info) =>
-        [info.GetEnumeratorMethod, info.MoveNextMethod, info.CurrentProperty];
-
-    // Whether a symbol is declared by the SDK: in an assembly of it, or in a namespace of it.
-    private static bool IsSdk(ISymbol symbol)
-    {
-        var declared = symbol is IMethodSymbol { ReducedFrom: { } extension } ? extension : symbol.OriginalDefinition;
-        if (declared.ContainingAssembly?.Name is { } assembly && IsSdk(assembly))
-            return true;
-        var @namespace = declared as INamespaceSymbol ?? declared.ContainingNamespace;
-        return @namespace is not null && IsSdk(@namespace.ToDisplayString());
-    }
+    // Whether anything in the file but its using directives may use the SDK.
+    private static bool UsesSdk(CSharpSource file) => NamespaceUses.MayUse(file, IsSdk);
 
     private static bool IsSdk(string name) => name == Sdk || name.StartsWith(Sdk + ".", StringComparison.Ordinal);
 

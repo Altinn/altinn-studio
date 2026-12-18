@@ -6,10 +6,8 @@ using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Constants;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Helpers;
-using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Auth;
 using Altinn.App.Core.Models;
-using Altinn.Common.AccessTokenClient.Services;
 using Altinn.Platform.Register.Models;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -56,9 +54,7 @@ internal sealed class RegisterClient : IRegisterClient
 {
     private readonly ILogger _logger;
     private readonly HttpClient _client;
-    private readonly IAppMetadata _appMetadata;
     private readonly IAuthenticationTokenResolver _authenticationTokenResolver;
-    private readonly IAccessTokenGenerator _accessTokenGenerator;
     private readonly Telemetry? _telemetry;
 
     private readonly AuthenticationMethod _defaultAuthenticationMethod = StorageAuthenticationMethod.CurrentUser();
@@ -67,23 +63,15 @@ internal sealed class RegisterClient : IRegisterClient
         ILogger<RegisterClient> logger,
         IOptionsMonitor<PlatformSettings> platformSettings,
         HttpClient client,
-        IAppMetadata appMetadata,
         IAuthenticationTokenResolver authenticationTokenResolver,
-        IAccessTokenGenerator accessTokenGenerator,
         Telemetry? telemetry = null
     )
     {
         _logger = logger;
         client.BaseAddress = new Uri(platformSettings.CurrentValue.ApiRegisterEndpoint);
-        client.DefaultRequestHeaders.Add(
-            General.SubscriptionKeyHeaderName,
-            platformSettings.CurrentValue.SubscriptionKey
-        );
         client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         _client = client;
-        _appMetadata = appMetadata;
         _authenticationTokenResolver = authenticationTokenResolver;
-        _accessTokenGenerator = accessTokenGenerator;
         _telemetry = telemetry;
     }
 
@@ -111,14 +99,8 @@ internal sealed class RegisterClient : IRegisterClient
             authenticationMethod ?? _defaultAuthenticationMethod,
             cancellationToken
         );
-        ApplicationMetadata application = _appMetadata.ApplicationMetadata;
-        var platformAccessToken = _accessTokenGenerator.GenerateAccessToken(
-            application.Org,
-            application.AppIdentifier.App
-        );
         using var request = new HttpRequestMessage(HttpMethod.Post, endpointUrl);
         request.Headers.Authorization = new AuthenticationHeaderValue(AuthorizationSchemes.Bearer, token);
-        request.Headers.Add(General.PlatformAccessTokenHeaderName, platformAccessToken);
 
         request.Content = new StringContent(JsonSerializer.Serialize(partyIds), Encoding.UTF8, "application/json");
 

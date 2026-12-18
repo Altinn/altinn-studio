@@ -1,7 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
 using Altinn.App.Core.Configuration;
-using Altinn.App.Core.Constants;
 using Altinn.App.Core.Internal.App;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.Logging;
@@ -32,10 +31,6 @@ internal sealed class ApplicationClient : IApplicationClient
     {
         _logger = logger;
         httpClient.BaseAddress = new Uri(platformSettings.CurrentValue.ApiStorageEndpoint);
-        httpClient.DefaultRequestHeaders.Add(
-            General.SubscriptionKeyHeaderName,
-            platformSettings.CurrentValue.SubscriptionKey
-        );
         httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/xml"));
         _client = httpClient;

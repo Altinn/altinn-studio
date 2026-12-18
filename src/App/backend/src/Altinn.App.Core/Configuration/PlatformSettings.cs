@@ -73,16 +73,6 @@ public class PlatformSettings
     public string ApiWorkflowEngineEndpoint { get; set; } = null!;
 
     /// <summary>
-    /// Gets or sets the subscription key value to use in requests against the platform.
-    /// A new subscription key is generated automatically every time an app is deployed to an environment. The new key is then automatically
-    /// added to the environment for the app code during deploy. This will override the value stored in app settings.
-    /// </summary>
-#nullable disable
-    public string SubscriptionKey { get; set; }
-
-#nullable restore
-
-    /// <summary>
     /// Url to Altinn3 library api endpoint that serves shared and updated resources like codelists...
     /// </summary>
     // ! Runtime configuration supplies it, and the libraries refuse to start without it.

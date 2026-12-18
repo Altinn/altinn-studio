@@ -386,10 +386,6 @@ internal sealed class CorrespondenceClient : ICorrespondenceClient
         HttpRequestMessage request = new(method, uri) { Content = content };
 
         request.Headers.Authorization = new AuthenticationHeaderValue(AuthorizationSchemes.Bearer, accessToken);
-        request.Headers.TryAddWithoutValidation(
-            General.SubscriptionKeyHeaderName,
-            _platformSettings.CurrentValue.SubscriptionKey
-        );
 
         return request;
     }

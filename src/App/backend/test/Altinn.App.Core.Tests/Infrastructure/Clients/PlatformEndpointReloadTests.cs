@@ -11,7 +11,6 @@ using Altinn.App.Core.Internal.Instances;
 using Altinn.App.Core.Internal.Registers;
 using Altinn.App.Core.Internal.Runtime;
 using Altinn.App.Core.Models;
-using Altinn.Common.AccessTokenClient.Services;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -142,11 +141,6 @@ public sealed class PlatformEndpointReloadTests : IDisposable
             .ReturnsAsync(JwtToken.Parse(TestAuthentication.GetServiceOwnerToken(org: "ttd")));
         services.AddSingleton(tokenResolver.Object);
         services.AddSingleton(Mock.Of<IAppMetadata>(m => m.ApplicationMetadata == new ApplicationMetadata("ttd/app")));
-        services.AddSingleton(
-            Mock.Of<IAccessTokenGenerator>(g =>
-                g.GenerateAccessToken(It.IsAny<string>(), It.IsAny<string>()) == "token"
-            )
-        );
         return services.BuildServiceProvider();
     }
 

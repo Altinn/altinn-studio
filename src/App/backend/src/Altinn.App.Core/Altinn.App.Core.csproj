@@ -12,23 +12,12 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="JWTCookieAuthentication"/>
-    <!-- The follwoing are depencencies for JWTCookieAuthentication, but we need newer versions-->
-    <PackageReference Include="Microsoft.IdentityModel.Protocols.OpenIdConnect" />
-    <PackageReference Include="Microsoft.Rest.ClientRuntime" />
-    <PackageReference Include="Microsoft.Rest.ClientRuntime.Azure" />
-    <!-- End JWTCookieAuthentication deps -->
-
-    <PackageReference Include="Altinn.Common.AccessTokenClient"/>
-    <!-- End frozen versions -->
-  </ItemGroup>
-
-  <ItemGroup>
     <PackageReference Include="Altinn.Common.PEP"/>
     <PackageReference Include="Altinn.Platform.Models"/>
     <PackageReference Include="Altinn.Platform.Storage.Interface"/>
     <PackageReference Include="JmesPath.Net"/>
     <PackageReference Include="Microsoft.Extensions.Caching.Hybrid"/>
+    <PackageReference Include="Microsoft.IdentityModel.Protocols.OpenIdConnect" />
     <PackageReference Include="Newtonsoft.Json"/>
     <PackageReference Include="NetEscapades.EnumGenerators" PrivateAssets="all" ExcludeAssets="runtime" />
     <PackageReference Include="OpenTelemetry.Api"/>

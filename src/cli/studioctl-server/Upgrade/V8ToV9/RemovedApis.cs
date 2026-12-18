@@ -59,6 +59,11 @@ internal sealed class RemovedApis : IMigration
         RemovedTelemetryApis.OtlpExporter,
         RemovedKeyVaultApis.SecretsClient,
         RemovedKeyVaultApis.KeyVaultConfiguration,
+        RemovedPlatformCredentialApis.SubscriptionKey,
+        RemovedPlatformCredentialApis.AccessToken,
+        RemovedPlatformCredentialApis.AuthenticationPackage,
+        RemovedPlatformCredentialApis.AuthenticationPackageDependencies,
+        RemovedPlatformCredentialApis.ClaimTypes,
     ];
 
     private readonly IReadOnlyList<RemovedApi> _detectors;

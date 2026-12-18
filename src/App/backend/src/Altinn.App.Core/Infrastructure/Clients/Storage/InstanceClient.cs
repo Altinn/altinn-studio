@@ -50,10 +50,6 @@ internal sealed class InstanceClient : IInstanceClient, IInstanceClientWithStora
         _logger = logger;
         _tokenResolver = tokenResolver;
         httpClient.BaseAddress = new Uri(platformSettings.CurrentValue.ApiStorageEndpoint);
-        httpClient.DefaultRequestHeaders.Add(
-            General.SubscriptionKeyHeaderName,
-            platformSettings.CurrentValue.SubscriptionKey
-        );
         httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/xml"));
         _client = httpClient;

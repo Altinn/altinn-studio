@@ -23,11 +23,12 @@ using Altinn.Common.PEP.Authorization;
 using Altinn.Common.PEP.Clients;
 using Altinn.Studio.Common;
 using Altinn.Studio.Common.Telemetry;
-using AltinnCore.Authentication.JwtCookie;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.IdentityModel.Protocols;
+using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Microsoft.IdentityModel.Tokens;
 using OpenTelemetry;
 using OpenTelemetry.Context.Propagation;
@@ -447,9 +448,9 @@ public static class ServiceCollectionExtensions
     {
         services
             // The default scheme is a selector: it forwards authentication/challenge to the
-            // WorkflowEngineCallback scheme for workflow callback requests, and to the JwtCookie
+            // WorkflowEngineCallback scheme for workflow callback requests, and to the runtime
             // scheme for everything else. This lets workflow callbacks use a standard
-            // "Authorization: Bearer" header without the JwtCookie handler (which also reads bearer
+            // "Authorization: Bearer" header without the runtime handler (which also reads bearer
             // tokens) attempting to validate the app-minted callback token as a platform token during
             // UseAuthentication()'s automatic authentication of the default scheme.
             .AddAuthentication(options => options.DefaultScheme = WorkflowEngineCallbackDefaults.SelectorScheme)
@@ -460,10 +461,10 @@ public static class ServiceCollectionExtensions
                     options.ForwardDefaultSelector = static context =>
                         WorkflowEngineCallbackAuthenticationHandler.IsCallbackRequest(context.GetEndpoint())
                             ? WorkflowEngineCallbackDefaults.AuthenticationScheme
-                            : JwtCookieDefaults.AuthenticationScheme
+                            : RuntimeAuthenticationDefaults.AuthenticationScheme
             )
-            .AddJwtCookie(
-                JwtCookieDefaults.AuthenticationScheme,
+            .AddScheme<RuntimeAuthenticationOptions, RuntimeAuthenticationHandler>(
+                RuntimeAuthenticationDefaults.AuthenticationScheme,
                 options =>
                 {
                     options.TokenValidationParameters = new TokenValidationParameters
@@ -475,18 +476,34 @@ public static class ServiceCollectionExtensions
                         ValidateLifetime = true,
                         ClockSkew = TimeSpan.Zero,
                     };
-                    options.JwtCookieName = Altinn.App.Core.Constants.General.RuntimeCookieName;
-                    options.MetadataAddress = config["AppSettings:OpenIdWellKnownEndpoint"];
-                    if (env.IsDevelopment())
-                    {
-                        options.RequireHttpsMetadata = false;
-                    }
+                    options.CookieName = Altinn.App.Core.Constants.General.RuntimeCookieName;
+                    options.ConfigurationManager = OpenIdConfiguration(
+                        config["AppSettings:OpenIdWellKnownEndpoint"],
+                        requireHttps: !env.IsDevelopment()
+                    );
                 }
             )
             .AddScheme<AuthenticationSchemeOptions, WorkflowEngineCallbackAuthenticationHandler>(
                 WorkflowEngineCallbackDefaults.AuthenticationScheme,
                 _ => { }
             );
+    }
+
+    // The OpenID configuration of Altinn Authentication, from the address its well-known document is under.
+    private static ConfigurationManager<OpenIdConnectConfiguration>? OpenIdConfiguration(
+        string? address,
+        bool requireHttps
+    )
+    {
+        if (string.IsNullOrEmpty(address))
+            return null;
+
+        string document = address.TrimEnd('/') + "/.well-known/openid-configuration";
+        return new ConfigurationManager<OpenIdConnectConfiguration>(
+            document,
+            new OpenIdConnectConfigurationRetriever(),
+            new HttpDocumentRetriever { RequireHttps = requireHttps }
+        );
     }
 
     private static void AddAntiforgery(IServiceCollection services)
