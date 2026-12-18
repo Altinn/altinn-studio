@@ -21,7 +21,7 @@ internal sealed class NotificationCancelClient : INotificationCancelClient
     public NotificationCancelClient(
         ILogger<NotificationCancelClient> logger,
         HttpClient httpClient,
-        IOptions<PlatformSettings> platformSettings,
+        IOptionsMonitor<PlatformSettings> platformSettings,
         IAppMetadata appMetadata,
         IAccessTokenGenerator accessTokenGenerator,
         Telemetry? telemetry = null
@@ -29,7 +29,7 @@ internal sealed class NotificationCancelClient : INotificationCancelClient
     {
         _logger = logger;
         _httpClient = httpClient;
-        _platformSettings = platformSettings.Value;
+        _platformSettings = platformSettings.CurrentValue;
         _appMetadata = appMetadata;
         _accessTokenGenerator = accessTokenGenerator;
         _telemetry = telemetry;

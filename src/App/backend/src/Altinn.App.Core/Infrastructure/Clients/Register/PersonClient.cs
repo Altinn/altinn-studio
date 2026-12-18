@@ -45,7 +45,7 @@ internal sealed class PersonClient : IPersonClient
     {
         _httpClient = httpClient;
 
-        var platformSettings = serviceProvider.GetRequiredService<IOptions<PlatformSettings>>().Value;
+        var platformSettings = serviceProvider.GetRequiredService<IOptionsMonitor<PlatformSettings>>().CurrentValue;
         _httpClient.BaseAddress = new Uri(platformSettings.ApiRegisterEndpoint);
         _httpClient.DefaultRequestHeaders.Add(General.SubscriptionKeyHeaderName, platformSettings.SubscriptionKey);
         _httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));

@@ -105,6 +105,9 @@ void ConfigureMockServices(IServiceCollection services, ConfigurationManager con
         new PlatformSettings() { ApiAuthorizationEndpoint = "http://localhost:5101/authorization/api/v1/" }
     );
     services.AddSingleton<IOptions<PlatformSettings>>(Options.Create(platformSettings));
+    services.AddSingleton<IOptionsMonitor<PlatformSettings>>(
+        new TestOptionsMonitor<PlatformSettings>(platformSettings)
+    );
     services.AddTransient<IAuthorizationClient, AuthorizationMock>();
     services.AddSingleton<ApiTestStorageMetadata>();
     services.AddTransient<InstanceClientMockSi>();

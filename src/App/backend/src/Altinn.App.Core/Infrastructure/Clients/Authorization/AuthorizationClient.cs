@@ -69,7 +69,7 @@ internal sealed class AuthorizationClient : IAuthorizationClient
         _logger = serviceProvider.GetRequiredService<ILogger<AuthorizationClient>>();
         _telemetry = serviceProvider.GetService<Telemetry>();
 
-        var platformSettings = serviceProvider.GetRequiredService<IOptions<PlatformSettings>>().Value;
+        var platformSettings = serviceProvider.GetRequiredService<IOptionsMonitor<PlatformSettings>>().CurrentValue;
         httpClient.BaseAddress = new Uri(platformSettings.ApiAuthorizationEndpoint);
         httpClient.DefaultRequestHeaders.Add(General.SubscriptionKeyHeaderName, platformSettings.SubscriptionKey);
         httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));

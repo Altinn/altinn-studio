@@ -90,9 +90,9 @@ internal sealed class SignDocumentManager(
         try
         {
             _logger.LogDebug(
-                "Synchronizing signee contexts {SigneeContexts} with sign documents {SignDocuments} for task {TaskId}.",
-                JsonSerializer.Serialize(signeeContexts, _jsonSerializerOptions),
-                JsonSerializer.Serialize(signDocuments, _jsonSerializerOptions),
+                "Synchronizing {SigneeContextCount} signee contexts with {SignDocumentCount} sign documents for task {TaskId}.",
+                signeeContexts.Count,
+                signDocuments.Count,
                 taskId
             );
         }
@@ -298,11 +298,7 @@ internal sealed class SignDocumentManager(
         CancellationToken cancellationToken
     )
     {
-        _logger.LogDebug(
-            "Creating signee context for sign document {SignDocument} for task {TaskId}.",
-            JsonSerializer.Serialize(signDocument, _jsonSerializerOptions),
-            taskId
-        );
+        _logger.LogDebug("Creating signee context from a sign document for task {TaskId}.", taskId);
 
         return new SigneeContext
         {

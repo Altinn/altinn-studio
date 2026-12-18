@@ -28,7 +28,7 @@ internal sealed class AccessManagementClient(
     HttpClient httpClient,
     IAppMetadata appMetadata,
     IAccessTokenGenerator accessTokenGenerator,
-    IOptions<PlatformSettings> platformSettings,
+    IOptionsMonitor<PlatformSettings> platformSettings,
     Telemetry? telemetry = null
 ) : IAccessManagementClient
 {
@@ -46,7 +46,7 @@ internal sealed class AccessManagementClient(
         string? httpContent = null;
         try
         {
-            UrlHelper urlHelper = new(platformSettings.Value);
+            UrlHelper urlHelper = new(platformSettings.CurrentValue);
             var application = appMetadata.ApplicationMetadata;
 
             var uri = urlHelper.CreateInstanceDelegationUrl(delegation.ResourceId, delegation.InstanceId);
@@ -86,7 +86,7 @@ internal sealed class AccessManagementClient(
 
         try
         {
-            UrlHelper urlHelper = new(platformSettings.Value);
+            UrlHelper urlHelper = new(platformSettings.CurrentValue);
             var application = appMetadata.ApplicationMetadata;
 
             var uri = urlHelper.CreateInstanceRevokeUrl(delegation.ResourceId, delegation.InstanceId);

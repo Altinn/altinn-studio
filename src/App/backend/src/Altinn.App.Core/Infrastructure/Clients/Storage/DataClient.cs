@@ -49,7 +49,7 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
         _authenticationTokenResolver = serviceProvider.GetRequiredService<IAuthenticationTokenResolver>();
         _appMetadata = serviceProvider.GetRequiredService<IAppMetadata>();
         _modelSerializationService = serviceProvider.GetRequiredService<ModelSerializationService>();
-        _platformSettings = serviceProvider.GetRequiredService<IOptions<PlatformSettings>>().Value;
+        _platformSettings = serviceProvider.GetRequiredService<IOptionsMonitor<PlatformSettings>>().CurrentValue;
         _logger = serviceProvider.GetRequiredService<ILogger<DataClient>>();
         _telemetry = serviceProvider.GetService<Telemetry>();
         httpClient.BaseAddress = new Uri(_platformSettings.ApiStorageEndpoint);
