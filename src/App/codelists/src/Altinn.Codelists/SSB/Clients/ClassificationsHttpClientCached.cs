@@ -50,30 +50,27 @@ internal sealed class ClassificationsHttpClientCached : IClassificationsClient
     {
         var cacheKey = GetCacheKey(classificationId, language, atDate, level, variant, selectCodes);
 
-        var codes = await _memoryCache.GetOrCreateAsync(
-            cacheKey,
-            async cacheEntry =>
+        var codes = await _memoryCache.GetOrCreateAsync(cacheKey, async cacheEntry =>
+        {
+            var cacheEntryOptions = _getCacheEntryOptions.Invoke();
+            cacheEntry.SetOptions(cacheEntryOptions);
+            var data = await _classificationsClient.GetClassificationCodes(
+                classificationId,
+                language,
+                atDate,
+                level,
+                variant,
+                selectCodes
+            );
+
+            if (data is null)
             {
-                var cacheEntryOptions = _getCacheEntryOptions.Invoke();
-                cacheEntry.SetOptions(cacheEntryOptions);
-                var data = await _classificationsClient.GetClassificationCodes(
-                    classificationId,
-                    language,
-                    atDate,
-                    level,
-                    variant,
-                    selectCodes
-                );
-
-                if (data is null)
-                {
-                    cacheEntry.Dispose();
-                    return null;
-                }
-
-                return data;
+                cacheEntry.Dispose();
+                return null;
             }
-        );
+
+            return data;
+        });
 
         return codes ?? new ClassificationCodes() { Codes = new List<ClassificationCode>() };
     }
