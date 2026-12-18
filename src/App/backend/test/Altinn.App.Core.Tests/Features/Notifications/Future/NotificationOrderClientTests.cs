@@ -139,7 +139,7 @@ public class NotificationOrderClientTests
         var client = new NotificationOrderClient(
             NullLogger<NotificationOrderClient>.Instance,
             httpClient,
-            new TestOptionsMonitor<PlatformSettings>(new PlatformSettings()),
+            new TestOptionsMonitor<PlatformSettings>(TestRuntimeConfiguration.PlatformSettings()),
             appMetadata.Object,
             accessTokenGenerator.Object,
             timeProvider: _time

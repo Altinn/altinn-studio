@@ -69,7 +69,9 @@ public class WorkflowEngineClientTests
         var client = new WorkflowEngineClient(
             httpClient,
             new TestOptionsMonitor<PlatformSettings>(
-                new PlatformSettings { ApiWorkflowEngineEndpoint = "http://workflow-engine/api/v1/" }
+                TestRuntimeConfiguration.Fill(
+                    new PlatformSettings { ApiWorkflowEngineEndpoint = "http://workflow-engine/api/v1/" }
+                )
             ),
             Mock.Of<ILogger<WorkflowEngineClient>>()
         );
@@ -146,7 +148,9 @@ public class WorkflowEngineClientTests
         var client = new WorkflowEngineClient(
             httpClient,
             new TestOptionsMonitor<PlatformSettings>(
-                new PlatformSettings { ApiWorkflowEngineEndpoint = "http://workflow-engine/api/v1/" }
+                TestRuntimeConfiguration.Fill(
+                    new PlatformSettings { ApiWorkflowEngineEndpoint = "http://workflow-engine/api/v1/" }
+                )
             ),
             Mock.Of<ILogger<WorkflowEngineClient>>()
         );
@@ -223,7 +227,9 @@ public class WorkflowEngineClientTests
         var client = new WorkflowEngineClient(
             httpClient,
             new TestOptionsMonitor<PlatformSettings>(
-                new PlatformSettings { ApiWorkflowEngineEndpoint = "http://workflow-engine/api/v1/" }
+                TestRuntimeConfiguration.Fill(
+                    new PlatformSettings { ApiWorkflowEngineEndpoint = "http://workflow-engine/api/v1/" }
+                )
             ),
             Mock.Of<ILogger<WorkflowEngineClient>>()
         );
@@ -329,7 +335,9 @@ public class WorkflowEngineClientTests
         var client = new WorkflowEngineClient(
             httpClient,
             new TestOptionsMonitor<PlatformSettings>(
-                new PlatformSettings { ApiWorkflowEngineEndpoint = "http://workflow-engine/api/v1/" }
+                TestRuntimeConfiguration.Fill(
+                    new PlatformSettings { ApiWorkflowEngineEndpoint = "http://workflow-engine/api/v1/" }
+                )
             ),
             Mock.Of<ILogger<WorkflowEngineClient>>()
         );
@@ -377,7 +385,9 @@ public class WorkflowEngineClientTests
         var client = new WorkflowEngineClient(
             httpClient,
             new TestOptionsMonitor<PlatformSettings>(
-                new PlatformSettings { ApiWorkflowEngineEndpoint = "http://workflow-engine/api/v1/" }
+                TestRuntimeConfiguration.Fill(
+                    new PlatformSettings { ApiWorkflowEngineEndpoint = "http://workflow-engine/api/v1/" }
+                )
             ),
             Mock.Of<ILogger<WorkflowEngineClient>>()
         );
@@ -444,7 +454,9 @@ public class WorkflowEngineClientTests
         var client = new WorkflowEngineClient(
             httpClient,
             new TestOptionsMonitor<PlatformSettings>(
-                new PlatformSettings { ApiWorkflowEngineEndpoint = "http://workflow-engine/api/v1/" }
+                TestRuntimeConfiguration.Fill(
+                    new PlatformSettings { ApiWorkflowEngineEndpoint = "http://workflow-engine/api/v1/" }
+                )
             ),
             Mock.Of<ILogger<WorkflowEngineClient>>()
         );
@@ -504,7 +516,9 @@ public class WorkflowEngineClientTests
         var client = new WorkflowEngineClient(
             httpClient,
             new TestOptionsMonitor<PlatformSettings>(
-                new PlatformSettings { ApiWorkflowEngineEndpoint = "http://workflow-engine/api/v1/" }
+                TestRuntimeConfiguration.Fill(
+                    new PlatformSettings { ApiWorkflowEngineEndpoint = "http://workflow-engine/api/v1/" }
+                )
             ),
             Mock.Of<ILogger<WorkflowEngineClient>>()
         );
@@ -549,7 +563,9 @@ public class WorkflowEngineClientTests
         var client = new WorkflowEngineClient(
             httpClient,
             new TestOptionsMonitor<PlatformSettings>(
-                new PlatformSettings { ApiWorkflowEngineEndpoint = "http://workflow-engine/api/v1/" }
+                TestRuntimeConfiguration.Fill(
+                    new PlatformSettings { ApiWorkflowEngineEndpoint = "http://workflow-engine/api/v1/" }
+                )
             ),
             Mock.Of<ILogger<WorkflowEngineClient>>()
         );
@@ -594,7 +610,9 @@ public class WorkflowEngineClientTests
         var client = new WorkflowEngineClient(
             httpClient,
             new TestOptionsMonitor<PlatformSettings>(
-                new PlatformSettings { ApiWorkflowEngineEndpoint = "http://workflow-engine/api/v1/" }
+                TestRuntimeConfiguration.Fill(
+                    new PlatformSettings { ApiWorkflowEngineEndpoint = "http://workflow-engine/api/v1/" }
+                )
             ),
             Mock.Of<ILogger<WorkflowEngineClient>>()
         );
@@ -650,7 +668,9 @@ public class WorkflowEngineClientTests
         var client = new WorkflowEngineClient(
             httpClient,
             new TestOptionsMonitor<PlatformSettings>(
-                new PlatformSettings { ApiWorkflowEngineEndpoint = "http://workflow-engine/api/v1/" }
+                TestRuntimeConfiguration.Fill(
+                    new PlatformSettings { ApiWorkflowEngineEndpoint = "http://workflow-engine/api/v1/" }
+                )
             ),
             Mock.Of<ILogger<WorkflowEngineClient>>()
         );
@@ -714,7 +734,9 @@ public class WorkflowEngineClientTests
         var client = new WorkflowEngineClient(
             httpClient,
             new TestOptionsMonitor<PlatformSettings>(
-                new PlatformSettings { ApiWorkflowEngineEndpoint = "http://workflow-engine/api/v1/" }
+                TestRuntimeConfiguration.Fill(
+                    new PlatformSettings { ApiWorkflowEngineEndpoint = "http://workflow-engine/api/v1/" }
+                )
             ),
             Mock.Of<ILogger<WorkflowEngineClient>>()
         );
@@ -754,7 +776,9 @@ public class WorkflowEngineClientTests
         var client = new WorkflowEngineClient(
             httpClient,
             new TestOptionsMonitor<PlatformSettings>(
-                new PlatformSettings { ApiWorkflowEngineEndpoint = "http://workflow-engine/api/v1/" }
+                TestRuntimeConfiguration.Fill(
+                    new PlatformSettings { ApiWorkflowEngineEndpoint = "http://workflow-engine/api/v1/" }
+                )
             ),
             Mock.Of<ILogger<WorkflowEngineClient>>()
         );
@@ -794,7 +818,9 @@ public class WorkflowEngineClientTests
         var client = new WorkflowEngineClient(
             httpClient,
             new TestOptionsMonitor<PlatformSettings>(
-                new PlatformSettings { ApiWorkflowEngineEndpoint = "http://workflow-engine/api/v1/" }
+                TestRuntimeConfiguration.Fill(
+                    new PlatformSettings { ApiWorkflowEngineEndpoint = "http://workflow-engine/api/v1/" }
+                )
             ),
             Mock.Of<ILogger<WorkflowEngineClient>>()
         );

@@ -716,7 +716,9 @@ public class AccessManagementClientTests
 
         services.AddSingleton<IOptionsMonitor<PlatformSettings>>(
             new TestOptionsMonitor<PlatformSettings>(
-                new PlatformSettings { ApiAccessManagementEndpoint = "http://localhost:5101/" }
+                TestRuntimeConfiguration.Fill(
+                    new PlatformSettings { ApiAccessManagementEndpoint = "http://localhost:5101/" }
+                )
             )
         );
 

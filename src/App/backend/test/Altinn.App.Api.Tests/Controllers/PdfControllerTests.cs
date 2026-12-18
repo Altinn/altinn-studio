@@ -44,7 +44,7 @@ public class PdfControllerTests
 
     private readonly Mock<IAppResources> _appResources = new();
     private readonly IOptionsMonitor<PlatformSettings> _platformSettingsOptions =
-        new TestOptionsMonitor<PlatformSettings>(new());
+        new TestOptionsMonitor<PlatformSettings>(TestRuntimeConfiguration.PlatformSettings());
     private readonly Mock<IInstanceClient> _instanceClient = new();
     private readonly Mock<IAppModel> _appModel = new();
     private readonly Mock<IProcessReader> _processReader = new();
@@ -135,8 +135,8 @@ public class PdfControllerTests
     [Fact]
     public async Task Request_In_Dev_Should_Generate()
     {
-        IOptions<GeneralSettings> generalSettingsOptions = Options.Create<GeneralSettings>(
-            new() { HostName = "local.altinn.cloud" }
+        IOptions<GeneralSettings> generalSettingsOptions = Options.Create(
+            TestRuntimeConfiguration.Fill(new GeneralSettings { HostName = "local.altinn.cloud" })
         );
 
         var handler = new Mock<HttpMessageHandler>();
@@ -193,8 +193,8 @@ public class PdfControllerTests
     [Fact]
     public async Task Request_In_TT02_Should_Generate()
     {
-        IOptions<GeneralSettings> generalSettingsOptions = Options.Create<GeneralSettings>(
-            new() { HostName = "org.apps.tt02.altinn.no" }
+        IOptions<GeneralSettings> generalSettingsOptions = Options.Create(
+            TestRuntimeConfiguration.Fill(new GeneralSettings { HostName = "org.apps.tt02.altinn.no" })
         );
 
         var handler = new Mock<HttpMessageHandler>();
@@ -694,8 +694,8 @@ public class PdfControllerTests
         string? language = null
     )
     {
-        IOptions<GeneralSettings> generalSettingsOptions = Options.Create<GeneralSettings>(
-            new() { HostName = "local.altinn.cloud" }
+        IOptions<GeneralSettings> generalSettingsOptions = Options.Create(
+            TestRuntimeConfiguration.Fill(new GeneralSettings { HostName = "local.altinn.cloud" })
         );
 
         var handler = new Mock<HttpMessageHandler>();

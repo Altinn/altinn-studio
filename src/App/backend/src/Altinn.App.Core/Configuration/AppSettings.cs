@@ -75,7 +75,8 @@ public class AppSettings
     /// If overriding for testing purposes, ensure to only update appsettings.Development.
     /// Integration will not work if value is overridden in staging or production.
     /// </remarks>
-    public string EFormidlingSender { get; set; } = "910075918";
+    // ! Runtime configuration supplies it to an app that uses eFormidling, and the libraries refuse to start without it.
+    public string EFormidlingSender { get; set; } = null!;
 
     /// <summary>
     /// Gets or sets the version of the application.

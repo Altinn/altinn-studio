@@ -14,9 +14,6 @@ static class V8Settings
     /// <summary>Whether the app validates required fields.</summary>
     public static AppSetting<bool> RequiredValidation { get; } = AppSetting.Flag("AppSettings:RequiredValidation");
 
-    /// <summary>The host name the app is reached at. In v9 the platform and studioctl set it.</summary>
-    public static AppSetting<string> HostName { get; } = AppSetting.Text("GeneralSettings:HostName");
-
     /// <summary>
     /// Whether the data API answers with validation issues as JSON where it used to answer with a text. v9 always
     /// does.
@@ -73,6 +70,12 @@ static class V8Settings
         AppSetting.Text(ApplicationInsightsLogging + ":LogLevel:Default");
 
     /// <summary>
+    /// The address of the old PDF service. The libraries stopped reading it when that service went, in v8, but the
+    /// template kept it.
+    /// </summary>
+    public static AppSetting<string> ApiPdfEndpoint { get; } = AppSetting.Text("PlatformSettings:ApiPdfEndpoint");
+
+    /// <summary>
     /// What the keys of the OpenTelemetry SDK's own settings start with, ignoring case. The SDK reads them from the root
     /// of the configuration, where they are usually environment variables.
     /// </summary>
@@ -111,6 +114,57 @@ static class V8Settings
     /// </summary>
     public static SectionSetting<bool> FiksArkivMoveOnError { get; } =
         SectionSetting.Flag("ErrorHandling:MoveToNextTask");
+
+    /// <summary>
+    /// The settings that v9 takes from the runtime, or from studioctl for a local run, with what v8 gave an app for each.
+    /// The runtime gives them as runtime configuration, or as an environment variable for the address the app listens
+    /// on. Both override the app's files, so v9 never reads one of these from them.
+    /// </summary>
+    public static ValueList<V8RuntimeSetting> RuntimeSettings { get; } =
+    [
+        new("GeneralSettings:HostName", "local.altinn.cloud"),
+        new("GeneralSettings:ExternalAppBaseUrl", "http://{hostName}/{org}/{app}/"),
+        new("PlatformSettings:ApiStorageEndpoint", "http://localhost:5101/storage/api/v1/"),
+        new("PlatformSettings:ApiRegisterEndpoint", "http://localhost:5101/register/api/v1/"),
+        new("PlatformSettings:ApiProfileEndpoint", "http://localhost:5101/profile/api/v1/"),
+        new("PlatformSettings:ApiAuthenticationEndpoint", "http://localhost:5101/authentication/api/v1/"),
+        new("PlatformSettings:ApiAuthorizationEndpoint", "http://localhost:5101/authorization/api/v1/"),
+        new("PlatformSettings:ApiAccessManagementEndpoint", "http://localhost:5101/accessmanagement/api/v1/"),
+        new("PlatformSettings:ApiCorrespondenceEndpoint", "http://localhost:5101/correspondence/api/v1/"),
+        new("PlatformSettings:ApiNotificationEndpoint", "http://localhost:5101/notifications/api/v1/"),
+        new("PlatformSettings:ApiEventsEndpoint", "http://localhost:5101/events/api/v1/"),
+        new("PlatformSettings:ApiPdf2Endpoint", "http://localhost:5300/pdf"),
+        new("PlatformSettings:ApiWorkflowEngineEndpoint", "http://localhost:9090/api/v1/"),
+        new(
+            "PlatformSettings:Altinn3LibraryApiEndpoint",
+            "https://studioprodsc.blob.core.windows.net/studioprodsharedcontentcontainer/"
+        ),
+        new("EFormidlingClientSettings:BaseUrl", null),
+        new("AppSettings:EFormidlingSender", "910075918"),
+        new("AppSettings:OpenIdWellKnownEndpoint", "http://localhost:5101/authentication/api/v1/openid/"),
+        new("AppSettings:RuntimeCookieName", "AltinnStudioRuntime"),
+        new("GeneralSettings:AltinnPartyCookieName", "AltinnPartyId"),
+        new("PlatformFrontendSettings:PostalCodesUrl", "https://altinncdn.no/postcodes/registry.json"),
+        new("PlatformFrontendSettings:AltinnLogoUrl", "https://altinncdn.no/img/Altinn-logo-blue.svg"),
+        new(
+            "PlatformFrontendSettings:HelpCircleIllustrationUrl",
+            "https://altinncdn.no/img/illustration-help-circle.svg"
+        ),
+        new("PlatformFrontendSettings:LoginUrl", null),
+        new("PlatformFrontendSettings:LogoutUrl", null),
+        new("PlatformFrontendSettings:UpgradeAuthenticationLevelUrl", null),
+        new("PlatformFrontendSettings:AllFormsUrl", null),
+        new("PlatformFrontendSettings:AccessManagementUrl", null),
+        new("PlatformFrontendSettings:RolesAndRightsHelpUrl", null),
+        new("PlatformFrontendSettings:AccessManagementChangeAndRedirectUrl", null),
+        new("PlatformFrontendSettings:ArbeidsflateInboxUrl", null),
+        new("PlatformFrontendSettings:ArbeidsflateDialogUrl", null),
+        new("PlatformFrontendSettings:ArbeidsflateProfileUrl", null),
+        new("PlatformFrontendSettings:ArbeidsflatePartiesUrl", null),
+        new("PlatformFrontendSettings:BrokerApiBaseUrl", null),
+        new("AppSettings:AppFrontendAssetBaseUrl", null),
+        new("Kestrel:EndPoints:Http:Url", "http://*:5005"),
+    ];
 
     /// <summary>The settings that told v8 where in the app its folders and files are.</summary>
     public static ValueList<V8AppFileLocation> AppFileLocations { get; } =

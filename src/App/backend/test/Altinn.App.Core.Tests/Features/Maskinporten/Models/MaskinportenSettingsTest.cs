@@ -273,8 +273,8 @@ public class MaskinportenSettingsTest
             services.AddSingleton<IConfiguration>(ProvisionedConfiguration(tempDir));
             services.AddRuntimeEnvironment();
             services.AddLogging();
-            services.Configure<GeneralSettings>(_ => { });
-            services.Configure<PlatformSettings>(_ => { });
+            services.Configure<GeneralSettings>(settings => TestRuntimeConfiguration.Fill(settings));
+            services.Configure<PlatformSettings>(settings => TestRuntimeConfiguration.Fill(settings));
             services.AddMaskinportenSettings();
 
             await using var serviceProvider = services.BuildStrictServiceProvider();
@@ -325,8 +325,8 @@ public class MaskinportenSettingsTest
             services.AddSingleton<IConfiguration>(ProvisionedConfiguration(tempDir));
             services.AddRuntimeEnvironment();
             services.AddLogging();
-            services.Configure<GeneralSettings>(_ => { });
-            services.Configure<PlatformSettings>(_ => { });
+            services.Configure<GeneralSettings>(settings => TestRuntimeConfiguration.Fill(settings));
+            services.Configure<PlatformSettings>(settings => TestRuntimeConfiguration.Fill(settings));
             services.AddMaskinportenSettings();
 
             await using var serviceProvider = services.BuildStrictServiceProvider();

@@ -41,9 +41,11 @@ public class PlatformAccessTokenGeneratorTests
     private static PlatformAccessTokenGenerator CreateGenerator(string hostName, ISigningCredentialsResolver resolver)
     {
         var generalSettings = new Mock<IOptionsMonitor<GeneralSettings>>();
-        generalSettings.Setup(x => x.CurrentValue).Returns(new GeneralSettings { HostName = hostName });
+        generalSettings
+            .Setup(x => x.CurrentValue)
+            .Returns(TestRuntimeConfiguration.Fill(new GeneralSettings { HostName = hostName }));
         var platformSettings = new Mock<IOptionsMonitor<PlatformSettings>>();
-        platformSettings.Setup(x => x.CurrentValue).Returns(new PlatformSettings());
+        platformSettings.Setup(x => x.CurrentValue).Returns(TestRuntimeConfiguration.PlatformSettings());
 
         return new PlatformAccessTokenGenerator(
             new AccessTokenGenerator(

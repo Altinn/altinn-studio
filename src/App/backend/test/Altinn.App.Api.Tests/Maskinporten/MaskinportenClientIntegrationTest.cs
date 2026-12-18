@@ -146,14 +146,19 @@ public class MaskinportenClientIntegrationTests
     private static IEnumerable<KeyValuePair<string, string?>> HostConfiguration(
         string secretsDirectory,
         string hostName = _localtestHostName
-    ) =>
+    )
+    {
+        RuntimeDirectoryTestEnvironment.WriteEnvironmentConfiguration(
+            secretsDirectory,
+            [new("GeneralSettings:HostName", hostName)]
+        );
+        return
         [
             .. RuntimeDirectoryTestEnvironment.VariablesFor(secretsDirectory),
-            new("PlatformSettings:ApiAuthorizationEndpoint", "http://localhost:5101/authorization/api/v1/"),
             new("urls", "http://127.0.0.1:0"),
             new("GeneralSettings:DisableLocaltestValidation", "true"),
-            new("GeneralSettings:HostName", hostName),
         ];
+    }
 
     private static Task WriteProvisionedClient(string secretsDirectory, string clientId) =>
         File.WriteAllTextAsync(

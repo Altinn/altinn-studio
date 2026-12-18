@@ -64,7 +64,7 @@ public class ProfileClientTests
 
         services.AddTelemetrySink();
         services.AddSingleton<ILogger<ProfileClient>>(NullLogger<ProfileClient>.Instance);
-        services.Configure<PlatformSettings>(_ => { });
+        services.Configure<PlatformSettings>(settings => TestRuntimeConfiguration.Fill(settings));
         services.Configure<CacheSettings>(o => o.ProfileCacheLifetimeSeconds = 1);
 
         var handler = new Mock<HttpMessageHandler>();

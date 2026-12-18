@@ -83,9 +83,13 @@ public class DefaultEFormidlingServiceTests
         var eFormidlingMetadata = new Mock<IEFormidlingMetadata>(MockBehavior.Strict);
         var eFormidlingReceivers = new Mock<IEFormidlingReceivers>(MockBehavior.Strict);
         var appSettings = Options.Create(
-            new AppSettings { RuntimeCookieName = "AltinnStudioRuntime", EFormidlingSender = "980123456" }
+            TestRuntimeConfiguration.Fill(
+                new AppSettings { RuntimeCookieName = "AltinnStudioRuntime", EFormidlingSender = "980123456" }
+            )
         );
-        var platformSettings = Options.Create(new PlatformSettings { SubscriptionKey = "subscription-key" });
+        var platformSettings = Options.Create(
+            TestRuntimeConfiguration.Fill(new PlatformSettings { SubscriptionKey = "subscription-key" })
+        );
         var eFormidlingClient = new Mock<IEFormidlingClient>();
         var tokenGenerator = new Mock<IAccessTokenGenerator>(MockBehavior.Strict);
         var processReader = new Mock<IProcessReader>(MockBehavior.Strict);

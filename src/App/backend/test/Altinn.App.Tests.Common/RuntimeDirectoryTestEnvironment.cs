@@ -34,6 +34,9 @@ public static class RuntimeDirectoryTestEnvironment
         }
         """;
 
+    /// <summary>The file of runtime configuration that is the same in every environment.</summary>
+    public const string CommonRuntimeConfigurationFile = "10-common.json";
+
     private static readonly Lazy<string> _provisionedDirectory = new(
         CreateProvisionedDirectory,
         LazyThreadSafetyMode.ExecutionAndPublication
@@ -69,10 +72,20 @@ public static class RuntimeDirectoryTestEnvironment
     /// </summary>
     /// <param name="runtimeDirectory">The directory standing in for the runtime directory.</param>
     public static IReadOnlyList<KeyValuePair<string, string?>> VariablesFor(string runtimeDirectory) =>
-        [new(Core.Internal.Runtime.RuntimeDirectory.VariableName, Create(runtimeDirectory))];
+        [
+            new(Core.Internal.Runtime.RuntimeDirectory.VariableName, Create(runtimeDirectory)),
+            new(Core.Internal.Runtime.RuntimeRequirements.EnvironmentVariable, Environment),
+        ];
 
     /// <summary>
-    /// Creates the runtime directory's subdirectories in <paramref name="runtimeDirectory"/>.
+    /// The environment a test host runs in. Test hosts stand in for a deployed app in an environment that supplies
+    /// every feature, since the test apps use them all with fakes for the services.
+    /// </summary>
+    public const string Environment = "tt02";
+
+    /// <summary>
+    /// Creates the runtime directory's subdirectories in <paramref name="runtimeDirectory"/>, with
+    /// <see cref="TestRuntimeConfiguration"/> as the common runtime configuration unless the directory has it.
     /// </summary>
     /// <param name="runtimeDirectory">The directory standing in for the runtime directory.</param>
     /// <returns><paramref name="runtimeDirectory"/>.</returns>
@@ -82,8 +95,33 @@ public static class RuntimeDirectoryTestEnvironment
         Directory.CreateDirectory(directory.RuntimeConfiguration);
         Directory.CreateDirectory(directory.AppSecrets);
         Directory.CreateDirectory(directory.ProvisionedSecrets);
+        string common = Path.Join(directory.RuntimeConfiguration, CommonRuntimeConfigurationFile);
+        if (!File.Exists(common))
+        {
+            File.WriteAllText(common, TestRuntimeConfiguration.Json());
+        }
+
         return runtimeDirectory;
     }
+
+    /// <summary>
+    /// Writes <paramref name="values"/> as the environment's runtime configuration of <paramref name="runtimeDirectory"/>,
+    /// which overrides <see cref="TestRuntimeConfiguration"/>. A test that sets a key of runtime configuration has to
+    /// set it here, since runtime configuration overrides every other source.
+    /// </summary>
+    /// <param name="runtimeDirectory">The directory standing in for the runtime directory.</param>
+    /// <param name="values">The keys, such as <c>GeneralSettings:HostName</c>, and their values.</param>
+    public static void WriteEnvironmentConfiguration(
+        string runtimeDirectory,
+        IEnumerable<KeyValuePair<string, string?>> values
+    ) =>
+        File.WriteAllText(
+            Path.Join(
+                new Core.Internal.Runtime.RuntimeDirectory(Create(runtimeDirectory)).RuntimeConfiguration,
+                "20-environment.json"
+            ),
+            TestRuntimeConfiguration.Json(values)
+        );
 
     /// <summary>
     /// The provisioned secrets of <paramref name="runtimeDirectory"/>.

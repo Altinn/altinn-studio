@@ -72,19 +72,33 @@ internal sealed class RuntimeFilesConfigurationProvider : ConfigurationProvider,
     /// </summary>
     public event Action<RuntimeFilesConfigurationProvider, Exception>? ReloadFailed;
 
+    /// <summary>
+    /// Decides whether changed files apply, such as the libraries' startup check that keeps a change from leaving out a
+    /// required value. A change it refuses keeps the last files that were read.
+    /// </summary>
+    public Func<IReadOnlyDictionary<string, string?>, bool>? Accept { get; set; }
+
     public override void Load() => Data = Read();
 
     private void Reload()
     {
+        Dictionary<string, string?> data;
         try
         {
-            Data = Read();
+            data = Read();
         }
         catch (Exception e)
         {
             ReloadFailed?.Invoke(this, e);
             return;
         }
+
+        if (Accept?.Invoke(data) == false)
+        {
+            return;
+        }
+
+        Data = data;
 
         OnReload();
     }

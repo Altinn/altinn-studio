@@ -93,7 +93,7 @@ public class CommonTaskFinalizationTests
             Options.Create(new FrontEndSettings())
         );
 
-        var appSettings = new AppSettings { RemoveHiddenData = removeHiddenData };
+        var appSettings = TestRuntimeConfiguration.Fill(new AppSettings { RemoveHiddenData = removeHiddenData });
         var appSettingsOptions = Options.Create(appSettings);
 
         if (accessCheckerMock is null)

@@ -510,7 +510,7 @@ public class AuthorizationClientTests
         services.AddSingleton(pdp);
         services.AddSingleton(logger ?? NullLogger<AuthorizationClient>.Instance);
         services.AddSingleton<IOptionsMonitor<PlatformSettings>>(
-            new TestOptionsMonitor<PlatformSettings>(new PlatformSettings())
+            new TestOptionsMonitor<PlatformSettings>(TestRuntimeConfiguration.PlatformSettings())
         );
         if (telemetry != null)
             services.AddSingleton(telemetry);

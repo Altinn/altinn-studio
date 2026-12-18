@@ -37,6 +37,9 @@
   <ItemGroup>
     <!-- Internal analyzers are for analysis of _our_ code, so we reference this project as an analyzer (it's a build-time dep) -->
     <ProjectReference Include="../Altinn.App.Internal.Analyzers/Altinn.App.Internal.Analyzers.csproj" PrivateAssets="all" ReferenceOutputAssembly="false" OutputItemType="Analyzer" />
+    <!-- RuntimeContractGenerator writes the contract's runtime configuration keys and features into RuntimeContract. -->
+    <AdditionalFiles Include="../../../../common/app-contract/app-contract.json" />
+    <AdditionalFiles Include="../../../../common/app-contract/runtime-versions/*.json" />
   </ItemGroup>
 
   <ItemGroup>

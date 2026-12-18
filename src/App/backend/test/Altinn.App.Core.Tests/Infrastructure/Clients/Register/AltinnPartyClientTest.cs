@@ -243,11 +243,13 @@ public class AltinnPartyClientTest
             services.AddSingleton(accessTokenGeneratorMock.Object);
             services.AddSingleton<IOptionsMonitor<PlatformSettings>>(
                 new TestOptionsMonitor<PlatformSettings>(
-                    new PlatformSettings
-                    {
-                        ApiRegisterEndpoint = apiRegisterEndpoint,
-                        SubscriptionKey = subscriptionKey,
-                    }
+                    TestRuntimeConfiguration.Fill(
+                        new PlatformSettings
+                        {
+                            ApiRegisterEndpoint = apiRegisterEndpoint,
+                            SubscriptionKey = subscriptionKey,
+                        }
+                    )
                 )
             );
             var serviceProvider = services.BuildServiceProvider();
