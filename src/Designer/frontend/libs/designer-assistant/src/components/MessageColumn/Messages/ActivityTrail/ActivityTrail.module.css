@@ -20,14 +20,24 @@
   background-color: var(--ds-color-accent-background-tinted);
 }
 
-.step:not(:first-child)::before {
+.step:not(:first-child)::before,
+.step:not(:last-child)::after {
   content: '';
   position: absolute;
   left: calc(var(--ds-size-2) + 6px);
-  top: 0;
-  bottom: 50%;
-  width: 1px;
+  width: 2px;
+  transform: translateX(-50%);
   background-color: var(--ds-color-border-subtle);
+}
+
+.step:not(:first-child)::before {
+  top: 0;
+  bottom: calc(50% + 6px);
+}
+
+.step:not(:last-child)::after {
+  top: calc(50% + 6px);
+  bottom: 0;
 }
 
 /* The dot fills itself with `currentColor` so a single CSS `color`
@@ -78,9 +88,8 @@
 .label {
   flex: 1 1 0;
   min-width: 0;
-  color: var(--ds-color-text-subtle);
+  color: var(--ds-color-neutral-text-default);
   line-height: 1.45;
-  transition: color 240ms ease-out;
   /* Long file paths ("Leser App/ui/form/layouts/Side1.json") have no
      natural word breaks. Allow break-anywhere wrapping so the label
      wraps onto a second line instead of pushing the row off the chat
@@ -90,7 +99,6 @@
 }
 
 .labelActive {
-  color: inherit;
   font-weight: var(--ds-font-weight-medium);
 }
 
@@ -98,7 +106,7 @@
   flex: 0 0 auto;
   font-variant-numeric: tabular-nums;
   font-feature-settings: 'tnum';
-  color: var(--ds-color-text-subtle);
+  color: var(--ds-color-neutral-text-default);
   padding-left: var(--ds-size-2);
 }
 
