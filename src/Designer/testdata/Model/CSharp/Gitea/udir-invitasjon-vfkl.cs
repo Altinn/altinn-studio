@@ -122,7 +122,8 @@ namespace Altinn.App.Models
     [XmlElement("AppLogikk", Order = 18)]
     [JsonProperty("AppLogikk")]
     [JsonPropertyName("AppLogikk")]
-    public AppLogikk AppLogikk { get; set; }
+    [Required]
+    public AppLogikk AppLogikk { get; set; } = new();
 
   }
 

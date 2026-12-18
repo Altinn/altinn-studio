@@ -41,7 +41,7 @@ public class CsharpEnd2EndGenerationTests : CsharpModelConversionTestsBase<Cshar
     }
 
     // Apps created before useRequiredForReferenceTypes existed get the same models as before: the expected models
-    // without [Required] on strings.
+    // without the annotations and initializers for required strings, objects and lists.
     [Theory]
     [InlineData("Model/XmlSchema/Gitea/bokskjema.xsd", "Model/CSharp/Gitea/bokskjema.cs")]
     [InlineData(
@@ -49,17 +49,14 @@ public class CsharpEnd2EndGenerationTests : CsharpModelConversionTestsBase<Cshar
         "Model/CSharp/Gitea/dihe-redusert-foreldrebetaling-bhg.cs"
     )]
     [InlineData("Model/XmlSchema/Gitea/udir-vfkl.xsd", "Model/CSharp/Gitea/udir-vfkl.cs")]
-    public void Convert_FromXsdWithoutRequiredForReferenceTypes_EqualsExpectedWithoutRequiredStrings(
+    public void Convert_FromXsdWithoutRequiredForReferenceTypes_EqualsExpectedWithoutThem(
         string xsdSchemaPath,
         string expectedCsharpClassPath
     )
     {
         string expectedClasses = SharedResourcesHelper.LoadTestDataAsString(expectedCsharpClassPath);
-        string expectedClassesWithoutRequiredStrings = string.Join(
-            '\n',
-            expectedClasses.Split('\n').Where(line => line.Trim() != "[Required(AllowEmptyStrings = true)]")
-        );
-        Assert.NotEqual(expectedClasses.Length, expectedClassesWithoutRequiredStrings.Length);
+        string expectedClassesWithoutRequired = WithoutRequiredForReferenceTypes(expectedClasses);
+        Assert.NotEqual(expectedClasses.Length, expectedClassesWithoutRequired.Length);
 
         Given
             .That.XsdSchemaLoaded(xsdSchemaPath)
@@ -69,7 +66,27 @@ public class CsharpEnd2EndGenerationTests : CsharpModelConversionTestsBase<Cshar
             .And.CSharpClassesCompiledToAssembly();
 
         Assert.DoesNotContain("AllowEmptyStrings", CSharpClasses);
-        And.GeneratedClassesShouldBeEquivalentTo(expectedClassesWithoutRequiredStrings);
+        Assert.DoesNotContain("= new();", CSharpClasses);
+        And.GeneratedClassesShouldBeEquivalentTo(expectedClassesWithoutRequired);
+    }
+
+    private static string WithoutRequiredForReferenceTypes(string classes)
+    {
+        string[] lines = classes.Split('\n');
+        var kept = new List<string>();
+        for (int i = 0; i < lines.Length; i++)
+        {
+            string line = lines[i].Trim();
+            string next = i + 1 < lines.Length ? lines[i + 1] : string.Empty;
+            bool requiredString = line == "[Required(AllowEmptyStrings = true)]";
+            bool requiredObject = line == "[Required]" && next.Contains("= new();");
+            bool requiredList = line.StartsWith("[MinLength(") && next.Contains("public List<");
+            if (!requiredString && !requiredObject && !requiredList)
+            {
+                kept.Add(lines[i]);
+            }
+        }
+        return string.Join('\n', kept);
     }
 
     // enum, max/min exclusive, fractions are ignored in c# class.
@@ -85,6 +102,11 @@ public class CsharpEnd2EndGenerationTests : CsharpModelConversionTestsBase<Cshar
     [InlineData("Root", "optionalAttribute", true, false)]
     [InlineData("Root", "requiredInt", false, true)]
     [InlineData("Root", "requiredInt", true, true)]
+    [InlineData("Root", "requiredObject", false, false)]
+    [InlineData("Root", "requiredObject", true, true)]
+    [InlineData("Root", "optionalObject", true, false)]
+    [InlineData("Root", "nillableObject", true, false)]
+    [InlineData("Root", "requiredList", true, false)]
     public void Convert_RequiredProperty_HasRequiredAttributeOnReferenceTypesOnlyWhenEnabled(
         string className,
         string propertyName,
@@ -132,6 +154,70 @@ public class CsharpEnd2EndGenerationTests : CsharpModelConversionTestsBase<Cshar
         Assert.False(required.IsValid(null));
     }
 
+    [Theory]
+    [InlineData("requiredList", true, 2)]
+    [InlineData("requiredStringList", true, 1)]
+    [InlineData("optionalList", true, null)]
+    [InlineData("requiredList", false, null)]
+    public void Convert_RequiredList_HasMinLengthOfMinOccurs(
+        string propertyName,
+        bool useRequiredForReferenceTypes,
+        int? expectedMinLength
+    )
+    {
+        Given
+            .That.XsdSchemaLoaded("Model/XmlSchema/General/RequiredReferenceTypes.xsd")
+            .When.LoadedXsdSchemaConvertedToJsonSchema()
+            .And.ConvertedJsonSchemaConvertedToModelMetadata()
+            .And.ModelMetadataConvertedToCsharpClass(useRequiredForReferenceTypes)
+            .And.CSharpClassesCompiledToAssembly();
+
+        MinLengthAttribute minLength = CompiledAssembly
+            .GetTypes()
+            .Single(type => type.Name == "Root")
+            .GetProperty(propertyName)
+            ?.GetCustomAttribute<MinLengthAttribute>();
+
+        Assert.Equal(expectedMinLength, minLength?.Length);
+    }
+
+    [Fact]
+    public void Convert_RequiredObject_IsCreatedWithItsParent()
+    {
+        Given
+            .That.XsdSchemaLoaded("Model/XmlSchema/General/RequiredReferenceTypes.xsd")
+            .When.LoadedXsdSchemaConvertedToJsonSchema()
+            .And.ConvertedJsonSchemaConvertedToModelMetadata()
+            .And.ModelMetadataConvertedToCsharpClass(useRequiredForReferenceTypes: true)
+            .And.CSharpClassesCompiledToAssembly();
+
+        object root = CreateInstance("Root");
+        object requiredObject = GetValue(root, "requiredObject");
+
+        Assert.NotNull(requiredObject);
+        Assert.NotNull(GetValue(requiredObject, "address"));
+        Assert.Null(GetValue(root, "optionalObject"));
+        Assert.Null(GetValue(root, "nillableObject"));
+    }
+
+    // A new form reports the required fields inside a required object, on the paths that components bind to.
+    [Fact]
+    public void Convert_RequiredObject_ReportsTheRequiredFieldsInsideIt()
+    {
+        Given
+            .That.XsdSchemaLoaded("Model/XmlSchema/General/RequiredReferenceTypes.xsd")
+            .When.LoadedXsdSchemaConvertedToJsonSchema()
+            .And.ConvertedJsonSchemaConvertedToModelMetadata()
+            .And.ModelMetadataConvertedToCsharpClass(useRequiredForReferenceTypes: true)
+            .And.CSharpClassesCompiledToAssembly();
+
+        List<string> errors = ValidateRecursively(CreateInstance("Root"), "");
+
+        Assert.Contains("requiredObject.name", errors);
+        Assert.Contains("requiredObject.address.street", errors);
+        Assert.DoesNotContain(errors, error => error.StartsWith("optionalObject"));
+    }
+
     // XmlSerializer reads empty text as null, so the generated annotations must accept null where the XSD allows
     // empty text.
     [Fact]
@@ -144,21 +230,56 @@ public class CsharpEnd2EndGenerationTests : CsharpModelConversionTestsBase<Cshar
             .And.ModelMetadataConvertedToCsharpClass(useRequiredForReferenceTypes: true)
             .And.CSharpClassesCompiledToAssembly();
 
+        const string person = "<name></name><address><street></street></address>";
         const string xml =
-            "<Root requiredAttribute=\"\"><requiredString></requiredString><requiredInt>1</requiredInt>"
-            + "<textContent orid=\"1234\"></textContent></Root>";
+            "<Root xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" requiredAttribute=\"\">"
+            + "<requiredString></requiredString><requiredInt>1</requiredInt>"
+            + "<textContent orid=\"1234\"></textContent>"
+            + $"<requiredObject>{person}</requiredObject><nillableObject xsi:nil=\"true\" />"
+            + $"<requiredList>{person}</requiredList><requiredList>{person}</requiredList>"
+            + "<requiredStringList></requiredStringList></Root>";
         Type rootType = CompiledAssembly.GetTypes().Single(type => type.Name == "Root");
         object root = new XmlSerializer(rootType).Deserialize(new StringReader(xml));
-        object textContent = rootType.GetProperty("textContent")?.GetValue(root);
+        object textContent = GetValue(root, "textContent");
 
         Assert.NotNull(textContent);
-        Assert.Null(textContent.GetType().GetProperty("value")?.GetValue(textContent));
-        foreach (object model in new[] { root, textContent })
+        Assert.Null(GetValue(textContent, "value"));
+        Assert.Empty(ValidateRecursively(root, ""));
+    }
+
+    private object CreateInstance(string typeName) =>
+        Activator.CreateInstance(CompiledAssembly.GetTypes().Single(type => type.Name == typeName));
+
+    private static object GetValue(object model, string propertyName) =>
+        model.GetType().GetProperty(propertyName)?.GetValue(model);
+
+    // Validator.TryValidateObject only checks the object's own properties. The app's validator also checks the
+    // objects inside it, except null ones.
+    private List<string> ValidateRecursively(object model, string path)
+    {
+        var results = new List<ValidationResult>();
+        Validator.TryValidateObject(model, new ValidationContext(model), results, validateAllProperties: true);
+        List<string> errors = results.SelectMany(result => result.MemberNames).Select(name => path + name).ToList();
+
+        foreach (PropertyInfo property in model.GetType().GetProperties())
         {
-            var errors = new List<ValidationResult>();
-            Validator.TryValidateObject(model, new ValidationContext(model), errors, validateAllProperties: true);
-            Assert.Empty(errors);
+            object value = property.GetValue(model);
+            if (value is System.Collections.IList list)
+            {
+                for (int i = 0; i < list.Count; i++)
+                {
+                    if (list[i]?.GetType().Assembly == CompiledAssembly)
+                    {
+                        errors.AddRange(ValidateRecursively(list[i], $"{path}{property.Name}[{i}]."));
+                    }
+                }
+            }
+            else if (value?.GetType().Assembly == CompiledAssembly)
+            {
+                errors.AddRange(ValidateRecursively(value, $"{path}{property.Name}."));
+            }
         }
+        return errors;
     }
 
     [Theory]

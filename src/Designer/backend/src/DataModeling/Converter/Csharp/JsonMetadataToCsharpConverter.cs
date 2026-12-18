@@ -89,7 +89,7 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
     /// <param name="serviceMetadata">Model metadata</param>
     /// <param name="targetNamespace">Target namespace in xsd schema.</param>
     /// <param name="useNullableReferenceTypes">Toggle nullable for reference types.</param>
-    /// <param name="useRequiredForReferenceTypes">Add [Required] to required reference types, such as strings.</param>
+    /// <param name="useRequiredForReferenceTypes">Enforce required reference types: strings, objects and lists.</param>
     private void CreateModelFromMetadataRecursive(
         Dictionary<string, string> classes,
         ElementMetadata parentElement,
@@ -159,6 +159,8 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
                     serviceMetadata,
                     referredTypes,
                     ref elementOrder,
+                    required,
+                    useRequiredForReferenceTypes,
                     useNullableReferenceTypes
                 );
             }
@@ -259,6 +261,10 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
 
             if (element.MaxOccurs > 1)
             {
+                if (required && useRequiredForReferenceTypes)
+                {
+                    WriteMinOccursAnnotation(classBuilder, element);
+                }
                 classBuilder.AppendLine(
                     $"{Indent(2)}public List<{dataType}>{nullableReference} {element.Name} {{ get; set; }}\n"
                 );
@@ -295,6 +301,8 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
         ModelMetadata modelMetadata,
         List<ElementMetadata> referredTypes,
         ref int elementOrder,
+        bool required,
+        bool useRequiredForReferenceTypes,
         bool useNullableReferenceTypes
     )
     {
@@ -323,16 +331,29 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
             }
         }
 
+        bool requiredReference = required && useRequiredForReferenceTypes;
         if (element.MaxOccurs > 1)
         {
+            if (requiredReference)
+            {
+                WriteMinOccursAnnotation(classBuilder, element);
+            }
             classBuilder.AppendLine(
                 $"{Indent(2)}public List<{dataType}>{nullableReference} {element.Name} {{ get; set; }}\n"
             );
         }
         else
         {
+            // A required object starts out created, so that validation reaches the required properties inside it and
+            // reports them on the fields that bind to them. [Required] catches code or API clients that set it to null.
+            string initializer = string.Empty;
+            if (requiredReference && !primitiveType)
+            {
+                classBuilder.AppendLine(Indent(2) + "[Required]");
+                initializer = " = new();";
+            }
             classBuilder.AppendLine(
-                $"{Indent(2)}public {dataType}{nullableReference} {element.Name} {{ get; set; }}\n"
+                $"{Indent(2)}public {dataType}{nullableReference} {element.Name} {{ get; set; }}{initializer}\n"
             );
 
             if (_generationSettings.AddShouldSerializeForTagContent)
@@ -447,6 +468,20 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
                 $"{Indent(2)}public {dataType}{nullableReference} {element.Name} {{ get; set; }}\n"
             );
         }
+    }
+
+    /// <summary>
+    /// A list's minOccurs is a minimum number of items. A null list passes, as it does when the app removes the data of
+    /// a hidden repeating group, and the app stores a missing list as an empty one.
+    /// </summary>
+    private void WriteMinOccursAnnotation(StringBuilder classBuilder, ElementMetadata element)
+    {
+        // A minLength restriction already wrote [MinLength], which can only appear once.
+        if (element.Restrictions.ContainsKey("minLength"))
+        {
+            return;
+        }
+        classBuilder.AppendLine(Indent(2) + $"[MinLength({element.MinOccurs})]");
     }
 
     /// <summary>

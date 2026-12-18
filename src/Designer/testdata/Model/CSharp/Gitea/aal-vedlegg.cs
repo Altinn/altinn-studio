@@ -31,7 +31,8 @@ namespace Altinn.App.Models
     [XmlElement("navn", Order = 3)]
     [JsonProperty("navn")]
     [JsonPropertyName("navn")]
-    public Navn navn { get; set; }
+    [Required]
+    public Navn navn { get; set; } = new();
 
     [XmlElement("soeknadsreferense", Order = 4)]
     [JsonProperty("soeknadsreferense")]

@@ -31,12 +31,14 @@ namespace Altinn.App.Models
     [XmlElement("forslagsstiller")]
     [JsonProperty("forslagsstiller")]
     [JsonPropertyName("forslagsstiller")]
-    public PartType forslagsstiller { get; set; }
+    [Required]
+    public PartType forslagsstiller { get; set; } = new();
 
     [XmlElement("beroerteParter")]
     [JsonProperty("beroerteParter")]
     [JsonPropertyName("beroerteParter")]
-    public BeroertPartListe beroerteParter { get; set; }
+    [Required]
+    public BeroertPartListe beroerteParter { get; set; } = new();
 
     [XmlElement("kommunenavn", IsNullable = true)]
     [JsonProperty("kommunenavn")]
@@ -71,7 +73,8 @@ namespace Altinn.App.Models
     [XmlElement("planforslag")]
     [JsonProperty("planforslag")]
     [JsonPropertyName("planforslag")]
-    public PlanType planforslag { get; set; }
+    [Required]
+    public PlanType planforslag { get; set; } = new();
 
   }
 

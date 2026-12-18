@@ -25,32 +25,38 @@ namespace Altinn.App.Models
     [XmlElement("AVSMOT", Order = 2)]
     [JsonProperty("AVSMOT")]
     [JsonPropertyName("AVSMOT")]
-    public AVSMOT AVSMOT { get; set; }
+    [Required]
+    public AVSMOT AVSMOT { get; set; } = new();
 
     [XmlElement("DOKLINK", Order = 3)]
     [JsonProperty("DOKLINK")]
     [JsonPropertyName("DOKLINK")]
+    [MinLength(1)]
     public List<DOKLINK> DOKLINK { get; set; }
 
     [XmlElement("DOKBESKRIV", Order = 4)]
     [JsonProperty("DOKBESKRIV")]
     [JsonPropertyName("DOKBESKRIV")]
+    [MinLength(1)]
     public List<DOKBESKRIV> DOKBESKRIV { get; set; }
 
     [XmlElement("DOKVERSJON", Order = 5)]
     [JsonProperty("DOKVERSJON")]
     [JsonPropertyName("DOKVERSJON")]
+    [MinLength(1)]
     public List<DOKVERSJON> DOKVERSJON { get; set; }
 
     [XmlElement("FlatData", Order = 6)]
     [JsonProperty("FlatData")]
     [JsonPropertyName("FlatData")]
-    public FlatData FlatData { get; set; }
+    [Required]
+    public FlatData FlatData { get; set; } = new();
 
     [XmlElement("AppLogikk", Order = 7)]
     [JsonProperty("AppLogikk")]
     [JsonPropertyName("AppLogikk")]
-    public AppLogikk AppLogikk { get; set; }
+    [Required]
+    public AppLogikk AppLogikk { get; set; } = new();
 
   }
 
@@ -243,11 +249,13 @@ namespace Altinn.App.Models
     [XmlElement("soker", Order = 2)]
     [JsonProperty("soker")]
     [JsonPropertyName("soker")]
-    public Soker soker { get; set; }
+    [Required]
+    public Soker soker { get; set; } = new();
 
     [XmlElement("barn", Order = 3)]
     [JsonProperty("barn")]
     [JsonPropertyName("barn")]
+    [MinLength(1)]
     public List<Barn> barn { get; set; }
 
     [XmlElement("girSamtykke", Order = 4)]
@@ -259,11 +267,13 @@ namespace Altinn.App.Models
     [XmlElement("sokerSkattegrunnlag", Order = 5)]
     [JsonProperty("sokerSkattegrunnlag")]
     [JsonPropertyName("sokerSkattegrunnlag")]
+    [MinLength(1)]
     public List<Skattegrunnlag> sokerSkattegrunnlag { get; set; }
 
     [XmlElement("partnerSkattegrunnlag", Order = 6)]
     [JsonProperty("partnerSkattegrunnlag")]
     [JsonPropertyName("partnerSkattegrunnlag")]
+    [MinLength(1)]
     public List<Skattegrunnlag> partnerSkattegrunnlag { get; set; }
 
     [RegularExpression(@"^[\-\u2212]?[0-9]+(?:[.,]0+)?$")]
@@ -431,6 +441,7 @@ namespace Altinn.App.Models
     [XmlElement("prefillBarn", Order = 3)]
     [JsonProperty("prefillBarn")]
     [JsonPropertyName("prefillBarn")]
+    [MinLength(1)]
     public List<Barn> prefillBarn { get; set; }
 
     [XmlElement("prefillBarnNavn", Order = 4)]

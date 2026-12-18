@@ -19,12 +19,14 @@ namespace Altinn.App.Models
     [XmlElement("soker", Order = 1)]
     [JsonProperty("soker")]
     [JsonPropertyName("soker")]
-    public Soker soker { get; set; }
+    [Required]
+    public Soker soker { get; set; } = new();
 
     [XmlElement("personopplysninger", Order = 2)]
     [JsonProperty("personopplysninger")]
     [JsonPropertyName("personopplysninger")]
-    public Personopplysninger personopplysninger { get; set; }
+    [Required]
+    public Personopplysninger personopplysninger { get; set; } = new();
 
     [XmlElement("fullmaktsperson", Order = 3)]
     [JsonProperty("fullmaktsperson")]
@@ -39,12 +41,14 @@ namespace Altinn.App.Models
     [XmlElement("velferdsgrunner", Order = 5)]
     [JsonProperty("velferdsgrunner")]
     [JsonPropertyName("velferdsgrunner")]
-    public Velferdsgrunner velferdsgrunner { get; set; }
+    [Required]
+    public Velferdsgrunner velferdsgrunner { get; set; } = new();
 
     [XmlElement("applogic", Order = 6)]
     [JsonProperty("applogic")]
     [JsonPropertyName("applogic")]
-    public Applogic applogic { get; set; }
+    [Required]
+    public Applogic applogic { get; set; } = new();
 
   }
 

@@ -19,17 +19,20 @@ namespace Altinn.App.Models
     [XmlElement("Avsender", Order = 1)]
     [JsonProperty("Avsender")]
     [JsonPropertyName("Avsender")]
-    public AvsenderAvSøknad Avsender { get; set; }
+    [Required]
+    public AvsenderAvSøknad Avsender { get; set; } = new();
 
     [XmlElement("Virksomhet", Order = 2)]
     [JsonProperty("Virksomhet")]
     [JsonPropertyName("Virksomhet")]
-    public Virksomhet Virksomhet { get; set; }
+    [Required]
+    public Virksomhet Virksomhet { get; set; } = new();
 
     [XmlElement("Innhold", Order = 3)]
     [JsonProperty("Innhold")]
     [JsonPropertyName("Innhold")]
-    public InnholdSkjema Innhold { get; set; }
+    [Required]
+    public InnholdSkjema Innhold { get; set; } = new();
 
   }
 
@@ -60,7 +63,8 @@ namespace Altinn.App.Models
     [XmlElement("Adresse", Order = 4)]
     [JsonProperty("Adresse")]
     [JsonPropertyName("Adresse")]
-    public Adresse Adresse { get; set; }
+    [Required]
+    public Adresse Adresse { get; set; } = new();
 
     [MinLength(0)]
     [MaxLength(255)]

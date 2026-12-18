@@ -31,12 +31,14 @@ namespace Altinn.App.Models
     [XmlElement("Tjenesteeier", Order = 1)]
     [JsonProperty("Tjenesteeier")]
     [JsonPropertyName("Tjenesteeier")]
-    public Tjenesteeier Tjenesteeier { get; set; }
+    [Required]
+    public Tjenesteeier Tjenesteeier { get; set; } = new();
 
     [XmlElement("Vilkaar", Order = 2)]
     [JsonProperty("Vilkaar")]
     [JsonPropertyName("Vilkaar")]
-    public Vilkaar Vilkaar { get; set; }
+    [Required]
+    public Vilkaar Vilkaar { get; set; } = new();
 
   }
 

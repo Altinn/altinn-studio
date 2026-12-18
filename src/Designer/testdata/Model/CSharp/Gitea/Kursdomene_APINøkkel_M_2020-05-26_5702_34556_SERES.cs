@@ -31,12 +31,14 @@ namespace Altinn.App.Models
     [XmlElement("Applikasjon", Order = 1)]
     [JsonProperty("Applikasjon")]
     [JsonPropertyName("Applikasjon")]
-    public Applikasjon Applikasjon { get; set; }
+    [Required]
+    public Applikasjon Applikasjon { get; set; } = new();
 
     [XmlElement("Produsent", Order = 2)]
     [JsonProperty("Produsent")]
     [JsonPropertyName("Produsent")]
-    public Produsent Produsent { get; set; }
+    [Required]
+    public Produsent Produsent { get; set; } = new();
 
   }
 
@@ -45,7 +47,8 @@ namespace Altinn.App.Models
     [XmlElement("aPIRessurs", Order = 1)]
     [JsonProperty("aPIRessurs")]
     [JsonPropertyName("aPIRessurs")]
-    public APIRessurs aPIRessurs { get; set; }
+    [Required]
+    public APIRessurs aPIRessurs { get; set; } = new();
 
     [XmlElement("applikasjonNavn", Order = 2)]
     [JsonProperty("applikasjonNavn")]

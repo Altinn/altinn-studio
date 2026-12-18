@@ -31,7 +31,8 @@ namespace Altinn.App.Models
     [XmlElement("rapport", Order = 1)]
     [JsonProperty("rapport")]
     [JsonPropertyName("rapport")]
-    public rapport rapport { get; set; }
+    [Required]
+    public rapport rapport { get; set; } = new();
 
   }
 

@@ -7,11 +7,28 @@
         <xsd:element name="optionalString" type="xsd:string" minOccurs="0" />
         <xsd:element name="requiredInt" type="xsd:int" />
         <xsd:element name="textContent" type="TextContent" minOccurs="0" />
+        <xsd:element name="requiredObject" type="Person" />
+        <xsd:element name="optionalObject" type="Person" minOccurs="0" />
+        <xsd:element name="nillableObject" type="Person" nillable="true" />
+        <xsd:element name="requiredList" type="Person" minOccurs="2" maxOccurs="unbounded" />
+        <xsd:element name="optionalList" type="Person" minOccurs="0" maxOccurs="unbounded" />
+        <xsd:element name="requiredStringList" type="xsd:string" maxOccurs="unbounded" />
       </xsd:sequence>
       <xsd:attribute name="requiredAttribute" type="xsd:string" use="required" />
       <xsd:attribute name="optionalAttribute" type="xsd:string" />
     </xsd:complexType>
   </xsd:element>
+  <xsd:complexType name="Person">
+    <xsd:sequence>
+      <xsd:element name="name" type="xsd:string" />
+      <xsd:element name="address" type="Address" />
+    </xsd:sequence>
+  </xsd:complexType>
+  <xsd:complexType name="Address">
+    <xsd:sequence>
+      <xsd:element name="street" type="xsd:string" />
+    </xsd:sequence>
+  </xsd:complexType>
   <xsd:complexType name="TextContent">
     <xsd:simpleContent>
       <xsd:extension base="xsd:string">

@@ -27,7 +27,8 @@ namespace Altinn.App.Models
     [XmlElement("skjemainnhold", Order = 1)]
     [JsonProperty("skjemainnhold")]
     [JsonPropertyName("skjemainnhold")]
-    public Skjemainnhold skjemainnhold { get; set; }
+    [Required]
+    public Skjemainnhold skjemainnhold { get; set; } = new();
 
   }
 
@@ -36,7 +37,8 @@ namespace Altinn.App.Models
     [XmlElement("metadata", Order = 1)]
     [JsonProperty("metadata")]
     [JsonPropertyName("metadata")]
-    public Metadata metadata { get; set; }
+    [Required]
+    public Metadata metadata { get; set; } = new();
 
     [XmlElement("integrasjon", Order = 2)]
     [JsonProperty("integrasjon")]
@@ -46,7 +48,8 @@ namespace Altinn.App.Models
     [XmlElement("skjemadata", Order = 3)]
     [JsonProperty("skjemadata")]
     [JsonPropertyName("skjemadata")]
-    public Skjemadata skjemadata { get; set; }
+    [Required]
+    public Skjemadata skjemadata { get; set; } = new();
 
   }
 
@@ -104,7 +107,8 @@ namespace Altinn.App.Models
     [XmlElement("registreringspliktigVirksomhet", Order = 4)]
     [JsonProperty("registreringspliktigVirksomhet")]
     [JsonPropertyName("registreringspliktigVirksomhet")]
-    public NorskVirksomhet registreringspliktigVirksomhet { get; set; }
+    [Required]
+    public NorskVirksomhet registreringspliktigVirksomhet { get; set; } = new();
 
     [XmlElement("reelleRettighetshavereidentifikasjon", Order = 5)]
     [JsonProperty("reelleRettighetshavereidentifikasjon")]
@@ -468,7 +472,8 @@ namespace Altinn.App.Models
     [XmlElement("adresse", Order = 3)]
     [JsonProperty("adresse")]
     [JsonPropertyName("adresse")]
-    public InternasjonalAdresse adresse { get; set; }
+    [Required]
+    public InternasjonalAdresse adresse { get; set; } = new();
 
   }
 

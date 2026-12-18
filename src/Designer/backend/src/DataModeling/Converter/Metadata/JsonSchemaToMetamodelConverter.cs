@@ -40,6 +40,11 @@ public class JsonSchemaToMetamodelConverter
 
         public bool IsArray { get; set; }
 
+        /// <summary>
+        /// The array's minItems. An array of a referenced type is added from the item schema, which does not have it.
+        /// </summary>
+        public decimal? MinItems { get; set; }
+
         public Dictionary<string, Restriction> Restrictions { get; set; } = new();
     }
 
@@ -341,6 +346,7 @@ public class JsonSchemaToMetamodelConverter
     private void ProcessArrayType(JsonPointer path, JsonSchema subSchema, SchemaContext context)
     {
         context.IsArray = true;
+        context.MinItems = subSchema.GetKeywordOrNull<MinItemsKeyword>()?.Value;
         var itemsKeyword = subSchema.GetKeywordOrNull<ItemsKeyword>();
         var singleSchema = itemsKeyword.SingleSchema;
         context.SchemaValueType = SchemaValueType.Array;
@@ -731,10 +737,10 @@ public class JsonSchemaToMetamodelConverter
 
         int minOccurs = IsRequired(context.Id, context.Name) ? 1 : 0;
 
-        var minItemsKeyword = subSchema.GetKeywordOrNull<MinItemsKeyword>();
-        if (minItemsKeyword?.Value > minOccurs)
+        decimal? minItems = subSchema.GetKeywordOrNull<MinItemsKeyword>()?.Value ?? context.MinItems;
+        if (minItems > minOccurs)
         {
-            minOccurs = (int)minItemsKeyword.Value;
+            minOccurs = (int)minItems.Value;
         }
 
         return minOccurs;
