@@ -377,7 +377,10 @@ public sealed class FormsAppBaseImagesTests
         Assert.StartsWith("FROM mcr.microsoft.com/dotnet/sdk:11.0-alpine AS build", dockerfile);
         Assert.Contains("FROM mcr.microsoft.com/dotnet/aspnet:11.0-alpine AS final", dockerfile);
         Assert.True(run.Has(AppPaths.Dockerignore));
-        Assert.Equal("project.imageTagUpdated", Assert.Single(run.Step(Id).Findings).Code);
+        Assert.Equal(
+            ["project.imageTagUpdated", "project.dockerfileOnDotnetImages"],
+            run.Step(Id).Findings.Select(finding => finding.Code)
+        );
     }
 
     [Fact]
