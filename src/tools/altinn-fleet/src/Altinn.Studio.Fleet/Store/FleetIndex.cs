@@ -480,6 +480,7 @@ internal sealed class FleetIndex : IDisposable
                     "inconsistent",
                     null
                 ),
+                AppDescription.FormsApp.LibrarySource source => FormsApp(source, source.LibraryMajor, "source", null),
                 AppDescription.FormsApp.UnknownGeneration unknown => FormsApp(
                     unknown,
                     null,

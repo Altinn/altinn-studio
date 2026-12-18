@@ -225,7 +225,7 @@ internal sealed class RuntimeConfigurationCheck(
 
     private static bool HasComponent(ReadOnlyMemory<byte> layout, string type)
     {
-        using JsonDocument document = JsonDocument.Parse(layout);
+        using JsonDocument document = JsonDocument.Parse(layout, AppFileJson.DocumentOptions);
         return document.RootElement.TryGetProperty("data", out JsonElement data)
             && data.TryGetProperty("layout", out JsonElement components)
             && components.ValueKind == JsonValueKind.Array

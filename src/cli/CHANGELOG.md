@@ -55,7 +55,8 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
     - notes on what still works as in v8, such as an obsolete setting it could not remove, are now WARN
     - missing eFormidling registration or configuration, which stops v9 at startup, is now TODO
 - `studioctl app run` runs a v9 app with the setup Studio deploys it with, so the settings the runtime supplies, such as the platform's addresses, don't belong in `appsettings.json`. `studioctl app env` prints the same for an IDE. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
-- studioctl stops, and says why, when it can't tell which runtime version an app runs on, such as a forms app whose `deployment/app.yaml` sets `runtimeVersion`. For an app whose files don't show its library version, such as one on the libraries' source, name it with `--runtime-version N`. It warns when Studio would refuse to release the app. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
+- studioctl stops, and says why, when it can't tell which runtime version an app runs on, such as a forms app whose `deployment/app.yaml` sets `runtimeVersion`. For an app whose files don't show its library version, such as one on a floating version, name it with `--runtime-version N`. It warns when Studio would refuse to release the app. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
+- `studioctl app run` and `studioctl app env` run an app that references `Altinn.App.Api.csproj` or `Altinn.App.Core.csproj` in the same Git repository with the runtime version those projects declare, without `--runtime-version`. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 
 ### Fixed
 
