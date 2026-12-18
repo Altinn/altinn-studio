@@ -257,8 +257,7 @@ composition while workflows are in flight — inserting, reordering or removing 
 the change and strands those workflows with permanent failures (`PipelineItemNotFound`,
 `MailboxDeclarationNotFound`, and, around an external stage, `MailboxReceiptOnStage` or
 `MailboxIdMissingFromState`). This is the same versioning problem as editing a BPMN file mid-flight, and it is the
-app developer's to manage: drain or resume in-flight workflows on the code that enqueued them, or abandon them
-deliberately.
+app developer's to manage: drain or resume in-flight workflows on the code that enqueued them.
 
 Nothing detects a reshape as such: every step reads the composition it finds, so a reshape can also change
 what an in-flight step goes on to do without failing at all. Every item runs as its own workflow's last step,
