@@ -318,6 +318,7 @@ internal sealed class V8ToV9Upgrade(
             new AppResourcesParameterNames(),
             // Before RemovedApis, which then reports only the Application Insights code that is left.
             new UnusedApplicationInsightsUsings(),
+            new AuthenticationPackageDependencyUsings(),
             new AppConfigurationCalls(),
             new SubscriptionKeyHeaders(),
             // After the migrations that remove code, so that a using directive they leave unused goes.

@@ -117,6 +117,24 @@ internal static class RemovedPlatformCredentialApis
     );
 
     /// <summary>
+    /// What the app uses of <c>Microsoft.Azure.KeyVault</c> and <c>Microsoft.Rest</c>, whose packages v8 brought to
+    /// the app with <c>JWTCookieAuthentication</c> and the app libraries, and v9 does not, unless the app's project
+    /// references them itself. <see cref="AuthenticationPackageDependencyUsings"/> removes the using directives that
+    /// nothing uses, and this finds the rest.
+    /// </summary>
+    public static readonly RemovedApi AuthenticationPackageDependencies = new(
+        "v9.api.authenticationPackageDependencies",
+        "v9 app libraries do not bring the packages of the namespaces Microsoft.Azure.KeyVault (Microsoft.Azure.KeyVault) "
+            + "and Microsoft.Rest (Microsoft.Rest.ClientRuntime), which v8 brought with JWTCookieAuthentication. Where "
+            + "the code uses them, add a package reference to the package to the app's project. Otherwise remove the "
+            + "using directive or the code. Found at:",
+        file =>
+            AuthenticationPackageDependencyUsings
+                .Namespaces.Where(item => !AuthenticationPackageDependencyUsings.Provided(file.Project, item.Namespace))
+                .SelectMany(item => Usings(file.Root, item.Namespace).Concat(Qualified(file.Root, item.Namespace)))
+    );
+
+    /// <summary>
     /// The claim types of <c>JWTCookieAuthentication</c>, which v9 apps do not have: the libraries have no claim type
     /// constants, and an app reads the caller from <c>IAuthenticationContext</c> instead of its claims. A use of the
     /// app's own type of that name is not found, and a using directive is left to <see cref="AuthenticationPackage"/>.

@@ -62,6 +62,7 @@ internal sealed class RemovedApis : IMigration
         RemovedPlatformCredentialApis.SubscriptionKey,
         RemovedPlatformCredentialApis.AccessToken,
         RemovedPlatformCredentialApis.AuthenticationPackage,
+        RemovedPlatformCredentialApis.AuthenticationPackageDependencies,
         RemovedPlatformCredentialApis.ClaimTypes,
     ];
 
