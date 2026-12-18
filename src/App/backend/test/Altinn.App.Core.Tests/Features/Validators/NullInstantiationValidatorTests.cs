@@ -1,6 +1,5 @@
 using Altinn.App.Core.Features.Validation;
 using Altinn.Platform.Storage.Interface.Models;
-using FluentAssertions;
 
 namespace Altinn.App.Core.Tests.Features.Validators;
 
@@ -16,6 +15,6 @@ public class NullInstantiationValidatorTests
         var result = await nullInstantiation.Validate(new Instance());
 
         // Assert
-        result.Should().BeNull();
+        Assert.Null(result);
     }
 }

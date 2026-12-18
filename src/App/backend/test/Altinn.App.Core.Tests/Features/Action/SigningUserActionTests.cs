@@ -19,7 +19,6 @@ using Altinn.App.Core.Models.UserAction;
 using Altinn.App.Core.Tests.Internal.Process.TestUtils;
 using Altinn.Platform.Register.Models;
 using Altinn.Platform.Storage.Interface.Models;
-using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Logging.Testing;
@@ -324,7 +323,7 @@ public class SigningUserActionTests
                             ),
                         Times.Once
                     );
-                    result.Should().BeEquivalentTo(UserActionResult.SuccessResult());
+                    Assert.Equivalent(UserActionResult.SuccessResult(), result, strict: true);
                     signClient.VerifyNoOtherCalls();
                 }
                 break;
@@ -346,7 +345,7 @@ public class SigningUserActionTests
                             ),
                         Times.Once
                     );
-                    result.Should().BeEquivalentTo(UserActionResult.SuccessResult());
+                    Assert.Equivalent(UserActionResult.SuccessResult(), result, strict: true);
                     signClient.VerifyNoOtherCalls();
                 }
                 break;
@@ -407,7 +406,7 @@ public class SigningUserActionTests
                 ),
             Times.Once
         );
-        result.Should().BeEquivalentTo(UserActionResult.SuccessResult());
+        Assert.Equivalent(UserActionResult.SuccessResult(), result, strict: true);
         signClientMock.VerifyNoOtherCalls();
     }
 
@@ -442,7 +441,7 @@ public class SigningUserActionTests
                 ),
             Times.Once
         );
-        result.Should().BeEquivalentTo(UserActionResult.SuccessResult());
+        Assert.Equivalent(UserActionResult.SuccessResult(), result, strict: true);
     }
 
     /// <summary>
@@ -669,7 +668,7 @@ public class SigningUserActionTests
 
     private bool AssertSigningContextAsExpected(SignatureContext s1, SignatureContext s2)
     {
-        s1.Should().BeEquivalentTo(s2);
+        Assert.Equivalent(s2, s1, strict: true);
         return true;
     }
 }
@@ -745,7 +744,7 @@ public class SigningUserActionHandleOnBehalfOfTests
         bool result = await action.HandleOnBehalfOf(context, signatureConfig, CancellationToken.None);
 
         // Assert:
-        result.Should().BeFalse();
+        Assert.False(result);
         signingServiceMock.Verify(
             s =>
                 s.GetAuthorizedOrganizationSignees(
@@ -785,7 +784,7 @@ public class SigningUserActionHandleOnBehalfOfTests
         bool result = await action.HandleOnBehalfOf(context, signatureConfig, CancellationToken.None);
 
         // Assert:
-        result.Should().BeFalse();
+        Assert.False(result);
         signingServiceMock.Verify(
             s =>
                 s.GetAuthorizedOrganizationSignees(
@@ -837,7 +836,7 @@ public class SigningUserActionHandleOnBehalfOfTests
         bool result = await action.HandleOnBehalfOf(context, signatureConfig, CancellationToken.None);
 
         // Assert:
-        result.Should().BeFalse();
+        Assert.False(result);
         signingServiceMock.Verify(
             s =>
                 s.GetAuthorizedOrganizationSignees(dataMutator.Object, signatureConfig, userId, CancellationToken.None),
@@ -883,7 +882,7 @@ public class SigningUserActionHandleOnBehalfOfTests
         bool result = await action.HandleOnBehalfOf(context, signatureConfig, CancellationToken.None);
 
         // Assert:
-        result.Should().BeTrue();
+        Assert.True(result);
         signingServiceMock.Verify(
             s => s.GetAuthorizedOrganizationSignees(dataMutator.Object, signatureConfig, 200, CancellationToken.None),
             Times.Once

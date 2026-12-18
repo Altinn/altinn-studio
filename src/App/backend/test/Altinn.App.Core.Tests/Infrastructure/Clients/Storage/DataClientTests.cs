@@ -24,7 +24,6 @@ using Altinn.App.PlatformServices.Tests.Data;
 using Altinn.App.PlatformServices.Tests.Mocks;
 using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Platform.Storage.Interface.Models;
-using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -998,7 +997,7 @@ public class DataClientTests
             new MemoryStream(),
             authenticationMethod: testCase?.AuthenticationMethod
         );
-        invocations.Should().Be(1);
+        Assert.Equal(1, invocations);
         AssertHttpRequest(
             platformRequest,
             expectedUri,
@@ -1007,7 +1006,7 @@ public class DataClientTests
             "application/json",
             expectedAuth: testCase?.ExpectedToken
         );
-        result.Should().BeEquivalentTo(expectedDataelement);
+        Assert.Equivalent(expectedDataelement, result, strict: true);
     }
 
     [Fact]
@@ -1038,9 +1037,9 @@ public class DataClientTests
                 CancellationToken.None
             )
         );
-        invocations.Should().Be(1);
-        actual.Should().NotBeNull();
-        actual.Response.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
+        Assert.Equal(1, invocations);
+        Assert.NotNull(actual);
+        Assert.Equal(HttpStatusCode.InternalServerError, actual.Response.StatusCode);
     }
 
     [Fact]
@@ -1071,9 +1070,9 @@ public class DataClientTests
                 CancellationToken.None
             )
         );
-        invocations.Should().Be(1);
-        actual.Should().NotBeNull();
-        actual.Response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        Assert.Equal(1, invocations);
+        Assert.NotNull(actual);
+        Assert.Equal(HttpStatusCode.Conflict, actual.Response.StatusCode);
     }
 
     [Theory]
@@ -1106,12 +1105,12 @@ public class DataClientTests
             dataGuid,
             authenticationMethod: testCase?.AuthenticationMethod
         );
-        invocations.Should().Be(1);
+        Assert.Equal(1, invocations);
         AssertHttpRequest(platformRequest, expectedUri, HttpMethod.Get, expectedAuth: testCase?.ExpectedToken);
         using StreamReader streamReader = new StreamReader(response);
         var responseString = await streamReader.ReadToEndAsync();
 
-        responseString.Should().BeEquivalentTo("hello worlds");
+        Assert.Equal("hello worlds", responseString, ignoreCase: true);
     }
 
     [Theory]
@@ -1148,8 +1147,8 @@ public class DataClientTests
                 authenticationMethod: testCase?.AuthenticationMethod
             )
         );
-        actual.Response.StatusCode.Should().Be(HttpStatusCode.NotFound);
-        invocations.Should().Be(1);
+        Assert.Equal(HttpStatusCode.NotFound, actual.Response.StatusCode);
+        Assert.Equal(1, invocations);
         AssertHttpRequest(platformRequest, expectedUri, HttpMethod.Get, expectedAuth: testCase?.ExpectedToken);
     }
 
@@ -1179,9 +1178,9 @@ public class DataClientTests
                 CancellationToken.None
             )
         );
-        invocations.Should().Be(1);
-        actual.Should().NotBeNull();
-        actual.Response.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
+        Assert.Equal(1, invocations);
+        Assert.NotNull(actual);
+        Assert.Equal(HttpStatusCode.InternalServerError, actual.Response.StatusCode);
     }
 
     // The stream GetBinaryData returns owns the HTTP response behind it. These tests pin both halves of
@@ -1411,13 +1410,13 @@ public class DataClientTests
             authenticationMethod: testCase?.AuthenticationMethod
         );
 
-        invocations.Should().Be(1);
-        platformRequest?.Should().NotBeNull();
+        Assert.Equal(1, invocations);
+        Assert.NotNull(platformRequest);
         AssertHttpRequest(platformRequest!, expectedUri, HttpMethod.Get, expectedAuth: testCase?.ExpectedToken);
 
         using StreamReader streamReader = new StreamReader(response);
         var responseString = await streamReader.ReadToEndAsync();
-        responseString.Should().BeEquivalentTo("hello streaming world");
+        Assert.Equal("hello streaming world", responseString, ignoreCase: true);
     }
 
     [Theory]
@@ -1456,11 +1455,11 @@ public class DataClientTests
             )
         );
 
-        invocations.Should().Be(1);
-        platformRequest?.Should().NotBeNull();
+        Assert.Equal(1, invocations);
+        Assert.NotNull(platformRequest);
         AssertHttpRequest(platformRequest!, expectedUri, HttpMethod.Get, expectedAuth: testCase?.ExpectedToken);
-        actual.Should().NotBeNull();
-        actual.Response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        Assert.NotNull(actual);
+        Assert.Equal(HttpStatusCode.NotFound, actual.Response.StatusCode);
     }
 
     [Fact]
@@ -1490,9 +1489,9 @@ public class DataClientTests
                 CancellationToken.None
             )
         );
-        invocations.Should().Be(1);
-        actual.Should().NotBeNull();
-        actual.Response.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
+        Assert.Equal(1, invocations);
+        Assert.NotNull(actual);
+        Assert.Equal(HttpStatusCode.InternalServerError, actual.Response.StatusCode);
     }
 
     [Theory]
@@ -1529,7 +1528,7 @@ public class DataClientTests
             authenticationMethod: testCase?.AuthenticationMethod,
             CancellationToken.None
         );
-        invocations.Should().Be(1);
+        Assert.Equal(1, invocations);
         AssertHttpRequest(platformRequest, expectedUri, HttpMethod.Get, expectedAuth: testCase?.ExpectedToken);
 
         var expectedList = new List<AttachmentList>()
@@ -1559,7 +1558,7 @@ public class DataClientTests
                 Type = "attachments",
             },
         };
-        response.Should().BeEquivalentTo(expectedList);
+        Assert.Equivalent(expectedList, response, strict: true);
     }
 
     [Fact]
@@ -1586,9 +1585,9 @@ public class DataClientTests
                 CancellationToken.None
             )
         );
-        invocations.Should().Be(1);
-        actual.Should().NotBeNull();
-        actual.Response.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
+        Assert.Equal(1, invocations);
+        Assert.NotNull(actual);
+        Assert.Equal(HttpStatusCode.InternalServerError, actual.Response.StatusCode);
     }
 
     [Fact]
@@ -1622,9 +1621,9 @@ public class DataClientTests
             authenticationMethod: null,
             CancellationToken.None
         );
-        invocations.Should().Be(1);
+        Assert.Equal(1, invocations);
         AssertHttpRequest(platformRequest, expectedUri, HttpMethod.Delete);
-        result.Should().BeTrue();
+        Assert.True(result);
     }
 
     [Fact]
@@ -1660,9 +1659,9 @@ public class DataClientTests
                 CancellationToken.None
             )
         );
-        invocations.Should().Be(1);
+        Assert.Equal(1, invocations);
         AssertHttpRequest(platformRequest, expectedUri, HttpMethod.Delete);
-        actual.Response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        Assert.Equal(HttpStatusCode.NotFound, actual.Response.StatusCode);
     }
 
     [Theory]
@@ -1696,9 +1695,9 @@ public class DataClientTests
             true,
             authenticationMethod: testCase?.AuthenticationMethod
         );
-        invocations.Should().Be(1);
+        Assert.Equal(1, invocations);
         AssertHttpRequest(platformRequest, expectedUri, HttpMethod.Delete, expectedAuth: testCase?.ExpectedToken);
-        result.Should().BeTrue();
+        Assert.True(result);
     }
 
     [Theory]
@@ -1736,8 +1735,8 @@ public class DataClientTests
             dataGuid,
             authenticationMethod: testCase?.AuthenticationMethod
         );
-        invocations.Should().Be(1);
-        response.Should().BeEquivalentTo(dataElement);
+        Assert.Equal(1, invocations);
+        Assert.Equivalent(dataElement, response, strict: true);
         AssertHttpRequest(platformRequest, expectedUri, HttpMethod.Put, expectedAuth: testCase?.ExpectedToken);
     }
 
@@ -1773,9 +1772,9 @@ public class DataClientTests
                 authenticationMethod: testCase?.AuthenticationMethod
             )
         );
-        invocations.Should().Be(1);
+        Assert.Equal(1, invocations);
         AssertHttpRequest(platformRequest, expectedUri, HttpMethod.Put, expectedAuth: testCase?.ExpectedToken);
-        result.Response.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
+        Assert.Equal(HttpStatusCode.InternalServerError, result.Response.StatusCode);
     }
 
     [Theory]
@@ -1813,8 +1812,8 @@ public class DataClientTests
             dataGuid,
             authenticationMethod: testCase?.AuthenticationMethod
         );
-        invocations.Should().Be(1);
-        response.Should().BeEquivalentTo(dataElement);
+        Assert.Equal(1, invocations);
+        Assert.Equivalent(dataElement, response, strict: true);
         AssertHttpRequest(platformRequest, expectedUri, HttpMethod.Delete, expectedAuth: testCase?.ExpectedToken);
     }
 
@@ -1850,9 +1849,9 @@ public class DataClientTests
                 authenticationMethod: testCase?.AuthenticationMethod
             )
         );
-        invocations.Should().Be(1);
+        Assert.Equal(1, invocations);
         AssertHttpRequest(platformRequest, expectedUri, HttpMethod.Delete, expectedAuth: testCase?.ExpectedToken);
-        result.Response.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
+        Assert.Equal(HttpStatusCode.InternalServerError, result.Response.StatusCode);
     }
 
     private static void AssertHttpRequest(
@@ -1897,10 +1896,11 @@ public class DataClientTests
         {
             var actualContentDisposition = actual.Content?.Headers.GetValues("Content-Disposition").Single();
             Assert.NotNull(actualContentDisposition);
-            ContentDispositionHeaderValue
-                .Parse(actualContentDisposition)
-                .FileName?.Should()
-                .BeEquivalentTo(expectedFilename);
+            Assert.Equal(
+                expectedFilename,
+                ContentDispositionHeaderValue.Parse(actualContentDisposition).FileName,
+                ignoreCase: true
+            );
         }
     }
 

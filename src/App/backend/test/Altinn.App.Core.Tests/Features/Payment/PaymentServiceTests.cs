@@ -12,7 +12,6 @@ using Altinn.App.Core.Internal.Process.Elements.AltinnExtensionProperties;
 using Altinn.App.Core.Models;
 using Altinn.App.Tests.Common.Fixtures;
 using Altinn.Platform.Storage.Interface.Models;
-using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -86,15 +85,17 @@ public sealed class PaymentServiceTests
         );
 
         // Assert
-        paymentInformationResult.PaymentDetails.Should().NotBeNull();
-        paymentInformationResult
-            .PaymentDetails!.RedirectUrl.Should()
-            .Be(paymentInformation.PaymentDetails!.RedirectUrl);
-        paymentInformationResult.OrderDetails.Should().BeEquivalentTo(orderDetails);
-        paymentInformationResult
-            .OrderDetails.PaymentProcessorId.Should()
-            .Be(paymentInformation.OrderDetails.PaymentProcessorId);
-        alreadyPaid.Should().BeFalse();
+        Assert.NotNull(paymentInformationResult.PaymentDetails);
+        Assert.Equal(
+            paymentInformation.PaymentDetails!.RedirectUrl,
+            paymentInformationResult.PaymentDetails!.RedirectUrl
+        );
+        Assert.Equivalent(orderDetails, paymentInformationResult.OrderDetails, strict: true);
+        Assert.Equal(
+            paymentInformation.OrderDetails.PaymentProcessorId,
+            paymentInformationResult.OrderDetails.PaymentProcessorId
+        );
+        Assert.False(alreadyPaid);
 
         _fixture.VerifyMocks();
     }
@@ -131,8 +132,8 @@ public sealed class PaymentServiceTests
         );
 
         // Assert
-        paymentInformationResult.PaymentDetails.Should().NotBeNull();
-        alreadyPaid.Should().BeTrue();
+        Assert.NotNull(paymentInformationResult.PaymentDetails);
+        Assert.True(alreadyPaid);
         _fixture.VerifyMocks();
     }
 
@@ -262,10 +263,10 @@ public sealed class PaymentServiceTests
         );
 
         // Assert
-        result.Should().NotBeNull();
-        _instance.Process.CurrentTask.ElementId.Should().Be(result!.TaskId);
-        orderDetails.Should().BeEquivalentTo(result.OrderDetails);
-        result.PaymentDetails.Should().BeNull();
+        Assert.NotNull(result);
+        Assert.Equal(result!.TaskId, _instance.Process.CurrentTask.ElementId);
+        Assert.Equivalent(result.OrderDetails, orderDetails, strict: true);
+        Assert.Null(result.PaymentDetails);
         Assert.Contains(
             sp.Logs,
             log => log.Body != null && log.Body.Contains("No payment information stored yet for instance")
@@ -345,9 +346,9 @@ public sealed class PaymentServiceTests
         );
 
         // Assert
-        result.Should().NotBeNull();
-        result!.PaymentDetails.Should().NotBeNull();
-        result.Status.Should().Be(PaymentStatus.Paid);
+        Assert.NotNull(result);
+        Assert.NotNull(result!.PaymentDetails);
+        Assert.Equal(PaymentStatus.Paid, result.Status);
         _fixture.VerifyMocks();
     }
 
@@ -557,13 +558,13 @@ public sealed class PaymentServiceTests
             Language
         );
 
-        result.Should().NotBeNull();
-        result!.Status.Should().Be(PaymentStatus.Paid);
+        Assert.NotNull(result);
+        Assert.Equal(PaymentStatus.Paid, result!.Status);
 
         // Status on disk should be unchanged.
         (_, PaymentInformation? stored) = await dataService.GetByType<PaymentInformation>(_instance, PaymentDataTypeId);
-        stored.Should().NotBeNull();
-        stored!.Status.Should().NotBe(PaymentStatus.Paid);
+        Assert.NotNull(stored);
+        Assert.NotEqual(PaymentStatus.Paid, stored!.Status);
 
         _fixture.VerifyMocks();
     }
@@ -638,7 +639,7 @@ public sealed class PaymentServiceTests
         PaymentStatus result = await paymentService.GetPaymentStatus(_instance, paymentConfiguration);
 
         // Assert
-        result.Should().Be(PaymentStatus.Paid);
+        Assert.Equal(PaymentStatus.Paid, result);
         _fixture.VerifyMocks();
     }
 
@@ -869,9 +870,9 @@ public sealed class PaymentServiceTests
             cts.Token
         );
 
-        paymentInformation.Status.Should().Be(PaymentStatus.Created);
-        paymentInformation.PaymentDetails.Should().BeSameAs(paymentDetails);
-        alreadyPaid.Should().BeFalse();
+        Assert.Equal(PaymentStatus.Created, paymentInformation.Status);
+        Assert.Same(paymentDetails, paymentInformation.PaymentDetails);
+        Assert.False(alreadyPaid);
         _fixture.VerifyMocks();
     }
 

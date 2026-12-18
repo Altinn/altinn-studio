@@ -1,6 +1,5 @@
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.ExternalApi;
-using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
 
@@ -29,7 +28,7 @@ public class ExternalApiFactoryTests
         var externalApiClient = factory.GetExternalApiClient("unknown");
 
         // Assert
-        externalApiClient.Should().BeNull();
+        Assert.Null(externalApiClient);
     }
 
     [Fact]
@@ -48,7 +47,7 @@ public class ExternalApiFactoryTests
         var externalApiClient = factory.GetExternalApiClient("api1");
 
         // Assert
-        externalApiClient?.Should().Be(_externalApiClientMock.Object);
-        externalApiClient?.Id.Should().Be("api1");
+        Assert.Equal(_externalApiClientMock.Object, externalApiClient);
+        Assert.Equal("api1", externalApiClient?.Id);
     }
 }

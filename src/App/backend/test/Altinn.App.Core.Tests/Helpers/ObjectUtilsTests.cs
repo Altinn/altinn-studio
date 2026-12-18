@@ -1,5 +1,4 @@
 using Altinn.App.Core.Helpers;
-using FluentAssertions;
 
 namespace Altinn.App.Core.Tests.Helpers;
 
@@ -26,36 +25,36 @@ public class ObjectUtilsTests
     public void TestSimple()
     {
         var test = new TestClass();
-        test.Children.Should().BeNull();
+        Assert.Null(test.Children);
 
         ObjectUtils.InitializeAltinnRowId(test);
         ObjectUtils.PrepareModelForXmlStorage(test);
 
-        test.Children.Should().BeEmpty();
+        Assert.Empty(test.Children!);
     }
 
     [Fact]
     public void TestSimpleStringInitialized()
     {
         var test = new TestClass() { StringValue = "some" };
-        test.Children.Should().BeNull();
+        Assert.Null(test.Children);
 
         ObjectUtils.InitializeAltinnRowId(test);
         ObjectUtils.PrepareModelForXmlStorage(test);
 
-        test.Children.Should().BeEmpty();
-        test.StringValue.Should().Be("some");
+        Assert.Empty(test.Children!);
+        Assert.Equal("some", test.StringValue);
     }
 
     [Fact]
     public void TestSimpleListInitialized()
     {
         var test = new TestClass() { Children = new() };
-        test.Children.Should().BeEmpty();
+        Assert.Empty(test.Children);
 
         ObjectUtils.InitializeAltinnRowId(test);
 
-        test.Children.Should().BeEmpty();
+        Assert.Empty(test.Children);
     }
 
     [Fact]
@@ -71,26 +70,26 @@ public class ObjectUtilsTests
                 },
             },
         };
-        test.Children.Should().BeNull();
-        test.Child.Children.Should().BeNull();
-        test.Child.Child.Children.Should().BeNull();
-        var subChild = test.Child.Child.Child.Children.Should().ContainSingle().Which;
-        subChild.Children.Should().BeNull();
-        subChild.Child.Should().NotBeNull();
-        subChild.Child!.Children.Should().BeNull();
+        Assert.Null(test.Children);
+        Assert.Null(test.Child.Children);
+        Assert.Null(test.Child.Child.Children);
+        var subChild = Assert.Single(test.Child.Child.Child.Children);
+        Assert.Null(subChild.Children);
+        Assert.NotNull(subChild.Child);
+        Assert.Null(subChild.Child!.Children);
 
         // Act
         ObjectUtils.InitializeAltinnRowId(test);
         ObjectUtils.PrepareModelForXmlStorage(test);
 
         // Assert
-        test.Children.Should().BeEmpty();
-        test.Child.Children.Should().BeEmpty();
-        test.Child.Child.Children.Should().BeEmpty();
-        subChild = test.Child.Child.Child.Children.Should().ContainSingle().Which;
-        subChild.Children.Should().BeEmpty();
-        subChild.Child.Should().NotBeNull();
-        subChild.Child!.Children.Should().BeEmpty();
+        Assert.Empty(test.Children!);
+        Assert.Empty(test.Child.Children!);
+        Assert.Empty(test.Child.Child.Children!);
+        subChild = Assert.Single(test.Child.Child.Child.Children);
+        Assert.Empty(subChild.Children!);
+        Assert.NotNull(subChild.Child);
+        Assert.Empty(subChild.Child!.Children!);
     }
 
     [Fact]
@@ -105,24 +104,24 @@ public class ObjectUtilsTests
             NullableDecimal = 1.1m,
             Decimal = 2.2m,
         };
-        test.AltinnRowId.Should().Be(Guid.Empty);
-        test.Child.AltinnRowId.Should().Be(Guid.Empty);
-        test.Children.Should().AllSatisfy(c => c.AltinnRowId.Should().Be(Guid.Empty));
+        Assert.Equal(Guid.Empty, test.AltinnRowId);
+        Assert.Equal(Guid.Empty, test.Child.AltinnRowId);
+        Assert.All(test.Children, c => Assert.Equal(Guid.Empty, c.AltinnRowId));
 
         ObjectUtils.InitializeAltinnRowId(test);
 
-        test.AltinnRowId.Should().NotBe(Guid.Empty);
-        test.Child.AltinnRowId.Should().NotBe(Guid.Empty);
-        test.Children.Should().AllSatisfy(c => c.AltinnRowId.Should().NotBe(Guid.Empty));
-        test.DateTime.Should().Be(dateTime);
-        test.NullableDecimal.Should().Be(1.1m);
-        test.Decimal.Should().Be(2.2m);
+        Assert.NotEqual(Guid.Empty, test.AltinnRowId);
+        Assert.NotEqual(Guid.Empty, test.Child.AltinnRowId);
+        Assert.All(test.Children, c => Assert.NotEqual(Guid.Empty, c.AltinnRowId));
+        Assert.Equal(dateTime, test.DateTime);
+        Assert.Equal(1.1m, test.NullableDecimal);
+        Assert.Equal(2.2m, test.Decimal);
 
         ObjectUtils.RemoveAltinnRowId(test);
 
-        test.AltinnRowId.Should().Be(Guid.Empty);
-        test.Child.AltinnRowId.Should().Be(Guid.Empty);
-        test.Children.Should().AllSatisfy(c => c.AltinnRowId.Should().Be(Guid.Empty));
+        Assert.Equal(Guid.Empty, test.AltinnRowId);
+        Assert.Equal(Guid.Empty, test.Child.AltinnRowId);
+        Assert.All(test.Children, c => Assert.Equal(Guid.Empty, c.AltinnRowId));
     }
 
     [Fact]
@@ -148,27 +147,27 @@ public class ObjectUtilsTests
                 },
             },
         };
-        test.AltinnRowId.Should().NotBe(Guid.Empty);
-        test.Child.AltinnRowId.Should().NotBe(Guid.Empty);
-        test.Child.Child.AltinnRowId.Should().NotBe(Guid.Empty);
-        test.Child.Child.Children.Should().ContainSingle().Which.AltinnRowId.Should().NotBe(Guid.Empty);
-        test.Child.Child.Children.Should().ContainSingle().Which.Child!.AltinnRowId.Should().NotBe(Guid.Empty);
+        Assert.NotEqual(Guid.Empty, test.AltinnRowId);
+        Assert.NotEqual(Guid.Empty, test.Child.AltinnRowId);
+        Assert.NotEqual(Guid.Empty, test.Child.Child.AltinnRowId);
+        Assert.NotEqual(Guid.Empty, Assert.Single(test.Child.Child.Children).AltinnRowId);
+        Assert.NotEqual(Guid.Empty, Assert.Single(test.Child.Child.Children).Child!.AltinnRowId);
 
         ObjectUtils.RemoveAltinnRowId(test);
 
-        test.AltinnRowId.Should().Be(Guid.Empty);
-        test.Child.AltinnRowId.Should().Be(Guid.Empty);
-        test.Child.Child.AltinnRowId.Should().Be(Guid.Empty);
-        test.Child.Child.Children.Should().ContainSingle().Which.AltinnRowId.Should().Be(Guid.Empty);
-        test.Child.Child.Children.Should().ContainSingle().Which.Child!.AltinnRowId.Should().Be(Guid.Empty);
+        Assert.Equal(Guid.Empty, test.AltinnRowId);
+        Assert.Equal(Guid.Empty, test.Child.AltinnRowId);
+        Assert.Equal(Guid.Empty, test.Child.Child.AltinnRowId);
+        Assert.Equal(Guid.Empty, Assert.Single(test.Child.Child.Children).AltinnRowId);
+        Assert.Equal(Guid.Empty, Assert.Single(test.Child.Child.Children).Child!.AltinnRowId);
 
         ObjectUtils.InitializeAltinnRowId(test);
 
-        test.AltinnRowId.Should().NotBe(Guid.Empty);
-        test.Child.AltinnRowId.Should().NotBe(Guid.Empty);
-        test.Child.Child.AltinnRowId.Should().NotBe(Guid.Empty);
-        test.Child.Child.Children.Should().ContainSingle().Which.AltinnRowId.Should().NotBe(Guid.Empty);
-        test.Child.Child.Children.Should().ContainSingle().Which.Child!.AltinnRowId.Should().NotBe(Guid.Empty);
+        Assert.NotEqual(Guid.Empty, test.AltinnRowId);
+        Assert.NotEqual(Guid.Empty, test.Child.AltinnRowId);
+        Assert.NotEqual(Guid.Empty, test.Child.Child.AltinnRowId);
+        Assert.NotEqual(Guid.Empty, Assert.Single(test.Child.Child.Children).AltinnRowId);
+        Assert.NotEqual(Guid.Empty, Assert.Single(test.Child.Child.Children).Child!.AltinnRowId);
     }
 
     [Fact]
@@ -195,30 +194,30 @@ public class ObjectUtilsTests
                 },
             },
         };
-        test.AltinnRowId.Should().NotBe(Guid.Empty);
-        test.Child.AltinnRowId.Should().NotBe(Guid.Empty);
-        test.Child.Child.AltinnRowId.Should().NotBe(Guid.Empty);
-        var childArray = test.Child.Child.Children.Should().HaveCount(2).And;
-        childArray.ContainSingle(d => d != null).Which.AltinnRowId.Should().NotBe(Guid.Empty);
-        childArray.ContainSingle(d => d == null);
+        Assert.NotEqual(Guid.Empty, test.AltinnRowId);
+        Assert.NotEqual(Guid.Empty, test.Child.AltinnRowId);
+        Assert.NotEqual(Guid.Empty, test.Child.Child.AltinnRowId);
+        Assert.Equal(2, test.Child.Child.Children!.Count);
+        Assert.NotEqual(Guid.Empty, Assert.Single(test.Child.Child.Children, d => d != null)!.AltinnRowId);
+        Assert.Single(test.Child.Child.Children, d => d == null);
 
         ObjectUtils.RemoveAltinnRowId(test);
 
-        test.AltinnRowId.Should().Be(Guid.Empty);
-        test.Child.AltinnRowId.Should().Be(Guid.Empty);
-        test.Child.Child.AltinnRowId.Should().Be(Guid.Empty);
-        childArray = test.Child.Child.Children.Should().HaveCount(2).And;
-        childArray.ContainSingle(d => d != null).Which.AltinnRowId.Should().Be(Guid.Empty);
-        childArray.ContainSingle(d => d == null);
+        Assert.Equal(Guid.Empty, test.AltinnRowId);
+        Assert.Equal(Guid.Empty, test.Child.AltinnRowId);
+        Assert.Equal(Guid.Empty, test.Child.Child.AltinnRowId);
+        Assert.Equal(2, test.Child.Child.Children!.Count);
+        Assert.Equal(Guid.Empty, Assert.Single(test.Child.Child.Children, d => d != null)!.AltinnRowId);
+        Assert.Single(test.Child.Child.Children, d => d == null);
 
         ObjectUtils.InitializeAltinnRowId(test);
 
-        test.AltinnRowId.Should().NotBe(Guid.Empty);
-        test.Child.AltinnRowId.Should().NotBe(Guid.Empty);
-        test.Child.Child.AltinnRowId.Should().NotBe(Guid.Empty);
-        childArray = test.Child.Child.Children.Should().HaveCount(2).And;
-        childArray.ContainSingle(d => d != null).Which.AltinnRowId.Should().NotBe(Guid.Empty);
-        childArray.ContainSingle(d => d == null);
+        Assert.NotEqual(Guid.Empty, test.AltinnRowId);
+        Assert.NotEqual(Guid.Empty, test.Child.AltinnRowId);
+        Assert.NotEqual(Guid.Empty, test.Child.Child.AltinnRowId);
+        Assert.Equal(2, test.Child.Child.Children!.Count);
+        Assert.NotEqual(Guid.Empty, Assert.Single(test.Child.Child.Children, d => d != null)!.AltinnRowId);
+        Assert.Single(test.Child.Child.Children, d => d == null);
     }
 
     [Fact]
@@ -245,30 +244,30 @@ public class ObjectUtilsTests
                 },
             },
         };
-        test.AltinnRowId.Should().Be(Guid.Empty);
-        test.Child.AltinnRowId.Should().Be(Guid.Empty);
-        test.Child.Child.AltinnRowId.Should().Be(Guid.Empty);
-        var childArray = test.Child.Child.Children.Should().HaveCount(2).And;
-        childArray.ContainSingle(d => d != null).Which.AltinnRowId.Should().Be(Guid.Empty);
-        childArray.ContainSingle(d => d == null);
+        Assert.Equal(Guid.Empty, test.AltinnRowId);
+        Assert.Equal(Guid.Empty, test.Child.AltinnRowId);
+        Assert.Equal(Guid.Empty, test.Child.Child.AltinnRowId);
+        Assert.Equal(2, test.Child.Child.Children!.Count);
+        Assert.Equal(Guid.Empty, Assert.Single(test.Child.Child.Children, d => d != null)!.AltinnRowId);
+        Assert.Single(test.Child.Child.Children, d => d == null);
 
         ObjectUtils.InitializeAltinnRowId(test);
 
-        test.AltinnRowId.Should().NotBe(Guid.Empty);
-        test.Child.AltinnRowId.Should().NotBe(Guid.Empty);
-        test.Child.Child.AltinnRowId.Should().NotBe(Guid.Empty);
-        childArray = test.Child.Child.Children.Should().HaveCount(2).And;
-        childArray.ContainSingle(d => d != null).Which.AltinnRowId.Should().NotBe(Guid.Empty);
-        childArray.ContainSingle(d => d == null);
+        Assert.NotEqual(Guid.Empty, test.AltinnRowId);
+        Assert.NotEqual(Guid.Empty, test.Child.AltinnRowId);
+        Assert.NotEqual(Guid.Empty, test.Child.Child.AltinnRowId);
+        Assert.Equal(2, test.Child.Child.Children!.Count);
+        Assert.NotEqual(Guid.Empty, Assert.Single(test.Child.Child.Children, d => d != null)!.AltinnRowId);
+        Assert.Single(test.Child.Child.Children, d => d == null);
 
         ObjectUtils.RemoveAltinnRowId(test);
 
-        test.AltinnRowId.Should().Be(Guid.Empty);
-        test.Child.AltinnRowId.Should().Be(Guid.Empty);
-        test.Child.Child.AltinnRowId.Should().Be(Guid.Empty);
-        childArray = test.Child.Child.Children.Should().HaveCount(2).And;
-        childArray.ContainSingle(d => d != null).Which.AltinnRowId.Should().Be(Guid.Empty);
-        childArray.ContainSingle(d => d == null);
+        Assert.Equal(Guid.Empty, test.AltinnRowId);
+        Assert.Equal(Guid.Empty, test.Child.AltinnRowId);
+        Assert.Equal(Guid.Empty, test.Child.Child.AltinnRowId);
+        Assert.Equal(2, test.Child.Child.Children!.Count);
+        Assert.Equal(Guid.Empty, Assert.Single(test.Child.Child.Children, d => d != null)!.AltinnRowId);
+        Assert.Single(test.Child.Child.Children, d => d == null);
     }
 
     private sealed class ReplaceTestClass

@@ -1,7 +1,6 @@
 using Altinn.App.Api.Mappers;
 using Altinn.App.Api.Models;
 using Altinn.Platform.Storage.Interface.Models;
-using FluentAssertions;
 
 namespace Altinn.App.Api.Tests.Mappers;
 
@@ -48,7 +47,7 @@ public class SimpleInstanceMapperTests
 
         // Assert
         Assert.Equal(expected.Count, simpleInstances.Count);
-        simpleInstances.Should().BeEquivalentTo(expected);
+        Assert.Equivalent(expected, simpleInstances, strict: true);
     }
 
     [Fact]
@@ -87,6 +86,6 @@ public class SimpleInstanceMapperTests
 
         // Assert
         Assert.Equal(expected.Count, simpleInstances.Count);
-        simpleInstances.Should().BeEquivalentTo(expected);
+        Assert.Equivalent(expected, simpleInstances, strict: true);
     }
 }

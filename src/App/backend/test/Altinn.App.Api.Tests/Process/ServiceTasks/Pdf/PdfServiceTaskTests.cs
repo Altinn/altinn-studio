@@ -12,7 +12,6 @@ using Altinn.App.Core.Features.Maskinporten;
 using Altinn.App.Core.Internal.Process.Elements.AltinnExtensionProperties;
 using Altinn.Platform.Storage.Interface.Models;
 using Argon;
-using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Moq;
@@ -68,7 +67,7 @@ public class PdfServiceTaskTests : ApiTestBase
         // Mock HttpClient for the expected pdf service call
         SendAsync = message =>
         {
-            message.RequestUri!.PathAndQuery.Should().Be($"/pdf");
+            Assert.Equal($"/pdf", message.RequestUri!.PathAndQuery);
             sendAsyncCalled = true;
 
             return Task.FromResult(
@@ -90,12 +89,12 @@ public class PdfServiceTaskTests : ApiTestBase
         string responseAsString = await processNextResponse.Content.ReadAsStringAsync();
         OutputHelper.WriteLine(responseAsString);
 
-        processNextResponse.Should().HaveStatusCode(HttpStatusCode.OK);
-        sendAsyncCalled.Should().BeTrue();
+        Assert.Equal(HttpStatusCode.OK, processNextResponse.StatusCode);
+        Assert.True(sendAsyncCalled);
 
         // Check that the process has been moved to the next task that is not a service task.
         var processState = JsonConvert.DeserializeObject<ProcessState>(responseAsString);
-        processState.Ended.Should().NotBeNull();
+        Assert.NotNull(processState.Ended);
     }
 
     [Theory]
@@ -113,7 +112,7 @@ public class PdfServiceTaskTests : ApiTestBase
         List<string> pdfLanguages = [];
         SendAsync = async message =>
         {
-            message.RequestUri!.PathAndQuery.Should().Be($"/pdf");
+            Assert.Equal($"/pdf", message.RequestUri!.PathAndQuery);
             using System.Text.Json.JsonDocument body = System.Text.Json.JsonDocument.Parse(
                 await message.Content!.ReadAsStringAsync()
             );
@@ -132,7 +131,7 @@ public class PdfServiceTaskTests : ApiTestBase
             null
         );
 
-        response.Should().HaveStatusCode(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         // User 1337's profile language is nn.
         Assert.Equal(expected, Assert.Single(pdfLanguages));
     }
@@ -145,7 +144,7 @@ public class PdfServiceTaskTests : ApiTestBase
         // Mock HttpClient for the expected pdf service call
         SendAsync = message =>
         {
-            message.RequestUri!.PathAndQuery.Should().Be($"/pdf");
+            Assert.Equal($"/pdf", message.RequestUri!.PathAndQuery);
             sendAsyncCalled = true;
 
             // Simulate failing PDF service
@@ -163,22 +162,22 @@ public class PdfServiceTaskTests : ApiTestBase
         string responseAsString = await processNextResponse.Content.ReadAsStringAsync();
         OutputHelper.WriteLine(responseAsString);
 
-        processNextResponse.Should().HaveStatusCode(HttpStatusCode.InternalServerError);
-        sendAsyncCalled.Should().BeTrue();
+        Assert.Equal(HttpStatusCode.InternalServerError, processNextResponse.StatusCode);
+        Assert.True(sendAsyncCalled);
 
         JObject problem = JObject.Parse(responseAsString);
-        problem["title"]!.Value<string>().Should().Be("Something went wrong while moving to the next task.");
-        problem["status"]!.Value<int>().Should().Be((int)HttpStatusCode.InternalServerError);
-        problem["detail"]!.Value<string>().Should().Be("A workflow step failed while performing the process action.");
-        problem["workflowFailure"]!["kind"]!.Value<string>().Should().Be("stepFailed");
-        problem["workflowFailure"]!["retryAction"]!.Value<string>().Should().Be("resumeWorkflow");
-        problem["workflowFailure"]!["lastError"].Should().BeNull();
-        problem["processStateChanged"]!.Value<bool>().Should().BeTrue();
-        problem["processState"]!["currentTask"]!["elementId"]!.Value<string>().Should().Be("Task_2");
+        Assert.Equal("Something went wrong while moving to the next task.", problem["title"]!.Value<string>());
+        Assert.Equal((int)HttpStatusCode.InternalServerError, problem["status"]!.Value<int>());
+        Assert.Equal("A workflow step failed while performing the process action.", problem["detail"]!.Value<string>());
+        Assert.Equal("stepFailed", problem["workflowFailure"]!["kind"]!.Value<string>());
+        Assert.Equal("resumeWorkflow", problem["workflowFailure"]!["retryAction"]!.Value<string>());
+        Assert.Null(problem["workflowFailure"]!["lastError"]);
+        Assert.True(problem["processStateChanged"]!.Value<bool>());
+        Assert.Equal("Task_2", problem["processState"]!["currentTask"]!["elementId"]!.Value<string>());
 
         // The target service task was committed with processing ownership before execution failed.
         Instance instance = await TestData.GetInstance(Org, App, InstanceOwnerPartyId, _instanceGuid);
-        instance.Process.CurrentTask.ElementId.Should().Be("Task_2");
-        instance.Process.CurrentTask.AltinnTaskType.Should().Be("pdf");
+        Assert.Equal("Task_2", instance.Process.CurrentTask.ElementId);
+        Assert.Equal("pdf", instance.Process.CurrentTask.AltinnTaskType);
     }
 }

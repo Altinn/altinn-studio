@@ -14,7 +14,6 @@ using Altinn.App.Core.Internal.Process;
 using Altinn.App.Core.Internal.Process.Elements.AltinnExtensionProperties;
 using Altinn.App.Core.Models;
 using Altinn.Platform.Storage.Interface.Models;
-using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
@@ -289,7 +288,7 @@ public class DefaultEFormidlingServiceTests
         fixture.Mock<IEFormidlingReceivers>().VerifyNoOtherCalls();
         fixture.Mock<IAppMetadata>().VerifyNoOtherCalls();
 
-        result.IsCompletedSuccessfully.Should().BeTrue();
+        Assert.True(result.IsCompletedSuccessfully);
     }
 
     [Theory]
@@ -329,7 +328,7 @@ public class DefaultEFormidlingServiceTests
         );
         usedFileNames.Add(uniqueFileName);
 
-        uniqueFileName.Should().Be(expected1);
+        Assert.Equal(expected1, uniqueFileName);
 
         uniqueFileName = DefaultEFormidlingService.GetUniqueFileName(
             fileName,
@@ -340,7 +339,7 @@ public class DefaultEFormidlingServiceTests
         );
         usedFileNames.Add(uniqueFileName);
 
-        uniqueFileName.Should().Be(expected2);
+        Assert.Equal(expected2, uniqueFileName);
     }
 
     [Fact]
@@ -386,7 +385,7 @@ public class DefaultEFormidlingServiceTests
         fixture.Mock<IEFormidlingReceivers>().VerifyNoOtherCalls();
         fixture.Mock<IAppMetadata>().VerifyNoOtherCalls();
 
-        result.IsCompletedSuccessfully.Should().BeFalse();
+        Assert.False(result.IsCompletedSuccessfully);
     }
 
     private const string DuplicateMessageBody =
@@ -696,6 +695,6 @@ public class DefaultEFormidlingServiceTests
 
         // Assert
         var svc = scope.ServiceProvider.GetService<IEFormidlingService>();
-        svc.Should().NotBeNull();
+        Assert.NotNull(svc);
     }
 }

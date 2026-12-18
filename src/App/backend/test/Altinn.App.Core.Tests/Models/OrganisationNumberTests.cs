@@ -1,6 +1,5 @@
 #nullable disable
 using Altinn.App.Core.Models;
-using FluentAssertions;
 
 namespace Altinn.App.Core.Tests.Models;
 
@@ -23,8 +22,8 @@ public class OrganizationNumberTests
             var orgNumberLocal = orgNumber.Get(OrganizationNumberFormat.Local);
             var orgNumberInternational = orgNumber.Get(OrganizationNumberFormat.International);
 
-            orgNumberLocal.Should().Be(validOrgNumber);
-            orgNumberInternational.Should().Be($"0192:{validOrgNumber}");
+            Assert.Equal(validOrgNumber, orgNumberLocal);
+            Assert.Equal($"0192:{validOrgNumber}", orgNumberInternational);
         }
     }
 
@@ -34,7 +33,7 @@ public class OrganizationNumberTests
         foreach (var invalidOrgNumber in _invalidOrganizationNumbers)
         {
             Action act = () => OrganizationNumber.Parse(invalidOrgNumber);
-            act.Should().Throw<FormatException>();
+            Assert.ThrowsAny<FormatException>(act);
         }
     }
 
@@ -63,19 +62,19 @@ public class OrganizationNumberTests
         bool result13 = stringValueInternational != number1;
 
         // Assert
-        result1.Should().BeTrue();
-        result2.Should().BeTrue();
-        result3.Should().BeFalse();
-        result4.Should().BeTrue();
-        result5.Should().BeTrue();
-        result6.Should().BeFalse();
-        result7.Should().BeTrue();
-        result8.Should().BeTrue();
-        result9.Should().BeFalse();
-        result10.Should().BeTrue();
-        result11.Should().BeFalse();
-        result12.Should().BeTrue();
-        result13.Should().BeFalse();
+        Assert.True(result1);
+        Assert.True(result2);
+        Assert.False(result3);
+        Assert.True(result4);
+        Assert.True(result5);
+        Assert.False(result6);
+        Assert.True(result7);
+        Assert.True(result8);
+        Assert.False(result9);
+        Assert.True(result10);
+        Assert.False(result11);
+        Assert.True(result12);
+        Assert.False(result13);
     }
 
     [Fact]
@@ -96,12 +95,12 @@ public class OrganizationNumberTests
         bool result6 = number1 != stringValue2;
 
         // Assert
-        result1.Should().BeFalse();
-        result2.Should().BeFalse();
-        result3.Should().BeTrue();
-        result4.Should().BeFalse();
-        result5.Should().BeFalse();
-        result6.Should().BeTrue();
+        Assert.False(result1);
+        Assert.False(result2);
+        Assert.True(result3);
+        Assert.False(result4);
+        Assert.False(result5);
+        Assert.True(result6);
     }
 
     [Fact]
@@ -116,7 +115,7 @@ public class OrganizationNumberTests
         var stringified2 = $"{number}";
 
         // Assert
-        stringified1.Should().Be(rawLocal);
-        stringified2.Should().Be(rawLocal);
+        Assert.Equal(rawLocal, stringified1);
+        Assert.Equal(rawLocal, stringified2);
     }
 }

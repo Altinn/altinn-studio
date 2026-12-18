@@ -2,7 +2,6 @@ using Altinn.App.Api.Controllers;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Language;
 using Altinn.Platform.Storage.Interface.Models;
-using FluentAssertions;
 using Microsoft.AspNetCore.Mvc;
 using Moq;
 
@@ -38,8 +37,8 @@ public class TextsControllerTests
 
         // Assert
         var resultValue = result.Value;
-        resultValue.Should().NotBeNull();
-        resultValue.Should().BeEquivalentTo(expected);
+        Assert.NotNull(resultValue);
+        Assert.Equivalent(expected, resultValue, strict: true);
         appResourceMock.Verify(a => a.GetTexts(org, app, language), Times.Once);
         appResourceMock.VerifyNoOtherCalls();
     }
@@ -74,8 +73,8 @@ public class TextsControllerTests
 
         // Assert
         var resultValue = result.Value;
-        result.Result.Should().BeOfType<NotFoundResult>();
-        resultValue.Should().BeNull();
+        Assert.IsType<NotFoundResult>(result.Result);
+        Assert.Null(resultValue);
         appResourceMock.Verify(a => a.GetTexts(org, app, language), Times.Once);
         appResourceMock.Verify(a => a.GetTexts(org, app, LanguageConst.Nb), Times.Once);
         appResourceMock.VerifyNoOtherCalls();
@@ -95,9 +94,9 @@ public class TextsControllerTests
         var result = await controller.Get(org, app, "null");
 
         // Assert
-        result.Result.Should().BeOfType<BadRequestObjectResult>();
+        Assert.IsType<BadRequestObjectResult>(result.Result);
         var resultValue = result.Value;
-        resultValue.Should().BeNull();
+        Assert.Null(resultValue);
         appResourceMock.VerifyNoOtherCalls();
     }
 }

@@ -9,7 +9,6 @@ using Altinn.App.Core.Internal.AccessManagement.Models;
 using Altinn.App.Core.Internal.AccessManagement.Models.Shared;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Models;
-using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -71,7 +70,7 @@ public class AccessManagementClientTests
         var result = AccessManagementClient.FormatErrorDetails(initialErrorDetails, problemDetails);
 
         // Assert
-        result.Should().Be(expected);
+        Assert.Equal(expected, result);
     }
 
     [Fact]
@@ -116,14 +115,14 @@ public class AccessManagementClientTests
         _ = await client.DelegateRights(_delegationRequest, default);
 
         // Assert
-        capturedContent.Should().Be(expectedContent);
-        capturedRequest.Should().NotBeNull();
-        capturedRequest!.RequestUri.Should().NotBeNull();
-        capturedRequest!.RequestUri!.ToString().Should().Be(expectedUri);
-        capturedRequest!.Method.Should().Be(HttpMethod.Post);
+        Assert.Equal(expectedContent, capturedContent);
+        Assert.NotNull(capturedRequest);
+        Assert.NotNull(capturedRequest!.RequestUri);
+        Assert.Equal(expectedUri, capturedRequest!.RequestUri!.ToString());
+        Assert.Equal(HttpMethod.Post, capturedRequest!.Method);
         // The platform proxy adds the app's platform access token.
-        capturedRequest!.Headers.Should().NotContainKey("PlatformAccessToken");
-        capturedRequest!.Content!.Headers.ContentType!.MediaType.Should().Be("application/json");
+        Assert.DoesNotContain(capturedRequest!.Headers, kv => kv.Key == "PlatformAccessToken");
+        Assert.Equal("application/json", capturedRequest!.Content!.Headers.ContentType!.MediaType);
 
         await Verify(telemetrySink?.GetSnapshot());
     }
@@ -187,15 +186,15 @@ public class AccessManagementClientTests
         var delegationResponse = await client.DelegateRights(_delegationRequest, default);
 
         // Assert
-        delegationResponse.Should().NotBeNull();
-        delegationResponse.Delegatee.Should().NotBeNull();
-        delegationResponse.Delegatee!.Value.Should().Be(_delegationRequest.To?.Value);
-        delegationResponse.Delegator.Should().NotBeNull();
-        delegationResponse.Delegator!.Value.Should().Be(_delegationRequest.From?.Value);
-        delegationResponse.ResourceId.Should().Be(_delegationRequest.ResourceId);
-        delegationResponse.InstanceId.Should().Be(_delegationRequest.InstanceId);
-        delegationResponse.Rights.Should().HaveCount(1);
-        delegationResponse.Rights[0].Status.Should().Be("Delegated");
+        Assert.NotNull(delegationResponse);
+        Assert.NotNull(delegationResponse.Delegatee);
+        Assert.Equal(_delegationRequest.To?.Value, delegationResponse.Delegatee!.Value);
+        Assert.NotNull(delegationResponse.Delegator);
+        Assert.Equal(_delegationRequest.From?.Value, delegationResponse.Delegator!.Value);
+        Assert.Equal(_delegationRequest.ResourceId, delegationResponse.ResourceId);
+        Assert.Equal(_delegationRequest.InstanceId, delegationResponse.InstanceId);
+        Assert.Single(delegationResponse.Rights);
+        Assert.Equal("Delegated", delegationResponse.Rights[0].Status);
     }
 
     [Fact]
@@ -226,7 +225,7 @@ public class AccessManagementClientTests
         Func<Task> delegateRights = async () => await client.DelegateRights(_delegationRequest, default);
 
         // Assert
-        await FluentActions.Awaiting(delegateRights).Should().ThrowAsync<AccessManagementRequestException>();
+        await Assert.ThrowsAsync<AccessManagementRequestException>(delegateRights);
     }
 
     [Fact]
@@ -257,7 +256,7 @@ public class AccessManagementClientTests
         Func<Task> delegateRights = async () => await client.DelegateRights(_delegationRequest, default);
 
         // Assert
-        await FluentActions.Awaiting(delegateRights).Should().ThrowAsync<AccessManagementRequestException>();
+        await Assert.ThrowsAsync<AccessManagementRequestException>(delegateRights);
     }
 
     [Fact]
@@ -288,7 +287,7 @@ public class AccessManagementClientTests
         Func<Task> delegateRights = async () => await client.DelegateRights(_delegationRequest, default);
 
         // Assert
-        await FluentActions.Awaiting(delegateRights).Should().ThrowAsync<AccessManagementRequestException>();
+        await Assert.ThrowsAsync<AccessManagementRequestException>(delegateRights);
     }
 
     [Fact]
@@ -333,14 +332,14 @@ public class AccessManagementClientTests
         _ = await client.RevokeRights(_delegationRequest, default);
 
         // Assert
-        capturedContent.Should().Be(expectedContent);
-        capturedRequest.Should().NotBeNull();
-        capturedRequest!.RequestUri.Should().NotBeNull();
-        capturedRequest!.RequestUri!.ToString().Should().Be(expectedUri);
-        capturedRequest!.Method.Should().Be(HttpMethod.Post);
+        Assert.Equal(expectedContent, capturedContent);
+        Assert.NotNull(capturedRequest);
+        Assert.NotNull(capturedRequest!.RequestUri);
+        Assert.Equal(expectedUri, capturedRequest!.RequestUri!.ToString());
+        Assert.Equal(HttpMethod.Post, capturedRequest!.Method);
         // The platform proxy adds the app's platform access token.
-        capturedRequest!.Headers.Should().NotContainKey("PlatformAccessToken");
-        capturedRequest!.Content!.Headers.ContentType!.MediaType.Should().Be("application/json");
+        Assert.DoesNotContain(capturedRequest!.Headers, kv => kv.Key == "PlatformAccessToken");
+        Assert.Equal("application/json", capturedRequest!.Content!.Headers.ContentType!.MediaType);
 
         await Verify(telemetrySink?.GetSnapshot());
     }
@@ -404,15 +403,15 @@ public class AccessManagementClientTests
         var delegationResponse = await client.RevokeRights(_delegationRequest, default);
 
         // Assert
-        delegationResponse.Should().NotBeNull();
-        delegationResponse.Delegatee.Should().NotBeNull();
-        delegationResponse.Delegatee!.Value.Should().Be(_delegationRequest.To?.Value);
-        delegationResponse.Delegator.Should().NotBeNull();
-        delegationResponse.Delegator!.Value.Should().Be(_delegationRequest.From?.Value);
-        delegationResponse.ResourceId.Should().Be(_delegationRequest.ResourceId);
-        delegationResponse.InstanceId.Should().Be(_delegationRequest.InstanceId);
-        delegationResponse.Rights.Should().HaveCount(1);
-        delegationResponse.Rights[0].Status.Should().Be("Revoked");
+        Assert.NotNull(delegationResponse);
+        Assert.NotNull(delegationResponse.Delegatee);
+        Assert.Equal(_delegationRequest.To?.Value, delegationResponse.Delegatee!.Value);
+        Assert.NotNull(delegationResponse.Delegator);
+        Assert.Equal(_delegationRequest.From?.Value, delegationResponse.Delegator!.Value);
+        Assert.Equal(_delegationRequest.ResourceId, delegationResponse.ResourceId);
+        Assert.Equal(_delegationRequest.InstanceId, delegationResponse.InstanceId);
+        Assert.Single(delegationResponse.Rights);
+        Assert.Equal("Revoked", delegationResponse.Rights[0].Status);
     }
 
     [Fact]
@@ -443,7 +442,7 @@ public class AccessManagementClientTests
         Func<Task> revokeRights = async () => await client.RevokeRights(_delegationRequest, default);
 
         // Assert
-        await FluentActions.Awaiting(revokeRights).Should().ThrowAsync<AccessManagementRequestException>();
+        await Assert.ThrowsAsync<AccessManagementRequestException>(revokeRights);
     }
 
     [Fact]
@@ -474,7 +473,7 @@ public class AccessManagementClientTests
         Func<Task> revokeRights = async () => await client.RevokeRights(_delegationRequest, default);
 
         // Assert
-        await FluentActions.Awaiting(revokeRights).Should().ThrowAsync<AccessManagementRequestException>();
+        await Assert.ThrowsAsync<AccessManagementRequestException>(revokeRights);
     }
 
     [Fact]
@@ -505,7 +504,7 @@ public class AccessManagementClientTests
         Func<Task> revokeRights = async () => await client.RevokeRights(_delegationRequest, default);
 
         // Assert
-        await FluentActions.Awaiting(revokeRights).Should().ThrowAsync<AccessManagementRequestException>();
+        await Assert.ThrowsAsync<AccessManagementRequestException>(revokeRights);
     }
 
     [Fact]
@@ -630,11 +629,8 @@ public class AccessManagementClientTests
         Func<Task> delegateRights = async () => await client.DelegateRights(_delegationRequest, default);
 
         // Assert
-        var thrownException = await FluentActions
-            .Awaiting(delegateRights)
-            .Should()
-            .ThrowAsync<AccessManagementRequestException>();
-        thrownException.Which.Should().BeSameAs(originalException);
+        var thrownException = await Assert.ThrowsAsync<AccessManagementRequestException>(delegateRights);
+        Assert.Same(originalException, thrownException);
     }
 
     [Fact]
@@ -667,11 +663,8 @@ public class AccessManagementClientTests
         Func<Task> revokeRights = async () => await client.RevokeRights(_delegationRequest, default);
 
         // Assert
-        var thrownException = await FluentActions
-            .Awaiting(revokeRights)
-            .Should()
-            .ThrowAsync<AccessManagementRequestException>();
-        thrownException.Which.Should().BeSameAs(originalException);
+        var thrownException = await Assert.ThrowsAsync<AccessManagementRequestException>(revokeRights);
+        Assert.Same(originalException, thrownException);
     }
 
     private static Fixture CreateFixture(

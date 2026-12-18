@@ -1,7 +1,6 @@
 using Altinn.App.Core.Features.Correspondence.Builder;
 using Altinn.App.Core.Features.Correspondence.Exceptions;
 using Altinn.App.Core.Models;
-using FluentAssertions;
 
 namespace Altinn.App.Core.Tests.Features.Correspondence.Builder;
 
@@ -19,11 +18,11 @@ public class CorrespondenceNotificationOverrideBuilderTests
         var recipient = builder.Build();
 
         // Assert
-        recipient.Should().NotBeNull();
-        recipient.OrganizationNumber.Should().Be(organizationNumber);
-        recipient.NationalIdentityNumber.Should().BeNull();
-        recipient.EmailAddress.Should().BeNull();
-        recipient.MobileNumber.Should().BeNull();
+        Assert.NotNull(recipient);
+        Assert.Equal(organizationNumber, recipient.OrganizationNumber);
+        Assert.Null(recipient.NationalIdentityNumber);
+        Assert.Null(recipient.EmailAddress);
+        Assert.Null(recipient.MobileNumber);
     }
 
     [Fact]
@@ -40,11 +39,11 @@ public class CorrespondenceNotificationOverrideBuilderTests
         var recipient = builder.Build();
 
         // Assert
-        recipient.Should().NotBeNull();
-        recipient.NationalIdentityNumber.Should().Be(nationalIdentityNumber);
-        recipient.OrganizationNumber.Should().BeNull();
-        recipient.EmailAddress.Should().BeNull();
-        recipient.MobileNumber.Should().BeNull();
+        Assert.NotNull(recipient);
+        Assert.Equal(nationalIdentityNumber, recipient.NationalIdentityNumber);
+        Assert.Null(recipient.OrganizationNumber);
+        Assert.Null(recipient.EmailAddress);
+        Assert.Null(recipient.MobileNumber);
     }
 
     [Fact]
@@ -59,11 +58,11 @@ public class CorrespondenceNotificationOverrideBuilderTests
         var recipient = builder.Build();
 
         // Assert
-        recipient.Should().NotBeNull();
-        recipient.EmailAddress.Should().Be(emailAddress);
-        recipient.OrganizationNumber.Should().BeNull();
-        recipient.NationalIdentityNumber.Should().BeNull();
-        recipient.MobileNumber.Should().BeNull();
+        Assert.NotNull(recipient);
+        Assert.Equal(emailAddress, recipient.EmailAddress);
+        Assert.Null(recipient.OrganizationNumber);
+        Assert.Null(recipient.NationalIdentityNumber);
+        Assert.Null(recipient.MobileNumber);
     }
 
     [Fact]
@@ -78,11 +77,11 @@ public class CorrespondenceNotificationOverrideBuilderTests
         var recipient = builder.Build();
 
         // Assert
-        recipient.Should().NotBeNull();
-        recipient.MobileNumber.Should().Be(mobileNumber);
-        recipient.OrganizationNumber.Should().BeNull();
-        recipient.NationalIdentityNumber.Should().BeNull();
-        recipient.EmailAddress.Should().BeNull();
+        Assert.NotNull(recipient);
+        Assert.Equal(mobileNumber, recipient.MobileNumber);
+        Assert.Null(recipient.OrganizationNumber);
+        Assert.Null(recipient.NationalIdentityNumber);
+        Assert.Null(recipient.EmailAddress);
     }
 
     [Fact]
@@ -101,11 +100,11 @@ public class CorrespondenceNotificationOverrideBuilderTests
         var recipient = builder.Build();
 
         // Assert
-        recipient.Should().NotBeNull();
-        recipient.EmailAddress.Should().Be(emailAddress);
-        recipient.MobileNumber.Should().Be(mobileNumber);
-        recipient.OrganizationNumber.Should().BeNull();
-        recipient.NationalIdentityNumber.Should().BeNull();
+        Assert.NotNull(recipient);
+        Assert.Equal(emailAddress, recipient.EmailAddress);
+        Assert.Equal(mobileNumber, recipient.MobileNumber);
+        Assert.Null(recipient.OrganizationNumber);
+        Assert.Null(recipient.NationalIdentityNumber);
     }
 
     [Fact]
@@ -123,11 +122,11 @@ public class CorrespondenceNotificationOverrideBuilderTests
         var recipient = builder.Build();
 
         // Assert
-        recipient.Should().NotBeNull();
-        recipient.OrganizationNumber.Should().Be(organizationNumber);
-        recipient.NationalIdentityNumber.Should().BeNull();
-        recipient.EmailAddress.Should().BeNull();
-        recipient.MobileNumber.Should().BeNull();
+        Assert.NotNull(recipient);
+        Assert.Equal(organizationNumber, recipient.OrganizationNumber);
+        Assert.Null(recipient.NationalIdentityNumber);
+        Assert.Null(recipient.EmailAddress);
+        Assert.Null(recipient.MobileNumber);
     }
 
     [Fact]
@@ -145,11 +144,11 @@ public class CorrespondenceNotificationOverrideBuilderTests
         var recipient = builder.Build();
 
         // Assert
-        recipient.Should().NotBeNull();
-        recipient.NationalIdentityNumber.Should().Be(nationalIdentityNumber);
-        recipient.OrganizationNumber.Should().BeNull();
-        recipient.EmailAddress.Should().BeNull();
-        recipient.MobileNumber.Should().BeNull();
+        Assert.NotNull(recipient);
+        Assert.Equal(nationalIdentityNumber, recipient.NationalIdentityNumber);
+        Assert.Null(recipient.OrganizationNumber);
+        Assert.Null(recipient.EmailAddress);
+        Assert.Null(recipient.MobileNumber);
     }
 
     [Fact]
@@ -167,11 +166,11 @@ public class CorrespondenceNotificationOverrideBuilderTests
         var recipient = builder.Build();
 
         // Assert
-        recipient.Should().NotBeNull();
-        recipient.EmailAddress.Should().Be(emailAddress);
-        recipient.OrganizationNumber.Should().BeNull();
-        recipient.NationalIdentityNumber.Should().BeNull();
-        recipient.MobileNumber.Should().BeNull();
+        Assert.NotNull(recipient);
+        Assert.Equal(emailAddress, recipient.EmailAddress);
+        Assert.Null(recipient.OrganizationNumber);
+        Assert.Null(recipient.NationalIdentityNumber);
+        Assert.Null(recipient.MobileNumber);
     }
 
     [Fact]
@@ -195,11 +194,11 @@ public class CorrespondenceNotificationOverrideBuilderTests
         var recipient = builder.Build();
 
         // Assert - Contact info takes precedence, so identifiers are ignored
-        recipient.Should().NotBeNull();
-        recipient.EmailAddress.Should().Be(emailAddress);
-        recipient.OrganizationNumber.Should().BeNull();
-        recipient.NationalIdentityNumber.Should().BeNull();
-        recipient.MobileNumber.Should().BeNull();
+        Assert.NotNull(recipient);
+        Assert.Equal(emailAddress, recipient.EmailAddress);
+        Assert.Null(recipient.OrganizationNumber);
+        Assert.Null(recipient.NationalIdentityNumber);
+        Assert.Null(recipient.MobileNumber);
     }
 
     [Fact]
@@ -218,11 +217,11 @@ public class CorrespondenceNotificationOverrideBuilderTests
         var recipient = builder.Build();
 
         // Assert - Contact info should take precedence
-        recipient.Should().NotBeNull();
-        recipient.EmailAddress.Should().Be(emailAddress);
-        recipient.OrganizationNumber.Should().BeNull();
-        recipient.NationalIdentityNumber.Should().BeNull();
-        recipient.MobileNumber.Should().BeNull();
+        Assert.NotNull(recipient);
+        Assert.Equal(emailAddress, recipient.EmailAddress);
+        Assert.Null(recipient.OrganizationNumber);
+        Assert.Null(recipient.NationalIdentityNumber);
+        Assert.Null(recipient.MobileNumber);
     }
 
     [Fact]
@@ -241,11 +240,11 @@ public class CorrespondenceNotificationOverrideBuilderTests
         var recipient = builder.Build();
 
         // Assert - Contact info should take precedence
-        recipient.Should().NotBeNull();
-        recipient.MobileNumber.Should().Be(mobileNumber);
-        recipient.NationalIdentityNumber.Should().BeNull();
-        recipient.OrganizationNumber.Should().BeNull();
-        recipient.EmailAddress.Should().BeNull();
+        Assert.NotNull(recipient);
+        Assert.Equal(mobileNumber, recipient.MobileNumber);
+        Assert.Null(recipient.NationalIdentityNumber);
+        Assert.Null(recipient.OrganizationNumber);
+        Assert.Null(recipient.EmailAddress);
     }
 
     [Fact]
@@ -268,11 +267,11 @@ public class CorrespondenceNotificationOverrideBuilderTests
         var recipient = builder.Build();
 
         // Assert - Contact info should take precedence
-        recipient.Should().NotBeNull();
-        recipient.EmailAddress.Should().Be(emailAddress);
-        recipient.MobileNumber.Should().Be(mobileNumber);
-        recipient.OrganizationNumber.Should().BeNull();
-        recipient.NationalIdentityNumber.Should().BeNull();
+        Assert.NotNull(recipient);
+        Assert.Equal(emailAddress, recipient.EmailAddress);
+        Assert.Equal(mobileNumber, recipient.MobileNumber);
+        Assert.Null(recipient.OrganizationNumber);
+        Assert.Null(recipient.NationalIdentityNumber);
     }
 
     [Fact]
@@ -291,11 +290,11 @@ public class CorrespondenceNotificationOverrideBuilderTests
         var recipient = builder.Build();
 
         // Assert - National identity number should take precedence
-        recipient.Should().NotBeNull();
-        recipient.NationalIdentityNumber.Should().Be(nationalIdentityNumber);
-        recipient.OrganizationNumber.Should().BeNull();
-        recipient.EmailAddress.Should().BeNull();
-        recipient.MobileNumber.Should().BeNull();
+        Assert.NotNull(recipient);
+        Assert.Equal(nationalIdentityNumber, recipient.NationalIdentityNumber);
+        Assert.Null(recipient.OrganizationNumber);
+        Assert.Null(recipient.EmailAddress);
+        Assert.Null(recipient.MobileNumber);
     }
 
     [Fact]
@@ -308,11 +307,11 @@ public class CorrespondenceNotificationOverrideBuilderTests
         var act = () => builder.Build();
 
         // Assert
-        act.Should()
-            .Throw<CorrespondenceArgumentException>()
-            .WithMessage(
-                "At least one of EmailAddress, MobileNumber, NationalIdentityNumber, or OrganizationNumber must be provided."
-            );
+        var ex = Assert.ThrowsAny<CorrespondenceArgumentException>(act);
+        Assert.Equal(
+            "At least one of EmailAddress, MobileNumber, NationalIdentityNumber, or OrganizationNumber must be provided.",
+            ex.Message
+        );
     }
 
     [Fact]
@@ -325,11 +324,11 @@ public class CorrespondenceNotificationOverrideBuilderTests
         var act = () => builder.Build();
 
         // Assert
-        act.Should()
-            .Throw<CorrespondenceArgumentException>()
-            .WithMessage(
-                "At least one of EmailAddress, MobileNumber, NationalIdentityNumber, or OrganizationNumber must be provided."
-            );
+        var ex = Assert.ThrowsAny<CorrespondenceArgumentException>(act);
+        Assert.Equal(
+            "At least one of EmailAddress, MobileNumber, NationalIdentityNumber, or OrganizationNumber must be provided.",
+            ex.Message
+        );
     }
 
     [Fact]
@@ -347,11 +346,11 @@ public class CorrespondenceNotificationOverrideBuilderTests
         var recipient = builder.Build();
 
         // Assert
-        recipient.Should().NotBeNull();
-        recipient.MobileNumber.Should().Be(mobileNumber);
-        recipient.EmailAddress.Should().BeNull();
-        recipient.OrganizationNumber.Should().BeNull();
-        recipient.NationalIdentityNumber.Should().BeNull();
+        Assert.NotNull(recipient);
+        Assert.Equal(mobileNumber, recipient.MobileNumber);
+        Assert.Null(recipient.EmailAddress);
+        Assert.Null(recipient.OrganizationNumber);
+        Assert.Null(recipient.NationalIdentityNumber);
     }
 
     [Fact]
@@ -369,11 +368,11 @@ public class CorrespondenceNotificationOverrideBuilderTests
         var recipient = builder.Build();
 
         // Assert
-        recipient.Should().NotBeNull();
-        recipient.EmailAddress.Should().Be(emailAddress);
-        recipient.MobileNumber.Should().BeNull();
-        recipient.OrganizationNumber.Should().BeNull();
-        recipient.NationalIdentityNumber.Should().BeNull();
+        Assert.NotNull(recipient);
+        Assert.Equal(emailAddress, recipient.EmailAddress);
+        Assert.Null(recipient.MobileNumber);
+        Assert.Null(recipient.OrganizationNumber);
+        Assert.Null(recipient.NationalIdentityNumber);
     }
 
     [Fact]
@@ -384,9 +383,9 @@ public class CorrespondenceNotificationOverrideBuilderTests
         var builder2 = CorrespondenceNotificationOverrideBuilder.Create();
 
         // Assert
-        builder1.Should().NotBeNull();
-        builder2.Should().NotBeNull();
-        builder1.Should().NotBeSameAs(builder2);
+        Assert.NotNull(builder1);
+        Assert.NotNull(builder2);
+        Assert.NotSame(builder2, builder1);
     }
 
     [Fact]
@@ -400,6 +399,6 @@ public class CorrespondenceNotificationOverrideBuilderTests
         var chainedBuilder = builder.WithOrganizationNumber(organizationNumber);
 
         // Assert
-        builder.Should().BeSameAs(chainedBuilder);
+        Assert.Same(chainedBuilder, builder);
     }
 }

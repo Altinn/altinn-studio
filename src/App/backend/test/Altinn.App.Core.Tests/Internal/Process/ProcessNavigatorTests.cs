@@ -16,7 +16,6 @@ using Altinn.App.Core.Models.Process;
 using Altinn.App.Core.Tests.Internal.Process.TestUtils;
 using Altinn.App.PlatformServices.Tests.Internal.Process.StubGatewayFilters;
 using Altinn.Platform.Storage.Interface.Models;
-using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -33,21 +32,21 @@ public class ProcessNavigatorTests
         using var fixture = SetupProcessNavigator("simple-linear.bpmn", []);
         var (_, processNavigator) = fixture;
         var nextElements = await processNavigator.GetNextTask(await fixture.Accessor(new Instance()), "Task1", null);
-        nextElements
-            .Should()
-            .BeEquivalentTo(
-                new ProcessTask()
+        Assert.Equivalent(
+            new ProcessTask()
+            {
+                Id = "Task2",
+                Name = "Bekreft skjemadata",
+                Incoming = new List<string> { "Flow2" },
+                Outgoing = new List<string> { "Flow3" },
+                ExtensionElements = new ExtensionElements()
                 {
-                    Id = "Task2",
-                    Name = "Bekreft skjemadata",
-                    Incoming = new List<string> { "Flow2" },
-                    Outgoing = new List<string> { "Flow3" },
-                    ExtensionElements = new ExtensionElements()
-                    {
-                        TaskExtension = new() { TaskType = AltinnTaskTypes.Confirmation, AltinnActions = new() },
-                    },
-                }
-            );
+                    TaskExtension = new() { TaskType = AltinnTaskTypes.Confirmation, AltinnActions = new() },
+                },
+            },
+            nextElements,
+            strict: true
+        );
     }
 
     [Fact]
@@ -59,7 +58,7 @@ public class ProcessNavigatorTests
         var (_, processNavigator) = fixture;
         var nextElements = await processNavigator.GetNextTask(await fixture.Accessor(instance), "Task_Sign1", "sign");
         Assert.NotNull(nextElements);
-        nextElements.Id.Should().Be("EndEvent_1");
+        Assert.Equal("EndEvent_1", nextElements.Id);
     }
 
     private sealed class SingleSignGateway : IProcessExclusiveGateway
@@ -113,7 +112,7 @@ public class ProcessNavigatorTests
         using var fixture = SetupProcessNavigator("simple-linear.bpmn", []);
         var (_, processNavigator) = fixture;
         var nextElements = await processNavigator.GetNextTask(await fixture.Accessor(new Instance()), "EndEvent", null);
-        nextElements.Should().BeNull();
+        Assert.Null(nextElements);
     }
 
     // As in the Fiks Arkiv documentation: the default flow has no condition, and Flow4 is taken on "reject".
@@ -212,25 +211,25 @@ public class ProcessNavigatorTests
         };
 
         var nextElements = await processNavigator.GetNextTask(await fixture.Accessor(i), "Task1", null);
-        nextElements
-            .Should()
-            .BeEquivalentTo(
-                new ProcessTask()
+        Assert.Equivalent(
+            new ProcessTask()
+            {
+                Id = "Task2",
+                Name = null!,
+                ExtensionElements = new()
                 {
-                    Id = "Task2",
-                    Name = null!,
-                    ExtensionElements = new()
+                    TaskExtension = new()
                     {
-                        TaskExtension = new()
-                        {
-                            TaskType = AltinnTaskTypes.Data,
-                            AltinnActions = new() { new("submit") },
-                        },
+                        TaskType = AltinnTaskTypes.Data,
+                        AltinnActions = new() { new("submit") },
                     },
-                    Incoming = new List<string> { "Flow3" },
-                    Outgoing = new List<string> { "Flow5" },
-                }
-            );
+                },
+                Incoming = new List<string> { "Flow3" },
+                Outgoing = new List<string> { "Flow5" },
+            },
+            nextElements,
+            strict: true
+        );
     }
 
     [Fact]
@@ -247,7 +246,10 @@ public class ProcessNavigatorTests
         var result = await Assert.ThrowsAsync<ProcessException>(async () =>
             await processNavigator.GetNextTask(dataAccessor, "Task1", null)
         );
-        result.Message.Should().Be("Exclusive gateway Gateway1 has 2 valid outgoing flows (Flow3, Flow4). Expected 1");
+        Assert.Equal(
+            "Exclusive gateway Gateway1 has 2 valid outgoing flows (Flow3, Flow4). Expected 1",
+            result.Message
+        );
     }
 
     [Fact]
@@ -265,17 +267,17 @@ public class ProcessNavigatorTests
             DataValues = new Dictionary<string, string>() { { "choose1", "Flow4" } },
         };
         var nextElements = await processNavigator.GetNextTask(await fixture.Accessor(i), "Task1", null);
-        nextElements
-            .Should()
-            .BeEquivalentTo(
-                new EndEvent()
-                {
-                    Id = "EndEvent",
-                    Name = null!,
-                    Incoming = new List<string> { "Flow6" },
-                    Outgoing = new List<string>(),
-                }
-            );
+        Assert.Equivalent(
+            new EndEvent()
+            {
+                Id = "EndEvent",
+                Name = null!,
+                Incoming = new List<string> { "Flow6" },
+                Outgoing = new List<string>(),
+            },
+            nextElements,
+            strict: true
+        );
     }
 
     [Fact]
@@ -312,7 +314,7 @@ public class ProcessNavigatorTests
         Instance i = new Instance() { Id = $"123/{Guid.NewGuid()}", AppId = "org/app" };
 
         var nextElements = await processNavigator.GetNextTask(await fixture.Accessor(i), "EndEvent", null);
-        nextElements.Should().BeNull();
+        Assert.Null(nextElements);
     }
 
     private static Fixture SetupProcessNavigator(

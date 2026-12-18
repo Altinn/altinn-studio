@@ -8,7 +8,6 @@ using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Validation;
 using Altinn.App.Core.Tests.LayoutExpressions.TestUtilities;
 using Altinn.Platform.Storage.Interface.Models;
-using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Moq;
@@ -157,7 +156,7 @@ public class ValidationServiceTests : IAsyncLifetime
             changes,
             new List<string> { "IgnoredValidator" }
         );
-        result.Should().ContainSingle(p => p.Source == "Validator").Which.Issues.Should().BeEmpty();
+        Assert.Empty(Assert.Single(result, p => p.Source == "Validator").Issues);
     }
 
     [Fact]
@@ -186,12 +185,12 @@ public class ValidationServiceTests : IAsyncLifetime
             new List<string> { "IgnoredValidator" },
             null
         );
-        var issueWithSource = result.Should().ContainSingle().Which;
-        issueWithSource.Source.Should().Be("Validator");
-        issueWithSource.Code.Should().Be(issue.Code);
-        issueWithSource.Description.Should().Be(issue.Description);
-        issueWithSource.Severity.Should().Be(issue.Severity);
-        issueWithSource.DataElementId.Should().BeNull();
+        var issueWithSource = Assert.Single(result);
+        Assert.Equal("Validator", issueWithSource.Source);
+        Assert.Equal(issue.Code, issueWithSource.Code);
+        Assert.Equal(issue.Description, issueWithSource.Description);
+        Assert.Equal(issue.Severity, issueWithSource.Severity);
+        Assert.Null(issueWithSource.DataElementId);
     }
 
     [Theory]
@@ -222,7 +221,7 @@ public class ValidationServiceTests : IAsyncLifetime
             onlyIncrementalValidators
         );
 
-        issues.Should().BeEmpty();
+        Assert.Empty(issues);
 
         switch (onlyIncrementalValidators)
         {
@@ -257,8 +256,8 @@ public class ValidationServiceTests : IAsyncLifetime
         var validationService = _serviceProvider.Value.GetRequiredService<IValidationService>();
         var issues = await validationService.ValidateInstanceAtTask(_instanceDataAccessor, "Task_1", null, null);
 
-        issues.Should().ContainSingle(i => i.Code == "incremental").Which.NoIncrementalUpdates.Should().BeFalse();
-        issues.Should().ContainSingle(i => i.Code == "submit-only").Which.NoIncrementalUpdates.Should().BeTrue();
+        Assert.False(Assert.Single(issues, i => i.Code == "incremental").NoIncrementalUpdates);
+        Assert.True(Assert.Single(issues, i => i.Code == "submit-only").NoIncrementalUpdates);
     }
 
     private class GenericValidatorFake : GenericFormDataValidator<string>
@@ -323,10 +322,10 @@ public class ValidationServiceTests : IAsyncLifetime
 
         var validationService = _serviceProvider.Value.GetRequiredService<IValidationService>();
         var issues = await validationService.ValidateInstanceAtTask(_instanceDataAccessor, taskId, null, null);
-        var issue = issues.Should().ContainSingle().Which;
-        issue.Source.Should().Be($"{genericValidator.GetType().FullName}-{defaultDataType}");
-        issue.DataElementId.Should().Be(dataElement.Id);
-        issue.Code.Should().Be("TestCode");
+        var issue = Assert.Single(issues);
+        Assert.Equal($"{genericValidator.GetType().FullName}-{defaultDataType}", issue.Source);
+        Assert.Equal(dataElement.Id, issue.DataElementId);
+        Assert.Equal("TestCode", issue.Code);
 
         var telemetry = _serviceProvider.Value.GetRequiredService<TelemetrySink>();
 
@@ -428,7 +427,7 @@ public class ValidationServiceTests : IAsyncLifetime
 
         var validationService = _serviceProvider.Value.GetRequiredService<IValidationService>();
         var issues = await validationService.ValidateInstanceAtTask(_instanceDataAccessor, "Task_1", null, null);
-        issues.Should().ContainSingle(i => i.Code == "TestCode543");
+        Assert.Single(issues, i => i.Code == "TestCode543");
 
         formDataValidatorNoAppLogicMock.Verify();
         formDataValidatorMock.Verify();
@@ -507,7 +506,7 @@ public class ValidationServiceTests : IAsyncLifetime
 
         var validationService = _serviceProvider.Value.GetRequiredService<IValidationService>();
         var issues = await validationService.ValidateIncrementalFormData(_instanceDataAccessor, taskId, changes, null);
-        issues.Should().HaveCount(1);
+        Assert.Single(issues);
 
         var telemetry = _serviceProvider.Value.GetRequiredService<TelemetrySink>();
 
@@ -543,7 +542,7 @@ public class ValidationServiceTests : IAsyncLifetime
         var validationService = _serviceProvider.Value.GetRequiredService<IValidationService>();
         var result = await validationService.ValidateInstanceAtTask(_instanceDataAccessor, TaskId, null, null);
 
-        result.Should().ContainSingle().Which.DataElementId.Should().Be(dataElementId);
+        Assert.Equal(dataElementId, Assert.Single(result).DataElementId);
     }
 
     [Theory]
@@ -561,10 +560,9 @@ public class ValidationServiceTests : IAsyncLifetime
         var validationService = _serviceProvider.Value.GetRequiredService<IValidationService>();
         var act = () => validationService.ValidateInstanceAtTask(_instanceDataAccessor, TaskId, null, null);
 
-        (await act.Should().ThrowAsync<InvalidOperationException>())
-            .Which.Message.Should()
-            .Contain("Validator Validator")
-            .And.Contain(expectedMessage);
+        var exception = await Assert.ThrowsAnyAsync<InvalidOperationException>(act);
+        Assert.Contains("Validator Validator", exception.Message);
+        Assert.Contains(expectedMessage, exception.Message);
     }
 
     [Theory]
@@ -579,10 +577,9 @@ public class ValidationServiceTests : IAsyncLifetime
         var validationService = _serviceProvider.Value.GetRequiredService<IValidationService>();
         var act = () => validationService.ValidateInstanceAtTask(_instanceDataAccessor, TaskId, null, null);
 
-        (await act.Should().ThrowAsync<InvalidOperationException>())
-            .Which.Message.Should()
-            .Contain("Validator Validator")
-            .And.Contain("no ComponentId");
+        var exception = await Assert.ThrowsAnyAsync<InvalidOperationException>(act);
+        Assert.Contains("Validator Validator", exception.Message);
+        Assert.Contains("no ComponentId", exception.Message);
     }
 
     [Theory]
@@ -599,7 +596,7 @@ public class ValidationServiceTests : IAsyncLifetime
         var validationService = _serviceProvider.Value.GetRequiredService<IValidationService>();
         var result = await validationService.ValidateInstanceAtTask(_instanceDataAccessor, TaskId, null, null);
 
-        result.Should().ContainSingle().Which.ComponentId.Should().Be("someComponent");
+        Assert.Equal("someComponent", Assert.Single(result).ComponentId);
     }
 
     [Theory]
@@ -621,7 +618,7 @@ public class ValidationServiceTests : IAsyncLifetime
         var validationService = _serviceProvider.Value.GetRequiredService<IValidationService>();
         var act = () => validationService.ValidateIncrementalFormData(_instanceDataAccessor, TaskId, changes, null);
 
-        await act.Should().ThrowAsync<InvalidOperationException>();
+        await Assert.ThrowsAnyAsync<InvalidOperationException>(act);
     }
 
     private VerifySettings GetVerifySettings()

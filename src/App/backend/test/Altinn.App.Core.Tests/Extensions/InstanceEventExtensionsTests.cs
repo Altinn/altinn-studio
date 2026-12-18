@@ -1,7 +1,6 @@
 #nullable disable
 using Altinn.App.Core.Extensions;
 using Altinn.Platform.Storage.Interface.Models;
-using FluentAssertions;
 
 namespace Altinn.App.Core.Tests.Extensions;
 
@@ -43,12 +42,12 @@ public class InstanceEventExtensionsTests
             },
         };
         InstanceEvent copy = original.CopyValues();
-        copy.Should().NotBeSameAs(original);
-        copy.ProcessInfo.Should().NotBeSameAs(original.ProcessInfo);
-        copy.ProcessInfo.CurrentTask.Should().NotBeSameAs(original.ProcessInfo.CurrentTask);
-        copy.ProcessInfo.CurrentTask.Validated.Should().NotBeSameAs(original.ProcessInfo.CurrentTask.Validated);
-        copy.User.Should().NotBeSameAs(original.User);
-        copy.Should().BeEquivalentTo(original);
+        Assert.NotSame(original, copy);
+        Assert.NotSame(original.ProcessInfo, copy.ProcessInfo);
+        Assert.NotSame(original.ProcessInfo.CurrentTask, copy.ProcessInfo.CurrentTask);
+        Assert.NotSame(original.ProcessInfo.CurrentTask.Validated, copy.ProcessInfo.CurrentTask.Validated);
+        Assert.NotSame(original.User, copy.User);
+        Assert.Equivalent(original, copy, strict: true);
     }
 
     [Fact]
@@ -123,12 +122,12 @@ public class InstanceEventExtensionsTests
             },
         };
         InstanceEvent copy = original.CopyValues();
-        copy.Should().NotBeSameAs(original);
-        copy.ProcessInfo.Should().NotBeSameAs(original.ProcessInfo);
-        copy.ProcessInfo.CurrentTask.Should().NotBeSameAs(original.ProcessInfo.CurrentTask);
-        copy.ProcessInfo.CurrentTask.Validated.Should().NotBeSameAs(original.ProcessInfo.CurrentTask.Validated);
-        copy.User.Should().NotBeSameAs(original.User);
-        copy.Should().BeEquivalentTo(expected);
+        Assert.NotSame(original, copy);
+        Assert.NotSame(original.ProcessInfo, copy.ProcessInfo);
+        Assert.NotSame(original.ProcessInfo.CurrentTask, copy.ProcessInfo.CurrentTask);
+        Assert.NotSame(original.ProcessInfo.CurrentTask.Validated, copy.ProcessInfo.CurrentTask.Validated);
+        Assert.NotSame(original.User, copy.User);
+        Assert.Equivalent(expected, copy, strict: true);
     }
 
     [Fact]
@@ -194,10 +193,10 @@ public class InstanceEventExtensionsTests
             },
         };
         InstanceEvent copy = original.CopyValues();
-        copy.Should().NotBeSameAs(original);
-        copy.ProcessInfo.Should().NotBeSameAs(original.ProcessInfo);
-        copy.ProcessInfo.CurrentTask.Should().NotBeSameAs(original.ProcessInfo.CurrentTask);
-        copy.User.Should().NotBeSameAs(original.User);
-        copy.Should().BeEquivalentTo(expected);
+        Assert.NotSame(original, copy);
+        Assert.NotSame(original.ProcessInfo, copy.ProcessInfo);
+        Assert.NotSame(original.ProcessInfo.CurrentTask, copy.ProcessInfo.CurrentTask);
+        Assert.NotSame(original.User, copy.User);
+        Assert.Equivalent(expected, copy, strict: true);
     }
 }

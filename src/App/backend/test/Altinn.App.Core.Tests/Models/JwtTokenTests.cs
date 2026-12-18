@@ -1,6 +1,5 @@
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Tests.Features.Maskinporten;
-using FluentAssertions;
 using Microsoft.Extensions.Time.Testing;
 
 namespace Altinn.App.Core.Tests.Models;
@@ -24,7 +23,7 @@ public class AccessTokenTests
         var accessToken = JwtToken.Parse(encodedToken);
 
         // Assert
-        accessToken.Value.Should().Be(encodedToken);
+        Assert.Equal(encodedToken, accessToken.Value);
     }
 
     [Fact]
@@ -52,14 +51,14 @@ public class AccessTokenTests
         bool result8 = stringValue != token1;
 
         // Assert
-        result1.Should().BeTrue();
-        result2.Should().BeTrue();
-        result3.Should().BeFalse();
-        result4.Should().BeTrue();
-        result5.Should().BeTrue();
-        result6.Should().BeFalse();
-        result7.Should().BeTrue();
-        result8.Should().BeFalse();
+        Assert.True(result1);
+        Assert.True(result2);
+        Assert.False(result3);
+        Assert.True(result4);
+        Assert.True(result5);
+        Assert.False(result6);
+        Assert.True(result7);
+        Assert.False(result8);
     }
 
     [Fact]
@@ -80,12 +79,12 @@ public class AccessTokenTests
         bool result6 = token1 != stringValue2;
 
         // Assert
-        result1.Should().BeFalse();
-        result2.Should().BeFalse();
-        result3.Should().BeTrue();
-        result4.Should().BeFalse();
-        result5.Should().BeFalse();
-        result6.Should().BeTrue();
+        Assert.False(result1);
+        Assert.False(result2);
+        Assert.True(result3);
+        Assert.False(result4);
+        Assert.False(result5);
+        Assert.True(result6);
     }
 
     [Fact]
@@ -98,7 +97,7 @@ public class AccessTokenTests
         string tokenString = token;
 
         // Assert
-        tokenString.Should().Be(_validTokens[0]);
+        Assert.Equal(_validTokens[0], tokenString);
     }
 
     [Fact]
@@ -111,7 +110,7 @@ public class AccessTokenTests
         string tokenString = token.Value;
 
         // Assert
-        tokenString.Should().Be(_validTokens[0]);
+        Assert.Equal(_validTokens[0], tokenString);
     }
 
     [Theory]
@@ -129,7 +128,7 @@ public class AccessTokenTests
         var isExpired = jwtToken.IsExpired(fakeTimeProvider);
 
         // Assert
-        isExpired.Should().Be(expired);
+        Assert.Equal(expired, isExpired);
     }
 
     [Fact]
@@ -143,7 +142,7 @@ public class AccessTokenTests
         var issuer = jwtToken.Issuer;
 
         // Assert
-        issuer.Should().Be("https://test.maskinporten.no/");
+        Assert.Equal("https://test.maskinporten.no/", issuer);
     }
 
     [Fact]
@@ -157,7 +156,7 @@ public class AccessTokenTests
         var scope = jwtToken.Scope;
 
         // Assert
-        scope.Should().Be("altinn:serviceowner/instances.read");
+        Assert.Equal("altinn:serviceowner/instances.read", scope);
     }
 
     [Fact]
@@ -168,12 +167,12 @@ public class AccessTokenTests
         var accessToken = JwtToken.Parse(encodedToken.AccessToken);
 
         // Act, Assert
-        accessToken
-            .ToString()
-            .Should()
-            .Be($"{encodedToken.Components.Header}.{encodedToken.Components.Payload}.<masked>");
-        accessToken.ToString().Should().NotContain(encodedToken.Components.Signature);
-        $"{accessToken}".Should().NotContain(encodedToken.Components.Signature);
+        Assert.Equal(
+            $"{encodedToken.Components.Header}.{encodedToken.Components.Payload}.<masked>",
+            accessToken.ToString()
+        );
+        Assert.DoesNotContain(encodedToken.Components.Signature, accessToken.ToString());
+        Assert.DoesNotContain(encodedToken.Components.Signature, $"{accessToken}");
     }
 
     [Fact]
@@ -184,6 +183,6 @@ public class AccessTokenTests
         var accessToken = JwtToken.Parse(encodedToken.AccessToken);
 
         // Act, Assert
-        accessToken.ToStringUnmasked().Should().Be(encodedToken.AccessToken);
+        Assert.Equal(encodedToken.AccessToken, accessToken.ToStringUnmasked());
     }
 }

@@ -1,6 +1,5 @@
 #nullable disable
 using Altinn.App.Core.Models;
-using FluentAssertions;
 
 namespace Altinn.App.Core.Tests.Models;
 
@@ -16,7 +15,7 @@ public class LanguageCodeTests
         foreach (var validCode in _validIso6391Codes)
         {
             var langCode = LanguageCode<Iso6391>.Parse(validCode);
-            langCode.Value.Should().Be(validCode.ToLowerInvariant());
+            Assert.Equal(validCode.ToLowerInvariant(), langCode.Value);
         }
     }
 
@@ -26,7 +25,7 @@ public class LanguageCodeTests
         foreach (var invalidCode in _invalidIso6391Codes)
         {
             Action act = () => LanguageCode<Iso6391>.Parse(invalidCode);
-            act.Should().Throw<FormatException>();
+            Assert.ThrowsAny<FormatException>(act);
         }
     }
 
@@ -50,8 +49,8 @@ public class LanguageCodeTests
         Assert.True(langCode1A != langCode2);
         Assert.False(langCode1A == langCode2);
 
-        langCode1A.Should().Be(langCode1B);
-        langCode1A.Should().NotBe(langCode2);
+        Assert.Equal(langCode1B, langCode1A);
+        Assert.NotEqual(langCode2, langCode1A);
     }
 
     [Fact]
@@ -60,7 +59,7 @@ public class LanguageCodeTests
         foreach (var validCode in _validIso6391Codes)
         {
             string langCodeString = LanguageCode<Iso6391>.Parse(validCode);
-            langCodeString.Should().Be(validCode.ToLowerInvariant());
+            Assert.Equal(validCode.ToLowerInvariant(), langCodeString);
         }
     }
 }

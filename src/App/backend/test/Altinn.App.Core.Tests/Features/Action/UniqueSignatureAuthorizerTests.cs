@@ -10,7 +10,6 @@ using Altinn.App.Core.Internal.Process.Elements.Base;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Tests.TestUtils;
 using Altinn.Platform.Storage.Interface.Models;
-using FluentAssertions;
 using Moq;
 
 namespace Altinn.App.Core.Tests.Features.Action;
@@ -45,7 +44,7 @@ public sealed class UniqueSignatureAuthorizerTests : IDisposable
             )
         );
         _processReaderMock.Verify(p => p.GetFlowElement("Task_2"));
-        result.Should().BeTrue();
+        Assert.True(result);
     }
 
     [Fact]
@@ -62,7 +61,7 @@ public sealed class UniqueSignatureAuthorizerTests : IDisposable
             )
         );
         _processReaderMock.Verify(p => p.GetFlowElement("Task_2"));
-        result.Should().BeTrue();
+        Assert.True(result);
     }
 
     [Fact]
@@ -82,7 +81,7 @@ public sealed class UniqueSignatureAuthorizerTests : IDisposable
             )
         );
         _processReaderMock.Verify(p => p.GetFlowElement("Task_2"));
-        result.Should().BeTrue();
+        Assert.True(result);
     }
 
     [Fact]
@@ -103,7 +102,7 @@ public sealed class UniqueSignatureAuthorizerTests : IDisposable
             )
         );
         _processReaderMock.Verify(p => p.GetFlowElement("Task_2"));
-        result.Should().BeTrue();
+        Assert.True(result);
     }
 
     [Fact]
@@ -153,7 +152,7 @@ public sealed class UniqueSignatureAuthorizerTests : IDisposable
                 It.IsAny<CancellationToken>()
             )
         );
-        result.Should().BeTrue();
+        Assert.True(result);
     }
 
     [Fact]
@@ -203,7 +202,7 @@ public sealed class UniqueSignatureAuthorizerTests : IDisposable
                 It.IsAny<CancellationToken>()
             )
         );
-        result.Should().BeFalse();
+        Assert.False(result);
     }
 
     [Theory]
@@ -237,7 +236,7 @@ public sealed class UniqueSignatureAuthorizerTests : IDisposable
             )
         );
 
-        result.Should().BeFalse();
+        Assert.False(result);
         _processReaderMock.Verify(p => p.GetFlowElement("Task_2"));
         _instanceClientMock.Verify(i =>
             i.GetInstance(
@@ -289,7 +288,7 @@ public sealed class UniqueSignatureAuthorizerTests : IDisposable
                 )
             )
         );
-        result.Should().BeTrue();
+        Assert.True(result);
     }
 
     [Fact]
@@ -342,7 +341,7 @@ public sealed class UniqueSignatureAuthorizerTests : IDisposable
                 It.IsAny<CancellationToken>()
             )
         );
-        result.Should().BeTrue();
+        Assert.True(result);
     }
 
     [Fact]
@@ -395,7 +394,7 @@ public sealed class UniqueSignatureAuthorizerTests : IDisposable
                 It.IsAny<CancellationToken>()
             )
         );
-        result.Should().BeTrue();
+        Assert.True(result);
     }
 
     [Fact]
@@ -448,7 +447,7 @@ public sealed class UniqueSignatureAuthorizerTests : IDisposable
                 It.IsAny<CancellationToken>()
             )
         );
-        result.Should().BeTrue();
+        Assert.True(result);
     }
 
     [Fact]
@@ -501,7 +500,7 @@ public sealed class UniqueSignatureAuthorizerTests : IDisposable
                 It.IsAny<CancellationToken>()
             )
         );
-        result.Should().BeTrue();
+        Assert.True(result);
     }
 
     [MemberNotNull(nameof(_applicationMetadata))]

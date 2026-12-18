@@ -3,7 +3,6 @@ using System.Text;
 using Altinn.App.Api.Tests.Data;
 using Altinn.Platform.Storage.Interface.Models;
 using App.IntegrationTests.Mocks.Services;
-using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit.Abstractions;
 
@@ -38,7 +37,7 @@ public class DataController_UserAccessTests : ApiTestBase
         );
 
         // Assert
-        response.Should().HaveStatusCode(expectedStatusCode);
+        Assert.Equal(expectedStatusCode, response.StatusCode);
 
         TestData.DeleteInstanceAndData(OrgId, AppId, instance.Id);
     }
@@ -74,7 +73,7 @@ public class DataController_UserAccessTests : ApiTestBase
         );
 
         // Assert
-        response.Should().HaveStatusCode(expectedStatusCode);
+        Assert.Equal(expectedStatusCode, response.StatusCode);
 
         TestData.DeleteInstanceAndData(OrgId, AppId, instance.Id);
     }
@@ -120,7 +119,7 @@ public class DataController_UserAccessTests : ApiTestBase
 
         using var response = await instance.AuthenticatedClient.DeleteAsync($"{instanceUrl}/data/{created.Id}");
 
-        response.Should().HaveStatusCode(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Instance afterDelete = await GetInstance(instance, instanceUrl);
         Assert.Equal("Ola", afterDelete.DataValues?["name"]);
         Assert.Equal("Ola", afterDelete.PresentationTexts?["name"]);

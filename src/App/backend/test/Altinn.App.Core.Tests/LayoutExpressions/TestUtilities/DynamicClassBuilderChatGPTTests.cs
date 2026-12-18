@@ -1,5 +1,4 @@
 using System.Text.Json;
-using FluentAssertions;
 
 namespace Altinn.App.Core.Tests.LayoutExpressions.TestUtilities;
 
@@ -13,14 +12,14 @@ public class DynamicClassBuilderChatGptTests
 
         Type dynamicType = DynamicClassBuilder.CreateClassFromJson(jsonDocument);
 
-        dynamicType.Should().NotBeNull();
-        dynamicType.GetProperty("Name").Should().NotBeNull();
-        dynamicType.GetProperty("Name")!.PropertyType.Should().Be(typeof(string));
+        Assert.NotNull(dynamicType);
+        Assert.NotNull(dynamicType.GetProperty("Name"));
+        Assert.Equal(typeof(string), dynamicType.GetProperty("Name")!.PropertyType);
 
         // Deserialize and assert
         var deserializedObject = JsonSerializer.Deserialize(jsonString, dynamicType);
         var nameProperty = dynamicType.GetProperty("Name")!.GetValue(deserializedObject);
-        nameProperty.Should().Be("John Doe");
+        Assert.Equal("John Doe", nameProperty);
     }
 
     [Fact]
@@ -31,14 +30,14 @@ public class DynamicClassBuilderChatGptTests
 
         Type dynamicType = DynamicClassBuilder.CreateClassFromJson(jsonDocument);
 
-        dynamicType.Should().NotBeNull();
-        dynamicType.GetProperty("Age").Should().NotBeNull();
-        dynamicType.GetProperty("Age")!.PropertyType.Should().Be(typeof(double?));
+        Assert.NotNull(dynamicType);
+        Assert.NotNull(dynamicType.GetProperty("Age"));
+        Assert.Equal(typeof(double?), dynamicType.GetProperty("Age")!.PropertyType);
 
         // Deserialize and assert
         var deserializedObject = JsonSerializer.Deserialize(jsonString, dynamicType);
         var ageProperty = dynamicType.GetProperty("Age")!.GetValue(deserializedObject);
-        ageProperty.Should().Be(30.0); // Note: System.Text.Json deserializes numbers as double by default
+        Assert.Equal(30.0, ageProperty); // Note: System.Text.Json deserializes numbers as double by default
     }
 
     [Fact]
@@ -49,14 +48,14 @@ public class DynamicClassBuilderChatGptTests
 
         Type dynamicType = DynamicClassBuilder.CreateClassFromJson(jsonDocument);
 
-        dynamicType.Should().NotBeNull();
-        dynamicType.GetProperty("IsEmployed").Should().NotBeNull();
-        dynamicType.GetProperty("IsEmployed")!.PropertyType.Should().Be(typeof(bool?));
+        Assert.NotNull(dynamicType);
+        Assert.NotNull(dynamicType.GetProperty("IsEmployed"));
+        Assert.Equal(typeof(bool?), dynamicType.GetProperty("IsEmployed")!.PropertyType);
 
         // Deserialize and assert
         var deserializedObject = JsonSerializer.Deserialize(jsonString, dynamicType);
         var isEmployedProperty = dynamicType.GetProperty("IsEmployed")!.GetValue(deserializedObject);
-        isEmployedProperty.Should().Be(true);
+        Assert.Equal(true, isEmployedProperty);
     }
 
     [Fact]
@@ -67,14 +66,14 @@ public class DynamicClassBuilderChatGptTests
 
         Type dynamicType = DynamicClassBuilder.CreateClassFromJson(jsonDocument);
 
-        dynamicType.Should().NotBeNull();
-        dynamicType.GetProperty("Address").Should().NotBeNull();
+        Assert.NotNull(dynamicType);
+        Assert.NotNull(dynamicType.GetProperty("Address"));
 
         Type addressType = dynamicType.GetProperty("Address")!.PropertyType;
-        addressType.GetProperty("Street").Should().NotBeNull();
-        addressType.GetProperty("Street")!.PropertyType.Should().Be(typeof(string));
-        addressType.GetProperty("City").Should().NotBeNull();
-        addressType.GetProperty("City")!.PropertyType.Should().Be(typeof(string));
+        Assert.NotNull(addressType.GetProperty("Street"));
+        Assert.Equal(typeof(string), addressType.GetProperty("Street")!.PropertyType);
+        Assert.NotNull(addressType.GetProperty("City"));
+        Assert.Equal(typeof(string), addressType.GetProperty("City")!.PropertyType);
 
         // Deserialize and assert
         var deserializedObject = JsonSerializer.Deserialize(jsonString, dynamicType);
@@ -82,8 +81,8 @@ public class DynamicClassBuilderChatGptTests
         var streetProperty = addressType.GetProperty("Street")!.GetValue(addressProperty);
         var cityProperty = addressType.GetProperty("City")!.GetValue(addressProperty);
 
-        streetProperty.Should().Be("123 Main St");
-        cityProperty.Should().Be("Anytown");
+        Assert.Equal("123 Main St", streetProperty);
+        Assert.Equal("Anytown", cityProperty);
     }
 
     [Fact]
@@ -94,16 +93,16 @@ public class DynamicClassBuilderChatGptTests
 
         Type dynamicType = DynamicClassBuilder.CreateClassFromJson(jsonDocument);
 
-        dynamicType.Should().NotBeNull();
-        dynamicType.GetProperty("Numbers").Should().NotBeNull();
-        dynamicType.GetProperty("Numbers")!.PropertyType.Should().Be(typeof(List<double?>));
+        Assert.NotNull(dynamicType);
+        Assert.NotNull(dynamicType.GetProperty("Numbers"));
+        Assert.Equal(typeof(List<double?>), dynamicType.GetProperty("Numbers")!.PropertyType);
 
         // Deserialize and assert
         var deserializedObject = JsonSerializer.Deserialize(jsonString, dynamicType);
         var numbersProperty = dynamicType.GetProperty("Numbers")!.GetValue(deserializedObject) as List<double?>;
 
-        numbersProperty!.Should().NotBeNull();
-        numbersProperty!.Should().BeEquivalentTo(new List<double?> { 1.0, 2.0, 3.0 });
+        Assert.NotNull(numbersProperty!);
+        Assert.Equivalent(new List<double?> { 1.0, 2.0, 3.0 }, numbersProperty!, strict: true);
     }
 
     [Fact]
@@ -115,17 +114,17 @@ public class DynamicClassBuilderChatGptTests
 
         Type dynamicType = DynamicClassBuilder.CreateClassFromJson(jsonDocument);
 
-        dynamicType.Should().NotBeNull();
-        dynamicType.GetProperty("Addresses").Should().NotBeNull();
+        Assert.NotNull(dynamicType);
+        Assert.NotNull(dynamicType.GetProperty("Addresses"));
 
         Type addressesType = dynamicType.GetProperty("Addresses")!.PropertyType;
-        addressesType.Should().BeAssignableTo(typeof(List<>));
+        Assert.Equal(typeof(List<>), addressesType.GetGenericTypeDefinition());
 
         Type addressItemType = addressesType.GetGenericArguments()[0];
-        addressItemType.GetProperty("Street").Should().NotBeNull();
-        addressItemType.GetProperty("Street")!.PropertyType.Should().Be(typeof(string));
-        addressItemType.GetProperty("City").Should().NotBeNull();
-        addressItemType.GetProperty("City")!.PropertyType.Should().Be(typeof(string));
+        Assert.NotNull(addressItemType.GetProperty("Street"));
+        Assert.Equal(typeof(string), addressItemType.GetProperty("Street")!.PropertyType);
+        Assert.NotNull(addressItemType.GetProperty("City"));
+        Assert.Equal(typeof(string), addressItemType.GetProperty("City")!.PropertyType);
 
         // Deserialize and assert
         var deserializedObject = JsonSerializer.Deserialize(jsonString, dynamicType);
@@ -133,7 +132,7 @@ public class DynamicClassBuilderChatGptTests
             dynamicType.GetProperty("Addresses")!.GetValue(deserializedObject) as IEnumerable<object>;
 
         // ReSharper disable once PossibleMultipleEnumeration
-        addressesProperty.Should().NotBeNull();
+        Assert.NotNull(addressesProperty);
 
         // ReSharper disable once PossibleMultipleEnumeration
         foreach (var address in addressesProperty!)
@@ -141,8 +140,8 @@ public class DynamicClassBuilderChatGptTests
             var streetProperty = addressItemType.GetProperty("Street")!.GetValue(address);
             var cityProperty = addressItemType.GetProperty("City")!.GetValue(address);
 
-            streetProperty.Should().NotBeNull();
-            cityProperty.Should().NotBeNull();
+            Assert.NotNull(streetProperty);
+            Assert.NotNull(cityProperty);
         }
     }
 }

@@ -14,7 +14,6 @@ using Altinn.App.Core.Models.Validation;
 using Altinn.App.Core.Tests.LayoutExpressions.TestUtilities;
 using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Platform.Storage.Interface.Models;
-using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -116,7 +115,7 @@ public class ValidationServiceOldTests
             null
         );
 
-        validationIssues.Should().ContainSingle(vi => vi.Code == "DataElementFileInfected");
+        Assert.Single(validationIssues, vi => vi.Code == "DataElementFileInfected");
     }
 
     [Fact]
@@ -161,7 +160,7 @@ public class ValidationServiceOldTests
             null
         );
 
-        validationIssues.FirstOrDefault(vi => vi.Code == "DataElementFileScanPending").Should().BeNull();
+        Assert.Null(validationIssues.FirstOrDefault(vi => vi.Code == "DataElementFileScanPending"));
     }
 
     [Fact]
@@ -206,7 +205,7 @@ public class ValidationServiceOldTests
             null
         );
 
-        validationIssues.Should().ContainSingle(vi => vi.Code == "DataElementFileScanPending");
+        Assert.Single(validationIssues, vi => vi.Code == "DataElementFileScanPending");
     }
 
     [Fact]
@@ -251,8 +250,8 @@ public class ValidationServiceOldTests
             null
         );
 
-        validationIssues.FirstOrDefault(vi => vi.Code == "DataElementFileInfected").Should().BeNull();
-        validationIssues.FirstOrDefault(vi => vi.Code == "DataElementFileScanPending").Should().BeNull();
+        Assert.Null(validationIssues.FirstOrDefault(vi => vi.Code == "DataElementFileInfected"));
+        Assert.Null(validationIssues.FirstOrDefault(vi => vi.Code == "DataElementFileScanPending"));
     }
 
     [Fact]
@@ -297,10 +296,10 @@ public class ValidationServiceOldTests
             .ReturnsAsync((string?)null);
 
         var issues = await validationService.ValidateInstanceAtTask(dataAccessorMock.Object, taskId, null, null);
-        issues.Should().BeEmpty();
+        Assert.Empty(issues);
 
-        // instance.Process?.CurrentTask?.Validated.CanCompleteTask.Should().BeTrue();
-        // instance.Process?.CurrentTask?.Validated.Timestamp.Should().NotBeNull();
+        // Assert.True(instance.Process?.CurrentTask?.Validated.CanCompleteTask);
+        // Assert.NotNull(instance.Process?.CurrentTask?.Validated.Timestamp);
     }
 
     [Fact]
@@ -356,144 +355,147 @@ public class ValidationServiceOldTests
             .ReturnsAsync((string?)null);
 
         var issues = await validationService.ValidateInstanceAtTask(dataAccessorMock.Object, taskId, null, null);
-        issues.Should().HaveCount(1);
-        issues.Should().ContainSingle(i => i.Code == ValidationIssueCodes.InstanceCodes.TooManyDataElementsOfType);
+        Assert.Single(issues);
+        Assert.Single(issues, i => i.Code == ValidationIssueCodes.InstanceCodes.TooManyDataElementsOfType);
     }
 
     [Fact]
     public void ModelKeyToField_NullInputWithoutType_ReturnsNull()
     {
-        ModelStateHelpers.ModelKeyToField(null, null!).Should().BeNull();
+        Assert.Null(ModelStateHelpers.ModelKeyToField(null, null!));
     }
 
     [Fact]
     public void ModelKeyToField_StringInputWithoutType_ReturnsSameString()
     {
-        ModelStateHelpers.ModelKeyToField("null", null!).Should().Be("null");
+        Assert.Equal("null", ModelStateHelpers.ModelKeyToField("null", null!));
     }
 
     [Fact]
     public void ModelKeyToField_NullInput_ReturnsNull()
     {
-        ModelStateHelpers.ModelKeyToField(null, typeof(TestModel)).Should().BeNull();
+        Assert.Null(ModelStateHelpers.ModelKeyToField(null, typeof(TestModel)));
     }
 
     [Fact]
     public void ModelKeyToField_StringInput_ReturnsSameString()
     {
-        ModelStateHelpers.ModelKeyToField("null", typeof(TestModel)).Should().Be("null");
+        Assert.Equal("null", ModelStateHelpers.ModelKeyToField("null", typeof(TestModel)));
     }
 
     [Fact]
     public void ModelKeyToField_StringInputWithAttr_ReturnsMappedString()
     {
-        ModelStateHelpers.ModelKeyToField("FirstLevelProp", typeof(TestModel)).Should().Be("level1");
+        Assert.Equal("level1", ModelStateHelpers.ModelKeyToField("FirstLevelProp", typeof(TestModel)));
     }
 
     [Fact]
     public void ModelKeyToField_SubModel_ReturnsMappedString()
     {
-        ModelStateHelpers.ModelKeyToField("SubTestModel.DecimalNumber", typeof(TestModel)).Should().Be("sub.decimal");
+        Assert.Equal("sub.decimal", ModelStateHelpers.ModelKeyToField("SubTestModel.DecimalNumber", typeof(TestModel)));
     }
 
     [Fact]
     public void ModelKeyToField_SubModelNullable_ReturnsMappedString()
     {
-        ModelStateHelpers
-            .ModelKeyToField("SubTestModel.StringNullable", typeof(TestModel))
-            .Should()
-            .Be("sub.nullableString");
+        Assert.Equal(
+            "sub.nullableString",
+            ModelStateHelpers.ModelKeyToField("SubTestModel.StringNullable", typeof(TestModel))
+        );
     }
 
     [Fact]
     public void ModelKeyToField_SubModelWithSubmodel_ReturnsMappedString()
     {
-        ModelStateHelpers
-            .ModelKeyToField("SubTestModel.StringNullable", typeof(TestModel))
-            .Should()
-            .Be("sub.nullableString");
+        Assert.Equal(
+            "sub.nullableString",
+            ModelStateHelpers.ModelKeyToField("SubTestModel.StringNullable", typeof(TestModel))
+        );
     }
 
     [Fact]
     public void ModelKeyToField_SubModelNull_ReturnsMappedString()
     {
-        ModelStateHelpers
-            .ModelKeyToField("SubTestModelNull.DecimalNumber", typeof(TestModel))
-            .Should()
-            .Be("subnull.decimal");
+        Assert.Equal(
+            "subnull.decimal",
+            ModelStateHelpers.ModelKeyToField("SubTestModelNull.DecimalNumber", typeof(TestModel))
+        );
     }
 
     [Fact]
     public void ModelKeyToField_SubModelNullNullable_ReturnsMappedString()
     {
-        ModelStateHelpers
-            .ModelKeyToField("SubTestModelNull.StringNullable", typeof(TestModel))
-            .Should()
-            .Be("subnull.nullableString");
+        Assert.Equal(
+            "subnull.nullableString",
+            ModelStateHelpers.ModelKeyToField("SubTestModelNull.StringNullable", typeof(TestModel))
+        );
     }
 
     [Fact]
     public void ModelKeyToField_SubModelNullWithSubmodel_ReturnsMappedString()
     {
-        ModelStateHelpers
-            .ModelKeyToField("SubTestModelNull.StringNullable", typeof(TestModel))
-            .Should()
-            .Be("subnull.nullableString");
+        Assert.Equal(
+            "subnull.nullableString",
+            ModelStateHelpers.ModelKeyToField("SubTestModelNull.StringNullable", typeof(TestModel))
+        );
     }
 
     // Test lists
     [Fact]
     public void ModelKeyToField_List_IgnoresMissingIndex()
     {
-        ModelStateHelpers
-            .ModelKeyToField("SubTestModelList.StringNullable", typeof(TestModel))
-            .Should()
-            .Be("subList.nullableString");
+        Assert.Equal(
+            "subList.nullableString",
+            ModelStateHelpers.ModelKeyToField("SubTestModelList.StringNullable", typeof(TestModel))
+        );
     }
 
     [Fact]
     public void ModelKeyToField_List_ProxiesIndex()
     {
-        ModelStateHelpers
-            .ModelKeyToField("SubTestModelList[123].StringNullable", typeof(TestModel))
-            .Should()
-            .Be("subList[123].nullableString");
+        Assert.Equal(
+            "subList[123].nullableString",
+            ModelStateHelpers.ModelKeyToField("SubTestModelList[123].StringNullable", typeof(TestModel))
+        );
     }
 
     [Fact]
     public void ModelKeyToField_ListOfList_ProxiesIndex()
     {
-        ModelStateHelpers
-            .ModelKeyToField("SubTestModelList[123].ListOfDecimal[5]", typeof(TestModel))
-            .Should()
-            .Be("subList[123].decimalList[5]");
+        Assert.Equal(
+            "subList[123].decimalList[5]",
+            ModelStateHelpers.ModelKeyToField("SubTestModelList[123].ListOfDecimal[5]", typeof(TestModel))
+        );
     }
 
     [Fact]
     public void ModelKeyToField_ListOfList_IgnoresMissing()
     {
-        ModelStateHelpers
-            .ModelKeyToField("SubTestModelList[123].ListOfDecimal", typeof(TestModel))
-            .Should()
-            .Be("subList[123].decimalList");
+        Assert.Equal(
+            "subList[123].decimalList",
+            ModelStateHelpers.ModelKeyToField("SubTestModelList[123].ListOfDecimal", typeof(TestModel))
+        );
     }
 
     [Fact]
     public void ModelKeyToField_ListOfListNullable_IgnoresMissing()
     {
-        ModelStateHelpers
-            .ModelKeyToField("SubTestModelList[123].ListOfNullableDecimal", typeof(TestModel))
-            .Should()
-            .Be("subList[123].nullableDecimalList");
+        Assert.Equal(
+            "subList[123].nullableDecimalList",
+            ModelStateHelpers.ModelKeyToField("SubTestModelList[123].ListOfNullableDecimal", typeof(TestModel))
+        );
     }
 
     [Fact]
     public void ModelKeyToField_ListOfListOfListNullable_IgnoresMissingButPropagatesOthers()
     {
-        ModelStateHelpers
-            .ModelKeyToField("SubTestModelList[123].SubTestModelList.ListOfNullableDecimal[123456]", typeof(TestModel))
-            .Should()
-            .Be("subList[123].subList.nullableDecimalList[123456]");
+        Assert.Equal(
+            "subList[123].subList.nullableDecimalList[123456]",
+            ModelStateHelpers.ModelKeyToField(
+                "SubTestModelList[123].SubTestModelList.ListOfNullableDecimal[123456]",
+                typeof(TestModel)
+            )
+        );
     }
 
     public class TestModel

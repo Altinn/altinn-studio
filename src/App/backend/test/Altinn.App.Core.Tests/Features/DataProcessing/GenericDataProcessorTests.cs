@@ -1,6 +1,5 @@
 using Altinn.App.Core.Features.DataProcessing;
 using Altinn.Platform.Storage.Interface.Models;
-using FluentAssertions;
 
 namespace Altinn.App.Core.Tests.Features.DataProcessing;
 
@@ -41,11 +40,11 @@ public class GenericDataProcessorTests
         var processor = new DummyProcessor();
         var data = new DummyModel();
         await processor.ProcessDataRead(new Instance(), dataId: null, (object)data, language: null);
-        processor.ReadCalled.Should().BeTrue();
-        processor.WriteCalled.Should().BeFalse();
+        Assert.True(processor.ReadCalled);
+        Assert.False(processor.WriteCalled);
         await processor.ProcessDataWrite(new Instance(), null, (object)data, null, null);
-        processor.ReadCalled.Should().BeTrue();
-        processor.WriteCalled.Should().BeTrue();
+        Assert.True(processor.ReadCalled);
+        Assert.True(processor.WriteCalled);
     }
 
     [Fact]
@@ -54,10 +53,10 @@ public class GenericDataProcessorTests
         var processor = new DummyProcessor();
         var data = new WrongModel();
         await processor.ProcessDataRead(new Instance(), dataId: null, (object)data, language: null);
-        processor.ReadCalled.Should().BeFalse();
-        processor.WriteCalled.Should().BeFalse();
+        Assert.False(processor.ReadCalled);
+        Assert.False(processor.WriteCalled);
         await processor.ProcessDataWrite(new Instance(), null, (object)data, null, null);
-        processor.ReadCalled.Should().BeFalse();
-        processor.WriteCalled.Should().BeFalse();
+        Assert.False(processor.ReadCalled);
+        Assert.False(processor.WriteCalled);
     }
 }

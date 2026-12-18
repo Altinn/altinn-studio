@@ -1,7 +1,6 @@
 using Altinn.App.Core.Features.Payment.Models;
 using Altinn.App.Core.Features.Payment.Processors.Nets;
 using Altinn.App.Core.Features.Payment.Processors.Nets.Models;
-using FluentAssertions;
 
 namespace Altinn.App.Core.Tests.Features.Payment.Providers.Nets;
 
@@ -56,41 +55,41 @@ public class NetsMapperTests
         Payer? result = NetsMapper.MapPayerDetails(consumer);
 
         // Assert
-        result.Should().NotBeNull();
-        result!.Company.Should().NotBeNull();
-        result.Company!.Name.Should().Be("Firmanavn");
-        result.Company.OrganizationNumber.Should().Be("123456789");
-        result.Company.ContactPerson.Should().NotBeNull();
-        result.Company.ContactPerson!.FirstName.Should().Be("Ola");
-        result.Company.ContactPerson.LastName.Should().Be("Normann");
-        result.Company.ContactPerson.Email.Should().Be("ola.normann@example.com");
-        result.Company.ContactPerson.PhoneNumber.Should().NotBeNull();
-        result.Company.ContactPerson.PhoneNumber!.Prefix.Should().Be("+47");
-        result.Company.ContactPerson.PhoneNumber.Number.Should().Be("12345678");
+        Assert.NotNull(result);
+        Assert.NotNull(result!.Company);
+        Assert.Equal("Firmanavn", result.Company!.Name);
+        Assert.Equal("123456789", result.Company.OrganizationNumber);
+        Assert.NotNull(result.Company.ContactPerson);
+        Assert.Equal("Ola", result.Company.ContactPerson!.FirstName);
+        Assert.Equal("Normann", result.Company.ContactPerson.LastName);
+        Assert.Equal("ola.normann@example.com", result.Company.ContactPerson.Email);
+        Assert.NotNull(result.Company.ContactPerson.PhoneNumber);
+        Assert.Equal("+47", result.Company.ContactPerson.PhoneNumber!.Prefix);
+        Assert.Equal("12345678", result.Company.ContactPerson.PhoneNumber.Number);
 
-        result.PrivatePerson.Should().NotBeNull();
-        result.PrivatePerson!.FirstName.Should().Be("Kari");
-        result.PrivatePerson.LastName.Should().Be("Normann");
-        result.PrivatePerson.Email.Should().Be("ola.normann@example.com");
-        result.PrivatePerson.PhoneNumber.Should().NotBeNull();
-        result.PrivatePerson.PhoneNumber!.Prefix.Should().Be("+47");
-        result.PrivatePerson.PhoneNumber.Number.Should().Be("87654321");
+        Assert.NotNull(result.PrivatePerson);
+        Assert.Equal("Kari", result.PrivatePerson!.FirstName);
+        Assert.Equal("Normann", result.PrivatePerson.LastName);
+        Assert.Equal("ola.normann@example.com", result.PrivatePerson.Email);
+        Assert.NotNull(result.PrivatePerson.PhoneNumber);
+        Assert.Equal("+47", result.PrivatePerson.PhoneNumber!.Prefix);
+        Assert.Equal("87654321", result.PrivatePerson.PhoneNumber.Number);
 
-        result.ShippingAddress.Should().NotBeNull();
-        result.ShippingAddress!.Name.Should().Be("Ola Normann");
-        result.ShippingAddress.AddressLine1.Should().Be("Gate 1");
-        result.ShippingAddress.AddressLine2.Should().Be("Adresselinje 1");
-        result.ShippingAddress.PostalCode.Should().Be("1234");
-        result.ShippingAddress.City.Should().Be("By");
-        result.ShippingAddress.Country.Should().Be("Land");
+        Assert.NotNull(result.ShippingAddress);
+        Assert.Equal("Ola Normann", result.ShippingAddress!.Name);
+        Assert.Equal("Gate 1", result.ShippingAddress.AddressLine1);
+        Assert.Equal("Adresselinje 1", result.ShippingAddress.AddressLine2);
+        Assert.Equal("1234", result.ShippingAddress.PostalCode);
+        Assert.Equal("By", result.ShippingAddress.City);
+        Assert.Equal("Land", result.ShippingAddress.Country);
 
-        result.BillingAddress.Should().NotBeNull();
-        result.BillingAddress!.Name.Should().Be("Kari Normann");
-        result.BillingAddress.AddressLine1.Should().Be("Gate 2");
-        result.BillingAddress.AddressLine2.Should().Be("Adresselinje 2");
-        result.BillingAddress.PostalCode.Should().Be("5678");
-        result.BillingAddress.City.Should().Be("By");
-        result.BillingAddress.Country.Should().Be("Land");
+        Assert.NotNull(result.BillingAddress);
+        Assert.Equal("Kari Normann", result.BillingAddress!.Name);
+        Assert.Equal("Gate 2", result.BillingAddress.AddressLine1);
+        Assert.Equal("Adresselinje 2", result.BillingAddress.AddressLine2);
+        Assert.Equal("5678", result.BillingAddress.PostalCode);
+        Assert.Equal("By", result.BillingAddress.City);
+        Assert.Equal("Land", result.BillingAddress.Country);
     }
 
     [Fact]
@@ -134,35 +133,35 @@ public class NetsMapperTests
         NetsCheckoutConsumerDetails? result = NetsMapper.MapConsumerDetails(payer);
 
         // Assert
-        result.Should().NotBeNull();
+        Assert.NotNull(result);
 
-        result!.Company.Should().NotBeNull();
-        result.Company!.Name.Should().Be("Firmanavn");
-        result.Company.Contact.Should().NotBeNull();
-        result.Company.Contact!.FirstName.Should().Be("Ola");
-        result.Company.Contact.LastName.Should().Be("Normann");
-        result.Email.Should().Be("ola.normann@example.com");
-        result.PhoneNumber.Should().NotBeNull();
-        result.PhoneNumber!.Prefix.Should().Be("+47");
-        result.PhoneNumber.Number.Should().Be("12345678");
+        Assert.NotNull(result!.Company);
+        Assert.Equal("Firmanavn", result.Company!.Name);
+        Assert.NotNull(result.Company.Contact);
+        Assert.Equal("Ola", result.Company.Contact!.FirstName);
+        Assert.Equal("Normann", result.Company.Contact.LastName);
+        Assert.Equal("ola.normann@example.com", result.Email);
+        Assert.NotNull(result.PhoneNumber);
+        Assert.Equal("+47", result.PhoneNumber!.Prefix);
+        Assert.Equal("12345678", result.PhoneNumber.Number);
 
-        result.PrivatePerson.Should().BeNull();
+        Assert.Null(result.PrivatePerson);
 
-        result.ShippingAddress.Should().NotBeNull();
-        result.ShippingAddress!.ReceiverLine.Should().Be("Ola Normann");
-        result.ShippingAddress.AddressLine1.Should().Be("Gate 1");
-        result.ShippingAddress.AddressLine2.Should().Be("Adresselinje 1");
-        result.ShippingAddress.PostalCode.Should().Be("1234");
-        result.ShippingAddress.City.Should().Be("By");
-        result.ShippingAddress.Country.Should().Be("Land");
+        Assert.NotNull(result.ShippingAddress);
+        Assert.Equal("Ola Normann", result.ShippingAddress!.ReceiverLine);
+        Assert.Equal("Gate 1", result.ShippingAddress.AddressLine1);
+        Assert.Equal("Adresselinje 1", result.ShippingAddress.AddressLine2);
+        Assert.Equal("1234", result.ShippingAddress.PostalCode);
+        Assert.Equal("By", result.ShippingAddress.City);
+        Assert.Equal("Land", result.ShippingAddress.Country);
 
-        result.BillingAddress.Should().NotBeNull();
-        result.BillingAddress!.ReceiverLine.Should().Be("Kari Normann");
-        result.BillingAddress.AddressLine1.Should().Be("Gate 2");
-        result.BillingAddress.AddressLine2.Should().Be("Adresselinje 2");
-        result.BillingAddress.PostalCode.Should().Be("5678");
-        result.BillingAddress.City.Should().Be("By");
-        result.BillingAddress.Country.Should().Be("Land");
+        Assert.NotNull(result.BillingAddress);
+        Assert.Equal("Kari Normann", result.BillingAddress!.ReceiverLine);
+        Assert.Equal("Gate 2", result.BillingAddress.AddressLine1);
+        Assert.Equal("Adresselinje 2", result.BillingAddress.AddressLine2);
+        Assert.Equal("5678", result.BillingAddress.PostalCode);
+        Assert.Equal("By", result.BillingAddress.City);
+        Assert.Equal("Land", result.BillingAddress.Country);
     }
 
     [Fact]
@@ -202,33 +201,33 @@ public class NetsMapperTests
         NetsCheckoutConsumerDetails? result = NetsMapper.MapConsumerDetails(payer);
 
         // Assert
-        result.Should().NotBeNull();
+        Assert.NotNull(result);
 
-        result!.Company.Should().BeNull();
+        Assert.Null(result!.Company);
 
-        result.PrivatePerson.Should().NotBeNull();
-        result.PrivatePerson!.FirstName.Should().Be("Kari");
-        result.PrivatePerson.LastName.Should().Be("Normann");
-        result.Email.Should().Be("ola.normann@example.com");
-        result.PhoneNumber.Should().NotBeNull();
-        result.PhoneNumber!.Prefix.Should().Be("+47");
-        result.PhoneNumber.Number.Should().Be("87654321");
+        Assert.NotNull(result.PrivatePerson);
+        Assert.Equal("Kari", result.PrivatePerson!.FirstName);
+        Assert.Equal("Normann", result.PrivatePerson.LastName);
+        Assert.Equal("ola.normann@example.com", result.Email);
+        Assert.NotNull(result.PhoneNumber);
+        Assert.Equal("+47", result.PhoneNumber!.Prefix);
+        Assert.Equal("87654321", result.PhoneNumber.Number);
 
-        result.ShippingAddress.Should().NotBeNull();
-        result.ShippingAddress!.ReceiverLine.Should().Be("Ola Normann");
-        result.ShippingAddress.AddressLine1.Should().Be("Gate 1");
-        result.ShippingAddress.AddressLine2.Should().Be("Adresselinje 1");
-        result.ShippingAddress.PostalCode.Should().Be("1234");
-        result.ShippingAddress.City.Should().Be("By");
-        result.ShippingAddress.Country.Should().Be("Land");
+        Assert.NotNull(result.ShippingAddress);
+        Assert.Equal("Ola Normann", result.ShippingAddress!.ReceiverLine);
+        Assert.Equal("Gate 1", result.ShippingAddress.AddressLine1);
+        Assert.Equal("Adresselinje 1", result.ShippingAddress.AddressLine2);
+        Assert.Equal("1234", result.ShippingAddress.PostalCode);
+        Assert.Equal("By", result.ShippingAddress.City);
+        Assert.Equal("Land", result.ShippingAddress.Country);
 
-        result.BillingAddress.Should().NotBeNull();
-        result.BillingAddress!.ReceiverLine.Should().Be("Kari Normann");
-        result.BillingAddress.AddressLine1.Should().Be("Gate 2");
-        result.BillingAddress.AddressLine2.Should().Be("Adresselinje 2");
-        result.BillingAddress.PostalCode.Should().Be("5678");
-        result.BillingAddress.City.Should().Be("By");
-        result.BillingAddress.Country.Should().Be("Land");
+        Assert.NotNull(result.BillingAddress);
+        Assert.Equal("Kari Normann", result.BillingAddress!.ReceiverLine);
+        Assert.Equal("Gate 2", result.BillingAddress.AddressLine1);
+        Assert.Equal("Adresselinje 2", result.BillingAddress.AddressLine2);
+        Assert.Equal("5678", result.BillingAddress.PostalCode);
+        Assert.Equal("By", result.BillingAddress.City);
+        Assert.Equal("Land", result.BillingAddress.Country);
     }
 
     [Fact]
@@ -251,8 +250,8 @@ public class NetsMapperTests
         List<string> result = NetsMapper.MapConsumerTypes(payerTypes);
 
         // Assert
-        result.Should().Contain("B2B");
-        result.Should().Contain("B2C");
+        Assert.Contains("B2B", result);
+        Assert.Contains("B2C", result);
     }
 
     [Fact]
@@ -265,8 +264,8 @@ public class NetsMapperTests
         InvoiceDetails? result = NetsMapper.MapInvoiceDetails(netsInvoiceDetails);
 
         // Assert
-        result.Should().NotBeNull();
-        result!.InvoiceNumber.Should().Be("INV123456");
+        Assert.NotNull(result);
+        Assert.Equal("INV123456", result!.InvoiceNumber);
     }
 
     [Fact]
@@ -279,9 +278,9 @@ public class NetsMapperTests
         CardDetails? result = NetsMapper.MapCardDetails(netsCardDetails);
 
         // Assert
-        result.Should().NotBeNull();
-        result!.MaskedPan.Should().Be("1234********5678");
-        result.ExpiryDate.Should().Be("12/25");
+        Assert.NotNull(result);
+        Assert.Equal("1234********5678", result!.MaskedPan);
+        Assert.Equal("12/25", result.ExpiryDate);
     }
 
     [Fact]
@@ -289,7 +288,7 @@ public class NetsMapperTests
     {
         NetsAddress? address = null;
         Address? result = NetsMapper.MapAddress(address);
-        result.Should().BeNull();
+        Assert.Null(result);
     }
 
     [Fact]
@@ -310,13 +309,13 @@ public class NetsMapperTests
         Address? result = NetsMapper.MapAddress(address);
 
         // Assert
-        result.Should().NotBeNull();
-        result!.Name.Should().Be("Mottaker");
-        result.AddressLine1.Should().Be("Adresselinje 1");
-        result.AddressLine2.Should().Be("Adresselinje 2");
-        result.PostalCode.Should().Be("1234");
-        result.City.Should().Be("By");
-        result.Country.Should().Be("Land");
+        Assert.NotNull(result);
+        Assert.Equal("Mottaker", result!.Name);
+        Assert.Equal("Adresselinje 1", result.AddressLine1);
+        Assert.Equal("Adresselinje 2", result.AddressLine2);
+        Assert.Equal("1234", result.PostalCode);
+        Assert.Equal("By", result.City);
+        Assert.Equal("Land", result.Country);
     }
 
     [Fact]
@@ -324,7 +323,7 @@ public class NetsMapperTests
     {
         NetsConsumer? consumer = null;
         Payer? result = NetsMapper.MapPayerDetails(consumer);
-        result.Should().BeNull();
+        Assert.Null(result);
     }
 
     [Fact]
@@ -332,7 +331,7 @@ public class NetsMapperTests
     {
         PayerType[]? payerTypes = null;
         List<string> result = NetsMapper.MapConsumerTypes(payerTypes);
-        result.Should().BeEmpty();
+        Assert.Empty(result);
     }
 
     [Fact]
@@ -340,7 +339,7 @@ public class NetsMapperTests
     {
         NetsCardDetails? netsCardDetails = null;
         CardDetails? result = NetsMapper.MapCardDetails(netsCardDetails);
-        result.Should().BeNull();
+        Assert.Null(result);
     }
 
     [Fact]
@@ -348,6 +347,6 @@ public class NetsMapperTests
     {
         NetsInvoiceDetails? netsInvoiceDetails = null;
         InvoiceDetails? result = NetsMapper.MapInvoiceDetails(netsInvoiceDetails);
-        result.Should().BeNull();
+        Assert.Null(result);
     }
 }

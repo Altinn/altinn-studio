@@ -2,7 +2,6 @@
 using Altinn.App.Core.Extensions;
 using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Platform.Storage.Interface.Models;
-using FluentAssertions;
 
 namespace Altinn.App.Core.Tests.Extensions;
 
@@ -42,7 +41,7 @@ public class ProcessStateExtensionTests
         Assert.NotSame(original, copy);
         Assert.NotSame(original.CurrentTask, copy.CurrentTask);
         Assert.Same(original.CurrentTask.Validated, copy.CurrentTask.Validated);
-        copy.Should().BeEquivalentTo(original);
+        Assert.Equivalent(original, copy, strict: true);
     }
 
     [Fact]
@@ -59,6 +58,6 @@ public class ProcessStateExtensionTests
         ProcessState copy = original.Copy();
         Assert.NotSame(original, copy);
         Assert.Same(original.CurrentTask, copy.CurrentTask);
-        copy.Should().BeEquivalentTo(original);
+        Assert.Equivalent(original, copy, strict: true);
     }
 }

@@ -16,7 +16,6 @@ using Altinn.App.Core.Models.UserAction;
 using Altinn.App.Core.Models.Validation;
 using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Platform.Storage.Interface.Models;
-using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Xunit.Abstractions;
@@ -59,7 +58,7 @@ public class ActionsControllerTests : ApiTestBase
         // Cleanup testdata
         TestData.DeleteInstanceAndData(org, app, 1337, guid);
 
-        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
 
         // Verify that [ResponseCache] attribute is being set by filter
         Assert.NotNull(response.Headers.CacheControl);
@@ -86,7 +85,7 @@ public class ActionsControllerTests : ApiTestBase
         // Cleanup testdata
         TestData.DeleteInstanceAndData(org, app, 1337, guid);
 
-        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
     [Fact]
@@ -109,7 +108,7 @@ public class ActionsControllerTests : ApiTestBase
         // Cleanup testdata
         TestData.DeleteInstanceAndData(org, app, 1337, guid);
 
-        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
     [Fact]
@@ -130,7 +129,7 @@ public class ActionsControllerTests : ApiTestBase
         // Cleanup testdata
         TestData.DeleteInstanceAndData(org, app, 1337, guid);
 
-        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
     [Fact]
@@ -151,7 +150,7 @@ public class ActionsControllerTests : ApiTestBase
         // Cleanup testdata
         TestData.DeleteInstanceAndData(org, app, 1337, guid);
 
-        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
     }
 
     [Fact]
@@ -172,7 +171,7 @@ public class ActionsControllerTests : ApiTestBase
         // Cleanup testdata
         TestData.DeleteInstanceAndData(org, app, 1337, guid);
 
-        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
     }
 
     [Theory]
@@ -230,7 +229,7 @@ public class ActionsControllerTests : ApiTestBase
         // Cleanup testdata
         TestData.DeleteInstanceAndData(org, app, 1337, guid);
 
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var content = await response.Content.ReadAsStringAsync();
         var expectedString = """
             {
@@ -282,7 +281,7 @@ public class ActionsControllerTests : ApiTestBase
         // Cleanup testdata
         TestData.DeleteInstanceAndData(org, app, 1337, guid);
 
-        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
     [Fact]
@@ -307,7 +306,7 @@ public class ActionsControllerTests : ApiTestBase
         // Cleanup testdata
         TestData.DeleteInstanceAndData(org, app, 1337, guid);
 
-        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
     [Fact]
@@ -332,7 +331,7 @@ public class ActionsControllerTests : ApiTestBase
         // Cleanup testdata
         TestData.DeleteInstanceAndData(org, app, 1337, guid);
 
-        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
     }
 
     [Fact]
@@ -357,7 +356,7 @@ public class ActionsControllerTests : ApiTestBase
         // Cleanup testdata
         TestData.DeleteInstanceAndData(org, app, 1337, guid);
 
-        response.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
     }
 
     [Fact]
@@ -382,7 +381,7 @@ public class ActionsControllerTests : ApiTestBase
         // Cleanup testdata
         TestData.DeleteInstanceAndData(org, app, 1337, guid);
 
-        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
     [Fact]
@@ -409,22 +408,19 @@ public class ActionsControllerTests : ApiTestBase
         );
 
         var parsedAddResponse = await VerifyStatusAndDeserialize<UserActionResponse>(addResponse, HttpStatusCode.OK);
-        parsedAddResponse.ClientActions.Should().BeEmpty();
-        parsedAddResponse.Instance.Should().NotBeNull();
-        parsedAddResponse.Instance.Id.Should().Be($"{instanceOwner}/{instanceGuid}");
-        var dataElement = parsedAddResponse.Instance.Data.Should().ContainSingle().Which;
+        Assert.Empty(parsedAddResponse.ClientActions!);
+        Assert.NotNull(parsedAddResponse.Instance);
+        Assert.Equal($"{instanceOwner}/{instanceGuid}", parsedAddResponse.Instance.Id);
+        var dataElement = Assert.Single(parsedAddResponse.Instance.Data);
 
-        var schemeElement = parsedAddResponse
-            .UpdatedDataModels.Should()
-            .HaveCount(1)
-            .And.ContainKey(dataElement.Id)
-            .WhoseValue.Should()
-            .BeOfType<JsonElement>()
-            .Which;
+        Assert.Single(parsedAddResponse.UpdatedDataModels!);
+        var schemeElement = Assert.IsType<JsonElement>(
+            Assert.Contains(dataElement.Id, parsedAddResponse.UpdatedDataModels!)
+        );
         var scheme =
             schemeElement.Deserialize<Scheme>(_jsonSerializerOptions)
             ?? throw new Exception("Failed to deserialize Scheme");
-        scheme.TestCustomButtonInput.Should().Be("Hello a");
+        Assert.Equal("Hello a", scheme.TestCustomButtonInput);
 
         // Run buttonId "update"
         using var updateContent = JsonContent.Create(new { action = "fill", buttonId = "update" });
@@ -436,27 +432,24 @@ public class ActionsControllerTests : ApiTestBase
             updateResponse,
             HttpStatusCode.OK
         );
-        parsedUpdateResponse.ClientActions.Should().BeEmpty();
-        parsedUpdateResponse.Instance.Should().NotBeNull();
-        parsedUpdateResponse.Instance.Id.Should().Be($"{instanceOwner}/{instanceGuid}");
-        var updatedDataElement = parsedUpdateResponse.Instance.Data.Should().ContainSingle().Which;
-        var updatedSchemeElement = parsedUpdateResponse
-            .UpdatedDataModels.Should()
-            .HaveCount(1)
-            .And.ContainKey(updatedDataElement.Id)
-            .WhoseValue.Should()
-            .BeOfType<JsonElement>()
-            .Which;
+        Assert.Empty(parsedUpdateResponse.ClientActions!);
+        Assert.NotNull(parsedUpdateResponse.Instance);
+        Assert.Equal($"{instanceOwner}/{instanceGuid}", parsedUpdateResponse.Instance.Id);
+        var updatedDataElement = Assert.Single(parsedUpdateResponse.Instance.Data);
+        Assert.Single(parsedUpdateResponse.UpdatedDataModels!);
+        var updatedSchemeElement = Assert.IsType<JsonElement>(
+            Assert.Contains(updatedDataElement.Id, parsedUpdateResponse.UpdatedDataModels!)
+        );
         var updatedScheme =
             updatedSchemeElement.Deserialize<Scheme>(_jsonSerializerOptions)
             ?? throw new Exception("Failed to deserialize Scheme");
-        updatedScheme.TestCustomButtonInput.Should().Be("Hello a");
-        updatedScheme.TestCustomButtonReadOnlyInput.Should().Be("Her kommer det data fra backend");
+        Assert.Equal("Hello a", updatedScheme.TestCustomButtonInput);
+        Assert.Equal("Her kommer det data fra backend", updatedScheme.TestCustomButtonReadOnlyInput);
 
-        TestData
-            .GetDataElementBlobContnet(org, app, instanceOwner, instanceGuid, Guid.Parse(updatedDataElement.Id))
-            .Should()
-            .Contain("Her kommer det data fra backend");
+        Assert.Contains(
+            "Her kommer det data fra backend",
+            TestData.GetDataElementBlobContnet(org, app, instanceOwner, instanceGuid, Guid.Parse(updatedDataElement.Id))
+        );
 
         // Run buttonId "replace"
         using var replaceContent = JsonContent.Create(new { action = "fill", buttonId = "replace" });
@@ -468,26 +461,23 @@ public class ActionsControllerTests : ApiTestBase
             replaceResponse,
             HttpStatusCode.OK
         );
-        parsedReplaceResponse.ClientActions.Should().BeEmpty();
-        parsedReplaceResponse.Instance.Should().NotBeNull();
-        parsedReplaceResponse.Instance.Id.Should().Be($"{instanceOwner}/{instanceGuid}");
-        var replacedDataElement = parsedReplaceResponse.Instance.Data.Should().ContainSingle().Which;
-        var replacedSchemeElement = parsedReplaceResponse
-            .UpdatedDataModels.Should()
-            .HaveCount(1)
-            .And.ContainKey(replacedDataElement.Id)
-            .WhoseValue.Should()
-            .BeOfType<JsonElement>()
-            .Which;
+        Assert.Empty(parsedReplaceResponse.ClientActions!);
+        Assert.NotNull(parsedReplaceResponse.Instance);
+        Assert.Equal($"{instanceOwner}/{instanceGuid}", parsedReplaceResponse.Instance.Id);
+        var replacedDataElement = Assert.Single(parsedReplaceResponse.Instance.Data);
+        Assert.Single(parsedReplaceResponse.UpdatedDataModels!);
+        var replacedSchemeElement = Assert.IsType<JsonElement>(
+            Assert.Contains(replacedDataElement.Id, parsedReplaceResponse.UpdatedDataModels!)
+        );
         var replacedScheme =
             replacedSchemeElement.Deserialize<Scheme>(_jsonSerializerOptions)
             ?? throw new Exception("Failed to deserialize Scheme");
-        replacedScheme.description.Should().Be("Replaced data");
+        Assert.Equal("Replaced data", replacedScheme.description);
 
-        TestData
-            .GetDataElementBlobContnet(org, app, instanceOwner, instanceGuid, Guid.Parse(updatedDataElement.Id))
-            .Should()
-            .Contain("Replaced data");
+        Assert.Contains(
+            "Replaced data",
+            TestData.GetDataElementBlobContnet(org, app, instanceOwner, instanceGuid, Guid.Parse(updatedDataElement.Id))
+        );
 
         // Run buttonId "delete"
         using var deleteContent = JsonContent.Create(new { action = "fill", buttonId = "delete" });
@@ -499,11 +489,11 @@ public class ActionsControllerTests : ApiTestBase
             deleteResponse,
             HttpStatusCode.OK
         );
-        parsedDeleteResponse.ClientActions.Should().BeEmpty();
-        parsedDeleteResponse.Instance.Should().NotBeNull();
-        parsedDeleteResponse.Instance.Id.Should().Be($"{instanceOwner}/{instanceGuid}");
-        parsedDeleteResponse.Instance.Data.Should().BeEmpty();
-        parsedDeleteResponse.UpdatedDataModels.Should().BeEmpty();
+        Assert.Empty(parsedDeleteResponse.ClientActions!);
+        Assert.NotNull(parsedDeleteResponse.Instance);
+        Assert.Equal($"{instanceOwner}/{instanceGuid}", parsedDeleteResponse.Instance.Id);
+        Assert.Empty(parsedDeleteResponse.Instance.Data);
+        Assert.Empty(parsedDeleteResponse.UpdatedDataModels!);
 
         // Cleanup testdata
         TestData.DeleteInstanceAndData(org, app, instanceOwner, instanceGuid);
@@ -535,7 +525,7 @@ public class ActionsControllerTests : ApiTestBase
             getClientActionsResponse,
             HttpStatusCode.OK
         );
-        parsedGetClientActionsResponse.ClientActions.Should().ContainSingle().Which.Id.Should().Be("nextPage");
+        Assert.Equal("nextPage", Assert.Single(parsedGetClientActionsResponse.ClientActions!).Id);
 
         // Cleanup testdata
         TestData.DeleteInstanceAndData(org, app, instanceOwner, instanceGuid);
@@ -567,10 +557,10 @@ public class ActionsControllerTests : ApiTestBase
             failResponse,
             HttpStatusCode.Conflict
         );
-        parsedFailResponse.ClientActions.Should().ContainSingle().Which.Id.Should().Be("nextPage");
-        parsedFailResponse.Error.Should().NotBeNull();
-        parsedFailResponse.Error!.Code.Should().Be("machine-readable-error-code");
-        parsedFailResponse.Error!.Message.Should().Be("Her kommer det en feilmelding");
+        Assert.Equal("nextPage", Assert.Single(parsedFailResponse.ClientActions!).Id);
+        Assert.NotNull(parsedFailResponse.Error);
+        Assert.Equal("machine-readable-error-code", parsedFailResponse.Error!.Code);
+        Assert.Equal("Her kommer det en feilmelding", parsedFailResponse.Error!.Message);
 
         // Cleanup testdata
         TestData.DeleteInstanceAndData(org, app, instanceOwner, instanceGuid);
@@ -645,7 +635,7 @@ public class ActionsControllerTests : ApiTestBase
         T? actual = JsonSerializer.Deserialize<T>(actualString, _jsonSerializerOptions);
         mutator?.Invoke(actual);
         mutator?.Invoke(expected);
-        actual.Should().BeEquivalentTo(expected);
+        Assert.Equivalent(expected, actual, strict: true);
     }
 
     [Theory]

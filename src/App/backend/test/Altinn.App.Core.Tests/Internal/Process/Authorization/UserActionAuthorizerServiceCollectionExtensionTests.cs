@@ -3,7 +3,6 @@ using Altinn.App.Core.Extensions;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Internal.Process.Authorization;
 using Altinn.App.Core.Tests.Internal.Process.Action.TestData;
-using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Altinn.App.Core.Tests.Internal.Process.Action;
@@ -20,18 +19,18 @@ public class UserActionAuthorizerServiceCollectionExtensionTests
         services.AddAppImplementationFactory();
 
         // Act
-        services.IsAdded(typeof(IUserActionAuthorizerProvider)).Should().BeFalse();
+        Assert.False(services.IsAdded(typeof(IUserActionAuthorizerProvider)));
         services.AddTransientUserActionAuthorizerForActionInTask<UserActionAuthorizerStub>(taskId, action);
 
         // Assert
-        services.IsAdded(typeof(IUserActionAuthorizerProvider)).Should().BeTrue();
-        services.IsAdded(typeof(UserActionAuthorizerStub)).Should().BeTrue();
+        Assert.True(services.IsAdded(typeof(IUserActionAuthorizerProvider)));
+        Assert.True(services.IsAdded(typeof(UserActionAuthorizerStub)));
         var sp = services.BuildStrictServiceProvider();
         var provider = sp.GetService<IUserActionAuthorizerProvider>();
-        provider.Should().NotBeNull();
-        provider.TaskId.Should().Be(taskId);
-        provider.Action.Should().Be(action);
-        provider.Authorizer.Should().BeOfType<UserActionAuthorizerStub>();
+        Assert.NotNull(provider);
+        Assert.Equal(taskId, provider.TaskId);
+        Assert.Equal(action, provider.Action);
+        Assert.IsType<UserActionAuthorizerStub>(provider.Authorizer);
     }
 
     [Fact]
@@ -45,7 +44,7 @@ public class UserActionAuthorizerServiceCollectionExtensionTests
         services.AddAppImplementationFactory();
 
         // Act
-        services.IsAdded(typeof(IUserActionAuthorizerProvider)).Should().BeFalse();
+        Assert.False(services.IsAdded(typeof(IUserActionAuthorizerProvider)));
         services.AddUserActionAuthorizerForActionInTask<UserActionAuthorizerStub>(
             taskId,
             action,
@@ -58,21 +57,17 @@ public class UserActionAuthorizerServiceCollectionExtensionTests
         );
 
         // Assert
-        services.IsAdded(typeof(IUserActionAuthorizerProvider)).Should().BeTrue();
-        services.IsAdded(typeof(UserActionAuthorizerStub)).Should().BeTrue();
+        Assert.True(services.IsAdded(typeof(IUserActionAuthorizerProvider)));
+        Assert.True(services.IsAdded(typeof(UserActionAuthorizerStub)));
         using var sp = services.BuildStrictServiceProvider();
         var authorizer = sp.GetServices<UserActionAuthorizerStub>();
-        authorizer.Should().NotBeNull();
-        authorizer.Should().HaveCount(1);
+        Assert.NotNull(authorizer);
+        Assert.Single(authorizer);
         var provider = sp.GetServices<IUserActionAuthorizerProvider>();
-        provider.Should().NotBeNull();
-        provider.Should().HaveCount(2);
-        provider
-            .Should()
-            .ContainSingle(p => p.TaskId == taskId && p.Action == action && p.Authorizer == authorizer.First());
-        provider
-            .Should()
-            .ContainSingle(p => p.TaskId == taskId2 && p.Action == action && p.Authorizer == authorizer.First());
+        Assert.NotNull(provider);
+        Assert.Equal(2, provider.Count());
+        Assert.Single(provider, p => p.TaskId == taskId && p.Action == action && p.Authorizer == authorizer.First());
+        Assert.Single(provider, p => p.TaskId == taskId2 && p.Action == action && p.Authorizer == authorizer.First());
     }
 
     [Fact]
@@ -84,18 +79,18 @@ public class UserActionAuthorizerServiceCollectionExtensionTests
         services.AddAppImplementationFactory();
 
         // Act
-        services.IsAdded(typeof(IUserActionAuthorizerProvider)).Should().BeFalse();
+        Assert.False(services.IsAdded(typeof(IUserActionAuthorizerProvider)));
         services.AddTransientUserActionAuthorizerForActionInAllTasks<UserActionAuthorizerStub>(action);
 
         // Assert
-        services.IsAdded(typeof(IUserActionAuthorizerProvider)).Should().BeTrue();
-        services.IsAdded(typeof(UserActionAuthorizerStub)).Should().BeTrue();
+        Assert.True(services.IsAdded(typeof(IUserActionAuthorizerProvider)));
+        Assert.True(services.IsAdded(typeof(UserActionAuthorizerStub)));
         var sp = services.BuildStrictServiceProvider();
         var provider = sp.GetService<IUserActionAuthorizerProvider>();
-        provider.Should().NotBeNull();
-        provider.TaskId.Should().BeNull();
-        provider.Action.Should().Be(action);
-        provider.Authorizer.Should().BeOfType<UserActionAuthorizerStub>();
+        Assert.NotNull(provider);
+        Assert.Null(provider.TaskId);
+        Assert.Equal(action, provider.Action);
+        Assert.IsType<UserActionAuthorizerStub>(provider.Authorizer);
     }
 
     [Fact]
@@ -107,18 +102,18 @@ public class UserActionAuthorizerServiceCollectionExtensionTests
         services.AddAppImplementationFactory();
 
         // Act
-        services.IsAdded(typeof(IUserActionAuthorizerProvider)).Should().BeFalse();
+        Assert.False(services.IsAdded(typeof(IUserActionAuthorizerProvider)));
         services.AddTransientUserActionAuthorizerForAllActionsInTask<UserActionAuthorizerStub>(taskId);
 
         // Assert
-        services.IsAdded(typeof(IUserActionAuthorizerProvider)).Should().BeTrue();
-        services.IsAdded(typeof(UserActionAuthorizerStub)).Should().BeTrue();
+        Assert.True(services.IsAdded(typeof(IUserActionAuthorizerProvider)));
+        Assert.True(services.IsAdded(typeof(UserActionAuthorizerStub)));
         var sp = services.BuildStrictServiceProvider();
         var provider = sp.GetService<IUserActionAuthorizerProvider>();
-        provider.Should().NotBeNull();
-        provider.TaskId.Should().Be(taskId);
-        provider.Action.Should().BeNull();
-        provider.Authorizer.Should().BeOfType<UserActionAuthorizerStub>();
+        Assert.NotNull(provider);
+        Assert.Equal(taskId, provider.TaskId);
+        Assert.Null(provider.Action);
+        Assert.IsType<UserActionAuthorizerStub>(provider.Authorizer);
     }
 
     [Fact]
@@ -129,17 +124,17 @@ public class UserActionAuthorizerServiceCollectionExtensionTests
         services.AddAppImplementationFactory();
 
         // Act
-        services.IsAdded(typeof(IUserActionAuthorizerProvider)).Should().BeFalse();
+        Assert.False(services.IsAdded(typeof(IUserActionAuthorizerProvider)));
         services.AddTransientUserActionAuthorizerForAllActionsInAllTasks<UserActionAuthorizerStub>();
 
         // Assert
-        services.IsAdded(typeof(IUserActionAuthorizerProvider)).Should().BeTrue();
-        services.IsAdded(typeof(UserActionAuthorizerStub)).Should().BeTrue();
+        Assert.True(services.IsAdded(typeof(IUserActionAuthorizerProvider)));
+        Assert.True(services.IsAdded(typeof(UserActionAuthorizerStub)));
         var sp = services.BuildStrictServiceProvider();
         var provider = sp.GetService<IUserActionAuthorizerProvider>();
-        provider.Should().NotBeNull();
-        provider.TaskId.Should().BeNull();
-        provider.Action.Should().BeNull();
-        provider.Authorizer.Should().BeOfType<UserActionAuthorizerStub>();
+        Assert.NotNull(provider);
+        Assert.Null(provider.TaskId);
+        Assert.Null(provider.Action);
+        Assert.IsType<UserActionAuthorizerStub>(provider.Authorizer);
     }
 }

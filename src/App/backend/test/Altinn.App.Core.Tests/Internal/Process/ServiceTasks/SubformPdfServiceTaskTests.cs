@@ -13,7 +13,6 @@ using Altinn.App.Core.Models.Expressions;
 using Altinn.App.Core.Tests.Features.Process;
 using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Platform.Storage.Interface.Models;
-using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -88,7 +87,7 @@ public class SubformPdfServiceTaskTests
         var result = await _serviceTask.Execute(context);
 
         // Assert
-        result.Should().BeOfType<CompletedServiceTaskResult>();
+        Assert.IsType<CompletedServiceTaskResult>(result);
 
         // Verify that GenerateSubformPdf was called for each data element
         _pdfServiceMock.Verify(
@@ -122,7 +121,7 @@ public class SubformPdfServiceTaskTests
         var result = await _serviceTask.Execute(context);
 
         // Assert
-        result.Should().BeOfType<CompletedServiceTaskResult>();
+        Assert.IsType<CompletedServiceTaskResult>(result);
 
         // Verify that GenerateSubformPdf was not called
         _pdfServiceMock.Verify(
@@ -296,7 +295,7 @@ public class SubformPdfServiceTaskTests
         var result = await _serviceTask.Execute(context);
 
         // Assert
-        result.Should().BeOfType<CompletedServiceTaskResult>();
+        Assert.IsType<CompletedServiceTaskResult>(result);
         _pdfServiceMock.Verify(
             x =>
                 x.GenerateSubformPdf(
@@ -534,7 +533,7 @@ public class SubformPdfServiceTaskTests
         var result = await _serviceTask.Execute(context);
 
         // Assert
-        result.Should().BeOfType<CompletedServiceTaskResult>();
+        Assert.IsType<CompletedServiceTaskResult>(result);
         _pdfServiceMock.Verify(
             x =>
                 x.GenerateSubformPdf(
@@ -562,7 +561,7 @@ public class SubformPdfServiceTaskTests
         var result = await _serviceTask.Execute(context);
 
         // Assert
-        result.Should().BeOfType<CompletedServiceTaskResult>();
+        Assert.IsType<CompletedServiceTaskResult>(result);
         _pdfServiceMock.Verify(
             x =>
                 x.GenerateSubformPdf(

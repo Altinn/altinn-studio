@@ -9,7 +9,6 @@ using Altinn.App.Core.Models.Calculation;
 using Altinn.App.Core.Tests.Internal.App;
 using Altinn.App.Core.Tests.TestUtils;
 using Altinn.Platform.Storage.Interface.Models;
-using FluentAssertions;
 using Microsoft.Extensions.Options;
 using Moq;
 
@@ -62,10 +61,10 @@ public class AppResourcesSITests
                 appResources.GetUiConfiguration()
                 ?? throw new InvalidOperationException("Expected UI configuration to be loaded");
 
-            ui.Settings.Should().NotBeNull();
-            ui.Settings!.ShowProgress.Should().BeTrue();
-            ui.Folders.Keys.Should().BeEquivalentTo(["Task_1", "subform"]);
-            ui.Folders["Task_1"].DefaultDataType.Should().Be("main");
+            Assert.NotNull(ui.Settings);
+            Assert.True(ui.Settings!.ShowProgress);
+            Assert.Equivalent(new string[] { "Task_1", "subform" }, ui.Folders.Keys, strict: true);
+            Assert.Equal("main", ui.Folders["Task_1"].DefaultDataType);
         }
         finally
         {
@@ -94,10 +93,10 @@ public class AppResourcesSITests
                 CreateAppResources(tempDir).GetUiConfiguration()
                 ?? throw new InvalidOperationException("Expected UI configuration to be loaded");
 
-            ui.Settings!.RequiredIndicatorStyle.Should().Be(RequiredIndicatorStyle.Asterisk);
-            ui.Folders["Task_1"].Pages!.RequiredIndicatorStyle.Should().Be(RequiredIndicatorStyle.Tag);
-            ui.Folders["Task_2"].Pages!.RequiredIndicatorStyle.Should().BeNull();
-            JsonSerializer.Serialize(ui.Settings).Should().Contain("\"requiredIndicatorStyle\":\"asterisk\"");
+            Assert.Equal(RequiredIndicatorStyle.Asterisk, ui.Settings!.RequiredIndicatorStyle);
+            Assert.Equal(RequiredIndicatorStyle.Tag, ui.Folders["Task_1"].Pages!.RequiredIndicatorStyle);
+            Assert.Null(ui.Folders["Task_2"].Pages!.RequiredIndicatorStyle);
+            Assert.Contains("\"requiredIndicatorStyle\":\"asterisk\"", JsonSerializer.Serialize(ui.Settings));
         }
         finally
         {
@@ -125,7 +124,7 @@ public class AppResourcesSITests
 
             var model = appResources.GetLayoutModelForFolder("Task_PDF_Auto");
 
-            model.Should().BeNull();
+            Assert.Null(model);
         }
         finally
         {
@@ -153,10 +152,10 @@ public class AppResourcesSITests
 
             var model = appResources.GetLayoutModelForFolder("Task_1");
 
-            model.Should().NotBeNull();
-            model!.DefaultDataType.Id.Should().Be("main");
-            appResources.GetClassRefForLogicDataType("main").Should().Be("Model.Main");
-            appResources.GetClassRefForLogicDataType("missing").Should().BeEmpty();
+            Assert.NotNull(model);
+            Assert.Equal("main", model!.DefaultDataType.Id);
+            Assert.Equal("Model.Main", appResources.GetClassRefForLogicDataType("main"));
+            Assert.Empty(appResources.GetClassRefForLogicDataType("missing"));
         }
         finally
         {
@@ -201,8 +200,8 @@ public class AppResourcesSITests
 
             var model = appResources.GetLayoutModelForFolder("Task_1");
 
-            model.Should().NotBeNull();
-            model!.DefaultDataType.Id.Should().Be("added");
+            Assert.NotNull(model);
+            Assert.Equal("added", model!.DefaultDataType.Id);
         }
         finally
         {
@@ -233,7 +232,7 @@ public class AppResourcesSITests
 
             var model = appResources.GetLayoutModelForFolder("Task_1");
 
-            model.Should().NotBeNull();
+            Assert.NotNull(model);
         }
         finally
         {
@@ -258,8 +257,8 @@ public class AppResourcesSITests
 
             TextResource? textResource = await appResources.GetTexts("ttd", "app", "nb");
 
-            textResource.Should().NotBeNull();
-            textResource!.Resources.Should().ContainSingle(r => r.Id == "some.id" && r.Value == "Bokmål");
+            Assert.NotNull(textResource);
+            Assert.Single(textResource!.Resources, r => r.Id == "some.id" && r.Value == "Bokmål");
         }
         finally
         {
@@ -282,7 +281,7 @@ public class AppResourcesSITests
             byte[] text = appResources.GetText("ttd", "app", "resource.nb.json");
 
             using var document = System.Text.Json.JsonDocument.Parse(text.AsMemory());
-            document.RootElement.GetProperty("language").GetString().Should().Be("nb");
+            Assert.Equal("nb", document.RootElement.GetProperty("language").GetString());
         }
         finally
         {

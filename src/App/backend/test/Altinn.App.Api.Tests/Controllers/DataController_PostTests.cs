@@ -14,7 +14,6 @@ using Altinn.App.Core.Models.Validation;
 using Altinn.App.Tests.Common.Mocks;
 using Altinn.Platform.Storage.Interface.Models;
 using App.IntegrationTests.Mocks.Services;
-using FluentAssertions;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -60,7 +59,7 @@ public class DataController_PostTests : ApiTestBase
             services.AddSingleton(
                 AppFilesMutationHook.ApplicationMetadata(appMetadata =>
                 {
-                    var dataType = appMetadata.DataTypes.Should().ContainSingle(d => d.Id == dataTypeString).Which;
+                    var dataType = Assert.Single(appMetadata.DataTypes, d => d.Id == dataTypeString);
                     dataType.MaxCount = 2;
                 })
             );
@@ -77,24 +76,18 @@ public class DataController_PostTests : ApiTestBase
             "Task_1",
             async (instanceDataMutator, changes, language) =>
             {
-                var (_, originalDataElement) = instanceDataMutator
-                    .GetDataElements()
-                    .Should()
-                    .ContainSingle(d => d.dataElement.Id == _formElementId)
-                    .Which;
-                var postedSkjema = changes
-                    .FormDataChanges.Should()
-                    .ContainSingle()
-                    .Which.CurrentFormData.Should()
-                    .BeOfType<Skjema>()
-                    .Which;
-                postedSkjema.Melding!.Random.Should().Be("fromClient");
+                var (_, originalDataElement) = Assert.Single(
+                    instanceDataMutator.GetDataElements(),
+                    d => d.dataElement.Id == _formElementId
+                );
+                var postedSkjema = Assert.IsType<Skjema>(Assert.Single(changes.FormDataChanges).CurrentFormData);
+                Assert.Equal("fromClient", postedSkjema.Melding!.Random);
                 postedSkjema.Melding.Name = "FromDataProcessor";
                 var originalData = await instanceDataMutator.GetFormData(originalDataElement);
-                var skjema = originalData.Should().BeOfType<Skjema>().Which;
+                var skjema = Assert.IsType<Skjema>(originalData);
                 // default.calculation.json has run on the original element too, with no name to concatenate
-                skjema.Melding!.Name.Should().BeNull();
-                skjema.Melding.CalculatedFixedValue.Should().Be("Hello ");
+                Assert.Null(skjema.Melding!.Name);
+                Assert.Equal("Hello ", skjema.Melding.CalculatedFixedValue);
                 skjema.Melding = new() { Name = "FromDataWriteProcessor" };
             },
             Times.Once()
@@ -119,11 +112,11 @@ public class DataController_PostTests : ApiTestBase
             r => r.DataElementId.ToString() != _formElementId
         );
 
-        var existingData = existingResponse.Data.Should().BeOfType<JsonElement>().Which.Deserialize<Skjema>()!;
-        existingData.Melding!.Name.Should().Be("FromDataWriteProcessor");
-        var newData = newResponse.Data.Should().BeOfType<JsonElement>().Which.Deserialize<Skjema>()!;
-        newData.Melding?.Name.Should().Be("FromDataProcessor");
-        newData.Melding!.Random.Should().Be("fromClient");
+        var existingData = Assert.IsType<JsonElement>(existingResponse.Data).Deserialize<Skjema>()!;
+        Assert.Equal("FromDataWriteProcessor", existingData.Melding!.Name);
+        var newData = Assert.IsType<JsonElement>(newResponse.Data).Deserialize<Skjema>()!;
+        Assert.Equal("FromDataProcessor", newData.Melding?.Name);
+        Assert.Equal("fromClient", newData.Melding!.Random);
 
         // Verify stored data
         var (_, storedData) = storage.GetInstanceAndData(_instanceOwnerPartyId, _instanceGuid);
@@ -151,9 +144,9 @@ public class DataController_PostTests : ApiTestBase
             "Task_1",
             (instanceDataMutator, changes, language) =>
             {
-                language.Should().BeNull(); // No language is set
-                var data = changes.BinaryDataChanges.Should().ContainSingle().Which;
-                data.CurrentBinaryData.ToArray().Should().BeEquivalentTo(binaryData);
+                Assert.Null(language); // No language is set
+                var data = Assert.Single(changes.BinaryDataChanges);
+                Assert.Equivalent(binaryData, data.CurrentBinaryData.ToArray(), strict: true);
                 instanceDataMutator.AbandonAllChanges([
                     new()
                     {
@@ -187,26 +180,22 @@ public class DataController_PostTests : ApiTestBase
 
         var responseParsed = await VerifyStatusAndDeserialize<ProblemDetails>(response, HttpStatusCode.BadRequest);
 
-        responseParsed.Should().NotBeNull();
+        Assert.NotNull(responseParsed);
 
-        var issue = responseParsed
-            .Extensions.Should()
-            .ContainKey("uploadValidationIssues")
-            .WhoseValue.Should()
-            .BeOfType<JsonElement>()
-            .Which.Deserialize<List<ValidationIssueWithSource>>()
-            .Should()
-            .ContainSingle()
-            .Which;
-        issue.Code.Should().Be("ABANDONED");
-        issue.Description.Should().Be("BinaryData is incorrect");
+        var issue = Assert.Single(
+            Assert
+                .IsType<JsonElement>(Assert.Contains("uploadValidationIssues", responseParsed.Extensions))
+                .Deserialize<List<ValidationIssueWithSource>>()!
+        );
+        Assert.Equal("ABANDONED", issue.Code);
+        Assert.Equal("BinaryData is incorrect", issue.Description);
 
         // Verify stored data
         var readInstanceResponse = await client.GetAsync(
             $"/{_org}/{_app}/instances/{_instanceOwnerPartyId}/{_instanceGuid}"
         );
         var endInstance = await VerifyStatusAndDeserialize<Instance>(readInstanceResponse, HttpStatusCode.OK);
-        endInstance.Data.Should().HaveCount(1);
+        Assert.Single(endInstance.Data);
 
         _dataProcessor.Verify();
         _dataWriteProcessor.Verify();
@@ -229,11 +218,11 @@ public class DataController_PostTests : ApiTestBase
             "Task_1",
             async (instanceDataMutator, changes, language) =>
             {
-                var data = changes.BinaryDataChanges.Should().ContainSingle().Which;
-                data.CurrentBinaryData.ToArray().Should().BeEquivalentTo(binaryData);
+                var data = Assert.Single(changes.BinaryDataChanges);
+                Assert.Equivalent(binaryData, data.CurrentBinaryData.ToArray(), strict: true);
                 instanceDataMutator.AddBinaryDataElement("specificFileType", "application/pdf", "test.pdf", binaryData);
-                var toDelete = instanceDataMutator.Instance.Data.Should().ContainSingle().Which;
-                toDelete.DataType.Should().Be("default");
+                var toDelete = Assert.Single(instanceDataMutator.Instance.Data);
+                Assert.Equal("default", toDelete.DataType);
                 instanceDataMutator.RemoveDataElement(toDelete);
                 await Task.CompletedTask;
             },
@@ -258,24 +247,22 @@ public class DataController_PostTests : ApiTestBase
         );
         var responseAsString = await response.Content.ReadAsStringAsync();
         OutputHelper.WriteLine(responseAsString);
-        response.Should().HaveStatusCode(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         var responseParsed = await VerifyStatusAndDeserialize<DataPostResponse>(response, HttpStatusCode.OK);
 
-        responseParsed.Should().NotBeNull();
+        Assert.NotNull(responseParsed);
 
-        responseParsed
-            .Instance.Data.Should()
-            .HaveCount(2)
-            .And.AllSatisfy(d => d.DataType.Should().Be("specificFileType"));
+        Assert.Equal(2, responseParsed.Instance.Data.Count);
+        Assert.All(responseParsed.Instance.Data, d => Assert.Equal("specificFileType", d.DataType));
 
         var dataGuid = responseParsed.NewDataElementId;
-        dataGuid.Should().NotBeEmpty();
+        Assert.NotEqual(Guid.Empty, dataGuid);
 
         // Verify stored data
         var (_, storedData) = storage.GetInstanceAndData(_instanceOwnerPartyId, _instanceGuid);
         var returnedBinary = storedData[dataGuid.ToString()];
-        returnedBinary.Should().BeEquivalentTo(binaryData);
+        Assert.Equivalent(binaryData, returnedBinary, strict: true);
 
         _dataProcessor.Verify();
         _dataWriteProcessor.Verify();

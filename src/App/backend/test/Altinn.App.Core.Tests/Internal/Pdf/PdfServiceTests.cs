@@ -19,7 +19,6 @@ using Altinn.App.Core.Models.Expressions;
 using Altinn.App.Core.Tests.TestUtils;
 using Altinn.App.PlatformServices.Tests.Mocks;
 using Altinn.Platform.Storage.Interface.Models;
-using FluentAssertions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Moq;
@@ -91,7 +90,7 @@ public class PdfServiceTests
             CancellationToken.None
         );
 
-        pdf.Length.Should().Be(17814);
+        Assert.Equal(17814, pdf.Length);
     }
 
     [Fact]
@@ -122,7 +121,7 @@ public class PdfServiceTests
                 CancellationToken.None
             );
 
-        await func.Should().ThrowAsync<PdfGenerationException>();
+        await Assert.ThrowsAnyAsync<PdfGenerationException>(func);
     }
 
     // GeneratePdf owns the HTTP response and reads the PDF out of it before returning, so the caller gets
@@ -280,7 +279,7 @@ public class PdfServiceTests
             CancellationToken.None
         );
 
-        requestBody.Should().Contain(serviceOwnerToken);
+        Assert.Contains(serviceOwnerToken, requestBody);
         authTokenResolver.Verify(
             r =>
                 r.GetAccessToken(

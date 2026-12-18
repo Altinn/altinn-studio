@@ -4,7 +4,6 @@ using Altinn.App.Api.Infrastructure.RateLimiting;
 using Altinn.App.Api.Tests.Data;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Internal.Pdf;
-using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -36,11 +35,11 @@ public class PdfControllerRateLimitTests : ApiTestBase
             // Another instance shares the limit, so it is rejected before the instance is looked up
             using HttpResponseMessage otherInstance = await client.GetAsync(PreviewUrl(Guid.NewGuid()));
 
-            first.StatusCode.Should().Be(HttpStatusCode.OK);
-            second.StatusCode.Should().Be(HttpStatusCode.OK);
-            otherInstance.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
-            otherInstance.Headers.RetryAfter.Should().NotBeNull();
-            otherInstance.Headers.RetryAfter!.Delta.Should().BePositive();
+            Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+            Assert.Equal(HttpStatusCode.OK, second.StatusCode);
+            Assert.Equal(HttpStatusCode.TooManyRequests, otherInstance.StatusCode);
+            Assert.NotNull(otherInstance.Headers.RetryAfter);
+            Assert.True(otherInstance.Headers.RetryAfter!.Delta > TimeSpan.Zero);
         }
         finally
         {
@@ -58,7 +57,7 @@ public class PdfControllerRateLimitTests : ApiTestBase
             for (int i = 0; i < 3; i++)
             {
                 using HttpResponseMessage response = await client.GetAsync(PreviewUrl(_instanceGuid));
-                response.StatusCode.Should().Be(HttpStatusCode.OK);
+                Assert.Equal(HttpStatusCode.OK, response.StatusCode);
             }
         }
         finally
@@ -89,20 +88,20 @@ public class PdfControllerRateLimitTests : ApiTestBase
             GetPartition(policy, Guid.NewGuid()),
             GetPartition(policy, Guid.NewGuid()),
         ];
-        partitions.Select(partition => partition.PartitionKey).Distinct().Should().ContainSingle();
+        Assert.Single(partitions.Select(partition => partition.PartitionKey).Distinct());
 
         using var limiter = (ReplenishingRateLimiter)partitions[0].Factory(partitions[0].PartitionKey);
-        limiter.ReplenishmentPeriod.Should().Be(TimeSpan.FromSeconds(30));
-        limiter.GetStatistics()!.CurrentAvailablePermits.Should().Be(3);
+        Assert.Equal(TimeSpan.FromSeconds(30), limiter.ReplenishmentPeriod);
+        Assert.Equal(3, limiter.GetStatistics()!.CurrentAvailablePermits);
 
         using RateLimitLease allPermits = limiter.AttemptAcquire(3);
         ValueTask<RateLimitLease> queued = limiter.AcquireAsync();
         ValueTask<RateLimitLease> overTheQueue = limiter.AcquireAsync();
 
-        allPermits.IsAcquired.Should().BeTrue();
-        queued.IsCompleted.Should().BeFalse();
+        Assert.True(allPermits.IsAcquired);
+        Assert.False(queued.IsCompleted);
         using RateLimitLease rejected = await overTheQueue;
-        rejected.IsAcquired.Should().BeFalse();
+        Assert.False(rejected.IsAcquired);
     }
 
     private HttpClient GetClient(int permitLimit)

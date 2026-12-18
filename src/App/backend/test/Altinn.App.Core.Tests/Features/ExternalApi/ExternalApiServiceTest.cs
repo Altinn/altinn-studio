@@ -1,6 +1,5 @@
 using Altinn.App.Core.Features.ExternalApi;
 using Altinn.App.Core.Models;
-using FluentAssertions;
 using Microsoft.Extensions.Logging;
 using Moq;
 
@@ -52,8 +51,8 @@ public class ExternalApiServiceTests
         );
 
         // Assert
-        data.Should().NotBeNull();
-        data.Should().BeEquivalentTo(new ExternalApiDataResult(externalApiResultData, true));
+        Assert.NotNull(data);
+        Assert.Equivalent(new ExternalApiDataResult(externalApiResultData, true), data, strict: true);
         _externalApiClientMock.Verify(
             c => c.GetExternalApiData(_instanceIdentifierMock.Object, queryParams),
             Times.Once
@@ -81,8 +80,8 @@ public class ExternalApiServiceTests
         );
 
         // Assert
-        result.Should().NotBeNull();
-        result.Should().BeEquivalentTo(new ExternalApiDataResult(null, false));
+        Assert.NotNull(result);
+        Assert.Equivalent(new ExternalApiDataResult(null, false), result, strict: true);
     }
 
     [Fact]

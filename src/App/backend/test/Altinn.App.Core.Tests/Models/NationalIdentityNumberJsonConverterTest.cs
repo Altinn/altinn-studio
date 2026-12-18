@@ -2,7 +2,6 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Altinn.App.Core.Constants;
 using Altinn.App.Core.Models;
-using FluentAssertions;
 
 namespace Altinn.App.Core.Tests.Models;
 
@@ -31,7 +30,7 @@ public class NationalIdentityNumberJsonConverterTest
 
         // Assert
         Assert.NotNull(result);
-        result.Value.Should().Be(expectedParsedNumber);
+        Assert.Equal(expectedParsedNumber, result.Value);
     }
 
     [Theory]
@@ -46,6 +45,6 @@ public class NationalIdentityNumberJsonConverterTest
 
         // Assert
         Assert.NotNull(result);
-        result.Should().MatchRegex($"\"Value\":*.\"{expectedJsonResult}\"");
+        Assert.Matches($"\"Value\":*.\"{expectedJsonResult}\"", result);
     }
 }

@@ -7,7 +7,6 @@ using Altinn.App.Api.Models;
 using Altinn.App.Core.Constants;
 using Altinn.App.Core.Helpers;
 using Altinn.Platform.Register.Models;
-using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Xunit.Abstractions;
@@ -38,7 +37,7 @@ public class LookupPersonControllerTests : ApiTestBase
         var sendAsyncCalled = false;
         SendAsync = async message =>
         {
-            message.RequestUri!.PathAndQuery.Should().Be($"/register/api/v1/persons");
+            Assert.Equal($"/register/api/v1/persons", message.RequestUri!.PathAndQuery);
             string socialSecurityNumber = message.Headers.GetValues("X-Ai-NationalIdentityNumber").First();
             string lastName = message.Headers.GetValues("X-Ai-LastName").First();
 
@@ -74,8 +73,8 @@ public class LookupPersonControllerTests : ApiTestBase
 
         HttpResponseMessage response = await client.PostAsync($"{Org}/{App}/api/v1/lookup/person", requestContent);
 
-        sendAsyncCalled.Should().BeTrue();
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        Assert.True(sendAsyncCalled);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         string responseContent = await response.Content.ReadAsStringAsync();
         OutputHelper.WriteLine(responseContent);
@@ -84,11 +83,11 @@ public class LookupPersonControllerTests : ApiTestBase
             _jsonSerializerOptions
         );
 
-        personSearchResponse.Should().NotBeNull();
-        personSearchResponse?.Success.Should().BeTrue();
-        personSearchResponse?.PersonDetails.Should().NotBeNull();
-        personSearchResponse?.PersonDetails?.Ssn.Should().Be("12345678901");
-        personSearchResponse?.PersonDetails?.LastName.Should().Be("Normann");
+        Assert.NotNull(personSearchResponse);
+        Assert.True(personSearchResponse?.Success);
+        Assert.NotNull(personSearchResponse?.PersonDetails);
+        Assert.Equal("12345678901", personSearchResponse?.PersonDetails?.Ssn);
+        Assert.Equal("Normann", personSearchResponse?.PersonDetails?.LastName);
     }
 
     [Fact]
@@ -99,7 +98,7 @@ public class LookupPersonControllerTests : ApiTestBase
         var sendAsyncCalled = false;
         SendAsync = async message =>
         {
-            message.RequestUri!.PathAndQuery.Should().Be($"/register/api/v1/persons");
+            Assert.Equal($"/register/api/v1/persons", message.RequestUri!.PathAndQuery);
             sendAsyncCalled = true;
 
             var response = new HttpResponseMessage(HttpStatusCode.NotFound);
@@ -115,8 +114,8 @@ public class LookupPersonControllerTests : ApiTestBase
 
         HttpResponseMessage response = await client.PostAsync($"{Org}/{App}/api/v1/lookup/person", requestContent);
 
-        sendAsyncCalled.Should().BeTrue();
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        Assert.True(sendAsyncCalled);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         string responseContent = await response.Content.ReadAsStringAsync();
         OutputHelper.WriteLine(responseContent);
@@ -125,9 +124,9 @@ public class LookupPersonControllerTests : ApiTestBase
             _jsonSerializerOptions
         );
 
-        personSearchResponse.Should().NotBeNull();
-        personSearchResponse?.Success.Should().BeFalse();
-        personSearchResponse?.PersonDetails.Should().BeNull();
+        Assert.NotNull(personSearchResponse);
+        Assert.False(personSearchResponse?.Success);
+        Assert.Null(personSearchResponse?.PersonDetails);
     }
 
     [Fact]
@@ -138,7 +137,7 @@ public class LookupPersonControllerTests : ApiTestBase
         var sendAsyncCalled = false;
         SendAsync = async message =>
         {
-            message.RequestUri!.PathAndQuery.Should().Be($"/register/api/v1/persons");
+            Assert.Equal($"/register/api/v1/persons", message.RequestUri!.PathAndQuery);
             sendAsyncCalled = true;
 
             var response = new HttpResponseMessage(HttpStatusCode.Forbidden);
@@ -154,17 +153,17 @@ public class LookupPersonControllerTests : ApiTestBase
 
         HttpResponseMessage response = await client.PostAsync($"{Org}/{App}/api/v1/lookup/person", requestContent);
 
-        sendAsyncCalled.Should().BeTrue();
-        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        Assert.True(sendAsyncCalled);
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
 
         string responseContent = await response.Content.ReadAsStringAsync();
         OutputHelper.WriteLine(responseContent);
         var personSearchResponse = JsonSerializer.Deserialize<ProblemDetails>(responseContent, _jsonSerializerOptions);
 
-        personSearchResponse.Should().NotBeNull();
-        personSearchResponse?.Title.Should().BeEquivalentTo("Forbidden");
-        personSearchResponse?.Detail.Should().BeEquivalentTo("Access to the register is forbidden");
-        personSearchResponse?.Status.Should().Be(StatusCodes.Status403Forbidden);
+        Assert.NotNull(personSearchResponse);
+        Assert.Equal("Forbidden", personSearchResponse?.Title, ignoreCase: true);
+        Assert.Equal("Access to the register is forbidden", personSearchResponse?.Detail, ignoreCase: true);
+        Assert.Equal(StatusCodes.Status403Forbidden, personSearchResponse?.Status);
     }
 
     [Fact]
@@ -175,7 +174,7 @@ public class LookupPersonControllerTests : ApiTestBase
         var sendAsyncCalled = false;
         SendAsync = async message =>
         {
-            message.RequestUri!.PathAndQuery.Should().Be($"/register/api/v1/persons");
+            Assert.Equal($"/register/api/v1/persons", message.RequestUri!.PathAndQuery);
             sendAsyncCalled = true;
 
             var response = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
@@ -191,17 +190,17 @@ public class LookupPersonControllerTests : ApiTestBase
 
         HttpResponseMessage response = await client.PostAsync($"{Org}/{App}/api/v1/lookup/person", requestContent);
 
-        sendAsyncCalled.Should().BeTrue();
-        response.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+        Assert.True(sendAsyncCalled);
+        Assert.Equal(HttpStatusCode.TooManyRequests, response.StatusCode);
 
         string responseContent = await response.Content.ReadAsStringAsync();
         OutputHelper.WriteLine(responseContent);
         var personSearchResponse = JsonSerializer.Deserialize<ProblemDetails>(responseContent, _jsonSerializerOptions);
 
-        personSearchResponse.Should().NotBeNull();
-        personSearchResponse?.Title.Should().BeEquivalentTo("Too many requests");
-        personSearchResponse?.Detail.Should().BeEquivalentTo("Too many requests to the register");
-        personSearchResponse?.Status.Should().Be(StatusCodes.Status429TooManyRequests);
+        Assert.NotNull(personSearchResponse);
+        Assert.Equal("Too many requests", personSearchResponse?.Title, ignoreCase: true);
+        Assert.Equal("Too many requests to the register", personSearchResponse?.Detail, ignoreCase: true);
+        Assert.Equal(StatusCodes.Status429TooManyRequests, personSearchResponse?.Status);
     }
 
     [Fact]
@@ -212,7 +211,7 @@ public class LookupPersonControllerTests : ApiTestBase
         var sendAsyncCalled = false;
         SendAsync = message =>
         {
-            message.RequestUri!.PathAndQuery.Should().Be($"/register/api/v1/persons");
+            Assert.Equal($"/register/api/v1/persons", message.RequestUri!.PathAndQuery);
             sendAsyncCalled = true;
 
             throw new PlatformHttpException(HttpStatusCode.InternalServerError, "Error");
@@ -226,17 +225,17 @@ public class LookupPersonControllerTests : ApiTestBase
 
         HttpResponseMessage response = await client.PostAsync($"{Org}/{App}/api/v1/lookup/person", requestContent);
 
-        sendAsyncCalled.Should().BeTrue();
-        response.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
+        Assert.True(sendAsyncCalled);
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
 
         string responseContent = await response.Content.ReadAsStringAsync();
         OutputHelper.WriteLine(responseContent);
         var personSearchResponse = JsonSerializer.Deserialize<ProblemDetails>(responseContent, _jsonSerializerOptions);
 
-        personSearchResponse.Should().NotBeNull();
-        personSearchResponse?.Title.Should().BeEquivalentTo("Error when calling register");
-        personSearchResponse?.Detail.Should().BeEquivalentTo("Error");
-        personSearchResponse?.Status.Should().Be(StatusCodes.Status500InternalServerError);
+        Assert.NotNull(personSearchResponse);
+        Assert.Equal("Error when calling register", personSearchResponse?.Title, ignoreCase: true);
+        Assert.Equal("Error", personSearchResponse?.Detail, ignoreCase: true);
+        Assert.Equal(StatusCodes.Status500InternalServerError, personSearchResponse?.Status);
     }
 
     [Fact]
@@ -247,7 +246,7 @@ public class LookupPersonControllerTests : ApiTestBase
         var sendAsyncCalled = false;
         SendAsync = message =>
         {
-            message.RequestUri!.PathAndQuery.Should().Be($"/register/api/v1/persons");
+            Assert.Equal($"/register/api/v1/persons", message.RequestUri!.PathAndQuery);
             sendAsyncCalled = true;
 
             throw new Exception("General error");
@@ -261,19 +260,21 @@ public class LookupPersonControllerTests : ApiTestBase
 
         HttpResponseMessage response = await client.PostAsync($"{Org}/{App}/api/v1/lookup/person", requestContent);
 
-        sendAsyncCalled.Should().BeTrue();
-        response.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
+        Assert.True(sendAsyncCalled);
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
 
         string responseContent = await response.Content.ReadAsStringAsync();
         OutputHelper.WriteLine(responseContent);
         var personSearchResponse = JsonSerializer.Deserialize<ProblemDetails>(responseContent, _jsonSerializerOptions);
 
-        personSearchResponse.Should().NotBeNull();
-        personSearchResponse?.Title.Should().BeEquivalentTo("Error when calling the Person Register");
-        personSearchResponse
-            ?.Detail.Should()
-            .BeEquivalentTo("Something went wrong when calling the Person Register API.");
-        personSearchResponse?.Status.Should().Be(StatusCodes.Status500InternalServerError);
+        Assert.NotNull(personSearchResponse);
+        Assert.Equal("Error when calling the Person Register", personSearchResponse?.Title, ignoreCase: true);
+        Assert.Equal(
+            "Something went wrong when calling the Person Register API.",
+            personSearchResponse?.Detail,
+            ignoreCase: true
+        );
+        Assert.Equal(StatusCodes.Status500InternalServerError, personSearchResponse?.Status);
     }
 
     private HttpClient GetHttpClient()

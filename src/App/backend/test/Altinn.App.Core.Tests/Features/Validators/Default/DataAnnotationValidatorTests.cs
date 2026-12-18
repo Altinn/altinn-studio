@@ -5,7 +5,6 @@ using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Features.Validation.Default;
 using Altinn.App.Core.Models.Validation;
 using Altinn.Platform.Storage.Interface.Models;
-using FluentAssertions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -108,57 +107,57 @@ public class DataAnnotationValidatorTests : IClassFixture<DataAnnotationsTestFix
         var result = await _validator.ValidateFormData(instance, dataElement, data, null);
 
         // Assert
-        result.Should().NotBeNull();
-        result
-            .Should()
-            .BeEquivalentTo(
-                JsonSerializer.Deserialize<List<ValidationIssue>>(
-                    """
-                    [
-                      {
-                        "severity": 1,
-                        "instanceId": null,
-                        "dataElementId": null,
-                        "field": "range",
-                        "code": "The field RangeProperty must be between 1 and 10.",
-                        "description": "The field RangeProperty must be between 1 and 10.",
-                        "source": null,
-                        "customTextKey": "The field RangeProperty must be between 1 and 10."
-                      },
-                      {
-                        "severity": 1,
-                        "instanceId": null,
-                        "dataElementId": null,
-                        "field": "requiredProperty",
-                        "code": "The RequiredProperty field is required.",
-                        "description": "The RequiredProperty field is required.",
-                        "source": null,
-                        "customTextKey": "The RequiredProperty field is required."
-                      },
-                      {
-                        "severity": 1,
-                        "instanceId": null,
-                        "dataElementId": null,
-                        "field": "NestedProperty.range",
-                        "code": "The field RangeProperty must be between 1 and 10.",
-                        "description": "The field RangeProperty must be between 1 and 10.",
-                        "source": null,
-                        "customTextKey": "The field RangeProperty must be between 1 and 10."
-                      },
-                      {
-                        "severity": 1,
-                        "instanceId": null,
-                        "dataElementId": null,
-                        "field": "NestedProperty.requiredProperty",
-                        "code": "The RequiredProperty field is required.",
-                        "description": "The RequiredProperty field is required.",
-                        "source": null,
-                        "customTextKey": "The RequiredProperty field is required."
-                      }
-                    ]
-                    """
-                )
-            );
+        Assert.NotNull(result);
+        Assert.Equivalent(
+            JsonSerializer.Deserialize<List<ValidationIssue>>(
+                """
+                [
+                  {
+                    "severity": 1,
+                    "instanceId": null,
+                    "dataElementId": null,
+                    "field": "range",
+                    "code": "The field RangeProperty must be between 1 and 10.",
+                    "description": "The field RangeProperty must be between 1 and 10.",
+                    "source": null,
+                    "customTextKey": "The field RangeProperty must be between 1 and 10."
+                  },
+                  {
+                    "severity": 1,
+                    "instanceId": null,
+                    "dataElementId": null,
+                    "field": "requiredProperty",
+                    "code": "The RequiredProperty field is required.",
+                    "description": "The RequiredProperty field is required.",
+                    "source": null,
+                    "customTextKey": "The RequiredProperty field is required."
+                  },
+                  {
+                    "severity": 1,
+                    "instanceId": null,
+                    "dataElementId": null,
+                    "field": "NestedProperty.range",
+                    "code": "The field RangeProperty must be between 1 and 10.",
+                    "description": "The field RangeProperty must be between 1 and 10.",
+                    "source": null,
+                    "customTextKey": "The field RangeProperty must be between 1 and 10."
+                  },
+                  {
+                    "severity": 1,
+                    "instanceId": null,
+                    "dataElementId": null,
+                    "field": "NestedProperty.requiredProperty",
+                    "code": "The RequiredProperty field is required.",
+                    "description": "The RequiredProperty field is required.",
+                    "source": null,
+                    "customTextKey": "The RequiredProperty field is required."
+                  }
+                ]
+                """
+            ),
+            result,
+            strict: true
+        );
     }
 }
 

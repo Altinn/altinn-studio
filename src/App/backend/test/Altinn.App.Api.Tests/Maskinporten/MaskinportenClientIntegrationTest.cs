@@ -7,7 +7,6 @@ using Altinn.App.Core.Features.Maskinporten.Delegates;
 using Altinn.App.Core.Features.Maskinporten.Models;
 using Altinn.App.Core.Internal.ProvisionedSecrets;
 using Altinn.App.Core.Models;
-using FluentAssertions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -23,7 +22,7 @@ public class MaskinportenClientIntegrationTests
     public void ConfigureAppWebHost_AddsMaskinportenService()
     {
         var app = AppBuilder.Build();
-        app.Services.GetServices<IMaskinportenClient>().Should().HaveCount(1);
+        Assert.Single(app.Services.GetServices<IMaskinportenClient>());
     }
 
     [Fact]

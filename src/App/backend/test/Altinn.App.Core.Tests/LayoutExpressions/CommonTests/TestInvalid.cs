@@ -1,11 +1,11 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Altinn.App.Core.Internal.Expressions;
 using Altinn.App.Core.Internal.Texts;
 using Altinn.App.Core.Models.Layout;
 using Altinn.App.Core.Tests.LayoutExpressions.TestUtilities;
 using Altinn.App.Core.Tests.TestUtils;
 using Altinn.Platform.Storage.Interface.Models;
-using FluentAssertions;
 using Moq;
 using Xunit.Abstractions;
 
@@ -65,7 +65,10 @@ public class TestInvalid
                 await test.GetContextOrNull(state)
             );
         };
-        (await act.Should().ThrowAsync<Exception>()).WithMessage(testCase.ExpectsFailure + "*");
+        var exception = await Assert.ThrowsAnyAsync<Exception>(act);
+        // The expected message is a pattern where * matches any text, and the message may continue after it
+        var pattern = "^" + string.Join(".*", (testCase.ExpectsFailure + "*").Split('*').Select(Regex.Escape)) + "$";
+        Assert.Matches(new Regex(pattern, RegexOptions.Singleline), exception.Message);
     }
 
     private static async Task<InvalidTestCase> LoadData(string testName, string folder)

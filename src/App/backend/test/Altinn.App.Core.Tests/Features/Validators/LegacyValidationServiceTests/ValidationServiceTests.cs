@@ -12,7 +12,6 @@ using Altinn.App.Core.Internal.Validation;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Validation;
 using Altinn.Platform.Storage.Interface.Models;
-using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
@@ -288,7 +287,7 @@ public sealed class ValidationServiceTests : IDisposable
         {
             return;
         }
-        issues.Should().AllSatisfy(i => i.Source.Should().NotBeNull());
+        Assert.All(issues, i => Assert.NotNull(i.Source));
     }
 
     private void SourcePropertyIsSet(List<ValidationIssueWithSource> result)
@@ -333,7 +332,7 @@ public sealed class ValidationServiceTests : IDisposable
         var validatorService = serviceProvider.GetRequiredService<IValidationService>();
 
         var resultTask = await validatorService.ValidateInstanceAtTask(_dataAccessor, DefaultTaskId, null, null);
-        resultTask.Should().BeEmpty();
+        Assert.Empty(resultTask);
     }
 
     [Fact]
@@ -391,8 +390,8 @@ public sealed class ValidationServiceTests : IDisposable
             null
         );
 
-        result.Should().ContainSingle(p => p.Source == "specificValidator").Which.Issues.Should().HaveCount(0);
-        result.Should().HaveCount(1);
+        Assert.Empty(Assert.Single(result, p => p.Source == "specificValidator").Issues);
+        Assert.Single(result);
         SourcePropertyIsSet(result);
     }
 
@@ -454,21 +453,15 @@ public sealed class ValidationServiceTests : IDisposable
             dataElementChanges,
             null
         );
-        resultData
-            .Should()
-            .ContainSingle(p => p.Source == "specificValidator")
-            .Which.Issues.Should()
-            .ContainSingle()
-            .Which.CustomTextKey.Should()
-            .Be("NameNotOla");
-        resultData
-            .Should()
-            .ContainSingle(p => p.Source == "alwaysUsedValidator")
-            .Which.Issues.Should()
-            .ContainSingle()
-            .Which.CustomTextKey.Should()
-            .Be("AlwaysNameNotOla");
-        resultData.Should().HaveCount(2);
+        Assert.Equal(
+            "NameNotOla",
+            Assert.Single(Assert.Single(resultData, p => p.Source == "specificValidator").Issues).CustomTextKey
+        );
+        Assert.Equal(
+            "AlwaysNameNotOla",
+            Assert.Single(Assert.Single(resultData, p => p.Source == "alwaysUsedValidator").Issues).CustomTextKey
+        );
+        Assert.Equal(2, resultData.Count);
         SourcePropertyIsSet(resultData);
     }
 
@@ -535,37 +528,31 @@ public sealed class ValidationServiceTests : IDisposable
 
         var taskResult = await validationService.ValidateInstanceAtTask(dataAccessor, DefaultTaskId, null, null);
 
-        taskResult
-            .Should()
-            .Contain(i => i.Code == "task_validator")
-            .Which.Severity.Should()
-            .Be(ValidationIssueSeverity.Error);
-        taskResult
-            .Should()
-            .Contain(i => i.Code == "task_validator_always")
-            .Which.Severity.Should()
-            .Be(ValidationIssueSeverity.Error);
-        taskResult
-            .Should()
-            .Contain(i => i.Code == "data_element_validator")
-            .Which.Severity.Should()
-            .Be(ValidationIssueSeverity.Error);
-        taskResult
-            .Should()
-            .Contain(i => i.Code == "data_element_validator_always")
-            .Which.Severity.Should()
-            .Be(ValidationIssueSeverity.Error);
-        taskResult
-            .Should()
-            .Contain(i => i.Code == "form_data_validator")
-            .Which.Severity.Should()
-            .Be(ValidationIssueSeverity.Error);
-        taskResult
-            .Should()
-            .Contain(i => i.Code == "form_data_validator_always")
-            .Which.Severity.Should()
-            .Be(ValidationIssueSeverity.Error);
-        taskResult.Should().HaveCount(6);
+        Assert.Equal(
+            ValidationIssueSeverity.Error,
+            Assert.Single(taskResult, i => i.Code == "task_validator").Severity
+        );
+        Assert.Equal(
+            ValidationIssueSeverity.Error,
+            Assert.Single(taskResult, i => i.Code == "task_validator_always").Severity
+        );
+        Assert.Equal(
+            ValidationIssueSeverity.Error,
+            Assert.Single(taskResult, i => i.Code == "data_element_validator").Severity
+        );
+        Assert.Equal(
+            ValidationIssueSeverity.Error,
+            Assert.Single(taskResult, i => i.Code == "data_element_validator_always").Severity
+        );
+        Assert.Equal(
+            ValidationIssueSeverity.Error,
+            Assert.Single(taskResult, i => i.Code == "form_data_validator").Severity
+        );
+        Assert.Equal(
+            ValidationIssueSeverity.Error,
+            Assert.Single(taskResult, i => i.Code == "form_data_validator_always").Severity
+        );
+        Assert.Equal(6, taskResult.Count);
         SourcePropertyIsSet(taskResult);
     }
 
@@ -592,7 +579,7 @@ public sealed class ValidationServiceTests : IDisposable
 
         var result = await validationService.ValidateInstanceAtTask(_dataAccessor, DefaultTaskId, null, null);
 
-        result.Should().BeEmpty();
+        Assert.Empty(result);
     }
 
     public void Dispose()

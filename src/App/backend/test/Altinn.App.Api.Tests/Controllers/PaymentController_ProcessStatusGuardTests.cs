@@ -6,7 +6,6 @@ using Altinn.App.Core.Internal.Process.Elements;
 using Altinn.App.Core.Internal.Process.Elements.AltinnExtensionProperties;
 using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Platform.Storage.Interface.Models;
-using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Moq;
@@ -86,8 +85,8 @@ public sealed class PaymentControllerProcessStatusGuardTests : ApiTestBase
                 response,
                 System.Net.HttpStatusCode.OK
             );
-            paymentInformation.TaskId.Should().Be("Task_1");
-            paymentInformation.Status.Should().Be(PaymentStatus.Paid);
+            Assert.Equal("Task_1", paymentInformation.TaskId);
+            Assert.Equal(PaymentStatus.Paid, paymentInformation.Status);
             paymentService.Verify(
                 service =>
                     service.CheckPaymentStatus(
@@ -101,7 +100,7 @@ public sealed class PaymentControllerProcessStatusGuardTests : ApiTestBase
             );
             paymentService.VerifyNoOtherCalls();
             Instance after = await TestData.GetInstance(Org, App, InstanceOwnerPartyId, instanceGuid);
-            after.Data.Should().BeEquivalentTo(before.Data);
+            Assert.Equivalent(before.Data, after.Data, strict: true);
         }
         finally
         {
@@ -167,7 +166,7 @@ public sealed class PaymentControllerProcessStatusGuardTests : ApiTestBase
                 $"{Org}/{App}/instances/{InstanceOwnerPartyId}/{instanceGuid}/payment?taskId={historicalTaskId}"
             );
 
-            response.Should().HaveStatusCode(System.Net.HttpStatusCode.OK);
+            Assert.Equal(System.Net.HttpStatusCode.OK, response.StatusCode);
             paymentService.Verify(
                 service =>
                     service.CheckPaymentStatus(

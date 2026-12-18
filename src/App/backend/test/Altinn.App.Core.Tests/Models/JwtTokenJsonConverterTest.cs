@@ -1,7 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Altinn.App.Core.Models;
-using FluentAssertions;
 
 namespace Altinn.App.Core.Tests.Models;
 
@@ -32,7 +31,7 @@ public class JwtTokenJsonConverterTest
 
         // Assert
         Assert.NotNull(result);
-        result.Value.Should().Be(_token);
+        Assert.Equal(_token, result.Value);
     }
 
     [Fact]
@@ -46,6 +45,6 @@ public class JwtTokenJsonConverterTest
 
         // Assert
         Assert.NotNull(result);
-        result.Should().MatchRegex($"\"Value\":*.\"{TokenString}\"");
+        Assert.Matches($"\"Value\":*.\"{TokenString}\"", result);
     }
 }

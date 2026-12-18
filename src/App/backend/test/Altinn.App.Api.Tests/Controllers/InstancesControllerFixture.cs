@@ -29,7 +29,6 @@ using Altinn.App.Core.Internal.Validation;
 using Altinn.App.Core.Internal.WorkflowEngine;
 using Altinn.Common.PEP.Interfaces;
 using Altinn.Platform.Storage.Interface.Models;
-using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -74,7 +73,7 @@ internal sealed record InstancesControllerFixture(IServiceProvider ServiceProvid
         string query = language is null ? "" : $"?language={Uri.EscapeDataString(language)}";
         using var createResponse = await client.PostAsync($"{org}/{app}/instances/create{query}", content);
         var createResponseContent = await createResponse.Content.ReadAsStringAsync();
-        createResponse.StatusCode.Should().Be(HttpStatusCode.Created, createResponseContent);
+        Assert.True(createResponse.StatusCode == HttpStatusCode.Created, createResponseContent);
 
         var createResponseParsed = JsonSerializer.Deserialize<InstanceResponse>(
             createResponseContent,
@@ -84,7 +83,7 @@ internal sealed record InstancesControllerFixture(IServiceProvider ServiceProvid
 
         // Verify Data id
         var instanceId = createResponseParsed.Id;
-        instanceId.Should().NotBeNullOrWhiteSpace();
+        Assert.False(string.IsNullOrWhiteSpace(instanceId));
         return (createResponseParsed, createResponseContent);
     }
 

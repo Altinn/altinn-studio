@@ -1,6 +1,5 @@
 #nullable disable
 using Altinn.App.Core.Models;
-using FluentAssertions;
 
 namespace Altinn.App.PlatformServices.Tests.Models;
 
@@ -33,7 +32,7 @@ public class InstanceIdentifierTests
         Assert.Equal(expectedInstanceOwnerId, instanceIdentifier.InstanceOwnerPartyId);
         Assert.Equal(expectedInstanceGuid, instanceIdentifier.InstanceGuid);
         Assert.Equal($"{expectedInstanceOwnerId}/{expectedInstanceGuid}", instanceIdentifier.GetInstanceId());
-        instanceIdentifier.IsNoInstance.Should().BeFalse();
+        Assert.False(instanceIdentifier.IsNoInstance);
     }
 
     [Fact]
@@ -43,7 +42,7 @@ public class InstanceIdentifierTests
 
         Action action = () => InstanceIdentifier.CreateFromUrl(url);
 
-        action.Should().Throw<ArgumentException>();
+        Assert.ThrowsAny<ArgumentException>(action);
     }
 
     [Theory]
@@ -52,8 +51,8 @@ public class InstanceIdentifierTests
     {
         var instanceIdentifier = new InstanceIdentifier(expectedInstanceOwnerId, expectedInstanceGuid);
 
-        instanceIdentifier.GetInstanceId().Should().Be($"{expectedInstanceOwnerId}/{expectedInstanceGuid}");
-        instanceIdentifier.IsNoInstance.Should().BeFalse();
+        Assert.Equal($"{expectedInstanceOwnerId}/{expectedInstanceGuid}", instanceIdentifier.GetInstanceId());
+        Assert.False(instanceIdentifier.IsNoInstance);
     }
 
     [Fact]
@@ -63,11 +62,11 @@ public class InstanceIdentifierTests
 
         var instanceIdentifier = new InstanceIdentifier(instanceId);
 
-        instanceIdentifier.InstanceOwnerPartyId.Should().Be(512345);
-        instanceIdentifier.InstanceGuid.Should().Be("2539cacc-1f49-4852-907b-d184e7285a60");
-        instanceIdentifier.GetInstanceId().Should().Be("512345/2539cacc-1f49-4852-907b-d184e7285a60");
-        instanceIdentifier.ToString().Should().Be("512345/2539cacc-1f49-4852-907b-d184e7285a60");
-        instanceIdentifier.IsNoInstance.Should().BeFalse();
+        Assert.Equal(512345, instanceIdentifier.InstanceOwnerPartyId);
+        Assert.Equal(Guid.Parse("2539cacc-1f49-4852-907b-d184e7285a60"), instanceIdentifier.InstanceGuid);
+        Assert.Equal("512345/2539cacc-1f49-4852-907b-d184e7285a60", instanceIdentifier.GetInstanceId());
+        Assert.Equal("512345/2539cacc-1f49-4852-907b-d184e7285a60", instanceIdentifier.ToString());
+        Assert.False(instanceIdentifier.IsNoInstance);
     }
 
     [Fact]
@@ -75,7 +74,7 @@ public class InstanceIdentifierTests
     {
         var instanceIdentifier = InstanceIdentifier.NoInstance;
 
-        instanceIdentifier.IsNoInstance.Should().BeTrue();
+        Assert.True(instanceIdentifier.IsNoInstance);
     }
 
     [Fact]

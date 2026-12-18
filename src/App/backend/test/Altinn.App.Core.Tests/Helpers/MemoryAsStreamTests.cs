@@ -1,5 +1,4 @@
 using Altinn.App.Core.Helpers;
-using FluentAssertions;
 
 namespace Altinn.App.Core.Tests.Helpers;
 
@@ -76,7 +75,7 @@ public class MemoryAsStreamTests
         do
         {
             byte read = chunkedReader.ReadByte();
-            bytes[bytesRead].Should().Be(read, $"Mismatch at position {bytesRead}");
+            Assert.True(bytes[bytesRead] == read, $"Mismatch at position {bytesRead}");
         } while (++bytesRead < bytes.Length);
     }
 
@@ -103,10 +102,10 @@ public class MemoryAsStreamTests
         while (bytesRead < bytes.Length)
         {
             int read = stream.Read(buffer, 0, buffer.Length);
-            read.Should().BeLessOrEqualTo(chunkSize);
+            Assert.True(read <= chunkSize);
             for (int i = 0; i < read; i++)
             {
-                bytes[bytesRead].Should().Be(buffer[i], $"Mismatch at position {bytesRead}");
+                Assert.True(bytes[bytesRead] == buffer[i], $"Mismatch at position {bytesRead}");
                 bytesRead++;
             }
         }

@@ -9,7 +9,6 @@ using Altinn.App.Core.Features.Correspondence.Models;
 using Altinn.App.Core.Features.Maskinporten;
 using Altinn.App.Core.Features.Maskinporten.Models;
 using Altinn.App.Core.Models;
-using FluentAssertions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
@@ -65,9 +64,9 @@ public class CorrespondenceClientTests
 
         // Assert
         Assert.NotNull(result);
-        result.AttachmentIds.Should().ContainSingle("25b87c22-e7cc-4c07-95eb-9afa32e3ee7b");
-        result.Correspondences.Should().HaveCount(1);
-        result.Correspondences[0].CorrespondenceId.Should().Be("cf7a4a9f-45ce-46b9-b110-4f263b395842");
+        Assert.Single(result.AttachmentIds!);
+        Assert.Single(result.Correspondences);
+        Assert.Equal(Guid.Parse("cf7a4a9f-45ce-46b9-b110-4f263b395842"), result.Correspondences[0].CorrespondenceId);
     }
 
     [Fact]
@@ -111,14 +110,14 @@ public class CorrespondenceClientTests
 
         // Assert
         Assert.NotNull(result);
-        result.StatusHistory.Should().HaveCount(1);
-        result.StatusHistory.First().Status.Should().Be(CorrespondenceStatus.Published);
-        result.Recipient.Should().Be("urn:altinn:organization:identifier-no:213872702");
-        result.CorrespondenceId.Should().Be(Guid.Parse("94fa9dd9-734e-4712-9d49-4018aeb1a5dc"));
-        result.ResourceId.Should().Be("test-resource-id");
-        result.Sender.Should().Be(OrganizationNumber.Parse("991825827"));
-        result.SendersReference.Should().Be("1234");
-        result.IsConfirmationNeeded.Should().BeTrue();
+        Assert.Single(result.StatusHistory);
+        Assert.Equal(CorrespondenceStatus.Published, result.StatusHistory.First().Status);
+        Assert.Equal("urn:altinn:organization:identifier-no:213872702", result.Recipient);
+        Assert.Equal(Guid.Parse("94fa9dd9-734e-4712-9d49-4018aeb1a5dc"), result.CorrespondenceId);
+        Assert.Equal("test-resource-id", result.ResourceId);
+        Assert.Equal(OrganizationNumber.Parse("991825827"), result.Sender);
+        Assert.Equal("1234", result.SendersReference);
+        Assert.True(result.IsConfirmationNeeded);
     }
 
     [Theory]
@@ -165,8 +164,8 @@ public class CorrespondenceClientTests
         };
 
         // Assert
-        await send.Should().ThrowAsync<CorrespondenceRequestException>();
-        await getStatus.Should().ThrowAsync<CorrespondenceRequestException>();
+        await Assert.ThrowsAnyAsync<CorrespondenceRequestException>(send);
+        await Assert.ThrowsAnyAsync<CorrespondenceRequestException>(getStatus);
     }
 
     [Fact]
@@ -198,13 +197,10 @@ public class CorrespondenceClientTests
         };
 
         // Assert
-        await send.Should()
-            .ThrowAsync<CorrespondenceRequestException>()
-            .WithInnerExceptionExactly(typeof(CorrespondenceRequestException));
-        await getStatus
-            .Should()
-            .ThrowAsync<CorrespondenceRequestException>()
-            .WithInnerExceptionExactly(typeof(CorrespondenceRequestException));
+        var sendException = await Assert.ThrowsAnyAsync<CorrespondenceRequestException>(send);
+        Assert.IsType<CorrespondenceRequestException>(sendException.InnerException);
+        var getStatusException = await Assert.ThrowsAnyAsync<CorrespondenceRequestException>(getStatus);
+        Assert.IsType<CorrespondenceRequestException>(getStatusException.InnerException);
     }
 
     [Fact]
@@ -231,13 +227,10 @@ public class CorrespondenceClientTests
         };
 
         // Assert
-        await send.Should()
-            .ThrowAsync<CorrespondenceRequestException>()
-            .WithInnerExceptionExactly(typeof(HttpRequestException));
-        await getStatus
-            .Should()
-            .ThrowAsync<CorrespondenceRequestException>()
-            .WithInnerExceptionExactly(typeof(HttpRequestException));
+        var sendException = await Assert.ThrowsAnyAsync<CorrespondenceRequestException>(send);
+        Assert.IsType<HttpRequestException>(sendException.InnerException);
+        var getStatusException = await Assert.ThrowsAnyAsync<CorrespondenceRequestException>(getStatus);
+        Assert.IsType<HttpRequestException>(getStatusException.InnerException);
     }
 
     [Fact]
@@ -252,9 +245,9 @@ public class CorrespondenceClientTests
         var missingRequest = () => new SendCorrespondencePayload(null!, CorrespondenceAuthenticationMethod.Default());
 
         // Assert
-        send.Should().Throw<ArgumentNullException>().WithParameterName("authenticationMethod");
-        getStatus.Should().Throw<ArgumentNullException>().WithParameterName("authenticationMethod");
-        missingRequest.Should().Throw<ArgumentNullException>().WithParameterName("request");
+        Assert.Equal("authenticationMethod", Assert.ThrowsAny<ArgumentNullException>(send).ParamName);
+        Assert.Equal("authenticationMethod", Assert.ThrowsAny<ArgumentNullException>(getStatus).ParamName);
+        Assert.Equal("request", Assert.ThrowsAny<ArgumentNullException>(missingRequest).ParamName);
     }
 
     // csharpier-ignore
@@ -381,7 +374,7 @@ public class CorrespondenceClientTests
 
         // Assert
         Assert.NotNull(result);
-        result.Correspondences.Should().HaveCount(1);
+        Assert.Single(result.Correspondences);
         mockHttpClient.Verify(
             c => c.SendAsync(It.IsAny<HttpRequestMessage>(), It.IsAny<CancellationToken>()),
             Times.Exactly(4)
@@ -427,7 +420,7 @@ public class CorrespondenceClientTests
         Func<Task> act = () => fixture.CorrespondenceClient.Send(PayloadFactory.Send(withAttachment: true));
 
         // Assert
-        await act.Should().ThrowAsync<CorrespondenceRequestException>();
+        await Assert.ThrowsAnyAsync<CorrespondenceRequestException>(act);
     }
 
     [Fact]
@@ -469,7 +462,7 @@ public class CorrespondenceClientTests
         Func<Task> act = () => fixture.CorrespondenceClient.Send(PayloadFactory.Send(withAttachment: true));
 
         // Assert
-        await act.Should().ThrowAsync<CorrespondenceRequestException>();
+        await Assert.ThrowsAnyAsync<CorrespondenceRequestException>(act);
     }
 
     private sealed record Fixture(WebApplication App) : IAsyncDisposable

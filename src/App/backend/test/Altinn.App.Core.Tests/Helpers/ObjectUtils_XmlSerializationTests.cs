@@ -4,7 +4,6 @@ using System.Text.Json.Serialization;
 using System.Xml.Serialization;
 using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Helpers.Serialization;
-using FluentAssertions;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.Extensions.Logging;
 using Moq;
@@ -141,7 +140,7 @@ public class ObjectUtils_XmlSerializationTests(ITestOutputHelper _output)
 
         ObjectUtils.PrepareModelForXmlStorage(test);
 
-        test.NormalString.Should().Be(output);
+        Assert.Equal(output, test.NormalString);
     }
 
     [Theory]
@@ -169,7 +168,7 @@ public class ObjectUtils_XmlSerializationTests(ITestOutputHelper _output)
 
         // Deserialize
         var deserialized = modelSerializer.DeserializeXml(serialized.Span, typeof(YttersteObjekt));
-        var testResult = deserialized.Should().BeOfType<YttersteObjekt>().Which;
+        var testResult = Assert.IsType<YttersteObjekt>(deserialized);
 
         return testResult;
     }
@@ -192,12 +191,12 @@ public class ObjectUtils_XmlSerializationTests(ITestOutputHelper _output)
         if (value is null)
         {
             // JsonSerialization does not set the parent object aarets2 to null, so we do that manually for all test cases to work
-            testResult.StringMedOrid.Should().NotBeNull();
-            testResult.StringMedOrid!.value.Should().BeNull();
+            Assert.NotNull(testResult.StringMedOrid);
+            Assert.Null(testResult.StringMedOrid!.value);
             testResult.StringMedOrid = null;
-            var child = testResult.Children.Should().ContainSingle().Which;
-            child.StringMedOrid.Should().NotBeNull();
-            child.StringMedOrid!.value.Should().BeNull();
+            var child = Assert.Single(testResult.Children!);
+            Assert.NotNull(child.StringMedOrid);
+            Assert.Null(child.StringMedOrid!.value);
             child.StringMedOrid = null;
         }
 
@@ -220,48 +219,48 @@ public class ObjectUtils_XmlSerializationTests(ITestOutputHelper _output)
             },
         };
 
-        test.DecimalMedOrid.Should().BeNull();
-        test.StringMedOrid.Should().NotBeNull();
-        test.StringMedOrid!.value.Should().Be(value);
-        test.StringMedOrid.orid.Should().Be("30321");
-        var child = test.Children.Should().ContainSingle().Which;
-        child.DecimalMedOrid.Should().BeNull();
-        child.StringMedOrid.Should().NotBeNull();
-        child.StringMedOrid!.value.Should().Be(value);
-        child.StringMedOrid.orid.Should().Be("30321");
-        child.NormalString.Should().Be(value);
+        Assert.Null(test.DecimalMedOrid);
+        Assert.NotNull(test.StringMedOrid);
+        Assert.Equal(value, test.StringMedOrid!.value);
+        Assert.Equal("30321", test.StringMedOrid.orid);
+        var child = Assert.Single(test.Children);
+        Assert.Null(child.DecimalMedOrid);
+        Assert.NotNull(child.StringMedOrid);
+        Assert.Equal(value, child.StringMedOrid!.value);
+        Assert.Equal("30321", child.StringMedOrid.orid);
+        Assert.Equal(value, child.NormalString);
         return test;
     }
 
     private static void AssertObject(YttersteObjekt test, string? normalValue, string? xmlTextValue)
     {
-        test.DecimalMedOrid.Should().BeNull();
+        Assert.Null(test.DecimalMedOrid);
         if (xmlTextValue is null)
         {
-            test.StringMedOrid.Should().BeNull();
+            Assert.Null(test.StringMedOrid);
         }
         else
         {
-            test.StringMedOrid.Should().NotBeNull();
-            test.StringMedOrid!.value.Should().Be(xmlTextValue);
-            test.StringMedOrid.orid.Should().Be("30321");
+            Assert.NotNull(test.StringMedOrid);
+            Assert.Equal(xmlTextValue, test.StringMedOrid!.value);
+            Assert.Equal("30321", test.StringMedOrid.orid);
         }
 
-        test.NormalString.Should().Be(normalValue);
-        var child = test.Children.Should().ContainSingle().Which;
-        child.DecimalMedOrid.Should().BeNull();
+        Assert.Equal(normalValue, test.NormalString);
+        var child = Assert.Single(test.Children!);
+        Assert.Null(child.DecimalMedOrid);
         if (xmlTextValue is null)
         {
-            child.StringMedOrid.Should().BeNull();
+            Assert.Null(child.StringMedOrid);
         }
         else
         {
-            child.StringMedOrid.Should().NotBeNull();
-            child.StringMedOrid!.value.Should().Be(xmlTextValue);
-            child.StringMedOrid.orid.Should().Be("30321");
+            Assert.NotNull(child.StringMedOrid);
+            Assert.Equal(xmlTextValue, child.StringMedOrid!.value);
+            Assert.Equal("30321", child.StringMedOrid.orid);
         }
 
-        child.NormalString.Should().Be(normalValue);
+        Assert.Equal(normalValue, child.NormalString);
     }
 
     [Theory]
@@ -306,12 +305,12 @@ public class ObjectUtils_XmlSerializationTests(ITestOutputHelper _output)
         if (value is null)
         {
             // JsonSerialization does not set the parent object StringMedOrid to null, so we do that manually for all test cases to work
-            testResult.DecimalMedOrid.Should().NotBeNull();
-            testResult.DecimalMedOrid!.valueNullable.Should().BeNull();
+            Assert.NotNull(testResult.DecimalMedOrid);
+            Assert.Null(testResult.DecimalMedOrid!.valueNullable);
             testResult.DecimalMedOrid = null;
-            var child = testResult.Children.Should().ContainSingle().Which;
-            child.DecimalMedOrid.Should().NotBeNull();
-            child.DecimalMedOrid!.valueNullable.Should().BeNull();
+            var child = Assert.Single(testResult.Children!);
+            Assert.NotNull(child.DecimalMedOrid);
+            Assert.Null(child.DecimalMedOrid!.valueNullable);
             child.DecimalMedOrid = null;
         }
 
@@ -336,53 +335,53 @@ public class ObjectUtils_XmlSerializationTests(ITestOutputHelper _output)
             },
         };
 
-        test.StringMedOrid.Should().BeNull();
-        test.DecimalMedOrid.Should().NotBeNull();
-        test.DecimalMedOrid!.valueNullable.Should().Be(value);
-        test.DecimalMedOrid.orid.Should().Be("30320");
-        test.Decimal.Should().Be(value ?? default);
-        test.NullableDecimal.Should().Be(value);
-        var child = test.Children.Should().ContainSingle().Which;
-        child.StringMedOrid.Should().BeNull();
-        child.DecimalMedOrid.Should().NotBeNull();
-        child.DecimalMedOrid!.valueNullable.Should().Be(value);
-        child.DecimalMedOrid.orid.Should().Be("30320");
-        child.Decimal.Should().Be(value ?? default);
-        child.NullableDecimal.Should().Be(value);
+        Assert.Null(test.StringMedOrid);
+        Assert.NotNull(test.DecimalMedOrid);
+        Assert.Equal(value, test.DecimalMedOrid!.valueNullable);
+        Assert.Equal("30320", test.DecimalMedOrid.orid);
+        Assert.Equal(value ?? default, test.Decimal);
+        Assert.Equal(value, test.NullableDecimal);
+        var child = Assert.Single(test.Children);
+        Assert.Null(child.StringMedOrid);
+        Assert.NotNull(child.DecimalMedOrid);
+        Assert.Equal(value, child.DecimalMedOrid!.valueNullable);
+        Assert.Equal("30320", child.DecimalMedOrid.orid);
+        Assert.Equal(value ?? default, child.Decimal);
+        Assert.Equal(value, child.NullableDecimal);
         return test;
     }
 
     private static void AssertObject(YttersteObjekt test, decimal? value)
     {
-        test.StringMedOrid.Should().BeNull();
+        Assert.Null(test.StringMedOrid);
         if (value is null)
         {
-            test.DecimalMedOrid.Should().BeNull();
+            Assert.Null(test.DecimalMedOrid);
         }
         else
         {
-            test.DecimalMedOrid.Should().NotBeNull();
-            test.DecimalMedOrid!.valueNullable.Should().Be(value);
-            test.DecimalMedOrid.orid.Should().Be("30320");
+            Assert.NotNull(test.DecimalMedOrid);
+            Assert.Equal(value, test.DecimalMedOrid!.valueNullable);
+            Assert.Equal("30320", test.DecimalMedOrid.orid);
         }
 
-        test.Decimal.Should().Be(value ?? default);
-        test.NullableDecimal.Should().Be(value);
-        var child = test.Children.Should().ContainSingle().Which;
-        child.StringMedOrid.Should().BeNull();
+        Assert.Equal(value ?? default, test.Decimal);
+        Assert.Equal(value, test.NullableDecimal);
+        var child = Assert.Single(test.Children!);
+        Assert.Null(child.StringMedOrid);
         if (value is null)
         {
-            child.DecimalMedOrid.Should().BeNull();
+            Assert.Null(child.DecimalMedOrid);
         }
         else
         {
-            child.DecimalMedOrid.Should().NotBeNull();
-            child.DecimalMedOrid!.valueNullable.Should().Be(value);
-            child.DecimalMedOrid.orid.Should().Be("30320");
+            Assert.NotNull(child.DecimalMedOrid);
+            Assert.Equal(value, child.DecimalMedOrid!.valueNullable);
+            Assert.Equal("30320", child.DecimalMedOrid.orid);
         }
 
-        child.Decimal.Should().Be(value ?? default);
-        child.NullableDecimal.Should().Be(value);
+        Assert.Equal(value ?? default, child.Decimal);
+        Assert.Equal(value, child.NullableDecimal);
     }
 
     [Fact]
@@ -397,18 +396,18 @@ public class ObjectUtils_XmlSerializationTests(ITestOutputHelper _output)
             Decimal = 1234567890,
         };
 
-        test.DecimalMedOrid.Should().NotBeNull();
-        test.StringMedOrid.Should().NotBeNull();
-        test.NormalString.Should().NotBeNull();
-        test.NullableDecimal.Should().NotBeNull();
-        test.Decimal.Should().NotBe(0);
+        Assert.NotNull(test.DecimalMedOrid);
+        Assert.NotNull(test.StringMedOrid);
+        Assert.NotNull(test.NormalString);
+        Assert.NotNull(test.NullableDecimal);
+        Assert.NotEqual(0, test.Decimal);
 
         ObjectUtils.PrepareModelForXmlStorage(test);
 
-        test.DecimalMedOrid.Should().BeNull();
-        test.StringMedOrid.Should().BeNull();
-        test.NormalString.Should().BeNull();
-        test.NullableDecimal.Should().BeNull();
-        test.Decimal.Should().Be(default);
+        Assert.Null(test.DecimalMedOrid);
+        Assert.Null(test.StringMedOrid);
+        Assert.Null(test.NormalString);
+        Assert.Null(test.NullableDecimal);
+        Assert.Equal(default, test.Decimal);
     }
 }

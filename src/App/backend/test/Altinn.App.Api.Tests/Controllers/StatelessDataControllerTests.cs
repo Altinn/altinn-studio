@@ -15,7 +15,6 @@ using Altinn.Authorization.ABAC.Xacml;
 using Altinn.Authorization.ABAC.Xacml.JsonProfile;
 using Altinn.Common.PEP.Interfaces;
 using Altinn.Platform.Storage.Interface.Models;
-using FluentAssertions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -86,11 +85,10 @@ public class StatelessDataControllerTests
         );
 
         // Assert
-        result
-            .Should()
-            .BeOfType<BadRequestObjectResult>()
-            .Which.Value.Should()
-            .Be($"Invalid dataType {string.Empty} provided. Please provide a valid dataType as query parameter.");
+        Assert.Equal(
+            $"Invalid dataType {string.Empty} provided. Please provide a valid dataType as query parameter.",
+            Assert.IsType<BadRequestObjectResult>(result).Value
+        );
         fixture.Mock<IDataProcessor>().VerifyNoOtherCalls();
         fixture.Mock<IAppResources>().VerifyNoOtherCalls();
         fixture.Mock<IPrefill>().VerifyNoOtherCalls();
@@ -118,11 +116,10 @@ public class StatelessDataControllerTests
         );
 
         // Assert
-        result
-            .Should()
-            .BeOfType<BadRequestObjectResult>()
-            .Which.Value.Should()
-            .Be($"Invalid dataType {dataType} provided. Please provide a valid dataType as query parameter.");
+        Assert.Equal(
+            $"Invalid dataType {dataType} provided. Please provide a valid dataType as query parameter.",
+            Assert.IsType<BadRequestObjectResult>(result).Value
+        );
         fixture.Mock<IAppResources>().Verify(x => x.GetClassRefForLogicDataType(dataType), Times.Once);
         fixture.Mock<IAppResources>().VerifyNoOtherCalls();
         fixture.Mock<IDataProcessor>().VerifyNoOtherCalls();
@@ -185,8 +182,8 @@ public class StatelessDataControllerTests
         var responseText = await response.Content.ReadAsStringAsync();
 
         // Assert
-        response.StatusCode.Should().Be(System.Net.HttpStatusCode.BadRequest);
-        responseText.Should().Contain("Invalid party header.");
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("Invalid party header.", responseText);
     }
 
     [Fact]
@@ -214,7 +211,7 @@ public class StatelessDataControllerTests
         var response = await client.SendAsync(request);
 
         // Assert
-        response.StatusCode.Should().Be(System.Net.HttpStatusCode.Forbidden);
+        Assert.Equal(System.Net.HttpStatusCode.Forbidden, response.StatusCode);
     }
 
     [Fact]
@@ -240,9 +237,9 @@ public class StatelessDataControllerTests
         );
 
         // Assert
-        var response = result.Should().BeOfType<BadRequestObjectResult>().Which;
-        response.StatusCode.Should().Be(400);
-        response.Value.Should().BeOfType<string>().Which.Should().Contain("Invalid party header.");
+        var response = Assert.IsType<BadRequestObjectResult>(result);
+        Assert.Equal(400, response.StatusCode);
+        Assert.Contains("Invalid party header.", Assert.IsType<string>(response.Value));
         fixture.Mock<IAppResources>().Verify(x => x.GetClassRefForLogicDataType(dataType), Times.Once);
         fixture.Mock<IAppResources>().VerifyNoOtherCalls();
         fixture.Mock<IDataProcessor>().VerifyNoOtherCalls();
@@ -282,7 +279,7 @@ public class StatelessDataControllerTests
         );
 
         // Assert
-        result.Should().BeOfType<BadRequestObjectResult>().Which.StatusCode.Should().Be(400);
+        Assert.Equal(400, Assert.IsType<BadRequestObjectResult>(result).StatusCode);
         fixture.Mock<IAppResources>().Verify(x => x.GetClassRefForLogicDataType(dataType), Times.Once);
         fixture.Mock<IAppResources>().VerifyNoOtherCalls();
         fixture.Mock<IDataProcessor>().VerifyNoOtherCalls();
@@ -333,7 +330,7 @@ public class StatelessDataControllerTests
         );
 
         // Assert
-        result.Should().BeOfType<StatusCodeResult>().Which.StatusCode.Should().Be(403);
+        Assert.Equal(403, Assert.IsType<StatusCodeResult>(result).StatusCode);
         fixture.Mock<IAppResources>().Verify(x => x.GetClassRefForLogicDataType(dataType), Times.Once);
         fixture.Mock<IAppResources>().VerifyNoOtherCalls();
         fixture
@@ -384,8 +381,8 @@ public class StatelessDataControllerTests
         );
 
         // Assert
-        result.Should().BeOfType<OkObjectResult>().Which.StatusCode.Should().Be(200);
-        result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<DummyModel>();
+        Assert.Equal(200, Assert.IsType<OkObjectResult>(result).StatusCode);
+        Assert.IsType<DummyModel>(Assert.IsType<OkObjectResult>(result).Value);
         fixture.Mock<IAppResources>().Verify(x => x.GetClassRefForLogicDataType(dataType), Times.Once);
         fixture
             .Mock<IPDP>()

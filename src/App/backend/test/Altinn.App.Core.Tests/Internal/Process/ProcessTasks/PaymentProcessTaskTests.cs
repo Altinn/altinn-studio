@@ -13,7 +13,6 @@ using Altinn.App.Core.Internal.Process.ProcessTasks;
 using Altinn.App.Core.Models;
 using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Platform.Storage.Interface.Models;
-using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
 
@@ -392,7 +391,8 @@ public class PaymentProcessTaskTests
 
         Func<Task> act = () => RunEnd(CreateDataMutator(CreateInstance()).Object);
 
-        await act.Should().ThrowAsync<ApplicationConfigException>().WithMessage("*PaymentConfig is missing*");
+        var ex = await Assert.ThrowsAnyAsync<ApplicationConfigException>(act);
+        Assert.Contains("PaymentConfig is missing", ex.Message);
     }
 
     [Fact]
@@ -409,7 +409,8 @@ public class PaymentProcessTaskTests
 
         Func<Task> act = () => RunEnd(CreateDataMutator(CreateInstance()).Object);
 
-        await act.Should().ThrowAsync<ApplicationConfigException>().WithMessage("*PaymentDataType is missing*");
+        var ex = await Assert.ThrowsAnyAsync<ApplicationConfigException>(act);
+        Assert.Contains("PaymentDataType is missing", ex.Message);
     }
 
     [Fact]
@@ -440,7 +441,7 @@ public class PaymentProcessTaskTests
 
         Func<Task> act = () => RunEnd(dataMutator.Object);
 
-        await act.Should().NotThrowAsync();
+        await act();
     }
 
     [Fact]
@@ -452,7 +453,8 @@ public class PaymentProcessTaskTests
 
         Func<Task> act = () => RunAbandon(CreateDataMutator(CreateInstance()).Object);
 
-        await act.Should().ThrowAsync<ApplicationConfigException>().WithMessage("*PaymentConfig is missing*");
+        var ex = await Assert.ThrowsAnyAsync<ApplicationConfigException>(act);
+        Assert.Contains("PaymentConfig is missing", ex.Message);
     }
 
     [Fact]
@@ -464,7 +466,7 @@ public class PaymentProcessTaskTests
 
         Func<Task> act = () => RunAbandon(CreateDataMutator(CreateInstance()).Object);
 
-        await act.Should().NotThrowAsync();
+        await act();
     }
 
     private static Mock<IInstanceDataMutator> CreateDataMutator(Instance instance)

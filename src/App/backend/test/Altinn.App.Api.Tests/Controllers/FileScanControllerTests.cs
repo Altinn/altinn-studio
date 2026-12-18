@@ -1,8 +1,8 @@
 using Altinn.App.Api.Controllers;
+using Altinn.App.Api.Models;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Internal.Instances;
 using Altinn.Platform.Storage.Interface.Models;
-using FluentAssertions;
 using Microsoft.AspNetCore.Mvc;
 using Moq;
 
@@ -22,8 +22,9 @@ public class FileScanControllerTests
         var fileScanController = new FileScanController(instanceClientMock.Object);
         var fileScanResults = await fileScanController.GetFileScanResults(org, app, instanceOwnerPartyId, instanceId);
 
-        fileScanResults.Result.Should().BeOfType<OkObjectResult>();
-        fileScanResults.Value?.FileScanResult.Should().Be(Platform.Storage.Interface.Enums.FileScanResult.Infected);
+        var okResult = Assert.IsType<OkObjectResult>(fileScanResults.Result);
+        var scanResult = Assert.IsType<InstanceFileScanResult>(okResult.Value);
+        Assert.Equal(Platform.Storage.Interface.Enums.FileScanResult.Infected, scanResult.FileScanResult);
     }
 
     [Fact]
@@ -43,7 +44,7 @@ public class FileScanControllerTests
             Guid.NewGuid()
         );
 
-        fileScanResults.Result.Should().BeOfType<NotFoundResult>();
+        Assert.IsType<NotFoundResult>(fileScanResults.Result);
     }
 
     private static Mock<IInstanceClient> CreateInstanceClientMock(

@@ -8,7 +8,6 @@ using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Validation.Default;
 using Altinn.App.Core.Models.Validation;
 using Altinn.Platform.Storage.Interface.Models;
-using FluentAssertions;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
@@ -75,9 +74,9 @@ public class ValidateControllerValidateInstanceTests : ApiTestBase
         var response = await CallValidateInstanceApi();
         var responseString = await LogResponse(response);
 
-        response.Should().HaveStatusCode(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var parsedResponse = ParseResponse<List<ValidationIssue>>(responseString);
-        parsedResponse.Should().BeEmpty();
+        Assert.Empty(parsedResponse);
 
         _dataProcessorMock.Verify();
         formDataValidatorMock.Verify();
@@ -116,18 +115,18 @@ public class ValidateControllerValidateInstanceTests : ApiTestBase
         var response = await CallValidateInstanceApi();
         var responseString = await LogResponse(response);
 
-        response.Should().HaveStatusCode(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var parsedResponse = ParseResponse<List<ValidationIssue>>(responseString);
-        parsedResponse.Should().HaveCount(2);
-        var taskIssue = parsedResponse.Should().ContainSingle(i => i.DataElementId == null).Which;
-        taskIssue.Field.Should().BeNull();
-        taskIssue.Description.Should().Be("TaskErrorText");
-        taskIssue.Severity.Should().Be(ValidationIssueSeverity.Error);
+        Assert.Equal(2, parsedResponse.Count);
+        var taskIssue = Assert.Single(parsedResponse, i => i.DataElementId == null);
+        Assert.Null(taskIssue.Field);
+        Assert.Equal("TaskErrorText", taskIssue.Description);
+        Assert.Equal(ValidationIssueSeverity.Error, taskIssue.Severity);
 
-        var dataIssue = parsedResponse.Should().ContainSingle(i => i.DataElementId != null).Which;
-        dataIssue.Field.Should().Be("melding.nested_list");
-        dataIssue.Description.Should().Be("CustomErrorText");
-        dataIssue.Severity.Should().Be(ValidationIssueSeverity.Fixed);
+        var dataIssue = Assert.Single(parsedResponse, i => i.DataElementId != null);
+        Assert.Equal("melding.nested_list", dataIssue.Field);
+        Assert.Equal("CustomErrorText", dataIssue.Description);
+        Assert.Equal(ValidationIssueSeverity.Fixed, dataIssue.Severity);
 
         _dataProcessorMock.Verify();
         oldTaskValidatorMock.Verify();
@@ -161,9 +160,9 @@ public class ValidateControllerValidateInstanceTests : ApiTestBase
         var response = await CallValidateInstanceApi();
         var responseString = await LogResponse(response);
 
-        response.Should().HaveStatusCode(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var parsedResponse = ParseResponse<List<ValidationIssueWithSource>>(responseString);
-        parsedResponse.Should().HaveCount(1);
+        Assert.Single(parsedResponse);
 
         var issue = parsedResponse[0];
 
@@ -207,7 +206,7 @@ public class ValidateControllerValidateInstanceTests : ApiTestBase
         var response = await CallValidateInstanceApi();
         var responseString = await LogResponse(response);
 
-        response.Should().HaveStatusCode(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var parsedResponse = ParseResponse<List<ValidationIssue>>(responseString);
 
         // The nullable missing-from-xsd element is always serialized (xsi:nil) and always fails, but random must not
