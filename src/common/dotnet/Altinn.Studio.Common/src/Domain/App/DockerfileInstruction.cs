@@ -94,7 +94,13 @@ sealed class DockerfileInstruction
 
             joined.Append(part);
             instructions.Add(
-                new DockerfileInstruction(Collapse(joined.ToString()), first, index, contentStart, lines[index].ContentEnd)
+                new DockerfileInstruction(
+                    Collapse(joined.ToString()),
+                    first,
+                    index,
+                    contentStart,
+                    lines[index].ContentEnd
+                )
             );
             index++;
         }
