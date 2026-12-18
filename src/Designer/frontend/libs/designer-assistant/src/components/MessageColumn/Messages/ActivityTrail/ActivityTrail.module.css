@@ -1,4 +1,6 @@
 .trail {
+  --trail-dot-size: 12px;
+
   list-style: none;
   margin: 0;
   padding: 0;
@@ -25,7 +27,7 @@
 .step:not(:last-child)::after {
   content: '';
   position: absolute;
-  left: calc(var(--ds-size-2) + 6px);
+  left: calc(var(--ds-size-2) + var(--trail-dot-size) / 2);
   width: calc(var(--ds-border-width-default) * 2);
   transform: translateX(-50%);
   background-color: var(--ds-color-border-subtle);
@@ -33,27 +35,21 @@
 
 .step:not(:first-child)::before {
   top: 0;
-  bottom: calc(50% + 6px);
+  bottom: calc(50% + var(--trail-dot-size) / 2);
 }
 
 .step:not(:last-child)::after {
-  top: calc(50% + 6px);
+  top: calc(50% + var(--trail-dot-size) / 2);
   bottom: 0;
 }
 
 /* The dot fills itself with `currentColor` so a single CSS `color`
-   property drives both fill and the halo ring. The active/done classes
-   only have to set `color`. */
+   property drives both fill and the halo ring. */
 .dot {
-  display: block;
-  flex: 0 0 12px;
-  width: 12px;
-  height: 12px;
-  min-width: 12px;
-  min-height: 12px;
+  flex: none;
+  width: var(--trail-dot-size);
+  height: var(--trail-dot-size);
   border-radius: 50%;
-  position: relative;
-  z-index: 1;
   background-color: currentColor;
   transition: color 240ms ease-out;
 }
