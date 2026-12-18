@@ -40,8 +40,6 @@
     <!-- RuntimeContractGenerator writes the contract's runtime configuration keys and features into RuntimeContract. -->
     <AdditionalFiles Include="../../../../common/app-contract/app-contract.json" />
     <AdditionalFiles Include="../../../../common/app-contract/runtime-versions/*.json" />
-    <!-- The runtime version it writes, which Directory.Build.props declares for the libraries. -->
-    <CompilerVisibleProperty Include="AltinnRuntimeVersion" />
   </ItemGroup>
 
   <ItemGroup>

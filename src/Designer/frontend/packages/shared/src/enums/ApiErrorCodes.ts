@@ -3,7 +3,6 @@ export enum ApiErrorCodes {
   DockerfileMissing = 'DockerfileMissing',
   DuplicateTokenName = 'DuplicateTokenName',
   GitNonFastForward = 'GT_01',
-  LibrarySource = 'LibrarySource',
   RuntimeVersionUnclear = 'RuntimeVersionUnclear',
   SessionExpired = 'SessionExpired',
 }

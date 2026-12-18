@@ -23,11 +23,6 @@ namespace Altinn.Studio.Common.Domain.App;
 /// declared version stands where the files cannot tell, and is refused where they say otherwise. An app with a declared
 /// version is a forms app, whichever way it references the library, so what refuses a forms app refuses it too.
 /// </para>
-/// <para>
-/// A forms app that builds the libraries from their source gets the runtime version the source declares, and a
-/// developer who declares one has to declare the same. Studio has no release of such an app, so only a local run meets
-/// what refuses it.
-/// </para>
 /// </remarks>
 #if ALTINN_STUDIO_COMMON_PUBLIC
 public
@@ -53,11 +48,6 @@ abstract record RuntimeVersionDecision
     {
         AppSpec? spec = app.SpecFileOfApp is AppSpecFile.Present.Valid valid ? valid.Spec : null;
         bool hasSpecFile = app.SpecFileOfApp is AppSpecFile.Present;
-        if (app is AppDescription.FormsApp.LibrarySource source)
-        {
-            return DecideLibrarySource(source, spec, contract, declared);
-        }
-
         if (declared is { } version)
         {
             return DecideDeclared(app, spec, hasSpecFile, contract, version);
@@ -212,43 +202,6 @@ abstract record RuntimeVersionDecision
             : new Refused(new RuntimeVersionRefusal.OfDeclaredVersion.NotOfLibrary(support.Version, package, null));
     }
 
-    // A forms app on the libraries' source, which declares its runtime version.
-    private static RuntimeVersionDecision DecideLibrarySource(
-        AppDescription.FormsApp.LibrarySource app,
-        AppSpec? spec,
-        AppContract contract,
-        RuntimeVersion? declared
-    )
-    {
-        RuntimeVersion inProject = app.RuntimeVersion;
-        if (declared is { } named)
-        {
-            if (contract.FormsAppRuntimeVersions.FirstOrDefault(r => r.Version == named) is null)
-            {
-                return new Refused(new RuntimeVersionRefusal.OfDeclaredVersion.Unknown(named));
-            }
-
-            if (named != inProject)
-            {
-                return new Refused(new RuntimeVersionRefusal.OfDeclaredVersion.NotOfLibraryProject(named, inProject));
-            }
-        }
-
-        if (contract.FormsAppRuntimeVersions.FirstOrDefault(r => r.Version == inProject) is null)
-        {
-            return new Refused(new RuntimeVersionRefusal.OfLibraryProject.Unknown(inProject));
-        }
-
-        if (spec?.RuntimeVersion is { } inSpecFile)
-        {
-            return new Refused(new RuntimeVersionRefusal.OfLibraryProject.SetInSpecFile(inProject, inSpecFile));
-        }
-
-        return app.FrontendVersion is { Major: <= AppDescription.FormsApp.LastV8FrontendMajor } frontend
-            ? new Refused(new RuntimeVersionRefusal.OfLibraryProject.FrontendOfV8(inProject, frontend))
-            : new OnRuntimeVersion(inProject, spec ?? AppSpec.Default);
-    }
-
     // An app without Altinn.App.
     private static RuntimeVersionDecision DecideOther(
         AppDescription app,
@@ -393,14 +346,6 @@ abstract record RuntimeVersionRefusal
             : OfDeclaredVersion(Declared);
 
         /// <summary>
-        /// The app builds the libraries from their source, which declares another runtime version.
-        /// </summary>
-        /// <param name="Declared">The runtime version declared.</param>
-        /// <param name="InProject">The runtime version the libraries' source declares.</param>
-        public sealed record NotOfLibraryProject(RuntimeVersion Declared, RuntimeVersion InProject)
-            : OfDeclaredVersion(Declared);
-
-        /// <summary>
         /// <c>deployment/app.yaml</c> sets <c>spec.runtimeVersion</c>, which only an app that is not a forms app sets,
         /// beside the declared runtime version of the app's library.
         /// </summary>
@@ -417,41 +362,5 @@ abstract record RuntimeVersionRefusal
         /// <param name="Frontend">The app frontend the index page loads.</param>
         public sealed record FrontendOfV8(RuntimeVersion Declared, AppFrontendVersion Frontend)
             : OfDeclaredVersion(Declared);
-    }
-
-    /// <summary>
-    /// Why the runtime version of a forms app that builds the libraries from their source is refused, with the runtime
-    /// version the source declares. Studio has no release of such an app, so only a local run meets these.
-    /// </summary>
-    public abstract record OfLibraryProject : RuntimeVersionRefusal
-    {
-        private OfLibraryProject(RuntimeVersion inProject)
-        {
-            InProject = inProject;
-        }
-
-        /// <summary>The runtime version the libraries' source declares.</summary>
-        public RuntimeVersion InProject { get; }
-
-        /// <summary>The libraries' source declares a runtime version this build does not know.</summary>
-        /// <param name="InProject">The runtime version the libraries' source declares.</param>
-        public sealed record Unknown(RuntimeVersion InProject) : OfLibraryProject(InProject);
-
-        /// <summary>
-        /// <c>deployment/app.yaml</c> sets <c>spec.runtimeVersion</c>, which only an app that is not a forms app sets.
-        /// </summary>
-        /// <param name="InProject">The runtime version the libraries' source declares.</param>
-        /// <param name="InSpecFile">The runtime version the file sets.</param>
-        public sealed record SetInSpecFile(RuntimeVersion InProject, RuntimeVersion InSpecFile)
-            : OfLibraryProject(InProject);
-
-        /// <summary>
-        /// The index page loads an app frontend that goes with v8, so the app would not work on the runtime version
-        /// the source declares.
-        /// </summary>
-        /// <param name="InProject">The runtime version the libraries' source declares.</param>
-        /// <param name="Frontend">The app frontend the index page loads.</param>
-        public sealed record FrontendOfV8(RuntimeVersion InProject, AppFrontendVersion Frontend)
-            : OfLibraryProject(InProject);
     }
 }
