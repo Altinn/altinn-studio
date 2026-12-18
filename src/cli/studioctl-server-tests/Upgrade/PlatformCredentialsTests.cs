@@ -104,6 +104,7 @@ public sealed class PlatformCredentialsTests
         );
         Assert.All(findings, finding => Assert.Equal(FindingKind.Changed, finding.Kind));
         Assert.Contains("platform proxy", findings[2].Message, StringComparison.Ordinal);
+        Assert.Equal([true, false, false], findings.Select(finding => finding.NeedsReview));
     }
 
     [Fact]

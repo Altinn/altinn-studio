@@ -222,7 +222,8 @@ internal sealed class InsertedServiceTaskPolicy : IMigration
                                     target.Task.Line,
                                     target.Task.Id
                                 )),
-                            ]
+                            ],
+                            needsReview: true
                         )
                     );
                 }

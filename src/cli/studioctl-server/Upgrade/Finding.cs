@@ -50,8 +50,14 @@ internal sealed record Finding
     public string Message { get; init; }
     public ValueList<Evidence> Evidence { get; }
 
+    /// <summary>A change that succeeded but still needs review, such as a new authorization grant.</summary>
+    public bool NeedsReview { get; private init; }
+
     public static Finding Changed(string code, string message, ValueList<Evidence> evidence = default) =>
-        new(code, FindingKind.Changed, message, evidence);
+        Changed(code, message, evidence, needsReview: false);
+
+    public static Finding Changed(string code, string message, ValueList<Evidence> evidence, bool needsReview) =>
+        new(code, FindingKind.Changed, message, evidence) { NeedsReview = needsReview };
 
     public static Finding Checked(string code, string message, ValueList<Evidence> evidence = default) =>
         new(code, FindingKind.Checked, message, evidence);

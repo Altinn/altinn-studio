@@ -64,8 +64,11 @@ public sealed class AppUpgradeEndpointsTests
     {
         var token = TestContext.Current.CancellationToken;
         using var app = new TestAppFolder(Names.App("a.json"));
-        using var service = new AppUpgradeService(_ => new TestUpgrade(Names.Adds("one", Names.A)));
-        var request = new AppUpgradeRequest(UpgradeKinds.V9, app.Root, null, false, true);
+        using var service = new AppUpgradeService(_ => new TestUpgrade(
+            Names.Adds("one", Names.A),
+            Names.Adds("two", Names.A)
+        ));
+        var request = new AppUpgradeRequest(UpgradeKinds.V9, app.Root, null, false, true, IncludeReport: true);
         var response = await Endpoints.RunUpgrade(service, request, token, "application/x-ndjson");
         await using var services = new ServiceCollection().AddLogging().BuildServiceProvider();
         var context = new DefaultHttpContext { RequestServices = services, RequestAborted = token };
@@ -89,6 +92,74 @@ public sealed class AppUpgradeEndpointsTests
         var step = completed.GetProperty("step");
         Assert.Equal("OK", step.GetProperty("messages")[0].GetProperty("status").GetString());
         Assert.True(JsonElement.DeepEquals(step, result.GetProperty("steps")[0]));
+        var report = result.GetProperty("report");
+        Assert.False(report.GetProperty("staged").GetBoolean());
+        var change = Assert.Single(report.GetProperty("changes").EnumerateArray());
+        Assert.True(change.GetProperty("applied").GetBoolean());
+        Assert.Equal("a.json", change.GetProperty("path").GetString());
+        Assert.Equal(
+            ["The one", "The two"],
+            change.GetProperty("steps").EnumerateArray().Select(label => label.GetString())
+        );
+    }
+
+    [Fact]
+    public async Task PreviewReturnsTheVerifiedChangesWithoutWritingTheCheckoutOrIndex()
+    {
+        using var app = new TestAppFolder(V7App.Source());
+        CommitEverything(app);
+        var token = TestContext.Current.CancellationToken;
+        using var service = new AppUpgradeService();
+        var request = new AppUpgradeRequest(null, app.Root, null, false, false);
+        var index = Path.Combine(app.Root, ".git", "index");
+        var before = await File.ReadAllBytesAsync(index, token);
+        var response = await Endpoints.PreviewUpgrade(service, request, token);
+        var value = Assert.IsAssignableFrom<IValueHttpResult>(response).Value;
+        var result = JsonSerializer.SerializeToElement(value, JsonSerializerOptions.Web);
+        Assert.Equal("upgrade preview completed", result.GetProperty("message").GetString());
+        var report = result.GetProperty("report");
+
+        Assert.Equal(UpgradeKinds.BackendV8, report.GetProperty("kind").GetString());
+        Assert.Equal("Completed", report.GetProperty("outcome").GetString());
+        Assert.Equal("7.2.0", report.GetProperty("sourceVersion").GetString());
+        Assert.Equal("8.7.0", report.GetProperty("targetVersion").GetString());
+        Assert.True(report.GetProperty("dryRun").GetBoolean());
+        Assert.False(report.GetProperty("staged").GetBoolean());
+        var changes = report.GetProperty("changes").EnumerateArray().ToArray();
+        Assert.All(changes, change => Assert.False(change.GetProperty("applied").GetBoolean()));
+        var project = Assert.Single(changes, c => c.GetProperty("path").GetString() == AppPaths.Project);
+        Assert.Equal("Replace", project.GetProperty("operation").GetString());
+        var labels = project.GetProperty("steps").EnumerateArray().Select(label => label.GetString()).ToArray();
+        Assert.Contains("Altinn.App packages", labels);
+        Assert.Contains("net8.0", labels);
+        var dockerfile = Assert.Single(changes, c => c.GetProperty("path").GetString() == AppPaths.Dockerfile);
+        Assert.Equal(".NET base images", Assert.Single(dockerfile.GetProperty("steps").EnumerateArray()).GetString());
+        Assert.Equal(before, await File.ReadAllBytesAsync(index, token));
+        using var repo = new Repository(app.Root);
+        Assert.False(repo.RetrieveStatus().IsDirty);
+    }
+
+    [Fact]
+    public async Task PreviewPreservesTheDirtyCheckoutRefusalAsAStructuredFinding()
+    {
+        using var app = new TestAppFolder(V7App.Source());
+        CommitEverything(app);
+        app.Write("local.txt", "local");
+        using var service = new AppUpgradeService();
+        var request = new AppUpgradeRequest(null, app.Root, null, false, false);
+        var response = await Endpoints.PreviewUpgrade(service, request, TestContext.Current.CancellationToken);
+
+        Assert.Equal(StatusCodes.Status200OK, Assert.IsAssignableFrom<IStatusCodeHttpResult>(response).StatusCode);
+        var value = Assert.IsAssignableFrom<IValueHttpResult>(response).Value;
+        var result = JsonSerializer.SerializeToElement(value, JsonSerializerOptions.Web);
+        Assert.Equal(1, result.GetProperty("exitCode").GetInt32());
+        var report = result.GetProperty("report");
+        Assert.Equal("Refused", report.GetProperty("outcome").GetString());
+        Assert.Empty(report.GetProperty("changes").EnumerateArray());
+        var finding = Assert.Single(report.GetProperty("findings").EnumerateArray());
+        Assert.Equal("checkout.dirty", finding.GetProperty("code").GetString());
+        Assert.Equal("Failed", finding.GetProperty("kind").GetString());
+        Assert.Equal("local", app.Text("local.txt"));
     }
 
     [Fact]
@@ -276,11 +347,19 @@ public sealed class AppUpgradeEndpointsTests
             V7App.Project(V7App.Reference("Altinn.App.Api.Experimental", "8.11.3-pr.1")).WithFile("a.json", Names.None)
         );
         using var service = new AppUpgradeService(_ => new TestUpgrade(manual, move, process));
-        var request = new AppUpgradeRequest(kind, app.Root, null, false, AllowDirty: true);
+        var request = new AppUpgradeRequest(kind, app.Root, null, false, AllowDirty: true, IncludeReport: true);
 
         var result = await service.RunAsync(request, TestContext.Current.CancellationToken);
 
         Assert.Equal(3, result.ExitCode);
+        var report = Assert.IsType<AppUpgradeReport>(result.Report);
+        Assert.True(report.Retry);
+        Assert.Equal("8.11.3-pr.1", report.SourceVersion);
+        Assert.Equal("9", report.TargetVersion);
+        Assert.Equal(["layouts"], report.BlockedBy);
+        var issue = Assert.Single(report.Findings);
+        Assert.Equal("layouts", issue.StepId);
+        Assert.Equal("test.manual", issue.Code);
         Assert.Contains("will not build", result.Message);
         Assert.Contains("studioctl app upgrade v9", result.Message);
         var step = Assert.Single(Endpoints.ProjectSteps(result), step => step.Name == "Blocked migrations");
@@ -293,6 +372,40 @@ public sealed class AppUpgradeEndpointsTests
     }
 
     [Fact]
+    public async Task RepeatedFindingsKeepEveryDistinctLocationAndTheBlockingStep()
+    {
+        var first = new Evidence(AppPath.Parse("a.json"));
+        var second = new Evidence(AppPath.Parse("b.json"));
+        var left = new TestMigration(
+            "left",
+            migration => migration.Runs(run => run.Report(Finding.Manual("test.layout", "Fix the layout.", [first])))
+        );
+        var right = new TestMigration(
+            "right",
+            migration =>
+                migration.Runs(run => run.Report(Finding.Manual("test.layout", "Fix the layout.", [first, second])))
+        );
+        var dependent = new TestMigration(
+            "dependent",
+            migration =>
+            {
+                migration.Requires("right");
+                migration.Edits(Names.A);
+                migration.Runs(_ => { });
+            }
+        );
+        using var app = new TestAppFolder(Names.App("a.json", "b.json"));
+        using var service = new AppUpgradeService(_ => new TestUpgrade(left, right, dependent));
+        var request = new AppUpgradeRequest(UpgradeKinds.V9, app.Root, null, false, true, IncludeReport: true);
+        var result = await service.RunAsync(request, TestContext.Current.CancellationToken);
+
+        var report = Assert.IsType<AppUpgradeReport>(result.Report);
+        var issue = Assert.Single(report.Findings);
+        Assert.Equal("right", issue.StepId);
+        Assert.Equal(["a.json", "b.json"], issue.Evidence.Select(e => e.Path));
+    }
+
+    [Fact]
     public async Task AllFindingKindsAndEvidenceMapToExpectedWireStatuses()
     {
         var where = new Evidence(AppPath.Parse("App/Program.cs"), Line: 12, Symbol: "Configure");
@@ -302,6 +415,7 @@ public sealed class AppUpgradeEndpointsTests
                 migration.Runs(run =>
                 {
                     run.Report(Finding.Changed("test.changed", "Changed item", [where]));
+                    run.Report(Finding.Changed("test.grant", "Check this grant", [where], needsReview: true));
                     run.Report(Finding.Checked("test.checked", "Checked item", [where]));
                     run.Report(Finding.Unchanged("test.unchanged", "Unchanged item"));
                     run.Report(Finding.Info("test.info", "Info item"));
@@ -313,7 +427,20 @@ public sealed class AppUpgradeEndpointsTests
         using var service = new AppUpgradeService(_ => new TestUpgrade(reportAll));
         var request = new AppUpgradeRequest(UpgradeKinds.V9, app.Root, null, false, AllowDirty: true);
 
-        var serviceResult = await service.RunAsync(request, TestContext.Current.CancellationToken);
+        var serviceResult = await service.RunAsync(
+            request with
+            {
+                IncludeReport = true,
+            },
+            TestContext.Current.CancellationToken
+        );
+        var report = Assert.IsType<AppUpgradeReport>(serviceResult.Report);
+        Assert.Equal(["Warning", "Warning", "Manual"], report.Findings.Select(f => f.Kind));
+        Assert.Equal("test.grant", report.Findings[0].Code);
+        Assert.All(
+            report.Findings,
+            f => Assert.Equal(new UpgradeLocation("App/Program.cs", 12, "Configure"), Assert.Single(f.Evidence))
+        );
         var changedEvidence = Assert
             .Single(serviceResult.Steps.SelectMany(s => s.Findings), f => f.Code == "test.changed")
             .Evidence;
@@ -334,6 +461,7 @@ public sealed class AppUpgradeEndpointsTests
         Assert.Equal(
             [
                 ("Changed item", "OK"),
+                ("Check this grant", "OK"),
                 ("Checked item", "OK"),
                 ("Unchanged item", "SKIP"),
                 ("Info item", "INFO"),
