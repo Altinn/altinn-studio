@@ -205,7 +205,11 @@ public static class ServiceCollectionExtensions
                     .AddSource(Telemetry.LibraryInstrumentationName)
                     // The app's own spans, from Telemetry.ActivitySource.
                     .AddSource(appId)
-                    .AddHttpClientInstrumentation()
+                    .AddHttpClientInstrumentation(opts =>
+                    {
+                        opts.EnrichWithHttpRequestMessage += static (_, _) =>
+                            RequestSpanSummary.Current?.RecordHttpRequest();
+                    })
                     .AddAspNetCoreInstrumentation(opts => opts.Filter = httpContext => !IsProbe(httpContext.Request));
 
                 if (export)

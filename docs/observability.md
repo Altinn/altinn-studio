@@ -274,8 +274,8 @@ limits how many new series it accepts per hour and per day, and everything we st
   work it belongs to.
 - The message is a constant text. Values go in attributes, with the same names as on spans.
 - ERROR means a unit of work failed, or something needs a person to act. WARN means the service handled something
-  that someone should look at, such as a dependency that needed a retry. INFO and DEBUG are for the console and local
-  work.
+  that someone should look at, such as a dependency that needed a retry. By default, INFO and DEBUG are for the
+  console and local work.
 - Services export WARN and above by default. Log filtering is independent of trace sampling.
 - A unit of work that could log the same warning many times logs a limited number, then one record with the count of
   the rest.

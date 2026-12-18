@@ -10,9 +10,13 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ## [Unreleased]
 
+### Added
+
+- HTTP request spans show the process outcome, time spent validating and saving, and counts of validation issues, saved data changes and outbound HTTP calls. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
+
 ### Changed
 
-- Breaking: The v9 app libraries now name spans by area and operation, such as `signing.assign_signees`. Update queries, dashboards and alerts to match the new names and keep the old names for v8 apps. ([Span name mapping](https://github.com/Altinn/altinn-studio/pull/22686), [#19775](https://github.com/Altinn/altinn-studio/issues/19775))
+- Breaking: V9 app spans use area and operation names. Update queries and alerts, keeping the old names for v8. For process lookups, use `process.get_next_task` and the task IDs on the request span. ([Span name mapping](https://github.com/Altinn/altinn-studio/pull/22686), [#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 - Breaking: For process changes, actions, validation, party lookups and correspondence, query span attributes or correlated logs instead of span events. Under `Logging:LogLevel` in `appsettings.json`, set `Altinn.App.Diagnostics` to `Information` for all five or `Altinn.App.Diagnostics.Process` for process changes only. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 - Expected process conflicts and validation failures leave span status unset. Use `error.type` and the correlated error log to investigate failures. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 

@@ -372,7 +372,14 @@ public class TelemetrySnapshot(
             a.Kind,
             a.IdFormat,
             a.Status,
-            a.TagObjects.OrderBy(t => t.Key).ToArray(),
+            a.TagObjects.OrderBy(t => t.Key)
+                .Select(t =>
+                    t.Key is Telemetry.InternalLabels.ValidationDurationMs or Telemetry.InternalLabels.SaveDurationMs
+                    && t.Value is double and >= 0
+                        ? new KeyValuePair<string, object?>(t.Key, "<duration>")
+                        : t
+                )
+                .ToArray(),
             a.Events.OrderBy(e => e.Name).ToArray(),
             a.ParentId is not null
         ))

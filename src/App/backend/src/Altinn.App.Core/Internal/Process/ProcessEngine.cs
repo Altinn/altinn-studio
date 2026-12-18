@@ -88,18 +88,31 @@ internal class ProcessEngine : IProcessEngine
     /// <inheritdoc/>
     public async Task<ProcessChangeResult> CreateInitialProcessState(ProcessStartRequest request)
     {
-        using var activity = _telemetry?.StartProcessStartActivity(request.Instance);
+        // Preparing the first task does not commit a transition. Only report success after submission.
+        try
+        {
+            var result = await PrepareInitialProcessState(request);
+            if (!result.Success)
+                _telemetry?.SetProcessChangeResult(null, result);
+            return result;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Telemetry.SetProcessException(null, ex);
+            throw;
+        }
+    }
 
+    private async Task<ProcessChangeResult> PrepareInitialProcessState(ProcessStartRequest request)
+    {
         if (request.Instance.Process != null)
         {
-            var result = new ProcessChangeResult()
+            return new ProcessChangeResult()
             {
                 Success = false,
                 ErrorMessage = "Process is already started. Use next.",
                 ErrorType = ProcessErrorType.Conflict,
             };
-            _telemetry?.SetProcessChangeResult(activity, result);
-            return result;
         }
 
         string validStartElement;
@@ -112,14 +125,12 @@ internal class ProcessEngine : IProcessEngine
         }
         catch (ProcessException e)
         {
-            var result = new ProcessChangeResult()
+            return new ProcessChangeResult()
             {
                 Success = false,
                 ErrorMessage = e.Message,
                 ErrorType = ProcessErrorType.Conflict,
             };
-            _telemetry?.SetProcessChangeResult(activity, result);
-            return result;
         }
 
         // start process
@@ -154,9 +165,7 @@ internal class ProcessEngine : IProcessEngine
             Events = events,
         };
 
-        var changeResult = new ProcessChangeResult() { Success = true, ProcessStateChange = processStateChange };
-        _telemetry?.SetProcessChangeResult(activity, changeResult);
-        return changeResult;
+        return new ProcessChangeResult() { Success = true, ProcessStateChange = processStateChange };
     }
 
     /// <inheritdoc/>
@@ -171,6 +180,8 @@ internal class ProcessEngine : IProcessEngine
         CancellationToken cancellationToken = default
     )
     {
+        using var activity = _telemetry?.StartProcessStartActivity(instance);
+
         // Capture instance + form data state for transport to the workflow engine
         string state;
         try
@@ -185,34 +196,62 @@ internal class ProcessEngine : IProcessEngine
             );
             state = await _workflowCallbackStateService.CaptureState(unitOfWork);
         }
-        catch (DataElementContentConflictException)
+        catch (DataElementContentConflictException ex)
         {
+            Telemetry.SetProcessException(activity, ex);
             throw;
         }
         catch (Exception ex)
         {
-            throw WorkflowSubmissionFailedException.NotAccepted(
+            var submissionFailure = WorkflowSubmissionFailedException.NotAccepted(
                 "Runtime failed to prepare callback state before submitting the initial process workflow.",
                 innerException: ex
             );
+            Telemetry.SetProcessException(activity, submissionFailure);
+            throw submissionFailure;
         }
 
-        ProcessNextWorkflowResult result = await _workflowEngineService.EnqueueAndWaitForInitialProcessState(
-            instance,
-            versions,
-            processStateChange,
-            state,
-            isInstantiation,
-            prefill: prefill,
-            notification: notification,
-            language: language,
-            cancellationToken: cancellationToken
-        );
+        ProcessNextWorkflowResult result;
+        try
+        {
+            result = await _workflowEngineService.EnqueueAndWaitForInitialProcessState(
+                instance,
+                versions,
+                processStateChange,
+                state,
+                isInstantiation,
+                prefill: prefill,
+                notification: notification,
+                language: language,
+                cancellationToken: cancellationToken
+            );
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            Telemetry.SetProcessException(activity, ex);
+            throw;
+        }
+
         if (result.Failure is not { } failure)
         {
+            // An automatic transition can take the workflow past the task we prepared. Its events are unknown.
+            _telemetry?.RecordProcessChange(
+                activity,
+                processStateChange.OldProcessState,
+                result.Instance.Process,
+                HasAdvanced(processStateChange.NewProcessState, result.Instance.Process)
+                    ? null
+                    : processStateChange.Events,
+                result.Parked
+            );
             return result.Instance;
         }
 
+        Telemetry.RecordWorkflowFailure(
+            activity,
+            failure.WorkflowFailure,
+            failure.ProcessStateCommitted ? result.Instance.Process : null
+        );
         throw new WorkflowExecutionFailedException(
             result.Instance,
             failure.WorkflowFailure,
@@ -231,6 +270,7 @@ internal class ProcessEngine : IProcessEngine
     {
         Instance instance = request.Instance;
         using Activity? activity = _telemetry?.StartProcessNextActivity(instance, request.Action);
+        var sourceTaskId = instance.Process?.CurrentTask?.ElementId;
         ProcessChangeResult result;
         try
         {
@@ -248,7 +288,7 @@ internal class ProcessEngine : IProcessEngine
             throw;
         }
 
-        _telemetry?.SetProcessChangeResult(activity, result);
+        _telemetry?.SetProcessChangeResult(activity, result, sourceTaskId);
         return result;
     }
 
@@ -260,6 +300,7 @@ internal class ProcessEngine : IProcessEngine
     {
         Instance instance = request.Instance;
         using Activity? activity = _telemetry?.StartProcessNextActivity(instance, "resume");
+        var sourceTaskId = instance.Process?.CurrentTask?.ElementId;
         ProcessChangeResult result;
         try
         {
@@ -271,7 +312,7 @@ internal class ProcessEngine : IProcessEngine
             throw;
         }
 
-        _telemetry?.SetProcessChangeResult(activity, result);
+        _telemetry?.SetProcessChangeResult(activity, result, sourceTaskId);
         return result;
     }
 
