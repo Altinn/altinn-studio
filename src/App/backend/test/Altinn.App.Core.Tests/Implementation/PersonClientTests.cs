@@ -20,7 +20,7 @@ namespace Altinn.App.Core.Tests.Implementation;
 
 public class PersonClientTests
 {
-    private readonly IOptions<PlatformSettings> _platformSettingsOptions;
+    private readonly IOptionsMonitor<PlatformSettings> _platformSettingsOptions;
     private readonly Mock<IAppMetadata> _appMetadata;
     private readonly Mock<IAccessTokenGenerator> _accessTokenGenerator;
     private readonly Mock<IAuthenticationTokenResolver> _authenticationTokenResolver;
@@ -32,7 +32,7 @@ public class PersonClientTests
     public PersonClientTests()
     {
         PlatformSettings platformSettings = new() { ApiRegisterEndpoint = "http://real.domain.com" };
-        _platformSettingsOptions = Options.Create(platformSettings);
+        _platformSettingsOptions = new TestOptionsMonitor<PlatformSettings>(platformSettings);
 
         _appMetadata = new Mock<IAppMetadata>();
         _appMetadata

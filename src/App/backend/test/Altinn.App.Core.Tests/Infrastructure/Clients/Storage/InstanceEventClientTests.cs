@@ -43,8 +43,8 @@ public class InstanceEventClientTests
             .ReturnsAsync(JwtToken.Parse(ValidJwtToken));
 
         var services = new ServiceCollection();
-        services.AddSingleton(
-            Options.Create(
+        services.AddSingleton<IOptionsMonitor<PlatformSettings>>(
+            new TestOptionsMonitor<PlatformSettings>(
                 TestRuntimeConfiguration.Fill(
                     new PlatformSettings
                     {

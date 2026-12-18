@@ -23,12 +23,12 @@ public class EventsClientTest
     private readonly Mock<IAuthenticationTokenResolver> authenticationTokenResolverMock;
     private readonly Mock<IAccessTokenGenerator> accessTokenGeneratorMock;
     private readonly Mock<IAppMetadata> _appMetadataMock;
-    private readonly IOptions<PlatformSettings> platformSettingsOptions;
+    private readonly IOptionsMonitor<PlatformSettings> platformSettingsOptions;
     private readonly IOptions<GeneralSettings> generalSettingsOptions;
 
     public EventsClientTest()
     {
-        platformSettingsOptions = Microsoft.Extensions.Options.Options.Create<PlatformSettings>(new());
+        platformSettingsOptions = new TestOptionsMonitor<PlatformSettings>(new());
         generalSettingsOptions = Microsoft.Extensions.Options.Options.Create<GeneralSettings>(
             new() { ExternalAppBaseUrl = "https://{org}.apps.{hostName}/{org}/{app}/" }
         );
@@ -275,8 +275,8 @@ public class EventsClientTest
 
     private void InitializeMocks(HttpResponseMessage httpResponseMessage, Action<HttpRequestMessage> callback)
     {
-        platformSettingsOptions.Value.ApiEventsEndpoint = "http://localhost:5101/events/api/v1/";
-        platformSettingsOptions.Value.SubscriptionKey = "key";
+        platformSettingsOptions.CurrentValue.ApiEventsEndpoint = "http://localhost:5101/events/api/v1/";
+        platformSettingsOptions.CurrentValue.SubscriptionKey = "key";
 
         generalSettingsOptions.Value.HostName = "at22.altinn.cloud";
 

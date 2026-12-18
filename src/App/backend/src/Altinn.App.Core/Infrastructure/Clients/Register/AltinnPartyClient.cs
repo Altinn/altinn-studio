@@ -52,7 +52,7 @@ internal sealed class AltinnPartyClient : IAltinnPartyClient
         _accessTokenGenerator = serviceProvider.GetRequiredService<IAccessTokenGenerator>();
         _telemetry = serviceProvider.GetService<Telemetry>();
 
-        var platformSettings = serviceProvider.GetRequiredService<IOptions<PlatformSettings>>().Value;
+        var platformSettings = serviceProvider.GetRequiredService<IOptionsMonitor<PlatformSettings>>().CurrentValue;
         _client = httpClient;
         _client.BaseAddress = new Uri(platformSettings.ApiRegisterEndpoint);
         _client.DefaultRequestHeaders.Add(General.SubscriptionKeyHeaderName, platformSettings.SubscriptionKey);

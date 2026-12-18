@@ -23,13 +23,13 @@ internal sealed class CorrespondenceClient : ICorrespondenceClient
 {
     private readonly ILogger<CorrespondenceClient> _logger;
     private readonly IHttpClientFactory _httpClientFactory;
-    private readonly PlatformSettings _platformSettings;
+    private readonly IOptionsMonitor<PlatformSettings> _platformSettings;
     private readonly Telemetry? _telemetry;
     private readonly IAuthenticationTokenResolver _authenticationTokenResolver;
 
     public CorrespondenceClient(
         IHttpClientFactory httpClientFactory,
-        IOptions<PlatformSettings> platformSettings,
+        IOptionsMonitor<PlatformSettings> platformSettings,
         ILogger<CorrespondenceClient> logger,
         IAuthenticationTokenResolver authenticationTokenResolver,
         Telemetry? telemetry = null
@@ -37,7 +37,7 @@ internal sealed class CorrespondenceClient : ICorrespondenceClient
     {
         _logger = logger;
         _httpClientFactory = httpClientFactory;
-        _platformSettings = platformSettings.Value;
+        _platformSettings = platformSettings;
         _telemetry = telemetry;
         _authenticationTokenResolver = authenticationTokenResolver;
     }
@@ -386,7 +386,10 @@ internal sealed class CorrespondenceClient : ICorrespondenceClient
         HttpRequestMessage request = new(method, uri) { Content = content };
 
         request.Headers.Authorization = new AuthenticationHeaderValue(AuthorizationSchemes.Bearer, accessToken);
-        request.Headers.TryAddWithoutValidation(General.SubscriptionKeyHeaderName, _platformSettings.SubscriptionKey);
+        request.Headers.TryAddWithoutValidation(
+            General.SubscriptionKeyHeaderName,
+            _platformSettings.CurrentValue.SubscriptionKey
+        );
 
         return request;
     }
@@ -423,7 +426,7 @@ internal sealed class CorrespondenceClient : ICorrespondenceClient
 
     private string GetUri(string relativePath)
     {
-        string baseUri = _platformSettings.ApiCorrespondenceEndpoint.TrimEnd('/');
+        string baseUri = _platformSettings.CurrentValue.ApiCorrespondenceEndpoint.TrimEnd('/');
         return $"{baseUri}/{relativePath.TrimStart('/')}";
     }
 
