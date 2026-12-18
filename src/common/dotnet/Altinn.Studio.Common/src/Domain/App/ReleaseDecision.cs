@@ -15,8 +15,9 @@ abstract record ReleaseDecision
     private ReleaseDecision() { }
 
     // What refuses a release is this list, in this order: an export attribute, since then the files were not read as
-    // the commit has them, then an invalid deployment/app.yaml, then a runtime version that is not clear, then no
-    // Dockerfile where Studio's default does not fit. Nothing else that the description holds refuses one.
+    // the commit has them, then an invalid deployment/app.yaml, then an app that builds the libraries from their
+    // source, then a runtime version that is not clear, then no Dockerfile where Studio's default does not fit.
+    // Nothing else that the description holds refuses one.
     internal static ReleaseDecision Accept(AppDescription app, AppContract contract)
     {
         if (app.ExportAttributes.Count > 0)
@@ -27,6 +28,11 @@ abstract record ReleaseDecision
         if (app.SpecFileOfApp is AppSpecFile.Present.Invalid invalid)
         {
             return new RefusedSpec(invalid.Problems);
+        }
+
+        if (app is AppDescription.FormsApp.LibrarySource source)
+        {
+            return new RefusedLibrarySource(source.LibraryProjects);
         }
 
         // A floating version says nothing about what the image holds.
@@ -102,6 +108,16 @@ abstract record ReleaseDecision
     /// <summary>The release is refused, since its <c>deployment/app.yaml</c> is not valid.</summary>
     /// <param name="Problems">Each problem, in the order of the file.</param>
     public sealed record RefusedSpec(ValueList<AppSpecProblem> Problems) : ReleaseDecision;
+
+    /// <summary>
+    /// The release is refused, since the app builds the Altinn.App libraries from their source, and Studio builds an app
+    /// only with the Altinn.App packages.
+    /// </summary>
+    /// <param name="Projects">
+    /// The projects of the libraries' source the app references, as
+    /// <see cref="AppDescription.FormsApp.LibrarySource.LibraryProjects"/> gives them.
+    /// </param>
+    public sealed record RefusedLibrarySource(ValueList<string> Projects) : ReleaseDecision;
 
     /// <summary>The release is refused, since its runtime version is not clear.</summary>
     /// <param name="Refusal">Why, with what explains it.</param>
