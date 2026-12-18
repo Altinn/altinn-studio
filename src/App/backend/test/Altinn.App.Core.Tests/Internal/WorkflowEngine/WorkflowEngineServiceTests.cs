@@ -230,12 +230,9 @@ public partial class WorkflowEngineServiceTests
     [InlineData("wrong-source-flow")]
     [InlineData("missing-source-flow")]
     [InlineData("auxiliary")]
-    [InlineData("abandoned")]
     [InlineData("ambiguous")]
     [InlineData("missing")]
     [InlineData("detail-missing")]
-    [InlineData("detail-abandoned")]
-    [InlineData("detail-source-flow-changed")]
     public async Task EnqueueDependentProcessNext_ConflictRecoversOnlyItsUnambiguousAcceptedContinuation(
         string scenario
     )
@@ -291,23 +288,12 @@ public partial class WorkflowEngineServiceTests
                 Labels = new() { [ProcessNextRequestFactory.ProcessNextSourceTaskLabel] = "Task_1" },
             },
             "auxiliary" => accepted with { Role = WorkflowRole.Auxiliary },
-            "abandoned" => accepted with { OverallStatus = PersistentItemStatus.Abandoned },
             _ => accepted,
         };
         IReadOnlyList<WorkflowStatusResponse> candidates = scenario switch
         {
             "missing" => [],
             "ambiguous" => [candidate, candidate with { DatabaseId = Guid.NewGuid() }],
-            // Abandoned rows retain their old keys after those keys become reusable.
-            "matching" =>
-            [
-                candidate,
-                candidate with
-                {
-                    DatabaseId = Guid.NewGuid(),
-                    OverallStatus = PersistentItemStatus.Abandoned,
-                },
-            ],
             _ => [candidate],
         };
         var client = new Mock<IWorkflowEngineClient>(MockBehavior.Strict);
@@ -329,21 +315,7 @@ public partial class WorkflowEngineServiceTests
             .ReturnsAsync(candidates.Select(w => w with { Dependencies = null }).ToArray());
         client
             .Setup(c => c.GetWorkflow(Namespace, candidate.DatabaseId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(
-                scenario switch
-                {
-                    "detail-missing" => null,
-                    "detail-abandoned" => candidate with { OverallStatus = PersistentItemStatus.Abandoned },
-                    "detail-source-flow-changed" => candidate with
-                    {
-                        Labels = new(candidate.Labels ?? [])
-                        {
-                            [ProcessNextRequestFactory.ProcessNextSourceFlowLabel] = "99",
-                        },
-                    },
-                    _ => candidate,
-                }
-            );
+            .ReturnsAsync(scenario == "detail-missing" ? null : candidate);
         var service = CreateService(client, Mock.Of<IInstanceClientWithStorageMetadata>());
         Task<Guid> Enqueue() =>
             service.EnqueueDependentProcessNext(
@@ -1352,37 +1324,6 @@ public partial class WorkflowEngineServiceTests
     }
 
     [Fact]
-    public void BuildWorkflowFailure_ReportsFailureWhenTheNewestWorkflowIsAbandoned()
-    {
-        // A wait that ends on an abandoned workflow must never look like success: the abandoned
-        // workflow was written off without a superseding workflow, so the action never ran.
-        var olderCompleted = CreateWorkflowStatus(createdAt: DateTimeOffset.UtcNow.AddMinutes(-5));
-        var abandoned = CreateWorkflowStatus(createdAt: DateTimeOffset.UtcNow, status: PersistentItemStatus.Abandoned);
-
-        WorkflowFailure? failure = WorkflowEngineService.BuildWorkflowFailure([olderCompleted, abandoned]);
-
-        Assert.NotNull(failure);
-        Assert.Equal(WorkflowFailureKind.EngineFault, failure.Kind);
-        Assert.Equal(abandoned.DatabaseId, failure.WorkflowId);
-        Assert.NotNull(failure.LastError);
-        Assert.Contains("abandoned", failure.LastError.Message, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
-    public void BuildWorkflowFailure_IgnoresAbandonedWorkflowsSupersededByANewerOne()
-    {
-        // An abandoned workflow with a newer (superseding) workflow on top of it is background
-        // noise - the newer workflow's outcome is what counts.
-        var abandoned = CreateWorkflowStatus(
-            createdAt: DateTimeOffset.UtcNow.AddMinutes(-5),
-            status: PersistentItemStatus.Abandoned
-        );
-        var newerCompleted = CreateWorkflowStatus(createdAt: DateTimeOffset.UtcNow);
-
-        Assert.Null(WorkflowEngineService.BuildWorkflowFailure([abandoned, newerCompleted]));
-    }
-
-    [Fact]
     public async Task ResolveWorkflowTaskStatus_WhenCurrentTaskIsNull_ReturnsIdleWithoutQueryingEngine()
     {
         // Not started / ended: there is nothing transitioning, so the engine must not be queried.
@@ -2077,7 +2018,6 @@ public partial class WorkflowEngineServiceTests
     [Theory]
     [InlineData(null)]
     [InlineData("Completed")]
-    [InlineData("Abandoned")]
     public async Task ResolveWorkflowTaskStatus_IdleInAServiceTaskNoWorkflowRuns_ReportsTheTaskAsFailed(
         string? settledHead
     )

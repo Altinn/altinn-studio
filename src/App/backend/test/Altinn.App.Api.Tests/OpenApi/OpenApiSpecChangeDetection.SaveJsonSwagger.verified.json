@@ -5373,6 +5373,7 @@
           "Pdf"
         ],
         "summary": "Generate a preview of the PDF for the current task, or for a PDF or subform PDF service task in the process",
+        "description": "A preview of a PDF or subform PDF service task is rendered with the service owner's rights, as the task's stored\nPDF is, when the user may read the stored PDFs. Other previews are rendered with the user's rights.",
         "parameters": [
           {
             "name": "org",

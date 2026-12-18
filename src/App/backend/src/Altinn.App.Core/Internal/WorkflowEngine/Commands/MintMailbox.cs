@@ -44,7 +44,7 @@ internal sealed class MintMailbox(
                     $"Service task '{payload.ServiceTaskType}' composed an external stage at index "
                         + $"{payload.StageIndex} when this workflow was enqueued, but its pipeline now composes none "
                         + "at that index — stages were inserted, reordered or removed since it was enqueued. Resume "
-                        + "the workflow on the code that enqueued it, or abandon it deliberately.",
+                        + "the workflow on the code that enqueued it.",
                     "MailboxDeclarationNotFound"
                 );
             }

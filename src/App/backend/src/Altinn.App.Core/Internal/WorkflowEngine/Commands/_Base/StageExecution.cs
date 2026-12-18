@@ -74,9 +74,8 @@ internal static class StageExecution
                             $"Task type '{altinnTaskType}' {phase.Name()} stage {index} deferred after the stages "
                                 + "before it ran. This step was enqueued before the task composed stages and runs "
                                 + "every stage without saving in between, so a deferral would discard what they "
-                                + "changed. Resume the workflow on the code that enqueued it, or abandon it "
-                                + "deliberately; a transition started on this code runs each stage as a step of its "
-                                + "own.",
+                                + "changed. Resume the workflow on the code that enqueued it. A transition started "
+                                + "on this code runs each stage as a step of its own.",
                             DeferredAfterOtherStagesReasonCode
                         );
                     default:
@@ -92,7 +91,7 @@ internal static class StageExecution
                 $"Task type '{altinnTaskType}' composes no {phase.Name()} stage at index {stageIndex}. A pipeline's "
                     + "indexes are positions in its composition: if stages were inserted, reordered or removed since this "
                     + "workflow was enqueued, every index behind the change has moved. Resume the workflow on the "
-                    + "code that enqueued it, or abandon it deliberately.",
+                    + "code that enqueued it.",
                 "ProcessTaskStageNotFound"
             );
         }
