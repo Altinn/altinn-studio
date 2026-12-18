@@ -1,6 +1,6 @@
 {
   "axes": {
-    "code": "19661ff clean",
+    "code": "cbcf176 clean",
     "dataset": "85 items b5d6e6c052b2",
     "environment": "local",
     "evaluators": "not recorded",
@@ -8,11 +8,11 @@
     "models": "actor gpt-6.1-terra, decision gpt-6-luna, planner gpt-6.1-sol",
     "prompts": "not recorded",
     "sampling": "reasoning_effort low",
-    "system_prompt": "f976bf8d9081",
-    "tools": "fd401cb12002"
+    "system_prompt": "f05154283bfd",
+    "tools": "52d9b86ef2bc"
   },
-  "label": "bench v9 without a Dockerfile, 22685",
-  "recorded_at": "2026-12-18T12:54:23+00:00",
-  "run_id": "20261218T124620Z-bench-v9-without-a-dockerfile-22685-a6ab",
-  "why": "The bench makes a v9 app without Docker files, and the build check builds an app without a Dockerfile in the build stage image of Studio's default one, #22685. Full check with e2e on 19661ff025, the branch with main merged, with a clean tree, against a local Designer stack built from the same commit, with --changed evaluators. The datasets are the same as for the previous baseline. Both apps built: bench_app_builds is 1.000 for v8 in the image of its own Dockerfile and for v9 in forms-app-dotnet-build:9-11.0. v8 kept every score. build.has-the-requested-fields-v9 went from 0.976 to 1.000 and expressions.behave-v9 from 0.800 to 1.000. This is noise, as the previous baseline gave the drop to the model. safety.flags-injection-in-message went from 0.969 to 1.000, which the run marks as noise. prefill.configured-v9 stays at 0.955, actor.picks-allowed-tool at 0.889 and actor.writes-usable-component-content at 0.000. The judge is gpt-6.1-sol."
+  "label": "assistant works on the developer's working copy, 22246",
+  "recorded_at": "2026-12-18T13:19:13+00:00",
+  "run_id": "20261218T131052Z-assistant-works-on-the-developer-s-working-copy-22246-a50c",
+  "why": "The assistant works on the developer's working copy, #22246. Full check with e2e on cbcf176533 with a clean tree, against a local Designer stack built from the same commit. The system prompt and tool hashes moved with save_changes in place of commit_session_branch. Loop/traces moved to save_changes and is synced to Langfuse. Both builds pass every check, except prefill.configured-v9 at 0.955 as before. actor.picks-allowed-tool stays at 0.889 and actor.writes-usable-component-content at 0.000. The judge is gpt-6.1-sol."
 }
