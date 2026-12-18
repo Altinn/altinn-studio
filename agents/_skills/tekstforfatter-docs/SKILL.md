@@ -406,7 +406,7 @@ Følg Designsystemets tverretatlige retningslinjer for tekst i digitale tjeneste
 - [Språkrådets klarspråk-prinsipper](https://sprakradet.no/Klarsprak/) — det viktigste først, aktiv form, skriv for leseren
 - [ISO 24495-1](https://sprakradet.no/klarsprak/kunnskap-om-klarsprak/iso-standard-for-klarsprak/) — internasjonal klarspråk-standard, nå på norsk
 - [Tegnsetting](https://sprakradet.no/aktuelt/tegnsetting/) — regler og anbefalinger for korrekt bruk av tegnsetting
-- Tegnsetting på norsk — [korrekturavdelingen.no](https://korrekturavdelingen.no/tegnsetting/) — praktiske regler for tegnsetting i norsk
+- Tegnsetting på norsk — [korrekturavdelingen.no](https://www.korrekturavdelingen.no/tegnsetting-intro.htm) — praktiske regler for tegnsetting i norsk
 - [Digdirs klarspråk-veileder](https://www.digdir.no/klart-sprak/ny-veileder-om-klart-sprak-i-utvikling-av-digitale-tjenester/3603) — klarspråk i digitale tjenester
 - [Designsystemets tekstpraksis](https://designsystemet.no/no/blog/shared-guidelines-for-text/) — tverretatlige retningslinjer for tekst i UI-komponenter
 - [Termportalen](https://www.termportalen.no/) — nasjonal portal for norske faguttrykk (UiB/Språkrådet)

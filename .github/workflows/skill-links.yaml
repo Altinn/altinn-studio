@@ -1,12 +1,12 @@
-name: Assistant - Skill links
+name: Skill links
 
 on:
   pull_request:
     types: [opened, reopened, synchronize, ready_for_review]
     paths:
-      - "agents/_skills/studio-*/**"
+      - "agents/_skills/**"
       - ".github/scripts/link-check.mjs"
-      - ".github/workflows/assistant-skill-links.yaml"
+      - ".github/workflows/skill-links.yaml"
   workflow_dispatch:
 
 concurrency:
@@ -35,4 +35,4 @@ jobs:
           package-manager-cache: false
 
       - name: Check skill links
-        run: node .github/scripts/link-check.mjs agents/_skills/studio-*
+        run: node .github/scripts/link-check.mjs agents/_skills
