@@ -78,10 +78,11 @@ public sealed class RuntimeSettingsTests
             review =>
             {
                 Assert.Equal(("runtimeSettings.review", FindingKind.Changed), (review.Code, review.Kind));
-                Assert.StartsWith(
-                    "Removed EFormidlingClientSettings:BaseUrl from App/appsettings.json, which gave them values of its own.",
-                    review.Message,
-                    StringComparison.Ordinal
+                Assert.Equal(
+                    "Removed EFormidlingClientSettings:BaseUrl from App/appsettings.json, which gave them values of "
+                        + "its own. The runtime's values replace them, so check that the app does not depend on them. "
+                        + "A local run does not have eFormidling.",
+                    review.Message
                 );
                 var where = Assert.Single(review.Evidence);
                 Assert.Equal(
@@ -89,6 +90,60 @@ public sealed class RuntimeSettingsTests
                     (where.Path.Value, where.Line, where.Symbol)
                 );
             }
+        );
+    }
+
+    [Fact]
+    public async Task SaysStudioctlSuppliesOnlyTheKeysThatALocalRunHas()
+    {
+        var app = TestApp
+            .Empty()
+            .WithFile(
+                Settings,
+                """
+                {
+                  "AppSettings": {
+                    "EFormidlingSender": "910075918",
+                    "RuntimeCookieName": "AltinnStudioRuntime"
+                  },
+                  "PlatformFrontendSettings": {
+                    "BrokerApiBaseUrl": "https://broker.example.com/"
+                  },
+                  "EFormidlingClientSettings": {
+                    "BaseUrl": [1]
+                  }
+                }
+                """
+            );
+
+        var run = await UpgradeRun.Of(app, new RuntimeSettings());
+
+        Assert.Equal(
+            [
+                (
+                    "runtimeSettings.removed",
+                    "Removed AppSettings:EFormidlingSender from App/appsettings.json: the runtime supplies them where "
+                        + "it supplies eFormidling, and a local run does not have eFormidling."
+                ),
+                (
+                    "runtimeSettings.removed",
+                    "Removed AppSettings:RuntimeCookieName from App/appsettings.json: the runtime supplies them, and "
+                        + "studioctl for a local run."
+                ),
+                (
+                    "runtimeSettings.review",
+                    "Removed PlatformFrontendSettings:BrokerApiBaseUrl from App/appsettings.json, which gave them "
+                        + "values of its own. The runtime's values replace them, so check that the app does not depend "
+                        + "on them. A local run does not have brokerFileTransfer."
+                ),
+                (
+                    "runtimeSettings.remove",
+                    "Remove EFormidlingClientSettings:BaseUrl from App/appsettings.json: the runtime supplies them "
+                        + "where it supplies eFormidling, and a local run does not have eFormidling, but they could not "
+                        + "be removed automatically."
+                ),
+            ],
+            run.Step(Id).Findings.Select(finding => (finding.Code, finding.Message))
         );
     }
 
