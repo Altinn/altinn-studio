@@ -58,9 +58,9 @@ class Eval:
         parts = [self.summary.strip()]
 
         claims = manifest.for_eval(self.name)
-        pinned = [b for b in claims if b.is_pinned]
-        if pinned:
-            held = "; ".join(f"{b.text} ({b.evaluator})" for b in pinned)
+        tested = [b for b in claims if b.is_tested]
+        if tested:
+            held = "; ".join(f"{b.text} ({b.evaluator})" for b in tested)
             parts.append(f"Holds: {held}.")
         elif claims:
             parts.append(f"Declared by {claims[0].id}, which nothing scores yet, so runs here prove nothing.")

@@ -7,6 +7,7 @@ using WorkflowEngine.Data.Entities;
 using WorkflowEngine.Data.Repository;
 using WorkflowEngine.Models;
 using WorkflowEngine.Repository.Tests.Fixtures;
+using WorkflowEngine.TestKit;
 
 namespace WorkflowEngine.Repository.Tests;
 
@@ -237,6 +238,7 @@ public sealed class MailboxReceiptTests(PostgresFixture fixture) : IAsyncLifetim
 
     #region States the rendezvous cannot produce
 
+    [BreaksEngineInvariants("Builds a receiver with no registration.")]
     [Fact]
     public async Task Receipt_OfAWorkflowThatHoldsNoPosition_IsUnregistered()
     {

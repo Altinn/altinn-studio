@@ -13,6 +13,21 @@ internal static class RemovedMaskinportenApis
 {
     private const string Package = "Altinn.ApiClients.Maskinporten";
 
+    private static readonly IReadOnlySet<string> _tokenProviderTypes = Names(
+        "IMaskinportenTokenProvider",
+        "MaskinportenJwkTokenProvider",
+        "IX509CertificateProvider"
+    );
+    private static readonly IReadOnlySet<string> _tokenProviderCalls = Names("AddMaskinportenJwkTokenProvider");
+    private static readonly IReadOnlySet<string> _statusHandlers = Names(
+        "EformidlingStatusCheckEventHandler",
+        "EformidlingStatusCheckEventHandler2"
+    );
+    private static readonly IReadOnlySet<string> _clientOverrideCalls = Names(
+        "ConfigureMaskinportenClient",
+        "WithMaskinportenConfig"
+    );
+
     /// <summary>
     /// The types of <c>Altinn.App.Core</c> that wrapped the package, and their namespace, which a using directive does
     /// not compile with in v9 either. The provider's own methods are not found by their name: the client of v9 has
@@ -36,11 +51,8 @@ internal static class RemovedMaskinportenApis
             + "Studio provisions, and Maskinporten grants scopes per client registration, so that client needs the "
             + "same scopes. The Maskinporten settings step lists the ones this app appears to need. Usages found:",
         file =>
-            Types(
-                    file.Root,
-                    Names("IMaskinportenTokenProvider", "MaskinportenJwkTokenProvider", "IX509CertificateProvider")
-                )
-                .Concat(Calls(file.Root, Names("AddMaskinportenJwkTokenProvider")))
+            Types(file.Root, _tokenProviderTypes)
+                .Concat(Calls(file.Root, _tokenProviderCalls))
                 .Concat(Usings(file.Root, "Altinn.App.Core.Internal.Maskinporten"))
     );
 
@@ -57,7 +69,7 @@ internal static class RemovedMaskinportenApis
             + "there is no status check left to register. They are not replaced by the Maskinporten client either. "
             + "Remove these references and any DI registration of the handlers; eFormidling itself is registered "
             + "with services.AddEFormidling().WithMetadata<T>(). Usages found:",
-        file => Types(file.Root, Names("EformidlingStatusCheckEventHandler", "EformidlingStatusCheckEventHandler2"))
+        file => Types(file.Root, _statusHandlers)
     );
 
     /// <summary>
@@ -119,7 +131,7 @@ internal static class RemovedMaskinportenApis
             + "run cannot use the credentials Studio provisions, and Maskinporten grants scopes per client "
             + "registration, so that client needs the same scopes; the scope list in that step names them. Call "
             + "sites found:",
-        file => Calls(file.Root, Names("ConfigureMaskinportenClient", "WithMaskinportenConfig"))
+        file => Calls(file.Root, _clientOverrideCalls)
     );
 
     // Names only the package has, and the methods that register it. AddMaskinportenHttpMessageHandler is not one: the

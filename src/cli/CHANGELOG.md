@@ -18,6 +18,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - Digitaliseringsdirektoratet signs the Windows versions of `studioctl`, `studioctl-server` and `install.ps1`. Organizations that restrict DLLs by publisher may need separate rules for bundled third-party libraries. ([#21082](https://github.com/Altinn/altinn-studio/issues/21082))
 - Localtest keeps the result a workflow step saves with its changes and returns it when the step repeats its save before the instance changes again, as Altinn Storage does. ([#22176](https://github.com/Altinn/altinn-studio/pull/22176))
 - `studioctl app upgrade v9` renames an app's assembly from `Altinn.App` to `Altinn.Application`, the name the template has, together with the Dockerfile and VS Code launch configuration that start it, and C# code that loads it by name. Namespaces stay `Altinn.App`. ([#19786](https://github.com/Altinn/altinn-studio/issues/19786))
+- `studioctl app upgrade v9` sets up signing tasks for v9. Signature and signee-state data types get `allowedContributors` of `["app:owned"]`, `actionRequiredToRead` and `actionRequiredToWrite`, granted to the service owner in `policy.xml`, as v9 requires. A signing task that lists `sign` and requires no signature gets a `minCount` of 1, and `runDefaultValidator` with a signee provider, or else a to-do. ([#22207](https://github.com/Altinn/altinn-studio/pull/22207))
 - `studioctl app upgrade v9` reports each use of `IAppEvents`, which version 9 removes, and says which version 9 handler the code moves to. ([#21877](https://github.com/Altinn/altinn-studio/pull/21877))
 - Localtest lets a workflow step check whether its save is already committed before it runs again: a save with no changes under the step's key returns the committed result, or no content when nothing is committed, as Altinn Storage does. ([#22334](https://github.com/Altinn/altinn-studio/pull/22334))
 - `studioctl app upgrade v9` moves email and SMS orders from `IEmailNotificationClient` and `ISmsNotificationClient` to `INotificationOrderClient`, and lists the orders it cannot move. v9 no longer has the old clients. ([notifications](https://docs.altinn.studio/nb/altinn-studio/v9/develop-a-service/integration/notifications/), [Altinn/altinn-notifications#1483](https://github.com/Altinn/altinn-notifications/issues/1483))
@@ -32,6 +33,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Changed
 
+- `studioctl app upgrade v9` upgrades apps from v8 to v9 faster. ([#22643](https://github.com/Altinn/altinn-studio/pull/22643))
 - `studioctl app upgrade v9` awaits a synchronous `LayoutEvaluator.RemoveHiddenData` call in an async method, since v9 only has the async method. It still lists the calls it cannot await. ([#22463](https://github.com/Altinn/altinn-studio/pull/22463))
 - `studioctl app upgrade` stops before changing any files when Git ignores a destination path. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
 - `studioctl app upgrade v9` leaves the app untouched when it cannot select a target version, while still reporting independent checks. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))

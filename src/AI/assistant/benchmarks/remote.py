@@ -6,10 +6,10 @@ import json
 from datetime import UTC, datetime, timedelta
 
 from benchmarks import manifest
-from benchmarks.check import _kept_metadata, item_set_digest
+from benchmarks.check import _kept_metadata, item_set_hash
 from benchmarks.experiment import SCORES_KEY
 from benchmarks.lf_api import LangfuseApi
-from benchmarks.provenance import Code, Provenance
+from benchmarks.provenance import Code, Provenance, renamed
 from benchmarks.runstore import BehaviorResult, ItemResult, Run
 
 # Langfuse requires a start time on both listing endpoints.
@@ -34,7 +34,7 @@ def _experiments(api: LangfuseApi) -> list[dict]:
         if cursor:
             params["cursor"] = cursor
         page = api._get("/api/public/experiments", **params)
-        out += page.get("data") or []
+        out += [{**e, "metadata": renamed(e.get("metadata") or {})} for e in page.get("data") or []]
         cursor = (page.get("meta") or {}).get("cursor")
         if not cursor:
             return out
@@ -59,20 +59,20 @@ def _items(api: LangfuseApi, experiment_id: str) -> list[dict]:
             return out
 
 
-def check_ids(api: LangfuseApi | None = None, *, experiments: list[dict] | None = None) -> dict[str, dict]:
+def run_ids(api: LangfuseApi | None = None, *, experiments: list[dict] | None = None) -> dict[str, dict]:
     """Every `check` invocation Langfuse holds, newest first."""
     api = api or LangfuseApi()
     found: dict[str, dict] = {}
     for experiment in experiments if experiments is not None else _experiments(api):
-        metadata = experiment.get("metadata") or {}
-        check_id = metadata.get("check_id")
-        if not check_id:
+        metadata = experiment["metadata"]
+        run_id = metadata.get("run_id")
+        if not run_id:
             continue
         entry = found.setdefault(
-            check_id,
+            run_id,
             {
-                "check_id": check_id,
-                "label": metadata.get("check_label") or check_id,
+                "run_id": run_id,
+                "label": metadata.get("run_label") or run_id,
                 "recorded_at": metadata.get("recorded_at") or experiment.get("startTime"),
                 "datasets": [],
                 "metadata": metadata,
@@ -101,11 +101,11 @@ def _provenance_from(metadata: dict, items_by_eval: dict[str, dict[str, ItemResu
         models=decode("models"),
         sampling=decode("sampling"),
         prompts=decode("prompts"),
-        actor_prompt=metadata.get("actor_prompt") if metadata.get("actor_prompt") != "unknown" else None,
+        system_prompt=metadata.get("system_prompt") if metadata.get("system_prompt") != "unknown" else None,
         tools=metadata.get("tools") if metadata.get("tools") != "unknown" else None,
         dataset=metadata.get("dataset")
         if metadata.get("dataset") not in ("unknown", None)
-        else item_set_digest(items_by_eval),
+        else item_set_hash(items_by_eval),
         evaluators=decode("evaluators"),
         judge=metadata.get("judge") if metadata.get("judge") not in ("none", None) else None,
         notes=("reconstructed from Langfuse, so the code axis carries no branch",),
@@ -151,19 +151,19 @@ def _output_text(value: object) -> str | None:
     return json.dumps(value, sort_keys=True)
 
 
-def fetch(check_id: str, *, api: LangfuseApi | None = None) -> Run:
+def fetch(run_id: str, *, api: LangfuseApi | None = None) -> Run:
     """Rebuild one `check` invocation from Langfuse."""
     api = api or LangfuseApi()
     experiments = _experiments(api)
-    known = check_ids(api, experiments=experiments)
-    if check_id not in known:
-        raise LookupError(f"No run in Langfuse carries check_id {check_id!r}. Known: {list(known)[:5]}")
-    entry = known[check_id]
+    known = run_ids(api, experiments=experiments)
+    if run_id not in known:
+        raise LookupError(f"Langfuse has no run with the run id {run_id!r}. Known: {list(known)[:5]}")
+    entry = known[run_id]
 
     per_eval: dict[str, dict[str, ItemResult]] = {}
     for experiment in experiments:
-        metadata = experiment.get("metadata") or {}
-        if metadata.get("check_id") != check_id:
+        metadata = experiment["metadata"]
+        if metadata.get("run_id") != run_id:
             continue
         eval_name = metadata.get("eval") or experiment["name"]
         bucket = per_eval.setdefault(eval_name, {})
@@ -194,8 +194,8 @@ def fetch(check_id: str, *, api: LangfuseApi | None = None) -> Run:
 
     behaviors = []
     for behavior in manifest.BEHAVIORS:
-        if not behavior.is_pinned:
-            behaviors.append(BehaviorResult(behavior.id, "none", None, (), skipped="nothing pins this behavior"))
+        if not behavior.is_tested:
+            behaviors.append(BehaviorResult(behavior.id, "none", None, (), skipped="no eval tests this behavior"))
             continue
         evaluator = behavior.evaluator or ""
         assert behavior.eval
@@ -241,7 +241,7 @@ def fetch(check_id: str, *, api: LangfuseApi | None = None) -> Run:
         )
 
     return Run(
-        name=check_id,
+        name=run_id,
         label=entry["label"],
         provenance=_provenance_from(entry["metadata"], per_eval),
         behaviors=tuple(behaviors),

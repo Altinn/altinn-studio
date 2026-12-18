@@ -15,6 +15,8 @@ namespace Altinn.Studio.Cli.Upgrade;
 internal sealed class ToolFolder(string appFolder = ".") : IDisposable
 {
     private readonly SemaphoreSlim _oneAtATime = new(1, 1);
+    private readonly Lock _foldersLock = new();
+    private readonly List<DirectoryInfo> _isolated = [];
     private readonly Dictionary<AppPath, Written> _written = [];
     private DirectoryInfo? _folder;
 
@@ -35,25 +37,69 @@ internal sealed class ToolFolder(string appFolder = ".") : IDisposable
         }
     }
 
+    /// <summary>
+    /// Runs a tool in an isolated temporary folder without waiting for <see cref="Use{T}"/>, so independent tools
+    /// such as package discovery and semantic analysis can overlap.
+    /// </summary>
+    public async Task<T> UseIsolated<T>(AppSnapshot app, Func<AppFolder, Task<T>> tool, CancellationToken token)
+    {
+        var isolated = Directory.CreateTempSubdirectory("studioctl-upgrade-");
+        lock (_foldersLock)
+            _isolated.Add(isolated);
+
+        var written = new Dictionary<AppPath, Written>();
+        var folder = new AppFolder(
+            isolated.FullName,
+            app,
+            (path, file, content) => WriteTo(written, path, file, content)
+        );
+        foreach (var path in app.Paths)
+        {
+            token.ThrowIfCancellationRequested();
+            var content = app.Find(path)?.Content ?? throw new InvalidOperationException($"No {path}.");
+            WriteTo(written, path, new FileInfo(folder.File(path)), content);
+        }
+        return await tool(folder);
+    }
+
     public Finding InApp(Finding finding)
     {
-        if (_folder is null)
-            return finding;
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var replacement = Path.TrimEndingDirectorySeparator(appFolder);
+        var message = finding.Message;
+        if (_folder is { } shared)
+            message = message.Replace(shared.FullName, replacement, comparison);
 
-        var message = finding.Message.Replace(
-            _folder.FullName,
-            Path.TrimEndingDirectorySeparator(appFolder),
-            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal
-        );
+        List<DirectoryInfo>? extras;
+        lock (_foldersLock)
+            extras = _isolated.Count == 0 ? null : [.. _isolated];
+        if (extras is not null)
+        {
+            foreach (var extra in extras)
+                message = message.Replace(extra.FullName, replacement, comparison);
+        }
         return message == finding.Message ? finding : finding with { Message = message };
     }
 
     public void Dispose()
     {
         _oneAtATime.Dispose();
+        DeleteQuietly(_folder);
+        List<DirectoryInfo> extras;
+        lock (_foldersLock)
+        {
+            extras = [.. _isolated];
+            _isolated.Clear();
+        }
+        foreach (var extra in extras)
+            DeleteQuietly(extra);
+    }
+
+    private static void DeleteQuietly(DirectoryInfo? folder)
+    {
         try
         {
-            _folder?.Delete(recursive: true);
+            folder?.Delete(recursive: true);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
@@ -91,12 +137,20 @@ internal sealed class ToolFolder(string appFolder = ".") : IDisposable
         }
     }
 
-    private void WriteFile(AppPath path, FileInfo file, AppFileContent content)
+    private void WriteFile(AppPath path, FileInfo file, AppFileContent content) =>
+        WriteTo(_written, path, file, content);
+
+    private static void WriteTo(
+        Dictionary<AppPath, Written> target,
+        AppPath path,
+        FileInfo file,
+        AppFileContent content
+    )
     {
         Directory.CreateDirectory(file.DirectoryName ?? throw new InvalidOperationException($"No folder for {path}."));
         File.WriteAllBytes(file.FullName, content.Bytes.Span);
         file.Refresh();
-        _written[path] = new Written(content, file.Length, file.LastWriteTimeUtc);
+        target[path] = new Written(content, file.Length, file.LastWriteTimeUtc);
     }
 
     private sealed record Written(AppFileContent Content, long Length, DateTime At);
@@ -110,6 +164,9 @@ internal sealed class AppFolder(string root, AppSnapshot app, Action<AppPath, Fi
 {
     /// <summary>The folder, which has the app's files at their paths in the app.</summary>
     public string Path { get; } = root;
+
+    /// <summary>The snapshot the folder was populated from.</summary>
+    internal AppSnapshot Snapshot => app;
 
     /// <summary>The paths of the app's files.</summary>
     public IEnumerable<AppPath> Files => app.Paths;

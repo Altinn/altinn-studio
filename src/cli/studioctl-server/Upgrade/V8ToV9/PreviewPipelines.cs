@@ -19,6 +19,29 @@ namespace Altinn.Studio.Cli.Upgrade.V8ToV9;
 /// </remarks>
 internal sealed class PreviewPipelines : IMigration
 {
+    private static readonly HashSet<string> _anyTrigger = BuildAnyTriggers();
+
+    private static HashSet<string> BuildAnyTriggers()
+    {
+        var set = new HashSet<string>(StringComparer.Ordinal) { PipelineApiNames.Builder };
+        set.UnionWith(PreviewPipelineApi.RenamedTypes.Keys);
+        set.UnionWith(PreviewPipelineApi.RemovedTypes.Keys);
+        set.UnionWith(PreviewPipelineApi.CreatedByFactories.Keys);
+        set.UnionWith(PreviewPipelineApi.RemovedBuilderMethods.Keys);
+        foreach (var member in PreviewPipelineApi.RenamedMembers)
+        {
+            set.Add(member.Type);
+            set.Add(member.Member);
+        }
+        foreach (var parameter in PreviewPipelineApi.RenamedParameters)
+        {
+            set.Add(parameter.Type);
+            set.Add(parameter.Method);
+            set.Add(parameter.Parameter);
+        }
+        return set;
+    }
+
     public string Id => "csharp.previewPipelines";
     public string Name => "Pipelines from an earlier v9 preview";
     public string CleanMessage => "No pipelines from an earlier v9 preview to update";
@@ -30,6 +53,15 @@ internal sealed class PreviewPipelines : IMigration
         {
             var files = run.Open(code);
             if (files.Count == 0)
+                return;
+
+            if (
+                !files.Any(static file =>
+                {
+                    var index = CSharpFileIndex.Of(file.Root);
+                    return index.HasAnyIdentifier(_anyTrigger) || index.HasDisabledText || index.HasXmlCref;
+                })
+            )
                 return;
 
             var names = new PipelineTypeNames(files.Select(static file => file.Root));
@@ -45,6 +77,8 @@ internal sealed class PreviewPipelines : IMigration
             foreach (var file in files)
             {
                 run.Token.ThrowIfCancellationRequested();
+                if (!CSharpFileIndex.Of(file.Root).HasIdentifier(PipelineApiNames.Builder))
+                    continue;
                 var found = file
                     .Root.DescendantNodes()
                     .OfType<MethodDeclarationSyntax>()
@@ -74,26 +108,43 @@ internal sealed class PreviewPipelines : IMigration
                 );
             }
 
-            var helpers = new PipelineHelperResolver(files, methods);
-            foreach (var method in methods)
-                helpers.CollectBuilders(method);
-            helpers.DecideVariants(methods);
-
-            var steps = new PipelineStepTies(files, helpers, names);
             var rewriters = new Dictionary<PipelineMethod, PipelineMethodRewriter>();
-            foreach (var method in methods)
+            var stepRewrites = new List<(CSharpFile File, SyntaxNode Node, SyntaxNode Rewritten)>();
+            var checkPendingTimeouts =
+                methods.Count == 0
+                && files.Any(static file => CSharpFileIndex.Of(file.Root).HasIdentifier(PipelineApiNames.ExternalStage))
+                && files.Any(static file =>
+                    CSharpFileIndex.Of(file.Root).HasIdentifier(PreviewPipelineApi.MailboxClosedReason)
+                );
+            if (methods.Count > 0 || checkPendingTimeouts)
             {
-                run.Token.ThrowIfCancellationRequested();
-                reported.Add(method.Method);
-                if (PipelinePlanner.PlanMethod(method, helpers, steps, csharpNames, plannedFindings) is { } rewriter)
-                    rewriters[method] = rewriter;
-                else
-                    leftAsItIs.Add((method.File, method.Method));
+                var helpers = new PipelineHelperResolver(files, methods);
+                foreach (var method in methods)
+                    helpers.CollectBuilders(method);
+                helpers.DecideVariants(methods);
+
+                var steps = new PipelineStepTies(files, helpers, names);
+                foreach (var method in methods)
+                {
+                    run.Token.ThrowIfCancellationRequested();
+                    reported.Add(method.Method);
+                    if (
+                        PipelinePlanner.PlanMethod(method, helpers, steps, csharpNames, plannedFindings) is { } rewriter
+                    )
+                        rewriters[method] = rewriter;
+                    else
+                        leftAsItIs.Add((method.File, method.Method));
+                }
+
+                stepRewrites.AddRange(steps.Decide(plannedFindings));
             }
 
-            var stepRewrites = steps.Decide(plannedFindings);
             foreach (var file in tellsBuildersApart ? files : [])
-                PipelinePlanner.ReportStrayBuilders(file, reported, plannedFindings);
+            {
+                var index = CSharpFileIndex.Of(file.Root);
+                if (index.HasIdentifier(PipelineApiNames.Builder) || index.HasDisabledText)
+                    PipelinePlanner.ReportStrayBuilders(file, reported, plannedFindings);
+            }
 
             var replacements = new Dictionary<CSharpFile, Dictionary<SyntaxNode, SyntaxNode>>();
 

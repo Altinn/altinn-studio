@@ -781,4 +781,291 @@ public sealed class ServiceInterfacesTests
 
         AssertUnchanged(run, (Program, ProgramWithBothRegistrations), (Handler, handler));
     }
+
+    [Fact]
+    public async Task KeepsTheClassWhenRetypingAPublicMethodCreatesACrossFileAmbiguity()
+    {
+        const string consumer = "App/logic/Consumer.cs";
+        var handler =
+            Usings
+            + """
+                public static class HelpersA
+                {
+                    public static void Handle(DataClient client) { }
+                }
+                """;
+        var consumerCode = """
+            using Altinn.App.Core.Internal.Data;
+            using static HelpersA;
+            using static HelpersB;
+
+            public static class HelpersB
+            {
+                public static void Handle(IDataClient client) { }
+            }
+
+            public static class Consumer
+            {
+                public static void Call(IDataClient client) => Handle(client);
+            }
+            """;
+        AssertCompilesAgainstV8(_v8.Value, (Handler, handler), (consumer, consumerCode));
+
+        var run = await Upgrade((Handler, handler), (consumer, consumerCode));
+
+        AssertUnchanged(run, (Handler, handler), (consumer, consumerCode));
+    }
+
+    private static readonly Lazy<CSharpProject> _v8WithConverters = new(() =>
+        TestProject.Referencing(
+            ("Altinn.App.Core", Library(v9: false)),
+            (
+                "TestConverters",
+                """
+                #nullable enable
+                using System;
+                using System.Threading.Tasks;
+                using Altinn.App.Core.Infrastructure.Clients.Storage;
+                using Altinn.App.Core.Internal.Data;
+
+                public sealed class OtherDataClient : IDataClient
+                {
+                    public Task<object> GetFormData(Guid instanceGuid, Type type) => Task.FromResult(new object());
+                    public Task DeleteData(Guid instanceGuid, Guid dataGuid, bool delay = false) => Task.CompletedTask;
+                }
+
+                public sealed class DataClientBox
+                {
+                    public static implicit operator DataClient(DataClientBox box) => new();
+                    public static implicit operator OtherDataClient(DataClientBox box) => new();
+                }
+                """
+            )
+        )
+    );
+
+    private static void AssertCompilesAgainstV8(CSharpProject project, params (string Path, string Code)[] files)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var compilation = project.WithoutCode.AddSyntaxTrees(
+            files.Select(file =>
+                CSharpSyntaxTree.ParseText(file.Code, project.ParseOptions, file.Path, cancellationToken: token)
+            )
+        );
+        var errors = compilation
+            .GetDiagnostics(token)
+            .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
+            .ToList();
+        Assert.Empty(errors);
+    }
+
+    [Fact]
+    public async Task KeepsTheClassWhenRetypingAPublicConstructorCreatesACrossFileTargetTypedNewAmbiguity()
+    {
+        const string consumer = "App/logic/Consumer.cs";
+        var handler =
+            Usings
+            + """
+                public class Handler
+                {
+                    public Handler(DataClient client) { }
+                }
+
+                public static class Entry
+                {
+                    public static void Use(Handler handler) { }
+                }
+                """;
+        // Consumer names neither Handler nor DataClient, only target-typed `new(box)`.
+        // DataClientBox converts unambiguously to DataClient, but ambiguously to IDataClient (CS0457).
+        const string consumerCode = """
+            public static class Consumer
+            {
+                public static void Call(DataClientBox box) => Entry.Use(new(box));
+            }
+            """;
+        AssertCompilesAgainstV8(_v8WithConverters.Value, (Handler, handler), (consumer, consumerCode));
+
+        var run = await Upgrade(Compiled(App((Handler, handler), (consumer, consumerCode)), _v8WithConverters.Value));
+
+        AssertUnchanged(run, (Handler, handler), (consumer, consumerCode));
+    }
+
+    [Fact]
+    public async Task KeepsTheClassWhenRetypingAnInterfaceMethodCreatesACrossFileAmbiguity()
+    {
+        const string consumer = "App/logic/Consumer.cs";
+        var handler =
+            Usings
+            + """
+                public interface IWorker
+                {
+                    void Handle(DataClient client);
+                }
+                """;
+        var consumerCode = """
+            using Altinn.App.Core.Internal.Data;
+
+            public interface IOther
+            {
+                void Handle(IDataClient client);
+            }
+
+            public interface ICombined : IWorker, IOther { }
+
+            public static class Consumer
+            {
+                public static void Call(ICombined combined, IDataClient client) => combined.Handle(client);
+            }
+            """;
+        AssertCompilesAgainstV8(_v8.Value, (Handler, handler), (consumer, consumerCode));
+
+        var run = await Upgrade((Handler, handler), (consumer, consumerCode));
+
+        AssertUnchanged(run, (Handler, handler), (consumer, consumerCode));
+    }
+
+    [Fact]
+    public async Task KeepsTheClassWhenGlobalUsingAliasHidesACrossFileAmbiguity()
+    {
+        const string globals = "App/GlobalUsings.cs";
+        const string consumer = "App/logic/Consumer.cs";
+        const string globalsCode = "global using GlobalTarget = Handler;\n";
+        var handler =
+            Usings
+            + """
+                public class Handler
+                {
+                    public Handler(DataClient client) { }
+                }
+                """;
+        // Consumer names neither Handler nor DataClient, and has no local using alias or target-typed `new(...)`.
+        const string consumerCode = """
+            public static class Consumer
+            {
+                public static void Call(DataClientBox box) => _ = new GlobalTarget(box);
+            }
+            """;
+        AssertCompilesAgainstV8(
+            _v8WithConverters.Value,
+            (globals, globalsCode),
+            (Handler, handler),
+            (consumer, consumerCode)
+        );
+
+        var run = await Upgrade(
+            Compiled(App((globals, globalsCode), (Handler, handler), (consumer, consumerCode)), _v8WithConverters.Value)
+        );
+
+        AssertUnchanged(run, (globals, globalsCode), (Handler, handler), (consumer, consumerCode));
+    }
+
+    [Fact]
+    public async Task ReplacesPrivateMembersAndLocalVariablesWithUnrelatedFilesPresent()
+    {
+        const string unrelated = "App/logic/Unrelated.cs";
+        var handler =
+            Usings
+            + """
+                public sealed class Handler
+                {
+                    private DataClient? _client;
+
+                    private void Load(IServiceProvider services)
+                    {
+                        DataClient client = services.GetRequiredService<DataClient>();
+                        _client = client;
+                    }
+
+                    public Task<object> Run(Guid instance, IServiceProvider services)
+                    {
+                        Load(services);
+                        return _client!.GetFormData(instance, typeof(object));
+                    }
+                }
+                """;
+        const string unrelatedCode = "public sealed class Unrelated { public int Value => 42; }\n";
+
+        var run = await Upgrade(
+            (Program, ProgramWithBothRegistrations),
+            (Handler, handler),
+            (unrelated, unrelatedCode)
+        );
+
+        Assert.Contains("private IDataClient? _client;", run.Text(Handler));
+        Assert.Contains("IDataClient client = services.GetRequiredService<IDataClient>();", run.Text(Handler));
+        Assert.Equal(unrelatedCode, run.Text(unrelated));
+        AssertCompilesAgainstV9(run, Program, Handler, unrelated);
+        Assert.Empty(Reported(run));
+    }
+
+    [Fact]
+    public async Task LeavesDefaultLiteralInUnsupportedContractPosition()
+    {
+        var handler =
+            Usings
+            + """
+                public static class Handler
+                {
+                    public static DataClient? Pick(bool flag) => flag switch { _ => default };
+                }
+                """;
+
+        var run = await Upgrade((Handler, handler));
+
+        AssertUnchanged(run, (Handler, handler));
+    }
+
+    [Fact]
+    public async Task KeepsTheClassWhenAnInheritedCollectionInitializerWouldBecomeAmbiguous()
+    {
+        const string consumer = "App/logic/Consumer.cs";
+        var handler =
+            Usings
+            + """
+                public class Bag : System.Collections.IEnumerable
+                {
+                    public void Add(DataClient client) { }
+                    public System.Collections.IEnumerator GetEnumerator() => throw new NotImplementedException();
+                }
+
+                public class Child : Bag { }
+                """;
+        const string consumerCode = """
+            public static class Consumer
+            {
+                public static Child Create(DataClientBox box) => new Child { box };
+            }
+            """;
+        AssertCompilesAgainstV8(_v8WithConverters.Value, (Handler, handler), (consumer, consumerCode));
+
+        var run = await Upgrade(Compiled(App((Handler, handler), (consumer, consumerCode)), _v8WithConverters.Value));
+
+        AssertUnchanged(run, (Handler, handler), (consumer, consumerCode));
+    }
+
+    [Fact]
+    public async Task KeepsTheConcreteTypeInAGenericCallInPrimaryConstructorBaseArguments()
+    {
+        var handler =
+            Usings
+            + """
+                public static class Generic
+                {
+                    public static Type Get<T>(T value) => typeof(T);
+                }
+
+                public class Root(Type type)
+                {
+                    public Type Value { get; } = type;
+                }
+
+                public class Handler(DataClient client) : Root(Generic.Get(client)) { }
+                """;
+        AssertCompilesAgainstV8(_v8.Value, (Handler, handler));
+
+        var run = await Upgrade((Handler, handler));
+
+        AssertUnchanged(run, (Handler, handler));
+    }
 }

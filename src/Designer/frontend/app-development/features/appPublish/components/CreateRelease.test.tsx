@@ -247,6 +247,7 @@ describe('CreateRelease', () => {
         body: newVersionDescription,
         targetCommitish: mockCommitId,
         branch: branchName,
+        appStatus: 'UnderDevelopment',
       });
     });
     await waitFor(() => expect(inputVersionNumber).toHaveValue(''));
@@ -265,12 +266,88 @@ describe('CreateRelease', () => {
       textMock('app_create_release.release_version_number'),
     );
     await user.type(inputVersionNumber, 'v1');
+
     await user.click(
       screen.getByRole('button', { name: textMock('app_create_release.build_version') }),
     );
 
     expect(mockCreateRelease).not.toHaveBeenCalled();
     expect(inputVersionNumber).toHaveValue('v1');
+  });
+
+  it('selects under development when the app has no status', async () => {
+    renderCreateRelease();
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole('radio', {
+          name: textMock('app_create_release.app_status_under_development'),
+        }),
+      ).toBeChecked(),
+    );
+    expect(
+      screen.getByRole('radio', { name: textMock('app_create_release.app_status_completed') }),
+    ).not.toBeChecked();
+  });
+
+  it('disables the status and the build button until the app metadata has loaded', async () => {
+    const user = userEvent.setup();
+    renderCreateRelease({ getAppMetadata: () => new Promise(() => {}) });
+
+    await user.type(
+      screen.getByLabelText(textMock('app_create_release.release_version_number')),
+      'v2',
+    );
+
+    const statusRadios = screen.getAllByRole('radio');
+    statusRadios.forEach((radio) => {
+      expect(radio).toBeDisabled();
+      expect(radio).not.toBeChecked();
+    });
+    expect(
+      screen.getByRole('button', { name: textMock('app_create_release.build_version') }),
+    ).toBeDisabled();
+  });
+
+  it('selects the status the app already has', async () => {
+    renderCreateRelease({
+      getAppMetadata: () => Promise.resolve({ id: `${org}/${app}`, org, status: 'Completed' }),
+    });
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole('radio', { name: textMock('app_create_release.app_status_completed') }),
+      ).toBeChecked(),
+    );
+  });
+
+  it('sends the selected status when building', async () => {
+    const user = userEvent.setup();
+    const mockCommitId = '123';
+    const mockCreateRelease = vi.fn();
+    renderCreateRelease({
+      getBranchStatus: () => Promise.resolve({ commit: { id: mockCommitId } } as never),
+      createRelease: mockCreateRelease,
+    });
+
+    await user.type(
+      screen.getByLabelText(textMock('app_create_release.release_version_number')),
+      'v2',
+    );
+    await user.click(
+      screen.getByRole('radio', { name: textMock('app_create_release.app_status_completed') }),
+    );
+    await user.click(
+      screen.getByRole('button', { name: textMock('app_create_release.build_version') }),
+    );
+
+    await waitFor(() =>
+      expect(mockCreateRelease).toHaveBeenCalledWith(
+        org,
+        app,
+        expect.objectContaining({ tagName: 'v2', appStatus: 'Completed' }),
+      ),
+    );
   });
 
   it('disables build version button when tag name is invalid', async () => {
@@ -475,6 +552,25 @@ describe('CreateRelease', () => {
     expect(versionField()).toHaveValue('v2');
     expect(descriptionField()).toHaveValue('Ny versjon med rettelser');
     expect(buildButton()).toBeEnabled();
+  });
+
+  it('shows why an app without a Dockerfile is refused', async () => {
+    const user = userEvent.setup();
+    const problem: ApiProblem = { kind: 'NoBaseImageLine', values: { project: 'App/App.csproj' } };
+    renderCreateRelease({
+      getBranchStatus: vi.fn().mockResolvedValue({ commit: { id: '123' } }),
+      createRelease: vi
+        .fn()
+        .mockRejectedValue(createApiErrorMock(400, 'DockerfileMissing', undefined, [problem])),
+    });
+
+    await buildVersion(user);
+    expect(
+      await screen.findByRole('heading', { name: textMock('api_errors.DockerfileMissing') }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(problemText('NoBaseImageLine', { project: 'App/App.csproj' })),
+    ).toBeInTheDocument();
   });
 
   it('shows a refused runtime version until the next attempt', async () => {

@@ -169,6 +169,70 @@ public class RepositoryServiceTests
     }
 
     [Fact]
+    public async Task CreateRepository_TemplateWithoutDockerfile_GivesAnAppWithoutOne()
+    {
+        string org = "ttd";
+        string repositoryName = TestDataHelper.GenerateTestRepoName();
+        string developer = "testUser";
+
+        var repositoryDirectory = TestDataHelper.GetTestDataRepositoryDirectory(org, repositoryName, developer);
+        var repositoryRemoteDirectory = TestDataHelper.GetTestDataRemoteRepository(org, repositoryName);
+        var template = TestAppTemplate();
+        string templateCopy = Path.Combine(Path.GetTempPath(), $"template-{Guid.NewGuid():N}");
+        CopyDirectory(template.RootPath, templateCopy);
+        File.Delete(Path.Combine(templateCopy, "Dockerfile"));
+        File.Delete(Path.Combine(templateCopy, ".dockerignore"));
+
+        Mock<IAppScopesService> appScopesServiceMock = new();
+        appScopesServiceMock
+            .Setup(s =>
+                s.AddDefaultMaskinportenScopesAsync(It.IsAny<AltinnRepoEditingContext>(), It.IsAny<CancellationToken>())
+            )
+            .ReturnsAsync(null as AppScopesEntity);
+        var repositoryService = GetServiceForTest(developer, appScopesServiceMock: appScopesServiceMock.Object);
+
+        try
+        {
+            await repositoryService.CreateService(
+                org,
+                new ServiceConfiguration() { RepositoryName = repositoryName, ServiceName = repositoryName },
+                [],
+                new AppTemplate
+                {
+                    Id = template.Id,
+                    DisplayName = template.DisplayName,
+                    RootPath = templateCopy,
+                }
+            );
+
+            Assert.False(File.Exists(Path.Combine(repositoryDirectory, "Dockerfile")));
+            Assert.False(File.Exists(Path.Combine(repositoryDirectory, ".dockerignore")));
+            Assert.True(File.Exists(Path.Combine(repositoryDirectory, "App.sln")));
+        }
+        finally
+        {
+            // The creation process holds a lock on the files it modifies, as in the test below.
+            Thread.Sleep(400);
+            Directory.Delete(repositoryDirectory, true);
+            Directory.Delete(repositoryRemoteDirectory, true);
+            Directory.Delete(templateCopy, true);
+        }
+    }
+
+    private static void CopyDirectory(string source, string target)
+    {
+        foreach (string directory in Directory.GetDirectories(source, "*", SearchOption.AllDirectories))
+        {
+            Directory.CreateDirectory(Path.Combine(target, Path.GetRelativePath(source, directory)));
+        }
+        Directory.CreateDirectory(target);
+        foreach (string file in Directory.GetFiles(source, "*", SearchOption.AllDirectories))
+        {
+            File.Copy(file, Path.Combine(target, Path.GetRelativePath(source, file)));
+        }
+    }
+
+    [Fact]
     public async Task CreateRepository_DoesNotExists_ShouldCreate()
     {
         string org = "ttd";

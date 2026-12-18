@@ -62,6 +62,74 @@ sealed class V9ApplicationMetadataWriter
         Set(dataType, V9ApplicationMetadataParser.AllowedContentTypesName, contentTypes);
 
     /// <summary>
+    /// Sets how many data elements of a data type an instance must have, in place of what is written there, if
+    /// anything.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The count is written more than once.</exception>
+    public void SetMinCount(DataTypeEntry dataType, int minCount) =>
+        SetValue(
+            dataType,
+            V9ApplicationMetadataParser.MinCountName,
+            minCount.ToString(System.Globalization.CultureInfo.InvariantCulture)
+        );
+
+    /// <summary>
+    /// Sets the action a user needs in order to read data elements of a data type, in place of what is written
+    /// there, if anything.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The action is written more than once.</exception>
+    public void SetActionRequiredToRead(DataTypeEntry dataType, string action) =>
+        SetValue(dataType, V9ApplicationMetadataParser.ActionRequiredToReadName, Quoted(action));
+
+    /// <summary>
+    /// Sets the action a user needs in order to add, change and delete data elements of a data type, in place of
+    /// what is written there, if anything.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The action is written more than once.</exception>
+    public void SetActionRequiredToWrite(DataTypeEntry dataType, string action) =>
+        SetValue(dataType, V9ApplicationMetadataParser.ActionRequiredToWriteName, Quoted(action));
+
+    /// <summary>
+    /// Adds a data type after the ones the file has: one that the app alone stores JSON in, in the tasks given, and
+    /// that needs an action to read and to write.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The file has no one list of data types.</exception>
+    public void AddAppOwnedDataType(
+        string id,
+        ValueList<string> taskIds,
+        string actionRequiredToRead,
+        string actionRequiredToWrite,
+        int maxCount
+    )
+    {
+        SerializationCompat.ThrowIfNull(id, nameof(id));
+        if (
+            _edit.Document is not FormsApplicationMetadataDocument document
+            || AppFileJson.Find(document.Root, FormsApplicationMetadataDocument.DataTypesName, out var list) != 1
+            || list.Value.Type != NanoJsonType.Array
+        )
+        {
+            throw new InvalidOperationException("The file has no one list of data types.");
+        }
+
+        var json = new StringBuilder("{ ")
+            .Append("\"id\": ")
+            .Append(NanoJsonEdit.Quote(id))
+            .Append(", \"allowedContentTypes\": [\"application/json\"]")
+            .Append(", \"allowedContributors\": [\"app:owned\"]")
+            .Append(", \"actionRequiredToRead\": ")
+            .Append(Quoted(actionRequiredToRead))
+            .Append(", \"actionRequiredToWrite\": ")
+            .Append(Quoted(actionRequiredToWrite))
+            .Append(", \"taskIds\": ")
+            .Append(List(taskIds))
+            .Append(", \"maxCount\": ")
+            .Append(maxCount.ToString(System.Globalization.CultureInfo.InvariantCulture))
+            .Append(", \"minCount\": 0 }");
+        _edit.Json.AddItem(list.Value, _edit.Json.LaidOutIn(list.Value, json.ToString()));
+    }
+
+    /// <summary>
     /// Sets whether the app confirms an instance as complete when its process ends, under <c>onProcessEnd</c>, in
     /// place of what is written there, if anything.
     /// </summary>
@@ -118,13 +186,7 @@ sealed class V9ApplicationMetadataWriter
             throw new InvalidOperationException("The item is not an object.");
         }
 
-        var json = new StringBuilder("[");
-        for (int i = 0; i < values.Count; i++)
-        {
-            json.Append(i > 0 ? ", " : string.Empty).Append(NanoJsonEdit.Quote(values[i]));
-        }
-
-        string list = json.Append(']').ToString();
+        string list = List(values);
         switch (AppFileJson.Find(dataType.Node, name, out NanoJsonProperty written))
         {
             case 0:
@@ -143,6 +205,39 @@ sealed class V9ApplicationMetadataWriter
             default:
                 throw new InvalidOperationException($"'{name}' is written more than once.");
         }
+    }
+
+    private static string List(ValueList<string> values)
+    {
+        var json = new StringBuilder("[");
+        for (int i = 0; i < values.Count; i++)
+        {
+            json.Append(i > 0 ? ", " : string.Empty).Append(NanoJsonEdit.Quote(values[i]));
+        }
+
+        return json.Append(']').ToString();
+    }
+
+    private static string Quoted(string value)
+    {
+        SerializationCompat.ThrowIfNull(value, nameof(value));
+        return NanoJsonEdit.Quote(value);
+    }
+
+    private void SetValue(DataTypeEntry dataType, string name, string json)
+    {
+        SerializationCompat.ThrowIfNull(dataType, nameof(dataType));
+        if (!ReferenceEquals(dataType.Document, _edit.Document))
+        {
+            throw new ArgumentException("The data type is not from the document being changed.", nameof(dataType));
+        }
+
+        if (dataType.Node.Type != NanoJsonType.Object)
+        {
+            throw new InvalidOperationException("The item is not an object.");
+        }
+
+        AppFileJson.Set(_edit, dataType.Node, name, json, exactCase: false);
     }
 
     private static bool Extends(NanoJsonValue written, ValueList<string> values)
