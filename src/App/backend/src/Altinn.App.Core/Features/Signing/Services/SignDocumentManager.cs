@@ -87,18 +87,16 @@ internal sealed class SignDocumentManager(
     )
     {
         using var activity = telemetry?.StartSynchronizeSigneeContextsWithSignDocumentsActivity(taskId);
-        try
+        if (_logger.IsEnabled(LogLevel.Debug))
         {
             _logger.LogDebug(
-                "Synchronizing {SigneeContextCount} signee contexts with {SignDocumentCount} sign documents for task {TaskId}.",
+                "Synchronizing {SigneeContextCount} signee contexts for parties {SigneePartyIds} with {SignDocumentCount} sign documents {SignDocumentIds} for task {TaskId}.",
                 signeeContexts.Count,
+                signeeContexts.Select(context => context.Signee.GetParty()?.PartyId).ToArray(),
                 signDocuments.Count,
+                signDocuments.Select(signDocument => signDocument.Id).ToArray(),
                 taskId
             );
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Failed to serialize signee contexts or sign documents.");
         }
 
         // Create a new list with copies of the original signee contexts
@@ -298,7 +296,12 @@ internal sealed class SignDocumentManager(
         CancellationToken cancellationToken
     )
     {
-        _logger.LogDebug("Creating signee context from a sign document for task {TaskId}.", taskId);
+        _logger.LogDebug(
+            "Creating signee context from sign document {SignDocumentId} for organisation {SigneeOrganisationNumber} for task {TaskId}.",
+            signDocument.Id,
+            signDocument.SigneeInfo.OrganisationNumber,
+            taskId
+        );
 
         return new SigneeContext
         {
