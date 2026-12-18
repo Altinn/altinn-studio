@@ -44,7 +44,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Security
 
-- The libraries' own logs no longer contain national identity numbers, the values of party URNs, platform request and response bodies, or the file names of Fiks Arkiv payloads. A failed platform call logs its status code. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
+- The libraries' own logs no longer contain national identity numbers, usernames, email addresses, the values of party URNs, signees, sign documents, platform request and response bodies, or Fiks Arkiv archive records. A failed platform call or party lookup logs its status code. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 
 ## [9.0.0-preview.18] - 2026-12-16
 

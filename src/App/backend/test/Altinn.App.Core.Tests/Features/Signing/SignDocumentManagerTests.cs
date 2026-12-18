@@ -11,6 +11,7 @@ using Altinn.Platform.Register.Models;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Testing;
 using Moq;
 using static Altinn.App.Core.Features.Signing.Models.Signee;
 using Person = Altinn.Platform.Register.Models.Person;
@@ -718,6 +719,34 @@ public sealed class SignDocumentManagerTests : IDisposable
         );
 
         Assert.Equal(JsonSerializer.Serialize(expectedReversed), JsonSerializer.Serialize(reversedResult));
+    }
+
+    [Fact]
+    public async Task SynchronizeSigneeContextsWithSignDocuments_LogsCountsButNoSigneeOrDocument()
+    {
+        var logger = new FakeLogger<SigningService>();
+        var manager = new SignDocumentManager(_altinnPartyClient.Object, _appMetadata.Object, logger);
+        var signeeContext = CreateSigneeContext("Task_1", CreatePersonSignee("12345678901", "Test Person"));
+
+        await manager.SynchronizeSigneeContextsWithSignDocuments(
+            "Task_1",
+            [signeeContext],
+            [CreateSignDocument("12345678901", null, null), CreateSignDocument("10987654321", null, null)],
+            CancellationToken.None
+        );
+
+        IReadOnlyList<FakeLogRecord> records = logger.Collector.GetSnapshot();
+        Assert.Contains(
+            records,
+            r => r.Message == "Synchronizing 1 signee contexts with 2 sign documents for task Task_1."
+        );
+        Assert.Contains(records, r => r.Message == "Creating signee context from a sign document for task Task_1.");
+        foreach (FakeLogRecord record in records)
+        {
+            Assert.DoesNotContain("12345678901", record.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain("10987654321", record.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain("Test Person", record.Message, StringComparison.Ordinal);
+        }
     }
 
     private static byte[] ToBytes<T>(T obj)
