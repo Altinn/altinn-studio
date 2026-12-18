@@ -45,3 +45,7 @@ outcome's `exitCode`. `studioctl` itself exits with 0 when the outcome is Comple
 
 A step that needs another step waits for it. When a step stops for a person, the steps that build on its changes
 do not run, and the answer says which step they wait for. Do what the stopped step asks and run the upgrade again.
+
+Warnings, to-dos and failures list the affected files, with line numbers and symbols when known. In `--json`,
+each step message with locations includes an `evidence` array of objects with `path` and optional `line` and
+`symbol` fields.

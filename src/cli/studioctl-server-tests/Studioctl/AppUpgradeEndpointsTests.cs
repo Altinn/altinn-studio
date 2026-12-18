@@ -89,6 +89,45 @@ public sealed class AppUpgradeEndpointsTests
     }
 
     [Fact]
+    public void MessageIncludesEachLocationAndOmitsMissingDetails()
+    {
+        var finding = Finding.Manual(
+            "test.removed",
+            "Replace the removed API. Found at:",
+            [
+                new Evidence(AppPath.Parse("App/Program.cs"), 12, "Configure"),
+                new Evidence(AppPath.Parse("App/App.csproj")),
+            ]
+        );
+        var message = JsonSerializer.SerializeToElement(
+            UpgradeMessageResponse.From(finding),
+            JsonSerializerOptions.Web
+        );
+
+        Assert.Equal(finding.Message, message.GetProperty("text").GetString());
+        Assert.Collection(
+            message.GetProperty("evidence").EnumerateArray(),
+            use =>
+            {
+                Assert.Equal("App/Program.cs", use.GetProperty("path").GetString());
+                Assert.Equal(12, use.GetProperty("line").GetInt32());
+                Assert.Equal("Configure", use.GetProperty("symbol").GetString());
+            },
+            project =>
+            {
+                Assert.Equal("App/App.csproj", project.GetProperty("path").GetString());
+                Assert.False(project.TryGetProperty("line", out _));
+                Assert.False(project.TryGetProperty("symbol", out _));
+            }
+        );
+
+        var clean = UpgradeMessageResponse.From(Finding.Checked("test.clean", "Checked"));
+        Assert.False(
+            JsonSerializer.SerializeToElement(clean, JsonSerializerOptions.Web).TryGetProperty("evidence", out _)
+        );
+    }
+
+    [Fact]
     public void FallbackMessagesMapEditedCleanAndBlockedSteps()
     {
         var edited = new UpgradeStep(
@@ -99,7 +138,7 @@ public sealed class AppUpgradeEndpointsTests
             ChangedFiles: [AppPath.Parse("App/Properties/launchSettings.json")]
         );
         Assert.Equal(
-            new Endpoints.UpgradeMessageResponse("Updated 1 file(s)", "OK"),
+            new UpgradeMessageResponse("Updated 1 file(s)", "OK"),
             Assert.Single(Endpoints.ToStepResponse(edited).Messages)
         );
 
@@ -111,7 +150,7 @@ public sealed class AppUpgradeEndpointsTests
             CleanMessage: "No flags remain"
         );
         Assert.Equal(
-            new Endpoints.UpgradeMessageResponse("No flags remain", "SKIP"),
+            new UpgradeMessageResponse("No flags remain", "SKIP"),
             Assert.Single(Endpoints.ToStepResponse(clean).Messages)
         );
 
@@ -223,8 +262,8 @@ public sealed class AppUpgradeEndpointsTests
             statuses
         );
         Assert.Equal(
-            new Endpoints.UpgradeMessageResponse("Failed item", "FAIL"),
-            Endpoints.ToMessageResponse(Finding.Failed("test.failed", "Failed item"))
+            new UpgradeMessageResponse("Failed item", "FAIL"),
+            UpgradeMessageResponse.From(Finding.Failed("test.failed", "Failed item"))
         );
     }
 
