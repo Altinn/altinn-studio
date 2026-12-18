@@ -4,6 +4,7 @@ using Altinn.Studio.Designer.Constants;
 using Altinn.Studio.Designer.Repository.Models;
 using Designer.Tests.Fixtures;
 using Microsoft.EntityFrameworkCore;
+using Newtonsoft.Json.Linq;
 using Xunit;
 
 namespace Designer.Tests.DbIntegrationTests.AdminAuditLogRepository;
@@ -73,5 +74,36 @@ public class AddAsyncTests : DbIntegrationTestsBase
         var entries = await repository.GetForOrgAsync(org);
 
         Assert.Equal(workflowId, Assert.Single(entries).WorkflowId);
+    }
+
+    [Fact]
+    public async Task AddAsync_StoresTheDetails_OfAnActionOnManyInstances()
+    {
+        string org = Guid.NewGuid().ToString();
+        var repository = new Altinn.Studio.Designer.Repository.ORMImplementation.AdminAuditLogRepository(
+            DbFixture.DbContext
+        );
+        var entry = new AdminAuditLogEntry
+        {
+            Org = org,
+            Env = "tt02",
+            App = "test-app",
+            Action = AdminAuditActions.ResumeFailedWorkflows,
+            Details = new JRaw( /*lang=json,strict*/
+                """{"request":{"stepOperationId":"ExecuteServiceTask: 2","limit":5}}"""
+            ),
+            Status = AdminAuditStatuses.Requested,
+            UserName = "testDeveloper",
+            Timestamp = new DateTimeOffset(2026, 11, 30, 12, 0, 0, TimeSpan.Zero),
+        };
+
+        await repository.AddAsync(entry);
+
+        var stored = Assert.Single(await repository.GetForOrgAsync(org));
+        Assert.Null(stored.InstanceId);
+        Assert.NotNull(stored.Details);
+        var details = JObject.Parse(stored.Details.ToString());
+        Assert.Equal("ExecuteServiceTask: 2", (string)details["request"]["stepOperationId"]);
+        Assert.Equal(5, (int)details["request"]["limit"]);
     }
 }

@@ -28,9 +28,11 @@ import {
   localtestInstanceDeleteRoute,
   localtestInstanceDetailsRoute,
   localtestInstancesRoute,
+  resumeFailedWorkflowsRoute,
   workflowCollectionRoute,
   workflowCollectionsRoute,
   workflowFailRoute,
+  workflowFailureGroupsRoute,
   workflowNudgeRoute,
   workflowResumeRoute,
   workflowRoute,
@@ -105,6 +107,9 @@ const workflowsBase = '/apps/:org/:env/runtime/gateway/api/v1/workflows/apps/:ap
 app.get(`${workflowsBase}/collections`, workflowCollectionsRoute);
 app.get(`${workflowsBase}/collections/:key`, workflowCollectionRoute);
 app.get(`${workflowsBase}/workflows`, workflowsRoute);
+// Before the route for one workflow, which would take "failures" for a workflow id.
+app.get(`${workflowsBase}/workflows/failures`, workflowFailureGroupsRoute);
+app.post(`${workflowsBase}/workflows/resume`, resumeFailedWorkflowsRoute);
 app.get(`${workflowsBase}/workflows/:workflowId`, workflowRoute);
 app.post(`${workflowsBase}/workflows/:workflowId/resume`, workflowResumeRoute);
 app.post(`${workflowsBase}/workflows/:workflowId/nudge`, workflowNudgeRoute);
