@@ -15,8 +15,9 @@ namespace Altinn.Studio.Cli.Upgrade.V8ToV9;
 /// A statement goes only when the compiler says that it is a call of <c>Add</c> or <c>TryAddWithoutValidation</c> of
 /// <c>HttpHeaders</c>, that its name is the header's, such as <c>General.SubscriptionKeyHeaderName</c>, and that its
 /// value is the app library's <c>PlatformSettings.SubscriptionKey</c>. A key of the app's own, for an API of another
-/// owner, stays. So does a statement that is not in a block, or that has a comment above it, which may say more about
-/// it. Without the project nothing is removed, and every other use of the key is left for
+/// owner, stays. So does a statement that is not in a block, that has a comment above it, which may say more about
+/// it, or that holds the code of an inactive <c>#if</c> branch, which removing it would lose. Without the project
+/// nothing is removed, and every other use of the key is left for
 /// <see cref="RemovedApis"/> to report.
 /// </remarks>
 internal sealed class SubscriptionKeyHeaders : IMigration
@@ -72,6 +73,9 @@ internal sealed class SubscriptionKeyHeaders : IMigration
                     trivia.IsKind(SyntaxKind.SingleLineCommentTrivia)
                     || trivia.IsKind(SyntaxKind.MultiLineCommentTrivia)
                 )
+            || statement
+                .DescendantTrivia(descendIntoTrivia: true)
+                .Any(trivia => trivia.IsKind(SyntaxKind.DisabledTextTrivia))
             || statement.Expression is not InvocationExpressionSyntax call
             || call.ArgumentList.Arguments is not [var name, var value]
             || name.NameColon is not null

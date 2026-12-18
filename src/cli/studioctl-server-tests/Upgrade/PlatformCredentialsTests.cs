@@ -288,6 +288,36 @@ public sealed class PlatformCredentialsTests
     }
 
     [Fact]
+    public async Task AHeaderBesideAnInactiveBranchStays()
+    {
+        const string code = """
+            using System.Net.Http;
+            using Altinn.App.Core.Configuration;
+            using Altinn.App.Core.Constants;
+
+            public class Client
+            {
+                public Client(HttpClient client, PlatformSettings settings)
+                {
+            #if NOT_DEFINED
+                    client.Timeout = System.TimeSpan.FromSeconds(5);
+            #else
+                    client.DefaultRequestHeaders.Add(General.SubscriptionKeyHeaderName, settings.SubscriptionKey);
+            #endif
+                }
+            }
+            """;
+
+        var run = await UpgradeRun.Of(
+            V8App.Snapshot(Code(code), compiled: true, () => _v8.Value),
+            new SubscriptionKeyHeaders()
+        );
+
+        Assert.Equal(code, run.Text(Path));
+        Assert.Empty(run.Step("csharp.subscriptionKeyHeaders").Findings);
+    }
+
+    [Fact]
     public async Task WithoutTheProjectNoHeaderIsRemoved()
     {
         var run = await UpgradeRun.Of(
