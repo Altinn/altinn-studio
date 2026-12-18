@@ -107,6 +107,36 @@ public sealed class RuntimeConfigurationCheckTests : IDisposable
         Assert.Contains($"{HostName} has no value", text, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("eFormidling", "<altinn:disabled env=\"development\">true</altinn:disabled>")]
+    [InlineData("brokerFileTransfer", "Remove the BrokerFileTransfer component")]
+    public void The_Text_For_A_Feature_A_Local_Run_Lacks_Says_How_To_Turn_It_Off(string feature, string remedy)
+    {
+        var requirements = new RuntimeRequirements(None, RuntimeRequirements.LocalEnvironment);
+
+        string text = requirements.Describe([
+            new RuntimeConfigurationProblem.FeatureUnavailable(feature, RuntimeRequirements.LocalEnvironment),
+        ]);
+
+        Assert.Contains($"The app uses {feature}, which a local run does not have.", text, StringComparison.Ordinal);
+        Assert.Contains(remedy, text, StringComparison.Ordinal);
+        Assert.DoesNotContain("studioctl", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_Text_For_A_Feature_A_Deployed_Environment_Lacks_Names_The_Environment()
+    {
+        var requirements = new RuntimeRequirements(None, "at22");
+
+        string text = requirements.Describe([
+            new RuntimeConfigurationProblem.FeatureUnavailable("eFormidling", "at22"),
+        ]);
+
+        Assert.Contains("The app uses eFormidling, which at22 does not supply.", text, StringComparison.Ordinal);
+        Assert.Contains("from the runtime cluster", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("altinn:disabled", text, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task The_App_Starts_When_The_Runtime_Configuration_Has_Every_Value()
     {
@@ -153,7 +183,7 @@ public sealed class RuntimeConfigurationCheckTests : IDisposable
             check.StartAsync(CancellationToken.None)
         );
 
-        Assert.Contains("uses brokerFileTransfer, which local does not supply", exception.Message);
+        Assert.Contains("uses brokerFileTransfer, which a local run does not have", exception.Message);
     }
 
     private const string LayoutWithCommentsAndTrailingCommas = """
@@ -196,7 +226,7 @@ public sealed class RuntimeConfigurationCheckTests : IDisposable
             check.StartAsync(CancellationToken.None)
         );
 
-        Assert.Contains("uses brokerFileTransfer, which local does not supply", exception.Message);
+        Assert.Contains("uses brokerFileTransfer, which a local run does not have", exception.Message);
     }
 
     [Theory]

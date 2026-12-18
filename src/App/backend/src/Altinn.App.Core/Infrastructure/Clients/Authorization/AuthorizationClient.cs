@@ -18,7 +18,6 @@ using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using Newtonsoft.Json;
 
 namespace Altinn.App.Core.Infrastructure.Clients.Authorization;
 
@@ -160,8 +159,11 @@ internal sealed class AuthorizationClient : IAuthorizationClient
         if (response?.Response == null)
         {
             _logger.LogWarning(
-                "Failed to get decision from pdp: {SerializeObject}",
-                JsonConvert.SerializeObject(request)
+                "Authorization of action {Action} for party {PartyId} and instance {InstanceGuid} in task {TaskId} got no decision",
+                action,
+                instanceIdentifier.IsNoInstance ? null : instanceIdentifier.InstanceOwnerPartyId,
+                instanceIdentifier.IsNoInstance ? null : instanceIdentifier.InstanceGuid,
+                taskId
             );
             return false;
         }
@@ -183,9 +185,13 @@ internal sealed class AuthorizationClient : IAuthorizationClient
         XacmlJsonResponse response = await _pdp.GetDecisionForRequest(request, cancellationToken);
         if (response?.Response == null)
         {
+            string? instanceId = instance.Id;
             _logger.LogWarning(
-                "Failed to get decision from pdp: {SerializeObject}",
-                JsonConvert.SerializeObject(request)
+                "Authorization of actions {Actions} for party {PartyId} and instance {InstanceGuid} in task {TaskId} got no decision",
+                string.Join(", ", actions),
+                instance.InstanceOwner?.PartyId,
+                instanceId?[(instanceId.IndexOf('/', StringComparison.Ordinal) + 1)..],
+                instance.Process?.CurrentTask?.ElementId
             );
             return new Dictionary<string, bool>();
         }
