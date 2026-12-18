@@ -41,10 +41,10 @@ browsers.
 | Something a person may need to act on, such as an exception       | A WARN or ERROR log, linked to a trace | Logs carry details, such as a stack trace, that spans do not |
 | Which errors and slow requests share an attribute, such as an app | LogsQL on the trace store              | Any span attribute can be a column, and sampling keeps these |
 
-- Anything a dashboard or an alert counts is a metric. The pipeline samples traces and drops logs below WARN, so a
-  failure reason recorded only on a span or in an INFO log can't be counted.
+- Anything a dashboard or an alert counts is a metric. The pipeline samples traces and filters logs, so neither
+  gives a reliable count.
 - Every unit of work has an entry span that carries what is known about it.
-- Logs are for conditions someone may need to act on. A unit of work does not log that it started or finished.
+- Logs are for actionable conditions and opt-in diagnostics. A unit of work does not log that it started or finished.
 
 ## Setting up a service
 
@@ -274,10 +274,9 @@ limits how many new series it accepts per hour and per day, and everything we st
   work it belongs to.
 - The message is a constant text. Values go in attributes, with the same names as on spans.
 - ERROR means a unit of work failed, or something needs a person to act. WARN means the service handled something
-  that someone should look at, such as a dependency that needed a retry. INFO and DEBUG are for the console and local
-  work.
-- Services export only WARN and above, and the router drops anything below WARN, including records without a
-  severity. The console still gets every level.
+  that someone should look at, such as a dependency that needed a retry. By default, INFO and DEBUG are for the
+  console and local work.
+- Services export WARN and above by default. Log filtering is independent of trace sampling.
 - A unit of work that could log the same warning many times logs a limited number, then one record with the count of
   the rest.
 - Components we don't write, such as Gitea and nginx, follow this guide as far as they can. When one can export over
@@ -314,7 +313,7 @@ section.
 - The router adds the pod's Kubernetes metadata to the resource. It finds the pod by `k8s.pod.uid`. In DIS Core,
   where the collectors may not read pods, the deployment sets the pod's metadata in `OTEL_RESOURCE_ATTRIBUTES`
   instead, as pdf3's does.
-- The router drops logs below WARN.
+- The router drops logs below WARN unless an [exception](#exceptions) applies.
 - The router drops the `http.client.*` data points of a service's own exports to the router.
 - The gateway keeps only the metrics in its allowlist: our own (`altinn.*`), and the semantic conventions'
   namespaces that our services emit, such as `http.*`, `signalr.server.*`, `cicd.*` and the language runtimes'
@@ -412,8 +411,8 @@ The stack can't do these, so don't design telemetry that needs them:
 When a service can't follow a rule, the pull request that needs the exception adds it to this table, with the reason.
 The team decides in review.
 
-| Service             | Rule                                          | Instead                                                                                             | Why                                                                                                        |
-| ------------------- | --------------------------------------------- | --------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| observability-proxy | Metrics over OTLP, named `altinn.<service>.…` | vmagent scrapes its metrics every 30 s, under Prometheus names, and writes them directly to storage | OTLP from the proxy goes through the proxy itself, so a broken proxy would hide its own metrics            |
-| load balancer       | A service emits its own metrics               | The Studio gateway makes its `http.server.request.duration` from its spans                          | nginx's OpenTelemetry module exports traces, not metrics                                                   |
-| v9 apps             | Services export only WARN and above           | Apps export logs from INFO                                                                          | The service owner chooses an app's log level, and the collectors apply it, so changing it restarts nothing |
+| Service             | Rule                                          | Instead                                                                                             | Why                                                                                             |
+| ------------------- | --------------------------------------------- | --------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| observability-proxy | Metrics over OTLP, named `altinn.<service>.…` | vmagent scrapes its metrics every 30 s, under Prometheus names, and writes them directly to storage | OTLP from the proxy goes through the proxy itself, so a broken proxy would hide its own metrics |
+| load balancer       | A service emits its own metrics               | The Studio gateway makes its `http.server.request.duration` from its spans                          | nginx's OpenTelemetry module exports traces, not metrics                                        |
+| v9 apps             | Services export only WARN and above           | Apps can opt into INFO logs                                                                         | Service owners can investigate selected events without collecting every INFO log                |

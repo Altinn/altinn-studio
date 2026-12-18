@@ -6,10 +6,22 @@
       IdFormat: W3C,
       Tags: [
         {
+          altinn.app_lib.save.duration_ms: <duration>
+        },
+        {
+          altinn.instance.changed_data_elements.count: 1
+        },
+        {
           altinn.organization.name: tdd
         },
         {
           altinn.organization.number: 405003309
+        },
+        {
+          altinn.process.outcome: success
+        },
+        {
+          altinn.process.to.task.id: Task_1
         },
         {
           altinn.user.authentication.level: 3
@@ -142,7 +154,6 @@
     {
       Name: process.callback,
       IdFormat: W3C,
-      Status: Ok,
       Tags: [
         {
           altinn.instance.guid: Guid_4
@@ -156,7 +167,6 @@
     {
       Name: process.callback,
       IdFormat: W3C,
-      Status: Ok,
       Tags: [
         {
           altinn.instance.guid: Guid_4
@@ -170,7 +180,6 @@
     {
       Name: process.callback,
       IdFormat: W3C,
-      Status: Ok,
       Tags: [
         {
           altinn.instance.guid: Guid_4
@@ -184,7 +193,6 @@
     {
       Name: process.callback,
       IdFormat: W3C,
-      Status: Ok,
       Tags: [
         {
           altinn.instance.guid: Guid_4
@@ -198,7 +206,6 @@
     {
       Name: process.callback,
       IdFormat: W3C,
-      Status: Ok,
       Tags: [
         {
           altinn.instance.guid: Guid_4
@@ -220,36 +227,6 @@
       HasParent: true
     },
     {
-      Name: process.get_all_flow_elements,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: process.get_end_event_ids,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: process.get_end_events,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: process.get_end_events,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: process.get_exclusive_gateways,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: process.get_next_elements,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
       Name: process.get_next_task,
       IdFormat: W3C,
       Tags: [
@@ -260,87 +237,14 @@
       HasParent: true
     },
     {
-      Name: process.get_sequence_flows,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: process.get_start_event_ids,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: process.get_start_events,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: process.get_start_events,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: process.get_task_ids,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: process.get_task_ids,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: process.get_tasks,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: process.get_tasks,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: process.get_tasks,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: process.is_end_event,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: process.is_task,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: process.is_task,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
       Name: process.start,
       IdFormat: W3C,
-      Status: Ok,
-      Events: [
+      Tags: [
         {
-          Name: change,
-          Timestamp: DateTimeOffset_1,
-          Tags: [
-            {
-              events: [
-                Type=process_StartEvent DataId=,
-                Type=process_StartTask DataId=
-              ]
-            },
-            {
-              to.started: DateTime_1
-            },
-            {
-              to.task.name: Utfylling
-            }
-          ]
+          altinn.instance.guid: Guid_4
+        },
+        {
+          altinn.process.to.task.id: Task_1
         }
       ],
       HasParent: true

@@ -12,6 +12,8 @@ using Altinn.App.Core.Models;
 using FluentAssertions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Testing;
 using Moq;
 using Xunit.Sdk;
 
@@ -167,6 +169,31 @@ public class CorrespondenceClientTests
         // Assert
         await send.Should().ThrowAsync<CorrespondenceRequestException>();
         await getStatus.Should().ThrowAsync<CorrespondenceRequestException>();
+    }
+
+    [Theory]
+    [InlineData("{\"detail\":\"sensitive response\"}")]
+    [InlineData("sensitive response")]
+    public async Task FailedRequest_LogsStatusAndTypeOnceWithoutResponseBody(string body)
+    {
+        var logger = new FakeLogger<CorrespondenceClient>();
+        await using var fixture = Fixture.Create(logger);
+        var client = new Mock<HttpClient>();
+        fixture.HttpClientFactoryMock.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(client.Object);
+        client
+            .Setup(c => c.SendAsync(It.IsAny<HttpRequestMessage>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HttpResponseMessage(HttpStatusCode.BadGateway) { Content = new StringContent(body) });
+
+        var exception = await Assert.ThrowsAsync<CorrespondenceRequestException>(() =>
+            fixture.CorrespondenceClient.GetStatus(PayloadFactory.GetStatus())
+        );
+
+        Assert.Equal(body, exception.ResponseBody);
+        var failure = Assert.Single(logger.Collector.GetSnapshot(), record => record.Level == LogLevel.Error);
+        Assert.Null(failure.Exception);
+        Assert.Contains("502", failure.Message, StringComparison.Ordinal);
+        Assert.Contains(nameof(CorrespondenceRequestException), failure.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("sensitive response", failure.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -482,7 +509,7 @@ public class CorrespondenceClientTests
 
         public ICorrespondenceClient CorrespondenceClient => App.Services.GetRequiredService<ICorrespondenceClient>();
 
-        public static Fixture Create()
+        public static Fixture Create(ILogger<CorrespondenceClient>? logger = null)
         {
             var mockHttpClientFactory = new Mock<IHttpClientFactory>(MockBehavior.Strict);
             var mockMaskinportenClient = new Mock<IMaskinportenClient>(MockBehavior.Strict);
@@ -495,6 +522,8 @@ public class CorrespondenceClientTests
 
             var app = AppBuilder.Build(registerCustomAppServices: services =>
             {
+                if (logger is not null)
+                    services.AddSingleton(logger);
                 services.AddSingleton(mockHttpClientFactory.Object);
                 services.AddSingleton(mockMaskinportenClient.Object);
                 services.AddSingleton(authenticationContextMock.Object);

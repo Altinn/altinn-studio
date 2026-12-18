@@ -30,6 +30,9 @@
       IdFormat: W3C,
       Tags: [
         {
+          altinn.app_lib.validation.duration_ms: <duration>
+        },
+        {
           altinn.instance.guid: Guid_1
         },
         {
@@ -40,6 +43,9 @@
         },
         {
           altinn.problem.title: Validation failed for task
+        },
+        {
+          altinn.process.outcome: validation_failed
         },
         {
           altinn.user.authentication.in_altinn_portal: true
@@ -61,6 +67,9 @@
         },
         {
           altinn.user.party.id: 500600
+        },
+        {
+          altinn.validation.total_issue_count: 1
         },
         {
           enduser.id: 1337
@@ -96,53 +105,8 @@
       HasParent: false
     },
     {
-      Name: process.get_altinn_task_extension,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: process.get_altinn_task_extension,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: process.get_altinn_task_extension,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: process.get_flow_element,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: process.get_flow_element,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: process.get_flow_element,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
       Name: process.next,
       IdFormat: W3C,
-      Status: Error,
-      Tags: [
-        {
-          altinn.instance.guid: Guid_1
-        },
-        {
-          altinn.process.error.type: Conflict
-        }
-      ],
-      HasParent: true
-    },
-    {
-      Name: process.next,
-      IdFormat: W3C,
-      Status: Error,
       Tags: [
         {
           altinn.instance.guid: Guid_1

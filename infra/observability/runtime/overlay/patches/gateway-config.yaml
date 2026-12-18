@@ -65,6 +65,12 @@ spec:
               - replace_pattern(log.attributes["http.target"], "\\?.*$", "")
               # ASP.NET Core's own records carry the query string here, and in the message.
               - delete_key(log.attributes, "QueryString")
+      # The Azure Monitor exporter copies log attributes to customDimensions but omits the OTLP event name.
+      transform/azuremonitor:
+        log_statements:
+          - context: log
+            statements:
+              - set(log.attributes["altinn.event.name"], log.event_name) where log.event_name != ""
       # Apps export every 15 s, as our services do, so Victoria gets their metrics as it gets
       # ours. Application Insights gets the latest value of each series once a minute instead,
       # as many points as it gets from v8 apps. A running total's latest value carries every
@@ -304,7 +310,7 @@ spec:
           exporters: [otlp_http/victoria]
         logs/apps:
           receivers: [routing/logs]
-          processors: [resource/route, batch]
+          processors: [resource/route, transform/azuremonitor, batch]
           exporters: [azure_monitor/apps]
         logs/unrouted:
           receivers: [routing/logs]

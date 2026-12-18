@@ -23,9 +23,6 @@
     <PackageReference Include="JsonPatch.Net"/>
     <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol"/>
     <PackageReference Include="OpenTelemetry.Extensions.Hosting"/>
-    <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore"/>
-    <PackageReference Include="OpenTelemetry.Instrumentation.Http"/>
-    <PackageReference Include="OpenTelemetry.Instrumentation.Runtime"/>
     <PackageReference Include="Swashbuckle.AspNetCore"/>
     <PackageReference Include="Microsoft.OpenApi"/>
   </ItemGroup>
@@ -34,10 +31,10 @@
     <ProjectReference Include="../Altinn.App.Core/Altinn.App.Core.csproj" />
   </ItemGroup>
 
-  <!-- Shared hosting and telemetry are compiled as source to avoid a runtime package dependency. -->
+  <!-- Shared hosting and the workload start time are compiled as source to avoid a runtime package dependency. -->
   <PropertyGroup>
     <AltinnStudioCommonHosting>true</AltinnStudioCommonHosting>
-    <AltinnStudioCommonTelemetry>true</AltinnStudioCommonTelemetry>
+    <AltinnStudioCommonWorkload>true</AltinnStudioCommonWorkload>
   </PropertyGroup>
 
   <Import Project="../../../../common/dotnet/Altinn.Studio.Common.Sources.props" />

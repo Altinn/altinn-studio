@@ -36,9 +36,8 @@ static class Workload
 
     /// <summary>
     /// The <c>altinn.workload.start_time</c> gauge: the process start time in seconds since the Unix epoch, reported at
-    /// every collection whether or not the service is doing anything. <see cref="AltinnStudioOpenTelemetry"/> adds its
-    /// meter. It's created once per process, so that every meter provider in the process sees one gauge, as with
-    /// several test hosts.
+    /// every collection whether or not the service is doing anything. It's created once per process so that every
+    /// meter provider sees one gauge, even with several test hosts.
     /// </summary>
     public static ObservableGauge<double> StartTime { get; } = CreateStartTime(_meter);
 

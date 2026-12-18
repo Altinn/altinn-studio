@@ -88,18 +88,31 @@ internal class ProcessEngine : IProcessEngine
     /// <inheritdoc/>
     public async Task<ProcessChangeResult> CreateInitialProcessState(ProcessStartRequest request)
     {
-        using var activity = _telemetry?.StartProcessStartActivity(request.Instance);
+        // Preparing the first task does not commit a transition. Only report success after submission.
+        try
+        {
+            var result = await PrepareInitialProcessState(request);
+            if (!result.Success)
+                _telemetry?.SetProcessChangeResult(null, result);
+            return result;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Telemetry.SetProcessException(null, ex);
+            throw;
+        }
+    }
 
+    private async Task<ProcessChangeResult> PrepareInitialProcessState(ProcessStartRequest request)
+    {
         if (request.Instance.Process != null)
         {
-            var result = new ProcessChangeResult()
+            return new ProcessChangeResult()
             {
                 Success = false,
                 ErrorMessage = "Process is already started. Use next.",
                 ErrorType = ProcessErrorType.Conflict,
             };
-            activity?.SetProcessChangeResult(result);
-            return result;
         }
 
         string validStartElement;
@@ -112,14 +125,12 @@ internal class ProcessEngine : IProcessEngine
         }
         catch (ProcessException e)
         {
-            var result = new ProcessChangeResult()
+            return new ProcessChangeResult()
             {
                 Success = false,
                 ErrorMessage = e.Message,
                 ErrorType = ProcessErrorType.Conflict,
             };
-            activity?.SetProcessChangeResult(result);
-            return result;
         }
 
         // start process
@@ -154,9 +165,7 @@ internal class ProcessEngine : IProcessEngine
             Events = events,
         };
 
-        var changeResult = new ProcessChangeResult() { Success = true, ProcessStateChange = processStateChange };
-        activity?.SetProcessChangeResult(changeResult);
-        return changeResult;
+        return new ProcessChangeResult() { Success = true, ProcessStateChange = processStateChange };
     }
 
     /// <inheritdoc/>
@@ -171,6 +180,8 @@ internal class ProcessEngine : IProcessEngine
         CancellationToken cancellationToken = default
     )
     {
+        using var activity = _telemetry?.StartProcessStartActivity(instance);
+
         // Capture instance + form data state for transport to the workflow engine
         string state;
         try
@@ -185,34 +196,62 @@ internal class ProcessEngine : IProcessEngine
             );
             state = await _workflowCallbackStateService.CaptureState(unitOfWork);
         }
-        catch (DataElementContentConflictException)
+        catch (DataElementContentConflictException ex)
         {
+            Telemetry.SetProcessException(activity, ex);
             throw;
         }
         catch (Exception ex)
         {
-            throw WorkflowSubmissionFailedException.NotAccepted(
+            var submissionFailure = WorkflowSubmissionFailedException.NotAccepted(
                 "Runtime failed to prepare callback state before submitting the initial process workflow.",
                 innerException: ex
             );
+            Telemetry.SetProcessException(activity, submissionFailure);
+            throw submissionFailure;
         }
 
-        ProcessNextWorkflowResult result = await _workflowEngineService.EnqueueAndWaitForInitialProcessState(
-            instance,
-            versions,
-            processStateChange,
-            state,
-            isInstantiation,
-            prefill: prefill,
-            notification: notification,
-            language: language,
-            cancellationToken: cancellationToken
-        );
+        ProcessNextWorkflowResult result;
+        try
+        {
+            result = await _workflowEngineService.EnqueueAndWaitForInitialProcessState(
+                instance,
+                versions,
+                processStateChange,
+                state,
+                isInstantiation,
+                prefill: prefill,
+                notification: notification,
+                language: language,
+                cancellationToken: cancellationToken
+            );
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            Telemetry.SetProcessException(activity, ex);
+            throw;
+        }
+
         if (result.Failure is not { } failure)
         {
+            // An automatic transition can take the workflow past the task we prepared. Its events are unknown.
+            _telemetry?.RecordProcessChange(
+                activity,
+                processStateChange.OldProcessState,
+                result.Instance.Process,
+                HasAdvanced(processStateChange.NewProcessState, result.Instance.Process)
+                    ? null
+                    : processStateChange.Events,
+                result.Parked
+            );
             return result.Instance;
         }
 
+        Telemetry.RecordWorkflowFailure(
+            activity,
+            failure.WorkflowFailure,
+            failure.ProcessStateCommitted ? result.Instance.Process : null
+        );
         throw new WorkflowExecutionFailedException(
             result.Instance,
             failure.WorkflowFailure,
@@ -230,18 +269,26 @@ internal class ProcessEngine : IProcessEngine
     )
     {
         Instance instance = request.Instance;
-
         using Activity? activity = _telemetry?.StartProcessNextActivity(instance, request.Action);
-
-        ProcessChangeResult result = await ProcessNext(request, cancellationToken);
-        if (result.Success && result.MutatedInstance is null)
+        var sourceTaskId = instance.Process?.CurrentTask?.ElementId;
+        ProcessChangeResult result;
+        try
         {
-            throw new ProcessException(
-                "ProcessNext returned successfully, but ProcessChangeResult.MutatedInstance is null. Conundrum."
-            );
+            result = await ProcessNext(request, cancellationToken);
+            if (result.Success && result.MutatedInstance is null)
+            {
+                throw new ProcessException(
+                    "ProcessNext returned successfully, but ProcessChangeResult.MutatedInstance is null. Conundrum."
+                );
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            Telemetry.SetProcessException(activity, ex);
+            throw;
         }
 
-        activity?.SetProcessChangeResult(result);
+        _telemetry?.SetProcessChangeResult(activity, result, sourceTaskId);
         return result;
     }
 
@@ -252,9 +299,26 @@ internal class ProcessEngine : IProcessEngine
     )
     {
         Instance instance = request.Instance;
-
         using Activity? activity = _telemetry?.StartProcessNextActivity(instance, "resume");
+        var sourceTaskId = instance.Process?.CurrentTask?.ElementId;
+        ProcessChangeResult result;
+        try
+        {
+            result = await Resume(request, cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            Telemetry.SetProcessException(activity, ex);
+            throw;
+        }
 
+        _telemetry?.SetProcessChangeResult(activity, result, sourceTaskId);
+        return result;
+    }
+
+    private async Task<ProcessChangeResult> Resume(ProcessNextRequest request, CancellationToken cancellationToken)
+    {
+        Instance instance = request.Instance;
         if (
             !TryGetCurrentTaskIdAndAltinnTaskType(
                 instance,
@@ -263,7 +327,6 @@ internal class ProcessEngine : IProcessEngine
             )
         )
         {
-            activity?.SetProcessChangeResult(invalidProcessStateError);
             return invalidProcessStateError;
         }
 
@@ -277,15 +340,13 @@ internal class ProcessEngine : IProcessEngine
 
         if (!authorized)
         {
-            var result = new ProcessChangeResult
+            return new ProcessChangeResult
             {
                 Success = false,
                 ErrorType = ProcessErrorType.Unauthorized,
                 ErrorMessage =
                     $"User is not authorized to resume the current task. Task ID: {LogSanitizer.Sanitize(currentTaskId)}. Task type: {LogSanitizer.Sanitize(altinnTaskType)}.",
             };
-            activity?.SetProcessChangeResult(result);
-            return result;
         }
 
         // The same status the instance read shows the client, so a task shown as failed is the task that can be
@@ -297,17 +358,13 @@ internal class ProcessEngine : IProcessEngine
 
         if (workflowStatus.Status == WorkflowActivityStatus.Processing)
         {
-            ProcessChangeResult retryingResult = CreateCurrentTaskWorkflowBlockedResult(ProcessNextState.Retrying);
-            activity?.SetProcessChangeResult(retryingResult);
-            return retryingResult;
+            return CreateCurrentTaskWorkflowBlockedResult(ProcessNextState.Retrying);
         }
 
         // No workflow to resume: process/next starts the task again.
         if (workflowStatus.ServiceTaskWithoutWorkflow)
         {
-            ProcessChangeResult nextResult = await ProcessNext(request with { Action = null }, cancellationToken);
-            activity?.SetProcessChangeResult(nextResult);
-            return nextResult;
+            return await ProcessNext(request with { Action = null }, cancellationToken);
         }
 
         if (
@@ -316,15 +373,13 @@ internal class ProcessEngine : IProcessEngine
                 is not Guid failedWorkflowId
         )
         {
-            var result = new ProcessChangeResult
+            return new ProcessChangeResult
             {
                 Success = false,
                 ErrorType = ProcessErrorType.Conflict,
                 ErrorTitle = "Task does not need to be resumed.",
                 ErrorMessage = "The current task does not have a failed workflow that can be resumed.",
             };
-            activity?.SetProcessChangeResult(result);
-            return result;
         }
 
         ProcessNextWorkflowResult workflowResult = await _workflowEngineService.ResumeAndWaitForWorkflow(
@@ -335,7 +390,12 @@ internal class ProcessEngine : IProcessEngine
 
         if (workflowResult.Failure is { } failure)
         {
-            var failureResult = new ProcessChangeResult(workflowResult.Instance, workflowResult.InstanceVersions)
+            // A failure's detail can include exception messages from app code.
+            _logger.LogError(
+                "Process action failed with a workflow failure ({WorkflowFailureKind}).",
+                failure.WorkflowFailure.Kind
+            );
+            return new ProcessChangeResult(workflowResult.Instance, workflowResult.InstanceVersions)
             {
                 Success = false,
                 ErrorType = ProcessErrorType.Internal,
@@ -344,24 +404,18 @@ internal class ProcessEngine : IProcessEngine
                 WorkflowFailure = failure.WorkflowFailure,
                 ProcessStateOnFailure = failure.ProcessStateCommitted ? workflowResult.Instance.Process : null,
             };
-            activity?.SetProcessChangeResult(failureResult);
-            return failureResult;
         }
 
-        var changeResult = new ProcessChangeResult(workflowResult.Instance, workflowResult.InstanceVersions)
+        return new ProcessChangeResult(workflowResult.Instance, workflowResult.InstanceVersions)
         {
             Success = true,
             ProcessStateChange = new ProcessStateChange
             {
                 OldProcessState = instance.Process,
                 NewProcessState = workflowResult.Instance.Process,
-                Events = [],
             },
             WorkflowParked = workflowResult.Parked,
         };
-
-        activity?.SetProcessChangeResult(changeResult);
-        return changeResult;
     }
 
     private async Task<ProcessChangeResult> ProcessNext(
@@ -369,8 +423,6 @@ internal class ProcessEngine : IProcessEngine
         CancellationToken cancellationToken = default
     )
     {
-        using Activity? activity = _telemetry?.StartProcessNextActivity(request.Instance, request.Action);
-
         Instance instance = request.Instance;
         StorageVersionMetadata versions = request.InstanceVersions;
 
@@ -382,7 +434,6 @@ internal class ProcessEngine : IProcessEngine
             )
         )
         {
-            activity?.SetProcessChangeResult(invalidProcessStateError);
             return invalidProcessStateError;
         }
 
@@ -403,7 +454,6 @@ internal class ProcessEngine : IProcessEngine
                 ErrorMessage =
                     $"User is not authorized to perform process next. Task ID: {LogSanitizer.Sanitize(currentTaskId)}. Task type: {LogSanitizer.Sanitize(altinnTaskType)}. Action: {LogSanitizer.Sanitize(request.Action ?? "none")}.",
             };
-            activity?.SetProcessChangeResult(result);
             return result;
         }
 
@@ -432,7 +482,6 @@ internal class ProcessEngine : IProcessEngine
                 blockingProcessStatus.Value,
                 cancellationToken
             );
-            activity?.SetProcessChangeResult(blockedResult);
             return blockedResult;
         }
 
@@ -444,7 +493,6 @@ internal class ProcessEngine : IProcessEngine
             && await CheckServiceTaskRestart(instance, altinnTaskType, request.Action, cancellationToken) is { } refused
         )
         {
-            activity?.SetProcessChangeResult(refused);
             return refused;
         }
 
@@ -463,7 +511,13 @@ internal class ProcessEngine : IProcessEngine
                         ErrorMessage = $"Action handler for action {LogSanitizer.Sanitize(request.Action)} failed!",
                         ErrorType = userActionResult.ErrorType,
                     };
-                    activity?.SetProcessChangeResult(result);
+                    if (result.IsServerError)
+                    {
+                        _logger.LogError(
+                            "The process action handler failed with {ProcessErrorType}.",
+                            result.ErrorType
+                        );
+                    }
                     return result;
                 }
 
@@ -479,7 +533,6 @@ internal class ProcessEngine : IProcessEngine
                         )
                     )
                     {
-                        activity?.SetProcessChangeResult(refreshedProcessStateError);
                         return refreshedProcessStateError;
                     }
 
@@ -503,7 +556,6 @@ internal class ProcessEngine : IProcessEngine
         {
             if (await GetValidationError(instance, versions, currentTaskId, request.Language) is { } validationError)
             {
-                activity?.SetProcessChangeResult(validationError);
                 return validationError;
             }
         }
@@ -538,7 +590,6 @@ internal class ProcessEngine : IProcessEngine
                 ErrorTitle = "The process could not move on from the current task.",
                 ErrorMessage = "Could not prepare the next process transition.",
             };
-            activity?.SetProcessChangeResult(transitionFailedResult);
             return transitionFailedResult;
         }
 
@@ -553,12 +604,16 @@ internal class ProcessEngine : IProcessEngine
         if (workflowResult.Failure?.WorkflowFailure.Kind == WorkflowFailureKind.DependencyFailed)
         {
             ProcessChangeResult blockedResult = CreateCurrentTaskWorkflowBlockedResult(ProcessNextState.ResumeRequired);
-            activity?.SetProcessChangeResult(blockedResult);
             return blockedResult;
         }
 
         if (workflowResult.Failure is { } failure)
         {
+            // A failure's detail can include exception messages from app code.
+            _logger.LogError(
+                "Process action failed with a workflow failure ({WorkflowFailureKind}).",
+                failure.WorkflowFailure.Kind
+            );
             var failureResult = new ProcessChangeResult(workflowResult.Instance, workflowResult.InstanceVersions)
             {
                 Success = false,
@@ -568,7 +623,6 @@ internal class ProcessEngine : IProcessEngine
                 WorkflowFailure = failure.WorkflowFailure,
                 ProcessStateOnFailure = failure.ProcessStateCommitted ? workflowResult.Instance.Process : null,
             };
-            activity?.SetProcessChangeResult(failureResult);
             return failureResult;
         }
 
@@ -588,7 +642,6 @@ internal class ProcessEngine : IProcessEngine
                     "The instance changed after this request read it, so the process did not move on. Refresh the instance and try again.",
                 ProcessNextState = ProcessNextState.InstanceChanged,
             };
-            activity?.SetProcessChangeResult(instanceChangedResult);
             return instanceChangedResult;
         }
 
@@ -603,7 +656,6 @@ internal class ProcessEngine : IProcessEngine
             WorkflowParked = workflowResult.Parked,
         };
 
-        activity?.SetProcessChangeResult(changeResult);
         return changeResult;
     }
 

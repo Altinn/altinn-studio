@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using System.Security.Claims;
@@ -34,6 +35,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging.Testing;
 using Moq;
 using LegacyProcessEngine = Altinn.App.Core.Internal.Process.ProcessEngine;
 
@@ -49,7 +51,10 @@ public sealed partial class ProcessEngineTest
     [Fact]
     public async Task Start_returns_error_when_process_already_started()
     {
-        await using var fixture = Fixture.Create();
+        await using var fixture = Fixture.Create(withTelemetry: true);
+        using var server = fixture.TelemetrySink.Object.ActivitySource.StartActivity("request", ActivityKind.Server);
+        Assert.NotNull(server);
+        var summary = RequestSpanSummary.Start(server);
         LegacyProcessEngine processEngine = fixture.ProcessEngine;
         Instance instance = new Instance()
         {
@@ -59,6 +64,9 @@ public sealed partial class ProcessEngineTest
         };
         ProcessStartRequest processStartRequest = new ProcessStartRequest() { Instance = instance };
         ProcessChangeResult result = await processEngine.CreateInitialProcessState(processStartRequest);
+        summary.Complete(server, 409, null);
+        Assert.Equal("conflict", server.GetTagItem("altinn.process.outcome"));
+        Assert.DoesNotContain(fixture.TelemetrySink.CapturedActivities, a => a.OperationName == "process.start");
         result.Success.Should().BeFalse();
         result.ErrorMessage.Should().Be("Process is already started. Use next.");
         result.ErrorType.Should().Be(ProcessErrorType.Conflict);
@@ -594,23 +602,16 @@ public sealed partial class ProcessEngineTest
         callbackState.ProcessStateVersion.Should().Be(13);
     }
 
-    [Fact]
-    public async Task HandleUserAction_returns_unsuccessful_unauthorized_when_action_handler_returns_errortype_Unauthorized()
+    [Theory]
+    [InlineData(ProcessErrorType.Unauthorized, false)]
+    [InlineData(ProcessErrorType.Conflict, false)]
+    [InlineData(ProcessErrorType.Internal, true)]
+    [InlineData(ProcessErrorType.BadRequest, true)]
+    public async Task Next_ReportsActionFailureOnlyWhenTheProcessRequestFails(
+        ProcessErrorType errorType,
+        bool serverError
+    )
     {
-        var expectedInstance = new Instance()
-        {
-            Id = _instanceId,
-            AppId = "org/app",
-            InstanceOwner = new InstanceOwner() { PartyId = "1337" },
-            Data = [],
-            Process = new ProcessState()
-            {
-                CurrentTask = null,
-                StartEvent = "StartEvent_1",
-                EndEvent = "EndEvent_1",
-            },
-        };
-
         var userActionMock = new Mock<IUserAction>(MockBehavior.Strict);
         userActionMock.Setup(u => u.Id).Returns("sign");
         userActionMock
@@ -618,11 +619,14 @@ public sealed partial class ProcessEngineTest
             .ReturnsAsync(
                 UserActionResult.FailureResult(
                     error: new ActionError() { Code = "NoUserId", Message = "User id is missing in token" },
-                    errorType: ProcessErrorType.Unauthorized
+                    errorType: errorType
                 )
             );
 
-        await using var fixture = Fixture.Create(userActions: [userActionMock.Object]);
+        var logger = new FakeLogger<LegacyProcessEngine>();
+        var services = new ServiceCollection();
+        services.AddSingleton<ILogger<LegacyProcessEngine>>(logger);
+        await using var fixture = Fixture.Create(services, userActions: [userActionMock.Object], withTelemetry: true);
         fixture
             .Mock<IAppMetadata>()
             .Setup(x => x.ApplicationMetadata)
@@ -663,7 +667,14 @@ public sealed partial class ProcessEngineTest
 
         ProcessChangeResult result = await processEngine.Next(processNextRequest, CancellationToken.None);
         result.Success.Should().BeFalse();
-        result.ErrorType.Should().Be(ProcessErrorType.Unauthorized);
+        result.ErrorType.Should().Be(errorType);
+        var activity = Assert.Single(fixture.TelemetrySink.CapturedActivities, a => a.OperationName == "process.next");
+        Assert.Equal(serverError ? ActivityStatusCode.Error : ActivityStatusCode.Unset, activity.Status);
+        var errors = logger.Collector.GetSnapshot().Where(r => r.Level == LogLevel.Error);
+        if (serverError)
+            Assert.DoesNotContain("User id is missing", Assert.Single(errors).Message, StringComparison.Ordinal);
+        else
+            Assert.Empty(errors);
     }
 
     [Fact]
@@ -1074,11 +1085,75 @@ public sealed partial class ProcessEngineTest
     }
 
     [Theory]
+    [InlineData(false, "conflict")]
+    [InlineData(true, "conflict")]
+    [InlineData(false, "failed")]
+    [InlineData(true, "failed")]
+    [InlineData(false, "cancelled")]
+    [InlineData(true, "cancelled")]
+    public async Task Transition_ClassifiesExceptionsAndRethrowsTheOriginal(bool resume, string outcome)
+    {
+        await using var fixture = Fixture.Create(withTelemetry: true);
+        using var server = fixture.TelemetrySink.Object.ActivitySource.StartActivity("request", ActivityKind.Server);
+        Assert.NotNull(server);
+        var summary = RequestSpanSummary.Start(server);
+        var token = new CancellationToken(canceled: outcome == "cancelled");
+        Exception exception = outcome switch
+        {
+            "conflict" => WorkflowSubmissionFailedException.NotAccepted(
+                "concurrent transition",
+                HttpStatusCode.Conflict
+            ),
+            "cancelled" => new OperationCanceledException(token),
+            _ => new InvalidOperationException("sensitive failure detail"),
+        };
+        fixture
+            .Mock<IProcessEngineAuthorizer>()
+            .Setup(a => a.AuthorizeProcessNext(It.IsAny<Instance>(), null, token))
+            .ThrowsAsync(exception);
+        var request = new ProcessNextRequest
+        {
+            Instance = CreateTask1Instance(),
+            User = CreateUserClaimsPrincipal(),
+            Action = null,
+            Language = null,
+        };
+
+        var thrown = await Record.ExceptionAsync(() =>
+            resume
+                ? fixture.ProcessEngine.ResumeCurrentTask(request, token)
+                : fixture.ProcessEngine.Next(request, token)
+        );
+
+        summary.Complete(
+            server,
+            outcome switch
+            {
+                "conflict" => 409,
+                "cancelled" => 499,
+                _ => 500,
+            },
+            null
+        );
+        Assert.Equal(outcome == "cancelled" ? null : outcome, server.GetTagItem("altinn.process.outcome"));
+        Assert.Same(exception, thrown);
+        var span = Assert.Single(fixture.TelemetrySink.CapturedActivities, a => a.OperationName == "process.next");
+        Assert.Equal(outcome == "failed" ? ActivityStatusCode.Error : ActivityStatusCode.Unset, span.Status);
+        Assert.Equal(outcome == "failed" ? exception.GetType().FullName : null, span.GetTagItem("error.type"));
+        Assert.Empty(span.Events);
+        if (outcome == "conflict")
+            Assert.Equal("Conflict", span.GetTagItem("altinn.process.error.type"));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task Next_WorkflowFailure_IncludesProcessStateOnlyAfterCommit(bool processStateCommitted)
     {
-        await using var fixture = Fixture.Create();
+        await using var fixture = Fixture.Create(withTelemetry: true);
+        using var server = fixture.TelemetrySink.Object.ActivitySource.StartActivity("request", ActivityKind.Server);
+        Assert.NotNull(server);
+        var summary = RequestSpanSummary.Start(server);
         Instance instance = CreateTask2Instance();
         var failure = new WorkflowFailure
         {
@@ -1099,6 +1174,14 @@ public sealed partial class ProcessEngineTest
             }
         );
 
+        summary.Complete(server, 500, null);
+        var span = Assert.Single(fixture.TelemetrySink.CapturedActivities, a => a.OperationName == "process.next");
+        Assert.Equal("failed", server.GetTagItem("altinn.process.outcome"));
+        foreach (var activity in new[] { server, span })
+        {
+            Assert.Equal(processStateCommitted ? "Task_1" : null, activity.GetTagItem("altinn.process.from.task.id"));
+            Assert.Equal(processStateCommitted ? "Task_2" : null, activity.GetTagItem("altinn.process.to.task.id"));
+        }
         Assert.False(result.Success);
         Assert.Equal(ProcessErrorType.Internal, result.ErrorType);
         Assert.Same(failure, result.WorkflowFailure);
@@ -1182,6 +1265,76 @@ public sealed partial class ProcessEngineTest
         Assert.Null(result.BlockingProcessStatus);
     }
 
+    [Theory]
+    [InlineData("Task_1", 2, false, true)]
+    [InlineData("Task_2", 3, false, false)]
+    [InlineData("Task_2", 3, true, false)]
+    [InlineData("Task_1", 4, false, false)]
+    public async Task Start_ReportsOnlyTheTaskReturnedByTheWorkflow(
+        string task,
+        int flow,
+        bool parked,
+        bool eventsKnown
+    )
+    {
+        var services = new ServiceCollection();
+        services.AddFakeLogging();
+        services.AddSingleton(sp => new TelemetrySink(
+            telemetry: new Telemetry(new AppIdentifier("org", "app"), sp.GetRequiredService<ILoggerFactory>())
+        ));
+        services.AddSingleton(sp => sp.GetRequiredService<TelemetrySink>().Object);
+        await using var fixture = Fixture.Create(services);
+        Instance instance = CreateTask1Instance();
+        instance.Process = null;
+        using var server = fixture.TelemetrySink.Object.ActivitySource.StartActivity("request", ActivityKind.Server);
+        Assert.NotNull(server);
+        var summary = RequestSpanSummary.Start(server);
+
+        var prepared = await fixture.ProcessEngine.CreateInitialProcessState(
+            new ProcessStartRequest { Instance = instance }
+        );
+        Assert.True(prepared.Success);
+        Assert.Equal("Task_1", prepared.ProcessStateChange.NewProcessState?.CurrentTask?.ElementId);
+        Assert.DoesNotContain(fixture.TelemetrySink.CapturedActivities, a => a.OperationName == "process.start");
+
+        var returned = CreateTask1Instance();
+        returned.Process.CurrentTask = new ProcessElementInfo { ElementId = task, Flow = flow };
+        fixture
+            .Mock<IWorkflowEngineService>()
+            .Setup(service =>
+                service.EnqueueAndWaitForInitialProcessState(
+                    instance,
+                    _storageVersions,
+                    It.IsAny<ProcessStateChange>(),
+                    It.IsAny<string>(),
+                    true,
+                    null,
+                    null,
+                    null,
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(new ProcessNextWorkflowResult(returned, _storageVersions, null, parked));
+        await fixture.ProcessEngine.SubmitInitialProcessState(
+            instance,
+            _storageVersions,
+            prepared.ProcessStateChange,
+            isInstantiation: true
+        );
+        summary.Complete(server, 201, null);
+        var span = Assert.Single(fixture.TelemetrySink.CapturedActivities, a => a.OperationName == "process.start");
+        Assert.Equal(parked ? "parked" : "success", server.GetTagItem("altinn.process.outcome"));
+        Assert.Equal(task, server.GetTagItem("altinn.process.to.task.id"));
+        Assert.Equal(task, span.GetTagItem("altinn.process.to.task.id"));
+        var log = Assert.Single(
+            fixture.ServiceProvider.GetFakeLogCollector().GetSnapshot(),
+            r => r.Id.Name == "altinn.process.change"
+        );
+        Assert.NotNull(log.StructuredState);
+        Assert.Equal(task, log.GetStructuredStateValue("altinn.process.to.task.id"));
+        Assert.Equal(eventsKnown, log.StructuredState.Any(kv => kv.Key == "altinn.instance.events.count"));
+    }
+
     [Fact]
     public async Task SubmitInitialProcessState_throws_workflow_execution_failure_when_accepted_workflow_fails()
     {
@@ -1221,8 +1374,11 @@ public sealed partial class ProcessEngineTest
         var services = new ServiceCollection();
         services.AddSingleton(workflowEngineServiceMock.Object);
 
-        await using var fixture = Fixture.Create(services);
+        await using var fixture = Fixture.Create(services, withTelemetry: true);
 
+        using var server = fixture.TelemetrySink.Object.ActivitySource.StartActivity("request", ActivityKind.Server);
+        Assert.NotNull(server);
+        var summary = RequestSpanSummary.Start(server);
         ProcessStateChange processStateChange = new()
         {
             OldProcessState = null,
@@ -1239,6 +1395,12 @@ public sealed partial class ProcessEngineTest
             )
         );
 
+        summary.Complete(server, 500, null);
+        var span = Assert.Single(fixture.TelemetrySink.CapturedActivities, a => a.OperationName == "process.start");
+        Assert.Equal("failed", server.GetTagItem("altinn.process.outcome"));
+        Assert.Equal("Task_1", server.GetTagItem("altinn.process.to.task.id"));
+        Assert.Equal(ActivityStatusCode.Error, span.Status);
+        Assert.Equal("workflow_step_failed", span.GetTagItem("error.type"));
         exception.Instance.Should().BeSameAs(instance);
         exception.WorkflowFailure.Should().BeSameAs(workflowFailure);
         exception.ProcessStateChanged.Should().BeTrue();
@@ -1255,7 +1417,10 @@ public sealed partial class ProcessEngineTest
         original.Process.Status = ProcessStatus.Processing;
         Instance resumed = CreateTask2Instance();
         var versions = new StorageVersionMetadata(InstanceVersion: 23, ProcessStateVersion: 12);
-        await using var fixture = Fixture.Create();
+        await using var fixture = Fixture.Create(withTelemetry: true);
+        using var server = fixture.TelemetrySink.Object.ActivitySource.StartActivity("request", ActivityKind.Server);
+        Assert.NotNull(server);
+        var summary = RequestSpanSummary.Start(server);
         var workflowService = fixture.Mock<IWorkflowEngineService>();
         workflowService
             .Setup(service => service.ResolveWorkflowTaskStatus(original, It.IsAny<CancellationToken>()))
@@ -1280,11 +1445,16 @@ public sealed partial class ProcessEngineTest
             }
         );
 
+        summary.Complete(server, 200, null);
+        Assert.Equal(parked ? "parked" : "success", server.GetTagItem("altinn.process.outcome"));
+        Assert.Equal("Task_1", server.GetTagItem("altinn.process.from.task.id"));
+        Assert.Equal("Task_2", server.GetTagItem("altinn.process.to.task.id"));
         Assert.True(result.Success);
         Assert.Same(resumed, result.MutatedInstance);
         Assert.Equal(versions, result.MutatedInstanceVersions);
         Assert.Same(original.Process, result.ProcessStateChange.OldProcessState);
         Assert.Same(resumed.Process, result.ProcessStateChange.NewProcessState);
+        Assert.Null(result.ProcessStateChange.Events);
         Assert.Equal(parked, result.WorkflowParked);
         workflowService.Verify(
             service => service.ResumeAndWaitForWorkflow(original, workflowId, It.IsAny<CancellationToken>()),

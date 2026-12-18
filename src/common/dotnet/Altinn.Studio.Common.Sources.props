@@ -56,9 +56,9 @@
     />
   </ItemGroup>
 
-  <ItemGroup Condition="'$(AltinnStudioCommonTelemetry)' == 'true'">
+  <ItemGroup Condition="'$(AltinnStudioCommonWorkload)' == 'true'">
     <Compile
-      Include="$(MSBuildThisFileDirectory)Altinn.Studio.Common.Telemetry/src/**/*.cs"
+      Include="$(MSBuildThisFileDirectory)Altinn.Studio.Common.Telemetry/src/Workload.cs"
       LinkBase="AltinnStudioCommon/Telemetry"
     />
   </ItemGroup>

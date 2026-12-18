@@ -1,7 +1,11 @@
 using System.Diagnostics;
-using Altinn.App.Core.Models;
+using System.Net;
+using Altinn.App.Core.Helpers;
+using Altinn.App.Core.Internal.Data;
+using Altinn.App.Core.Internal.WorkflowEngine;
 using Altinn.App.Core.Models.Process;
 using Altinn.Platform.Storage.Interface.Models;
+using Microsoft.Extensions.Logging;
 using static Altinn.App.Core.Features.Telemetry.Processes;
 
 namespace Altinn.App.Core.Features;
@@ -39,6 +43,132 @@ partial class Telemetry
         }
     }
 
+    internal static void SetProcessException(Activity? activity, Exception exception)
+    {
+        // ProcessController treats a competing submission as a conflict. Other workflow submission errors
+        // fail the request even when the engine returned a 4xx.
+        var status = exception switch
+        {
+            InstanceStateConflictException
+            or WorkflowSubmissionFailedException { StatusCode: HttpStatusCode.Conflict } => HttpStatusCode.Conflict,
+            PlatformHttpException platform => platform.StatusCode,
+            ServiceException service => service.StatusCode,
+            _ => HttpStatusCode.InternalServerError,
+        };
+        var error = status switch
+        {
+            HttpStatusCode.Conflict or HttpStatusCode.PreconditionFailed => ProcessErrorType.Conflict,
+            HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => ProcessErrorType.Unauthorized,
+            >= HttpStatusCode.BadRequest and < HttpStatusCode.InternalServerError => ProcessErrorType.BadRequest,
+            _ => ProcessErrorType.Internal,
+        };
+        RequestSpanSummary.Current?.RecordProcessChange(ProcessFailureOutcome(error));
+        activity?.SetTag(InternalLabels.ProcessErrorType, error.ToString());
+        if (error == ProcessErrorType.Internal)
+            activity?.Errored(exception);
+    }
+
+    private static string ProcessFailureOutcome(ProcessErrorType? error) =>
+        error switch
+        {
+            ProcessErrorType.Conflict => "conflict",
+            ProcessErrorType.Unauthorized => "unauthorized",
+            ProcessErrorType.BadRequest => "bad_request",
+            _ => "failed",
+        };
+
+    internal void SetProcessChangeResult(Activity? activity, ProcessChangeResult result, string? sourceTaskId = null)
+    {
+        if (result.Success)
+        {
+            var change = result.ProcessStateChange;
+            RecordProcessChange(
+                activity,
+                change.OldProcessState,
+                change.NewProcessState,
+                change.Events,
+                result.WorkflowParked
+            );
+            return;
+        }
+
+        if (result.WorkflowFailure is { } failure)
+        {
+            RecordWorkflowFailure(activity, failure, result.ProcessStateOnFailure, sourceTaskId);
+            return;
+        }
+
+        var outcome = result.ValidationIssues is { Count: > 0 }
+            ? "validation_failed"
+            : ProcessFailureOutcome(result.ErrorType);
+        RequestSpanSummary.Current?.RecordProcessChange(outcome);
+        activity?.SetTag(InternalLabels.ProcessErrorType, result.ErrorType.ToString());
+        if (result.IsServerError)
+            activity?.Errored("process_change_failed", "Process change failed");
+    }
+
+    internal static void RecordWorkflowFailure(
+        Activity? activity,
+        WorkflowFailure failure,
+        ProcessState? committed,
+        string? sourceTaskId = null
+    )
+    {
+        var from = committed is null ? null : sourceTaskId;
+        var to = committed?.CurrentTask?.ElementId;
+        RecordProcessOutcome(activity, "failed", from, to);
+        activity?.SetTag(InternalLabels.ProcessErrorType, nameof(ProcessErrorType.Internal));
+        var errorType = failure.Kind switch
+        {
+            WorkflowFailureKind.StepFailed => "workflow_step_failed",
+            WorkflowFailureKind.DependencyFailed => "workflow_dependency_failed",
+            WorkflowFailureKind.EngineFault => "workflow_engine_fault",
+            WorkflowFailureKind.Timeout => "workflow_timeout",
+            _ => "process_change_failed",
+        };
+        activity?.Errored(errorType, "Process change failed");
+    }
+
+    private static void RecordProcessOutcome(Activity? activity, string outcome, string? from, string? to)
+    {
+        RequestSpanSummary.Current?.RecordProcessChange(outcome, from, to);
+        activity?.SetTag(InternalLabels.ProcessFromTaskId, from);
+        activity?.SetTag(InternalLabels.ProcessToTaskId, to);
+    }
+
+    internal void RecordProcessChange(
+        Activity? activity,
+        ProcessState? previous,
+        ProcessState? current,
+        List<InstanceEvent>? events,
+        bool parked
+    )
+    {
+        var from = previous?.CurrentTask?.ElementId;
+        var to = current?.CurrentTask?.ElementId;
+        RecordProcessOutcome(activity, parked ? "parked" : "success", from, to);
+        if (_processEvents.IsEnabled(LogLevel.Information))
+        {
+            List<KeyValuePair<string, object?>> fields =
+            [
+                new(InternalLabels.ProcessFromTaskId, from),
+                new(InternalLabels.ProcessToTaskId, to),
+                new("altinn.process.from.started", previous?.Started),
+                new("altinn.process.from.ended", previous?.Ended),
+                new("altinn.process.to.started", current?.Started),
+            ];
+            if (events is not null)
+            {
+                fields.Add(new(Labels.InstanceEventsCount, events.Count));
+                fields.Add(new("altinn.process.event.types", events.Select(e => e.EventType).ToArray()));
+                fields.Add(
+                    new("altinn.process.event.data_ids", events.Select(e => e.DataId ?? string.Empty).ToArray())
+                );
+            }
+            LogEvent(_processEvents, 1, "altinn.process.change", "Process state changed", fields);
+        }
+    }
+
     internal Activity? StartProcessStartActivity(Instance instance)
     {
         var activity = LibraryActivitySource.StartActivity("process.start");
@@ -51,27 +181,6 @@ partial class Telemetry
         var activity = LibraryActivitySource.StartActivity("process.next");
         activity?.SetInstanceId(instance);
         activity?.SetTag(InternalLabels.ProcessAction, action);
-        return activity;
-    }
-
-    internal Activity? StartApiProcessNextActivity(InstanceIdentifier instanceIdentifier)
-    {
-        var activity = LibraryActivitySource.StartActivity("process.api_next");
-        activity?.SetInstanceId(instanceIdentifier.InstanceGuid);
-        return activity;
-    }
-
-    internal Activity? StartProcessHandleEventsActivity(Instance instance)
-    {
-        var activity = LibraryActivitySource.StartActivity("process.handle_events");
-        activity?.SetInstanceId(instance);
-        return activity;
-    }
-
-    internal Activity? StartProcessStoreEventsActivity(Instance instance)
-    {
-        var activity = LibraryActivitySource.StartActivity("process.store_events");
-        activity?.SetInstanceId(instance);
         return activity;
     }
 

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -571,6 +572,7 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
             app,
             configureServices: services =>
             {
+                services.AddTelemetrySink(additionalActivitySources: source => source.Name == "Microsoft.AspNetCore");
                 services.RemoveAll<IWorkflowEngineClient>();
                 services.AddSingleton<IWorkflowEngineClient>(
                     new RejectingWorkflowEngineClient(HttpStatusCode.TooManyRequests)
@@ -618,6 +620,7 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
         storedInstance.Status?.IsHardDeleted.Should().BeTrue();
 
         TestData.DeleteInstanceAndData(org, app, instanceId);
+        await AssertRejectedStartTelemetry("failed", ActivityStatusCode.Error);
     }
 
     [Fact]
@@ -631,6 +634,7 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
             app,
             configureServices: services =>
             {
+                services.AddTelemetrySink(additionalActivitySources: source => source.Name == "Microsoft.AspNetCore");
                 services.RemoveAll<IWorkflowEngineClient>();
                 services.AddSingleton<IWorkflowEngineClient>(
                     new RejectingWorkflowEngineClient(HttpStatusCode.Conflict)
@@ -674,6 +678,20 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
         storedInstance.Status?.IsHardDeleted.Should().NotBe(true);
 
         TestData.DeleteInstanceAndData(org, app, instanceId);
+        await AssertRejectedStartTelemetry("conflict", ActivityStatusCode.Unset);
+    }
+
+    private async Task AssertRejectedStartTelemetry(string outcome, ActivityStatusCode expectedStatus)
+    {
+        var snapshot = await GetTelemetrySnapshot(numberOfActivities: 1, numberOfMetrics: 0);
+        Assert.NotNull(snapshot.Activities);
+        var request = Assert.Single(snapshot.Activities, a => a.Kind == ActivityKind.Server);
+        var start = Assert.Single(snapshot.Activities, a => a.Name == "process.start");
+        Assert.Equal(outcome, Assert.Single(request.Tags, tag => tag.Key == "altinn.process.outcome").Value);
+        Assert.Equal(expectedStatus, request.Status);
+        Assert.Equal(expectedStatus, start.Status);
+        Assert.DoesNotContain(request.Tags, tag => tag.Key == "altinn.process.to.task.id");
+        Assert.DoesNotContain(start.Tags, tag => tag.Key == "altinn.process.to.task.id");
     }
 
     [Fact]
@@ -1089,10 +1107,11 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
 
         var telemetrySnapshot = await GetTelemetrySnapshot(numberOfActivities: 1, numberOfMetrics: 0);
 
-        var activity = Assert.Single(telemetrySnapshot.Activities!, a => a.Name == "serialization.deserialize_xml");
-        var activityEvent = Assert.Single(activity.Events, e => e.Name == "exception");
-        var tag = Assert.Single(activityEvent.Tags, t => t.Key == "exception.type");
-        Assert.Equal("System.InvalidOperationException", tag.Value);
+        Assert.NotNull(telemetrySnapshot.Activities);
+        var activity = Assert.Single(telemetrySnapshot.Activities, a => a.Name == "serialization.deserialize_xml");
+        Assert.Equal(ActivityStatusCode.Unset, activity.Status);
+        Assert.Empty(activity.Events);
+        Assert.DoesNotContain(activity.Tags, t => t.Key == "error.type");
     }
 
     [Fact]

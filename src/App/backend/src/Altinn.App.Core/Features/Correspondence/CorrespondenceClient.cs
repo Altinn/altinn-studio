@@ -65,30 +65,17 @@ internal sealed class CorrespondenceClient : ICorrespondenceClient
 
             var initRequest = BuildInitializeCorrespondencesRequest(correspondenceRequest, initializedAttachments);
             var response = await InitializeCorrespondences(initRequest, payload, cancellationToken);
-            activity?.SetCorrespondence(response);
+            _telemetry?.SetCorrespondence(activity, response);
             _telemetry?.RecordCorrespondenceOrder(CorrespondenceResult.Success);
 
             return response;
         }
-        catch (CorrespondenceException e)
-        {
-            var requestException = e as CorrespondenceRequestException;
-
-            _logger.LogError(
-                e,
-                "Failed to send correspondence: status={StatusCode}",
-                requestException?.HttpStatusCode.ToString() ?? "Unknown"
-            );
-
-            activity?.Errored(e, requestException?.ProblemDetails?.Detail);
-            _telemetry?.RecordCorrespondenceOrder(CorrespondenceResult.Error);
-            throw;
-        }
         catch (Exception e)
         {
-            activity?.Errored(e);
-            _logger.LogError(e, "Failed to send correspondence: {Exception}", e);
+            ReportFailure(activity, nameof(Send), e);
             _telemetry?.RecordCorrespondenceOrder(CorrespondenceResult.Error);
+            if (e is CorrespondenceException)
+                throw;
             throw new CorrespondenceRequestException($"Failed to send correspondence: {e}", e);
         }
     }
@@ -113,25 +100,32 @@ internal sealed class CorrespondenceClient : ICorrespondenceClient
 
             return await HandleServerCommunication<GetCorrespondenceStatusResponse>(request, cancellationToken);
         }
-        catch (CorrespondenceException e)
-        {
-            var requestException = e as CorrespondenceRequestException;
-
-            _logger.LogError(
-                e,
-                "Failed to fetch correspondence status: status={StatusCode}",
-                requestException?.HttpStatusCode.ToString() ?? "Unknown"
-            );
-
-            activity?.Errored(e, requestException?.ProblemDetails?.Detail);
-            throw;
-        }
         catch (Exception e)
         {
-            activity?.Errored(e);
-            _logger.LogError(e, "Failed to fetch correspondence status: {Exception}", e);
+            ReportFailure(activity, nameof(GetStatus), e);
+            if (e is CorrespondenceException)
+                throw;
             throw new CorrespondenceRequestException($"Failed to fetch correspondence status: {e}", e);
         }
+    }
+
+    private void ReportFailure(Activity? activity, string operation, Exception exception)
+    {
+        activity?.Errored(exception);
+        // The exception message can include the entire response body.
+        var status = exception switch
+        {
+            CorrespondenceRequestException request => request.HttpStatusCode,
+            HttpRequestException http => http.StatusCode,
+            _ => null,
+        };
+        _logger.LogError(
+            "Correspondence {Operation} failed. Status: {StatusCode}, ExceptionType: {ExceptionType}, StackTrace: {StackTrace}",
+            operation,
+            (int?)status,
+            exception.GetType().FullName,
+            new StackTrace(exception, fNeedFileInfo: false).ToString()
+        );
     }
 
     /// <summary>
@@ -390,7 +384,7 @@ internal sealed class CorrespondenceClient : ICorrespondenceClient
         return request;
     }
 
-    private ValidationProblemDetails? GetProblemDetails(string responseBody)
+    private static ValidationProblemDetails? GetProblemDetails(string responseBody)
     {
         if (string.IsNullOrWhiteSpace(responseBody))
         {
@@ -412,12 +406,11 @@ internal sealed class CorrespondenceClient : ICorrespondenceClient
 
             return problemDetails;
         }
-        catch (Exception e)
+        catch (Exception)
         {
-            _logger.LogError(e, "Error parsing ProblemDetails from Correspondence api");
+            // The caller reports the failed request once, even if the error response was malformed.
+            return null;
         }
-
-        return null;
     }
 
     private string GetUri(string relativePath)
