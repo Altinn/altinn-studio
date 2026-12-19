@@ -22,6 +22,10 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
     - `--dry-run` previews changes without editing or staging files.
     - `--verbose` includes migration messages. `--json --summary` returns only the report and `exitCode`.
 
+### Fixed
+
+- `studioctl app upgrade v9` preserves the UI data model for gateway conditions when adding PDF or eFormidling tasks. Check the paths listed in warnings, especially when incoming tasks use different models or lack one. ([#21572](https://github.com/Altinn/altinn-studio/pull/21572))
+
 ## [0.1.0-preview.37] - 2026-12-18
 
 ### Added

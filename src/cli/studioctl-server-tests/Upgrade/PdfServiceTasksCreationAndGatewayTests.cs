@@ -134,7 +134,7 @@ public sealed class PdfServiceTasksCreationAndGatewayTests
     }
 
     [Fact]
-    public async Task OneOfTheTasksDataTypesIsCreated_GatewayInfersTheCreatedOne()
+    public async Task OneOfTheTasksDataTypesIsCreated_AddsThePdfWithoutGuessingTheGatewayModel()
     {
         var app = TestApp
             .Empty()
@@ -171,7 +171,8 @@ public sealed class PdfServiceTasksCreationAndGatewayTests
         var run = await Migrate(app);
         Assert.Equal(["PdfTask_Task_1"], PdfTasks(run));
         Assert.DoesNotContain(run.Findings, f => f.Kind == FindingKind.Info);
-        Assert.Contains("<altinn:connectedDataTypeId>model</altinn:connectedDataTypeId>", run.Text(AppPaths.Process));
+        Assert.DoesNotContain("connectedDataTypeId", run.Text(AppPaths.Process), StringComparison.Ordinal);
+        Assert.Contains(run.Findings, f => f.Code == "pdf.unknownGatewayModel");
     }
 
     [Fact]
