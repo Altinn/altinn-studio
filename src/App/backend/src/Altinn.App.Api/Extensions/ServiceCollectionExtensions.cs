@@ -9,7 +9,6 @@ using Altinn.App.Api.Infrastructure.Filters;
 using Altinn.App.Api.Infrastructure.Health;
 using Altinn.App.Api.Infrastructure.Middleware;
 using Altinn.App.Api.Infrastructure.RateLimiting;
-using Altinn.App.Api.Infrastructure.Telemetry;
 using Altinn.App.Core.Constants;
 using Altinn.App.Core.Extensions;
 using Altinn.App.Core.Features;
@@ -32,8 +31,6 @@ using Microsoft.IdentityModel.Tokens;
 using OpenTelemetry;
 using OpenTelemetry.Context.Propagation;
 using OpenTelemetry.Logs;
-using OpenTelemetry.Metrics;
-using OpenTelemetry.Trace;
 using Swashbuckle.AspNetCore.SwaggerUI;
 
 namespace Altinn.App.Api.Extensions;
@@ -145,22 +142,12 @@ public static class ServiceCollectionExtensions
     }
 
     /// <summary>
-    /// The variable that names the collector. Without it the app exports nothing, rather than the OTLP exporter's
-    /// default endpoint on localhost.
-    /// </summary>
-    internal const string OtlpEndpointVariable = "OTEL_EXPORTER_OTLP_ENDPOINT";
-
-    /// <summary>
-    /// The path the runtime's probes call, and every path under it. Probes are not traffic, so they stay out of traces
-    /// and request metrics.
-    /// </summary>
-    internal const string ProbePath = HealthPaths.Health;
-
-    /// <summary>
-    /// <para>Sets up OpenTelemetry, the only way an app exports telemetry: traces, metrics and logs over OTLP.</para>
+    /// <para>Sets up OpenTelemetry, the only way an app exports telemetry: traces, metrics and logs over OTLP, with the
+    /// setup every Studio service shares.</para>
     /// <para>The deployment configures the exporter with the standard <c>OTEL_*</c> variables, which the libraries
     /// never set: the endpoint, the protocol, <c>OTEL_METRIC_EXPORT_INTERVAL</c> and <c>OTEL_RESOURCE_ATTRIBUTES</c>.
-    /// The runtime sets them for a deployed app, and studioctl for a local run. The SDK keeps every trace, whatever
+    /// The runtime sets them for a deployed app, and studioctl for a local run. Without
+    /// <c>OTEL_EXPORTER_OTLP_ENDPOINT</c>, or in a test, the app exports nothing. The SDK keeps every trace, whatever
     /// the configuration says, and exports logs from the levels the app's logging configuration lets through; the
     /// collectors sample and filter.</para>
     /// </summary>
@@ -171,78 +158,45 @@ public static class ServiceCollectionExtensions
         var appId = appIdParts[1];
         var isTest = config.GetSection("GeneralSettings").GetValue<bool>("IsTest");
 
-        var export = !isTest && !string.IsNullOrWhiteSpace(config[OtlpEndpointVariable]);
-
         services.AddSingleton<Telemetry>();
 
         ConfigureRootRequestPropagation(services);
 
-        services
-            .AddOpenTelemetry()
-            .ConfigureResource(resource => AppTelemetryResource.Configure(resource, org, appId))
-            .WithTracing(builder =>
+        services.AddAltinnStudioOpenTelemetry(
+            config,
+            new AltinnStudioOpenTelemetryOptions
             {
-                // Every trace is kept here, whatever OTEL_TRACES_SAMPLER or the app's settings say: the collectors
-                // sample, with their own levels per app. An app setting a sampler after AddAltinnAppServices still
-                // wins, since the last one set does.
-                builder = builder
-                    .SetSampler(new AlwaysOnSampler())
-                    .AddSource(Telemetry.LibraryInstrumentationName)
-                    // The app's own spans, from Telemetry.ActivitySource.
-                    .AddSource(appId)
-                    .AddHttpClientInstrumentation(opts =>
-                    {
-                        opts.RecordException = true;
-                    })
-                    .AddAspNetCoreInstrumentation(opts =>
-                    {
-                        opts.RecordException = true;
-                        opts.Filter = httpContext => !IsProbe(httpContext.Request);
-                    });
-
-                if (export)
+                // The runtime's collectors keep an app's metrics only from the libraries' meter, which is why the
+                // process start time is on it too.
+                InstrumentationName = Telemetry.LibraryInstrumentationName,
+                // The app's own spans and metrics, from Telemetry.ActivitySource and Telemetry.Meter.
+                AdditionalSources = [appId],
+                AdditionalMeters = [appId],
+                // The app's name without the org, as v8's Application Insights role name was, so that cloud_RoleName
+                // and every query on it stay the same. No service.namespace: Application Insights would then name the
+                // role "<namespace>.<name>". The app's version comes only from the deployment.
+                DefaultServiceName = appId,
+                DefaultResourceAttributes = new Dictionary<string, object>
                 {
-                    builder.AddOtlpExporter();
-                }
-            })
-            .WithMetrics(builder =>
-            {
-                builder = builder
-                    .AddMeter(Telemetry.LibraryInstrumentationName)
-                    // The app's own metrics, from Telemetry.Meter.
-                    .AddMeter(appId)
-                    .AddRuntimeInstrumentation()
-                    .AddHttpClientInstrumentation()
-                    .AddAspNetCoreInstrumentation();
-
-                if (export)
-                {
-                    builder.AddOtlpExporter();
-                }
-            })
-            .WithLogging(
-                builder =>
-                {
-                    if (export)
-                    {
-                        builder.AddOtlpExporter();
-                    }
+                    [Core.Features.Telemetry.InternalLabels.ServiceOwner] = org,
+                    [Core.Features.Telemetry.InternalLabels.App] = appId,
                 },
-                options => options.IncludeFormattedMessage = true
-            );
+                // Only the libraries know their own version for certain.
+                BuildResourceAttributes = new Dictionary<string, object>
+                {
+                    [Core.Features.Telemetry.InternalLabels.AppLibVersion] = Core.Internal.LibraryVersion.Package,
+                },
+                Export = !isTest,
+                LogExport = LogExport.AsConfigured,
+            }
+        );
 
         // ASP.NET Core's own records, one for each step of every request and probe, repeat what the request's span
         // says, and their messages carry the query string, which telemetry never does. The console still gets them.
         services.AddLogging(logging =>
             logging.AddFilter<OpenTelemetryLoggerProvider>("Microsoft.AspNetCore", LogLevel.Warning)
         );
-
-        // The runtime's collectors keep an app's metrics only from the libraries' meter, so the gauge is on it.
-        Workload.EnsureStartTime(Telemetry.LibraryInstrumentationName);
     }
-
-    internal static bool IsProbe(HttpRequest request) =>
-        request.Path.StartsWithSegments(ProbePath, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// PDF generation works by using a headless browser to render the frontend of an app instance.

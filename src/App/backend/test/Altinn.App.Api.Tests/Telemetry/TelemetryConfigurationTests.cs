@@ -2,8 +2,8 @@ using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using System.Reflection;
 using Altinn.App.Api.Helpers;
-using Altinn.App.Api.Infrastructure.Telemetry;
 using Altinn.App.Core.Features;
+using Altinn.Studio.Common.Telemetry;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -12,17 +12,18 @@ using OpenTelemetry.Logs;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
-using AppServices = Altinn.App.Api.Extensions.ServiceCollectionExtensions;
 
 namespace Altinn.App.Api.Tests;
 
 public class TelemetryConfigurationTests
 {
+    private const string OtlpEndpointVariable = "OTEL_EXPORTER_OTLP_ENDPOINT";
+
     // An endpoint nothing listens on: these tests look at how the SDK is set up, not at what reaches a collector.
     private const string UnusedOtlpEndpoint = "http://127.0.0.1:9";
 
     private static List<KeyValuePair<string, string?>> Exporting(params KeyValuePair<string, string?>[] more) =>
-        [new("GeneralSettings:IsTest", "false"), new(AppServices.OtlpEndpointVariable, UnusedOtlpEndpoint), .. more];
+        [new("GeneralSettings:IsTest", "false"), new(OtlpEndpointVariable, UnusedOtlpEndpoint), .. more];
 
     [Fact]
     public async Task OpenTelemetry_Is_Registered_Without_Configuration()
@@ -90,9 +91,7 @@ public class TelemetryConfigurationTests
         var config = app.Services.GetRequiredService<IConfiguration>();
         Assert.DoesNotContain(
             config.AsEnumerable(),
-            kvp =>
-                kvp.Key.StartsWith("OTEL_", StringComparison.OrdinalIgnoreCase)
-                && kvp.Key != AppServices.OtlpEndpointVariable
+            kvp => kvp.Key.StartsWith("OTEL_", StringComparison.OrdinalIgnoreCase) && kvp.Key != OtlpEndpointVariable
         );
 
         // The SDK's default interval when the deployment sets none.
@@ -107,7 +106,7 @@ public class TelemetryConfigurationTests
             configData: Exporting(new("OTEL_TRACES_SAMPLER", "traceidratio"), new("OTEL_TRACES_SAMPLER_ARG", "0.1"))
         );
 
-        Assert.IsType<AlwaysOnSampler>(GetSampler(app.Services.GetRequiredService<TracerProvider>()));
+        Assert.IsType<KeepEveryTraceSampler>(GetSampler(app.Services.GetRequiredService<TracerProvider>()));
     }
 
     [Fact]
@@ -260,7 +259,7 @@ public class TelemetryConfigurationTests
             });
         });
 
-        Assert.IsType<AlwaysOnSampler>(GetSampler(app.Services.GetRequiredService<TracerProvider>()));
+        Assert.IsType<KeepEveryTraceSampler>(GetSampler(app.Services.GetRequiredService<TracerProvider>()));
     }
 
     private static Dictionary<string, string> Attributes(Resource resource) =>
