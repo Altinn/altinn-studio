@@ -185,28 +185,21 @@ jobs:
       matrix:
         include: ${{ fromJson(needs.construct-rings-array.outputs.result) }}
     steps:
-      - name: az login
+      - if: ${{ needs.push-app-chart.outputs.chart-ref != '' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/actions/flux-artifact
+
+      - name: tag artifact
         if: ${{ needs.push-app-chart.outputs.chart-ref != '' }}
-        uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2.3.1
+        uses: ./.github/actions/flux-artifact
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID_FC }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID_FC }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID_FC }}
-
-      - name: az acr login
-        if: ${{ needs.push-app-chart.outputs.chart-ref != '' }}
-        run: az acr login --name altinncr
-
-      - name: flux install
-        if: ${{ needs.push-app-chart.outputs.chart-ref != '' }}
-        uses: fluxcd/flux2/action@889be9d6cc8afa8ed639e1e1ba4ab678e3b38d8c # v2.9.4
-
-      - name: tag artifact
-        if: ${{ needs.push-app-chart.outputs.chart-ref != '' }}
-        env:
-          CHART_REF: ${{ needs.push-app-chart.outputs.chart-ref }}
-          RING: ${{ matrix.ring }}
-        run: flux tag artifact "oci://${CHART_REF}" --tag "$RING"
+          artifact: ${{ needs.push-app-chart.outputs.chart-ref }}
+          tags: ${{ matrix.ring }}
 
       - name: tag renderer
         if: ${{ needs.push-app-chart.outputs.renderer-ref != '' }}

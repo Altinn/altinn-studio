@@ -15,6 +15,11 @@ Reuse deployment templates for environment selection and artifact publishing.
 The [Designer deployment](../.github/workflows/deploy-designer.yaml) shows how to combine them.
 See [Environments](infrastructure/environments.md) for deployment targets and configuration sources.
 
+Deployments push and tag Flux OCI artifacts with the [flux-artifact action](../.github/actions/flux-artifact), in the
+jobs that hold each environment's approval and secrets. Flux reads the registry login from the Docker configuration
+(`--provider=generic`), because Azure's credential chain can fail on a GitHub-hosted runner's managed identity
+endpoint instead of falling back to the Azure CLI login.
+
 [Cache warming](../.github/workflows/cache-warm.yml) populates shared dependency caches from `main` so pull requests can
 reuse them. Entries saved under one pull request cannot serve other pull requests and can evict shared entries.
 

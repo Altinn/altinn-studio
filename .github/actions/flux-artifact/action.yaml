@@ -1,0 +1,115 @@
+name: "Push and tag a Flux OCI artifact"
+description: >-
+  Pushes a directory as a Flux OCI artifact, tags an artifact, or both.
+  Flux authenticates with the registry login in the Docker configuration
+  (--provider=generic), never with the runner's managed identity.
+inputs:
+  artifact:
+    description: >-
+      The artifact's OCI reference with its tag and without oci://,
+      such as altinncr.azurecr.io/studio-apps/syncroot:0123456789.
+    required: true
+  path:
+    description: >-
+      The directory to push, relative to the workspace. Leave it empty to only
+      tag an artifact that an earlier job pushed.
+    required: false
+    default: ""
+  tags:
+    description: The tags to add to the artifact, separated by commas or whitespace.
+    required: false
+    default: ""
+  reproducible:
+    description: Push with --reproducible, so the same content gives the same digest.
+    required: false
+    default: "true"
+  client-id:
+    description: >-
+      The Azure client ID to log in with. With it, the action logs in to Azure
+      and to the artifact's Azure Container Registry. Leave it empty when an
+      earlier step has logged in to the registry.
+    required: false
+    default: ""
+  tenant-id:
+    description: The Azure tenant ID to log in with.
+    required: false
+    default: ""
+  subscription-id:
+    description: The Azure subscription ID to log in with.
+    required: false
+    default: ""
+runs:
+  using: "composite"
+  steps:
+    - name: Check inputs
+      shell: bash
+      env:
+        ARTIFACT: ${{ inputs.artifact }}
+        PUSH_PATH: ${{ inputs.path }}
+        TAGS: ${{ inputs.tags }}
+        CLIENT_ID: ${{ inputs.client-id }}
+      run: |
+        if [[ -z "$PUSH_PATH" && -z "${TAGS//[,[:space:]]/}" ]]; then
+          echo "::error::Set path, tags or both."
+          exit 1
+        fi
+        if [[ "$ARTIFACT" != *:* || "$ARTIFACT" == oci://* ]]; then
+          echo "::error::Give artifact as registry/repository:tag, without oci://."
+          exit 1
+        fi
+        if [[ -n "$CLIENT_ID" && "${ARTIFACT%%/*}" != *.azurecr.io ]]; then
+          echo "::error::Azure credentials log in to an Azure Container Registry, but the artifact is in ${ARTIFACT%%/*}."
+          exit 1
+        fi
+
+    - name: Log in to Azure
+      if: ${{ inputs.client-id != '' }}
+      uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2.3.1
+      with:
+        client-id: ${{ inputs.client-id }}
+        tenant-id: ${{ inputs.tenant-id }}
+        subscription-id: ${{ inputs.subscription-id }}
+
+    - name: Log in to the container registry
+      if: ${{ inputs.client-id != '' }}
+      shell: bash
+      env:
+        ARTIFACT: ${{ inputs.artifact }}
+      run: |
+        registry="${ARTIFACT%%/*}"
+        az acr login --name "${registry%.azurecr.io}"
+
+    - name: Set up the Flux CLI
+      uses: fluxcd/flux2/action@889be9d6cc8afa8ed639e1e1ba4ab678e3b38d8c # v2.9.4
+
+    - name: Push artifact
+      if: ${{ inputs.path != '' }}
+      shell: bash
+      env:
+        ARTIFACT: ${{ inputs.artifact }}
+        PUSH_PATH: ${{ inputs.path }}
+        REPRODUCIBLE: ${{ inputs.reproducible }}
+      run: |
+        args=()
+        if [[ "$REPRODUCIBLE" == "true" ]]; then
+          args+=(--reproducible)
+        fi
+        flux push artifact "oci://${ARTIFACT}" \
+          --provider=generic \
+          "${args[@]}" \
+          --path="${PUSH_PATH}" \
+          --source="$(git config --get remote.origin.url)" \
+          --revision="$(git branch --show-current)/$(git rev-parse HEAD)"
+
+    - name: Tag artifact
+      if: ${{ inputs.tags != '' }}
+      shell: bash
+      env:
+        ARTIFACT: ${{ inputs.artifact }}
+        TAGS: ${{ inputs.tags }}
+      run: |
+        set -f
+        # shellcheck disable=SC2086 # split the list into tags
+        for tag in ${TAGS//,/ }; do
+          flux tag artifact "oci://${ARTIFACT}" --provider=generic --tag "${tag}"
+        done

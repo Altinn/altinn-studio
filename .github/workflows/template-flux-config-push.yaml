@@ -56,26 +56,6 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: 'Azure login'
-        uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2.3.1
-        with:
-            client-id: ${{ secrets.client-id }}
-            tenant-id: ${{ secrets.tenant-id }}
-            subscription-id: ${{ secrets.subscription-id }}
-
-      - name: Log in to Container registry
-        run: |
-          az acr login --name ${{ inputs.registry-name }} \
-          --expose-token --output tsv \
-          --query accessToken \
-          --subscription ${{ secrets.subscription-id }} \
-          --only-show-errors |  docker login ${{ inputs.registry-name }} \
-                                --username 00000000-0000-0000-0000-000000000000 \
-                                --password-stdin
-
-      - name: Setup Flux CLI
-        uses: fluxcd/flux2/action@889be9d6cc8afa8ed639e1e1ba4ab678e3b38d8c # v2.9.4
-
       - name: Generate configuration file
         run: |
           mkdir ${{ inputs.config-chart-name }}-rendered
@@ -88,18 +68,16 @@ jobs:
 
           helm template charts/${{ inputs.config-chart-name }} $arguments > ${{ inputs.config-chart-name }}-rendered/helm-release.yaml
 
-      - name: Push config artifact
-        run: |
-          artifact_env=${{ inputs.artifact-environment || inputs.environment }}
-          flux push artifact oci://${{ inputs.registry-name }}/configs/${{ inputs.artifact-name }}-${artifact_env}:${{ inputs.tag }} \
-          --path="./${{ inputs.config-chart-name }}-rendered" \
-          --source="$(git config --get remote.origin.url)" \
-          --revision="$(git branch --show-current)/$(git rev-parse HEAD)"
-
-      - name: Tag artifact as latest
-        run: |
-          artifact_env=${{ inputs.artifact-environment || inputs.environment }}
-          flux tag artifact oci://${{ inputs.registry-name }}/configs/${{ inputs.artifact-name }}-${artifact_env}:${{ inputs.tag }} --tag latest
+      - name: Push config artifact and tag it as latest
+        uses: ./.github/actions/flux-artifact
+        with:
+          client-id: ${{ secrets.client-id }}
+          tenant-id: ${{ secrets.tenant-id }}
+          subscription-id: ${{ secrets.subscription-id }}
+          artifact: ${{ inputs.registry-name }}/configs/${{ inputs.artifact-name }}-${{ inputs.artifact-environment || inputs.environment }}:${{ inputs.tag }}
+          path: ${{ inputs.config-chart-name }}-rendered
+          tags: latest
+          reproducible: false
 
       - name: Send Trace to Azure Monitor
         if: ${{ inputs.trace-workflow }}

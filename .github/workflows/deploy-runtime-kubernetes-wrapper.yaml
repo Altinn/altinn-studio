@@ -99,9 +99,6 @@ jobs:
       - name: Log in to GHCR
         run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
 
-      - name: Setup Flux CLI
-        uses: fluxcd/flux2/action@889be9d6cc8afa8ed639e1e1ba4ab678e3b38d8c # v2.9.4
-
       - name: Patch base with image tag
         working-directory: src/Runtime/kubernetes-wrapper/infra/kustomize
         run: |
@@ -114,14 +111,10 @@ jobs:
           yq -i '.metadata.annotations["altinn.studio/image-tag"] = env(IMAGE_TAG)' runtime/overlay/image-annotation-patch.yaml
 
       - name: Push config artifact
-        working-directory: src/Runtime/kubernetes-wrapper/infra/kustomize
-        run: |
-          flux push artifact oci://${{ steps.vars.outputs.config-repo }} \
-            --provider=generic \
-            --reproducible \
-            --path="." \
-            --source="$(git config --get remote.origin.url)" \
-            --revision="$(git branch --show-current)/$(git rev-parse HEAD)"
+        uses: ./.github/actions/flux-artifact
+        with:
+          artifact: ${{ steps.vars.outputs.config-repo }}
+          path: src/Runtime/kubernetes-wrapper/infra/kustomize
 
   construct-studio-environments-array:
     uses: ./.github/workflows/template-studio-construct-environments.yaml
@@ -149,16 +142,19 @@ jobs:
       contents: read
       packages: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/actions/flux-artifact
+
       - name: Log in to GHCR
         run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
 
-      - name: Setup Flux CLI
-        uses: fluxcd/flux2/action@889be9d6cc8afa8ed639e1e1ba4ab678e3b38d8c # v2.9.4
-
       - name: Tag config artifact for studio environment
-        run: |
-          flux tag artifact oci://${{ needs.push-config-artifact.outputs.config-repo }} \
-            --tag "${{ matrix.environment }}"
+        uses: ./.github/actions/flux-artifact
+        with:
+          artifact: ${{ needs.push-config-artifact.outputs.config-repo }}
+          tags: ${{ matrix.environment }}
 
   tag-runtime-artifacts:
     needs:
@@ -174,13 +170,16 @@ jobs:
       contents: read
       packages: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/actions/flux-artifact
+
       - name: Log in to GHCR
         run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
 
-      - name: Setup Flux CLI
-        uses: fluxcd/flux2/action@889be9d6cc8afa8ed639e1e1ba4ab678e3b38d8c # v2.9.4
-
       - name: Tag config artifact for runtime ring
-        run: |
-          flux tag artifact oci://${{ needs.push-config-artifact.outputs.config-repo }} \
-            --tag "${{ matrix.ring }}"
+        uses: ./.github/actions/flux-artifact
+        with:
+          artifact: ${{ needs.push-config-artifact.outputs.config-repo }}
+          tags: ${{ matrix.ring }}

@@ -33,28 +33,14 @@ jobs:
         id: vars
         run: echo "short-sha=${GITHUB_SHA::10}" >> "$GITHUB_OUTPUT"
 
-      - name: az login
-        uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2.3.1
+      - name: push syncroot artifact
+        uses: ./.github/actions/flux-artifact
         with:
           client-id: ${{ secrets.DIS_SYNCROOT_AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.DIS_SYNCROOT_AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.DIS_SYNCROOT_AZURE_SUBSCRIPTION_ID }}
-
-      - name: az acr login
-        run: az acr login --name altinncr
-
-      - name: flux install
-        uses: fluxcd/flux2/action@889be9d6cc8afa8ed639e1e1ba4ab678e3b38d8c # v2.9.4
-
-      - name: push syncroot artifact
-        run: |
-          cd syncroot/
-          flux push artifact oci://altinncr.azurecr.io/studio/syncroot-admin:${{ steps.vars.outputs.short-sha }} \
-            --provider=generic \
-            --reproducible \
-            --path="." \
-            --source="$(git config --get remote.origin.url)" \
-            --revision="$(git branch --show-current)/$(git rev-parse HEAD)"
+          artifact: altinncr.azurecr.io/studio/syncroot-admin:${{ steps.vars.outputs.short-sha }}
+          path: infra/admin/syncroot
 
   tag-syncroot:
     name: Tag syncroot (${{ matrix.tag }})
@@ -76,20 +62,11 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: az login
-        uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2.3.1
+      - name: tag syncroot artifact
+        uses: ./.github/actions/flux-artifact
         with:
           client-id: ${{ secrets.DIS_SYNCROOT_AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.DIS_SYNCROOT_AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.DIS_SYNCROOT_AZURE_SUBSCRIPTION_ID }}
-
-      - name: az acr login
-        run: az acr login --name altinncr
-
-      - name: flux install
-        uses: fluxcd/flux2/action@889be9d6cc8afa8ed639e1e1ba4ab678e3b38d8c # v2.9.4
-
-      - name: tag syncroot artifact
-        run: |
-          flux tag artifact oci://altinncr.azurecr.io/studio/syncroot-admin:${{ needs.push-syncroot-artifact.outputs.short-sha }} \
-            --tag ${{ matrix.tag }}
+          artifact: altinncr.azurecr.io/studio/syncroot-admin:${{ needs.push-syncroot-artifact.outputs.short-sha }}
+          tags: ${{ matrix.tag }}

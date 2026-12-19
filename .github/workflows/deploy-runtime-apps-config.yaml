@@ -28,8 +28,6 @@ jobs:
     name: Push apps config as OCI artifact
     runs-on: ubuntu-latest
     environment: dev
-    env:
-      REGISTRY_NAME: altinncr
     outputs:
       config-repo: ${{ steps.vars.outputs.config-repo }}
     defaults:
@@ -44,27 +42,14 @@ jobs:
         id: vars
         run: echo "config-repo=altinncr.azurecr.io/studio-apps/runtime-apps-config-repo:${GITHUB_SHA::10}" >> "$GITHUB_OUTPUT"
 
-      - name: az login
-        uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2.3.1
+      - name: push artifact
+        uses: ./.github/actions/flux-artifact
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID_FC }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID_FC }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID_FC }}
-
-      - name: az acr login
-        run: az acr login --name ${{ env.REGISTRY_NAME }}
-
-      - name: flux install
-        uses: fluxcd/flux2/action@889be9d6cc8afa8ed639e1e1ba4ab678e3b38d8c # v2.9.4
-
-      - name: push artifact
-        run: |
-          flux push artifact oci://${{ steps.vars.outputs.config-repo }} \
-            --provider=azure \
-            --reproducible \
-            --path="." \
-            --source="$(git config --get remote.origin.url)" \
-            --revision="$(git branch --show-current)/$(git rev-parse HEAD)"
+          artifact: ${{ steps.vars.outputs.config-repo }}
+          path: infra/runtime/apps-config
 
   tag-apps-config:
     name: Tag apps config
@@ -75,20 +60,16 @@ jobs:
       matrix:
         include: ${{ fromJson(needs.construct-rings-array.outputs.result) }}
     steps:
-      - name: az login
-        uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2.3.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/actions/flux-artifact
+
+      - name: tag artifact
+        uses: ./.github/actions/flux-artifact
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID_FC }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID_FC }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID_FC }}
-
-      - name: az acr login
-        run: az acr login --name altinncr
-
-      - name: flux install
-        uses: fluxcd/flux2/action@889be9d6cc8afa8ed639e1e1ba4ab678e3b38d8c # v2.9.4
-
-      - name: tag artifact
-        run: |
-          flux tag artifact oci://${{ needs.push-apps-config-artifact.outputs.config-repo }} \
-            --tag ${{ matrix.ring }}
+          artifact: ${{ needs.push-apps-config-artifact.outputs.config-repo }}
+          tags: ${{ matrix.ring }}
