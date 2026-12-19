@@ -1,7 +1,5 @@
-using System.ComponentModel.DataAnnotations;
 using System.Diagnostics;
 using Altinn.Platform.Storage.Interface.Models;
-using NetEscapades.EnumGenerators;
 using static Altinn.App.Core.Features.Telemetry.Fiks;
 
 namespace Altinn.App.Core.Features;
@@ -73,13 +71,9 @@ partial class Telemetry
         internal static readonly string MetricNameMessageSent = Metrics.CreateLibName("fiks.messages.sent");
         internal static readonly string MetricNameMessageReceived = Metrics.CreateLibName("fiks.messages.received");
 
-        [EnumExtensions(MetadataSource = MetadataSource.DisplayAttribute)]
         internal enum FiksResult
         {
-            [Display(Name = "success")]
             Success,
-
-            [Display(Name = "error")]
             Error,
         }
     }

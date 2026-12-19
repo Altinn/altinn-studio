@@ -1,6 +1,4 @@
-using System.ComponentModel.DataAnnotations;
 using System.Diagnostics;
-using NetEscapades.EnumGenerators;
 using static Altinn.App.Core.Features.Telemetry.Correspondence;
 
 namespace Altinn.App.Core.Features;
@@ -29,13 +27,9 @@ partial class Telemetry
     {
         internal static readonly string MetricNameOrder = Metrics.CreateLibName("correspondence.orders");
 
-        [EnumExtensions(MetadataSource = MetadataSource.DisplayAttribute)]
         internal enum CorrespondenceResult
         {
-            [Display(Name = "success")]
             Success,
-
-            [Display(Name = "error")]
             Error,
         }
     }
