@@ -288,7 +288,13 @@ function makeActions(
     const lastSavedAfter: Record<string, object | undefined> = {};
 
     if (instance) {
-      changeInstance((prev) => ({ ...prev, ...instance, process: prev?.process }));
+      // Saves and actions answer with the raw instance, which has neither the enriched process nor the owner's party
+      changeInstance((prev) => ({
+        ...prev,
+        ...instance,
+        instanceOwner: prev?.instanceOwner ?? instance.instanceOwner,
+        process: prev?.process,
+      }));
     }
 
     for (const [dataType, { dataElementId }] of Object.entries(state.data.models)) {
