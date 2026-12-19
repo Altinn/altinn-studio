@@ -93,7 +93,8 @@ internal sealed class ValidationService : IValidationService
                 await TranslateIssues(issuesWithSource, dataAccessor);
                 return KeyValuePair.Create(v.ValidationSource, issuesWithSource);
             }
-            catch (Exception e)
+            // Not an error in the validator: the data was saved after the instance was read
+            catch (Exception e) when (e is not InstanceStateConflictException)
             {
                 _logger.LogError(
                     e,

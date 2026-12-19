@@ -14,6 +14,10 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 - Breaking: The v9 app libraries now name spans by area and operation, such as `process.get_next_elements`. Update queries, dashboards and alerts to match the new names and keep the old names for v8 apps. ([Span name mapping](https://github.com/Altinn/altinn-studio/pull/22686), [#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 
+### Fixed
+
+- The page of a service task no longer shows "Ukjent feil" when the task saves data while the page loads. The page and `GET .../validate` now read the data again, up to five times in all, before they answer 409. ([#22664](https://github.com/Altinn/altinn-studio/pull/22664))
+
 ### Removed
 
 - Breaking: The remaining obsolete app library APIs are removed. Use their replacements: ([#22124](https://github.com/Altinn/altinn-studio/issues/22124))

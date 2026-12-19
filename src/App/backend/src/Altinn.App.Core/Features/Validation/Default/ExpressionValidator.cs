@@ -202,7 +202,7 @@ internal sealed class ExpressionValidator : IValidator
                     );
             }
         }
-        catch (Exception e)
+        catch (Exception e) when (e is not InstanceStateConflictException)
         {
             _logger.LogError(e, "Error while evaluating expression validation for {resolvedField}", resolvedField);
             throw;
