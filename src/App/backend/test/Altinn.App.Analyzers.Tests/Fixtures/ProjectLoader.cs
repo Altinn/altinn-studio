@@ -17,10 +17,14 @@ namespace Altinn.App.Analyzers.Tests.Fixtures;
 /// <summary>
 /// Loads a project into a workspace the way the compiler sees it: MSBuild runs the project's Compile target without
 /// running the compiler, and hands back the compiler's command line, which Roslyn parses. The project's references
-/// have to be built already, since they are loaded as assemblies.
+/// have to be built already, in the configuration this assembly was built in, since they are loaded as assemblies.
+/// The test project references them for that reason.
 /// </summary>
 internal static class ProjectLoader
 {
+    private static readonly string _configuration =
+        typeof(ProjectLoader).Assembly.GetCustomAttribute<AssemblyConfigurationAttribute>()?.Configuration ?? "Debug";
+
     public static async Task<Project> Load(
         AdhocWorkspace workspace,
         string projectFile,
@@ -93,13 +97,29 @@ internal static class ProjectLoader
         CancellationToken cancellationToken
     )
     {
-        var start = new ProcessStartInfo("dotnet")
+        // DOTNET_HOST_PATH is the dotnet that runs the tests, when they run under the .NET CLI.
+        var start = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
         {
             WorkingDirectory = projectDir,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
         };
-        // Reused MSBuild nodes and the MSBuild server outlive the build and hold on to its output, so reading the
+        // `dotnet test` passes these to the test process. They point at the SDK that runs the tests and ask for the
+        // MSBuild server, so the build below would use that SDK whatever global.json selects for the project.
+        foreach (
+            var inherited in (string[])
+                [
+                    "MSBuildExtensionsPath",
+                    "MSBuildSDKsPath",
+                    "MSBUILD_EXE_PATH",
+                    "MSBuildLoadMicrosoftTargetsReadOnly",
+                    "MSBUILDUSESERVER",
+                ]
+        )
+        {
+            start.Environment.Remove(inherited);
+        }
+        // Reused MSBuild nodes and the MSBuild server outlive the build. If one held on to its output, reading the
         // output to the end would wait until they exit.
         start.Environment["MSBUILDDISABLENODEREUSE"] = "1";
         start.Environment["DOTNET_CLI_USE_MSBUILD_SERVER"] = "0";
@@ -111,6 +131,9 @@ internal static class ProjectLoader
                     "-restore",
                     "-nologo",
                     "-nodeReuse:false",
+                    // The project's references are loaded from their build output, so they must be the ones built
+                    // with this assembly, not whatever another configuration left behind.
+                    $"-p:Configuration={_configuration}",
                     "-t:Compile",
                     "-p:DesignTimeBuild=true",
                     "-p:SkipCompilerExecution=true",
@@ -140,6 +163,10 @@ internal static class ProjectLoader
         catch (OperationCanceledException)
         {
             process.Kill(entireProcessTree: true);
+            if (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
             throw new TimeoutException($"dotnet msbuild {projectFile} did not finish within 5 minutes");
         }
         if (process.ExitCode != 0)

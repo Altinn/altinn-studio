@@ -146,7 +146,7 @@ public class DataController_PostTests : ApiTestBase
             {
                 Assert.Null(language); // No language is set
                 var data = Assert.Single(changes.BinaryDataChanges);
-                Assert.Equivalent(binaryData, data.CurrentBinaryData.ToArray(), strict: true);
+                Assert.Equal(binaryData, data.CurrentBinaryData.ToArray());
                 instanceDataMutator.AbandonAllChanges([
                     new()
                     {
@@ -219,7 +219,7 @@ public class DataController_PostTests : ApiTestBase
             async (instanceDataMutator, changes, language) =>
             {
                 var data = Assert.Single(changes.BinaryDataChanges);
-                Assert.Equivalent(binaryData, data.CurrentBinaryData.ToArray(), strict: true);
+                Assert.Equal(binaryData, data.CurrentBinaryData.ToArray());
                 instanceDataMutator.AddBinaryDataElement("specificFileType", "application/pdf", "test.pdf", binaryData);
                 var toDelete = Assert.Single(instanceDataMutator.Instance.Data);
                 Assert.Equal("default", toDelete.DataType);
@@ -262,7 +262,7 @@ public class DataController_PostTests : ApiTestBase
         // Verify stored data
         var (_, storedData) = storage.GetInstanceAndData(_instanceOwnerPartyId, _instanceGuid);
         var returnedBinary = storedData[dataGuid.ToString()];
-        Assert.Equivalent(binaryData, returnedBinary, strict: true);
+        Assert.Equal(binaryData, returnedBinary);
 
         _dataProcessor.Verify();
         _dataWriteProcessor.Verify();

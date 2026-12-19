@@ -14,7 +14,7 @@ namespace Altinn.App.Core.Tests.Internal;
 
 public class LocaltestValidationTests
 {
-    private sealed record Fixture(WebApplication App) : IAsyncDisposable
+    private sealed record Fixture(WebApplication App, HttpMessageHandler Handler) : IAsyncDisposable
     {
         internal const string ApiPath = "/Home/Localtest/Version";
 
@@ -38,11 +38,12 @@ public class LocaltestValidationTests
         )
         {
             var localtest = new FakeLocaltest(onRequest);
+            HttpMessageHandler handler = useNetwork ? new NetworkHandler(onRequest) : localtest;
 
             var mockHttpClientFactory = new Mock<IHttpClientFactory>();
             mockHttpClientFactory
                 .Setup(f => f.CreateClient(It.IsAny<string>()))
-                .Returns(() => useNetwork ? new HttpClient() : new HttpClient(localtest, disposeHandler: false));
+                .Returns(() => new HttpClient(handler, disposeHandler: false));
 
             var app = AppBuilder.Build(registerCustomAppServices: services =>
             {
@@ -57,10 +58,27 @@ public class LocaltestValidationTests
                 registerCustomAppServices?.Invoke(services);
             });
 
-            return new Fixture(app);
+            return new Fixture(app, handler);
         }
 
-        public async ValueTask DisposeAsync() => await App.DisposeAsync();
+        public async ValueTask DisposeAsync()
+        {
+            await App.DisposeAsync();
+            Handler.Dispose();
+        }
+    }
+
+    /// <summary>Sends requests over the network, and runs <paramref name="onRequest"/> for each.</summary>
+    private sealed class NetworkHandler(Action? onRequest) : DelegatingHandler(new SocketsHttpHandler())
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken
+        )
+        {
+            onRequest?.Invoke();
+            return base.SendAsync(request, cancellationToken);
+        }
     }
 
     /// <summary>
