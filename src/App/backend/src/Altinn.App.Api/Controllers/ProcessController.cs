@@ -335,13 +335,12 @@ public class ProcessController : ControllerBase
     {
         try
         {
-            return Ok(
-                await _processClient.GetProcessHistory(
-                    instanceGuid.ToString(),
-                    instanceOwnerPartyId.ToString(CultureInfo.InvariantCulture),
-                    cancellationToken: cancellationToken
-                )
+            ProcessHistoryList history = await _processClient.GetProcessHistory(
+                instanceGuid.ToString(),
+                instanceOwnerPartyId.ToString(CultureInfo.InvariantCulture),
+                cancellationToken: cancellationToken
             );
+            return Ok(_nationalIdentityNumberMasking.ForResponse(history));
         }
         catch (PlatformHttpException e)
         {

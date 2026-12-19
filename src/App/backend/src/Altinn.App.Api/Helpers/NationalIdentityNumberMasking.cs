@@ -8,9 +8,10 @@ using Altinn.Platform.Storage.Interface.Models;
 namespace Altinn.App.Api.Helpers;
 
 /// <summary>
-/// Decides whether the responses to the current request carry the instance owner's full national identity number,
-/// and masks it with <see cref="NationalIdentityNumberExtensions.Mask"/> where they don't. Masking works on copies,
-/// so the instance the app holds keeps the full number.
+/// Decides whether the responses to the current request carry full national identity numbers, the instance owner's
+/// and those of the people in the process history, and masks them with
+/// <see cref="NationalIdentityNumberExtensions.Mask"/> where they don't. Masking works on copies, so what the app holds
+/// keeps the full numbers.
 /// </summary>
 internal sealed class NationalIdentityNumberMasking
 {
@@ -78,4 +79,39 @@ internal sealed class NationalIdentityNumberMasking
         copy.InstanceOwner.PersonNumber = NationalIdentityNumberExtensions.Mask(instance.InstanceOwner.PersonNumber);
         return copy;
     }
+
+    /// <summary>
+    /// Returns <paramref name="history"/> as the response carries it: the history itself when the response carries
+    /// full numbers, otherwise a copy where each performer identified by a national identity number is masked.
+    /// </summary>
+    public ProcessHistoryList ForResponse(ProcessHistoryList history)
+    {
+        if (history.ProcessHistory is null || ShowsFullNumber())
+        {
+            return history;
+        }
+
+        ProcessHistoryList copy = ShallowCopy.Of(history);
+        copy.ProcessHistory = history.ProcessHistory.Select(MaskPerformer).ToList();
+        return copy;
+    }
+
+    private static ProcessHistoryItem MaskPerformer(ProcessHistoryItem item)
+    {
+        if (!IsNationalIdentityNumber(item.PerformedBy))
+        {
+            return item;
+        }
+
+        ProcessHistoryItem copy = ShallowCopy.Of(item);
+        copy.PerformedBy = NationalIdentityNumberExtensions.Mask(item.PerformedBy);
+        return copy;
+    }
+
+    // Storage sets PerformedBy to the performer's national identity number, else the service owner's org code (such as
+    // "ttd"), else a system user's nine-digit organization number, else empty (ProcessHelper.GetPerformedBy in
+    // altinn-storage). Only the national identity number has eleven digits. Its checksum is not checked, so an
+    // eleven-digit value that fails it is masked rather than shown.
+    private static bool IsNationalIdentityNumber(string? performedBy) =>
+        performedBy is { Length: 11 } && performedBy.All(char.IsAsciiDigit);
 }

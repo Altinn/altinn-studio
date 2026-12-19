@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using Altinn.App.Api.Models;
 using Altinn.App.Api.Tests.Data;
+using Altinn.App.Api.Tests.Mocks;
 using Altinn.App.Core.Constants;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Infrastructure.Clients.Pdf;
@@ -17,13 +18,14 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Moq;
 using Xunit.Abstractions;
+using IProcessClient = Altinn.App.Core.Internal.Process.IProcessClient;
 using IProcessEngine = Altinn.App.Core.Internal.Process.IProcessEngine;
 
 namespace Altinn.App.Api.Tests.Controllers;
 
 /// <summary>
-/// Every response that carries the instance carries its owner's national identity number as the caller, the app's
-/// setting and the PDF render decide.
+/// Every response that carries the instance carries its owner's national identity number, and the process history its
+/// performers' numbers, as the caller, the app's setting and the PDF render decide.
 /// </summary>
 public class InstanceOwnerNationalIdentityNumberTests : ApiTestBase
 {
@@ -33,9 +35,23 @@ public class InstanceOwnerNationalIdentityNumberTests : ApiTestBase
     private const string FullNumber = "01039012345";
     private const string MaskedNumber = "010390*****";
     private const string BinaryDataType = "9edd53de-f46f-40a1-bb4d-3efb93dc113d";
+    private const string ServiceOwnerOrgCode = "tdd";
+    private const string SystemUserOrganizationNumber = "310702641";
 
     private readonly List<string> _createdInstanceIds = [];
     private readonly CapturingUserAction _userAction = new();
+
+    // What Storage's process history holds for a user, the service owner, a system user and an organisation.
+    private readonly ProcessHistoryList _processHistory = new()
+    {
+        ProcessHistory =
+        [
+            new ProcessHistoryItem { EventType = "process_StartEvent", PerformedBy = FullNumber },
+            new ProcessHistoryItem { EventType = "process_StartTask", PerformedBy = ServiceOwnerOrgCode },
+            new ProcessHistoryItem { EventType = "process_EndTask", PerformedBy = SystemUserOrganizationNumber },
+            new ProcessHistoryItem { EventType = "process_EndEvent", PerformedBy = "" },
+        ],
+    };
 
     public InstanceOwnerNationalIdentityNumberTests(ITestOutputHelper outputHelper)
         : base(outputHelper) { }
@@ -63,6 +79,7 @@ public class InstanceOwnerNationalIdentityNumberTests : ApiTestBase
         CompleteConfirmation,
         Substatus,
         DeleteInstance,
+        ProcessHistory,
     }
 
     // Caller, the app's setting, whether the request is a PDF render, and whether the response carries the full number.
@@ -143,7 +160,7 @@ public class InstanceOwnerNationalIdentityNumberTests : ApiTestBase
             (Caller.ServiceOwner, true, true, true),
         ];
         var data = new TheoryData<Endpoint, Caller, bool?, bool, bool>();
-        foreach (Endpoint endpoint in new[] { Endpoint.Get, Endpoint.DataPatchMultiple })
+        foreach (Endpoint endpoint in new[] { Endpoint.Get, Endpoint.DataPatchMultiple, Endpoint.ProcessHistory })
         {
             foreach (var (caller, setting, pdfRender, full) in cases)
             {
@@ -186,6 +203,24 @@ public class InstanceOwnerNationalIdentityNumberTests : ApiTestBase
         Assert.Equal(FullNumber, held.InstanceOwner.PersonNumber);
     }
 
+    [Fact]
+    public async Task MaskedProcessHistory_LeavesTheHistoryTheAppHoldsWithTheFullNumber()
+    {
+        InstanceResponse created = await CreateInstance();
+        using HttpClient client = GetClient(
+            Caller.User,
+            showFullNationalIdentityNumber: null,
+            pdfRender: false,
+            Endpoint.ProcessHistory
+        );
+
+        (HttpStatusCode status, string body) = await Call(client, Endpoint.ProcessHistory, created);
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        AssertNumber(body, Endpoint.ProcessHistory, expectFull: false);
+        Assert.Equal(FullNumber, _processHistory.ProcessHistory[0].PerformedBy);
+    }
+
     public override async Task DisposeAsync()
     {
         foreach (string instanceId in _createdInstanceIds)
@@ -220,6 +255,25 @@ public class InstanceOwnerNationalIdentityNumberTests : ApiTestBase
     {
         string expected = expectFull ? FullNumber : MaskedNumber;
         using JsonDocument document = JsonDocument.Parse(body);
+        if (!expectFull)
+        {
+            Assert.DoesNotContain(FullNumber, body, StringComparison.Ordinal);
+        }
+
+        if (endpoint == Endpoint.ProcessHistory)
+        {
+            string?[] performers =
+            [
+                .. document
+                    .RootElement.GetProperty("processHistory")
+                    .EnumerateArray()
+                    .Select(item => item.GetProperty("performedBy").GetString()),
+            ];
+            // Organisation codes and numbers are never masked.
+            Assert.Equal(new[] { expected, ServiceOwnerOrgCode, SystemUserOrganizationNumber, "" }, performers);
+            return;
+        }
+
         JsonElement instance = endpoint switch
         {
             Endpoint.DataPost
@@ -242,11 +296,6 @@ public class InstanceOwnerNationalIdentityNumberTests : ApiTestBase
         if (carriesTheOwnersParty)
         {
             Assert.Equal(expected, owner.GetProperty("party").GetProperty("ssn").GetString());
-        }
-
-        if (!expectFull)
-        {
-            Assert.DoesNotContain(FullNumber, body, StringComparison.Ordinal);
         }
     }
 
@@ -291,6 +340,13 @@ public class InstanceOwnerNationalIdentityNumberTests : ApiTestBase
                 services.AddSingleton(processEngine.Object);
             }
             services.AddSingleton<IUserAction>(_userAction);
+            if (endpoint == Endpoint.ProcessHistory)
+            {
+                services.AddSingleton<IProcessClient>(sp => new ProcessClientWithHistory(
+                    ActivatorUtilities.CreateInstance<ProcessClientMock>(sp),
+                    _processHistory
+                ));
+            }
             if (showFullNationalIdentityNumber is { } setting)
             {
                 services.AddSingleton(
@@ -357,6 +413,7 @@ public class InstanceOwnerNationalIdentityNumberTests : ApiTestBase
             Endpoint.CompleteConfirmation => await client.PostAsync($"{instancePath}/complete", null),
             Endpoint.Substatus => await client.PutAsync($"{instancePath}/substatus", Json("""{"label": "checked"}""")),
             Endpoint.DeleteInstance => await client.DeleteAsync($"{instancePath}?hard=true"),
+            Endpoint.ProcessHistory => await client.GetAsync($"{instancePath}/process/history"),
             _ => throw new ArgumentOutOfRangeException(nameof(endpoint), endpoint, null),
         };
 
@@ -395,6 +452,20 @@ public class InstanceOwnerNationalIdentityNumberTests : ApiTestBase
     }
 
     private static StringContent Json(string json) => new(json, Encoding.UTF8, "application/json");
+
+    // Serves the app's process definition, and the same process history object on every read, as the app holds it.
+    private sealed class ProcessClientWithHistory(IProcessClient processClient, ProcessHistoryList history)
+        : IProcessClient
+    {
+        public Stream GetProcessDefinition() => processClient.GetProcessDefinition();
+
+        public Task<ProcessHistoryList> GetProcessHistory(
+            string instanceGuid,
+            string instanceOwnerPartyId,
+            StorageAuthenticationMethod? authenticationMethod = null,
+            CancellationToken cancellationToken = default
+        ) => Task.FromResult(history);
+    }
 
     // Holds on to the instance the app hands its hooks, to show that masking the response leaves it alone.
     private sealed class CapturingUserAction : IUserAction

@@ -76,6 +76,10 @@ public class NationalIdentityNumberMaskingTests
             expected ? FullNumber : MaskedNumber,
             masking.ForResponse(NewInstance(FullNumber)).InstanceOwner.PersonNumber
         );
+        Assert.Equal(
+            expected ? FullNumber : MaskedNumber,
+            masking.ForResponse(NewHistory(FullNumber)).ProcessHistory[0].PerformedBy
+        );
     }
 
     [Fact]
@@ -138,6 +142,60 @@ public class NationalIdentityNumberMaskingTests
         Assert.Null(masking.ForResponse((string?)null));
     }
 
+    [Fact]
+    public void ForResponse_MasksOnlyThePerformersWithANationalIdentityNumber()
+    {
+        var masking = CreateMasking(Caller.User, showFullNationalIdentityNumber: null, pdfRender: false);
+        ProcessHistoryList history = NewHistory(
+            FullNumber,
+            "ttd",
+            "310702641",
+            "",
+            null,
+            "0103901234",
+            "010390123456",
+            "elevenchars"
+        );
+
+        ProcessHistoryList response = masking.ForResponse(history);
+
+        Assert.Equal(
+            new[] { MaskedNumber, "ttd", "310702641", "", null, "0103901234", "010390123456", "elevenchars" },
+            response.ProcessHistory.Select(item => item.PerformedBy)
+        );
+    }
+
+    [Fact]
+    public void ForResponse_MasksCopiesOfTheProcessHistory_AndLeavesTheHistoryTheAppHolds()
+    {
+        var masking = CreateMasking(Caller.User, showFullNationalIdentityNumber: null, pdfRender: false);
+        ProcessHistoryList history = NewHistory(FullNumber, "ttd");
+        List<ProcessHistoryItem> items = history.ProcessHistory;
+        ProcessHistoryItem userItem = items[0];
+
+        ProcessHistoryList response = masking.ForResponse(history);
+
+        Assert.NotSame(history, response);
+        Assert.NotSame(items, response.ProcessHistory);
+        Assert.NotSame(userItem, response.ProcessHistory[0]);
+        Assert.Same(items, history.ProcessHistory);
+        Assert.Equal(FullNumber, userItem.PerformedBy);
+        Assert.Equal(userItem.EventType, response.ProcessHistory[0].EventType);
+        Assert.Equal(userItem.ElementId, response.ProcessHistory[0].ElementId);
+        Assert.Equal(userItem.Occured, response.ProcessHistory[0].Occured);
+        Assert.Equal(userItem.Started, response.ProcessHistory[0].Started);
+        Assert.Equal(userItem.Ended, response.ProcessHistory[0].Ended);
+    }
+
+    [Fact]
+    public void ForResponse_ReturnsTheProcessHistoryItself_WhenTheResponseCarriesTheFullNumber()
+    {
+        var masking = CreateMasking(Caller.ServiceOwner, showFullNationalIdentityNumber: null, pdfRender: false);
+        ProcessHistoryList history = NewHistory(FullNumber);
+
+        Assert.Same(history, masking.ForResponse(history));
+    }
+
     private static NationalIdentityNumberMasking CreateMasking(
         Caller caller,
         bool? showFullNationalIdentityNumber,
@@ -181,6 +239,26 @@ public class NationalIdentityNumberMaskingTests
             appMetadata.Object
         );
     }
+
+    private static ProcessHistoryList NewHistory(params string?[] performers) =>
+        new()
+        {
+            ProcessHistory =
+            [
+                .. performers.Select(
+                    (performedBy, index) =>
+                        new ProcessHistoryItem
+                        {
+                            EventType = "process_StartTask",
+                            ElementId = $"Task_{index}",
+                            Occured = new DateTime(2026, 12, 19, 12, 0, 0, DateTimeKind.Utc),
+                            Started = new DateTime(2026, 12, 19, 12, 0, 0, DateTimeKind.Utc),
+                            Ended = new DateTime(2026, 12, 19, 13, 0, 0, DateTimeKind.Utc),
+                            PerformedBy = performedBy,
+                        }
+                ),
+            ],
+        };
 
     private static Instance NewInstance(string? personNumber) =>
         new()
