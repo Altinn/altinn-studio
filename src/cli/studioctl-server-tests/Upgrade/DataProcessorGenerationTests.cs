@@ -98,11 +98,7 @@ public sealed class DataProcessorGenerationTests
     public async Task FailingRuleKeepsTheCurrentValue()
     {
         // Decimal division by zero throws; the legacy rule's result is not written.
-        var result = await Execute(
-            "return obj.a / obj.b;",
-            new() { ["a"] = JsonDocument.Parse("1").RootElement },
-            "decimal?"
-        );
+        var result = await Execute("return obj.a / obj.b;", new() { ["a"] = JsonElement.Parse("1") }, "decimal?");
         Assert.Equal(19m, result);
     }
 
