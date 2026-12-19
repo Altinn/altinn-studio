@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using Altinn.App.Api.Controllers;
+using Altinn.App.Api.Helpers;
 using Altinn.App.Api.Helpers.Patch;
 using Altinn.App.Api.Helpers.RequestHandling;
 using Altinn.App.Api.Models;
@@ -162,6 +163,12 @@ internal sealed record InstancesControllerFixture(IServiceProvider ServiceProvid
 
         var httpContextMock = new Mock<HttpContext>(MockBehavior.Strict);
         services.AddTransient(_ => httpContextMock.Object);
+        // Not registered as the IHttpContextAccessor, which AppImplementationFactory would then read services from.
+        services.AddSingleton(sp => new NationalIdentityNumberMasking(
+            sp.GetRequiredService<IAuthenticationContext>(),
+            new HttpContextAccessor { HttpContext = httpContextMock.Object },
+            sp.GetRequiredService<IAppMetadata>()
+        ));
 
         services.AddTransient<InternalPatchService>();
         services.AddTransient<ModelSerializationService>();

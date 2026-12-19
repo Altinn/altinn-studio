@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net;
 using System.Text.Json;
 using Altinn.App.Api.Extensions;
+using Altinn.App.Api.Helpers;
 using Altinn.App.Api.Helpers.Patch;
 using Altinn.App.Api.Helpers.RequestHandling;
 using Altinn.App.Api.Infrastructure.Filters;
@@ -55,6 +56,7 @@ public class DataController : ControllerBase
     private readonly IDataElementAccessChecker _dataElementAccessChecker;
     private readonly IFormDataReader _formDataReader;
     private readonly IFileService _fileService;
+    private readonly NationalIdentityNumberMasking _nationalIdentityNumberMasking;
 
     private const long REQUEST_SIZE_LIMIT = 2000 * 1024 * 1024;
 
@@ -89,6 +91,7 @@ public class DataController : ControllerBase
         _appImplementationFactory = serviceProvider.GetRequiredService<AppImplementationFactory>();
         _dataElementAccessChecker = serviceProvider.GetRequiredService<IDataElementAccessChecker>();
         _formDataReader = serviceProvider.GetRequiredService<IFormDataReader>();
+        _nationalIdentityNumberMasking = serviceProvider.GetRequiredService<NationalIdentityNumberMasking>();
     }
 
     /// <summary>
@@ -397,7 +400,7 @@ public class DataController : ControllerBase
                 change.DataElement ?? throw new InvalidOperationException("The change was not updated while saving");
             return new DataPostResponse
             {
-                Instance = instance,
+                Instance = _nationalIdentityNumberMasking.ForResponse(instance),
                 NewDataElementId = Guid.Parse(newDataElement.Id),
                 NewDataModels = GetNewDataModels(finalChanges),
                 ValidationIssues = validationIssues,
@@ -716,7 +719,9 @@ public class DataController : ControllerBase
                 return Ok(
                     new DataPatchResponseMultiple()
                     {
-                        Instance = await res.Ok.Instance.WithOnlyAccessibleDataElements(_dataElementAccessChecker),
+                        Instance = _nationalIdentityNumberMasking.ForResponse(
+                            await res.Ok.Instance.WithOnlyAccessibleDataElements(_dataElementAccessChecker)
+                        ),
                         NewDataModels = GetNewDataModels(res.Ok.FormDataChanges),
                         ValidationIssues = res.Ok.ValidationIssues,
                     }
@@ -829,7 +834,7 @@ public class DataController : ControllerBase
             return Ok(
                 new DataDeleteResponse()
                 {
-                    Instance = instance,
+                    Instance = _nationalIdentityNumberMasking.ForResponse(instance),
                     ValidationIssues = validationIssues,
                     NewDataModels = GetNewDataModels(changes),
                 }

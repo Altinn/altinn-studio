@@ -1,4 +1,5 @@
 #nullable disable
+using Altinn.App.Api.Helpers;
 using Altinn.Platform.Register.Enums;
 using Altinn.Platform.Register.Models;
 using Altinn.Platform.Storage.Interface.Models;
@@ -102,20 +103,16 @@ public sealed class InstanceResponse
         return JsonConvert.SerializeObject(this);
     }
 
-    internal static InstanceResponse From(Instance instance, Party instanceOwnerParty)
+    internal static InstanceResponse From(
+        Instance instance,
+        Party instanceOwnerParty,
+        NationalIdentityNumberMasking masking
+    )
     {
         return new InstanceResponse
         {
             Id = instance.Id,
-            InstanceOwner = new InstanceOwnerResponse
-            {
-                PartyId = instance.InstanceOwner.PartyId,
-                PersonNumber = instance.InstanceOwner.PersonNumber,
-                OrganizationNumber = instance.InstanceOwner.OrganisationNumber,
-                Username = instance.InstanceOwner.Username,
-                ExternalIdentifier = instance.InstanceOwner.ExternalIdentifier,
-                Party = PartyResponse.From(instanceOwnerParty),
-            },
+            InstanceOwner = InstanceOwnerResponse.From(instance.InstanceOwner, instanceOwnerParty, masking),
             AppId = instance.AppId,
             Org = instance.Org,
             SelfLinks = instance.SelfLinks,
@@ -170,6 +167,23 @@ public sealed class InstanceOwnerResponse
     /// Party information for the instance owner.
     /// </summary>
     public required PartyResponse Party { get; init; }
+
+    internal static InstanceOwnerResponse From(
+        InstanceOwner instanceOwner,
+        Party instanceOwnerParty,
+        NationalIdentityNumberMasking masking
+    )
+    {
+        return new InstanceOwnerResponse
+        {
+            PartyId = instanceOwner.PartyId,
+            PersonNumber = masking.ForResponse(instanceOwner.PersonNumber),
+            OrganizationNumber = instanceOwner.OrganisationNumber,
+            Username = instanceOwner.Username,
+            ExternalIdentifier = instanceOwner.ExternalIdentifier,
+            Party = PartyResponse.From(instanceOwnerParty, masking),
+        };
+    }
 }
 
 /// <summary>
@@ -221,16 +235,17 @@ public sealed class PartyResponse
     /// Returns a PartyResponse dto from a Party object.
     /// </summary>
     /// <param name="party">The party object to convert.</param>
+    /// <param name="masking">Masks the party's national identity number where the response doesn't carry it in full.</param>
     /// <returns>A PartyResponse object.</returns>
     /// <remarks>Normalizes strings to null if they are empty or null.</remarks>
-    internal static PartyResponse From(Party party)
+    internal static PartyResponse From(Party party, NationalIdentityNumberMasking masking)
     {
         return new PartyResponse
         {
             PartyId = party.PartyId,
             PartyUuid = party.PartyUuid,
             PartyTypeName = party.PartyTypeName,
-            SSN = string.IsNullOrEmpty(party.SSN) ? null : party.SSN,
+            SSN = string.IsNullOrEmpty(party.SSN) ? null : masking.ForResponse(party.SSN),
             OrgNumber = string.IsNullOrEmpty(party.OrgNumber) ? null : party.OrgNumber,
             UnitType = string.IsNullOrEmpty(party.UnitType) ? null : party.UnitType,
             Name = string.IsNullOrEmpty(party.Name) ? null : party.Name,

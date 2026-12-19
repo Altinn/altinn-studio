@@ -1,0 +1,204 @@
+using Altinn.App.Api.Helpers;
+using Altinn.App.Core.Features.Auth;
+using Altinn.App.Core.Infrastructure.Clients.Pdf;
+using Altinn.App.Core.Internal.App;
+using Altinn.Platform.Storage.Interface.Models;
+using Microsoft.AspNetCore.Http;
+using Moq;
+
+namespace Altinn.App.Api.Tests.Helpers;
+
+public class NationalIdentityNumberMaskingTests
+{
+    private const string FullNumber = "01039012345";
+    private const string MaskedNumber = "010390*****";
+
+    public enum Caller
+    {
+        None,
+        User,
+        SelfIdentifiedUser,
+        Org,
+        SystemUser,
+        ServiceOwner,
+        App,
+    }
+
+    // Caller, the app's setting, whether the request is a PDF render, and whether the response carries the full number.
+    public static TheoryData<Caller, bool?, bool, bool> Cases =>
+        new()
+        {
+            { Caller.None, null, false, false },
+            { Caller.User, null, false, false },
+            { Caller.SelfIdentifiedUser, null, false, false },
+            { Caller.Org, null, false, false },
+            { Caller.SystemUser, null, false, false },
+            { Caller.ServiceOwner, null, false, true },
+            { Caller.App, null, false, true },
+            { Caller.User, null, true, false },
+            { Caller.Org, null, true, false },
+            { Caller.SystemUser, null, true, false },
+            { Caller.ServiceOwner, null, true, false },
+            { Caller.App, null, true, false },
+            { Caller.User, false, false, false },
+            { Caller.Org, false, false, false },
+            { Caller.SystemUser, false, false, false },
+            { Caller.ServiceOwner, false, false, true },
+            { Caller.App, false, false, true },
+            { Caller.ServiceOwner, false, true, false },
+            { Caller.App, false, true, false },
+            { Caller.None, true, false, true },
+            { Caller.User, true, false, true },
+            { Caller.SelfIdentifiedUser, true, false, true },
+            { Caller.Org, true, false, true },
+            { Caller.SystemUser, true, false, true },
+            { Caller.ServiceOwner, true, false, true },
+            { Caller.App, true, false, true },
+            { Caller.User, true, true, true },
+            { Caller.ServiceOwner, true, true, true },
+            { Caller.App, true, true, true },
+        };
+
+    [Theory]
+    [MemberData(nameof(Cases))]
+    public void ShowsFullNumber_FollowsTheCallerTheSettingAndThePdfRender(
+        Caller caller,
+        bool? showFullNationalIdentityNumber,
+        bool pdfRender,
+        bool expected
+    )
+    {
+        var masking = CreateMasking(caller, showFullNationalIdentityNumber, pdfRender);
+
+        Assert.Equal(expected, masking.ShowsFullNumber());
+        Assert.Equal(expected ? FullNumber : MaskedNumber, masking.ForResponse(FullNumber));
+        Assert.Equal(
+            expected ? FullNumber : MaskedNumber,
+            masking.ForResponse(NewInstance(FullNumber)).InstanceOwner.PersonNumber
+        );
+    }
+
+    [Fact]
+    public void ForResponse_MasksACopy_AndLeavesTheInstanceTheAppHolds()
+    {
+        var masking = CreateMasking(Caller.User, showFullNationalIdentityNumber: null, pdfRender: false);
+        Instance instance = NewInstance(FullNumber);
+        InstanceOwner owner = instance.InstanceOwner;
+
+        Instance response = masking.ForResponse(instance);
+
+        Assert.NotSame(instance, response);
+        Assert.NotSame(owner, response.InstanceOwner);
+        Assert.Same(owner, instance.InstanceOwner);
+        Assert.Equal(FullNumber, instance.InstanceOwner.PersonNumber);
+        Assert.Equal(MaskedNumber, response.InstanceOwner.PersonNumber);
+    }
+
+    [Fact]
+    public void ForResponse_CopiesEveryOtherPropertyOfTheInstanceAndItsOwner()
+    {
+        var masking = CreateMasking(Caller.User, showFullNationalIdentityNumber: null, pdfRender: false);
+        Instance instance = NewInstance(FullNumber);
+
+        Instance response = masking.ForResponse(instance);
+
+        Assert.Equal(instance.Id, response.Id);
+        Assert.Equal(instance.AppId, response.AppId);
+        Assert.Equal(instance.Org, response.Org);
+        Assert.Same(instance.Process, response.Process);
+        Assert.Same(instance.Data, response.Data);
+        Assert.Same(instance.Status, response.Status);
+        Assert.Same(instance.DataValues, response.DataValues);
+        Assert.Equal(instance.LastChanged, response.LastChanged);
+        Assert.Equal(instance.InstanceOwner.PartyId, response.InstanceOwner.PartyId);
+        Assert.Equal(instance.InstanceOwner.Username, response.InstanceOwner.Username);
+        Assert.Equal(instance.InstanceOwner.ExternalIdentifier, response.InstanceOwner.ExternalIdentifier);
+    }
+
+    [Fact]
+    public void ForResponse_ReturnsTheInstanceItself_WhenTheResponseCarriesTheFullNumber()
+    {
+        var masking = CreateMasking(Caller.ServiceOwner, showFullNationalIdentityNumber: null, pdfRender: false);
+        Instance instance = NewInstance(FullNumber);
+
+        Assert.Same(instance, masking.ForResponse(instance));
+    }
+
+    [Fact]
+    public void ForResponse_LeavesAnOrganizationOwnersNumbersAlone()
+    {
+        var masking = CreateMasking(Caller.User, showFullNationalIdentityNumber: null, pdfRender: false);
+        Instance instance = NewInstance(personNumber: null);
+        instance.InstanceOwner.OrganisationNumber = "910423185";
+
+        Instance response = masking.ForResponse(instance);
+
+        Assert.Null(response.InstanceOwner.PersonNumber);
+        Assert.Equal("910423185", response.InstanceOwner.OrganisationNumber);
+        Assert.Null(masking.ForResponse((string?)null));
+    }
+
+    private static NationalIdentityNumberMasking CreateMasking(
+        Caller caller,
+        bool? showFullNationalIdentityNumber,
+        bool pdfRender
+    )
+    {
+        var applicationMetadata = TestAuthentication.NewApplicationMetadata(org: "tdd");
+        applicationMetadata.ShowFullNationalIdentityNumber = showFullNationalIdentityNumber;
+        Authenticated authenticated = caller switch
+        {
+            Caller.None => TestAuthentication.GetNoneAuthentication(applicationMetadata),
+            Caller.User => TestAuthentication.GetUserAuthentication(applicationMetadata: applicationMetadata),
+            Caller.SelfIdentifiedUser => TestAuthentication.GetSelfIdentifiedUserAuthentication(
+                applicationMetadata: applicationMetadata
+            ),
+            Caller.Org => TestAuthentication.GetOrgAuthentication(applicationMetadata: applicationMetadata),
+            Caller.SystemUser => TestAuthentication.GetSystemUserAuthentication(
+                applicationMetadata: applicationMetadata
+            ),
+            Caller.ServiceOwner => TestAuthentication.GetServiceOwnerAuthentication(
+                applicationMetadata: applicationMetadata
+            ),
+            Caller.App => TestAuthentication.GetAppAuthentication(applicationMetadata: applicationMetadata),
+            _ => throw new ArgumentOutOfRangeException(nameof(caller), caller, null),
+        };
+
+        var authenticationContext = new Mock<IAuthenticationContext>(MockBehavior.Strict);
+        authenticationContext.SetupGet(context => context.Current).Returns(authenticated);
+        var appMetadata = new Mock<IAppMetadata>(MockBehavior.Strict);
+        appMetadata.SetupGet(metadata => metadata.ApplicationMetadata).Returns(applicationMetadata);
+
+        var httpContext = new DefaultHttpContext();
+        if (pdfRender)
+        {
+            httpContext.Request.Headers.Cookie = $"{PdfGeneratorClient.RenderCookieName}=true";
+        }
+
+        return new NationalIdentityNumberMasking(
+            authenticationContext.Object,
+            new HttpContextAccessor { HttpContext = httpContext },
+            appMetadata.Object
+        );
+    }
+
+    private static Instance NewInstance(string? personNumber) =>
+        new()
+        {
+            Id = "501337/8a6f2c1e-2f4c-4c3f-9d7e-0d2b7c9f1a11",
+            AppId = "tdd/test-app",
+            Org = "tdd",
+            InstanceOwner = new InstanceOwner
+            {
+                PartyId = "501337",
+                PersonNumber = personNumber,
+                Username = "someone",
+                ExternalIdentifier = "external",
+            },
+            Process = new ProcessState(),
+            Data = [],
+            Status = new InstanceStatus(),
+            DataValues = new Dictionary<string, string> { ["key"] = "value" },
+            LastChanged = new DateTime(2026, 12, 19, 12, 0, 0, DateTimeKind.Utc),
+        };
+}

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net;
 using Altinn.App.Api.Extensions;
+using Altinn.App.Api.Helpers;
 using Altinn.App.Api.Infrastructure.Filters;
 using Altinn.App.Api.Models;
 using Altinn.App.Core.Constants;
@@ -36,6 +37,7 @@ public class ProcessController : ControllerBase
     private readonly ProcessStateEnricher _processStateEnricher;
     private readonly IRegisterClient _registerClient;
     private readonly IDataElementAccessChecker _dataElementAccessChecker;
+    private readonly NationalIdentityNumberMasking _nationalIdentityNumberMasking;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ProcessController"/>
@@ -56,6 +58,7 @@ public class ProcessController : ControllerBase
         _processStateEnricher = processStateEnricher;
         _registerClient = serviceProvider.GetRequiredService<IRegisterClient>();
         _dataElementAccessChecker = serviceProvider.GetRequiredService<IDataElementAccessChecker>();
+        _nationalIdentityNumberMasking = serviceProvider.GetRequiredService<NationalIdentityNumberMasking>();
     }
 
     /// <summary>
@@ -215,7 +218,8 @@ public class ProcessController : ControllerBase
                 var dto = EnrichedInstanceResponse.From(
                     await instance.WithOnlyAccessibleDataElements(_dataElementAccessChecker),
                     await instanceOwnerPartyTask,
-                    await processStateTask
+                    await processStateTask,
+                    _nationalIdentityNumberMasking
                 );
 
                 return ProcessChangeResponse(result, dto);
