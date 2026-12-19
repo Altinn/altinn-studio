@@ -65,7 +65,7 @@ internal sealed class TestWebApplication : IAsyncDisposable
         builder.AddObservabilityProxy();
 
         var app = builder.Build();
-        app.UseObservabilityProxy();
+        await app.UseObservabilityProxyAsync();
         await app.StartAsync();
 
         var listeners = app.Services.GetRequiredService<ProxyListeners>();

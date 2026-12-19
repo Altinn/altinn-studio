@@ -14,10 +14,11 @@ public sealed class StartupMetricsTests
     public async Task HealthProbesUnderWayAtStartup_LeaveNoActiveRequestsBehind()
     {
         // The reverse proxy sends its first health probes as its routes are mapped, before the host
-        // starts. Unless metrics are collected from before then, a probe that finishes around host
-        // start can be counted as finished but not as started, which leaves the backend's
-        // http.client.active_requests below zero for good. On one start that happens about every
-        // other time, so several proxies start at once, each with probes that take two seconds.
+        // starts. Unless metrics are collected from before then, those probes go uncounted, and on
+        // .NET 11 the host can fail to start. On .NET 10, a probe that finished around host start
+        // could also be counted as finished but not as started, which left the backend's
+        // http.client.active_requests below zero for good. Each of these happens on some starts and
+        // not others, so several proxies start at once, each with probes that take two seconds.
         var results = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => StartWithSlowProbesAsync()));
 
         Assert.All(
