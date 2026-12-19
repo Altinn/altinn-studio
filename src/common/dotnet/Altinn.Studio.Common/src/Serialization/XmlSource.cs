@@ -149,7 +149,7 @@ internal sealed class XmlSource
                 throw new FormatException("An attribute is not where the reader read it.");
             }
 
-            int close = text.IndexOf(text[quote], quote + 1);
+            int close = text.IndexOf(text[quote], quote + 1, StringComparison.Ordinal);
             attributes.Add(
                 new XmlSourceAttribute(
                     reader.Prefix,
@@ -412,7 +412,7 @@ internal sealed class XmlSourceElement
     {
         XmlSource.Expect(text, nameStart - 2, '<');
         EndTagStart = nameStart - 2;
-        End = text.IndexOf('>', nameStart) + 1;
+        End = text.IndexOf('>', nameStart, StringComparison.Ordinal) + 1;
     }
 }
 
