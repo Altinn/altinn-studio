@@ -141,7 +141,7 @@
   "admin.workflows.failure_groups.resume": "Prøv på nytt",
   "admin.workflows.failure_groups.resume.confirm": "Prøv på nytt",
   "admin.workflows.failure_groups.resume.dependents": "Arbeidsflyter som stoppet fordi de ventet på en av disse, blir også lagt i kø på nytt. De kommer i tillegg.",
-  "admin.workflows.failure_groups.resume.description": "Arbeidsflytene som feilet på «{{step}}» med denne feilen, blir lagt i kø igjen og fortsetter fra steget som feilet. De kjører etter nytt arbeid, så brukere som er inne nå, ikke må vente. Bare arbeidsflyter som feilet før {{time}}, blir tatt med.",
+  "admin.workflows.failure_groups.resume.description": "Arbeidsflytene som feilet på «{{step}}» med denne feilen, blir lagt i kø igjen og fortsetter fra steget som feilet. De kjører etter nytt arbeid, så brukere som er inne nå, ikke må vente. Bare arbeidsflyter som feilet før {{time}}, blir tatt med. Tar du alle, kan det bli noen flere enn listen viser, hvis de feilet akkurat da listen ble hentet.",
   "admin.workflows.failure_groups.resume.heading": "Vil du prøve arbeidsflytene på nytt?",
   "admin.workflows.failure_groups.resume.mixed": "Arbeidsflytene i denne gruppen har {{count}} ulike feilmeldinger, så de kan ha feilet av flere årsaker. Du får med arbeidsflyter uansett feilmelding. Bruk radene under gruppen hvis du vil prøve én feilmelding om gangen.",
   "admin.workflows.failure_groups.resume.pace": "Hvor fort",

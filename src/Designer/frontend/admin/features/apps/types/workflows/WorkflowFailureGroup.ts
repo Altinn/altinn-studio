@@ -43,7 +43,10 @@ export type WorkflowFailureMessageVariant = {
 };
 
 export type WorkflowFailureGroupListResponse = {
-  /** The engine's clock when it counted the groups. The cutoff for resuming exactly what was counted. */
+  /**
+   * The engine's clock when it counted the groups. A resume takes what failed before it, which can
+   * be more than was counted: a failure saved while the engine counted is not in the groups.
+   */
   evaluatedAt: string;
   groups: WorkflowFailureGroup[];
 };
