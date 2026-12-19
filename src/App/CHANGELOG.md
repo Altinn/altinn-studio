@@ -10,9 +10,33 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ## [Unreleased]
 
+## [9.0.0-rc.1] - 2026-12-18
+
 ### Changed
 
 - Breaking: The v9 app libraries now name spans by area and operation, such as `process.get_next_elements`. Update queries, dashboards and alerts to match the new names and keep the old names for v8 apps. ([Span name mapping](https://github.com/Altinn/altinn-studio/pull/22686), [#19775](https://github.com/Altinn/altinn-studio/issues/19775))
+- The preview of a `pdf` or `subformPdf` task uses the service owner's rights, as the stored PDF does, when the user may read the stored PDFs (`ref-data-as-pdf`). `authContext` still answers for the task the instance is in. Other previews, such as the preview button in a form task, still use the user's rights. ([#22259](https://github.com/Altinn/altinn-studio/issues/22259))
+- Breaking: the `PdfController` constructor takes an `IAppMetadata` and an `IDataElementAccessChecker`. Pass both if your code creates or extends the controller. ([#22259](https://github.com/Altinn/altinn-studio/issues/22259))
+- Breaking: A v9 app does not start without the runtime directory or a setting the runtime supplies, such as `PlatformSettings:ApiStorageEndpoint`. Run it locally with `studioctl app run`, or have `studioctl` on `PATH` for `dotnet run` and IDE launches. `studioctl app env` shows what the app gets. ([#22365](https://github.com/Altinn/altinn-studio/pull/22365), [#22373](https://github.com/Altinn/altinn-studio/pull/22373))
+- Breaking: Settings the runtime supplies have no defaults in the settings classes, such as the `PlatformSettings` addresses, `GeneralSettings.HostName` and `AppSettings.EFormidlingSender`. Code and tests that create these classes must set the values they read. ([#22373](https://github.com/Altinn/altinn-studio/pull/22373))
+- Breaking: New v9 apps have no Dockerfile. Studio builds them on the forms app base images, which have .NET's culture and time zone data. A v9 app runs as user 1654, not root, and can write only to `/tmp`. `studioctl app upgrade v9` moves an app's own Dockerfile to the base images. ([#19786](https://github.com/Altinn/altinn-studio/issues/19786), [#22377](https://github.com/Altinn/altinn-studio/pull/22377))
+- Breaking: The app libraries' C# names use US spelling, such as `CreateFromOrganization`, `LookUpOrganization`, `IFileAnalyzer`, `GetFileAnalyzers`, `AnalyzerId`, `InstantiationInstance`, `AppOptionsServiceExtensions` and the namespace `Altinn.App.Core.Features.FileAnalysis`. Routes and JSON keep their names. `studioctl app upgrade v9` renames them in your code. ([#19797](https://github.com/Altinn/altinn-studio/issues/19797), [#19784](https://github.com/Altinn/altinn-studio/issues/19784))
+- Breaking: `IPersonClient.GetPerson` takes an optional `authenticationMethod` before its cancellation token. Pass the token by name (`cancellationToken:`), and add the parameter to your own implementation. ([#18735](https://github.com/Altinn/altinn-studio/pull/18735))
+- Breaking: The payment interfaces take a `CancellationToken`: `StartPayment`, `TerminatePayment` and `GetPaymentStatus` on `IPaymentProcessor`, and `IOrderDetailsCalculator.CalculateOrderDetails`. `studioctl app upgrade v9` adds it to your implementations. ([#20334](https://github.com/Altinn/altinn-studio/issues/20334))
+- Breaking: Secrets read from configuration, which replaces `ISecretsClient`, behave differently: ([#22655](https://github.com/Altinn/altinn-studio/pull/22655))
+  - a missing secret is `null`, where `GetSecretAsync` threw
+  - `App/secrets.json` is not read: put local secrets in user secrets or `appsettings.Local.json`
+
+### Fixed
+
+- Rendering a PDF no longer saves what `ProcessDataRead` changed in a subform entry. ([#22259](https://github.com/Altinn/altinn-studio/issues/22259))
+- The process again handles data types with `actionRequiredToRead`. At task start, calculations run on the data elements the app creates. At task end, hidden data, shadow fields and `AltinnRowId` are removed, and the `saveToDataType` copy is made. ([#22257](https://github.com/Altinn/altinn-studio/issues/22257))
+
+### Removed
+
+- Breaking: `IProcessEngine` is no longer public. Move an instance's process with `PUT .../process/next`, or wait for an external system in a service task's `ExternalStage`. ([#18735](https://github.com/Altinn/altinn-studio/pull/18735))
+- Breaking: `IAppResources` reads a UI folder, named after its task, with `GetLayoutsInFolder`, `GetLayoutSettingsForFolder` and `GetLayoutModelForFolder`. `GetLayouts`, `GetLayoutSet`, `GetLayoutSettings` and `GetLayoutSettingsString` are removed, and the `ForSet` and `ForTask` methods and `GetLayoutSets()`, which returns `object?`, no longer compile. ([#17699](https://github.com/Altinn/altinn-studio/issues/17699))
+- Breaking: `GET .../api/layouts` and `GET .../api/layoutsettings` without a UI folder, the `layouts` and `layoutsettings` endpoints of an instance, and `POST .../pages/order` are removed, and `GET .../api/layoutsets` answers 400. Use `GET .../api/layouts/{folder}` and `GET .../api/layoutsettings/{folder}`. ([#17699](https://github.com/Altinn/altinn-studio/issues/17699))
 
 ### Removed
 
@@ -48,16 +72,12 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
   - request counts are those of the kept traces: count with metrics
   - request names start with `/`, as in `POST /{org}/{app}/instances`
   - the role name stays the app's name
-- The preview of a `pdf` or `subformPdf` task uses the service owner's rights, as the stored PDF does, when the user may read the stored PDFs (`ref-data-as-pdf`). `authContext` still answers for the task the instance is in. Other previews, such as the preview button in a form task, still use the user's rights. ([#22259](https://github.com/Altinn/altinn-studio/issues/22259))
-- Breaking: the `PdfController` constructor takes an `IAppMetadata` and an `IDataElementAccessChecker`. Pass both if your code creates or extends the controller. ([#22259](https://github.com/Altinn/altinn-studio/issues/22259))
 
 ### Fixed
 
 - `altinn.app_lib.processes.ended` and `altinn.app_lib.processes.duration` record each process end again, and `altinn.app_lib.processes.started` no longer counts an instantiation that then fails. ([#20672](https://github.com/Altinn/altinn-studio/issues/20672))
 - `altinn.app_lib.data.patched` counts form data patches, with `error.type` on the ones that fail. It had recorded nothing since 8.5. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 - A request's span carries the instance's `altinn.instance.guid`, so searching traces by instance also finds the request that worked on it. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
-- Rendering a PDF no longer saves what `ProcessDataRead` changed in a subform entry. ([#22259](https://github.com/Altinn/altinn-studio/issues/22259))
-- The process again handles data types with `actionRequiredToRead`. At task start, calculations run on the data elements the app creates. At task end, hidden data, shadow fields and `AltinnRowId` are removed, and the `saveToDataType` copy is made. ([#22257](https://github.com/Altinn/altinn-studio/issues/22257))
 
 ### Removed
 
