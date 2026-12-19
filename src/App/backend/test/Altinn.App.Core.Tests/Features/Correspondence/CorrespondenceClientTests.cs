@@ -64,7 +64,7 @@ public class CorrespondenceClientTests
 
         // Assert
         Assert.NotNull(result);
-        Assert.Single(result.AttachmentIds!);
+        Assert.Equal(Guid.Parse("25b87c22-e7cc-4c07-95eb-9afa32e3ee7b"), Assert.Single(result.AttachmentIds!));
         Assert.Single(result.Correspondences);
         Assert.Equal(Guid.Parse("cf7a4a9f-45ce-46b9-b110-4f263b395842"), result.Correspondences[0].CorrespondenceId);
     }

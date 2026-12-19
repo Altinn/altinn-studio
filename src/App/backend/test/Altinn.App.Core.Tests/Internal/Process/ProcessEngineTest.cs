@@ -737,19 +737,16 @@ public sealed partial class ProcessEngineTest
             Language = null,
         };
 
+        // What the workflow committed, so that the comparison below sees any change the process engine makes.
+        ProcessState committedState = expectedInstance.Process.Copy();
         SetupWorkflowResult(fixture, expectedInstance);
         ProcessChangeResult result = await processEngine.Next(processNextRequest);
 
         Assert.True(result.Success);
         Assert.NotNull(result.ProcessStateChange?.NewProcessState);
-        // Leave the current task's start time out of the comparison.
-        result.ProcessStateChange.NewProcessState.CurrentTask!.Started = expectedInstance.Process.CurrentTask!.Started;
+        Assert.Same(expectedInstance.Process, result.ProcessStateChange.NewProcessState);
         Assert.Equivalent(
-            new ProcessStateChange()
-            {
-                NewProcessState = expectedInstance.Process,
-                OldProcessState = originalProcessState,
-            },
+            new ProcessStateChange() { NewProcessState = committedState, OldProcessState = originalProcessState },
             result.ProcessStateChange,
             strict: true
         );
@@ -942,19 +939,16 @@ public sealed partial class ProcessEngineTest
             Action = "reject",
             Language = null,
         };
+        // What the workflow committed, so that the comparison below sees any change the process engine makes.
+        ProcessState committedState = expectedInstance.Process.Copy();
         SetupWorkflowResult(fixture, expectedInstance);
         ProcessChangeResult result = await processEngine.Next(processNextRequest);
 
         Assert.True(result.Success);
         Assert.NotNull(result.ProcessStateChange?.NewProcessState);
-        // Leave the current task's start time out of the comparison.
-        result.ProcessStateChange.NewProcessState.CurrentTask!.Started = expectedInstance.Process.CurrentTask!.Started;
+        Assert.Same(expectedInstance.Process, result.ProcessStateChange.NewProcessState);
         Assert.Equivalent(
-            new ProcessStateChange()
-            {
-                NewProcessState = expectedInstance.Process,
-                OldProcessState = originalProcessState,
-            },
+            new ProcessStateChange() { NewProcessState = committedState, OldProcessState = originalProcessState },
             result.ProcessStateChange,
             strict: true
         );
@@ -1025,6 +1019,8 @@ public sealed partial class ProcessEngineTest
         };
 
         expectedInstance.Process.Ended = DateTime.UtcNow;
+        // What the workflow committed, so that the comparison below sees any change the process engine makes.
+        ProcessState committedState = expectedInstance.Process.Copy();
         SetupWorkflowResult(fixture, expectedInstance);
         ProcessChangeResult result = await processEngine.Next(processNextRequest);
 
@@ -1036,14 +1032,9 @@ public sealed partial class ProcessEngineTest
 
         Assert.True(result.Success);
         Assert.NotNull(result.ProcessStateChange?.NewProcessState);
-        // Leave the process end time out of the comparison.
-        result.ProcessStateChange.NewProcessState.Ended = expectedInstance.Process.Ended;
+        Assert.Same(expectedInstance.Process, result.ProcessStateChange.NewProcessState);
         Assert.Equivalent(
-            new ProcessStateChange()
-            {
-                NewProcessState = expectedInstance.Process,
-                OldProcessState = originalProcessState,
-            },
+            new ProcessStateChange() { NewProcessState = committedState, OldProcessState = originalProcessState },
             result.ProcessStateChange,
             strict: true
         );
