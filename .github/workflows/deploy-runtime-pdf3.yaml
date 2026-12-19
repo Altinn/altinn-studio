@@ -146,7 +146,7 @@ jobs:
           yq -i '.metadata.annotations["altinn.studio/image-tag"] = env(IMAGE_TAG)' relay.yaml
 
       - name: push artifact
-        uses: ./.github/actions/flux-artifact
+        uses: $/.github/actions/flux-artifact
         with:
           artifact: ${{ steps.vars.outputs.config-repo }}
           path: src/Runtime/pdf3/infra/relay
@@ -169,7 +169,7 @@ jobs:
           persist-credentials: false
 
       - name: tag artifact
-        uses: ./.github/actions/flux-artifact
+        uses: $/.github/actions/flux-artifact
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID_FC }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID_FC }}
@@ -225,7 +225,7 @@ jobs:
           yq -i '.metadata.annotations["altinn.studio/image-tag"] = env(IMAGE_TAG)' worker.yaml
 
       - name: push artifact
-        uses: ./.github/actions/flux-artifact
+        uses: $/.github/actions/flux-artifact
         with:
           client-id: ${{ secrets.DIS_SYNCROOT_AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.DIS_SYNCROOT_AZURE_TENANT_ID }}
@@ -247,13 +247,8 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.construct-dis-core-environments.outputs.result) }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          sparse-checkout: .github/actions/flux-artifact
-
       - name: tag artifact
-        uses: ./.github/actions/flux-artifact
+        uses: $/.github/actions/flux-artifact
         with:
           client-id: ${{ secrets.DIS_SYNCROOT_AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.DIS_SYNCROOT_AZURE_TENANT_ID }}

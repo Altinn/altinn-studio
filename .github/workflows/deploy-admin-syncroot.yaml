@@ -34,7 +34,7 @@ jobs:
         run: echo "short-sha=${GITHUB_SHA::10}" >> "$GITHUB_OUTPUT"
 
       - name: push syncroot artifact
-        uses: ./.github/actions/flux-artifact
+        uses: $/.github/actions/flux-artifact
         with:
           client-id: ${{ secrets.DIS_SYNCROOT_AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.DIS_SYNCROOT_AZURE_TENANT_ID }}
@@ -63,7 +63,7 @@ jobs:
           persist-credentials: false
 
       - name: tag syncroot artifact
-        uses: ./.github/actions/flux-artifact
+        uses: $/.github/actions/flux-artifact
         with:
           client-id: ${{ secrets.DIS_SYNCROOT_AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.DIS_SYNCROOT_AZURE_TENANT_ID }}

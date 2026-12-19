@@ -185,15 +185,9 @@ jobs:
       matrix:
         include: ${{ fromJson(needs.construct-rings-array.outputs.result) }}
     steps:
-      - if: ${{ needs.push-app-chart.outputs.chart-ref != '' }}
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          sparse-checkout: .github/actions/flux-artifact
-
       - name: tag artifact
         if: ${{ needs.push-app-chart.outputs.chart-ref != '' }}
-        uses: ./.github/actions/flux-artifact
+        uses: $/.github/actions/flux-artifact
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID_FC }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID_FC }}

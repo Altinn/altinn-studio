@@ -45,7 +45,7 @@ jobs:
           done
 
       - name: push artifact
-        uses: ./.github/actions/flux-artifact
+        uses: $/.github/actions/flux-artifact
         with:
           client-id: ${{ secrets.DIS_SYNCROOT_AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.DIS_SYNCROOT_AZURE_TENANT_ID }}
@@ -63,13 +63,8 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.construct-environments.outputs.result) }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          sparse-checkout: .github/actions/flux-artifact
-
       - name: tag artifact
-        uses: ./.github/actions/flux-artifact
+        uses: $/.github/actions/flux-artifact
         with:
           client-id: ${{ secrets.DIS_SYNCROOT_AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.DIS_SYNCROOT_AZURE_TENANT_ID }}

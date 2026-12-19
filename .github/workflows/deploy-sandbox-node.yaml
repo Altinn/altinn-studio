@@ -149,7 +149,7 @@ jobs:
           test "${RENDERED_INIT_IMAGE}" = "${INIT_IMAGE}"
 
       - name: Push configuration artifact
-        uses: ./.github/actions/flux-artifact
+        uses: $/.github/actions/flux-artifact
         with:
           artifact: ${{ steps.vars.outputs.config-repo }}
           path: src/ci/sandbox-node/infra/kustomize
@@ -163,13 +163,8 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.construct-environments-array.outputs.result) }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          sparse-checkout: .github/actions/flux-artifact
-
       - name: Tag artifact
-        uses: ./.github/actions/flux-artifact
+        uses: $/.github/actions/flux-artifact
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID_FC }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID_FC }}

@@ -46,7 +46,7 @@ jobs:
         run: echo "short-sha=${GITHUB_SHA::10}" >> "$GITHUB_OUTPUT"
 
       - name: push artifact
-        uses: ./.github/actions/flux-artifact
+        uses: $/.github/actions/flux-artifact
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID_FC }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID_FC }}
@@ -70,7 +70,7 @@ jobs:
           persist-credentials: false
 
       - name: tag artifact
-        uses: ./.github/actions/flux-artifact
+        uses: $/.github/actions/flux-artifact
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID_FC }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID_FC }}
