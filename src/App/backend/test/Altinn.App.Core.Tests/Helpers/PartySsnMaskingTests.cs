@@ -1,3 +1,4 @@
+using System.Reflection;
 using Altinn.App.Core.Helpers;
 using Altinn.Platform.Profile.Models;
 using Altinn.Platform.Register.Enums;
@@ -126,4 +127,88 @@ public class PartySsnMaskingTests
         Assert.NotSame(profile, masked);
         Assert.NotSame(profile.Party, masked.Party);
     }
+
+    [Fact]
+    public void MaskUserProfile_CopiesEveryPropertyButTheNumbers()
+    {
+        var party = Filled<Party>();
+        party.SSN = "12345678901";
+        party.Person = Filled<Person>();
+        party.Person.SSN = "12345678901";
+        party.Organization = Filled<Organization>();
+        var childParty = Filled<Party>();
+        childParty.SSN = "12345678901";
+        party.ChildParties = [childParty];
+        var profile = Filled<UserProfile>();
+        profile.Party = party;
+        profile.ProfileSettingPreference = Filled<ProfileSettingPreference>();
+
+        UserProfile masked = PartySsnMasking.MaskUserProfile(profile);
+
+        AssertCopiedButTheNumbers(profile, masked, nameof(UserProfile));
+    }
+
+    // Sets every writable property of a simple type, so that a copy that drops one shows a difference
+    private static T Filled<T>()
+        where T : new()
+    {
+        var value = new T();
+        foreach (PropertyInfo property in WritableProperties(typeof(T)))
+        {
+            Type type = Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType;
+            object? sample =
+                type == typeof(string) ? $"{property.Name} value"
+                : type == typeof(int) ? 7
+                : type == typeof(long) ? 7L
+                : type == typeof(bool) ? true
+                : type.IsEnum ? Enum.GetValues(type).Cast<object>().Last()
+                : type == typeof(DateTime) ? new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc)
+                : type == typeof(Guid) ? new Guid("6f1b5f0e-6f0b-4b44-9a43-5a1d0c4c2d11")
+                : null;
+            if (sample is not null)
+            {
+                property.SetValue(value, sample);
+            }
+        }
+
+        return value;
+    }
+
+    private static void AssertCopiedButTheNumbers(object source, object masked, string path)
+    {
+        Assert.NotSame(source, masked);
+        foreach (PropertyInfo property in WritableProperties(source.GetType()))
+        {
+            object? sourceValue = property.GetValue(source);
+            object? maskedValue = property.GetValue(masked);
+            string propertyPath = $"{path}.{property.Name}";
+
+            if (property.Name == nameof(Party.SSN))
+            {
+                Assert.True("123456*****".Equals(maskedValue), $"{propertyPath} is {maskedValue}");
+            }
+            else if (sourceValue is Party or Person)
+            {
+                Assert.NotNull(maskedValue);
+                AssertCopiedButTheNumbers(sourceValue, maskedValue, propertyPath);
+            }
+            else if (sourceValue is List<Party> sourceParties)
+            {
+                var maskedParties = Assert.IsType<List<Party>>(maskedValue);
+                Assert.Equal(sourceParties.Count, maskedParties.Count);
+                for (int index = 0; index < sourceParties.Count; index++)
+                {
+                    AssertCopiedButTheNumbers(sourceParties[index], maskedParties[index], $"{propertyPath}[{index}]");
+                }
+            }
+            else
+            {
+                Assert.True(Equals(sourceValue, maskedValue), $"{propertyPath} was not copied");
+            }
+        }
+    }
+
+    private static IEnumerable<PropertyInfo> WritableProperties(Type type) =>
+        type.GetProperties()
+            .Where(property => property.CanRead && property.CanWrite && property.GetIndexParameters().Length == 0);
 }
