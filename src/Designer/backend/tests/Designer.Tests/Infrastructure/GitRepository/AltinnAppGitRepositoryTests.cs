@@ -93,6 +93,42 @@ public class AltinnAppGitRepositoryTests : IDisposable
         Assert.Equal("Ronny", applicationMetadata.LastChangedBy);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SaveApplicationMetadata_AfterGet_ShouldKeepShowFullNationalIdentityNumber(
+        bool showFullNationalIdentityNumber
+    )
+    {
+        AltinnAppGitRepository altinnAppGitRepository = await PrepareHvemErHvemCopyForTest();
+        JsonObject metadataFile = ReadApplicationMetadataFile(altinnAppGitRepository);
+        metadataFile[ShowFullNationalIdentityNumberKey] = showFullNationalIdentityNumber;
+        WriteApplicationMetadataFile(altinnAppGitRepository, metadataFile);
+
+        ApplicationMetadata applicationMetadata = await altinnAppGitRepository.GetApplicationMetadata();
+        applicationMetadata.Title["nb"] = "Endret tittel";
+        await altinnAppGitRepository.SaveApplicationMetadata(applicationMetadata);
+
+        JsonObject savedMetadataFile = ReadApplicationMetadataFile(altinnAppGitRepository);
+        Assert.Equal("Endret tittel", savedMetadataFile["title"]?["nb"]?.GetValue<string>());
+        Assert.Equal(
+            showFullNationalIdentityNumber,
+            savedMetadataFile[ShowFullNationalIdentityNumberKey]?.GetValue<bool>()
+        );
+    }
+
+    [Fact]
+    public async Task SaveApplicationMetadata_AfterGetWithoutShowFullNationalIdentityNumber_ShouldNotAddIt()
+    {
+        AltinnAppGitRepository altinnAppGitRepository = await PrepareHvemErHvemCopyForTest();
+        Assert.DoesNotContain(ReadApplicationMetadataFile(altinnAppGitRepository), IsShowFullNationalIdentityNumber);
+
+        ApplicationMetadata applicationMetadata = await altinnAppGitRepository.GetApplicationMetadata();
+        await altinnAppGitRepository.SaveApplicationMetadata(applicationMetadata);
+
+        Assert.DoesNotContain(ReadApplicationMetadataFile(altinnAppGitRepository), IsShowFullNationalIdentityNumber);
+    }
+
     [Fact]
     public async Task GetTextResources_ResourceExists_ShouldReturn()
     {
@@ -536,6 +572,38 @@ public class AltinnAppGitRepositoryTests : IDisposable
 
         Assert.Empty(files);
     }
+
+    private const string ShowFullNationalIdentityNumberKey = "showFullNationalIdentityNumber";
+    private const string ApplicationMetadataFilePath = "App/config/applicationmetadata.json";
+
+    private async Task<AltinnAppGitRepository> PrepareHvemErHvemCopyForTest()
+    {
+        string org = "ttd";
+        string developer = "testUser";
+        string targetRepository = TestDataHelper.GenerateTestRepoName();
+        TargetRepoName = await TestDataHelper.CopyRepositoryForTest(org, "hvem-er-hvem", developer, targetRepository);
+        return PrepareRepositoryForTest(org, targetRepository, developer);
+    }
+
+    private static JsonObject ReadApplicationMetadataFile(AltinnAppGitRepository altinnAppGitRepository) =>
+        JsonNode
+            .Parse(
+                File.ReadAllText(Path.Combine(altinnAppGitRepository.RepositoryDirectory, ApplicationMetadataFilePath))
+            )
+            .AsObject();
+
+    private static void WriteApplicationMetadataFile(
+        AltinnAppGitRepository altinnAppGitRepository,
+        JsonObject metadata
+    ) =>
+        File.WriteAllText(
+            Path.Combine(altinnAppGitRepository.RepositoryDirectory, ApplicationMetadataFilePath),
+            metadata.ToJsonString()
+        );
+
+    // Any casing, so that a PascalCase copy of the key counts as added.
+    private static bool IsShowFullNationalIdentityNumber(KeyValuePair<string, JsonNode> property) =>
+        string.Equals(property.Key, ShowFullNationalIdentityNumberKey, StringComparison.OrdinalIgnoreCase);
 
     private static AltinnAppGitRepository PrepareRepositoryForTest(string org, string repository, string developer)
     {
