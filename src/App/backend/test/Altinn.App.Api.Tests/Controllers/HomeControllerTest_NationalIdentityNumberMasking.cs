@@ -142,7 +142,35 @@ public partial class HomeControllerTestNationalIdentityNumberMasking : ApiTestBa
     [Fact]
     public async Task Page_MasksLikeTheProfileAndCurrentPartyEndpoints()
     {
-        using var client = GetRootedUserClient(Org, App, UserId, UserPartyId);
+        // The register test data has no person details, so the other person's party gets them here
+        var partyClient = new Mock<IAltinnPartyClient>();
+        partyClient
+            .Setup(p =>
+                p.GetParty(OtherPersonPartyId, It.IsAny<StorageAuthenticationMethod?>(), It.IsAny<CancellationToken>())
+            )
+            .ReturnsAsync(
+                new Party
+                {
+                    PartyId = OtherPersonPartyId,
+                    PartyTypeName = PartyType.Person,
+                    Name = "Pengelens Partner",
+                    SSN = OtherPersonNationalIdentityNumber,
+                    Person = new Person
+                    {
+                        SSN = OtherPersonNationalIdentityNumber,
+                        Name = "Pengelens Partner",
+                        FirstName = "Pengelens",
+                        LastName = "Partner",
+                    },
+                }
+            );
+        using var client = GetRootedUserClient(
+            Org,
+            App,
+            UserId,
+            UserPartyId,
+            configureServices: services => services.AddSingleton(partyClient.Object)
+        );
         client.DefaultRequestHeaders.Add("Cookie", $"AltinnPartyId={OtherPersonPartyId}");
 
         var globalData = ReadGlobalData(await GetPage(client));
@@ -152,8 +180,13 @@ public partial class HomeControllerTestNationalIdentityNumberMasking : ApiTestBa
             $"{Org}/{App}/api/authorization/parties/current?returnPartyObject=true"
         );
 
-        Assert.Equal((string?)profile["party"]?["ssn"], (string?)globalData["userProfile"]?["party"]?["ssn"]);
-        Assert.Equal((string?)currentParty["ssn"], (string?)globalData["selectedParty"]?["ssn"]);
+        // The page leaves out null properties and the endpoints write them, so compare without them
+        Assert.Equal(OtherPersonNationalIdentityNumberMasked, (string?)globalData["selectedParty"]?["person"]?["ssn"]);
+        Assert.Equal(WithoutNulls(profile).ToJsonString(), WithoutNulls(globalData["userProfile"]).ToJsonString());
+        Assert.Equal(
+            WithoutNulls(currentParty).ToJsonString(),
+            WithoutNulls(globalData["selectedParty"]).ToJsonString()
+        );
     }
 
     [Fact]
@@ -252,6 +285,29 @@ public partial class HomeControllerTestNationalIdentityNumberMasking : ApiTestBa
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         return JsonNode.Parse(await response.Content.ReadAsStringAsync())
             ?? throw new InvalidOperationException($"{url} returned no JSON");
+    }
+
+    private static JsonNode WithoutNulls(JsonNode? node)
+    {
+        switch (node)
+        {
+            case JsonObject jsonObject:
+                var copy = new JsonObject();
+                foreach (var (name, value) in jsonObject.OrderBy(property => property.Key, StringComparer.Ordinal))
+                {
+                    if (value is not null)
+                    {
+                        copy[name] = WithoutNulls(value);
+                    }
+                }
+                return copy;
+            case JsonArray jsonArray:
+                return new JsonArray([.. jsonArray.Select(item => item is null ? null : WithoutNulls(item))]);
+            case null:
+                throw new InvalidOperationException("Expected a JSON value");
+            default:
+                return node.DeepClone();
+        }
     }
 
     private static JsonNode ReadGlobalData(string html)
