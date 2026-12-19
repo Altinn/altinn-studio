@@ -59,6 +59,15 @@ internal sealed class TestWebApplication : IAsyncDisposable
             {
                 ["ObservabilityProxy:Port"] = "0",
                 ["ObservabilityProxy:MetricsPort"] = "0",
+                // YARP probes every storage copy, including those a test does not use. Resolving
+                // cluster names outside Kubernetes can block the thread pool for seconds. .NET 11
+                // rejects .invalid names locally. The test's own addresses take precedence below.
+                ["ObservabilityProxy:Downstreams:Storage:Traces:0"] = "http://traces-a.invalid:10428",
+                ["ObservabilityProxy:Downstreams:Storage:Traces:1"] = "http://traces-b.invalid:10428",
+                ["ObservabilityProxy:Downstreams:Storage:Metrics:0"] = "http://metrics-a.invalid:8428",
+                ["ObservabilityProxy:Downstreams:Storage:Metrics:1"] = "http://metrics-b.invalid:8428",
+                ["ObservabilityProxy:Downstreams:Storage:Logs:0"] = "http://logs-a.invalid:9428",
+                ["ObservabilityProxy:Downstreams:Storage:Logs:1"] = "http://logs-b.invalid:9428",
             }
         );
         builder.Configuration.AddInMemoryCollection(configuration);
