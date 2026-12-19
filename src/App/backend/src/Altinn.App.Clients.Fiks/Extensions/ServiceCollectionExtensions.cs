@@ -49,6 +49,11 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IFiksArkivPayloadGenerator, FiksArkivDefaultPayloadGenerator>();
         services.AddSingleton<IFiksArkivConfigResolver, FiksArkivConfigResolver>();
         services.AddHostedService<FiksArkivConfigValidationService>();
+        services
+            .AddHttpClient(nameof(WorkflowEngineReadiness), client => client.Timeout = WorkflowEngineReadiness.Timeout)
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
+            .RemoveAllLoggers();
+        services.AddSingleton<WorkflowEngineReadiness>();
         services.AddHostedService<FiksArkivSubscriber>();
 
         return new FiksArkivSetupBuilder(services);

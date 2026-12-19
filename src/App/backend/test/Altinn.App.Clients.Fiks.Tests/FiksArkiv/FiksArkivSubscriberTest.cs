@@ -96,7 +96,7 @@ public class FiksArkivSubscriberTest
         // Act
         await fixture.FiksArkivSubscriber.StartAsync(CancellationToken.None);
         await messageListenerRegistered.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        await AdvanceTimeUntil(fakeTime, reconnectCalled.Task, TimeSpan.FromMinutes(11));
+        await AdvanceTimeUntil(fakeTime, reconnectCalled.Task, TimeSpan.FromSeconds(16));
 
         // Assert
         fiksIOClientMock.Verify(x => x.IsHealthy(), Times.Once);
@@ -240,7 +240,7 @@ public class FiksArkivSubscriberTest
         });
 
         Task listening = fixture.FiksArkivSubscriber.IncomingMessageListener(message);
-        await AdvanceTimeUntil(fakeTime, listening, FiksArkivSubscriber.RedeliveryHoldLimit);
+        await AdvanceTimeUntil(fakeTime, listening, TimeSpan.FromMinutes(10));
 
         svarSenderMock.Verify(x => x.RejectWithRequeueAsync(), expectRedelivery ? Times.Once : Times.Never);
         svarSenderMock.Verify(x => x.AckAsync(), expectRedelivery ? Times.Never : Times.Once);
@@ -277,88 +277,11 @@ public class FiksArkivSubscriberTest
         });
 
         Task listening = fixture.FiksArkivSubscriber.IncomingMessageListener(message);
-        await AdvanceTimeUntil(fakeTime, listening, FiksArkivSubscriber.RedeliveryHoldLimit);
+        await AdvanceTimeUntil(fakeTime, listening, TimeSpan.FromMinutes(10));
 
         Assert.Equal(4, forwardCalls());
         svarSenderMock.Verify(x => x.AckAsync(), Times.Once);
         svarSenderMock.Verify(x => x.RejectWithRequeueAsync(), Times.Never);
-    }
-
-    [Fact]
-    public async Task IncomingMessageListener_AnOngoingOutage_IsRetriedWithBackoffForTheHoldLimitBeforeRedelivery()
-    {
-        var fakeTime = new FakeTimeProvider();
-        var forwarder = FailingForwarder(
-            ServiceTaskReplyForwardOutcome.EngineUnavailable,
-            failures: int.MaxValue,
-            out Func<int> forwardCalls
-        );
-        var svarSenderMock = new Mock<ISvarSender>();
-        FiksIOReceivedMessage message = ReceivedMessage(
-            FiksArkivMeldingtype.ArkivmeldingOpprettKvittering,
-            Guid.NewGuid(),
-            _replyAddressId.ToString().ToUrlSafeBase64(),
-            svarSenderMock
-        );
-
-        await using var fixture = TestFixture.Create(services =>
-        {
-            services.AddFiksArkiv();
-            services.AddSingleton(forwarder.Object);
-            services.AddSingleton<TimeProvider>(fakeTime);
-        });
-
-        Task listening = fixture.FiksArkivSubscriber.IncomingMessageListener(message);
-        TimeSpan justShort = FiksArkivSubscriber.RedeliveryHoldLimit - TimeSpan.FromSeconds(1);
-        await AdvanceTimeUntil(
-            fakeTime,
-            Task.Delay(Timeout.Infinite, CancellationToken.None),
-            justShort,
-            throwOnTimeout: false
-        );
-        Assert.False(listening.IsCompleted);
-
-        await AdvanceTimeUntil(fakeTime, listening, TimeSpan.FromSeconds(1));
-        svarSenderMock.Verify(x => x.RejectWithRequeueAsync(), Times.Once);
-        // Waits of 1, 2, 4, 8, 16, 30, 30 and the 29 s left of the limit, each followed by an attempt.
-        Assert.Equal(9, forwardCalls());
-    }
-
-    [Fact]
-    public async Task IncomingMessageListener_WhenTheSubscriberStops_RequestsRedeliveryWithoutWaitingOutTheHold()
-    {
-        var fakeTime = new FakeTimeProvider();
-        var forwarder = FailingForwarder(
-            ServiceTaskReplyForwardOutcome.EngineUnavailable,
-            failures: int.MaxValue,
-            out Func<int> forwardCalls
-        );
-        var fiksIOClientMock = new Mock<IFiksIOClient>();
-        fiksIOClientMock.Setup(x => x.DisposeAsync()).Returns(ValueTask.CompletedTask);
-        var svarSenderMock = new Mock<ISvarSender>();
-        FiksIOReceivedMessage message = ReceivedMessage(
-            FiksArkivMeldingtype.ArkivmeldingOpprettKvittering,
-            Guid.NewGuid(),
-            _replyAddressId.ToString().ToUrlSafeBase64(),
-            svarSenderMock
-        );
-
-        await using var fixture = TestFixture.Create(services =>
-        {
-            services.AddFiksArkiv();
-            services.AddSingleton(fiksIOClientMock.Object);
-            services.AddSingleton(forwarder.Object);
-            services.AddSingleton<TimeProvider>(fakeTime);
-        });
-
-        await fixture.FiksArkivSubscriber.StartAsync(CancellationToken.None);
-        Task listening = fixture.FiksArkivSubscriber.IncomingMessageListener(message);
-        await WaitUntil(() => forwardCalls() == 1);
-        await fixture.FiksArkivSubscriber.StopAsync(CancellationToken.None);
-        await listening.WaitAsync(TimeSpan.FromSeconds(5));
-
-        Assert.Equal(1, forwardCalls());
-        svarSenderMock.Verify(x => x.RejectWithRequeueAsync(), Times.Once);
     }
 
     [Theory]
@@ -442,8 +365,10 @@ public class FiksArkivSubscriberTest
         );
 
         Task listening = fixture.FiksArkivSubscriber.IncomingMessageListener(message);
-        await AdvanceTimeUntil(fakeTime, listening, FiksArkivSubscriber.RedeliveryHoldLimit);
+        await AdvanceTimeUntil(fakeTime, listening, TimeSpan.FromMinutes(2));
 
+        if (expectRedelivery)
+            Assert.Equal(TimeSpan.FromMinutes(2), fakeTime.GetUtcNow() - fakeTime.Start);
         Assert.Equal(expectRedelivery ? 0 : 1, forwarded.Count);
         svarSenderMock.Verify(x => x.RejectWithRequeueAsync(), expectRedelivery ? Times.Once : Times.Never);
         svarSenderMock.Verify(x => x.AckAsync(), expectRedelivery ? Times.Never : Times.Once);
@@ -544,12 +469,7 @@ public class FiksArkivSubscriberTest
         }
     }
 
-    private static async Task AdvanceTimeUntil(
-        FakeTimeProvider timeProvider,
-        Task signal,
-        TimeSpan maximumAdvance,
-        bool throwOnTimeout = true
-    )
+    private static async Task AdvanceTimeUntil(FakeTimeProvider timeProvider, Task signal, TimeSpan maximumAdvance)
     {
         var step = TimeSpan.FromSeconds(1);
         var remaining = maximumAdvance;
@@ -559,10 +479,9 @@ public class FiksArkivSubscriberTest
             var currentStep = remaining > step ? step : remaining;
             timeProvider.Advance(currentStep);
             remaining -= currentStep;
-            await Task.WhenAny(signal, Task.Delay(10));
+            await Task.WhenAny(signal, Task.Delay(2));
         }
 
-        if (throwOnTimeout)
-            await signal.WaitAsync(TimeSpan.FromSeconds(5));
+        await signal.WaitAsync(TimeSpan.FromSeconds(5));
     }
 }

@@ -24,10 +24,10 @@ internal sealed class FiksIOClient : IFiksIOClient
     private readonly IAppMetadata _appMetadata;
     private readonly IHostEnvironment _env;
     private readonly ILogger<FiksIOClient> _logger;
-    private IExternalFiksIOClient? _fiksIoClient;
+    private volatile IExternalFiksIOClient? _fiksIoClient;
     private readonly Telemetry? _telemetry;
     private readonly IFiksIOClientFactory _fiksIOClientFactory;
-    private Func<FiksIOReceivedMessage, Task>? _messageReceivedHandler;
+    private volatile Func<FiksIOReceivedMessage, Task>? _messageReceivedHandler;
     private readonly SemaphoreSlim _delivery = new(1, 1);
     private readonly SemaphoreSlim _lifecycle = new(1, 1);
     private volatile FiksIOAmqpWatcher? _watcher;
@@ -129,15 +129,39 @@ internal sealed class FiksIOClient : IFiksIOClient
             if (alreadySubscribed)
                 return;
 
-            if (_fiksIoClient is null)
+            if (_watcher is not { } watcher || _fiksIoClient is null || !await _fiksIoClient.IsOpenAsync())
                 await ReplaceClient();
             else
-                await SubscribeToEvents();
+                await SubscribeToEvents(watcher);
         }
         finally
         {
             _lifecycle.Release();
         }
+    }
+
+    public async Task PauseSubscription()
+    {
+        // Reconnects only subscribe when a listener is registered. A send can open a new connection on demand
+        // without consuming anything until OnMessageReceived registers the listener again. Cleared before the
+        // lock, so a replacement that is waiting for a held reply does not subscribe once it gets past it.
+        _messageReceivedHandler = null;
+        IExternalFiksIOClient? client;
+        await _lifecycle.WaitAsync();
+        try
+        {
+            _watcher?.Retire("the subscription is pausing");
+            _watcher = null;
+            client = _fiksIoClient;
+            _fiksIoClient = null;
+        }
+        finally
+        {
+            _lifecycle.Release();
+        }
+
+        if (client is not null)
+            await RetireClient(client);
     }
 
     public async Task<bool> IsHealthy()
@@ -215,36 +239,53 @@ internal sealed class FiksIOClient : IFiksIOClient
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             // Creation goes on without the caller, and its client would hold an AMQP connection nobody uses.
+            watcher.Retire("the caller stopped waiting for the client");
             _ = DisposeWhenCreated(creation);
+            throw;
+        }
+        catch
+        {
+            watcher.Retire("the client could not be created");
             throw;
         }
 
         var retired = _fiksIoClient;
         _fiksIoClient = replacement;
+        _watcher?.Retire(_watcher.Cancelled ? "the broker cancelled the subscription" : "the client is reconnecting");
         try
         {
             if (retired is not null)
                 await RetireClient(retired).WaitAsync(cancellationToken);
 
             if (_messageReceivedHandler is not null)
-                await SubscribeToEvents(cancellationToken);
+                await SubscribeToEvents(watcher, cancellationToken);
 
             _watcher = watcher;
         }
-        catch
+        catch (Exception e)
         {
             // A failed subscription leaves the connection open. Keep it unhealthy so the next check retries.
+            watcher.Retire(
+                e is OperationCanceledException && cancellationToken.IsCancellationRequested
+                    ? "the caller stopped waiting for the client"
+                    : "the subscription failed"
+            );
             _watcher = null;
             throw;
         }
         return replacement;
     }
 
-    private async Task RetireClient(IExternalFiksIOClient client)
+    internal async Task WaitForDelivery()
     {
         // An ack while KS is disposing can silently fail. Let the current handler finish first.
         await _delivery.WaitAsync();
         _delivery.Release();
+    }
+
+    private async Task RetireClient(IExternalFiksIOClient client)
+    {
+        await WaitForDelivery();
         try
         {
             await client.DisposeAsync();
@@ -289,23 +330,42 @@ internal sealed class FiksIOClient : IFiksIOClient
         }
     }
 
-    private async Task SubscribeToEvents(CancellationToken cancellationToken = default)
+    private async Task SubscribeToEvents(FiksIOAmqpWatcher watcher, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_isDisposed, this);
 
         if (_fiksIoClient is { } client)
             await client
-                .NewSubscriptionAsync(args => MessageReceivedHandler(client, args))
+                .NewSubscriptionAsync(args =>
+                {
+                    // RabbitMQ queues shutdown callbacks behind this callback. KS has copied the body,
+                    // so we can release the dispatcher and serialize handlers ourselves.
+                    _ = MessageReceivedHandler(client, args, watcher);
+                    return Task.CompletedTask;
+                })
                 .WaitAsync(cancellationToken);
     }
 
-    private async Task MessageReceivedHandler(IExternalFiksIOClient client, MottattMeldingArgs eventArgs)
+    private async Task MessageReceivedHandler(
+        IExternalFiksIOClient client,
+        MottattMeldingArgs eventArgs,
+        FiksIOAmqpWatcher watcher
+    )
     {
+        var deliveryLost = watcher.DeliveryLost;
         await _delivery.WaitAsync();
         try
         {
-            if (client == _fiksIoClient && _messageReceivedHandler is { } handler)
-                await handler(new FiksIOReceivedMessage(eventArgs));
+            if (
+                client == _fiksIoClient
+                && !deliveryLost.IsCancellationRequested
+                && _messageReceivedHandler is { } handler
+            )
+                await handler(new FiksIOReceivedMessage(eventArgs) { DeliveryLost = deliveryLost, Watcher = watcher });
+        }
+        catch (Exception e)
+        {
+            _logger.LogError(e, "Fiks IO message listener failed.");
         }
         finally
         {
@@ -344,8 +404,13 @@ internal sealed class FiksIOClient : IFiksIOClient
 
             _isDisposed = true;
 
+            _messageReceivedHandler = null;
+            _watcher?.Dispose();
             if (_fiksIoClient is not null)
+            {
+                await WaitForDelivery();
                 await _fiksIoClient.DisposeAsync();
+            }
         }
         finally
         {

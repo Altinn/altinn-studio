@@ -23,10 +23,17 @@ public interface IFiksIOClient : IAsyncDisposable
     Task Reconnect();
 
     /// <summary>
-    /// Registers a listener to invoke when a message is received.
+    /// Registers a listener that receives one message at a time.
     /// </summary>
     /// <param name="listener">The event handler to register.</param>
     Task OnMessageReceived(Func<FiksIOReceivedMessage, Task> listener);
+
+    /// <summary>
+    /// Stops new calls, waits for the current listener call to finish and returns any unsettled delivery to Fiks IO.
+    /// This method must not throw.
+    /// Sending remains available. Call <see cref="OnMessageReceived"/> to subscribe again.
+    /// </summary>
+    Task PauseSubscription();
 
     /// <summary>
     /// Sends a Fiks IO message.

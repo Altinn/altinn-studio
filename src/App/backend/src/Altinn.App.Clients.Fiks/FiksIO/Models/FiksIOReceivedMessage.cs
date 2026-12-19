@@ -32,6 +32,9 @@ public sealed record FiksIOReceivedMessage
     public bool IsReceiptResponse =>
         string.IsNullOrWhiteSpace(Message.MessageType) || FiksIOConstants.IsReceiptType(Message.MessageType);
 
+    internal FiksIOAmqpWatcher? Watcher { get; init; }
+    internal CancellationToken DeliveryLost { get; init; }
+
     internal FiksIOReceivedMessage(MottattMeldingArgs mottattMeldingArgs)
     {
         Message = new FiksIOReceivedMessageContent(mottattMeldingArgs.Melding);

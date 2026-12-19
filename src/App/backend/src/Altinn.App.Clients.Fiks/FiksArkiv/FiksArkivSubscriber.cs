@@ -6,6 +6,7 @@ using Altinn.App.Clients.Fiks.FiksIO.Models;
 using Altinn.App.Core.Constants;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Process;
+using Altinn.App.Core.Internal.WorkflowEngine.Authentication;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -13,9 +14,8 @@ using Microsoft.Extensions.Logging;
 namespace Altinn.App.Clients.Fiks.FiksArkiv;
 
 /// <summary>
-/// Hosts the Fiks IO subscription: keeps the connection alive, and hands each received message to the
-/// waiting service task. Nothing else happens here — the subscriber decrypts (only possible on the live
-/// connection) and forwards.
+/// Decrypts Fiks IO replies on the live connection and forwards them to waiting service tasks.
+/// Pauses consumption while the workflow engine or the app's signing code is unavailable.
 /// </summary>
 internal sealed class FiksArkivSubscriber : BackgroundService
 {
@@ -25,9 +25,25 @@ internal sealed class FiksArkivSubscriber : BackgroundService
     private readonly IHostEnvironment _env;
     private readonly TimeProvider _timeProvider;
     private readonly IServiceScopeFactory _serviceScopeFactory;
+    private readonly WorkflowEngineReadiness _readiness;
     private CancellationToken _stoppingToken;
 
-    internal static readonly TimeSpan RedeliveryHoldLimit = TimeSpan.FromMinutes(2);
+    // Registering a hold and requesting a pause must agree on who owns the last attempt.
+    private readonly Lock _holdLock = new();
+    private ReplyHold? _hold;
+    private bool _pausing;
+
+    private sealed class ReplyHold
+    {
+        public TaskCompletionSource PauseRequested { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource<bool> Settled { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+
+    private static readonly TimeSpan _readinessInterval = TimeSpan.FromSeconds(15);
+
+    private static readonly TimeSpan _pauseWarningInterval = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan _outageHoldLimit = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan _messageFailureHoldLimit = TimeSpan.FromMinutes(2);
     private static readonly TimeSpan _firstRetryDelay = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan _maxRetryDelay = TimeSpan.FromSeconds(30);
 
@@ -36,6 +52,7 @@ internal sealed class FiksArkivSubscriber : BackgroundService
         ILogger<FiksArkivSubscriber> logger,
         IServiceScopeFactory serviceScopeFactory,
         IHostEnvironment env,
+        WorkflowEngineReadiness readiness,
         TimeProvider? timeProvider = null,
         Telemetry? telemetry = null
     )
@@ -46,6 +63,7 @@ internal sealed class FiksArkivSubscriber : BackgroundService
         _serviceScopeFactory = serviceScopeFactory;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _env = env;
+        _readiness = readiness;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -54,30 +72,20 @@ internal sealed class FiksArkivSubscriber : BackgroundService
         try
         {
             _logger.LogInformation("Fiks Arkiv Service starting");
-            await _fiksIOClient.OnMessageReceived(IncomingMessageListener);
-
-            DateTimeOffset nextIteration = GetLoopDelay();
-            DateTimeOffset nextHealthCheck = GetHealthCheckDelay();
-
-            // Keep-alive loop
+            bool resuming = false;
             while (!stoppingToken.IsCancellationRequested)
             {
-                TimeSpan delta = nextIteration - _timeProvider.GetUtcNow();
-                await Task.Delay(delta > TimeSpan.Zero ? delta : TimeSpan.Zero, _timeProvider, stoppingToken);
-
-                // Perform health check
-                if (_timeProvider.GetUtcNow() >= nextHealthCheck)
+                await SubscribeWhenReady(resuming);
+                string cause;
+                do
                 {
-                    if (await _fiksIOClient.IsHealthy() is false)
-                    {
-                        _logger.LogError("FiksIO Client is unhealthy, reconnecting.");
-                        await _fiksIOClient.Reconnect();
-                    }
+                    cause = await MonitorSubscription();
+                } while (await RequestPauseAndWaitForSettlement());
 
-                    nextHealthCheck = GetHealthCheckDelay();
-                }
-
-                nextIteration = GetLoopDelay();
+                stoppingToken.ThrowIfCancellationRequested();
+                _logger.LogWarning("Pausing the Fiks Arkiv subscription because {Cause}.", cause);
+                await PauseSubscription();
+                resuming = true;
             }
         }
         finally
@@ -85,11 +93,131 @@ internal sealed class FiksArkivSubscriber : BackgroundService
             _logger.LogInformation("Fiks Arkiv Service stopping.");
             await _fiksIOClient.DisposeAsync();
         }
+    }
 
-        return;
+    private async Task PauseSubscription()
+    {
+        TimeSpan delay = TimeSpan.FromSeconds(5);
+        while (true)
+        {
+            try
+            {
+                await _fiksIOClient.PauseSubscription();
+                return;
+            }
+            catch (Exception e)
+            {
+                // A custom client may still have a live listener. Do not subscribe again until it stops.
+                _logger.LogError(e, "Failed to pause the Fiks Arkiv subscription. Retrying in {Delay}.", delay);
+                await Task.Delay(delay, _timeProvider, _stoppingToken);
+                delay = TimeSpan.FromSeconds(Math.Min(delay.TotalSeconds * 2, 60));
+            }
+        }
+    }
 
-        DateTimeOffset GetLoopDelay() => _timeProvider.GetUtcNow() + TimeSpan.FromSeconds(1);
-        DateTimeOffset GetHealthCheckDelay() => _timeProvider.GetUtcNow() + TimeSpan.FromMinutes(10);
+    private async Task SubscribeWhenReady(bool resuming)
+    {
+        TimeSpan delay = TimeSpan.FromSeconds(5);
+        var nextWarning = _timeProvider.GetUtcNow() + _pauseWarningInterval;
+        bool waiting = resuming;
+        while (true)
+        {
+            if (waiting)
+            {
+                await Task.Delay(delay, _timeProvider, _stoppingToken);
+                delay = TimeSpan.FromSeconds(Math.Min(delay.TotalSeconds * 2, 60));
+            }
+
+            string? cause = await GetUnavailableReason();
+            if (cause is null)
+            {
+                try
+                {
+                    lock (_holdLock)
+                        _pausing = false;
+                    await _fiksIOClient.OnMessageReceived(IncomingMessageListener);
+                    if (resuming)
+                        _logger.LogInformation("Resumed the Fiks Arkiv subscription.");
+                    return;
+                }
+                catch (Exception e)
+                {
+                    _logger.LogError(e, "Failed to subscribe to Fiks Arkiv. Retrying in {Delay}.", delay);
+                    // A failed subscribe can leave an open connection with the listener already registered.
+                    lock (_holdLock)
+                        _pausing = true;
+                    await PauseSubscription();
+                    cause = $"Fiks IO subscription failed ({e.GetType().Name})";
+                }
+            }
+            else if (!waiting)
+                _logger.LogWarning("Waiting to subscribe to Fiks Arkiv because {Cause}.", cause);
+
+            waiting = true;
+            if (_timeProvider.GetUtcNow() >= nextWarning)
+            {
+                if (!resuming)
+                    _logger.LogWarning("Still waiting to subscribe to Fiks Arkiv because {Cause}.", cause);
+                else
+                    _logger.LogWarning("The Fiks Arkiv subscription is still paused because {Cause}.", cause);
+                nextWarning = _timeProvider.GetUtcNow() + _pauseWarningInterval;
+            }
+        }
+    }
+
+    private async Task<string> MonitorSubscription()
+    {
+        bool failedLastCheck = false;
+        while (true)
+        {
+            await Task.Delay(_readinessInterval, _timeProvider, _stoppingToken);
+            string? cause = await GetUnavailableReason();
+            if (cause is not null && failedLastCheck)
+                return cause;
+            failedLastCheck = cause is not null;
+
+            try
+            {
+                if (!await _fiksIOClient.IsHealthy())
+                {
+                    _logger.LogError("FiksIO Client is unhealthy, reconnecting.");
+                    await _fiksIOClient.Reconnect();
+                }
+            }
+            catch (Exception e)
+            {
+                _logger.LogError(e, "Failed to reconnect to Fiks IO.");
+                return $"Fiks IO reconnect failed ({e.GetType().Name})";
+            }
+        }
+    }
+
+    private Task<bool> RequestPauseAndWaitForSettlement()
+    {
+        lock (_holdLock)
+        {
+            _pausing = true;
+            if (_hold is null)
+                return Task.FromResult(false);
+
+            _hold.PauseRequested.SetResult();
+            return _hold.Settled.Task;
+        }
+    }
+
+    private async Task<string?> GetUnavailableReason()
+    {
+        try
+        {
+            using var scope = _serviceScopeFactory.CreateScope();
+            scope.ServiceProvider.GetRequiredService<IWorkflowCallbackSecretProvider>().GetSigningSecret();
+        }
+        catch (Exception e)
+        {
+            return $"signing is unavailable ({e.GetType().Name})";
+        }
+
+        return await _readiness.GetUnavailableReason(_stoppingToken);
     }
 
     /// <remarks>
@@ -100,7 +228,15 @@ internal sealed class FiksArkivSubscriber : BackgroundService
     /// </remarks>
     internal async Task IncomingMessageListener(FiksIOReceivedMessage message)
     {
+        lock (_holdLock)
+        {
+            if (_pausing)
+                return;
+        }
+
         Activity? mainActivity = null;
+        var hold = new ReplyHold();
+        bool settled = false;
 
         try
         {
@@ -144,13 +280,30 @@ internal sealed class FiksArkivSubscriber : BackgroundService
 
             // Turned into a verdict inside this try so the responder call stays covered: a throw from Ack in a
             // sibling catch would escape the listener.
-            (bool forwarded, bool requestRedelivery) = await ForwardWithinHoldLimit(
-                message,
-                replyAddressId,
-                mainActivity
-            );
+            var result = await ForwardWithinHoldLimit(message, replyAddressId, mainActivity, hold);
+            if (message.DeliveryLost.IsCancellationRequested)
+            {
+                _logger.LogInformation(
+                    "Fiks Arkiv reply {MessageId} went back to Fiks IO when the channel or connection closed.",
+                    message.Message.MessageId
+                );
+                return;
+            }
 
-            if (requestRedelivery)
+            // An ack or reject frees the prefetch slot. RabbitMQ can then deliver the next reply
+            // before the channel closes, counting a return for that reply instead.
+            if (result == Delivery.Unsettled)
+            {
+                if (message.Watcher?.RetirementReason is { } reason)
+                    _logger.LogInformation(
+                        "Leaving Fiks Arkiv reply {MessageId} unsettled because {Reason}.",
+                        message.Message.MessageId,
+                        reason
+                    );
+                return;
+            }
+
+            if (result == Delivery.RequiresRedelivery)
             {
                 await message.Responder.RejectWithRequeue();
                 return;
@@ -158,7 +311,8 @@ internal sealed class FiksArkivSubscriber : BackgroundService
 
             await message.Responder.Ack();
 
-            if (forwarded)
+            settled = true;
+            if (result == Delivery.Forwarded)
                 _logger.LogInformation("Message {MessageId} forwarded successfully", message.Message.MessageId);
         }
         catch (Exception e)
@@ -177,23 +331,44 @@ internal sealed class FiksArkivSubscriber : BackgroundService
         }
         finally
         {
+            lock (_holdLock)
+            {
+                if (_hold == hold)
+                {
+                    // The next reply can arrive as soon as we ack, before the monitor runs again.
+                    _hold = null;
+                    if (settled && hold.PauseRequested.Task.IsCompleted)
+                        _pausing = false;
+                    hold.Settled.SetResult(settled);
+                }
+            }
             mainActivity?.Dispose();
         }
     }
 
-    /// <summary>
-    /// Fiks IO counts every redelivery and dead-letters the message after a few, telling the archive delivery
-    /// failed, so a failure that may pass is waited out here first: it is retried with backoff until
-    /// <see cref="RedeliveryHoldLimit"/>, and only then is the message handed back. Besides the forwarder's
-    /// redeliverable outcomes, that covers reading the message in production: a Dokumentlager download can fail
-    /// for a moment, and a private key that does not match is fixed by a redeploy.
-    /// </summary>
-    private async Task<(bool Forwarded, bool RequestRedelivery)> ForwardWithinHoldLimit(
+    private enum Delivery
+    {
+        Forwarded,
+        Undeliverable,
+        RequiresRedelivery,
+        Unsettled,
+    }
+
+    // Each return counts toward Fiks IO's delivery limit. A problem with one reply, such as a
+    // failed Dokumentlager download, should hold up the queue for less time than a shared outage.
+    private async Task<Delivery> ForwardWithinHoldLimit(
         FiksIOReceivedMessage message,
         Guid replyAddressId,
-        Activity? activity
+        Activity? activity,
+        ReplyHold hold
     )
     {
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(
+            _stoppingToken,
+            message.DeliveryLost,
+            message.Watcher?.Retiring ?? default
+        );
+        bool finalAttempt = false;
         TimeSpan held = TimeSpan.Zero;
         TimeSpan backoff = _firstRetryDelay;
 
@@ -201,11 +376,16 @@ internal sealed class FiksArkivSubscriber : BackgroundService
         {
             try
             {
+                if (cancellation.IsCancellationRequested)
+                    return Delivery.Unsettled;
                 await ForwardReply(message, replyAddressId);
-                return (true, false);
+                return Delivery.Forwarded;
             }
             catch (Exception e)
             {
+                if (message.DeliveryLost.IsCancellationRequested)
+                    return Delivery.Unsettled;
+
                 activity?.Errored(e);
                 var forwardFailure = e as ServiceTaskReplyForwardException;
 
@@ -218,42 +398,71 @@ internal sealed class FiksArkivSubscriber : BackgroundService
                         forwardFailure.Outcome,
                         e.Message
                     );
-                    return (false, false);
+                    return Delivery.Undeliverable;
                 }
+
+                if (finalAttempt || cancellation.IsCancellationRequested)
+                    return Delivery.Unsettled;
 
                 if (forwardFailure is null && !_env.IsProduction())
                     throw;
 
-                string reason = forwardFailure?.Outcome.ToString() ?? e.GetType().Name;
-                TimeSpan remaining = RedeliveryHoldLimit - held;
-                TimeSpan delay = backoff < remaining ? backoff : remaining;
-                if (delay <= TimeSpan.Zero || _stoppingToken.IsCancellationRequested)
+                lock (_holdLock)
                 {
+                    if (_pausing && _hold != hold)
+                        return Delivery.Unsettled;
+                    _hold = hold;
+                }
+
+                bool outage =
+                    forwardFailure?.Outcome
+                    is ServiceTaskReplyForwardOutcome.EngineUnavailable
+                        or ServiceTaskReplyForwardOutcome.SigningUnavailable;
+                string reason = forwardFailure?.Outcome.ToString() ?? e.GetType().Name;
+                TimeSpan remaining = (outage ? _outageHoldLimit : _messageFailureHoldLimit) - held;
+                TimeSpan delay = backoff < remaining ? backoff : remaining;
+                var pause = hold.PauseRequested.Task;
+                if (!pause.IsCompleted)
+                {
+                    if (delay <= TimeSpan.Zero)
+                    {
+                        _logger.LogWarning(
+                            e,
+                            "Could not forward Fiks Arkiv message {MessageId} ({Reason}) within {HeldFor}. Requesting redelivery.",
+                            message.Message.MessageId,
+                            reason,
+                            held
+                        );
+                        return Delivery.RequiresRedelivery;
+                    }
+
                     _logger.LogWarning(
                         e,
-                        "Could not forward Fiks Arkiv message {MessageId} ({Reason}) within {HeldFor}. Requesting redelivery.",
+                        "Could not forward Fiks Arkiv message {MessageId} ({Reason}). Retrying in {RetryDelay}.",
                         message.Message.MessageId,
                         reason,
-                        held
+                        delay
                     );
-                    return (false, true);
+                    await Task.WhenAny(pause, Task.Delay(delay, _timeProvider, cancellation.Token));
                 }
 
-                _logger.LogWarning(
-                    e,
-                    "Could not forward Fiks Arkiv message {MessageId} ({Reason}). Retrying in {RetryDelay}.",
-                    message.Message.MessageId,
-                    reason,
-                    delay
-                );
-
-                try
+                if (pause.IsCompleted)
                 {
-                    await Task.Delay(delay, _timeProvider, _stoppingToken);
-                }
-                catch (OperationCanceledException) when (_stoppingToken.IsCancellationRequested)
-                {
-                    return (false, true);
+                    try
+                    {
+                        // Give the other replicas a full readiness check to stop consuming before this
+                        // delivery goes back to the shared queue and can cost another counted return.
+                        await Task.Delay(
+                            _readinessInterval + WorkflowEngineReadiness.Timeout,
+                            _timeProvider,
+                            cancellation.Token
+                        );
+                        finalAttempt = true;
+                    }
+                    catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+                    {
+                        return Delivery.Unsettled;
+                    }
                 }
 
                 held += delay;

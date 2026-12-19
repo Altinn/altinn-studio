@@ -263,6 +263,88 @@ public class FiksIOClientTest
     }
 
     [Fact]
+    public async Task PausedSubscription_IgnoresLateCancellationFromTheRetiredClient()
+    {
+        await using var fixture = TestFixture.Create(services => services.AddFiksIOClient());
+        await PauseAfterSubscribing(fixture);
+        var watcher = FirstWatcher(fixture);
+
+        await watcher.HandleBasicChannelCancel("retired");
+        await watcher.Recovery.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Single(fixture.FiksIOClientFactoryMock.Invocations);
+    }
+
+    [Fact]
+    public async Task PausedSubscription_AllowsSendingWithoutConsuming()
+    {
+        await using var fixture = TestFixture.Create(services => services.AddFiksIOClient());
+        var sender = await PauseAfterSubscribing(fixture);
+        var (request, response) = MessageRequestAndResponseFactory();
+        sender
+            .Setup(x => x.Send(It.IsAny<MeldingRequest>(), It.IsAny<IList<IPayload>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(response);
+
+        var sent = await fixture.FiksIOClient.SendMessage(request);
+
+        Assert.Equal(response.MeldingId, sent.MessageId);
+        sender.Verify(x => x.NewSubscriptionAsync(It.IsAny<Func<MottattMeldingArgs, Task>>(), null), Times.Never);
+    }
+
+    [Fact]
+    public async Task PausedSubscription_ReconnectDoesNotSubscribe()
+    {
+        await using var fixture = TestFixture.Create(services => services.AddFiksIOClient());
+        var replacement = await PauseAfterSubscribing(fixture);
+
+        await fixture.FiksIOClient.Reconnect();
+
+        replacement.Verify(x => x.NewSubscriptionAsync(It.IsAny<Func<MottattMeldingArgs, Task>>(), null), Times.Never);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Resume_OnlyReusesAnOpenConnection(bool open)
+    {
+        await using var fixture = TestFixture.Create(services => services.AddFiksIOClient());
+        var sender = await PauseAfterSubscribing(fixture);
+        await fixture.FiksIOClient.InitializeFiksIOClient();
+        sender.Setup(x => x.IsOpenAsync()).ReturnsAsync(open);
+        var replacement = new Mock<KS.Fiks.IO.Client.IFiksIOClient>();
+        fixture
+            .FiksIOClientFactoryMock.Setup(x =>
+                x.CreateClient(It.IsAny<ExternalFiksIOConfiguration>(), It.IsAny<IAmqpWatcher>())
+            )
+            .ReturnsAsync(replacement.Object);
+
+        await fixture.FiksIOClient.OnMessageReceived(_ => Task.CompletedTask);
+
+        sender.Verify(
+            x => x.NewSubscriptionAsync(It.IsAny<Func<MottattMeldingArgs, Task>>(), null),
+            open ? Times.Once : Times.Never
+        );
+        replacement.Verify(
+            x => x.NewSubscriptionAsync(It.IsAny<Func<MottattMeldingArgs, Task>>(), null),
+            open ? Times.Never : Times.Once
+        );
+    }
+
+    private static async Task<Mock<KS.Fiks.IO.Client.IFiksIOClient>> PauseAfterSubscribing(TestFixture fixture)
+    {
+        var next = new Mock<KS.Fiks.IO.Client.IFiksIOClient>();
+        fixture
+            .FiksIOClientFactoryMock.SetupSequence(x =>
+                x.CreateClient(It.IsAny<ExternalFiksIOConfiguration>(), It.IsAny<IAmqpWatcher>())
+            )
+            .ReturnsAsync(Mock.Of<KS.Fiks.IO.Client.IFiksIOClient>())
+            .ReturnsAsync(next.Object);
+        await fixture.FiksIOClient.OnMessageReceived(_ => Task.CompletedTask);
+        await fixture.FiksIOClient.PauseSubscription();
+        return next;
+    }
+
+    [Fact]
     public async Task SendMessage_WithValidRequest_ReturnsSuccessResponse()
     {
         // Arrange
@@ -431,6 +513,83 @@ public class FiksIOClientTest
     }
 
     [Fact]
+    public async Task ChannelShutdown_SkipsADeliveryQueuedBehindTheRunningListener()
+    {
+        await using var fixture = TestFixture.Create(services => services.AddFiksIOClient());
+        var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int calls = 0;
+        var deliver = await Subscribe(
+            fixture,
+            async message =>
+            {
+                calls++;
+                await message.Responder.Ack();
+                await finish.Task;
+            }
+        );
+
+        await deliver();
+        await deliver();
+        await FirstWatcher(fixture)
+            .HandleChannelShutdown(
+                this,
+                new ShutdownEventArgs(RabbitMQ.Client.ShutdownInitiator.Peer, 320, "channel closed")
+            );
+        finish.SetResult();
+        await fixture.FiksIOClient.WaitForDelivery().WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(1, calls);
+    }
+
+    [Fact]
+    public async Task Dispose_IgnoresLateDeliveries()
+    {
+        await using var fixture = TestFixture.Create(services => services.AddFiksIOClient());
+        var listener = new Mock<Func<FiksIOReceivedMessage, Task>>();
+        var deliver = await Subscribe(fixture, listener.Object);
+        await fixture.FiksIOClient.DisposeAsync();
+
+        await deliver();
+        await fixture.FiksIOClient.WaitForDelivery().WaitAsync(TimeSpan.FromSeconds(5));
+        listener.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task ListenerFailure_IsLoggedAfterTheDispatcherReturns()
+    {
+        var logger = new Mock<ILogger<FiksIOClient>>();
+        await using var fixture = TestFixture.Create(services =>
+        {
+            services.AddFiksIOClient();
+            services.AddSingleton(logger.Object);
+        });
+        var pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var deliver = await Subscribe(fixture, _ => pending.Task);
+
+        await deliver();
+        pending.SetException(new IOException());
+        await fixture.FiksIOClient.WaitForDelivery().WaitAsync(TimeSpan.FromSeconds(5));
+        logger.Verify(
+            TestHelpers.MatchLogEntry(LogLevel.Error, "Fiks IO message listener failed", logger.Object),
+            Times.Once
+        );
+    }
+
+    private static async Task<Func<Task>> Subscribe(TestFixture fixture, Func<FiksIOReceivedMessage, Task> listener)
+    {
+        var client = new Mock<KS.Fiks.IO.Client.IFiksIOClient>();
+        fixture
+            .FiksIOClientFactoryMock.Setup(x =>
+                x.CreateClient(It.IsAny<ExternalFiksIOConfiguration>(), It.IsAny<IAmqpWatcher>())
+            )
+            .ReturnsAsync(client.Object);
+        await fixture.FiksIOClient.OnMessageReceived(listener);
+        var handler = Assert.IsType<Func<MottattMeldingArgs, Task>>(client.Invocations.Single().Arguments[0]);
+        return () =>
+            handler(new MottattMeldingArgs(Mock.Of<IMottattMelding>(), Mock.Of<ISvarSender>()))
+                .WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
     public async Task Reconnect_WaitsForTheCurrentDeliveryAndIgnoresLateDeliveriesFromTheRetiredClient()
     {
         await using var fixture = TestFixture.Create(services => services.AddFiksIOClient());
@@ -466,6 +625,75 @@ public class FiksIOClientTest
         first.Verify(x => x.DisposeAsync(), Times.Once);
         await handler(args);
         responder.Verify(x => x.AckAsync(), Times.Once);
+    }
+
+    [Fact]
+    public async Task PausedSubscription_KeepsAReplacementWaitingForAHeldReplyFromSubscribing()
+    {
+        await using var fixture = TestFixture.Create(services => services.AddFiksIOClient());
+        var first = new Mock<KS.Fiks.IO.Client.IFiksIOClient>();
+        var replacement = new Mock<KS.Fiks.IO.Client.IFiksIOClient>();
+        fixture
+            .FiksIOClientFactoryMock.SetupSequence(x =>
+                x.CreateClient(It.IsAny<ExternalFiksIOConfiguration>(), It.IsAny<IAmqpWatcher>())
+            )
+            .ReturnsAsync(first.Object)
+            .ReturnsAsync(replacement.Object);
+        var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await fixture.FiksIOClient.OnMessageReceived(async _ => await finish.Task);
+        var handler = Assert.IsType<Func<MottattMeldingArgs, Task>>(first.Invocations.Single().Arguments[0]);
+        var delivery = handler(new MottattMeldingArgs(Mock.Of<IMottattMelding>(), Mock.Of<ISvarSender>()));
+
+        var reconnect = fixture.FiksIOClient.Reconnect();
+        var pause = fixture.FiksIOClient.PauseSubscription();
+        finish.SetResult();
+
+        await Task.WhenAll(delivery, reconnect, pause).WaitAsync(TimeSpan.FromSeconds(10));
+        replacement.Verify(
+            x =>
+                x.NewSubscriptionAsync(
+                    It.IsAny<Func<MottattMeldingArgs, Task>>(),
+                    It.IsAny<Func<ConsumerEventArgs, Task>>()
+                ),
+            Times.Never
+        );
+        replacement.Verify(x => x.DisposeAsync(), Times.Once);
+    }
+
+    [Fact]
+    public async Task SendMessage_ThatReconnectsWhileAReplyIsHeld_StopsWaitingWhenCancelled()
+    {
+        await using var fixture = TestFixture.Create(services => services.AddFiksIOClient());
+        var first = new Mock<KS.Fiks.IO.Client.IFiksIOClient>();
+        first.Setup(x => x.IsOpenAsync()).ReturnsAsync(false);
+        fixture
+            .FiksIOClientFactoryMock.SetupSequence(x =>
+                x.CreateClient(It.IsAny<ExternalFiksIOConfiguration>(), It.IsAny<IAmqpWatcher>())
+            )
+            .ReturnsAsync(first.Object)
+            .ReturnsAsync(Mock.Of<KS.Fiks.IO.Client.IFiksIOClient>());
+        var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await fixture.FiksIOClient.OnMessageReceived(async _ => await finish.Task);
+        var handler = Assert.IsType<Func<MottattMeldingArgs, Task>>(
+            first
+                .Invocations.Single(i => i.Method.Name == nameof(KS.Fiks.IO.Client.IFiksIOClient.NewSubscriptionAsync))
+                .Arguments[0]
+        );
+        var delivery = handler(new MottattMeldingArgs(Mock.Of<IMottattMelding>(), Mock.Of<ISvarSender>()));
+        var (request, _) = MessageRequestAndResponseFactory();
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(200));
+        try
+        {
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                fixture.FiksIOClient.SendMessage(request, cancellation.Token).WaitAsync(TimeSpan.FromSeconds(5))
+            );
+        }
+        finally
+        {
+            finish.SetResult();
+        }
+
+        await delivery.WaitAsync(TimeSpan.FromSeconds(10));
     }
 
     [Fact]
