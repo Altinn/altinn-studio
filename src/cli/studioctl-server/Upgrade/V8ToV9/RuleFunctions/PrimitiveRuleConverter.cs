@@ -390,7 +390,9 @@ internal sealed partial class PrimitiveRuleConverter(IReadOnlyDictionary<string,
         decimal number;
         try
         {
-            number = System.Convert.ToDecimal(literal.Value, CultureInfo.InvariantCulture);
+            number = literal.Value is double value
+                ? DoubleToDecimal(value)
+                : System.Convert.ToDecimal(literal.Value, CultureInfo.InvariantCulture);
         }
         catch (OverflowException)
         {
@@ -400,6 +402,21 @@ internal sealed partial class PrimitiveRuleConverter(IReadOnlyDictionary<string,
         return number == decimal.Truncate(number)
             ? number.ToString("0", CultureInfo.InvariantCulture)
             : number.ToString(CultureInfo.InvariantCulture) + "m";
+    }
+
+    // Converts through the shortest text that reads back to the same double, so that 0.1 becomes 0.1m and not the
+    // decimal expansion of its binary value, 0.1000000000000000055511151231m, which the conversion in .NET gives.
+    // This matches ExpressionValue.DoubleToDecimal in App.Core.
+    private static decimal DoubleToDecimal(double value)
+    {
+        if (!double.IsFinite(value))
+        {
+            throw new OverflowException($"{value} cannot be represented as a decimal");
+        }
+
+        Span<char> text = stackalloc char[32];
+        value.TryFormat(text, out int length, provider: CultureInfo.InvariantCulture);
+        return decimal.Parse(text[..length], NumberStyles.Float, CultureInfo.InvariantCulture);
     }
 
     private static Value Length(Value value) =>
