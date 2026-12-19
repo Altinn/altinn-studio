@@ -4,6 +4,8 @@ using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Constants;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Auth;
+using Altinn.App.Core.Features.Notifications;
+using Altinn.App.Core.Features.Notifications.Future;
 using Altinn.App.Core.Features.Process;
 using Altinn.App.Core.Infrastructure.Clients.Secrets;
 using Altinn.App.Core.Internal.App;
@@ -28,6 +30,7 @@ using Altinn.Platform.Profile.Models;
 using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Moq;
@@ -73,10 +76,15 @@ public class ProcessNextRequestFactoryTests
         var sp = services.BuildServiceProvider();
         var appImplFactory = sp.GetRequiredService<AppImplementationFactory>();
 
-        // Only ExecuteServiceTask declares a per-command default (tier 2) today; the rest fall back to
-        // the engine's global defaults, so this minimal set is enough to exercise resolution in tests.
+        // Only these commands declare a per-command default (tier 2); the rest fall back to the engine's global
+        // defaults, so this set is enough to exercise resolution in tests.
         var stepOptionsResolver = new ProcessStepOptionsResolver([
             new ExecuteServiceTask(appImplFactory, TestMailboxDeliveryEnvelope.Create()),
+            new AwaitNotificationDelivery(
+                Mock.Of<INotificationShipmentClient>(),
+                Mock.Of<INotificationService>(),
+                NullLogger<AwaitNotificationDelivery>.Instance
+            ),
         ]);
 
         var authContextMock = new Mock<IAuthenticationContext>();
@@ -2516,7 +2524,7 @@ public class ProcessNextRequestFactoryTests
     }
 
     [Fact]
-    public async Task Create_InstantiationWithNotification_EmitsOneSingleStepAuxiliaryWorkflowPerCommand()
+    public async Task Create_InstantiationWithNotification_EmitsOneAuxiliaryWorkflowPerOutcome()
     {
         // Arrange
         var factory = CreateFactory();
@@ -2533,19 +2541,25 @@ public class ProcessNextRequestFactoryTests
             notification: notification
         );
 
-        // Assert - the auxiliary steps are independent outcomes: each rides its own single-step
-        // auxiliary workflow so a dead-lettered event registration cannot starve the notification behind it.
+        // Assert - the auxiliary outcomes are independent: each rides its own auxiliary workflow so a
+        // dead-lettered event registration cannot starve the notification behind it. The notification's
+        // delivery check follows its send in the same workflow, where it reads the shipment the send recorded.
         Assert.Single(bundle.Request.Workflows);
         List<WorkflowRequest> siblings = ExtractAuxiliaryWorkflows(bundle);
         Assert.Equal(
-            [MovedToAltinnEvent.Key, InstanceCreatedAltinnEvent.Key, NotifyInstanceOwnerOnInstantiation.Key],
-            siblings.SelectMany(ExtractCommandKeys).ToList()
+            [
+                [MovedToAltinnEvent.Key],
+                [InstanceCreatedAltinnEvent.Key],
+                [NotifyInstanceOwnerOnInstantiation.Key, AwaitNotificationDelivery.Key],
+            ],
+            siblings.Select(ExtractCommandKeys)
         );
+        // Without its own budget the check would get the engine's one-day default and give up early.
+        Assert.Equal(AwaitNotificationDelivery.WaitBudget, siblings[2].Steps[1].Command.WaitBudget);
         Assert.All(
             siblings,
             sibling =>
             {
-                Assert.Single(sibling.Steps);
                 Assert.False(sibling.IsHead);
                 Assert.False(sibling.DependsOnHeads);
                 Assert.Null(sibling.DependsOn);
