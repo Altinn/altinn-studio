@@ -6,6 +6,7 @@ public static class AdminAuditActions
     public const string ResumeWorkflow = "resume_workflow";
     public const string NudgeWorkflow = "nudge_workflow";
     public const string FailWorkflow = "fail_workflow";
+    public const string ResumeFailedWorkflows = "resume_failed_workflows";
 }
 
 public static class AdminAuditStatuses

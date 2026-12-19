@@ -26,6 +26,7 @@ const failingGuid = '8b1d4f2c-9e77-4a55-b0aa-1c2d3e4f5061';
 const collectionsUrl = (url: string) => url.includes('/collections');
 const discoveryUrl = (url: string) => collectionsUrl(url) && url.includes('failures=');
 const workflowEngineUrl = (url: string) => url.includes('/workflows/');
+const failureGroupsUrl = (url: string) => url.endsWith('/workflows/failures');
 
 /** The app libraries' version the running app reports; `null` for an app that does not answer. */
 type MockOptions = { appLibVersion?: string | null };
@@ -54,6 +55,26 @@ const mockRequests = ({ appLibVersion = '9.0.0.175' }: MockOptions = {}) => {
     }
     if (collectionsUrl(url)) {
       return null;
+    }
+    if (failureGroupsUrl(url)) {
+      return {
+        evaluatedAt: '2026-11-30T10:00:00Z',
+        groups: [
+          {
+            stepOperationId: 'ExecuteServiceTask: 2',
+            stepLabels: { stepName: 'SendToArchive' },
+            httpStatusCode: 500,
+            errorType: 'System.NullReferenceException',
+            count: 1,
+            firstFailedAt: '2026-11-30T09:00:00Z',
+            lastFailedAt: '2026-11-30T09:00:00Z',
+            sampleWorkflowId: 'aaaa1111-2222-4333-8444-555566667777',
+            sampleCollectionKey: failingGuid,
+            messageVariantCount: 1,
+            messageVariants: [],
+          },
+        ],
+      };
     }
     if (url.includes('/process-metadata')) {
       return [];
@@ -93,12 +114,8 @@ describe('InstancesSection', () => {
 
     expect(await screen.findByRole('link', { name: instanceGuid })).toBeInTheDocument();
     expect(problemsTab()).toBeInTheDocument();
-    expect(
-      vi
-        .mocked(get)
-        .mock.calls.map(([url]) => url as string)
-        .some(discoveryUrl),
-    ).toBe(false);
+    expect(requestedUrls().some(discoveryUrl)).toBe(false);
+    expect(requestedUrls().some(failureGroupsUrl)).toBe(false);
   });
 
   it('runs the discovery read only once the problems view is selected', async () => {
@@ -110,6 +127,7 @@ describe('InstancesSection', () => {
     await user.click(problemsTab());
 
     expect(await screen.findByRole('link', { name: failingGuid })).toBeInTheDocument();
+    expect(await screen.findByRole('cell', { name: 'SendToArchive' })).toBeInTheDocument();
     await waitFor(() =>
       expect(
         vi

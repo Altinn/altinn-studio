@@ -288,6 +288,60 @@ public class RuntimeGatewayClientWorkflowsTests
     }
 
     [Fact]
+    public async Task GetWorkflowFailureGroupsAsync_SendsTheWindowInUtc()
+    {
+        using var response = await _client.GetWorkflowFailureGroupsAsync(
+            Org,
+            App,
+            s_environment,
+            failedFrom: null,
+            failedBefore: new DateTimeOffset(2026, 11, 30, 11, 0, 0, TimeSpan.FromHours(1)),
+            CancellationToken.None
+        );
+
+        AssertRequest(
+            HttpMethod.Get,
+            $"{WorkflowsBasePath}/workflows/failures?failedBefore=2026-11-30T10%3A00%3A00.0000000%2B00%3A00"
+        );
+    }
+
+    [Fact]
+    public async Task ResumeFailedWorkflowsAsync_PostsTheGroupAsJson()
+    {
+        using var response = await _client.ResumeFailedWorkflowsAsync(
+            Org,
+            App,
+            s_environment,
+            new ResumeFailedWorkflowsRequest
+            {
+                StepOperationId = "ExecuteServiceTask: 2",
+                StepLabels = new Dictionary<string, string> { ["stepName"] = "SendToArchive" },
+                HttpStatusCode = 500,
+                NormalizedMessage = "Archive answered 503 for instance */*",
+                FailedBefore = new DateTimeOffset(2026, 11, 30, 10, 0, 0, TimeSpan.Zero),
+                Limit = 5,
+            },
+            CancellationToken.None
+        );
+
+        AssertRequest(HttpMethod.Post, $"{WorkflowsBasePath}/workflows/resume");
+        Assert.Equal("application/json", _capturedRequest.Content.Headers.ContentType.MediaType);
+        using var body = System.Text.Json.JsonDocument.Parse(_capturedBody);
+        Assert.Equal("ExecuteServiceTask: 2", body.RootElement.GetProperty("stepOperationId").GetString());
+        Assert.Equal("SendToArchive", body.RootElement.GetProperty("stepLabels").GetProperty("stepName").GetString());
+        Assert.Equal(500, body.RootElement.GetProperty("httpStatusCode").GetInt32());
+        Assert.Equal(5, body.RootElement.GetProperty("limit").GetInt32());
+        Assert.Equal(
+            "Archive answered 503 for instance */*",
+            body.RootElement.GetProperty("normalizedMessage").GetString()
+        );
+        Assert.Equal(
+            new DateTimeOffset(2026, 11, 30, 10, 0, 0, TimeSpan.Zero),
+            body.RootElement.GetProperty("failedBefore").GetDateTimeOffset()
+        );
+    }
+
+    [Fact]
     public async Task WorkflowRequests_ReturnNonSuccessResponsesInsteadOfThrowing()
     {
         _messageHandlerMock.Reset();

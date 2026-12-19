@@ -47,6 +47,7 @@ internal static class HandleWorkflows
     ];
     private static readonly string[] _workflowGetQueryKeys = ["includeState"];
     private static readonly string[] _resumeQueryKeys = ["cascade"];
+    private static readonly string[] _failureGroupQueryKeys = ["failedFrom", "failedBefore"];
     private static readonly string[] _noQueryKeys = [];
 
     internal static Task<IResult> ListCollections(
@@ -220,6 +221,66 @@ internal static class HandleWorkflows
         );
     }
 
+    internal static Task<IResult> ListFailureGroups(
+        string app,
+        [FromQuery] string? failedFrom,
+        [FromQuery] string? failedBefore,
+        HttpContext httpContext,
+        IOptionsMonitor<GatewayContext> gatewayContext,
+        WorkflowEngineClient engineClient,
+        ILoggerFactory loggerFactory,
+        CancellationToken cancellationToken
+    )
+    {
+        var query = new QueryBuilder();
+        AddIfPresent(query, "failedFrom", failedFrom);
+        AddIfPresent(query, "failedBefore", failedBefore);
+
+        return ForwardToEngine(
+            HttpMethod.Get,
+            httpContext,
+            app,
+            "/workflows/failures",
+            _failureGroupQueryKeys,
+            query,
+            gatewayContext,
+            engineClient,
+            loggerFactory,
+            audit: null,
+            cancellationToken
+        );
+    }
+
+    internal static async Task<IResult> ResumeFailedWorkflows(
+        string app,
+        [FromBody] ResumeFailedWorkflowsRequest request,
+        HttpContext httpContext,
+        IOptionsMonitor<GatewayContext> gatewayContext,
+        WorkflowEngineClient engineClient,
+        ILoggerFactory loggerFactory,
+        CancellationToken cancellationToken
+    )
+    {
+        // The body is rebuilt from the fields the route accepts, so nothing else a caller sends
+        // reaches the engine. Their values are the engine's to judge.
+        using var content = JsonContent.Create(request, AppJsonSerializerContext.Default.ResumeFailedWorkflowsRequest);
+
+        return await ForwardToEngine(
+            HttpMethod.Post,
+            httpContext,
+            app,
+            "/workflows/resume",
+            _noQueryKeys,
+            query: null,
+            gatewayContext,
+            engineClient,
+            loggerFactory,
+            audit: new AuditContext(httpContext.User, "bulk resume", WorkflowId: null, FailureGroup: request),
+            cancellationToken,
+            content
+        );
+    }
+
     internal static Task<IResult> NudgeWorkflow(
         string app,
         Guid workflowId,
@@ -292,8 +353,16 @@ internal static class HandleWorkflows
         );
     }
 
-    /// <summary>Caller identity and verb for the audit line emitted on mutations.</summary>
-    private sealed record AuditContext(ClaimsPrincipal User, string Verb, Guid WorkflowId);
+    /// <summary>
+    /// Caller identity, verb and target for the audit line emitted on mutations. The target is one
+    /// workflow, or for a bulk resume the failure group the caller selected.
+    /// </summary>
+    private sealed record AuditContext(
+        ClaimsPrincipal User,
+        string Verb,
+        Guid? WorkflowId,
+        ResumeFailedWorkflowsRequest? FailureGroup = null
+    );
 
     private static async Task<IResult> ForwardToEngine(
         HttpMethod method,
@@ -404,6 +473,28 @@ internal static class HandleWorkflows
         var clientId = audit.User.FindFirst("client_id")?.Value ?? "unknown";
         var consumer = audit.User.FindFirst("consumer")?.Value ?? "unknown";
 
+        if (audit.FailureGroup is { } group)
+        {
+            // The labels, the error type and the message that select the group stay out of the
+            // line: they come from the app and its errors, which can hold personal data.
+            loggerFactory
+                .CreateLogger(AuditLoggerCategory)
+                .LogInformation(
+                    "Workflow mutation: {Verb} of at most {Limit} workflows that failed before {FailedBefore} in failure group {FailureGroupId} on step {StepOperationId} (HTTP status: {HttpStatusCode}) in namespace {Namespace} by Maskinporten client {ClientId} (consumer: {Consumer}), outcome: {Outcome}",
+                    audit.Verb,
+                    group.Limit,
+                    group.FailedBefore,
+                    FailureGroupId.Of(group),
+                    OnOneLine(group.StepOperationId),
+                    group.HttpStatusCode,
+                    engineNamespace,
+                    clientId,
+                    consumer,
+                    outcome
+                );
+            return;
+        }
+
         loggerFactory
             .CreateLogger(AuditLoggerCategory)
             .LogInformation(
@@ -416,6 +507,10 @@ internal static class HandleWorkflows
                 outcome
             );
     }
+
+    /// <summary>Caller text for a log line: control characters would let it forge another line.</summary>
+    private static string? OnOneLine(string? value) =>
+        value is null ? null : string.Concat(value.Select(character => char.IsControl(character) ? ' ' : character));
 
     private static void AddAll(QueryBuilder query, string name, string[]? values)
     {

@@ -31,8 +31,8 @@ const LIFECYCLE_TEXT: Record<string, string> = {
  * Every other step keeps the name of its command.
  */
 export function stepDisplayName(
-  step: WorkflowStepStatus,
-  workflow: WorkflowStatus,
+  step: Pick<WorkflowStepStatus, 'operationId' | 'labels'>,
+  workflow: Pick<WorkflowStatus, 'operationId' | 'labels'>,
   t: TFunction,
   taskNameOf: (elementId: string) => string = (elementId) => elementId,
 ): string {

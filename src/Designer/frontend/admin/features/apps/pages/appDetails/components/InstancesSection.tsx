@@ -4,6 +4,7 @@ import { useQueryParamState } from 'admin/features/apps/hooks/useQueryParamState
 import { useAppUsesWorkflowEngine } from 'admin/features/apps/hooks/useAppUsesWorkflowEngine';
 import { Instances } from 'admin/features/apps/pages/instances/Instances';
 import { WorkflowProblems } from 'admin/features/apps/pages/workflowProblems/WorkflowProblems';
+import { WorkflowFailureGroups } from 'admin/features/apps/pages/workflowProblems/WorkflowFailureGroups';
 
 import classes from './InstancesSection.module.css';
 
@@ -61,7 +62,10 @@ const InstancesWithWorkflowProblems = ({ org, environment, app }: InstancesSecti
           {/* Mounted only while selected: the discovery read is a separate engine query and should
               not fire just because the app page was opened. */}
           {activeTab === PROBLEMS_TAB && (
-            <WorkflowProblems org={org} environment={environment} app={app} />
+            <>
+              <WorkflowFailureGroups org={org} environment={environment} app={app} />
+              <WorkflowProblems org={org} environment={environment} app={app} />
+            </>
           )}
         </StudioTabs.Panel>
       </StudioTabs>

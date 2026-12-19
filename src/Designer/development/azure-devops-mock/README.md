@@ -47,8 +47,8 @@ test metric charts and monitoring failures.
 
 ## Workflow engine and instances from the studioctl environment
 
-The admin app's workflow views (health column, drill-down, "instances with problems", retry,
-run-now and give-up) reach the runtime gateway through the app cluster address, which in compose is this
+The admin app's workflow views (health column, drill-down, "instances with problems", failures by
+cause with their bulk retry, retry, run-now and give-up) reach the runtime gateway through the app cluster address, which in compose is this
 mock. The mock plays the gateway's part and forwards those routes to the workflow engine that
 `studioctl env up` runs on the host, through the localtest ingress
 (`host.docker.internal:8000`, `Host: workflow-engine.local.altinn.cloud`). Nothing to enable:

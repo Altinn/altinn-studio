@@ -44,6 +44,31 @@ public interface IAdminAuditLogger
     );
 
     /// <summary>
+    /// Durably records that the authenticated user asked the workflow engine to act on many workflows
+    /// of an app at once, before the request is sent. <paramref name="details"/> is a JSON object as
+    /// text that says which workflows were asked for. Returns the id of the audit log entry.
+    /// </summary>
+    Task<long> LogWorkflowBulkActionRequestedAsync(
+        string org,
+        string env,
+        string app,
+        string action,
+        string details,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>
+    /// Marks a previously recorded bulk workflow action as completed or failed, and records what the
+    /// engine answered: <paramref name="outcome"/>, a JSON object as text.
+    /// </summary>
+    Task LogWorkflowBulkActionOutcomeAsync(
+        long entryId,
+        bool succeeded,
+        string outcome,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>
     /// Marks a previously recorded workflow action as completed: the engine accepted it.
     /// </summary>
     Task LogWorkflowActionCompletedAsync(long entryId, CancellationToken cancellationToken = default);
