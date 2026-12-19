@@ -1,5 +1,4 @@
 using System.Diagnostics.CodeAnalysis;
-using System.Reflection;
 using Altinn.App.Core.Extensions;
 using Altinn.Platform.Profile.Models;
 using Altinn.Platform.Register.Models;
@@ -15,11 +14,6 @@ namespace Altinn.App.Core.Helpers;
 /// </summary>
 internal static class NationalIdentityNumberMasking
 {
-    // The properties we copy when cloning. Cached once per type so we don't reflect on every call.
-    private static readonly PropertyInfo[] _partyProperties = CopyableProperties(typeof(Party));
-    private static readonly PropertyInfo[] _personProperties = CopyableProperties(typeof(Person));
-    private static readonly PropertyInfo[] _userProfileProperties = CopyableProperties(typeof(UserProfile));
-
     /// <summary>
     /// Returns a copy of <paramref name="profile"/> with the national identity number masked on its nested
     /// <see cref="UserProfile.Party"/> (including that party's <see cref="Party.Person"/> and
@@ -33,8 +27,7 @@ internal static class NationalIdentityNumberMasking
             return null;
         }
 
-        UserProfile clone = new UserProfile();
-        CopyProperties(_userProfileProperties, profile, clone);
+        UserProfile clone = ShallowCopy.Of(profile);
 
         clone.Party = Mask(profile.Party);
 
@@ -69,8 +62,7 @@ internal static class NationalIdentityNumberMasking
         }
 
         // Copy every field as-is, then transform only the parts that carry a national identity number.
-        Party clone = new Party();
-        CopyProperties(_partyProperties, party, clone);
+        Party clone = ShallowCopy.Of(party);
 
         clone.SSN = NationalIdentityNumberExtensions.Mask(party.SSN);
         clone.Person = MaskPerson(party.Person);
@@ -100,30 +92,10 @@ internal static class NationalIdentityNumberMasking
             return null;
         }
 
-        Person clone = new Person();
-        CopyProperties(_personProperties, person, clone);
+        Person clone = ShallowCopy.Of(person);
 
         clone.SSN = NationalIdentityNumberExtensions.Mask(person.SSN);
 
         return clone;
-    }
-
-    /// <summary>
-    /// Returns the readable and writable, non-indexer properties of <paramref name="type"/>;
-    /// these are the ones we can copy when cloning.
-    /// </summary>
-    private static PropertyInfo[] CopyableProperties(Type type)
-    {
-        return type.GetProperties()
-            .Where(property => property.CanRead && property.CanWrite && property.GetIndexParameters().Length == 0)
-            .ToArray();
-    }
-
-    private static void CopyProperties(PropertyInfo[] properties, object source, object destination)
-    {
-        foreach (PropertyInfo property in properties)
-        {
-            property.SetValue(destination, property.GetValue(source));
-        }
     }
 }
