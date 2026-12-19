@@ -74,7 +74,7 @@ public sealed class GatewayOpenTelemetryTests : IDisposable
         var resource = _app.Services.GetRequiredService<TracerProvider>().GetResource();
         var attributes = resource.Attributes.ToDictionary(attribute => attribute.Key, attribute => attribute.Value);
 
-        Assert.Equal(Workload.InstanceId, attributes["service.instance.id"]);
+        Assert.True(Guid.TryParse(attributes["service.instance.id"] as string, out _));
         // The project's InformationalVersion, which the image build replaces with BUILD_VERSION.
         Assert.Equal("dev", attributes["service.version"]);
     }

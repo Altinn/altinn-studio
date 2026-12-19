@@ -27,18 +27,23 @@ internal static class TelemetryExtensions
         builder.Services.Configure<OpenTelemetryLoggerOptions>(options => options.IncludeScopes = true);
 
         builder
-            .Services.AddAltinnStudioOpenTelemetry(builder.Configuration, typeof(TelemetryExtensions).Assembly)
+            .Services.AddAltinnStudioOpenTelemetry(
+                builder.Configuration,
+                new AltinnStudioOpenTelemetryOptions
+                {
+                    InstrumentationName = ServiceTelemetry.MeterName,
+                    ServiceAssembly = typeof(TelemetryExtensions).Assembly,
+                }
+            )
             .WithTracing(tracing =>
                 tracing
-                    .AddSource(ServiceTelemetry.Source.Name)
                     .AddEntityFrameworkCoreInstrumentation()
                     .AddQuartzInstrumentation(options =>
                     {
                         options.RecordException = true;
                         options.Enrich = RootSpan.EnrichJobRun;
                     })
-            )
-            .WithMetrics(metrics => metrics.AddMeter(ServiceTelemetry.MeterName));
+            );
 
         return builder;
     }

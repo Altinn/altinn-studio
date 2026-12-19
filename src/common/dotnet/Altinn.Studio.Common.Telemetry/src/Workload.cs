@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
 
@@ -6,16 +7,10 @@ namespace Altinn.Studio.Common.Telemetry;
 
 /// <summary>
 /// How a process identifies itself and reports when it started, the same in every Studio service, as the
-/// observability standard decides. Together they give a dashboard the
-/// processes reporting, a mark for each restart or scale-up, and, as the earliest start per <c>service.version</c>, a
-/// mark for each deploy.
+/// observability standard decides. Together they give a dashboard the processes reporting, a mark for each restart or
+/// scale-up, and, as the earliest start per <c>service.version</c>, a mark for each deploy.
 /// </summary>
-#if ALTINN_STUDIO_COMMON_PUBLIC
-public
-#else
-internal
-#endif
-static class Workload
+internal static class Workload
 {
     /// <summary>
     /// The one metric every service reports under the same name, outside its own <c>altinn.&lt;service&gt;.</c>
@@ -23,9 +18,13 @@ static class Workload
     /// </summary>
     public const string StartTimeMetricName = "altinn.workload.start_time";
 
-    private static readonly Meter _meter = new("Altinn.Studio.Workload");
-
     private static readonly double _startTime = ResolveProcessStartTime();
+
+    // One gauge per meter name and process, so that every meter provider in the process, as with several test hosts,
+    // sees one start time on each meter.
+    private static readonly ConcurrentDictionary<string, ObservableGauge<double>> _startTimeGauges = new(
+        StringComparer.Ordinal
+    );
 
     /// <summary>
     /// The <c>service.instance.id</c> resource attribute when the deployment sets none in <c>OTEL_RESOURCE_ATTRIBUTES</c>:
@@ -35,29 +34,23 @@ static class Workload
     public static string InstanceId { get; } = Guid.NewGuid().ToString();
 
     /// <summary>
-    /// The <c>altinn.workload.start_time</c> gauge: the process start time in seconds since the Unix epoch, reported at
-    /// every collection whether or not the service is doing anything. <see cref="AltinnStudioOpenTelemetry"/> adds its
-    /// meter. It's created once per process, so that every meter provider in the process sees one gauge, as with
-    /// several test hosts.
+    /// Makes sure the <c>altinn.workload.start_time</c> gauge exists on a meter of the given name: the process start
+    /// time in seconds since the Unix epoch, reported at every collection whether or not the service is doing
+    /// anything. It's on the service's own meter, since the collectors of some clusters, such as an app's, keep
+    /// metrics only from the service's meter.
     /// </summary>
-    public static ObservableGauge<double> StartTime { get; } = CreateStartTime(_meter);
-
-    /// <summary>
-    /// The <c>altinn.workload.start_time</c> gauge on a meter of the caller's, for a process whose collectors keep only
-    /// the metrics of its own meter, such as an app's. Create it once per process.
-    /// </summary>
-    /// <param name="meter">The meter to report it on.</param>
-    /// <returns>The gauge.</returns>
-    public static ObservableGauge<double> CreateStartTime(Meter meter)
-    {
-        ArgumentNullException.ThrowIfNull(meter);
-        return meter.CreateObservableGauge(
-            StartTimeMetricName,
-            static () => _startTime,
-            unit: "s",
-            description: "Process start time in seconds since the Unix epoch."
+    /// <param name="meterName">The name of the service's meter.</param>
+    public static void EnsureStartTime(string meterName) =>
+        _startTimeGauges.GetOrAdd(
+            meterName,
+            static name =>
+                new Meter(name).CreateObservableGauge(
+                    StartTimeMetricName,
+                    static () => _startTime,
+                    unit: "s",
+                    description: "Process start time in seconds since the Unix epoch."
+                )
         );
-    }
 
     private static double ResolveProcessStartTime()
     {

@@ -103,8 +103,12 @@ internal static class PreviewHostingExtensions
     {
         builder.Services.AddAltinnStudioOpenTelemetry(
             builder.Configuration,
-            typeof(PreviewHostingExtensions).Assembly,
-            ServiceName
+            new AltinnStudioOpenTelemetryOptions
+            {
+                InstrumentationName = ServiceName,
+                ServiceAssembly = typeof(PreviewHostingExtensions).Assembly,
+                DefaultServiceName = ServiceName,
+            }
         );
         builder.Services.Configure<AspNetCoreTraceInstrumentationOptions>(options =>
             options.EnrichWithHttpRequest = (activity, request) =>

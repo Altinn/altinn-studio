@@ -204,7 +204,7 @@ public sealed class TelemetryConfigurationTests
         {
             Assert.Equal("WorkflowEngine", resource["service.name"]);
             Assert.Equal(Metrics.ServiceVersion, resource["service.version"]);
-            Assert.Equal(Workload.InstanceId, resource["service.instance.id"]);
+            Assert.True(Guid.TryParse(resource["service.instance.id"] as string, out _));
         }
     }
 
@@ -304,7 +304,7 @@ public sealed class TelemetryConfigurationTests
 
             // Still from code: the deployment sets neither
             Assert.Equal(Metrics.ServiceVersion, resource["service.version"]);
-            Assert.Equal(Workload.InstanceId, resource["service.instance.id"]);
+            Assert.True(Guid.TryParse(resource["service.instance.id"] as string, out _));
         }
     }
 

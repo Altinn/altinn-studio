@@ -126,14 +126,17 @@ public class OpenTelemetryTests
         Resource logs = Assert
             .Single(Services.GetServices<ILoggerProvider>().OfType<OpenTelemetryLoggerProvider>())
             .GetResource();
-        foreach (Resource resource in new[] { traces, metrics, logs })
+        string instanceId = Assert.IsType<string>(
+            Assert.Single(traces.Attributes, attribute => attribute.Key == "service.instance.id").Value
+        );
+        foreach (Resource resource in new[] { metrics, logs })
         {
             Assert.Contains(
                 resource.Attributes,
-                attribute => attribute is { Key: "service.instance.id" } && Equals(attribute.Value, Workload.InstanceId)
+                attribute => attribute is { Key: "service.instance.id" } && Equals(attribute.Value, instanceId)
             );
         }
-        Assert.True(Guid.TryParse(Workload.InstanceId, out _));
+        Assert.True(Guid.TryParse(instanceId, out _));
     }
 
     [Fact]

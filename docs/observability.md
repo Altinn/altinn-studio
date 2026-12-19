@@ -151,12 +151,17 @@ Grafana lists traces by their root span's name.
 When a unit of work fails, the service:
 
 - sets the span status to error, with a message
-- sets `error.type` to a low-cardinality value: the exception's type, or the failed step in snake_case
+- sets `error.type` to a low-cardinality value: the exception's fully qualified type name, or the failed step in
+  snake_case
 - logs one ERROR record with the exception and its stack trace, in the span's context
 
-Our code adds no span events, and records no exception events. OpenTelemetry is deprecating the Span Events API, and
-the trace store can't search event attributes. Events that an instrumentation library adds may stay until the SDKs
-stop adding them.
+An exception is logged once, where the unit of work fails, not again in each layer it passes through. Code that
+handles an exception, such as by retrying, neither logs it at ERROR nor marks the span.
+
+Our code adds no span events, and records no exception events. OpenTelemetry has decided to deprecate the Span Events
+API in favor of log records, and the semantic conventions record exceptions as logs. The trace store can't search
+event attributes either. Events that an instrumentation library adds may stay until the SDKs stop adding them, such as
+the exception event .NET's HttpClient adds to a client span that fails without a response.
 
 An expected outcome is not an error. A 4xx response leaves a server span's status unset and gets no `error.type`, as
 the semantic conventions say. When the reason matters, such as the error code a client gets, the service records it

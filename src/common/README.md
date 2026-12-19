@@ -14,7 +14,9 @@ It also has the Altinn Studio domain model, which every component uses for the c
 - [Altinn.Studio.Common.AppTesting](dotnet/Altinn.Studio.Common.AppTesting) supplies immutable repository files for tests.
   Each test host provides its own disk or in-memory adapter.
 - [dotnet/Altinn.Studio.Common.Telemetry](dotnet/Altinn.Studio.Common.Telemetry/Altinn.Studio.Common.Telemetry.csproj)
-  has the OpenTelemetry setup that .NET services share.
+  has the OpenTelemetry setup that .NET services and the App backend share. Its
+  [Packages.props](dotnet/Altinn.Studio.Common.Telemetry/Packages.props) sets the OpenTelemetry packages and versions
+  they all use.
 - [app-contract](app-contract/README.md) has the contract between an app and the runtime it runs in.
 - [go](go/README.md) has the Go domain model and the OpenTelemetry setup that Go services share.
 - [expression-tests](expression-tests/README.md) has the expression tests that both the App frontend and the App

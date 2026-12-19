@@ -67,8 +67,12 @@ public static class ServiceCollectionExtensions
             services
                 .AddAltinnStudioOpenTelemetry(
                     configuration,
-                    Metrics.ServiceAssembly,
-                    defaultServiceName: Metrics.ServiceName
+                    new AltinnStudioOpenTelemetryOptions
+                    {
+                        InstrumentationName = Metrics.ServiceName,
+                        ServiceAssembly = Metrics.ServiceAssembly,
+                        DefaultServiceName = Metrics.ServiceName,
+                    }
                 )
                 .WithTracing(builder =>
                 {
@@ -80,8 +84,6 @@ public static class ServiceCollectionExtensions
                             )
                         );
                     }
-
-                    builder.AddSource(Metrics.ServiceName);
 
                     if (enableDatabaseInstrumentation)
                     {
@@ -198,8 +200,6 @@ public static class ServiceCollectionExtensions
                         1209600,
                     ];
                     var waitBudgetView = new ExplicitBucketHistogramConfiguration { Boundaries = waitBudgetBuckets };
-
-                    builder.AddMeter(Metrics.ServiceName);
 
                     if (enableDatabaseInstrumentation)
                     {

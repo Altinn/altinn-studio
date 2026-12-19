@@ -21,11 +21,15 @@ internal static class OpenTelemetryExtensions
         builder.Services.Configure<OpenTelemetryLoggerOptions>(options => options.IncludeScopes = true);
 
         builder
-            .Services.AddAltinnStudioOpenTelemetry(builder.Configuration, typeof(OpenTelemetryExtensions).Assembly)
-            .WithTracing(tracing =>
-                tracing.AddSource(ServiceTelemetry.Source.Name).AddProcessor(new AlwaysSampleProcessor())
+            .Services.AddAltinnStudioOpenTelemetry(
+                builder.Configuration,
+                new AltinnStudioOpenTelemetryOptions
+                {
+                    InstrumentationName = ServiceTelemetry.Name,
+                    ServiceAssembly = typeof(OpenTelemetryExtensions).Assembly,
+                }
             )
-            .WithMetrics(metrics => metrics.AddMeter(ServiceTelemetry.Name));
+            .WithTracing(tracing => tracing.AddProcessor(new AlwaysSampleProcessor()));
 
         return builder;
     }

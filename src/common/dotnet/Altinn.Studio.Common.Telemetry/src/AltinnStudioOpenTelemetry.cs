@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
@@ -15,7 +16,7 @@ using OpenTelemetry.Trace;
 namespace Altinn.Studio.Common.Telemetry;
 
 /// <summary>
-/// The OpenTelemetry setup every Studio service shares, as the observability standard decides.
+/// The OpenTelemetry setup every Studio service and the App backend share, as the observability standard decides.
 /// </summary>
 #if ALTINN_STUDIO_COMMON_PUBLIC
 public
@@ -31,110 +32,90 @@ static class AltinnStudioOpenTelemetry
     extension(IServiceCollection services)
     {
         /// <summary>
-        /// Registers OpenTelemetry with what every Studio service shares, and returns the builder for the service's own
-        /// sources, meters and instrumentation.
+        /// Registers OpenTelemetry with everything every Studio service shares, and returns the builder for what is
+        /// specific to the service, such as an instrumentation library or a processor.
         /// </summary>
         /// <remarks>
+        /// <para>
+        /// The resource has <c>service.name</c>, <c>service.version</c> and <c>service.instance.id</c>.
+        /// <c>OTEL_SERVICE_NAME</c> and <c>OTEL_RESOURCE_ATTRIBUTES</c> take precedence over the code's defaults, except
+        /// for <c>service.version</c> and the other attributes the build knows for certain.
+        /// </para>
+        /// <para>
+        /// Every span is recorded, whatever the caller decided or <c>OTEL_TRACES_SAMPLER</c> says, since the collectors
+        /// sample. A sampler the service sets replaces this one, so a service doesn't set one.
+        /// </para>
         /// <para>
         /// The OTLP exporters are added only when the deployment sets <c>OTEL_EXPORTER_OTLP_ENDPOINT</c>. A service without
         /// a collector then sends nothing and logs no export errors, rather than falling back to the SDK's default
         /// endpoint. The per-signal endpoint variables don't turn exporting on. The exporters read the endpoint, the
         /// protocol and the other <c>OTEL_*</c> settings themselves, and the deployment sets the export interval with
-        /// <c>OTEL_METRIC_EXPORT_INTERVAL</c>.
+        /// <c>OTEL_METRIC_EXPORT_INTERVAL</c>. The exporters come last in the pipeline, after every processor the service
+        /// adds, so a processor that changes a span or a log record when it ends does so before it's exported.
         /// </para>
         /// <para>
-        /// <c>OTEL_SERVICE_NAME</c> and <c>OTEL_RESOURCE_ATTRIBUTES</c> take precedence over the code's defaults, except for
-        /// <c>service.version</c>, which describes the binary.
+        /// Exceptions aren't recorded as span events. Set <c>error.type</c> on the span and log the exception once, at
+        /// Error where a unit of work fails.
         /// </para>
         /// <para>
-        /// Exceptions aren't recorded as span events. Set <c>error.type</c> on the span and log the exception at Error.
-        /// </para>
-        /// <para>
-        /// Set the options of the shared ASP.NET Core and HttpClient instrumentation with
-        /// <c>services.Configure&lt;AspNetCoreTraceInstrumentationOptions&gt;</c> and
-        /// <c>services.Configure&lt;HttpClientTraceInstrumentationOptions&gt;</c>. A <c>Filter</c> set there applies in
-        /// addition to the shared one. Log scopes are off, since they can carry request paths. A service that wants them
-        /// sets <c>IncludeScopes</c> with <c>services.Configure&lt;OpenTelemetryLoggerOptions&gt;</c>. Probe endpoints also
-        /// call <c>DisableHttpMetrics()</c> to stay out of the request metrics.
-        /// </para>
-        /// <para>
-        /// The OTLP exporters are added here, before the service's own processors. A processor that changes a span when it
-        /// starts, such as one that marks it to be kept, works as usual. A processor that changes a span when it ends runs
-        /// after the exporter has the span.
+        /// Log scopes are off, since they can carry request paths. A service that wants them sets <c>IncludeScopes</c>
+        /// with <c>services.Configure&lt;OpenTelemetryLoggerOptions&gt;</c>.
         /// </para>
         /// </remarks>
         /// <param name="configuration">The host's configuration, from which the OTLP endpoint variable is read.</param>
-        /// <param name="serviceAssembly">The service's own assembly, whose informational version is the
-        /// <c>service.version</c>. An image build sets it with <c>/p:InformationalVersion=…</c>.</param>
-        /// <param name="defaultServiceName">The <c>service.name</c> when the deployment sets no <c>OTEL_SERVICE_NAME</c>.</param>
+        /// <param name="options">What the service tells the setup about itself.</param>
         public OpenTelemetryBuilder AddAltinnStudioOpenTelemetry(
             IConfiguration configuration,
-            Assembly serviceAssembly,
-            string? defaultServiceName = null
+            AltinnStudioOpenTelemetryOptions options
         )
         {
             ArgumentNullException.ThrowIfNull(configuration);
-            ArgumentNullException.ThrowIfNull(serviceAssembly);
-            string serviceVersion = ServiceVersionOf(serviceAssembly);
-            bool export = !string.IsNullOrWhiteSpace(configuration[OtlpEndpointVariable]);
+            ArgumentNullException.ThrowIfNull(options);
+            ArgumentException.ThrowIfNullOrWhiteSpace(options.InstrumentationName);
+            bool export = options.Export && !string.IsNullOrWhiteSpace(configuration[OtlpEndpointVariable]);
+            Workload.EnsureStartTime(options.InstrumentationName);
 
-            services.PostConfigure<AspNetCoreTraceInstrumentationOptions>(options =>
+            services.PostConfigure<AspNetCoreTraceInstrumentationOptions>(instrumentation =>
             {
-                Func<HttpContext, bool>? serviceFilter = options.Filter;
-                options.Filter = context => !IsProbe(context.Request) && (serviceFilter?.Invoke(context) ?? true);
+                Func<HttpContext, bool>? serviceFilter = instrumentation.Filter;
+                instrumentation.Filter = context =>
+                    !IsProbe(context.Request) && (serviceFilter?.Invoke(context) ?? true);
             });
 
-            // The pipeline drops log records below WARN, so they aren't exported. Other log providers still get them.
-            services.AddLogging(logging =>
-                logging.AddFilter<OpenTelemetryLoggerProvider>(category: null, LogLevel.Warning)
-            );
+            if (options.LogExport == LogExport.WarningAndAbove)
+            {
+                // The pipeline drops log records below WARN, so they aren't exported. Other log providers still get them.
+                services.AddLogging(logging =>
+                    logging.AddFilter<OpenTelemetryLoggerProvider>(category: null, LogLevel.Warning)
+                );
+            }
 
-            return services
+            OpenTelemetryBuilder builder = services
                 .AddOpenTelemetry()
-                .ConfigureResource(resource =>
-                {
-                    if (defaultServiceName is not null)
-                    {
-                        resource.AddService(defaultServiceName, autoGenerateServiceInstanceId: false);
-                    }
-
-                    resource
-                        .AddAttributes([new KeyValuePair<string, object>("service.instance.id", Workload.InstanceId)])
-                        // Detected again after the defaults above, so that the deployment's OTEL_SERVICE_NAME and
-                        // OTEL_RESOURCE_ATTRIBUTES take precedence over them.
-                        .AddEnvironmentVariableDetector()
-                        .AddAttributes([new KeyValuePair<string, object>("service.version", serviceVersion)]);
-                })
+                .ConfigureResource(resource => ConfigureResource(resource, options))
                 .WithTracing(tracing =>
-                {
-                    tracing.AddAspNetCoreInstrumentation().AddHttpClientInstrumentation();
-                    if (export)
-                    {
-                        tracing.AddOtlpExporter();
-                    }
-                })
-                .WithMetrics(metrics =>
-                {
-                    metrics
-                        .AddMeter(Workload.StartTime.Meter.Name)
+                    tracing
+                        .SetSampler(new KeepEveryTraceSampler())
+                        .AddSource([options.InstrumentationName, .. options.AdditionalSources])
                         .AddAspNetCoreInstrumentation()
                         .AddHttpClientInstrumentation()
-                        .AddRuntimeInstrumentation();
-                    if (export)
-                    {
-                        metrics.AddOtlpExporter();
-                    }
-                })
-                .WithLogging(
-                    logging =>
-                    {
-                        if (export)
-                        {
-                            logging.AddOtlpExporter();
-                        }
-                    },
-                    options => options.IncludeFormattedMessage = true
-                );
+                )
+                .WithMetrics(metrics =>
+                    metrics
+                        .AddMeter([options.InstrumentationName, .. options.AdditionalMeters])
+                        .AddAspNetCoreInstrumentation()
+                        .AddHttpClientInstrumentation()
+                        .AddRuntimeInstrumentation()
+                )
+                .WithLogging(configureBuilder: null, logging => logging.IncludeFormattedMessage = true);
+
+            if (export)
+            {
+                // Unlike the per-signal AddOtlpExporter, this puts each exporter after every other processor.
+                builder.UseOtlpExporter();
+            }
+
+            return builder;
         }
     }
 
@@ -154,6 +135,32 @@ static class AltinnStudioOpenTelemetry
             .GetCustomAttribute<AssemblyInformationalVersionAttribute>()
             ?.InformationalVersion;
         return string.IsNullOrWhiteSpace(version) ? LocalServiceVersion : version;
+    }
+
+    private static void ConfigureResource(ResourceBuilder resource, AltinnStudioOpenTelemetryOptions options)
+    {
+        if (options.DefaultServiceName is not null)
+        {
+            resource.AddService(options.DefaultServiceName, autoGenerateServiceInstanceId: false);
+        }
+
+        Dictionary<string, object> buildAttributes = options.BuildResourceAttributes.ToDictionary(
+            StringComparer.Ordinal
+        );
+        if (options.ServiceAssembly is not null)
+        {
+            buildAttributes["service.version"] = ServiceVersionOf(options.ServiceAssembly);
+        }
+
+        resource
+            .AddAttributes([
+                new KeyValuePair<string, object>("service.instance.id", Workload.InstanceId),
+                .. options.DefaultResourceAttributes,
+            ])
+            // Detected again after the defaults above, so that the deployment's OTEL_SERVICE_NAME and
+            // OTEL_RESOURCE_ATTRIBUTES take precedence over them.
+            .AddEnvironmentVariableDetector()
+            .AddAttributes(buildAttributes);
     }
 
     private static bool IsProbe(HttpRequest request) =>

@@ -3,7 +3,7 @@ FROM mcr.microsoft.com/dotnet/sdk:11.0-resolute@sha256:65f3c7c6a25a239ab3e6719f2
 WORKDIR /build
 
 COPY common/dotnet/Altinn.Studio.Common/Altinn.Studio.Common.csproj common/dotnet/Altinn.Studio.Common/
-COPY common/dotnet/Altinn.Studio.Common.Telemetry/Altinn.Studio.Common.Telemetry.csproj common/dotnet/Altinn.Studio.Common.Telemetry/
+COPY common/dotnet/Altinn.Studio.Common.Telemetry/Altinn.Studio.Common.Telemetry.csproj common/dotnet/Altinn.Studio.Common.Telemetry/Packages.props common/dotnet/Altinn.Studio.Common.Telemetry/
 COPY core/preview/Directory.Packages.props core/preview/
 COPY core/preview/src/Altinn.Studio.Preview/Altinn.Studio.Preview.csproj core/preview/src/Altinn.Studio.Preview/
 
