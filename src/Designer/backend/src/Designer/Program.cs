@@ -213,7 +213,9 @@ void ConfigureServices(IServiceCollection services, IConfiguration configuration
     services.ConfigureLocalization();
     services.AddPolicyBasedAuthorization();
 
-    services.AddOpenApi("v1");
+    // ASP.NET Core 11 writes OpenAPI 3.2 by default. The document stays on 3.1, which the Stoplight Elements page at
+    // /designer/openapi.html reads.
+    services.AddOpenApi("v1", options => options.OpenApiVersion = Microsoft.OpenApi.OpenApiSpecVersion.OpenApi3_1);
 
     // Auto register all settings classes
     services.RegisterSettingsByBaseType<ISettingsMarker>(configuration);
