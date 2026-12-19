@@ -1,6 +1,5 @@
 #nullable disable
 using Altinn.App.Core.Models;
-using FluentAssertions;
 
 #pragma warning disable CA1806 // Do not ignore method results
 
@@ -17,9 +16,9 @@ public class AppIdentifierTests
 
         var appIdentifier = new AppIdentifier(appId);
 
-        appIdentifier.Org.Should().Be(org);
-        appIdentifier.App.Should().Be(app);
-        appIdentifier.ToString().Should().Be(appId);
+        Assert.Equal(org, appIdentifier.Org);
+        Assert.Equal(app, appIdentifier.App);
+        Assert.Equal(appId, appIdentifier.ToString());
     }
 
     [Theory]
@@ -30,7 +29,7 @@ public class AppIdentifierTests
     {
         Action action = () => new AppIdentifier(appId);
 
-        action.Should().Throw<ArgumentException>();
+        Assert.ThrowsAny<ArgumentException>(action);
     }
 
     [Fact]
@@ -42,9 +41,9 @@ public class AppIdentifierTests
 
         var appIdentifier = new AppIdentifier(org, app);
 
-        appIdentifier.Org.Should().Be(org);
-        appIdentifier.App.Should().Be(app);
-        appIdentifier.ToString().Should().Be(appId);
+        Assert.Equal(org, appIdentifier.Org);
+        Assert.Equal(app, appIdentifier.App);
+        Assert.Equal(appId, appIdentifier.ToString());
     }
 
     [Theory]
@@ -54,7 +53,7 @@ public class AppIdentifierTests
     {
         Action action = () => new AppIdentifier(org, app);
 
-        action.Should().Throw<ArgumentNullException>();
+        Assert.ThrowsAny<ArgumentNullException>(action);
     }
 
     [Fact]
@@ -62,7 +61,7 @@ public class AppIdentifierTests
     {
         Action action = () => new AppIdentifier((string)null);
 
-        action.Should().Throw<ArgumentNullException>();
+        Assert.ThrowsAny<ArgumentNullException>(action);
     }
 
     [Fact]
@@ -74,8 +73,8 @@ public class AppIdentifierTests
         var appIdentifier1 = new AppIdentifier(org, app);
         var appIdentifier2 = new AppIdentifier(org, app);
 
-        appIdentifier1.Should().BeEquivalentTo(appIdentifier2);
-        appIdentifier1.GetHashCode().Should().Be(appIdentifier2.GetHashCode());
+        Assert.Equivalent(appIdentifier2, appIdentifier1, strict: true);
+        Assert.Equal(appIdentifier2.GetHashCode(), appIdentifier1.GetHashCode());
     }
 
     [Theory]
@@ -88,8 +87,8 @@ public class AppIdentifierTests
     {
         AppIdentifier appIdentifier = AppIdentifier.CreateFromUrl(url);
 
-        appIdentifier.Org.Should().Be(expectedOrg);
-        appIdentifier.App.Should().Be(expectedApp);
+        Assert.Equal(expectedOrg, appIdentifier.Org);
+        Assert.Equal(expectedApp, appIdentifier.App);
     }
 
     [Theory]
@@ -99,7 +98,7 @@ public class AppIdentifierTests
     {
         Action action = () => AppIdentifier.CreateFromUrl(url);
 
-        action.Should().Throw<ArgumentException>();
+        Assert.ThrowsAny<ArgumentException>(action);
     }
 
     [Fact]
@@ -107,7 +106,7 @@ public class AppIdentifierTests
     {
         Action action = () => AppIdentifier.CreateFromUrl(null);
 
-        action.Should().Throw<ArgumentNullException>();
+        Assert.ThrowsAny<ArgumentNullException>(action);
     }
 }
 

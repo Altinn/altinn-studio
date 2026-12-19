@@ -3,7 +3,6 @@ using Altinn.App.Api.Models;
 using Altinn.App.Api.Tests.Data;
 using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Platform.Storage.Interface.Models;
-using FluentAssertions;
 using Xunit.Abstractions;
 
 namespace Altinn.App.Api.Tests.Controllers;
@@ -35,7 +34,7 @@ public class UserDefinedMetadataControllerTests : ApiTestBase
             updateCustomMetadataContent
         );
 
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         // Verify stored data
         HttpResponseMessage readDataElementResponse = await client.GetAsync(
@@ -47,14 +46,14 @@ public class UserDefinedMetadataControllerTests : ApiTestBase
             HttpStatusCode.OK
         );
 
-        readDataElementResponseParsed
-            .UserDefinedMetadata.Should()
-            .BeEquivalentTo(
-                new List<KeyValueEntry>
-                {
-                    new() { Key = "TheKey", Value = "TheValue" },
-                }
-            );
+        Assert.Equivalent(
+            new List<KeyValueEntry>
+            {
+                new() { Key = "TheKey", Value = "TheValue" },
+            },
+            readDataElementResponseParsed.UserDefinedMetadata,
+            strict: true
+        );
         TestData.DeleteInstanceAndData(Org, App, instanceId);
     }
 
@@ -88,7 +87,7 @@ public class UserDefinedMetadataControllerTests : ApiTestBase
                 getResponse,
                 HttpStatusCode.OK
             );
-            storedMetadata.UserDefinedMetadata.Should().BeNull();
+            Assert.Null(storedMetadata.UserDefinedMetadata);
         }
         finally
         {
@@ -114,10 +113,10 @@ public class UserDefinedMetadataControllerTests : ApiTestBase
             updateCustomMetadataContent
         );
 
-        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
 
         string responseMessage = await response.Content.ReadAsStringAsync();
-        responseMessage.Should().Contain("The following keys are duplicated: DuplicatedKey");
+        Assert.Contains("The following keys are duplicated: DuplicatedKey", responseMessage);
         TestData.DeleteInstanceAndData(Org, App, instanceId);
     }
 
@@ -139,10 +138,10 @@ public class UserDefinedMetadataControllerTests : ApiTestBase
             updateCustomMetadataContent
         );
 
-        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
 
         string responseMessage = await response.Content.ReadAsStringAsync();
-        responseMessage.Should().Contain("The following keys are not allowed: SomeKeyThatIsNotAllowed");
+        Assert.Contains("The following keys are not allowed: SomeKeyThatIsNotAllowed", responseMessage);
         TestData.DeleteInstanceAndData(Org, App, instanceId);
     }
 
@@ -172,10 +171,10 @@ public class UserDefinedMetadataControllerTests : ApiTestBase
             updateCustomMetadataContent
         );
 
-        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
 
         string responseMessage = await response.Content.ReadAsStringAsync();
-        responseMessage.Should().Contain("Unable to find data element based on the given parameters.");
+        Assert.Contains("Unable to find data element based on the given parameters.", responseMessage);
     }
 
     private async Task<(string instanceId, string dataGuid)> CreateInstanceAndDataElement(HttpClient client)

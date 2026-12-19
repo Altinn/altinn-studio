@@ -7,7 +7,6 @@ using Altinn.App.Core.Internal.Expressions;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Layout;
 using Altinn.Platform.Storage.Interface.Models;
-using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit.Abstractions;
 
@@ -49,14 +48,17 @@ public class DataController_LayoutEvaluatorTests : ApiTestBase
             if (dataId.HasValue)
             {
                 var id = new DataElementIdentifier(dataId.Value);
-                hidden
-                    .Should()
-                    .BeEquivalentTo([
+                // The order does not matter, and DataReference compares by value
+                Assert.Equal(
+                    new DataReference[]
+                    {
                         new DataReference() { DataElementIdentifier = id, Field = "melding.hidden" },
                         new DataReference() { DataElementIdentifier = id, Field = "melding.hiddenNotRemove" },
                         new DataReference() { DataElementIdentifier = id, Field = "melding.hiddenPage" },
                         new DataReference() { DataElementIdentifier = id, Field = "melding.hiddenPageNotRemove" },
-                    ]);
+                    },
+                    hidden.OrderBy(reference => reference.Field, StringComparer.Ordinal)
+                );
                 if (data is Skjema { Melding: { } melding })
                 {
                     melding.Toggle = !melding.Toggle;
@@ -94,31 +96,18 @@ public class DataController_LayoutEvaluatorTests : ApiTestBase
             updateDataElementContent
         );
         var changes = await VerifyStatusAndDeserialize<CalculationResult>(response, HttpStatusCode.OK);
-        changes.ChangedFields.Should().HaveCount(3);
+        Assert.Equal(3, changes.ChangedFields!.Count);
         // default.calculation.json runs on every write
-        changes
-            .ChangedFields.Should()
-            .ContainKey("melding.calculated-fixed-value")
-            .WhoseValue.Should()
-            .BeOfType<JsonElement>()
-            .Which.GetString()
-            .Should()
-            .Be("Hello Ola Nielsen");
-        changes
-            .ChangedFields.Should()
-            .ContainKey("melding.toggle")
-            .WhoseValue.Should()
-            .BeOfType<JsonElement>()
-            .Which.GetBoolean()
-            .Should()
-            .BeTrue();
-        changes
-            .ChangedFields.Should()
-            .ContainKey("melding.random")
-            .WhoseValue.Should()
-            .BeOfType<JsonElement>()
-            .Which.GetString()
-            .Should()
-            .Be(dataGuid.ToString());
+        Assert.Equal(
+            "Hello Ola Nielsen",
+            Assert
+                .IsType<JsonElement>(Assert.Contains("melding.calculated-fixed-value", changes.ChangedFields))
+                .GetString()
+        );
+        Assert.True(Assert.IsType<JsonElement>(Assert.Contains("melding.toggle", changes.ChangedFields)).GetBoolean());
+        Assert.Equal(
+            dataGuid.ToString(),
+            Assert.IsType<JsonElement>(Assert.Contains("melding.random", changes.ChangedFields)).GetString()
+        );
     }
 }

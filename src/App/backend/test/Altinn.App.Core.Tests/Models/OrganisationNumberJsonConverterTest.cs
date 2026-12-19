@@ -1,7 +1,6 @@
 using System.Text.Json;
 using Altinn.App.Core.Constants;
 using Altinn.App.Core.Models;
-using FluentAssertions;
 
 namespace Altinn.App.Core.Tests.Models;
 
@@ -40,8 +39,8 @@ public class OrganizationNumberJsonConverterTest
         Assert.NotNull(result1);
         Assert.NotNull(result2);
 
-        result1.Value.Should().Be(expectedParsedNumber);
-        result2.Value.Should().Be(expectedParsedNumber);
+        Assert.Equal(expectedParsedNumber, result1.Value);
+        Assert.Equal(expectedParsedNumber, result2.Value);
     }
 
     [Theory]
@@ -65,7 +64,7 @@ public class OrganizationNumberJsonConverterTest
         Assert.NotNull(result1);
         Assert.NotNull(result2);
 
-        result1.Should().MatchRegex($"\"Value\":*.\"{expectedLocalJsonResult}\"");
-        result2.Should().MatchRegex($"\"Value\":*.\"{expectedInternationalJsonResult}\"");
+        Assert.Matches($"\"Value\":*.\"{expectedLocalJsonResult}\"", result1);
+        Assert.Matches($"\"Value\":*.\"{expectedInternationalJsonResult}\"", result2);
     }
 }

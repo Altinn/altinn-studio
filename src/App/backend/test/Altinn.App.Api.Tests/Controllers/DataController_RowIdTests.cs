@@ -11,7 +11,6 @@ using Altinn.Authorization.ABAC.Xacml.JsonProfile;
 using Altinn.Common.PEP.Interfaces;
 using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Platform.Storage.Interface.Models;
-using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Moq;
@@ -245,7 +244,7 @@ public sealed class DataControllerRowIdTests : ApiTestBase
         using HttpClient client = CreateClient(dataClient, instanceClient);
         using HttpResponseMessage response = await client.GetAsync(GetUrl(state, includeRowId: true));
 
-        response.Should().HaveStatusCode(HttpStatusCode.Conflict);
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         Assert.Equal(Guid.Empty, GetOnlyRow(storedModel).AltinnRowId);
         dataClient.Verify(
             client =>
@@ -300,7 +299,7 @@ public sealed class DataControllerRowIdTests : ApiTestBase
         using HttpClient client = CreateClient(dataClient, instanceClient);
         using HttpResponseMessage response = await client.GetAsync(GetUrl(state, includeRowId: true));
 
-        response.Should().HaveStatusCode(HttpStatusCode.Conflict);
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         dataClient.Verify(
             client =>
                 client.UpdateFormData(
@@ -435,7 +434,7 @@ public sealed class DataControllerRowIdTests : ApiTestBase
         using HttpClient client = CreateClient(dataClient, instanceClient);
         using HttpResponseMessage response = await client.GetAsync(GetUrl(state, includeRowId: true));
 
-        response.Should().HaveStatusCode(HttpStatusCode.InternalServerError);
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
         dataClient.Verify(
             client =>
                 client.UpdateFormData(

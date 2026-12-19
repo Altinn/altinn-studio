@@ -8,7 +8,6 @@ using Altinn.App.Core.Models;
 using Altinn.Platform.Register.Enums;
 using Altinn.Platform.Storage.Interface.Models;
 using App.IntegrationTests.Mocks.Services;
-using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using Xunit.Abstractions;
@@ -72,7 +71,7 @@ public class EnumSerializationTests : ApiTestBase
             $"{Org}/{App}/api/v1/parties/validateInstantiation?partyId={PartyId}",
             null
         );
-        response.Should().HaveStatusCode(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var content = await response.Content.ReadAsStringAsync();
 
         var partyTypeEnumJson = JsonDocument
@@ -83,9 +82,9 @@ public class EnumSerializationTests : ApiTestBase
             .GetProperty("partyTypeName");
 
         // Assert
-        partyTypeEnumJson.Should().NotBeNull();
         partyTypeEnumJson.TryGetInt32(out var partyTypeJsonValue);
-        partyTypeJsonValue.Should().Be(1, "PartyTypesAllowed should be serialized as its numeric value");
+        // PartyTypesAllowed should be serialized as its numeric value
+        Assert.Equal(1, partyTypeJsonValue);
     }
 }
 

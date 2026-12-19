@@ -12,7 +12,6 @@ using Altinn.App.Core.Models.Validation;
 using Altinn.App.Core.Tests.LayoutExpressions.TestUtilities;
 using Altinn.App.Core.Tests.TestUtils;
 using Altinn.Platform.Storage.Interface.Models;
-using FluentAssertions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Moq;
@@ -147,7 +146,7 @@ public class ExpressionValidatorTests
             Field = e.Field,
         });
 
-        result.Should().BeEquivalentTo(expected);
+        Assert.Equivalent(expected, result, strict: true);
     }
 
     [Fact]

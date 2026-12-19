@@ -8,7 +8,6 @@ using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Validation;
 using Altinn.App.Core.Tests.LayoutExpressions.TestUtilities;
 using Altinn.Platform.Storage.Interface.Models;
-using FluentAssertions;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Moq;
 
@@ -91,34 +90,34 @@ public class LegacyIValidationFormDataTests
         var result = await _validator.Validate(_instanceDataAccessor, "Task_1", null);
 
         // Assert
-        result
-            .Should()
-            .BeEquivalentTo(
-                JsonSerializer.Deserialize<List<ValidationIssue>>(
-                    $$"""
-                    [
-                        {
-                            "severity": 4,
-                            "instanceId": null,
-                            "dataElementId": "{{_dataId}}",
-                            "field": "ddd",
-                            "code": "test",
-                            "description": "test",
-                            "customTextKey": "test"
-                        },
-                        {
-                            "severity": 1,
-                            "instanceId": null,
-                            "dataElementId": "{{_dataId}}",
-                            "field": "test",
-                            "code": "test",
-                            "description": "test",
-                            "customTextKey": "test"
-                        }
-                    ]
-                    """
-                )
-            );
+        Assert.Equivalent(
+            JsonSerializer.Deserialize<List<ValidationIssue>>(
+                $$"""
+                [
+                    {
+                        "severity": 4,
+                        "instanceId": null,
+                        "dataElementId": "{{_dataId}}",
+                        "field": "ddd",
+                        "code": "test",
+                        "description": "test",
+                        "customTextKey": "test"
+                    },
+                    {
+                        "severity": 1,
+                        "instanceId": null,
+                        "dataElementId": "{{_dataId}}",
+                        "field": "test",
+                        "code": "test",
+                        "description": "test",
+                        "customTextKey": "test"
+                    }
+                ]
+                """
+            ),
+            result,
+            strict: true
+        );
 
         _instanceValidator.Verify();
     }
@@ -170,16 +169,16 @@ public class LegacyIValidationFormDataTests
         var result = await _validator.Validate(_instanceDataAccessor, "Task_1", null);
 
         // Assert
-        result.Should().HaveCount(2);
-        var errorIssue = result.Should().ContainSingle(i => i.Severity == ValidationIssueSeverity.Error).Which;
-        errorIssue.Field.Should().Be(field);
-        errorIssue.Severity.Should().Be(ValidationIssueSeverity.Error);
-        errorIssue.Description.Should().Be(errorMessage);
+        Assert.Equal(2, result.Count);
+        var errorIssue = Assert.Single(result, i => i.Severity == ValidationIssueSeverity.Error);
+        Assert.Equal(field, errorIssue.Field);
+        Assert.Equal(ValidationIssueSeverity.Error, errorIssue.Severity);
+        Assert.Equal(errorMessage, errorIssue.Description);
 
-        var fixedIssue = result.Should().ContainSingle(i => i.Severity == ValidationIssueSeverity.Fixed).Which;
-        fixedIssue.Field.Should().Be(field);
-        fixedIssue.Severity.Should().Be(ValidationIssueSeverity.Fixed);
-        fixedIssue.Description.Should().Be(errorMessage + " Fixed");
+        var fixedIssue = Assert.Single(result, i => i.Severity == ValidationIssueSeverity.Fixed);
+        Assert.Equal(field, fixedIssue.Field);
+        Assert.Equal(ValidationIssueSeverity.Fixed, fixedIssue.Severity);
+        Assert.Equal(errorMessage + " Fixed", fixedIssue.Description);
 
         _instanceValidator.Verify();
     }

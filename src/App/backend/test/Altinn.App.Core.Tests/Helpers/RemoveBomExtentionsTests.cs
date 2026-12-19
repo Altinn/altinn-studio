@@ -1,6 +1,5 @@
 #nullable disable
 using Altinn.App.Core.Helpers;
-using FluentAssertions;
 
 namespace Altinn.App.Core.Tests.Helpers;
 
@@ -11,7 +10,7 @@ public class RemoveBomExtensionsTests
     {
         var withBom = new byte[] { 0xEF, 0xBB, 0xBF, 0x23 };
 
-        withBom.RemoveBom().ToArray().Should().HaveCount(withBom.Length - 3);
+        Assert.Equal(withBom.Length - 3, withBom.RemoveBom().ToArray().Length);
     }
 
     [Fact]
@@ -19,6 +18,6 @@ public class RemoveBomExtensionsTests
     {
         var withBom = new byte[] { 0xEF, 0xBB, 0xee, 0xBF, 0x23 };
 
-        withBom.RemoveBom().ToArray().Should().HaveCount(withBom.Length);
+        Assert.Equal(withBom.Length, withBom.RemoveBom().ToArray().Length);
     }
 }

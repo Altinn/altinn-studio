@@ -1,7 +1,6 @@
 using System.Text.Json;
 using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Tests.Implementation.TestData.AppDataModel;
-using FluentAssertions;
 
 namespace Altinn.App.Core.Tests.Helpers;
 
@@ -30,9 +29,9 @@ public class JsonSerializerIgnorePrefixTests
     {
         var options1 = JsonSerializerIgnorePrefix.GetOptions("A_");
         var options2 = JsonSerializerIgnorePrefix.GetOptions("A_");
-        options1.Should().BeSameAs(options2);
+        Assert.Same(options2, options1);
         var options3 = JsonSerializerIgnorePrefix.GetOptions("B_");
-        options3.Should().NotBeSameAs(options2);
+        Assert.NotSame(options2, options3);
 
         Assert.Throws<ArgumentNullException>(() => JsonSerializerIgnorePrefix.GetOptions(null!));
     }

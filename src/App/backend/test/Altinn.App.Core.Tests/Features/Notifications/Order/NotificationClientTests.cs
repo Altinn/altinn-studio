@@ -7,7 +7,6 @@ using Altinn.App.Core.Features.Notifications.Order;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Notifications.Order;
-using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -52,10 +51,10 @@ public class NotificationCancelClientTests
         await client.Cancel(notificationOrderId, default);
 
         // Assert
-        capturedRequest.Should().NotBeNull();
-        capturedRequest!.Method.Should().Be(HttpMethod.Put);
-        capturedRequest!.RequestUri.Should().NotBeNull();
-        capturedRequest!.RequestUri!.ToString().Should().Be(expectedUri);
+        Assert.NotNull(capturedRequest);
+        Assert.Equal(HttpMethod.Put, capturedRequest!.Method);
+        Assert.NotNull(capturedRequest!.RequestUri);
+        Assert.Equal(expectedUri, capturedRequest!.RequestUri!.ToString());
 
         await Verify(telemetrySink?.GetSnapshot());
     }
@@ -92,9 +91,9 @@ public class NotificationCancelClientTests
         await client.Cancel(notificationOrderId, default);
 
         // Assert
-        capturedRequest.Should().NotBeNull();
+        Assert.NotNull(capturedRequest);
         // The platform proxy adds the app's platform access token.
-        capturedRequest!.Headers.Should().NotContainKey("PlatformAccessToken");
+        Assert.DoesNotContain(capturedRequest!.Headers, kv => kv.Key == "PlatformAccessToken");
     }
 
     [Fact]
@@ -121,7 +120,7 @@ public class NotificationCancelClientTests
         Func<Task> act = async () => await client.Cancel(notificationOrderId, default);
 
         // Assert
-        await act.Should().NotThrowAsync();
+        await act();
     }
 
     [Fact]
@@ -153,7 +152,7 @@ public class NotificationCancelClientTests
         Func<Task> act = async () => await client.Cancel(notificationOrderId, default);
 
         // Assert
-        await act.Should().ThrowAsync<NotificationCancelException>();
+        await Assert.ThrowsAsync<NotificationCancelException>(act);
     }
 
     [Fact]
@@ -180,7 +179,7 @@ public class NotificationCancelClientTests
         Func<Task> act = async () => await client.Cancel(notificationOrderId, default);
 
         // Assert
-        await act.Should().ThrowAsync<NotificationCancelException>();
+        await Assert.ThrowsAsync<NotificationCancelException>(act);
     }
 
     [Fact]
@@ -209,8 +208,8 @@ public class NotificationCancelClientTests
         Func<Task> act = async () => await client.Cancel(notificationOrderId, cts.Token);
 
         // Assert
-        await act.Should().ThrowAsync<OperationCanceledException>();
-        await act.Should().NotThrowAsync<NotificationCancelException>();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(act);
+        Assert.False(await Record.ExceptionAsync(act) is NotificationCancelException);
     }
 
     [Fact]

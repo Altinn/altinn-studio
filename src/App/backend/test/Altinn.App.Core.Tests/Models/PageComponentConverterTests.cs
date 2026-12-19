@@ -2,7 +2,6 @@ using System.Text.Json;
 using Altinn.App.Core.Models.Layout.Components;
 using Altinn.App.Core.Models.Layout.Components.Base;
 using Altinn.App.Core.Tests.TestUtils;
-using FluentAssertions;
 
 namespace Altinn.App.Core.Tests.Models;
 
@@ -26,13 +25,13 @@ public class PageComponentConverterTests
             if (testCase.ExpectedHierarchy is not null)
             {
                 var hierarchy = GenerateTestHierarchy(page);
-                hierarchy.Should().BeEquivalentTo(testCase.ExpectedHierarchy);
+                Assert.Equivalent(testCase.ExpectedHierarchy, hierarchy, strict: true);
             }
         }
         else
         {
             var exception = Record.Exception(() => PageComponent.Parse(testCase.Layout, "testPage", "testLayout"));
-            exception.Should().NotBeNull();
+            Assert.NotNull(exception);
         }
     }
 

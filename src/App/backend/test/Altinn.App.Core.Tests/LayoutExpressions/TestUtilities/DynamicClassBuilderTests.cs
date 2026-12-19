@@ -1,6 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
-using FluentAssertions;
 
 namespace Altinn.App.Core.Tests.LayoutExpressions.TestUtilities;
 
@@ -24,8 +23,8 @@ public class DynamicClassBuilderTests
         Assert.Equal(typeof(double?), type.GetProperty("Property2")?.PropertyType);
 
         dynamic instance = JsonSerializer.Deserialize(json, type)!;
-        (instance.Property1 as string).Should().Be("string");
-        (instance.Property2 as double?).Should().Be(42);
+        Assert.Equal("string", (instance.Property1 as string));
+        Assert.Equal(42, (instance.Property2 as double?));
     }
 
     [StringSyntax(StringSyntaxAttribute.Json)]
@@ -52,7 +51,7 @@ public class DynamicClassBuilderTests
         );
 
         dynamic instance = JsonSerializer.Deserialize(JsonRecursive, type)!;
-        (instance.Property1.Property2 as string).Should().Be("string");
-        (instance.Property2 as List<double?>).Should().BeEquivalentTo([2, 4, 7]);
+        Assert.Equal("string", (instance.Property1.Property2 as string));
+        Assert.Equivalent(new double?[] { 2, 4, 7 }, (instance.Property2 as List<double?>), strict: true);
     }
 }

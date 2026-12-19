@@ -38,7 +38,6 @@ using Altinn.Platform.Profile.Models;
 using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Platform.Storage.Interface.Models;
 using App.IntegrationTests.Mocks.Services;
-using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
@@ -593,29 +592,29 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
         string createResponseContent = await createResponse.Content.ReadAsStringAsync();
         OutputHelper.WriteLine(createResponseContent);
 
-        createResponse.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
+        Assert.Equal(HttpStatusCode.InternalServerError, createResponse.StatusCode);
         using JsonDocument document = JsonDocument.Parse(createResponseContent);
         JsonElement root = document.RootElement;
-        root.GetProperty("status").GetInt32().Should().Be(StatusCodes.Status500InternalServerError);
-        root.GetProperty("title").GetString().Should().Be("Instance initialization failed.");
-        root.GetProperty("detail")
-            .GetString()
-            .Should()
-            .Contain("The created instance was deleted, so the client can safely retry instance creation.");
-        root.TryGetProperty("technicalDetail", out _).Should().BeFalse();
-        root.GetProperty("initializationState").GetString().Should().Be("workflowNotAccepted");
-        root.GetProperty("instanceDeleted").GetBoolean().Should().BeTrue();
-        root.GetProperty("recommendedAction").GetString().Should().Be("retryInstanceCreation");
+        Assert.Equal(StatusCodes.Status500InternalServerError, root.GetProperty("status").GetInt32());
+        Assert.Equal("Instance initialization failed.", root.GetProperty("title").GetString());
+        Assert.Contains(
+            "The created instance was deleted, so the client can safely retry instance creation.",
+            root.GetProperty("detail").GetString()
+        );
+        Assert.False(root.TryGetProperty("technicalDetail", out _));
+        Assert.Equal("workflowNotAccepted", root.GetProperty("initializationState").GetString());
+        Assert.True(root.GetProperty("instanceDeleted").GetBoolean());
+        Assert.Equal("retryInstanceCreation", root.GetProperty("recommendedAction").GetString());
         // Literal, not Kind.ToString(), so an enum rename is caught as a wire-contract break.
-        root.GetProperty("workflowSubmissionFailureKind").GetString().Should().Be("notAccepted");
-        root.GetProperty("workflowSubmissionStatusCode").GetInt32().Should().Be(StatusCodes.Status429TooManyRequests);
-        root.GetProperty("workflowCollectionKey").GetString().Should().NotBeNullOrWhiteSpace();
+        Assert.Equal("notAccepted", root.GetProperty("workflowSubmissionFailureKind").GetString());
+        Assert.Equal(StatusCodes.Status429TooManyRequests, root.GetProperty("workflowSubmissionStatusCode").GetInt32());
+        Assert.False(string.IsNullOrWhiteSpace(root.GetProperty("workflowCollectionKey").GetString()));
 
         string instanceId = root.GetProperty("instanceId").GetString()!;
         string[] instanceIdParts = instanceId.Split('/');
         Guid instanceGuid = Guid.Parse(instanceIdParts[1]);
         Instance storedInstance = await TestData.GetInstance(org, app, instanceOwnerPartyId, instanceGuid);
-        storedInstance.Status?.IsHardDeleted.Should().BeTrue();
+        Assert.True(storedInstance.Status?.IsHardDeleted);
 
         TestData.DeleteInstanceAndData(org, app, instanceId);
     }
@@ -656,22 +655,22 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
         string createResponseContent = await createResponse.Content.ReadAsStringAsync();
         OutputHelper.WriteLine(createResponseContent);
 
-        createResponse.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        Assert.Equal(HttpStatusCode.Conflict, createResponse.StatusCode);
         using JsonDocument document = JsonDocument.Parse(createResponseContent);
         JsonElement root = document.RootElement;
-        root.GetProperty("status").GetInt32().Should().Be(StatusCodes.Status409Conflict);
-        root.GetProperty("title").GetString().Should().Be("Instance initialization failed.");
-        root.GetProperty("initializationState").GetString().Should().Be("workflowNotAccepted");
-        root.GetProperty("instanceDeleted").GetBoolean().Should().BeFalse();
-        root.GetProperty("recommendedAction").GetString().Should().Be("inspectInstance");
-        root.GetProperty("workflowSubmissionFailureKind").GetString().Should().Be("notAccepted");
-        root.GetProperty("workflowSubmissionStatusCode").GetInt32().Should().Be(StatusCodes.Status409Conflict);
-        root.TryGetProperty("resumeEndpoint", out _).Should().BeFalse();
+        Assert.Equal(StatusCodes.Status409Conflict, root.GetProperty("status").GetInt32());
+        Assert.Equal("Instance initialization failed.", root.GetProperty("title").GetString());
+        Assert.Equal("workflowNotAccepted", root.GetProperty("initializationState").GetString());
+        Assert.False(root.GetProperty("instanceDeleted").GetBoolean());
+        Assert.Equal("inspectInstance", root.GetProperty("recommendedAction").GetString());
+        Assert.Equal("notAccepted", root.GetProperty("workflowSubmissionFailureKind").GetString());
+        Assert.Equal(StatusCodes.Status409Conflict, root.GetProperty("workflowSubmissionStatusCode").GetInt32());
+        Assert.False(root.TryGetProperty("resumeEndpoint", out _));
 
         string instanceId = root.GetProperty("instanceId").GetString()!;
         Guid instanceGuid = Guid.Parse(instanceId.Split('/')[1]);
         Instance storedInstance = await TestData.GetInstance(org, app, instanceOwnerPartyId, instanceGuid);
-        storedInstance.Status?.IsHardDeleted.Should().NotBe(true);
+        Assert.NotEqual(true, storedInstance.Status?.IsHardDeleted);
 
         TestData.DeleteInstanceAndData(org, app, instanceId);
     }
@@ -693,32 +692,30 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
         string createResponseContent = await createResponse.Content.ReadAsStringAsync();
         OutputHelper.WriteLine(createResponseContent);
 
-        createResponse.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
+        Assert.Equal(HttpStatusCode.InternalServerError, createResponse.StatusCode);
         using JsonDocument document = JsonDocument.Parse(createResponseContent);
         JsonElement root = document.RootElement;
-        root.GetProperty("title").GetString().Should().Be("Instance initialization failed.");
-        root.GetProperty("detail").GetString().Should().Contain("Runtime deleted the instance");
-        root.GetProperty("initializationState").GetString().Should().Be("workflowFailed");
-        root.GetProperty("instanceDeleted").GetBoolean().Should().BeTrue();
-        root.GetProperty("recommendedAction").GetString().Should().Be("retryInstanceCreation");
-        root.TryGetProperty("resumeEndpoint", out _).Should().BeFalse();
+        Assert.Equal("Instance initialization failed.", root.GetProperty("title").GetString());
+        Assert.Contains("Runtime deleted the instance", root.GetProperty("detail").GetString());
+        Assert.Equal("workflowFailed", root.GetProperty("initializationState").GetString());
+        Assert.True(root.GetProperty("instanceDeleted").GetBoolean());
+        Assert.Equal("retryInstanceCreation", root.GetProperty("recommendedAction").GetString());
+        Assert.False(root.TryGetProperty("resumeEndpoint", out _));
         JsonElement workflowFailure = root.GetProperty("workflowFailure");
-        workflowFailure.TryGetProperty("retryAction", out _).Should().BeFalse();
-        workflowFailure.TryGetProperty("retryTargetWorkflowId", out _).Should().BeFalse();
-        workflowFailure.GetProperty("kind").GetString().Should().Be("stepFailed");
-        workflowFailure.GetProperty("stepOperationId").GetString().Should().Be("StartTask");
-        workflowFailure
-            .GetProperty("lastError")
-            .GetProperty("message")
-            .GetString()
-            .Should()
-            .Be("Simulated workflow callback failure.");
+        Assert.False(workflowFailure.TryGetProperty("retryAction", out _));
+        Assert.False(workflowFailure.TryGetProperty("retryTargetWorkflowId", out _));
+        Assert.Equal("stepFailed", workflowFailure.GetProperty("kind").GetString());
+        Assert.Equal("StartTask", workflowFailure.GetProperty("stepOperationId").GetString());
+        Assert.Equal(
+            "Simulated workflow callback failure.",
+            workflowFailure.GetProperty("lastError").GetProperty("message").GetString()
+        );
 
         string? instanceId = root.GetProperty("instanceId").GetString();
         Assert.NotNull(instanceId);
         Guid instanceGuid = Guid.Parse(instanceId.Split('/')[1]);
         Instance storedInstance = await TestData.GetInstance(org, app, instanceOwnerPartyId, instanceGuid);
-        storedInstance.Status?.IsHardDeleted.Should().BeTrue();
+        Assert.True(storedInstance.Status?.IsHardDeleted);
 
         TestData.DeleteInstanceAndData(org, app, instanceId);
     }
@@ -813,7 +810,7 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
         string createResponseContent = await createResponse.Content.ReadAsStringAsync();
         OutputHelper.WriteLine(createResponseContent);
 
-        createResponse.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
+        Assert.Equal(HttpStatusCode.InternalServerError, createResponse.StatusCode);
         using JsonDocument document = JsonDocument.Parse(createResponseContent);
         JsonElement root = document.RootElement;
         string? instanceId = root.GetProperty("instanceId").GetString();
@@ -826,12 +823,12 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
         );
         TestData.DeleteInstanceAndData(org, app, instanceId);
 
-        root.GetProperty("recommendedAction").GetString().Should().Be("inspectInstance");
-        root.TryGetProperty("instanceDeleted", out _).Should().BeFalse();
-        root.TryGetProperty("resumeEndpoint", out _).Should().BeFalse();
-        root.GetProperty("detail").GetString().Should().Contain("could not confirm that it did");
-        storedInstance.Process.Status.Should().Be(ProcessStatus.Idle);
-        storedInstance.Status?.IsHardDeleted.Should().NotBe(true);
+        Assert.Equal("inspectInstance", root.GetProperty("recommendedAction").GetString());
+        Assert.False(root.TryGetProperty("instanceDeleted", out _));
+        Assert.False(root.TryGetProperty("resumeEndpoint", out _));
+        Assert.Contains("could not confirm that it did", root.GetProperty("detail").GetString());
+        Assert.Equal(ProcessStatus.Idle, storedInstance.Process.Status);
+        Assert.NotEqual(true, storedInstance.Status?.IsHardDeleted);
     }
 
     private async Task AssertTheInstanceIsKept(
@@ -854,7 +851,7 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
         string createResponseContent = await createResponse.Content.ReadAsStringAsync();
         OutputHelper.WriteLine(createResponseContent);
 
-        createResponse.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
+        Assert.Equal(HttpStatusCode.InternalServerError, createResponse.StatusCode);
         using JsonDocument document = JsonDocument.Parse(createResponseContent);
         JsonElement root = document.RootElement;
         string? instanceId = root.GetProperty("instanceId").GetString();
@@ -863,21 +860,20 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
         Instance storedInstance = await TestData.GetInstance(org, app, instanceOwnerPartyId, instanceGuid);
         TestData.DeleteInstanceAndData(org, app, instanceId);
 
-        root.GetProperty("detail")
-            .GetString()
-            .Should()
-            .Contain("Do not create a duplicate instance; resolve the workflow failure and call the resume endpoint.");
-        root.GetProperty("recommendedAction").GetString().Should().Be("resumeCurrentTask");
-        root.TryGetProperty("instanceDeleted", out _).Should().BeFalse();
-        root.GetProperty("resumeEndpoint")
-            .GetProperty("path")
-            .GetString()
-            .Should()
-            .Be($"/{org}/{app}/instances/{instanceOwnerPartyId}/{instanceGuid}/process/resume");
-        storedInstance.Status?.IsHardDeleted.Should().NotBe(true);
+        Assert.Contains(
+            "Do not create a duplicate instance; resolve the workflow failure and call the resume endpoint.",
+            root.GetProperty("detail").GetString()
+        );
+        Assert.Equal("resumeCurrentTask", root.GetProperty("recommendedAction").GetString());
+        Assert.False(root.TryGetProperty("instanceDeleted", out _));
+        Assert.Equal(
+            $"/{org}/{app}/instances/{instanceOwnerPartyId}/{instanceGuid}/process/resume",
+            root.GetProperty("resumeEndpoint").GetProperty("path").GetString()
+        );
+        Assert.NotEqual(true, storedInstance.Status?.IsHardDeleted);
         if (workflow.ClaimsTheInstance)
         {
-            storedInstance.Process.Status.Should().Be(ProcessStatus.Processing);
+            Assert.Equal(ProcessStatus.Processing, storedInstance.Process.Status);
         }
     }
 

@@ -1,7 +1,6 @@
 using System.Text.Json;
 using Altinn.App.Core.Features.Correspondence.Models;
 using Altinn.App.Core.Models;
-using FluentAssertions;
 
 namespace Altinn.App.Core.Tests.Features.Correspondence.Models;
 
@@ -80,41 +79,38 @@ public class CorrespondenceResponseTests
         Assert.NotNull(parsedResponse.Correspondences);
         Assert.NotNull(parsedResponse.AttachmentIds);
 
-        parsedResponse.Correspondences.Should().HaveCount(4);
-        parsedResponse
-            .Correspondences[0]
-            .CorrespondenceId.Should()
-            .Be(Guid.Parse("d22d8dda-7b56-48c0-b287-5052aa255d5b"));
-        parsedResponse.Correspondences[0].Status.Should().Be(CorrespondenceStatus.Initialized);
-        parsedResponse.Correspondences[0].Recipient.Should().Be(testOrg);
+        Assert.Equal(4, parsedResponse.Correspondences.Count);
+        Assert.Equal(
+            Guid.Parse("d22d8dda-7b56-48c0-b287-5052aa255d5b"),
+            parsedResponse.Correspondences[0].CorrespondenceId
+        );
+        Assert.Equal(CorrespondenceStatus.Initialized, parsedResponse.Correspondences[0].Status);
+        Assert.Equal(testOrg, parsedResponse.Correspondences[0].Recipient);
 
-        parsedResponse.Correspondences[0].Notifications.Should().HaveCount(1);
-        parsedResponse
-            .Correspondences[0]
-            .Notifications![0]
-            .OrderId.Should()
-            .Be(Guid.Parse("0ee29355-f2ca-4cd9-98e0-e97a4242d321"));
-        parsedResponse.Correspondences[0].Notifications![0].IsReminder.Should().BeFalse();
-        parsedResponse
-            .Correspondences[0]
-            .Notifications![0]
-            .Status.Should()
-            .Be(CorrespondenceNotificationStatusResponse.Success);
+        Assert.Single(parsedResponse.Correspondences[0].Notifications!);
+        Assert.Equal(
+            Guid.Parse("0ee29355-f2ca-4cd9-98e0-e97a4242d321"),
+            parsedResponse.Correspondences[0].Notifications![0].OrderId
+        );
+        Assert.False(parsedResponse.Correspondences[0].Notifications![0].IsReminder);
+        Assert.Equal(
+            CorrespondenceNotificationStatusResponse.Success,
+            parsedResponse.Correspondences[0].Notifications![0].Status
+        );
 
-        parsedResponse.Correspondences[1].Status.Should().Be(CorrespondenceStatus.Published);
-        parsedResponse.Correspondences[1].Recipient.Should().Be(testOrg);
-        parsedResponse.Correspondences[1].Notifications![0].IsReminder.Should().BeTrue();
-        parsedResponse
-            .Correspondences[1]
-            .Notifications![0]
-            .Status.Should()
-            .Be(CorrespondenceNotificationStatusResponse.MissingContact);
+        Assert.Equal(CorrespondenceStatus.Published, parsedResponse.Correspondences[1].Status);
+        Assert.Equal(testOrg, parsedResponse.Correspondences[1].Recipient);
+        Assert.True(parsedResponse.Correspondences[1].Notifications![0].IsReminder);
+        Assert.Equal(
+            CorrespondenceNotificationStatusResponse.MissingContact,
+            parsedResponse.Correspondences[1].Notifications![0].Status
+        );
 
-        parsedResponse.Correspondences[2].Recipient.Should().Be(testPerson);
-        parsedResponse.Correspondences[3].Recipient.Should().Be(testPerson);
+        Assert.Equal(testPerson, parsedResponse.Correspondences[2].Recipient);
+        Assert.Equal(testPerson, parsedResponse.Correspondences[3].Recipient);
 
-        parsedResponse.AttachmentIds.Should().HaveCount(1);
-        parsedResponse.AttachmentIds[0].Should().Be(Guid.Parse("cae24499-a5f9-425b-9c5b-4dac85fce891"));
+        Assert.Single(parsedResponse.AttachmentIds);
+        Assert.Equal(Guid.Parse("cae24499-a5f9-425b-9c5b-4dac85fce891"), parsedResponse.AttachmentIds[0]);
     }
 
     [Fact]
@@ -266,110 +262,105 @@ public class CorrespondenceResponseTests
 
         // Assert
         Assert.NotNull(parsedResponse);
-        parsedResponse.StatusHistory.Should().HaveCount(3);
-        parsedResponse
-            .StatusHistory.Last()
-            .Should()
-            .Be(
-                new CorrespondenceStatusEventResponse
+        Assert.Equal(3, parsedResponse.StatusHistory.Count());
+        Assert.Equal(
+            new CorrespondenceStatusEventResponse
+            {
+                Status = CorrespondenceStatus.Published,
+                StatusText = "Published",
+                StatusChanged = DateTime.Parse("2024-11-14T11:06:56.208705+00:00"),
+            },
+            parsedResponse.StatusHistory.Last()
+        );
+        Assert.Equal(2, parsedResponse.Notifications!.Count());
+        Assert.Equivalent(
+            new CorrespondenceNotificationOrderResponse
+            {
+                Id = "7ab0ff62-8c5d-4a2e-8ad2-7e7236e847a4",
+                SendersReference = "1234",
+                Creator = "digdir",
+                Created = DateTimeOffset.Parse("2024-11-14T11:05:57.054356Z"),
+                NotificationChannel = CorrespondenceNotificationChannel.EmailPreferred,
+                IgnoreReservation = true,
+                ResourceId = "test-resource-id",
+                ProcessingStatus = new CorrespondenceNotificationStatusSummaryResponse
                 {
-                    Status = CorrespondenceStatus.Published,
-                    StatusText = "Published",
-                    StatusChanged = DateTime.Parse("2024-11-14T11:06:56.208705+00:00"),
-                }
-            );
-        parsedResponse.Notifications.Should().HaveCount(2);
-        parsedResponse
-            .Notifications!.Last()
-            .Should()
-            .BeEquivalentTo(
-                new CorrespondenceNotificationOrderResponse
-                {
-                    Id = "7ab0ff62-8c5d-4a2e-8ad2-7e7236e847a4",
-                    SendersReference = "1234",
-                    Creator = "digdir",
-                    Created = DateTimeOffset.Parse("2024-11-14T11:05:57.054356Z"),
-                    NotificationChannel = CorrespondenceNotificationChannel.EmailPreferred,
-                    IgnoreReservation = true,
-                    ResourceId = "test-resource-id",
-                    ProcessingStatus = new CorrespondenceNotificationStatusSummaryResponse
+                    Status = "Completed",
+                    Description = "Order processing is completed. All notifications have been generated.",
+                    LastUpdate = DateTimeOffset.Parse("2024-11-14T11:05:57.054356Z"),
+                },
+                NotificationStatusDetails = new CorrespondenceNotificationSummaryResponse(),
+            },
+            parsedResponse.Notifications!.Last(),
+            strict: true
+        );
+        Assert.Equal("urn:altinn:person:identifier-no:13896396174", parsedResponse.Recipient);
+        Assert.Equal(Guid.Parse("94fa9dd9-734e-4712-9d49-4018aeb1a5dc"), parsedResponse.CorrespondenceId);
+        Assert.Equivalent(
+            new CorrespondenceContentResponse
+            {
+                Language = LanguageCode<Iso6391>.Parse("en"),
+                MessageTitle = "This is the title 👋🏻",
+                MessageSummary = "This is the summary ✌️",
+                MessageBody = "This is the message\n\nHere is a newline.\n\nHere are some emojis: 📎👴🏻👨🏼‍🍳🥰",
+                Attachments =
+                [
+                    new CorrespondenceAttachmentResponse
                     {
-                        Status = "Completed",
-                        Description = "Order processing is completed. All notifications have been generated.",
-                        LastUpdate = DateTimeOffset.Parse("2024-11-14T11:05:57.054356Z"),
+                        Created = DateTimeOffset.Parse("2024-11-14T11:05:56.843622+00:00"),
+                        DataLocationType = CorrespondenceDataLocationTypeResponse.AltinnCorrespondenceAttachment,
+                        Status = CorrespondenceAttachmentStatusResponse.Published,
+                        StatusText = "Published",
+                        StatusChanged = DateTimeOffset.Parse("2024-11-14T11:06:00.102333+00:00"),
+                        Id = Guid.Parse("a40fad32-dad1-442d-b4e1-2564d4561c07"),
+                        FileName = "hello-world-3-1.pDf",
+                        Checksum = "27bb85ec3681e3cd1ed44a079f5fc501",
+                        SendersReference = "1234",
+                        DataType = "application/pdf",
                     },
-                    NotificationStatusDetails = new CorrespondenceNotificationSummaryResponse(),
-                }
-            );
-        parsedResponse.Recipient.Should().Be("urn:altinn:person:identifier-no:13896396174");
-        parsedResponse.CorrespondenceId.Should().Be(Guid.Parse("94fa9dd9-734e-4712-9d49-4018aeb1a5dc"));
-        parsedResponse
-            .Content.Should()
-            .BeEquivalentTo(
-                new CorrespondenceContentResponse
-                {
-                    Language = LanguageCode<Iso6391>.Parse("en"),
-                    MessageTitle = "This is the title 👋🏻",
-                    MessageSummary = "This is the summary ✌️",
-                    MessageBody = "This is the message\n\nHere is a newline.\n\nHere are some emojis: 📎👴🏻👨🏼‍🍳🥰",
-                    Attachments =
-                    [
-                        new CorrespondenceAttachmentResponse
-                        {
-                            Created = DateTimeOffset.Parse("2024-11-14T11:05:56.843622+00:00"),
-                            DataLocationType = CorrespondenceDataLocationTypeResponse.AltinnCorrespondenceAttachment,
-                            Status = CorrespondenceAttachmentStatusResponse.Published,
-                            StatusText = "Published",
-                            StatusChanged = DateTimeOffset.Parse("2024-11-14T11:06:00.102333+00:00"),
-                            Id = Guid.Parse("a40fad32-dad1-442d-b4e1-2564d4561c07"),
-                            FileName = "hello-world-3-1.pDf",
-                            Checksum = "27bb85ec3681e3cd1ed44a079f5fc501",
-                            SendersReference = "1234",
-                            DataType = "application/pdf",
-                        },
-                    ],
-                }
-            );
-        parsedResponse.Created.Should().Be(DateTimeOffset.Parse("2024-11-14T11:05:56.575089+00:00"));
-        parsedResponse.Status.Should().Be(CorrespondenceStatus.Published);
-        parsedResponse.StatusText.Should().Be("Published");
-        parsedResponse.ResourceId.Should().Be("test-resource-id");
-        parsedResponse.Sender.Should().Be(OrganizationNumber.Parse("991825827"));
-        parsedResponse.SendersReference.Should().Be("1234");
-        parsedResponse.MessageSender.Should().Be("Test Testesen");
-        parsedResponse.RequestedPublishTime.Should().Be(DateTimeOffset.Parse("2024-05-29T13:31:28.290518+00:00"));
-        parsedResponse.DueDateTime.Should().Be(DateTimeOffset.Parse("2025-05-29T13:31:28.290518+00:00"));
-        parsedResponse.ExternalReferences.Should().HaveCount(2);
-        parsedResponse
-            .ExternalReferences!.Last()
-            .Should()
-            .Be(
-                new CorrespondenceExternalReference
-                {
-                    ReferenceType = CorrespondenceReferenceType.DialogportenDialogId,
-                    ReferenceValue = "01932a59-edc3-7038-823e-cf46908cd83b",
-                }
-            );
-        parsedResponse
-            .PropertyList.Should()
-            .BeEquivalentTo(
-                new Dictionary<string, string>
-                {
-                    ["anim5"] = "string",
-                    ["culpa_852"] = "string",
-                    ["deserunt_12"] = "string",
-                }
-            );
-        parsedResponse.ReplyOptions.Should().HaveCount(1);
-        parsedResponse
-            .ReplyOptions!.First()
-            .Should()
-            .Be(new CorrespondenceReplyOption { LinkUrl = "www.dgidir.no", LinkText = "digdir" });
-        parsedResponse.IgnoreReservation.Should().BeTrue();
-        parsedResponse.Published.Should().Be(DateTimeOffset.Parse("2024-11-14T11:06:56.208705+00:00"));
-        parsedResponse.IsConfirmationNeeded.Should().BeFalse();
-        parsedResponse.IsConfidential.Should().BeFalse();
-        parsedResponse.AllowForwarding.Should().BeFalse();
+                ],
+            },
+            parsedResponse.Content,
+            strict: true
+        );
+        Assert.Equal(DateTimeOffset.Parse("2024-11-14T11:05:56.575089+00:00"), parsedResponse.Created);
+        Assert.Equal(CorrespondenceStatus.Published, parsedResponse.Status);
+        Assert.Equal("Published", parsedResponse.StatusText);
+        Assert.Equal("test-resource-id", parsedResponse.ResourceId);
+        Assert.Equal(OrganizationNumber.Parse("991825827"), parsedResponse.Sender);
+        Assert.Equal("1234", parsedResponse.SendersReference);
+        Assert.Equal("Test Testesen", parsedResponse.MessageSender);
+        Assert.Equal(DateTimeOffset.Parse("2024-05-29T13:31:28.290518+00:00"), parsedResponse.RequestedPublishTime);
+        Assert.Equal(DateTimeOffset.Parse("2025-05-29T13:31:28.290518+00:00"), parsedResponse.DueDateTime);
+        Assert.Equal(2, parsedResponse.ExternalReferences!.Count());
+        Assert.Equal(
+            new CorrespondenceExternalReference
+            {
+                ReferenceType = CorrespondenceReferenceType.DialogportenDialogId,
+                ReferenceValue = "01932a59-edc3-7038-823e-cf46908cd83b",
+            },
+            parsedResponse.ExternalReferences!.Last()
+        );
+        Assert.Equivalent(
+            new Dictionary<string, string>
+            {
+                ["anim5"] = "string",
+                ["culpa_852"] = "string",
+                ["deserunt_12"] = "string",
+            },
+            parsedResponse.PropertyList,
+            strict: true
+        );
+        Assert.Single(parsedResponse.ReplyOptions!);
+        Assert.Equal(
+            new CorrespondenceReplyOption { LinkUrl = "www.dgidir.no", LinkText = "digdir" },
+            parsedResponse.ReplyOptions!.First()
+        );
+        Assert.True(parsedResponse.IgnoreReservation);
+        Assert.Equal(DateTimeOffset.Parse("2024-11-14T11:06:56.208705+00:00"), parsedResponse.Published);
+        Assert.False(parsedResponse.IsConfirmationNeeded);
+        Assert.False(parsedResponse.IsConfidential);
+        Assert.False(parsedResponse.AllowForwarding);
     }
 
     [Fact]
@@ -489,14 +480,14 @@ public class CorrespondenceResponseTests
         Assert.NotNull(statusDetails);
 
         // Plural "emails"/"smses" lists are now exposed for multi-recipient notifications.
-        statusDetails.Emails.Should().ContainSingle();
-        statusDetails.Emails![0].Id.Should().BeNull();
-        statusDetails.Emails[0].Recipient!.EmailAddress.Should().Be("tai.tien.huynh@digdir.no");
-        statusDetails.Emails[0].SendStatus!.Status.Should().Be("Email_Delivered");
+        Assert.Single(statusDetails.Emails!);
+        Assert.Null(statusDetails.Emails![0].Id);
+        Assert.Equal("tai.tien.huynh@digdir.no", statusDetails.Emails[0].Recipient!.EmailAddress);
+        Assert.Equal("Email_Delivered", statusDetails.Emails[0].SendStatus!.Status);
 
-        statusDetails.Smses.Should().ContainSingle();
-        statusDetails.Smses![0].Recipient!.MobileNumber.Should().Be("+4793477179");
-        statusDetails.Smses[0].SendStatus!.Status.Should().Be("SMS_Accepted");
+        Assert.Single(statusDetails.Smses!);
+        Assert.Equal("+4793477179", statusDetails.Smses![0].Recipient!.MobileNumber);
+        Assert.Equal("SMS_Accepted", statusDetails.Smses[0].SendStatus!.Status);
     }
 
     [Fact]
@@ -538,7 +529,7 @@ public class CorrespondenceResponseTests
 
         // Assert
         Assert.NotNull(parsedResponse);
-        parsedResponse.Status.Should().Be(CorrespondenceStatus.AttachmentsDownloaded);
-        parsedResponse.StatusHistory.Last().Status.Should().Be(CorrespondenceStatus.AttachmentsDownloaded);
+        Assert.Equal(CorrespondenceStatus.AttachmentsDownloaded, parsedResponse.Status);
+        Assert.Equal(CorrespondenceStatus.AttachmentsDownloaded, parsedResponse.StatusHistory.Last().Status);
     }
 }

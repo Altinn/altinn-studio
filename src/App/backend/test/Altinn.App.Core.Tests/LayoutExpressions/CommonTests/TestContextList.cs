@@ -7,7 +7,6 @@ using Altinn.App.Core.Models.Layout;
 using Altinn.App.Core.Tests.LayoutExpressions.TestUtilities;
 using Altinn.App.Core.Tests.TestUtils;
 using Altinn.Platform.Storage.Interface.Models;
-using FluentAssertions;
 using Moq;
 using Xunit.Abstractions;
 
@@ -90,24 +89,19 @@ public class TestContextList
         var state = dataAccessor.GetLayoutEvaluatorState();
         Assert.NotNull(state);
 
-        test.ParsingException.Should().BeNull("Loading of test failed");
+        // Loading of test failed
+        Assert.Null(test.ParsingException);
 
         var results = (await state.GetComponentContexts()).Select(ComponentContextForTestSpec.FromContext).ToList();
         _output.WriteLine(JsonSerializer.Serialize(new { resultContexts = results }, _jsonSerializerOptions));
 
         foreach (var (result, expected, index) in results.Zip(test.Expected, Enumerable.Range(0, int.MaxValue)))
         {
-            result
-                .Should()
-                .BeEquivalentTo(
-                    expected,
-                    opt => opt.WithStrictOrdering(),
-                    "component context at {0} should match",
-                    index
-                );
+            // Serialized, so that child contexts are compared in order
+            Assert.Equal(JsonSerializer.Serialize(expected), JsonSerializer.Serialize(result));
         }
 
-        results.Count.Should().Be(test.Expected.Count);
+        Assert.Equal(test.Expected.Count, results.Count);
     }
 
     [Fact]
@@ -127,9 +121,8 @@ public class TestContextList
             )
             .OfType<string>()
             .ToArray();
-        testMethods
-            .Should()
-            .BeEquivalentTo(jsonTestFolders, "Shared test folders should have a corresponding test method");
+        // Shared test folders should have a corresponding test method
+        Assert.Equivalent(jsonTestFolders, testMethods, strict: true);
     }
 }
 

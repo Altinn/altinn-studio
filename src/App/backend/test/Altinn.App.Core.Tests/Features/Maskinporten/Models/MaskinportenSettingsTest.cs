@@ -6,7 +6,6 @@ using Altinn.App.Core.Features.Maskinporten.Extensions;
 using Altinn.App.Core.Features.Maskinporten.Models;
 using Altinn.App.Core.Internal;
 using Altinn.App.Core.Internal.ProvisionedSecrets;
-using FluentAssertions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -86,9 +85,9 @@ public class MaskinportenSettingsTest
 
         // Assert
         Assert.NotNull(settings);
-        settings.Authority.Should().Be("https://maskinporten.dev/");
-        settings.GetJsonWebKey().KeyId.Should().Be("test-kid");
-        settings.ClientId.Should().Be("test-client");
+        Assert.Equal("https://maskinporten.dev/", settings.Authority);
+        Assert.Equal("test-kid", settings.GetJsonWebKey().KeyId);
+        Assert.Equal("test-client", settings.ClientId);
     }
 
     [Fact]
@@ -108,9 +107,9 @@ public class MaskinportenSettingsTest
 
         // Assert
         Assert.NotNull(settings);
-        settings.Authority.Should().Be("https://maskinporten.dev/");
-        settings.ClientId.Should().Be("test-client");
-        settings.GetJsonWebKey().KeyId.Should().Be("test-kid");
+        Assert.Equal("https://maskinporten.dev/", settings.Authority);
+        Assert.Equal("test-client", settings.ClientId);
+        Assert.Equal("test-kid", settings.GetJsonWebKey().KeyId);
     }
 
     [Fact]
@@ -134,9 +133,11 @@ public class MaskinportenSettingsTest
         };
 
         // Assert
-        act.Should()
-            .Throw<MaskinportenConfigurationException>()
-            .WithMessage("The * is invalid after deserialization, not all required properties were found: *");
+        var ex = Assert.Throws<MaskinportenConfigurationException>(act);
+        Assert.Matches(
+            "^The\\ .*\\ is\\ invalid\\ after\\ deserialization,\\ not\\ all\\ required\\ properties\\ were\\ found:\\ .*$",
+            ex.Message
+        );
     }
 
     [Fact]
@@ -160,9 +161,11 @@ public class MaskinportenSettingsTest
         };
 
         // Assert
-        act.Should()
-            .Throw<MaskinportenConfigurationException>()
-            .WithMessage("The * is invalid after deserialization, not all required properties were found: *");
+        var ex = Assert.Throws<MaskinportenConfigurationException>(act);
+        Assert.Matches(
+            "^The\\ .*\\ is\\ invalid\\ after\\ deserialization,\\ not\\ all\\ required\\ properties\\ were\\ found:\\ .*$",
+            ex.Message
+        );
     }
 
     [Fact]
@@ -187,9 +190,8 @@ public class MaskinportenSettingsTest
         };
 
         // Assert
-        act.Should()
-            .Throw<MaskinportenConfigurationException>()
-            .WithMessage("Error decoding MaskinportenSettings.JwkBase64 from base64: *");
+        var ex = Assert.Throws<MaskinportenConfigurationException>(act);
+        Assert.StartsWith("Error decoding MaskinportenSettings.JwkBase64 from base64: ", ex.Message);
     }
 
     [Fact]
@@ -214,9 +216,8 @@ public class MaskinportenSettingsTest
         };
 
         // Assert
-        act.Should()
-            .Throw<MaskinportenConfigurationException>()
-            .WithMessage("Error parsing MaskinportenSettings.JwkBase64 JSON structure: *");
+        var ex = Assert.Throws<MaskinportenConfigurationException>(act);
+        Assert.StartsWith("Error parsing MaskinportenSettings.JwkBase64 JSON structure: ", ex.Message);
     }
 
     [Fact]
@@ -240,7 +241,8 @@ public class MaskinportenSettingsTest
         };
 
         // Assert
-        act.Should().Throw<MaskinportenConfigurationException>().WithMessage("No private key configured*");
+        var ex = Assert.Throws<MaskinportenConfigurationException>(act);
+        Assert.StartsWith("No private key configured", ex.Message);
     }
 
     [Theory]

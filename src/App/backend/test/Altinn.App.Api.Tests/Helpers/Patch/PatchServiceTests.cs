@@ -15,7 +15,6 @@ using Altinn.App.Core.Internal.Validation;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Validation;
 using Altinn.Platform.Storage.Interface.Models;
-using FluentAssertions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -224,17 +223,17 @@ public sealed class PatchServiceTests : IDisposable
         var response = await _patchService.ApplyPatches(_instance, patches, null, ignoredValidators);
 
         // Assert
-        response.Should().NotBeNull();
-        response.Success.Should().BeTrue();
-        response.Ok.Should().NotBeNull();
+        Assert.NotNull(response);
+        Assert.True(response.Success);
+        Assert.NotNull(response.Ok);
         var res = response.Ok!;
-        var change = res.FormDataChanges.FormDataChanges.Should().ContainSingle().Which;
-        change.DataElementIdentifier.Id.Should().Be(_dataGuid.ToString());
-        change.CurrentFormData.Should().BeOfType<MyModel>().Subject.Name.Should().Be("Test Testesen");
-        var validator = res.ValidationIssues.Should().ContainSingle().Which;
-        validator.Source.Should().Be("formDataValidator");
-        var issue = validator.Issues.Should().ContainSingle().Which;
-        issue.Description.Should().Be("First error");
+        var change = Assert.Single(res.FormDataChanges.FormDataChanges);
+        Assert.Equal(_dataGuid.ToString(), change.DataElementIdentifier.Id);
+        Assert.Equal("Test Testesen", Assert.IsType<MyModel>(change.CurrentFormData).Name);
+        var validator = Assert.Single(res.ValidationIssues);
+        Assert.Equal("formDataValidator", validator.Source);
+        var issue = Assert.Single(validator.Issues);
+        Assert.Equal("First error", issue.Description);
         _dataProcessorMock.Verify(d =>
             d.ProcessDataWrite(It.IsAny<Instance>(), It.IsAny<Guid>(), It.IsAny<MyModel>(), It.IsAny<MyModel?>(), null)
         );
@@ -295,7 +294,7 @@ public sealed class PatchServiceTests : IDisposable
             expectedProcessStateVersion: expectedVersion
         );
 
-        response.Success.Should().BeTrue();
+        Assert.True(response.Success);
         _mutationClientMock.Verify(
             d =>
                 d.CommitInstanceMutationWithStorageMetadata(
@@ -426,17 +425,17 @@ public sealed class PatchServiceTests : IDisposable
         var response = await _patchService.ApplyPatches(_instance, patches, null, ignoredValidators);
 
         // Assert
-        response.Should().NotBeNull();
-        response.Success.Should().BeFalse();
+        Assert.NotNull(response);
+        Assert.False(response.Success);
         var err = response.Error;
-        err.Should().NotBeNull();
-        err!.Title.Should().Be("Precondition in patch failed");
-        err.Detail.Should().Be("Test operation 0 failed: the value at `/Name` is not equal to the expected value.");
-        err.Status.Should().Be(StatusCodes.Status409Conflict);
-        var errType = err.Should().BeOfType<DataPatchError>().Which;
-        errType.PreviousModel.Should().BeEquivalentTo(oldModel);
-        errType.DataElementId.Should().Be(_dataGuid);
-        errType.PatchOperationIndex.Should().Be(0);
+        Assert.NotNull(err);
+        Assert.Equal("Precondition in patch failed", err!.Title);
+        Assert.Equal("Test operation 0 failed: the value at `/Name` is not equal to the expected value.", err.Detail);
+        Assert.Equal(StatusCodes.Status409Conflict, err.Status);
+        var errType = Assert.IsType<DataPatchError>(err);
+        Assert.Equivalent(oldModel, errType.PreviousModel, strict: true);
+        Assert.Equal(_dataGuid, errType.DataElementId);
+        Assert.Equal(0, errType.PatchOperationIndex);
     }
 
     [Fact]
@@ -484,15 +483,15 @@ public sealed class PatchServiceTests : IDisposable
         var response = await _patchService.ApplyPatches(_instance, patches, null, ignoredValidators);
 
         // Assert
-        response.Should().NotBeNull();
+        Assert.NotNull(response);
         var err = response.Error;
-        err.Should().NotBeNull();
-        err!.Title.Should().Be("Patch operation did not deserialize");
-        err.Detail.Should()
-            .Be(
-                "The JSON property 'Age' could not be mapped to any .NET member contained in type 'Altinn.App.Core.Tests.Internal.Patch.PatchServiceTests+MyModel'."
-            );
-        err.Status.Should().Be((int)HttpStatusCode.UnprocessableEntity);
+        Assert.NotNull(err);
+        Assert.Equal("Patch operation did not deserialize", err!.Title);
+        Assert.Equal(
+            "The JSON property 'Age' could not be mapped to any .NET member contained in type 'Altinn.App.Core.Tests.Internal.Patch.PatchServiceTests+MyModel'.",
+            err.Detail
+        );
+        Assert.Equal((int)HttpStatusCode.UnprocessableEntity, err.Status);
     }
 
     [Fact]
@@ -511,10 +510,10 @@ public sealed class PatchServiceTests : IDisposable
         var response = await _patchService.ApplyPatches(_instance, patches, null, null);
 
         var err = response.Error;
-        err.Should().NotBeNull();
-        err!.Title.Should().Be("Patch operation did not deserialize");
-        err.Detail.Should().Contain("BirthDate");
-        err.Status.Should().Be((int)HttpStatusCode.UnprocessableEntity);
+        Assert.NotNull(err);
+        Assert.Equal("Patch operation did not deserialize", err!.Title);
+        Assert.Contains("BirthDate", err.Detail);
+        Assert.Equal((int)HttpStatusCode.UnprocessableEntity, err.Status);
     }
 
     private void SetupDataClient(MyModel oldModel)

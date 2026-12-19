@@ -4,7 +4,6 @@ using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Validation;
 using Altinn.Platform.Storage.Interface.Models;
-using FluentAssertions;
 using Moq;
 
 namespace Altinn.App.Core.Tests.Features.Validators.Default;
@@ -58,7 +57,7 @@ public class DefaultTaskValidatorTests
     public async Task UnknownTask_NoData_ReturnsNoErrors()
     {
         var issues = await _sut.ValidateTask(_instance, "unknownTask", null);
-        issues.Should().BeEmpty();
+        Assert.Empty(issues);
     }
 
     [Fact]
@@ -66,14 +65,14 @@ public class DefaultTaskValidatorTests
     {
         _instance.Data.Add(new DataElement { DataType = "unknownDataType" });
         var issues = await _sut.ValidateTask(_instance, "unknownTask", null);
-        issues.Should().BeEmpty();
+        Assert.Empty(issues);
     }
 
     [Fact]
     public async Task UnlimitedTask_NoData_ReturnsNoErrors()
     {
         var issues = await _sut.ValidateTask(_instance, UnlimitedTaskId, null);
-        issues.Should().BeEmpty();
+        Assert.Empty(issues);
     }
 
     [Fact]
@@ -85,7 +84,7 @@ public class DefaultTaskValidatorTests
         }
 
         var issues = await _sut.ValidateTask(_instance, UnlimitedTaskId, null);
-        issues.Should().BeEmpty();
+        Assert.Empty(issues);
     }
 
     [Fact]
@@ -93,21 +92,23 @@ public class DefaultTaskValidatorTests
     {
         _instance.Data.Add(new() { DataType = OneRequiredDataType });
         var issues = await _sut.ValidateTask(_instance, OneRequiredElementTaskId, null);
-        issues.Should().BeEmpty();
+        Assert.Empty(issues);
     }
 
     [Fact]
     public async Task OneRequired_NoData_ReturnsError()
     {
         var issues = await _sut.ValidateTask(_instance, OneRequiredElementTaskId, null);
-        var issue = issues.Should().ContainSingle().Which;
-        issue.Code.Should().Be("TooFewDataElementsOfType");
-        issue.Severity.Should().Be(ValidationIssueSeverity.Error);
-        issue.Field.Should().BeNull();
-        issue.CustomTextKey.Should().Be("validation_errors.too_few_data_elements");
-        issue
-            .CustomTextParameters.Should()
-            .BeEquivalentTo(new Dictionary<string, string> { ["minCount"] = "1", ["dataType"] = OneRequiredDataType });
+        var issue = Assert.Single(issues);
+        Assert.Equal("TooFewDataElementsOfType", issue.Code);
+        Assert.Equal(ValidationIssueSeverity.Error, issue.Severity);
+        Assert.Null(issue.Field);
+        Assert.Equal("validation_errors.too_few_data_elements", issue.CustomTextKey);
+        Assert.Equivalent(
+            new Dictionary<string, string> { ["minCount"] = "1", ["dataType"] = OneRequiredDataType },
+            issue.CustomTextParameters,
+            strict: true
+        );
     }
 
     [Fact]
@@ -116,14 +117,16 @@ public class DefaultTaskValidatorTests
         _instance.Data.Add(new() { DataType = OneRequiredDataType });
         _instance.Data.Add(new() { DataType = OneRequiredDataType });
         var issues = await _sut.ValidateTask(_instance, OneRequiredElementTaskId, null);
-        var issue = issues.Should().ContainSingle().Which;
-        issue.Code.Should().Be("TooManyDataElementsOfType");
-        issue.Severity.Should().Be(ValidationIssueSeverity.Error);
-        issue.Field.Should().BeNull();
-        issue.CustomTextKey.Should().Be("validation_errors.too_many_data_elements");
-        issue
-            .CustomTextParameters.Should()
-            .BeEquivalentTo(new Dictionary<string, string> { ["maxCount"] = "1", ["dataType"] = OneRequiredDataType });
+        var issue = Assert.Single(issues);
+        Assert.Equal("TooManyDataElementsOfType", issue.Code);
+        Assert.Equal(ValidationIssueSeverity.Error, issue.Severity);
+        Assert.Null(issue.Field);
+        Assert.Equal("validation_errors.too_many_data_elements", issue.CustomTextKey);
+        Assert.Equivalent(
+            new Dictionary<string, string> { ["maxCount"] = "1", ["dataType"] = OneRequiredDataType },
+            issue.CustomTextParameters,
+            strict: true
+        );
     }
 
     [Theory]
@@ -144,10 +147,12 @@ public class DefaultTaskValidatorTests
 
         var issues = await _sut.ValidateTask(_instance, taskId, null);
 
-        issues
-            .Where(i => i.CustomTextParameters?.GetValueOrDefault("dataType") == "SharedDataId")
-            .Select(i => i.Code)
-            .Should()
-            .BeEquivalentTo(expectError ? ["TooFewDataElementsOfType"] : Array.Empty<string>());
+        Assert.Equivalent(
+            expectError ? ["TooFewDataElementsOfType"] : Array.Empty<string>(),
+            issues
+                .Where(i => i.CustomTextParameters?.GetValueOrDefault("dataType") == "SharedDataId")
+                .Select(i => i.Code),
+            strict: true
+        );
     }
 }

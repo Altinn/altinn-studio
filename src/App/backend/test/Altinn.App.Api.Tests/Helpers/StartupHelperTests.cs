@@ -1,6 +1,5 @@
 using Altinn.App.Api.Helpers;
 using Altinn.App.Api.Tests.TestStubs;
-using FluentAssertions;
 
 namespace Altinn.App.Api.Tests.Helpers;
 
@@ -10,7 +9,7 @@ public class StartupHelperTests
     public void GetApplicationId_returns_id_from_applicaitonmetadata()
     {
         var appId = StartupHelper.GetApplicationId();
-        appId.Should().Be("xunit/test-app");
+        Assert.Equal("xunit/test-app", appId);
     }
 
     [Fact]
@@ -18,16 +17,16 @@ public class StartupHelperTests
     {
         var testDouble = new SwaggerIncludeXmlCommentsTestDouble();
         StartupHelper.IncludeXmlComments(testDouble.IncludeXmlCommentsTestDouble);
-        testDouble.GetStrings().Should().HaveCount(1);
-        testDouble.GetBools().Should().HaveCount(1);
-        testDouble
-            .GetStrings()
-            .Should()
-            .Equal(
+        Assert.Single(testDouble.GetStrings());
+        Assert.Single(testDouble.GetBools());
+        Assert.Equal(
+            [
                 // $"{AppContext.BaseDirectory}Altinn.App.Api.Tests.xml", // Tests does not generate XML documentation
-                $"{AppContext.BaseDirectory}Altinn.App.Api.xml"
-            );
-        testDouble.GetBools().Should().Equal(false);
+                $"{AppContext.BaseDirectory}Altinn.App.Api.xml",
+            ],
+            testDouble.GetStrings()
+        );
+        Assert.Equal([false], testDouble.GetBools());
     }
 
     [Fact]
@@ -35,7 +34,7 @@ public class StartupHelperTests
     {
         var testDouble = new SwaggerIncludeXmlCommentsTestDouble();
         StartupHelper.IncludeXmlComments(testDouble.IncludeXmlCommentsFailingTestDouble);
-        testDouble.GetStrings().Should().HaveCount(0);
-        testDouble.GetBools().Should().HaveCount(0);
+        Assert.Empty(testDouble.GetStrings());
+        Assert.Empty(testDouble.GetBools());
     }
 }

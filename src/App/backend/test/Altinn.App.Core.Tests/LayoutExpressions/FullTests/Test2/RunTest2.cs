@@ -2,7 +2,6 @@ using System.Text.Json.Serialization;
 using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Internal.Expressions;
 using Altinn.App.Core.Models.Layout;
-using FluentAssertions;
 
 namespace Altinn.App.Core.Tests.LayoutExpressions.FullTests.Test2;
 
@@ -14,7 +13,7 @@ public class RunTest2
     // {
     //     var state = await LayoutTestUtils.GetLayoutModelTools(new DataModel(), "Test2");
     //     var errors = state.GetModelErrors();
-    //     errors.Should().BeEmpty();
+    //     Assert.Empty(errors);
     // }
 
     [Fact]
@@ -45,10 +44,9 @@ public class RunTest2
         var state = await LayoutTestUtils.GetLayoutModelTools(data, "Test2");
 
         var hidden = await LayoutEvaluator.GetHiddenFieldsForRemoval(state, evaluateRemoveWhenHidden: false);
-        hidden
-            .Select(d => d.Field)
-            .Should()
-            .BeEquivalentTo([
+        Assert.Equivalent(
+            new string[]
+            {
                 "some.data",
                 "some.data[0]",
                 "some.data[0].binding",
@@ -58,17 +56,20 @@ public class RunTest2
                 "some.data[1].binding",
                 "some.data[1].binding2",
                 "some.data[1].binding3",
-            ]);
+            },
+            hidden.Select(d => d.Field),
+            strict: true
+        );
 
         // Verify before removing data
-        data.Some.Data[0].Binding.Should().BeNull();
-        data.Some.Data[0].Binding2.Should().Be(0); // binding is not nullable, but will be reset to zero
-        data.Some.Data[1].Binding.Should().Be("binding");
-        data.Some.Data[1].Binding2.Should().Be(2);
+        Assert.Null(data.Some.Data[0].Binding);
+        Assert.Equal(0, data.Some.Data[0].Binding2); // binding is not nullable, but will be reset to zero
+        Assert.Equal("binding", data.Some.Data[1].Binding);
+        Assert.Equal(2, data.Some.Data[1].Binding2);
         await LayoutEvaluator.RemoveHiddenData(state, evaluateRemoveWhenHidden: false);
 
         // Verify data was removed
-        data.Some.Data.Should().BeNull();
+        Assert.Null(data.Some.Data);
     }
 
     [Fact]
@@ -91,7 +92,7 @@ public class RunTest2
         );
         var hidden = await LayoutEvaluator.GetHiddenFieldsForRemoval(state, evaluateRemoveWhenHidden: false);
 
-        hidden.Select(d => d.Field).Should().BeEquivalentTo(["some.data[1].binding2"]);
+        Assert.Equivalent(new string[] { "some.data[1].binding2" }, hidden.Select(d => d.Field), strict: true);
     }
 
     [Fact]
@@ -114,7 +115,7 @@ public class RunTest2
         );
 
         var hidden = await LayoutEvaluator.GetHiddenFieldsForRemoval(state, evaluateRemoveWhenHidden: false);
-        hidden.Select(d => d.Field).Should().BeEquivalentTo(["some.data[1].binding2"]);
+        Assert.Equivalent(new string[] { "some.data[1].binding2" }, hidden.Select(d => d.Field), strict: true);
 
         // ["component", ...] lookups go through context.State, so a fresh state per call would regenerate all contexts
         var contexts = (await state.GetComponentContexts()).SelectMany(c => c.Descendants).ToList();

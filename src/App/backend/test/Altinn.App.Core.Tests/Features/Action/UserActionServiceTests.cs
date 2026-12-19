@@ -1,7 +1,6 @@
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Action;
 using Altinn.App.Core.Models.UserAction;
-using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Altinn.App.Core.Tests.Features.Action;
@@ -36,9 +35,9 @@ public class UserActionServiceTests
         var factory = fixture.Factory;
         IUserAction? userAction = factory.GetActionHandler("dummy");
 
-        userAction.Should().NotBeNull();
-        userAction.Should().BeOfType<DummyUserAction>();
-        userAction!.Id.Should().Be("dummy");
+        Assert.NotNull(userAction);
+        Assert.IsType<DummyUserAction>(userAction);
+        Assert.Equal("dummy", userAction!.Id);
     }
 
     [Fact]
@@ -49,9 +48,9 @@ public class UserActionServiceTests
         var factory = fixture.Factory;
         IUserAction? userAction = factory.GetActionHandler("dummy");
 
-        userAction.Should().NotBeNull();
-        userAction.Should().BeOfType<DummyUserAction>();
-        userAction!.Id.Should().Be("dummy");
+        Assert.NotNull(userAction);
+        Assert.IsType<DummyUserAction>(userAction);
+        Assert.Equal("dummy", userAction!.Id);
     }
 
     [Fact]
@@ -62,7 +61,7 @@ public class UserActionServiceTests
         var factory = fixture.Factory;
         IUserAction? userAction = factory.GetActionHandler("nonexisting");
 
-        userAction.Should().BeNull();
+        Assert.Null(userAction);
     }
 
     [Fact]
@@ -73,7 +72,7 @@ public class UserActionServiceTests
         var factory = fixture.Factory;
         IUserAction? userAction = factory.GetActionHandler(null);
 
-        userAction.Should().BeNull();
+        Assert.Null(userAction);
     }
 
     internal class DummyUserAction : IUserAction

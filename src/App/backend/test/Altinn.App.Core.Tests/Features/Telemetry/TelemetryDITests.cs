@@ -1,4 +1,3 @@
-using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Altinn.App.Core.Tests.Features.Telemetry;
@@ -11,7 +10,7 @@ public class TelemetryDITests
     public void TelemetryFake_Is_Disposed(bool materialize)
     {
         using var scope = TelemetrySink.CreateScope();
-        scope.IsDisposed.Should().BeFalse();
+        Assert.False(scope.IsDisposed);
 
         var services = new ServiceCollection();
         services.AddTelemetrySink();
@@ -20,17 +19,17 @@ public class TelemetryDITests
         if (materialize)
         {
             var fake = sp.GetRequiredService<TelemetrySink>();
-            fake.IsDisposed.Should().BeFalse();
-            scope.IsDisposed.Should().BeFalse();
+            Assert.False(fake.IsDisposed);
+            Assert.False(scope.IsDisposed);
             sp.Dispose();
-            fake.IsDisposed.Should().BeTrue();
-            scope.IsDisposed.Should().BeTrue();
+            Assert.True(fake.IsDisposed);
+            Assert.True(scope.IsDisposed);
         }
         else
         {
-            scope.IsDisposed.Should().BeFalse();
+            Assert.False(scope.IsDisposed);
             sp.Dispose();
-            scope.IsDisposed.Should().BeFalse();
+            Assert.False(scope.IsDisposed);
         }
     }
 }

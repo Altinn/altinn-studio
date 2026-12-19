@@ -1,9 +1,9 @@
 #nullable disable
+using System.Text.Json;
 using Altinn.App.Core.Constants;
 using Altinn.App.Core.Internal.Process.Elements;
 using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Platform.Storage.Interface.Models;
-using FluentAssertions;
 
 namespace Altinn.App.Core.Tests.Internal.Process.Elements;
 
@@ -58,8 +58,8 @@ public class AppProcessStateTests
             },
         };
         AppProcessState actual = new(input);
-        actual.Status.Should().Be(ProcessStatus.Processing);
-        actual.Should().BeEquivalentTo(expected);
+        Assert.Equal(ProcessStatus.Processing, actual.Status);
+        AssertSameProcessState(expected, actual);
     }
 
     [Fact]
@@ -105,7 +105,7 @@ public class AppProcessStateTests
             },
         };
         AppProcessState actual = new(input);
-        actual.Should().BeEquivalentTo(expected);
+        AssertSameProcessState(expected, actual);
     }
 
     [Fact]
@@ -128,6 +128,11 @@ public class AppProcessStateTests
             CurrentTask = null,
         };
         AppProcessState actual = new(input);
-        actual.Should().BeEquivalentTo(expected);
+        AssertSameProcessState(expected, actual);
     }
+
+    // Assert.Equivalent cannot compare AppProcessState, since it hides CurrentTask of ProcessState with `new`,
+    // so the two are compared as JSON
+    private static void AssertSameProcessState(AppProcessState expected, AppProcessState actual) =>
+        Assert.Equal(JsonSerializer.Serialize(expected), JsonSerializer.Serialize(actual));
 }

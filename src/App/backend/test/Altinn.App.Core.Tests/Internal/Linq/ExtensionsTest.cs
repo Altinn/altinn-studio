@@ -1,5 +1,3 @@
-using FluentAssertions;
-
 namespace Altinn.App.Core.Tests.Internal.Linq;
 
 public class ExtensionsTest
@@ -9,7 +7,7 @@ public class ExtensionsTest
     {
         var source = new List<string?> { "a", null, "b", null, "c" };
         var result = source.WhereNotNull().ToList();
-        result.Should().Equal(["a", "b", "c"]);
+        Assert.Equal(["a", "b", "c"], result);
     }
 
     [Fact]
@@ -26,7 +24,7 @@ public class ExtensionsTest
     {
         IEnumerable<string>? source = null;
         var result = source.IsNullOrEmpty();
-        result.Should().BeTrue();
+        Assert.True(result);
     }
 
     [Fact]
@@ -34,7 +32,7 @@ public class ExtensionsTest
     {
         var source = new List<string>();
         var result = source.IsNullOrEmpty();
-        result.Should().BeTrue();
+        Assert.True(result);
     }
 
     [Fact]
@@ -42,6 +40,6 @@ public class ExtensionsTest
     {
         var source = new List<string> { "a" };
         var result = source.IsNullOrEmpty();
-        result.Should().BeFalse();
+        Assert.False(result);
     }
 }

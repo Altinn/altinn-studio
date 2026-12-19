@@ -5,7 +5,6 @@ using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Tests.TestUtils;
 using Altinn.Authorization.ABAC.Xacml.JsonProfile;
 using Altinn.Platform.Storage.Interface.Models;
-using FluentAssertions;
 
 namespace Altinn.App.Core.Tests.Helpers;
 
@@ -104,7 +103,8 @@ public class MultiDecisionHelperTests
 
         var actions = new List<string>() { "sign", "reject" };
         Action act = () => MultiDecisionHelper.CreateMultiDecisionRequest(null!, instance, actions);
-        act.Should().Throw<ArgumentNullException>().WithMessage("Value cannot be null. (Parameter 'user')");
+        var ex = Assert.ThrowsAny<ArgumentNullException>(act);
+        Assert.Equal("Value cannot be null. (Parameter 'user')", ex.Message);
     }
 
     [Fact]
@@ -126,7 +126,7 @@ public class MultiDecisionHelperTests
             { "lookup", false },
         };
         var result = MultiDecisionHelper.ValidatePdpMultiDecision(actions, response, GetClaims("501337"));
-        result.Should().BeEquivalentTo(expected);
+        Assert.Equivalent(expected, result, strict: true);
     }
 
     [Fact]
@@ -148,7 +148,7 @@ public class MultiDecisionHelperTests
             { "lookup", false },
         };
         var result = MultiDecisionHelper.ValidatePdpMultiDecision(actions, response, GetClaims("501337"));
-        result.Should().BeEquivalentTo(expected);
+        Assert.Equivalent(expected, result, strict: true);
     }
 
     [Fact]
@@ -162,7 +162,8 @@ public class MultiDecisionHelperTests
             { "lookup", false },
         };
         Action act = () => MultiDecisionHelper.ValidatePdpMultiDecision(actions, null!, GetClaims("501337"));
-        act.Should().Throw<ArgumentNullException>().WithMessage("Value cannot be null. (Parameter 'results')");
+        var ex = Assert.ThrowsAny<ArgumentNullException>(act);
+        Assert.Equal("Value cannot be null. (Parameter 'results')", ex.Message);
     }
 
     [Fact]
@@ -177,7 +178,8 @@ public class MultiDecisionHelperTests
             { "lookup", false },
         };
         Action act = () => MultiDecisionHelper.ValidatePdpMultiDecision(actions, response, null!);
-        act.Should().Throw<ArgumentNullException>().WithMessage("Value cannot be null. (Parameter 'user')");
+        var ex = Assert.ThrowsAny<ArgumentNullException>(act);
+        Assert.Equal("Value cannot be null. (Parameter 'user')", ex.Message);
     }
 
     private static ClaimsPrincipal GetClaims(string partyId)

@@ -1,7 +1,6 @@
 using Altinn.App.Api.Helpers.RequestHandling;
 using Altinn.App.Core.Models.Validation;
 using Altinn.Platform.Storage.Interface.Models;
-using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 
 namespace Altinn.App.Api.Tests.Helpers.RequestHandling;
@@ -16,13 +15,14 @@ public class DataRestrictionValidationTests
             httpContext.Request,
             new DataType()
         );
-        valid.Should().BeFalse();
-        errors.Should().NotBeNull();
-        errors.FirstOrDefault().Should().BeOfType(typeof(ValidationIssue));
-        errors
-            .FirstOrDefault()
-            ?.Description.Should()
-            .BeEquivalentTo("Invalid data provided. Error: The request must include a Content-Disposition header");
+        Assert.False(valid);
+        Assert.NotNull(errors);
+        Assert.IsType<ValidationIssue>(errors.FirstOrDefault());
+        Assert.Equal(
+            "Invalid data provided. Error: The request must include a Content-Disposition header",
+            errors.FirstOrDefault()?.Description,
+            ignoreCase: true
+        );
     }
 
     [Fact]
@@ -36,13 +36,14 @@ public class DataRestrictionValidationTests
             httpContext.Request,
             dataType
         );
-        valid.Should().BeFalse();
-        errors.Should().NotBeNull();
-        errors.Should().BeOfType(typeof(List<ValidationIssue>));
-        errors
-            .FirstOrDefault()!
-            .Description.Should()
-            .BeEquivalentTo("Invalid data provided. Error: Binary attachment exceeds limit of 1048576");
+        Assert.False(valid);
+        Assert.NotNull(errors);
+        Assert.IsType<List<ValidationIssue>>(errors);
+        Assert.Equal(
+            "Invalid data provided. Error: Binary attachment exceeds limit of 1048576",
+            errors.FirstOrDefault()!.Description,
+            ignoreCase: true
+        );
     }
 
     [Fact]
@@ -56,15 +57,14 @@ public class DataRestrictionValidationTests
             httpContext.Request,
             dataType
         );
-        valid.Should().BeFalse();
-        errors.Should().NotBeNull();
-        errors.Should().BeOfType(typeof(List<ValidationIssue>));
-        errors
-            .FirstOrDefault()!
-            .Description.Should()
-            .BeEquivalentTo(
-                "Invalid data provided. Error: The Content-Disposition header must contain a valid filename"
-            );
+        Assert.False(valid);
+        Assert.NotNull(errors);
+        Assert.IsType<List<ValidationIssue>>(errors);
+        Assert.Equal(
+            "Invalid data provided. Error: The Content-Disposition header must contain a valid filename",
+            errors.FirstOrDefault()!.Description,
+            ignoreCase: true
+        );
     }
 
     [Fact]
@@ -78,15 +78,14 @@ public class DataRestrictionValidationTests
             httpContext.Request,
             dataType
         );
-        valid.Should().BeFalse();
-        errors.Should().NotBeNull();
-        errors.Should().BeOfType(typeof(List<ValidationIssue>));
-        errors
-            .FirstOrDefault()!
-            .Description.Should()
-            .BeEquivalentTo(
-                "Invalid data provided. Error: Invalid format for filename: test. Filename is expected to end with '.{filetype}'."
-            );
+        Assert.False(valid);
+        Assert.NotNull(errors);
+        Assert.IsType<List<ValidationIssue>>(errors);
+        Assert.Equal(
+            "Invalid data provided. Error: Invalid format for filename: test. Filename is expected to end with '.{filetype}'.",
+            errors.FirstOrDefault()!.Description,
+            ignoreCase: true
+        );
     }
 
     [Fact]
@@ -100,8 +99,8 @@ public class DataRestrictionValidationTests
             httpContext.Request,
             dataType
         );
-        valid.Should().BeTrue();
-        errors.Should().BeEmpty();
+        Assert.True(valid);
+        Assert.Empty(errors);
     }
 
     [Fact]
@@ -115,8 +114,8 @@ public class DataRestrictionValidationTests
             httpContext.Request,
             dataType
         );
-        valid.Should().BeTrue();
-        errors.Should().BeEmpty();
+        Assert.True(valid);
+        Assert.Empty(errors);
     }
 
     [Fact]
@@ -134,13 +133,14 @@ public class DataRestrictionValidationTests
             httpContext.Request,
             dataType
         );
-        valid.Should().BeFalse();
-        errors.Should().NotBeNull();
-        errors.Should().BeOfType(typeof(List<ValidationIssue>));
-        errors
-            .FirstOrDefault()!
-            .Description.Should()
-            .BeEquivalentTo("Invalid data provided. Error: Content-Type header must be included in request.");
+        Assert.False(valid);
+        Assert.NotNull(errors);
+        Assert.IsType<List<ValidationIssue>>(errors);
+        Assert.Equal(
+            "Invalid data provided. Error: Content-Type header must be included in request.",
+            errors.FirstOrDefault()!.Description,
+            ignoreCase: true
+        );
     }
 
     [Fact]
@@ -159,15 +159,14 @@ public class DataRestrictionValidationTests
             httpContext.Request,
             dataType
         );
-        valid.Should().BeFalse();
-        errors.Should().NotBeNull();
-        errors.Should().BeOfType(typeof(List<ValidationIssue>));
-        errors
-            .FirstOrDefault()!
-            .Description.Should()
-            .BeEquivalentTo(
-                "Invalid data provided. Error: Invalid content type: application/json. Please try another file. Permitted content types include: application/pdf"
-            );
+        Assert.False(valid);
+        Assert.NotNull(errors);
+        Assert.IsType<List<ValidationIssue>>(errors);
+        Assert.Equal(
+            "Invalid data provided. Error: Invalid content type: application/json. Please try another file. Permitted content types include: application/pdf",
+            errors.FirstOrDefault()!.Description,
+            ignoreCase: true
+        );
     }
 
     [Fact]
@@ -186,15 +185,14 @@ public class DataRestrictionValidationTests
             httpContext.Request,
             dataType
         );
-        valid.Should().BeFalse();
-        errors.Should().NotBeNull();
-        errors.Should().BeOfType(typeof(List<ValidationIssue>));
-        errors
-            .FirstOrDefault()!
-            .Description.Should()
-            .BeEquivalentTo(
-                "Invalid data provided. Error: Content type header application/pdf does not match mime type application/json for uploaded file. Please fix header or upload another file."
-            );
+        Assert.False(valid);
+        Assert.NotNull(errors);
+        Assert.IsType<List<ValidationIssue>>(errors);
+        Assert.Equal(
+            "Invalid data provided. Error: Content type header application/pdf does not match mime type application/json for uploaded file. Please fix header or upload another file.",
+            errors.FirstOrDefault()!.Description,
+            ignoreCase: true
+        );
     }
 
     [Fact]
@@ -213,8 +211,8 @@ public class DataRestrictionValidationTests
             httpContext.Request,
             dataType
         );
-        valid.Should().BeTrue();
-        errors.Should().BeEmpty();
+        Assert.True(valid);
+        Assert.Empty(errors);
     }
 
     // Browsers take the content type from the operating system, and on Windows .7z is often registered as
@@ -237,8 +235,8 @@ public class DataRestrictionValidationTests
             httpContext.Request,
             dataType
         );
-        valid.Should().BeTrue();
-        errors.Should().BeEmpty();
+        Assert.True(valid);
+        Assert.Empty(errors);
     }
 
     [Fact]
@@ -257,8 +255,8 @@ public class DataRestrictionValidationTests
             httpContext.Request,
             dataType
         );
-        valid.Should().BeTrue();
-        errors.Should().BeEmpty();
+        Assert.True(valid);
+        Assert.Empty(errors);
     }
 
     [Fact]
@@ -277,7 +275,7 @@ public class DataRestrictionValidationTests
             httpContext.Request,
             dataType
         );
-        valid.Should().BeTrue();
-        errors.Should().BeEmpty();
+        Assert.True(valid);
+        Assert.Empty(errors);
     }
 }

@@ -12,7 +12,6 @@ using Altinn.App.Core.Internal.Instances;
 using Altinn.App.Core.Internal.Storage;
 using Altinn.App.Core.Models.Validation;
 using Altinn.Platform.Storage.Interface.Models;
-using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
@@ -42,9 +41,9 @@ public class DataControllerTests : ApiTestBase
 
         using var content = new StringContent("{}", System.Text.Encoding.UTF8, "application/json"); // empty valid json
         var response = await client.PostAsync($"/{org}/{app}/instances/{instanceOwnerPartyId}/{guid}/data", content);
-        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         var responseContent = await response.Content.ReadAsStringAsync();
-        responseContent.Should().Contain("dataType");
+        Assert.Contains("dataType", responseContent);
     }
 
     [Fact]
@@ -74,14 +73,13 @@ public class DataControllerTests : ApiTestBase
         );
         var responseContent = await response.Content.ReadAsStringAsync();
         OutputHelper.WriteLine(responseContent);
-        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        responseContent
-            .Should()
-            .Contain(
-                """
-                "code":"DataElementTooLarge","description":"Invalid data provided. Error: Binary attachment exceeds limit of 1048576","source":"DataRestrictionValidation"
-                """
-            );
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains(
+            """
+            "code":"DataElementTooLarge","description":"Invalid data provided. Error: Binary attachment exceeds limit of 1048576","source":"DataRestrictionValidation"
+            """,
+            responseContent
+        );
     }
 
     [Fact]

@@ -9,22 +9,16 @@
     <PackageVersion Include="Altinn.Platform.Storage.Interface" Version="5.0.0-rc.7" />
     <PackageVersion Include="BenchmarkDotNet" Version="0.15.8" />
     <PackageVersion Include="BenchmarkDotNet.Diagnostics.dotTrace" Version="0.15.8" />
-    <PackageVersion Include="Buildalyzer.Workspaces" Version="8.0.0" />
     <PackageVersion Include="coverlet.collector" Version="6.0.4" />
     <PackageVersion Include="CSharpier.Core" Version="1.2.6" />
     <PackageVersion Include="CSharpier.MsBuild" Version="1.3.0" />
-    <PackageVersion Include="FluentAssertions" Version="7.2.2" />
-    <!-- Keeps transitive Humanizer satellites aligned with JsonPointer.Net's Humanizer.Core dependency. -->
-    <PackageVersion Include="Humanizer" Version="3.0.10" />
     <PackageVersion Include="JmesPath.Net" Version="1.1.0" />
     <PackageVersion Include="JsonPatch.Net" Version="4.0.1" />
-    <PackageVersion Include="Microsoft.Build.Tasks.Core" Version="18.4.0" />
     <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="11.0.0" />
     <PackageVersion Include="Microsoft.AspNetCore.TestHost" Version="11.0.1" />
     <PackageVersion Include="Microsoft.CodeAnalysis.Analyzers" Version="3.11.0" />
     <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="4.14.0" />
     <PackageVersion Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="4.14.0" />
-    <PackageVersion Include="Microsoft.CodeAnalysis.VisualBasic.Workspaces" Version="4.14.0" />
     <PackageVersion Include="Microsoft.Extensions.Caching.Hybrid" Version="10.5.0" />
     <PackageVersion Include="Microsoft.Extensions.Diagnostics.Testing" Version="10.5.0" />
     <PackageVersion Include="Microsoft.Extensions.TimeProvider.Testing" Version="10.8.0" />
@@ -48,12 +42,10 @@
     <PackageVersion Include="Verify.Xunit" Version="30.20.1" />
     <PackageVersion Include="Verify.Http" Version="6.6.0" />
     <PackageVersion Include="Verify.SystemJson" Version="1.4.1" />
-    <PackageVersion Include="WireMock.Net" Version="1.25.0" />
     <PackageVersion Include="Verify.SourceGenerators" Version="2.5.0" />
     <PackageVersion Include="xunit" Version="2.9.3" />
     <PackageVersion Include="xunit.assert" Version="2.9.3" />
     <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.5" />
-    <PackageVersion Include="Xunit.Combinatorial" Version="1.7.31" />
     <PackageVersion Include="System.IO.Hashing" Version="10.0.16" />
     <PackageVersion Include="PublicApiGenerator" Version="11.5.4" />
   </ItemGroup>

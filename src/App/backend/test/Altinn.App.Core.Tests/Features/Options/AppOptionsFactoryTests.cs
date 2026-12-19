@@ -2,7 +2,6 @@ using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Options;
 using Altinn.App.Core.Internal.Language;
 using Altinn.App.Core.Models;
-using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
 
@@ -36,8 +35,8 @@ public class AppOptionsFactoryTests
 
         IAppOptionsProvider optionsProvider = factory.GetOptionsProvider("country");
 
-        optionsProvider.Should().BeOfType<DefaultAppOptionsProvider>();
-        optionsProvider.Id.Should().Be("country");
+        Assert.IsType<DefaultAppOptionsProvider>(optionsProvider);
+        Assert.Equal("country", optionsProvider.Id);
     }
 
     [Fact]
@@ -49,8 +48,8 @@ public class AppOptionsFactoryTests
         IAppOptionsProvider optionsProvider1 = factory.GetOptionsProvider("fylke");
         IAppOptionsProvider optionsProvider2 = factory.GetOptionsProvider("kommune");
 
-        optionsProvider1.Id.Should().Be("fylke");
-        optionsProvider2.Id.Should().Be("kommune");
+        Assert.Equal("fylke", optionsProvider1.Id);
+        Assert.Equal("kommune", optionsProvider2.Id);
     }
 
     [Fact]
@@ -64,8 +63,8 @@ public class AppOptionsFactoryTests
 
         IAppOptionsProvider optionsProvider = factory.GetOptionsProvider("country");
 
-        optionsProvider.Should().BeOfType<CountryAppOptionsProvider>();
-        optionsProvider.Id.Should().Be("country");
+        Assert.IsType<CountryAppOptionsProvider>(optionsProvider);
+        Assert.Equal("country", optionsProvider.Id);
     }
 
     [Fact]
@@ -79,8 +78,8 @@ public class AppOptionsFactoryTests
 
         IAppOptionsProvider optionsProvider = factory.GetOptionsProvider("Country");
 
-        optionsProvider.Should().BeOfType<CountryAppOptionsProvider>();
-        optionsProvider.Id.Should().Be("country");
+        Assert.IsType<CountryAppOptionsProvider>(optionsProvider);
+        Assert.Equal("country", optionsProvider.Id);
     }
 
     [Fact]
@@ -98,7 +97,7 @@ public class AppOptionsFactoryTests
             LanguageConst.Nb,
             new Dictionary<string, string>() { { "key", "value" } }
         );
-        options.Parameters.First(x => x.Key == "key").Value.Should().Be("value");
+        Assert.Equal("value", options.Parameters.First(x => x.Key == "key").Value);
     }
 
     private class CountryAppOptionsProvider : IAppOptionsProvider

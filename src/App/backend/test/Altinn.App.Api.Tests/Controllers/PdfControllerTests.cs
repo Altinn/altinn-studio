@@ -22,7 +22,6 @@ using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Expressions;
 using Altinn.Platform.Profile.Models;
 using Altinn.Platform.Storage.Interface.Models;
-using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
@@ -186,14 +185,13 @@ public class PdfControllerTests
                 );
 
             var result = await pdfController.GetPdfPreview(_org, _app, _partyId, _instanceId);
-            result.Should().BeOfType(typeof(FileContentResult));
+            Assert.IsType<FileContentResult>(result);
         }
 
-        requestBody
-            .Should()
-            .Contain(
-                @"url"":""http://local.altinn.cloud/org/app/instance/12345/e11e3e0b-a45c-48fb-a968-8d4ddf868c80/Task_1?pdf=1"
-            );
+        Assert.Contains(
+            @"url"":""http://local.altinn.cloud/org/app/instance/12345/e11e3e0b-a45c-48fb-a968-8d4ddf868c80/Task_1?pdf=1",
+            requestBody
+        );
     }
 
     [Fact]
@@ -244,14 +242,13 @@ public class PdfControllerTests
                 );
 
             var result = await pdfController.GetPdfPreview(_org, _app, _partyId, _instanceId);
-            result.Should().BeOfType(typeof(FileContentResult));
+            Assert.IsType<FileContentResult>(result);
         }
 
-        requestBody
-            .Should()
-            .Contain(
-                @"url"":""http://org.apps.tt02.altinn.no/org/app/instance/12345/e11e3e0b-a45c-48fb-a968-8d4ddf868c80/Task_1?pdf=1"
-            );
+        Assert.Contains(
+            @"url"":""http://org.apps.tt02.altinn.no/org/app/instance/12345/e11e3e0b-a45c-48fb-a968-8d4ddf868c80/Task_1?pdf=1",
+            requestBody
+        );
     }
 
     [Fact]
@@ -276,14 +273,13 @@ public class PdfControllerTests
 
         (ActionResult result, string? requestBody) = await GetPdfPreview(taskId: "Task_Pdf");
 
-        result.Should().BeOfType<FileContentResult>();
-        requestBody
-            .Should()
-            .Contain(
-                @"url"":""http://local.altinn.cloud/org/app/instance/12345/e11e3e0b-a45c-48fb-a968-8d4ddf868c80/Task_Pdf?pdf=1"
-            )
-            .And.Contain("task=Task_1")
-            .And.Contain("task=Task_2");
+        Assert.IsType<FileContentResult>(result);
+        Assert.Contains(
+            @"url"":""http://local.altinn.cloud/org/app/instance/12345/e11e3e0b-a45c-48fb-a968-8d4ddf868c80/Task_Pdf?pdf=1",
+            requestBody
+        );
+        Assert.Contains("task=Task_1", requestBody);
+        Assert.Contains("task=Task_2", requestBody);
     }
 
     [Fact]
@@ -297,13 +293,12 @@ public class PdfControllerTests
         );
 
         // The entry renders from the subform's UI folder; the subform PDF task needs no UI folder of its own
-        result.Should().BeOfType<FileContentResult>();
-        RenderedUrl(requestBody)
-            .Should()
-            .Be(
-                "http://local.altinn.cloud/org/app/instance/12345/e11e3e0b-a45c-48fb-a968-8d4ddf868c80/Task_SubformPdf"
-                    + $"?pdf=1&lang=nb&subformUiFolder=Subform&subformDataElementId={SubformDataElementId}"
-            );
+        Assert.IsType<FileContentResult>(result);
+        Assert.Equal(
+            "http://local.altinn.cloud/org/app/instance/12345/e11e3e0b-a45c-48fb-a968-8d4ddf868c80/Task_SubformPdf"
+                + $"?pdf=1&lang=nb&subformUiFolder=Subform&subformDataElementId={SubformDataElementId}",
+            RenderedUrl(requestBody)
+        );
     }
 
     [Fact]
@@ -317,12 +312,11 @@ public class PdfControllerTests
             dataElementId: new Guid(SubformDataElementId)
         );
 
-        result.Should().BeOfType<FileContentResult>();
-        RenderedUrl(requestBody)
-            .Should()
-            .EndWith(
-                $"/Task_SubformPdf?pdf=1&lang=nb&subformUiFolder=Subform&subformDataElementId={SubformDataElementId}"
-            );
+        Assert.IsType<FileContentResult>(result);
+        Assert.EndsWith(
+            $"/Task_SubformPdf?pdf=1&lang=nb&subformUiFolder=Subform&subformDataElementId={SubformDataElementId}",
+            RenderedUrl(requestBody)
+        );
     }
 
     [Theory]
@@ -340,8 +334,8 @@ public class PdfControllerTests
             dataElementId: dataElementId is null ? null : new Guid(dataElementId)
         );
 
-        result.Should().BeOfType<BadRequestObjectResult>();
-        requestBody.Should().BeNull();
+        Assert.IsType<BadRequestObjectResult>(result);
+        Assert.Null(requestBody);
     }
 
     [Theory]
@@ -360,21 +354,19 @@ public class PdfControllerTests
 
         if (dataElementId is null)
         {
-            result
-                .Should()
-                .BeOfType<BadRequestObjectResult>()
-                .Which.Value.Should()
-                .Be("dataElementId must be the id of a data element of type subform-model");
-            requestBody.Should().BeNull();
+            Assert.Equal(
+                "dataElementId must be the id of a data element of type subform-model",
+                Assert.IsType<BadRequestObjectResult>(result).Value
+            );
+            Assert.Null(requestBody);
             return;
         }
 
-        result.Should().BeOfType<FileContentResult>();
-        RenderedUrl(requestBody)
-            .Should()
-            .EndWith(
-                $"/Task_SubformPdf?pdf=1&lang=nb&subformUiFolder=Subform&subformDataElementId={SubformDataElementId}"
-            );
+        Assert.IsType<FileContentResult>(result);
+        Assert.EndsWith(
+            $"/Task_SubformPdf?pdf=1&lang=nb&subformUiFolder=Subform&subformDataElementId={SubformDataElementId}",
+            RenderedUrl(requestBody)
+        );
     }
 
     [Fact]
@@ -387,12 +379,11 @@ public class PdfControllerTests
             dataElementId: new Guid(SubformDataElementId)
         );
 
-        result.Should().BeOfType<FileContentResult>();
-        RenderedUrl(requestBody)
-            .Should()
-            .EndWith(
-                $"/Task_SubformPdf?pdf=1&lang=nb&subformUiFolder=Subform&subformDataElementId={SubformDataElementId}"
-            );
+        Assert.IsType<FileContentResult>(result);
+        Assert.EndsWith(
+            $"/Task_SubformPdf?pdf=1&lang=nb&subformUiFolder=Subform&subformDataElementId={SubformDataElementId}",
+            RenderedUrl(requestBody)
+        );
     }
 
     [Theory]
@@ -413,8 +404,8 @@ public class PdfControllerTests
             dataElementId: new Guid(dataElementId)
         );
 
-        result.Should().BeOfType<BadRequestObjectResult>().Which.Value.Should().Be(expected);
-        requestBody.Should().BeNull();
+        Assert.Equal(expected, Assert.IsType<BadRequestObjectResult>(result).Value);
+        Assert.Null(requestBody);
     }
 
     [Fact]
@@ -430,14 +421,11 @@ public class PdfControllerTests
             dataElementId: new Guid(SubformDataElementId)
         );
 
-        result
-            .Should()
-            .BeOfType<BadRequestObjectResult>()
-            .Which.Value.Should()
-            .Be(
-                "Several subform PDF service tasks render data elements of type subform-model. Add taskId to choose one"
-            );
-        requestBody.Should().BeNull();
+        Assert.Equal(
+            "Several subform PDF service tasks render data elements of type subform-model. Add taskId to choose one",
+            Assert.IsType<BadRequestObjectResult>(result).Value
+        );
+        Assert.Null(requestBody);
     }
 
     [Theory]
@@ -456,8 +444,8 @@ public class PdfControllerTests
 
         (ActionResult result, string? requestBody) = await GetPdfPreview(taskId: null, language: language);
 
-        result.Should().BeOfType<FileContentResult>();
-        requestBody.Should().Contain(expected);
+        Assert.IsType<FileContentResult>(result);
+        Assert.Contains(expected, requestBody);
     }
 
     [Fact]
@@ -465,8 +453,8 @@ public class PdfControllerTests
     {
         (ActionResult result, string? requestBody) = await GetPdfPreview(taskId: "Task_Unknown");
 
-        result.Should().BeOfType<NotFoundObjectResult>();
-        requestBody.Should().BeNull();
+        Assert.IsType<NotFoundObjectResult>(result);
+        Assert.Null(requestBody);
     }
 
     [Fact]
@@ -484,8 +472,8 @@ public class PdfControllerTests
 
         (ActionResult result, string? requestBody) = await GetPdfPreview(taskId: "Task_Data");
 
-        result.Should().BeOfType<BadRequestObjectResult>();
-        requestBody.Should().BeNull();
+        Assert.IsType<BadRequestObjectResult>(result);
+        Assert.Null(requestBody);
     }
 
     /// <summary>The UI folder of the PDF service task in a test.</summary>

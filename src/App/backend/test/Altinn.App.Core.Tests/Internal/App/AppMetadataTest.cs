@@ -6,7 +6,6 @@ using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Tests.TestUtils;
 using Altinn.Platform.Storage.Interface.Models;
-using FluentAssertions;
 using Microsoft.Extensions.Configuration;
 using Moq;
 using JsonSerializer = System.Text.Json.JsonSerializer;
@@ -83,8 +82,8 @@ public class AppMetadataTest
             ExternalApiIds = [],
         };
         var actual = appMetadata.ApplicationMetadata;
-        actual.Should().NotBeNull();
-        actual.Should().BeEquivalentTo(expected);
+        Assert.NotNull(actual);
+        AssertSameMetadata(expected, actual);
     }
 
     [Fact]
@@ -133,9 +132,9 @@ public class AppMetadataTest
         var actual2 = appMetadata.ApplicationMetadata;
         appFeaturesMock.Verify(af => af.GetDictionary());
         appFeaturesMock.VerifyAll();
-        actual.Should().NotBeNull();
-        actual.Should().BeEquivalentTo(expected);
-        actual2.Should().BeEquivalentTo(expected);
+        Assert.NotNull(actual);
+        AssertSameMetadata(expected, actual);
+        AssertSameMetadata(expected, actual2);
     }
 
     [Fact]
@@ -211,9 +210,9 @@ public class AppMetadataTest
             ExternalApiIds = [],
         };
         var actual = appMetadata.ApplicationMetadata;
-        actual.Should().NotBeNull();
-        actual.Should().BeEquivalentTo(expected);
-        actual.OnEntry?.InstanceSelection?.DefaultSelectedOption.Should().Be(1);
+        Assert.NotNull(actual);
+        AssertSameMetadata(expected, actual);
+        Assert.Equal(1, actual.OnEntry?.InstanceSelection?.DefaultSelectedOption);
     }
 
     [Fact]
@@ -268,9 +267,9 @@ public class AppMetadataTest
             ExternalApiIds = [],
         };
         var actual = appMetadata.ApplicationMetadata;
-        actual.Should().NotBeNull();
-        actual.Should().BeEquivalentTo(expected);
-        actual.OnEntry?.InstanceSelection?.DefaultSelectedOption.Should().Be(2);
+        Assert.NotNull(actual);
+        AssertSameMetadata(expected, actual);
+        Assert.Equal(2, actual.OnEntry?.InstanceSelection?.DefaultSelectedOption);
     }
 
     [Fact]
@@ -326,9 +325,9 @@ public class AppMetadataTest
             ExternalApiIds = [],
         };
         var actual = appMetadata.ApplicationMetadata;
-        actual.Should().NotBeNull();
-        actual.Should().BeEquivalentTo(expected);
-        actual.OnEntry?.InstanceSelection?.DefaultSelectedOption.Should().Be(3);
+        Assert.NotNull(actual);
+        AssertSameMetadata(expected, actual);
+        Assert.Equal(3, actual.OnEntry?.InstanceSelection?.DefaultSelectedOption);
     }
 
     [Fact]
@@ -390,8 +389,8 @@ public class AppMetadataTest
             ExternalApiIds = [],
         };
         var actual = appMetadata.ApplicationMetadata;
-        actual.Should().NotBeNull();
-        actual.Should().BeEquivalentTo(expected);
+        Assert.NotNull(actual);
+        AssertSameMetadata(expected, actual);
     }
 
     [Fact]
@@ -405,7 +404,7 @@ public class AppMetadataTest
         IAppMetadata appMetadata = SetupAppMetadata(appFiles, externalApiFactoryMock.Object);
 
         var actual = appMetadata.ApplicationMetadata;
-        actual.ExternalApiIds.Should().BeEquivalentTo(externalApiIds);
+        Assert.Equivalent(externalApiIds, actual.ExternalApiIds, strict: true);
     }
 
     [Fact]
@@ -414,10 +413,10 @@ public class AppMetadataTest
         AppFiles appFiles = GetAppFiles("AppMetadata", "unmapped-properties.applicationmetadata.json");
         IAppMetadata appMetadata = SetupAppMetadata(appFiles);
         var actual = appMetadata.ApplicationMetadata;
-        actual.Should().NotBeNull();
-        actual.UnmappedProperties.Should().NotBeNull();
-        actual.UnmappedProperties!["foo"].Should().BeOfType<JsonElement>();
-        ((JsonElement)actual.UnmappedProperties["foo"]).GetProperty("bar").GetString().Should().Be("baz");
+        Assert.NotNull(actual);
+        Assert.NotNull(actual.UnmappedProperties);
+        Assert.IsType<JsonElement>(actual.UnmappedProperties!["foo"]);
+        Assert.Equal("baz", ((JsonElement)actual.UnmappedProperties["foo"]).GetProperty("bar").GetString());
     }
 
     [Fact]
@@ -466,7 +465,7 @@ public class AppMetadataTest
         IAppMetadata appMetadata = SetupAppMetadata(appFiles);
         string expected = "<?xml version=\"1.0\" encoding=\"utf-8\"?>" + Environment.NewLine + "<root>policy</root>";
         var actual = appMetadata.XacmlPolicy;
-        actual.Should().BeEquivalentTo(expected);
+        Assert.Equal(expected, actual, ignoreCase: true);
     }
 
     [Fact]
@@ -484,7 +483,7 @@ public class AppMetadataTest
         IAppMetadata appMetadata = SetupAppMetadata(appFiles);
         string expected = "<?xml version=\"1.0\" encoding=\"utf-8\"?>" + Environment.NewLine + "<root>process</root>";
         var actual = appMetadata.ProcessDefinition;
-        actual.Should().BeEquivalentTo(expected);
+        Assert.Equal(expected, actual, ignoreCase: true);
     }
 
     [Fact]
@@ -565,8 +564,8 @@ public class AppMetadataTest
 
         var actual = appMetadata.ApplicationMetadata;
 
-        actual.Should().NotBeNull();
-        actual.CopyInstanceSettings.Should().BeEquivalentTo(expectedCopyInstanceSettings);
+        Assert.NotNull(actual);
+        Assert.Equivalent(expectedCopyInstanceSettings, actual.CopyInstanceSettings, strict: true);
     }
 
     [Fact]
@@ -577,4 +576,9 @@ public class AppMetadataTest
 
         Assert.True(appMetadata.ApplicationMetadata.OnProcessEnd?.Confirm);
     }
+
+    // Assert.Equivalent cannot compare ApplicationMetadata, since it hides members of Application with `new`,
+    // so the two are compared as JSON
+    private static void AssertSameMetadata(ApplicationMetadata expected, ApplicationMetadata actual) =>
+        Assert.Equal(JsonSerializer.Serialize(expected), JsonSerializer.Serialize(actual));
 }

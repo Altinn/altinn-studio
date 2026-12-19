@@ -1,7 +1,6 @@
 using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Internal.Process;
 using Altinn.App.Core.Internal.Process.Elements;
-using FluentAssertions;
 
 namespace Altinn.App.PlatformServices.Tests.Helpers;
 
@@ -12,7 +11,7 @@ public class ProcessHelperTests
     {
         List<string> possibleStartEvents = new List<string>() { "StartEvent" };
         string actual = ProcessHelper.GetValidStartEventOrError(null, possibleStartEvents);
-        actual.Should().Be("StartEvent");
+        Assert.Equal("StartEvent", actual);
     }
 
     [Fact]
@@ -20,7 +19,7 @@ public class ProcessHelperTests
     {
         List<string> possibleStartEvents = new List<string>() { "StartEvent", "StartEvent2" };
         string actual = ProcessHelper.GetValidStartEventOrError("StartEvent", possibleStartEvents);
-        actual.Should().Be("StartEvent");
+        Assert.Equal("StartEvent", actual);
     }
 
     [Fact]
@@ -28,9 +27,8 @@ public class ProcessHelperTests
     {
         List<string> possibleStartEvents = new List<string>() { "StartEvent" };
         var act = () => ProcessHelper.GetValidStartEventOrError("NotPossibleStart", possibleStartEvents);
-        act.Should()
-            .Throw<ProcessException>()
-            .WithMessage("There is no such start event as 'NotPossibleStart' in the process definition.");
+        var ex = Assert.ThrowsAny<ProcessException>(act);
+        Assert.Equal("There is no such start event as 'NotPossibleStart' in the process definition.", ex.Message);
     }
 
     [Fact]
@@ -38,9 +36,11 @@ public class ProcessHelperTests
     {
         List<string> possibleStartEvents = new List<string>() { "StartEvent", "StartEvent2" };
         var act = () => ProcessHelper.GetValidStartEventOrError(null, possibleStartEvents);
-        act.Should()
-            .Throw<ProcessException>()
-            .WithMessage("There are more than one start events available. Chose one: [StartEvent, StartEvent2]");
+        var ex = Assert.ThrowsAny<ProcessException>(act);
+        Assert.Equal(
+            "There are more than one start events available. Chose one: [StartEvent, StartEvent2]",
+            ex.Message
+        );
     }
 
     [Fact]
@@ -48,9 +48,8 @@ public class ProcessHelperTests
     {
         List<string> possibleStartEvents = new List<string>();
         var act = () => ProcessHelper.GetValidStartEventOrError(null, possibleStartEvents);
-        act.Should()
-            .Throw<ProcessException>()
-            .WithMessage("There is no start events in process definition. Cannot start process!");
+        var ex = Assert.ThrowsAny<ProcessException>(act);
+        Assert.Equal("There is no start events in process definition. Cannot start process!", ex.Message);
     }
 
     [Fact]
@@ -62,8 +61,8 @@ public class ProcessHelperTests
             possibleNextElements,
             out ProcessError? processError
         );
-        actual.Should().Be("Task2");
-        processError.Should().BeNull();
+        Assert.Equal("Task2", actual);
+        Assert.Null(processError);
     }
 
     [Fact]
@@ -75,17 +74,17 @@ public class ProcessHelperTests
             possibleNextElements,
             out ProcessError? processError
         );
-        actual.Should().BeNull();
-        processError
-            .Should()
-            .BeEquivalentTo(
-                new ProcessError()
-                {
-                    Code = "Conflict",
-                    Text =
-                        $"There are more than one outgoing sequence flows, please select one 'System.Collections.Generic.List`1[System.String]'",
-                }
-            );
+        Assert.Null(actual);
+        Assert.Equivalent(
+            new ProcessError()
+            {
+                Code = "Conflict",
+                Text =
+                    $"There are more than one outgoing sequence flows, please select one 'System.Collections.Generic.List`1[System.String]'",
+            },
+            processError,
+            strict: true
+        );
     }
 
     [Fact]
@@ -97,8 +96,8 @@ public class ProcessHelperTests
             possibleNextElements,
             out ProcessError? processError
         );
-        actual.Should().Be("Task3");
-        processError.Should().BeNull();
+        Assert.Equal("Task3", actual);
+        Assert.Null(processError);
     }
 
     [Fact]
@@ -110,16 +109,16 @@ public class ProcessHelperTests
             possibleNextElements,
             out ProcessError? processError
         );
-        actual.Should().BeNull();
-        processError
-            .Should()
-            .BeEquivalentTo(
-                new ProcessError()
-                {
-                    Code = "Conflict",
-                    Text = "The proposed next element id 'Foobar' is not among the available next process elements",
-                }
-            );
+        Assert.Null(actual);
+        Assert.Equivalent(
+            new ProcessError()
+            {
+                Code = "Conflict",
+                Text = "The proposed next element id 'Foobar' is not among the available next process elements",
+            },
+            processError,
+            strict: true
+        );
     }
 
     [Fact]
@@ -131,17 +130,17 @@ public class ProcessHelperTests
             possibleNextElements,
             out ProcessError? processError
         );
-        actual.Should().BeNull();
-        processError
-            .Should()
-            .BeEquivalentTo(
-                new ProcessError()
-                {
-                    Code = "Conflict",
-                    Text =
-                        "There are no outgoing sequence flows from current element. Cannot find next process element. Error in bpmn file!",
-                }
-            );
+        Assert.Null(actual);
+        Assert.Equivalent(
+            new ProcessError()
+            {
+                Code = "Conflict",
+                Text =
+                    "There are no outgoing sequence flows from current element. Cannot find next process element. Error in bpmn file!",
+            },
+            processError,
+            strict: true
+        );
     }
 
     [Fact]
@@ -164,7 +163,10 @@ public class ProcessHelperTests
                 TargetRef = "Task3",
             },
         };
-        ProcessHelper.GetSequenceFlowType(sequenceFlows).Should().Be(ProcessSequenceFlowType.AbandonCurrentMoveToNext);
+        Assert.Equal(
+            ProcessSequenceFlowType.AbandonCurrentMoveToNext,
+            ProcessHelper.GetSequenceFlowType(sequenceFlows)
+        );
     }
 
     [Fact]
@@ -186,7 +188,10 @@ public class ProcessHelperTests
                 TargetRef = "Task3",
             },
         };
-        ProcessHelper.GetSequenceFlowType(sequenceFlows).Should().Be(ProcessSequenceFlowType.AbandonCurrentMoveToNext);
+        Assert.Equal(
+            ProcessSequenceFlowType.AbandonCurrentMoveToNext,
+            ProcessHelper.GetSequenceFlowType(sequenceFlows)
+        );
     }
 
     [Fact]
@@ -207,7 +212,10 @@ public class ProcessHelperTests
                 TargetRef = "Task3",
             },
         };
-        ProcessHelper.GetSequenceFlowType(sequenceFlows).Should().Be(ProcessSequenceFlowType.CompleteCurrentMoveToNext);
+        Assert.Equal(
+            ProcessSequenceFlowType.CompleteCurrentMoveToNext,
+            ProcessHelper.GetSequenceFlowType(sequenceFlows)
+        );
     }
 
     [Fact]
@@ -230,6 +238,9 @@ public class ProcessHelperTests
                 FlowType = "BarFlowType",
             },
         };
-        ProcessHelper.GetSequenceFlowType(sequenceFlows).Should().Be(ProcessSequenceFlowType.CompleteCurrentMoveToNext);
+        Assert.Equal(
+            ProcessSequenceFlowType.CompleteCurrentMoveToNext,
+            ProcessHelper.GetSequenceFlowType(sequenceFlows)
+        );
     }
 }

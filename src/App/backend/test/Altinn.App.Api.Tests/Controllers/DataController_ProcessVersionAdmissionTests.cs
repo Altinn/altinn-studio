@@ -6,7 +6,6 @@ using Altinn.App.Api.Tests.Data;
 using Altinn.App.Api.Tests.Mocks;
 using Altinn.App.Core.Internal.Instances;
 using Altinn.Platform.Storage.Interface.Models;
-using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
@@ -47,23 +46,23 @@ public class DataControllerProcessVersionAdmissionTests : ApiTestBase
                 authenticationMethod: null,
                 CancellationToken.None
             );
-        callerInstance.Process.CurrentTask.ElementId.Should().Be("Task_1");
+        Assert.Equal("Task_1", callerInstance.Process.CurrentTask.ElementId);
         int expectedVersion = storageMetadata.GetVersions(callerInstance.Id).ProcessStateVersion!.Value;
 
         using HttpResponseMessage processNextResponse = await client.PutAsync(
             $"{Org}/{App}/instances/{_instanceId}/process/next",
             content: null
         );
-        processNextResponse.Should().HaveStatusCode(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, processNextResponse.StatusCode);
         int actualVersion = storageMetadata.GetVersions(_instanceId).ProcessStateVersion!.Value;
-        actualVersion.Should().BeGreaterThan(expectedVersion);
+        Assert.True(actualVersion > expectedVersion);
 
         Instance activeInstance = await TestData.GetInstance(Org, App, InstanceOwnerPartyId, _instanceGuid);
-        activeInstance.Process.Ended.Should().BeNull();
-        activeInstance.Process.CurrentTask.ElementId.Should().Be("Task_2");
-        activeInstance.Status!.IsArchived.Should().BeFalse();
-        activeInstance.Status.Archived.Should().BeNull();
-        activeInstance.Data.Should().ContainSingle(element => element.Id == _dataGuid.ToString());
+        Assert.Null(activeInstance.Process.Ended);
+        Assert.Equal("Task_2", activeInstance.Process.CurrentTask.ElementId);
+        Assert.False(activeInstance.Status!.IsArchived);
+        Assert.Null(activeInstance.Status.Archived);
+        Assert.Single(activeInstance.Data, element => element.Id == _dataGuid.ToString());
         int mutationRequestCountBeforePatch = storageMetadata.AggregateMutationRequestCount;
 
         var patchRequest = new DataPatchRequestMultiple
@@ -93,13 +92,13 @@ public class DataControllerProcessVersionAdmissionTests : ApiTestBase
             HttpStatusCode.PreconditionFailed
         );
 
-        problemDetails.Status.Should().Be(StatusCodes.Status412PreconditionFailed);
-        problemDetails.Title.Should().Be("Process state has changed");
-        problemDetails.Detail.Should().Contain(expectedVersion.ToString());
-        problemDetails.Detail.Should().Contain(actualVersion.ToString());
-        ((JsonElement)problemDetails.Extensions["expectedVersion"]!).GetInt32().Should().Be(expectedVersion);
-        ((JsonElement)problemDetails.Extensions["actualVersion"]!).GetInt32().Should().Be(actualVersion);
-        patchResponse.Content.Headers.ContentType?.MediaType.Should().Be("application/problem+json");
-        storageMetadata.AggregateMutationRequestCount.Should().Be(mutationRequestCountBeforePatch);
+        Assert.Equal(StatusCodes.Status412PreconditionFailed, problemDetails.Status);
+        Assert.Equal("Process state has changed", problemDetails.Title);
+        Assert.Contains(expectedVersion.ToString(), problemDetails.Detail);
+        Assert.Contains(actualVersion.ToString(), problemDetails.Detail);
+        Assert.Equal(expectedVersion, ((JsonElement)problemDetails.Extensions["expectedVersion"]!).GetInt32());
+        Assert.Equal(actualVersion, ((JsonElement)problemDetails.Extensions["actualVersion"]!).GetInt32());
+        Assert.Equal("application/problem+json", patchResponse.Content.Headers.ContentType?.MediaType);
+        Assert.Equal(mutationRequestCountBeforePatch, storageMetadata.AggregateMutationRequestCount);
     }
 }

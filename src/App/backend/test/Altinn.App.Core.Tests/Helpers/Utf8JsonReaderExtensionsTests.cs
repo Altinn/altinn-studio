@@ -3,7 +3,6 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Altinn.App.Core.Helpers.Extensions;
-using FluentAssertions;
 
 namespace Altinn.App.Core.Tests.Helpers;
 
@@ -20,7 +19,7 @@ public class Utf8JsonReaderExtensionsTests
         var result = Utf8JsonReaderExtensions.SkipReturnString(ref reader);
         var regex = new Regex(Environment.NewLine + @"\s*"); // remove newlines and indentation for comparison to work
         result = regex.Replace(result, " ");
-        result.Should().Be(value);
+        Assert.Equal(value, result);
     }
 
     [Fact]
@@ -53,6 +52,6 @@ public class Utf8JsonReaderExtensionsTests
 
         // This test might fail based on formatting of the json value.
         var result = Utf8JsonReaderExtensions.SkipReturnString(ref reader);
-        result.Should().Be(value);
+        Assert.Equal(value, result);
     }
 }

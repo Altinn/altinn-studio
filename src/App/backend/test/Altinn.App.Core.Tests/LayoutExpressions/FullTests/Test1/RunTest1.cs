@@ -2,7 +2,6 @@
 using System.Text.Json.Serialization;
 using Altinn.App.Core.Internal.Expressions;
 using Altinn.App.Core.Models.Layout;
-using FluentAssertions;
 
 namespace Altinn.App.Core.Tests.LayoutExpressions.FullTests.Test1;
 
@@ -14,7 +13,7 @@ public class RunTest1
     // {
     //     var state = await LayoutTestUtils.GetLayoutModelTools(new DataModel(), "Test1");
     //     var errors = state.GetModelErrors();
-    //     errors.Should().BeEmpty();
+    //     Assert.Empty(errors);
     // }
 
     [Fact]
@@ -31,7 +30,7 @@ public class RunTest1
             "Test1"
         );
         var hidden = await LayoutEvaluator.GetHiddenFieldsForRemoval(state, evaluateRemoveWhenHidden: false);
-        hidden.Should().BeEmpty();
+        Assert.Empty(hidden);
     }
 
     [Fact]
@@ -48,9 +47,9 @@ public class RunTest1
             "Test1"
         );
         var hidden = await LayoutEvaluator.GetHiddenFieldsForRemoval(state, evaluateRemoveWhenHidden: false);
-        hidden
-            .Should()
-            .BeEquivalentTo([
+        Assert.Equivalent(
+            new DataReference[]
+            {
                 new DataReference()
                 {
                     Field = "some.data.binding3",
@@ -61,7 +60,10 @@ public class RunTest1
                     Field = "some.data.binding2",
                     DataElementIdentifier = state.GetDefaultDataElementId(),
                 },
-            ]);
+            },
+            hidden,
+            strict: true
+        );
     }
 
     [Fact]
@@ -78,7 +80,7 @@ public class RunTest1
             "Test1"
         );
         var validationIssues = await LayoutEvaluator.RunLayoutValidationsForRequired(state);
-        validationIssues.Should().BeEmpty();
+        Assert.Empty(validationIssues);
     }
 
     [Fact]
@@ -95,9 +97,9 @@ public class RunTest1
             "Test1"
         );
         var validationIssues = await LayoutEvaluator.RunLayoutValidationsForRequired(state);
-        validationIssues
-            .Should()
-            .BeEquivalentTo(new object[] { new { Code = "required", Field = "some.data.binding3" } });
+        var issue = Assert.Single(validationIssues);
+        Assert.Equal("required", issue.Code);
+        Assert.Equal("some.data.binding3", issue.Field);
     }
 }
 

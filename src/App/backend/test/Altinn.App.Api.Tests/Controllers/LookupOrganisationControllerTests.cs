@@ -6,7 +6,6 @@ using System.Text.Json.Serialization;
 using Altinn.App.Api.Models;
 using Altinn.App.Core.Constants;
 using Altinn.Platform.Register.Models;
-using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Xunit.Abstractions;
@@ -39,7 +38,7 @@ public class LookupOrganizationControllerTests : ApiTestBase
         var sendAsyncCalled = false;
         SendAsync = async message =>
         {
-            message.RequestUri!.PathAndQuery.Should().Be($"/register/api/v1/organizations/{orgNr}");
+            Assert.Equal($"/register/api/v1/organizations/{orgNr}", message.RequestUri!.PathAndQuery);
 
             OutputHelper.WriteLine("ER client query string:");
             OutputHelper.WriteLine("Path: " + message.RequestUri.PathAndQuery);
@@ -74,8 +73,8 @@ public class LookupOrganizationControllerTests : ApiTestBase
 
         HttpResponseMessage response = await client.GetAsync($"{Org}/{App}/api/v1/lookup/organisation/{orgNr}");
 
-        sendAsyncCalled.Should().BeTrue();
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        Assert.True(sendAsyncCalled);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         string responseContent = await response.Content.ReadAsStringAsync();
         OutputHelper.WriteLine(responseContent);
@@ -84,11 +83,11 @@ public class LookupOrganizationControllerTests : ApiTestBase
             _jsonSerializerOptions
         );
 
-        orgLookupResponse.Should().NotBeNull();
-        orgLookupResponse?.Success.Should().BeTrue();
-        orgLookupResponse?.OrganizationDetails.Should().NotBeNull();
-        orgLookupResponse?.OrganizationDetails?.OrgNr.Should().Be(orgNr);
-        orgLookupResponse?.OrganizationDetails?.Name.Should().Be(orgName);
+        Assert.NotNull(orgLookupResponse);
+        Assert.True(orgLookupResponse?.Success);
+        Assert.NotNull(orgLookupResponse?.OrganizationDetails);
+        Assert.Equal(orgNr, orgLookupResponse?.OrganizationDetails?.OrgNr);
+        Assert.Equal(orgName, orgLookupResponse?.OrganizationDetails?.Name);
     }
 
     [Fact]
@@ -101,7 +100,7 @@ public class LookupOrganizationControllerTests : ApiTestBase
         var sendAsyncCalled = false;
         SendAsync = async message =>
         {
-            message.RequestUri!.PathAndQuery.Should().Be($"/register/api/v1/organizations/{orgNr}");
+            Assert.Equal($"/register/api/v1/organizations/{orgNr}", message.RequestUri!.PathAndQuery);
             sendAsyncCalled = true;
             var response = new HttpResponseMessage(HttpStatusCode.NotFound);
             return await Task.FromResult(response);
@@ -109,8 +108,8 @@ public class LookupOrganizationControllerTests : ApiTestBase
 
         HttpResponseMessage response = await client.GetAsync($"{Org}/{App}/api/v1/lookup/organisation/{orgNr}");
 
-        sendAsyncCalled.Should().BeTrue();
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        Assert.True(sendAsyncCalled);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         string responseContent = await response.Content.ReadAsStringAsync();
         OutputHelper.WriteLine(responseContent);
@@ -119,9 +118,9 @@ public class LookupOrganizationControllerTests : ApiTestBase
             _jsonSerializerOptions
         );
 
-        orgLookupResponse.Should().NotBeNull();
-        orgLookupResponse?.Success.Should().BeFalse();
-        orgLookupResponse?.OrganizationDetails.Should().BeNull();
+        Assert.NotNull(orgLookupResponse);
+        Assert.False(orgLookupResponse?.Success);
+        Assert.Null(orgLookupResponse?.OrganizationDetails);
     }
 
     [Fact]
@@ -133,7 +132,7 @@ public class LookupOrganizationControllerTests : ApiTestBase
         var sendAsyncCalled = false;
         SendAsync = message =>
         {
-            message.RequestUri!.PathAndQuery.Should().Be($"/register/api/v1/organizations/{orgNr}");
+            Assert.Equal($"/register/api/v1/organizations/{orgNr}", message.RequestUri!.PathAndQuery);
             sendAsyncCalled = true;
 
             throw new Exception("General error");
@@ -141,19 +140,21 @@ public class LookupOrganizationControllerTests : ApiTestBase
 
         HttpResponseMessage response = await client.GetAsync($"{Org}/{App}/api/v1/lookup/organisation/{orgNr}");
 
-        sendAsyncCalled.Should().BeTrue();
-        response.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
+        Assert.True(sendAsyncCalled);
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
 
         string responseContent = await response.Content.ReadAsStringAsync();
         OutputHelper.WriteLine(responseContent);
         var personSearchResponse = JsonSerializer.Deserialize<ProblemDetails>(responseContent, _jsonSerializerOptions);
 
-        personSearchResponse.Should().NotBeNull();
-        personSearchResponse?.Title.Should().BeEquivalentTo("Error when calling register");
-        personSearchResponse
-            ?.Detail.Should()
-            .BeEquivalentTo("Something went wrong when calling the Organization Register API.");
-        personSearchResponse?.Status.Should().Be(StatusCodes.Status500InternalServerError);
+        Assert.NotNull(personSearchResponse);
+        Assert.Equal("Error when calling register", personSearchResponse?.Title, ignoreCase: true);
+        Assert.Equal(
+            "Something went wrong when calling the Organization Register API.",
+            personSearchResponse?.Detail,
+            ignoreCase: true
+        );
+        Assert.Equal(StatusCodes.Status500InternalServerError, personSearchResponse?.Status);
     }
 
     private HttpClient GetHttpClient()

@@ -1,7 +1,6 @@
 using System.Text.Json.Nodes;
 using Altinn.App.Api.Helpers.Patch;
 using Altinn.App.Api.Models;
-using FluentAssertions;
 
 namespace Altinn.App.Api.Tests.Helpers.Patch;
 
@@ -26,9 +25,10 @@ public class JsonPatchApplierTests
 
         var result = JsonPatchApplier.Apply(operations, document);
 
-        var applied = result.Value.Should().BeOfType<JsonPatchApplied>().Which;
-        applied.Document!.ToJsonString().Should().Be("""{"name":"Ola","tags":["b"],"nested":{"n":1}}""");
-        document.ToJsonString().Should().Be(Document().ToJsonString(), "the input document is not changed");
+        var applied = Assert.IsType<JsonPatchApplied>(result.Value);
+        Assert.Equal("""{"name":"Ola","tags":["b"],"nested":{"n":1}}""", applied.Document!.ToJsonString());
+        // the input document is not changed
+        Assert.Equal(Document().ToJsonString(), document.ToJsonString());
     }
 
     [Fact]
@@ -46,11 +46,14 @@ public class JsonPatchApplierTests
 
         var result = JsonPatchApplier.Apply(operations, Document());
 
-        var failed = result.Value.Should().BeOfType<JsonPatchFailed>().Which;
-        failed.IsTestFailure.Should().BeTrue();
-        failed.OperationIndex.Should().Be(1);
-        failed.Operation.Should().BeSameAs(operations[1]);
-        failed.Message.Should().Be("Test operation 1 failed: the value at `/name` is not equal to the expected value.");
+        var failed = Assert.IsType<JsonPatchFailed>(result.Value);
+        Assert.True(failed.IsTestFailure);
+        Assert.Equal(1, failed.OperationIndex);
+        Assert.Same(operations[1], failed.Operation);
+        Assert.Equal(
+            "Test operation 1 failed: the value at `/name` is not equal to the expected value.",
+            failed.Message
+        );
     }
 
     [Fact]
@@ -67,10 +70,10 @@ public class JsonPatchApplierTests
 
         var result = JsonPatchApplier.Apply(operations, Document());
 
-        var failed = result.Value.Should().BeOfType<JsonPatchFailed>().Which;
-        failed.IsTestFailure.Should().BeFalse();
-        failed.OperationIndex.Should().Be(1);
-        failed.Message.Should().StartWith("Operation 1 (test `/nested/n`) failed: ");
+        var failed = Assert.IsType<JsonPatchFailed>(result.Value);
+        Assert.False(failed.IsTestFailure);
+        Assert.Equal(1, failed.OperationIndex);
+        Assert.StartsWith("Operation 1 (test `/nested/n`) failed: ", failed.Message);
     }
 
     [Fact]
@@ -87,9 +90,9 @@ public class JsonPatchApplierTests
 
         var result = JsonPatchApplier.Apply(operations, Document());
 
-        var failed = result.Value.Should().BeOfType<JsonPatchFailed>().Which;
-        failed.IsTestFailure.Should().BeFalse();
-        failed.OperationIndex.Should().Be(1);
-        failed.Message.Should().StartWith("Operation 1 (replace `/missing`) failed: ");
+        var failed = Assert.IsType<JsonPatchFailed>(result.Value);
+        Assert.False(failed.IsTestFailure);
+        Assert.Equal(1, failed.OperationIndex);
+        Assert.StartsWith("Operation 1 (replace `/missing`) failed: ", failed.Message);
     }
 }

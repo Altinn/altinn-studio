@@ -28,7 +28,6 @@ using Altinn.App.Core.Models.Validation;
 using Altinn.Platform.Profile.Models;
 using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Platform.Storage.Interface.Models;
-using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
@@ -59,9 +58,9 @@ public sealed partial class ProcessEngineTest
         };
         ProcessStartRequest processStartRequest = new ProcessStartRequest() { Instance = instance };
         ProcessChangeResult result = await processEngine.CreateInitialProcessState(processStartRequest);
-        result.Success.Should().BeFalse();
-        result.ErrorMessage.Should().Be("Process is already started. Use next.");
-        result.ErrorType.Should().Be(ProcessErrorType.Conflict);
+        Assert.False(result.Success);
+        Assert.Equal("Process is already started. Use next.", result.ErrorMessage);
+        Assert.Equal(ProcessErrorType.Conflict, result.ErrorType);
     }
 
     [Fact]
@@ -81,11 +80,12 @@ public sealed partial class ProcessEngineTest
         };
         ProcessChangeResult result = await processEngine.CreateInitialProcessState(processStartRequest);
         fixture.Mock<IProcessReader>().Verify(r => r.GetStartEventIds(), Times.Once);
-        result.Success.Should().BeFalse();
-        result
-            .ErrorMessage.Should()
-            .Be("There is no such start event as 'NotTheStartEventYouAreLookingFor' in the process definition.");
-        result.ErrorType.Should().Be(ProcessErrorType.Conflict);
+        Assert.False(result.Success);
+        Assert.Equal(
+            "There is no such start event as 'NotTheStartEventYouAreLookingFor' in the process definition.",
+            result.ErrorMessage
+        );
+        Assert.Equal(ProcessErrorType.Conflict, result.ErrorType);
     }
 
     [Theory]
@@ -125,28 +125,28 @@ public sealed partial class ProcessEngineTest
         ProcessChangeResult result = await processEngine.CreateInitialProcessState(processStartRequest);
 
         // Assert
-        result.Success.Should().BeTrue();
-        result.ProcessStateChange.Should().NotBeNull();
-        result.ProcessStateChange!.Events.Should().HaveCount(2);
+        Assert.True(result.Success);
+        Assert.NotNull(result.ProcessStateChange);
+        Assert.Equal(2, result.ProcessStateChange!.Events!.Count);
 
         // Verify first event is process_StartEvent (CurrentTask points to start event at this stage)
-        result.ProcessStateChange.Events[0].EventType.Should().Be(InstanceEventType.process_StartEvent.ToString());
-        result.ProcessStateChange.Events[0].InstanceId.Should().Be($"{instanceOwnerPartyIdStr}/{_instanceGuid}");
-        result.ProcessStateChange.Events[0].ProcessInfo.Should().NotBeNull();
-        result.ProcessStateChange.Events[0].ProcessInfo!.StartEvent.Should().Be("StartEvent_1");
-        result.ProcessStateChange.Events[0].ProcessInfo.CurrentTask.Should().NotBeNull();
-        result.ProcessStateChange.Events[0].ProcessInfo.CurrentTask!.ElementId.Should().Be("StartEvent_1");
+        Assert.Equal(InstanceEventType.process_StartEvent.ToString(), result.ProcessStateChange.Events[0].EventType);
+        Assert.Equal($"{instanceOwnerPartyIdStr}/{_instanceGuid}", result.ProcessStateChange.Events[0].InstanceId);
+        Assert.NotNull(result.ProcessStateChange.Events[0].ProcessInfo);
+        Assert.Equal("StartEvent_1", result.ProcessStateChange.Events[0].ProcessInfo!.StartEvent);
+        Assert.NotNull(result.ProcessStateChange.Events[0].ProcessInfo.CurrentTask);
+        Assert.Equal("StartEvent_1", result.ProcessStateChange.Events[0].ProcessInfo.CurrentTask!.ElementId);
         Assert.Null(result.ProcessStateChange.Events[0].ProcessInfo.CurrentTask.Started);
         Assert.NotNull(result.ProcessStateChange.Events[0].Created);
 
         // Verify second event is process_StartTask
-        result.ProcessStateChange.Events[1].EventType.Should().Be(InstanceEventType.process_StartTask.ToString());
-        result.ProcessStateChange.Events[1].InstanceId.Should().Be($"{instanceOwnerPartyIdStr}/{_instanceGuid}");
-        result.ProcessStateChange.Events[1].ProcessInfo.Should().NotBeNull();
-        result.ProcessStateChange.Events[1].ProcessInfo!.StartEvent.Should().Be("StartEvent_1");
-        result.ProcessStateChange.Events[1].ProcessInfo.CurrentTask.Should().NotBeNull();
-        result.ProcessStateChange.Events[1].ProcessInfo.CurrentTask!.ElementId.Should().Be("Task_1");
-        result.ProcessStateChange.Events[1].ProcessInfo.CurrentTask.AltinnTaskType.Should().Be("data");
+        Assert.Equal(InstanceEventType.process_StartTask.ToString(), result.ProcessStateChange.Events[1].EventType);
+        Assert.Equal($"{instanceOwnerPartyIdStr}/{_instanceGuid}", result.ProcessStateChange.Events[1].InstanceId);
+        Assert.NotNull(result.ProcessStateChange.Events[1].ProcessInfo);
+        Assert.Equal("StartEvent_1", result.ProcessStateChange.Events[1].ProcessInfo!.StartEvent);
+        Assert.NotNull(result.ProcessStateChange.Events[1].ProcessInfo.CurrentTask);
+        Assert.Equal("Task_1", result.ProcessStateChange.Events[1].ProcessInfo.CurrentTask!.ElementId);
+        Assert.Equal("data", result.ProcessStateChange.Events[1].ProcessInfo.CurrentTask.AltinnTaskType);
         Assert.NotNull(result.ProcessStateChange.Events[1].Created);
         Assert.Equal(
             result.ProcessStateChange.Events[1].Created,
@@ -204,9 +204,9 @@ public sealed partial class ProcessEngineTest
         };
 
         ProcessChangeResult result = await processEngine.Next(processNextRequest);
-        result.Success.Should().BeFalse();
-        result.ErrorMessage.Should().Be(expectedErrorMessage);
-        result.ErrorType.Should().Be(ProcessErrorType.Conflict);
+        Assert.False(result.Success);
+        Assert.Equal(expectedErrorMessage, result.ErrorMessage);
+        Assert.Equal(ProcessErrorType.Conflict, result.ErrorType);
     }
 
     [Fact]
@@ -274,8 +274,8 @@ public sealed partial class ProcessEngineTest
         };
 
         ProcessChangeResult result = await processEngine.Next(processNextRequest, CancellationToken.None);
-        result.Success.Should().BeTrue();
-        result.ErrorType.Should().Be(null);
+        Assert.True(result.Success);
+        Assert.Null(result.ErrorType);
     }
 
     [Fact]
@@ -427,7 +427,7 @@ public sealed partial class ProcessEngineTest
                 )
             )
             .Callback<IInstanceDataAccessor, string, List<string>?, bool?>(
-                (dataAccessor, _, _, _) => dataAccessor.Instance.Should().BeSameAs(postActionInstance)
+                (dataAccessor, _, _, _) => Assert.Same(postActionInstance, dataAccessor.Instance)
             )
             .ReturnsAsync([]);
         LegacyProcessEngine processEngine = fixture.ProcessEngine;
@@ -465,18 +465,18 @@ public sealed partial class ProcessEngineTest
             CancellationToken.None
         );
 
-        result.Success.Should().BeTrue();
+        Assert.True(result.Success);
         Assert.Equal(new StorageVersionMetadata(InstanceVersion: 7, ProcessStateVersion: 2), capturedVersions);
         string state = Assert.IsType<string>(capturedState);
         using System.Text.Json.JsonDocument envelope = System.Text.Json.JsonDocument.Parse(state);
         string payload = envelope.RootElement.GetProperty("payload").GetString()!;
         using System.Text.Json.JsonDocument document = System.Text.Json.JsonDocument.Parse(payload);
-        document.RootElement.GetProperty("instanceVersion").GetInt32().Should().Be(7);
-        document.RootElement.GetProperty("processStateVersion").GetInt32().Should().Be(2);
+        Assert.Equal(7, document.RootElement.GetProperty("instanceVersion").GetInt32());
+        Assert.Equal(2, document.RootElement.GetProperty("processStateVersion").GetInt32());
         WorkflowCallbackState callbackState =
             System.Text.Json.JsonSerializer.Deserialize<WorkflowCallbackState>(payload)
             ?? throw new InvalidOperationException("Failed to deserialize captured workflow state.");
-        callbackState.Instance.DataValues["snapshot"].Should().Be("post-action-authoritative");
+        Assert.Equal("post-action-authoritative", callbackState.Instance.DataValues["snapshot"]);
     }
 
     [Fact]
@@ -556,13 +556,12 @@ public sealed partial class ProcessEngineTest
             .Callback<IInstanceDataAccessor, string, List<string>?, bool?>(
                 (dataAccessor, _, _, _) =>
                 {
-                    handlerRan.Should().BeTrue();
-                    dataAccessor.Instance.Should().BeSameAs(authoritativePostSignInstance);
-                    dataAccessor
-                        .Should()
-                        .BeOfType<InstanceDataUnitOfWork>()
-                        .Which.StorageVersions.Should()
-                        .Be(authoritativeVersions);
+                    Assert.True(handlerRan);
+                    Assert.Same(authoritativePostSignInstance, dataAccessor.Instance);
+                    Assert.Equal(
+                        authoritativeVersions,
+                        Assert.IsType<InstanceDataUnitOfWork>(dataAccessor).StorageVersions
+                    );
                 }
             )
             .ReturnsAsync([]);
@@ -579,19 +578,19 @@ public sealed partial class ProcessEngineTest
             CancellationToken.None
         );
 
-        result.Success.Should().BeTrue();
-        enqueuedInstance.Should().BeSameAs(authoritativePostSignInstance);
-        enqueuedVersions.Should().Be(authoritativeVersions);
-        enqueuedState.Should().NotBeNull();
+        Assert.True(result.Success);
+        Assert.Same(authoritativePostSignInstance, enqueuedInstance);
+        Assert.Equal(authoritativeVersions, enqueuedVersions);
+        Assert.NotNull(enqueuedState);
         string payload = fixture
             .ServiceProvider.GetRequiredService<WorkflowStateSigner>()
             .Verify(enqueuedState!, SigningDomain.CallbackState);
         WorkflowCallbackState callbackState =
             System.Text.Json.JsonSerializer.Deserialize<WorkflowCallbackState>(payload)
             ?? throw new InvalidOperationException("Failed to deserialize captured workflow state.");
-        callbackState.Instance.DataValues["signature"].Should().Be("persisted");
-        callbackState.InstanceVersion.Should().Be(21);
-        callbackState.ProcessStateVersion.Should().Be(13);
+        Assert.Equal("persisted", callbackState.Instance.DataValues["signature"]);
+        Assert.Equal(21, callbackState.InstanceVersion);
+        Assert.Equal(13, callbackState.ProcessStateVersion);
     }
 
     [Fact]
@@ -662,8 +661,8 @@ public sealed partial class ProcessEngineTest
         };
 
         ProcessChangeResult result = await processEngine.Next(processNextRequest, CancellationToken.None);
-        result.Success.Should().BeFalse();
-        result.ErrorType.Should().Be(ProcessErrorType.Unauthorized);
+        Assert.False(result.Success);
+        Assert.Equal(ProcessErrorType.Unauthorized, result.ErrorType);
     }
 
     [Fact]
@@ -738,20 +737,19 @@ public sealed partial class ProcessEngineTest
             Language = null,
         };
 
+        // What the workflow committed, so that the comparison below sees any change the process engine makes.
+        ProcessState committedState = expectedInstance.Process.Copy();
         SetupWorkflowResult(fixture, expectedInstance);
         ProcessChangeResult result = await processEngine.Next(processNextRequest);
 
-        result.Success.Should().BeTrue();
-        result
-            .ProcessStateChange.Should()
-            .BeEquivalentTo(
-                new ProcessStateChange()
-                {
-                    NewProcessState = expectedInstance.Process,
-                    OldProcessState = originalProcessState,
-                },
-                options => options.Excluding(x => x.NewProcessState!.CurrentTask!.Started)
-            );
+        Assert.True(result.Success);
+        Assert.NotNull(result.ProcessStateChange?.NewProcessState);
+        Assert.Same(expectedInstance.Process, result.ProcessStateChange.NewProcessState);
+        Assert.Equivalent(
+            new ProcessStateChange() { NewProcessState = committedState, OldProcessState = originalProcessState },
+            result.ProcessStateChange,
+            strict: true
+        );
     }
 
     [Fact]
@@ -941,20 +939,19 @@ public sealed partial class ProcessEngineTest
             Action = "reject",
             Language = null,
         };
+        // What the workflow committed, so that the comparison below sees any change the process engine makes.
+        ProcessState committedState = expectedInstance.Process.Copy();
         SetupWorkflowResult(fixture, expectedInstance);
         ProcessChangeResult result = await processEngine.Next(processNextRequest);
 
-        result.Success.Should().BeTrue();
-        result
-            .ProcessStateChange.Should()
-            .BeEquivalentTo(
-                new ProcessStateChange()
-                {
-                    NewProcessState = expectedInstance.Process,
-                    OldProcessState = originalProcessState,
-                },
-                options => options.Excluding(x => x.NewProcessState!.CurrentTask!.Started)
-            );
+        Assert.True(result.Success);
+        Assert.NotNull(result.ProcessStateChange?.NewProcessState);
+        Assert.Same(expectedInstance.Process, result.ProcessStateChange.NewProcessState);
+        Assert.Equivalent(
+            new ProcessStateChange() { NewProcessState = committedState, OldProcessState = originalProcessState },
+            result.ProcessStateChange,
+            strict: true
+        );
     }
 
     [Theory]
@@ -1022,6 +1019,8 @@ public sealed partial class ProcessEngineTest
         };
 
         expectedInstance.Process.Ended = DateTime.UtcNow;
+        // What the workflow committed, so that the comparison below sees any change the process engine makes.
+        ProcessState committedState = expectedInstance.Process.Copy();
         SetupWorkflowResult(fixture, expectedInstance);
         ProcessChangeResult result = await processEngine.Next(processNextRequest);
 
@@ -1031,17 +1030,14 @@ public sealed partial class ProcessEngineTest
             await Verify(fixture.TelemetrySink.GetSnapshot()).UseFileName(snapshotFilename);
         }
 
-        result.Success.Should().BeTrue();
-        result
-            .ProcessStateChange.Should()
-            .BeEquivalentTo(
-                new ProcessStateChange()
-                {
-                    NewProcessState = expectedInstance.Process,
-                    OldProcessState = originalProcessState,
-                },
-                options => options.Excluding(x => x.NewProcessState!.Ended)
-            );
+        Assert.True(result.Success);
+        Assert.NotNull(result.ProcessStateChange?.NewProcessState);
+        Assert.Same(expectedInstance.Process, result.ProcessStateChange.NewProcessState);
+        Assert.Equivalent(
+            new ProcessStateChange() { NewProcessState = committedState, OldProcessState = originalProcessState },
+            result.ProcessStateChange,
+            strict: true
+        );
     }
 
     [Fact]
@@ -1123,9 +1119,9 @@ public sealed partial class ProcessEngineTest
             }
         );
 
-        result.Success.Should().BeFalse();
-        result.ErrorType.Should().Be(ProcessErrorType.Conflict);
-        result.BlockingProcessStatus.Should().Be(processStatus);
+        Assert.False(result.Success);
+        Assert.Equal(ProcessErrorType.Conflict, result.ErrorType);
+        Assert.Equal(processStatus, result.BlockingProcessStatus);
         fixture
             .Mock<IWorkflowEngineService>()
             .Verify(
@@ -1239,10 +1235,10 @@ public sealed partial class ProcessEngineTest
             )
         );
 
-        exception.Instance.Should().BeSameAs(instance);
-        exception.WorkflowFailure.Should().BeSameAs(workflowFailure);
-        exception.ProcessStateChanged.Should().BeTrue();
-        exception.Message.Should().Be("Notification failed");
+        Assert.Same(instance, exception.Instance);
+        Assert.Same(workflowFailure, exception.WorkflowFailure);
+        Assert.True(exception.ProcessStateChanged);
+        Assert.Equal("Notification failed", exception.Message);
     }
 
     [Theory]

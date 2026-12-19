@@ -3,7 +3,6 @@ using Altinn.App.Core.Features.Correspondence.Builder;
 using Altinn.App.Core.Features.Correspondence.Models;
 using Altinn.App.Core.Models;
 using Altinn.Platform.Register.Models;
-using FluentAssertions;
 
 namespace Altinn.App.Core.Tests.Features.Correspondence.Builder;
 
@@ -37,14 +36,14 @@ public class CorrespondenceBuilderTests
         var correspondence = builder.Build();
 
         // Assert
-        correspondence.Should().NotBeNull();
-        correspondence.ResourceId.Should().Be("resource-id");
-        correspondence.SendersReference.Should().Be("sender-reference");
-        correspondence.Recipients.Should().BeEquivalentTo(recipients);
-        correspondence.Content.Title.Should().Be(contentTitle);
-        correspondence.Content.Language.Should().Be(contentLanguage);
-        correspondence.Content.Summary.Should().Be(contentSummary);
-        correspondence.Content.Body.Should().Be(contentBody);
+        Assert.NotNull(correspondence);
+        Assert.Equal("resource-id", correspondence.ResourceId);
+        Assert.Equal("sender-reference", correspondence.SendersReference);
+        Assert.Equivalent(recipients, correspondence.Recipients, strict: true);
+        Assert.Equal(contentTitle, correspondence.Content.Title);
+        Assert.Equal(contentLanguage, correspondence.Content.Language);
+        Assert.Equal(contentSummary, correspondence.Content.Summary);
+        Assert.Equal(contentBody, correspondence.Content.Body);
     }
 
     [Fact]
@@ -234,63 +233,68 @@ public class CorrespondenceBuilderTests
         Assert.NotNull(correspondence.ExternalReferences);
         Assert.NotNull(correspondence.ReplyOptions);
 
-        correspondence.ResourceId.Should().Be(data.resourceId);
-        correspondence.SendersReference.Should().Be(data.sendersReference);
-        correspondence.Recipients.Should().BeEquivalentTo([data.recipient]);
-        correspondence.DueDateTime.Should().Be(data.dueDateTime);
-        correspondence.IgnoreReservation.Should().Be(data.ignoreReservation);
-        correspondence.IsConfirmationNeeded.Should().Be(data.isConfirmationNeeded);
-        correspondence.RequestedPublishTime.Should().Be(data.requestedPublishTime);
-        correspondence.PropertyList.Should().BeEquivalentTo(data.propertyList);
-        correspondence.MessageSender.Should().Be(data.messageSender);
+        Assert.Equal(data.resourceId, correspondence.ResourceId);
+        Assert.Equal(data.sendersReference, correspondence.SendersReference);
+        Assert.Equivalent(
+            new OrganizationOrPersonIdentifier[] { data.recipient },
+            correspondence.Recipients,
+            strict: true
+        );
+        Assert.Equal(data.dueDateTime, correspondence.DueDateTime);
+        Assert.Equal(data.ignoreReservation, correspondence.IgnoreReservation);
+        Assert.Equal(data.isConfirmationNeeded, correspondence.IsConfirmationNeeded);
+        Assert.Equal(data.requestedPublishTime, correspondence.RequestedPublishTime);
+        Assert.Equivalent(data.propertyList, correspondence.PropertyList, strict: true);
+        Assert.Equal(data.messageSender, correspondence.MessageSender);
 
-        correspondence.Content.Title.Should().Be(data.content.title);
-        correspondence.Content.Language.Should().Be(data.content.language);
-        correspondence.Content.Summary.Should().Be(data.content.summary);
-        correspondence.Content.Body.Should().Be(data.content.body);
-        correspondence.Content.Attachments.Should().HaveCount(data.attachments.Length);
+        Assert.Equal(data.content.title, correspondence.Content.Title);
+        Assert.Equal(data.content.language, correspondence.Content.Language);
+        Assert.Equal(data.content.summary, correspondence.Content.Summary);
+        Assert.Equal(data.content.body, correspondence.Content.Body);
+        Assert.Equal(data.attachments.Length, correspondence.Content.Attachments.Count);
         for (int i = 0; i < data.attachments.Length; i++)
         {
-            correspondence.Content.Attachments[i].Filename.Should().Be(data.attachments[i].filename);
-            correspondence.Content.Attachments[i].IsEncrypted.Should().Be(data.attachments[i].isEncrypted);
-            correspondence.Content.Attachments[i].SendersReference.Should().Be(data.attachments[i].sendersReference);
+            Assert.Equal(data.attachments[i].filename, correspondence.Content.Attachments[i].Filename);
+            Assert.Equal(data.attachments[i].isEncrypted, correspondence.Content.Attachments[i].IsEncrypted);
+            Assert.Equal(data.attachments[i].sendersReference, correspondence.Content.Attachments[i].SendersReference);
             using var ms = new MemoryStream();
             correspondence.Content.Attachments[i].Data.CopyTo(ms);
-            Encoding.UTF8.GetString(ms.ToArray()).Should().Be(data.attachments[i].data);
+            Assert.Equal(data.attachments[i].data, Encoding.UTF8.GetString(ms.ToArray()));
         }
 
-        correspondence.Notification.NotificationTemplate.Should().Be(data.notification.template);
-        correspondence.Notification.EmailSubject.Should().Be(data.notification.emailSubject);
-        correspondence.Notification.EmailBody.Should().Be(data.notification.emailBody);
-        correspondence.Notification.SmsBody.Should().Be(data.notification.smsBody);
-        correspondence.Notification.ReminderEmailSubject.Should().Be(data.notification.reminderEmailSubject);
-        correspondence.Notification.ReminderEmailBody.Should().Be(data.notification.reminderEmailBody);
-        correspondence.Notification.ReminderSmsBody.Should().Be(data.notification.reminderSmsBody);
-        correspondence.Notification.SendersReference.Should().Be(data.notification.sendersReference);
-        correspondence.Notification.SendReminder.Should().Be(data.notification.sendReminder);
-        correspondence.Notification.NotificationChannel.Should().Be(data.notification.notificationChannel);
-        correspondence
-            .Notification.ReminderNotificationChannel.Should()
-            .Be(data.notification.reminderNotificationChannel);
-        correspondence.Notification.CustomRecipients.Should().ContainSingle();
-        correspondence.Notification.CustomRecipients![0].OrganizationNumber.Should().NotBeNull();
+        Assert.Equal(data.notification.template, correspondence.Notification.NotificationTemplate);
+        Assert.Equal(data.notification.emailSubject, correspondence.Notification.EmailSubject);
+        Assert.Equal(data.notification.emailBody, correspondence.Notification.EmailBody);
+        Assert.Equal(data.notification.smsBody, correspondence.Notification.SmsBody);
+        Assert.Equal(data.notification.reminderEmailSubject, correspondence.Notification.ReminderEmailSubject);
+        Assert.Equal(data.notification.reminderEmailBody, correspondence.Notification.ReminderEmailBody);
+        Assert.Equal(data.notification.reminderSmsBody, correspondence.Notification.ReminderSmsBody);
+        Assert.Equal(data.notification.sendersReference, correspondence.Notification.SendersReference);
+        Assert.Equal(data.notification.sendReminder, correspondence.Notification.SendReminder);
+        Assert.Equal(data.notification.notificationChannel, correspondence.Notification.NotificationChannel);
+        Assert.Equal(
+            data.notification.reminderNotificationChannel,
+            correspondence.Notification.ReminderNotificationChannel
+        );
+        Assert.Single(correspondence.Notification.CustomRecipients!);
+        Assert.NotNull(correspondence.Notification.CustomRecipients![0].OrganizationNumber);
 
-        correspondence.Notification.CustomRecipients[0].OrganizationNumber.Should().Be(data.recipient.Value);
+        Assert.Equal(data.recipient.Value, correspondence.Notification.CustomRecipients[0].OrganizationNumber);
 
-        correspondence.ExistingAttachments.Should().BeEquivalentTo(data.existingAttachments);
+        Assert.Equivalent(data.existingAttachments, correspondence.ExistingAttachments, strict: true);
 
-        correspondence.ExternalReferences.Should().HaveCount(data.externalReferences.Length);
+        Assert.Equal(data.externalReferences.Length, correspondence.ExternalReferences.Count);
         for (int i = 0; i < data.externalReferences.Length; i++)
         {
-            correspondence.ExternalReferences[i].ReferenceType.Should().Be(data.externalReferences[i].type);
-            correspondence.ExternalReferences[i].ReferenceValue.Should().Be(data.externalReferences[i].value);
+            Assert.Equal(data.externalReferences[i].type, correspondence.ExternalReferences[i].ReferenceType);
+            Assert.Equal(data.externalReferences[i].value, correspondence.ExternalReferences[i].ReferenceValue);
         }
 
-        correspondence.ReplyOptions.Should().HaveCount(data.replyOptions.Length);
+        Assert.Equal(data.replyOptions.Length, correspondence.ReplyOptions.Count);
         for (int i = 0; i < data.replyOptions.Length; i++)
         {
-            correspondence.ReplyOptions[i].LinkUrl.Should().Be(data.replyOptions[i].url);
-            correspondence.ReplyOptions[i].LinkText.Should().Be(data.replyOptions[i].text);
+            Assert.Equal(data.replyOptions[i].url, correspondence.ReplyOptions[i].LinkUrl);
+            Assert.Equal(data.replyOptions[i].text, correspondence.ReplyOptions[i].LinkText);
         }
     }
 
@@ -381,15 +385,15 @@ public class CorrespondenceBuilderTests
         Assert.NotNull(correspondence);
         Assert.NotNull(correspondence.Notification);
 
-        correspondence.ResourceId.Should().Be("resourceId-2");
-        // correspondence.Sender.Should().Be(TestHelpers.GetOrganizationNumber(2)); Builder mapping removed, sender is now determined from resource registry
-        correspondence.SendersReference.Should().Be("sender-reference-2");
-        correspondence.DueDateTime.Should().BeSameDateAs(DateTimeOffset.UtcNow.AddDays(2));
-        correspondence.Recipients.Should().HaveCount(7);
-        correspondence
-            .Recipients.Select(x => x.ToString())
-            .Should()
-            .BeEquivalentTo([
+        Assert.Equal("resourceId-2", correspondence.ResourceId);
+        // Assert.Equal(TestHelpers.GetOrganizationNumber(2), correspondence.Sender); Builder mapping removed, sender is now determined from resource registry
+        Assert.Equal("sender-reference-2", correspondence.SendersReference);
+        Assert.NotNull(correspondence.DueDateTime);
+        Assert.Equal(DateTimeOffset.UtcNow.AddDays(2).Date, correspondence.DueDateTime.Value.Date);
+        Assert.Equal(7, correspondence.Recipients.Count);
+        Assert.Equivalent(
+            new string[]
+            {
                 TestHelpers.GetOrganizationNumber(1).ToString(),
                 TestHelpers.GetOrganizationNumber(2).ToString(),
                 TestHelpers.GetOrganizationNumber(3).ToString(),
@@ -397,16 +401,22 @@ public class CorrespondenceBuilderTests
                 TestHelpers.GetNationalIdentityNumber(5).ToString(),
                 TestHelpers.GetOrganizationNumber(6).ToString(),
                 TestHelpers.GetNationalIdentityNumber(7).ToString(),
-            ]);
-        correspondence.Content.Title.Should().Be("content-title-2");
-        correspondence.Content.Language.Should().Be(LanguageCode<Iso6391>.Parse("en"));
-        correspondence.Content.Summary.Should().Be("content-summary-2");
-        correspondence.Content.Body.Should().Be("content-body-2");
-        correspondence.Notification.NotificationTemplate.Should().Be(CorrespondenceNotificationTemplate.CustomMessage);
-        correspondence.Notification.EmailBody.Should().Be("email-body-2");
-        correspondence
-            .ExternalReferences.Should()
-            .BeEquivalentTo([
+            },
+            correspondence.Recipients.Select(x => x.ToString()),
+            strict: true
+        );
+        Assert.Equal("content-title-2", correspondence.Content.Title);
+        Assert.Equal(LanguageCode<Iso6391>.Parse("en"), correspondence.Content.Language);
+        Assert.Equal("content-summary-2", correspondence.Content.Summary);
+        Assert.Equal("content-body-2", correspondence.Content.Body);
+        Assert.Equal(
+            CorrespondenceNotificationTemplate.CustomMessage,
+            correspondence.Notification.NotificationTemplate
+        );
+        Assert.Equal("email-body-2", correspondence.Notification.EmailBody);
+        Assert.Equivalent(
+            new CorrespondenceExternalReference[]
+            {
                 new CorrespondenceExternalReference
                 {
                     ReferenceType = CorrespondenceReferenceType.Generic,
@@ -427,36 +437,45 @@ public class CorrespondenceBuilderTests
                     ReferenceType = CorrespondenceReferenceType.DialogportenProcessId,
                     ReferenceValue = "ccc",
                 },
-            ]);
-        correspondence
-            .ReplyOptions.Should()
-            .BeEquivalentTo([
+            },
+            correspondence.ExternalReferences,
+            strict: true
+        );
+        Assert.Equivalent(
+            new CorrespondenceReplyOption[]
+            {
                 new CorrespondenceReplyOption { LinkUrl = "url1", LinkText = "text1" },
                 new CorrespondenceReplyOption { LinkUrl = "url2", LinkText = "text2" },
                 new CorrespondenceReplyOption { LinkUrl = "url3", LinkText = "text3" },
                 new CorrespondenceReplyOption { LinkUrl = "url4", LinkText = "text4" },
-            ]);
-        correspondence
-            .PropertyList.Should()
-            .BeEquivalentTo(
-                new Dictionary<string, string>
-                {
-                    ["prop1"] = "value1",
-                    ["prop2"] = "value2-redux",
-                    ["prop3"] = "value3",
-                }
-            );
-        correspondence
-            .ExistingAttachments!.Select(x => x.ToString())
-            .Should()
-            .BeEquivalentTo([
+            },
+            correspondence.ReplyOptions,
+            strict: true
+        );
+        Assert.Equivalent(
+            new Dictionary<string, string>
+            {
+                ["prop1"] = "value1",
+                ["prop2"] = "value2-redux",
+                ["prop3"] = "value3",
+            },
+            correspondence.PropertyList,
+            strict: true
+        );
+        Assert.Equivalent(
+            new string[]
+            {
                 "a3ac4826-5873-4ecb-9fe7-dc4cfccd0afa",
                 "eeb67483-7d6d-40dc-9861-3fc1beff7608",
                 "9a12dfd9-6c70-489c-8b3d-77bb188c64b3",
-            ]);
-        correspondence.RequestedPublishTime.Should().BeSameDateAs(DateTime.Today.AddDays(1));
-        correspondence.IgnoreReservation.Should().BeFalse();
-        correspondence.IsConfirmationNeeded.Should().BeFalse();
+            },
+            correspondence.ExistingAttachments!.Select(x => x.ToString()),
+            strict: true
+        );
+        Assert.NotNull(correspondence.RequestedPublishTime);
+        Assert.Equal(DateTime.Today.AddDays(1), correspondence.RequestedPublishTime.Value.Date);
+        Assert.False(correspondence.IgnoreReservation);
+        Assert.False(correspondence.IsConfirmationNeeded);
     }
 
     [Fact]
@@ -488,8 +507,8 @@ public class CorrespondenceBuilderTests
         };
 
         // Assert
-        act1.Should().Throw<FormatException>();
-        act2.Should().Throw<FormatException>();
+        Assert.ThrowsAny<FormatException>(act1);
+        Assert.ThrowsAny<FormatException>(act2);
     }
 
     [Fact]
@@ -511,11 +530,11 @@ public class CorrespondenceBuilderTests
             .Build();
 
         // Assert: order preserved, the null skipped
-        notification.CustomRecipients.Should().HaveCount(4);
-        notification.CustomRecipients![0].EmailAddress.Should().Be("a@example.com");
-        notification.CustomRecipients[1].OrganizationNumber.Should().Be(org);
-        notification.CustomRecipients[2].MobileNumber.Should().Be("+4799999999");
-        notification.CustomRecipients[3].NationalIdentityNumber.Should().Be(nin);
+        Assert.Equal(4, notification.CustomRecipients!.Count);
+        Assert.Equal("a@example.com", notification.CustomRecipients![0].EmailAddress);
+        Assert.Equal(org, notification.CustomRecipients[1].OrganizationNumber);
+        Assert.Equal("+4799999999", notification.CustomRecipients[2].MobileNumber);
+        Assert.Equal(nin, notification.CustomRecipients[3].NationalIdentityNumber);
     }
 
     [Fact]
@@ -527,7 +546,7 @@ public class CorrespondenceBuilderTests
             .WithRecipientOverrideIfConfigured(null)
             .Build();
 
-        notification.CustomRecipients.Should().BeNull();
+        Assert.Null(notification.CustomRecipients);
     }
 
     [Fact]
@@ -579,16 +598,16 @@ public class CorrespondenceBuilderTests
         requestBuilder.WithRecipient(TestHelpers.GetOrganizationNumber(2));
 
         // Assert: the already-built objects are untouched
-        notification.CustomRecipients.Should().ContainSingle();
-        notification.CustomRecipients![0].EmailAddress.Should().Be("first@example.com");
+        Assert.Single(notification.CustomRecipients!);
+        Assert.Equal("first@example.com", notification.CustomRecipients![0].EmailAddress);
 
-        request.ExternalReferences.Should().ContainSingle();
-        request.ReplyOptions.Should().ContainSingle();
-        request.ExistingAttachments.Should().ContainSingle();
-        request.Recipients.Should().ContainSingle();
-        request.Content.Attachments.Should().ContainSingle();
-        request.PropertyList.Should().HaveCount(1);
-        request.PropertyList.Should().NotContainKey("b");
+        Assert.Single(request.ExternalReferences!);
+        Assert.Single(request.ReplyOptions!);
+        Assert.Single(request.ExistingAttachments!);
+        Assert.Single(request.Recipients);
+        Assert.Single(request.Content.Attachments!);
+        Assert.Single(request.PropertyList!);
+        Assert.DoesNotContain("b", request.PropertyList!);
     }
 
     [Theory]
@@ -603,7 +622,7 @@ public class CorrespondenceBuilderTests
             .WithOverrideRegisteredContactInformation(overrideRegistered)
             .Build();
 
-        notification.OverrideRegisteredContactInformation.Should().Be(overrideRegistered);
+        Assert.Equal(overrideRegistered, notification.OverrideRegisteredContactInformation);
     }
 
     [Fact]
@@ -615,7 +634,7 @@ public class CorrespondenceBuilderTests
             .WithRecipientOverride(new CorrespondenceNotificationRecipient { EmailAddress = "a@example.com" })
             .Build();
 
-        notification.OverrideRegisteredContactInformation.Should().BeFalse();
+        Assert.False(notification.OverrideRegisteredContactInformation);
     }
 
     [Fact]
@@ -634,7 +653,7 @@ public class CorrespondenceBuilderTests
             return withKey ? builder.WithIdempotentKey(key).Build() : builder.Build();
         }
 
-        Build(withKey: true).IdempotentKey.Should().Be(key);
-        Build(withKey: false).IdempotentKey.Should().BeNull();
+        Assert.Equal(key, Build(withKey: true).IdempotentKey);
+        Assert.Null(Build(withKey: false).IdempotentKey);
     }
 }

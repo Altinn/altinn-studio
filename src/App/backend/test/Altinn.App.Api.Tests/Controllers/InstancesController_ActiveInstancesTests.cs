@@ -7,7 +7,6 @@ using Altinn.App.Core.Internal.Registers;
 using Altinn.Platform.Profile.Models;
 using Altinn.Platform.Register.Models;
 using Altinn.Platform.Storage.Interface.Models;
-using FluentAssertions;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Primitives;
@@ -43,9 +42,9 @@ public class InstancesController_ActiveInstancesTest
         var result = await controller.GetActiveInstances(org, app, 12345, CancellationToken.None);
 
         // Assert
-        var resultValue = result.Result.Should().BeOfType<OkObjectResult>().Which.Value;
-        resultValue.Should().NotBeNull();
-        resultValue.Should().BeEquivalentTo(expected);
+        var resultValue = Assert.IsType<OkObjectResult>(result.Result).Value;
+        Assert.NotNull(resultValue);
+        Assert.Equivalent(expected, resultValue, strict: true);
 
         fixture
             .Mock<IInstanceClient>()
@@ -113,9 +112,9 @@ public class InstancesController_ActiveInstancesTest
         var result = await controller.GetActiveInstances(org, app, 12345, CancellationToken.None);
 
         // Assert
-        var resultValue = result.Result.Should().BeOfType<OkObjectResult>().Which.Value;
-        resultValue.Should().NotBeNull();
-        resultValue.Should().BeEquivalentTo(expected);
+        var resultValue = Assert.IsType<OkObjectResult>(result.Result).Value;
+        Assert.NotNull(resultValue);
+        Assert.Equivalent(expected, resultValue, strict: true);
 
         fixture
             .Mock<IInstanceClient>()
@@ -187,9 +186,9 @@ public class InstancesController_ActiveInstancesTest
         var result = await controller.GetActiveInstances(org, app, 12345, CancellationToken.None);
 
         // Assert
-        var resultValue = result.Result.Should().BeOfType<OkObjectResult>().Which.Value;
-        resultValue.Should().NotBeNull();
-        resultValue.Should().BeEquivalentTo(expected);
+        var resultValue = Assert.IsType<OkObjectResult>(result.Result).Value;
+        Assert.NotNull(resultValue);
+        Assert.Equivalent(expected, resultValue, strict: true);
 
         fixture
             .Mock<IInstanceClient>()
@@ -259,9 +258,9 @@ public class InstancesController_ActiveInstancesTest
         var result = await controller.GetActiveInstances(org, app, 12345, CancellationToken.None);
 
         // Assert
-        var resultValue = result.Result.Should().BeOfType<OkObjectResult>().Which.Value;
-        resultValue.Should().NotBeNull();
-        resultValue.Should().BeEquivalentTo(expected);
+        var resultValue = Assert.IsType<OkObjectResult>(result.Result).Value;
+        Assert.NotNull(resultValue);
+        Assert.Equivalent(expected, resultValue, strict: true);
 
         fixture
             .Mock<IInstanceClient>()
@@ -332,9 +331,9 @@ public class InstancesController_ActiveInstancesTest
         var result = await controller.GetActiveInstances(org, app, 12345, CancellationToken.None);
 
         // Assert
-        var resultValue = result.Result.Should().BeOfType<OkObjectResult>().Which.Value;
-        resultValue.Should().NotBeNull();
-        resultValue.Should().BeEquivalentTo(expected);
+        var resultValue = Assert.IsType<OkObjectResult>(result.Result).Value;
+        Assert.NotNull(resultValue);
+        Assert.Equivalent(expected, resultValue, strict: true);
 
         fixture
             .Mock<IInstanceClient>()
@@ -404,9 +403,9 @@ public class InstancesController_ActiveInstancesTest
         var result = await controller.GetActiveInstances(org, app, 12345, CancellationToken.None);
 
         // Assert
-        var resultValue = result.Result.Should().BeOfType<OkObjectResult>().Which.Value;
-        resultValue.Should().NotBeNull();
-        resultValue.Should().BeEquivalentTo(expected);
+        var resultValue = Assert.IsType<OkObjectResult>(result.Result).Value;
+        Assert.NotNull(resultValue);
+        Assert.Equivalent(expected, resultValue, strict: true);
 
         fixture
             .Mock<IInstanceClient>()

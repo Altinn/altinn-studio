@@ -1,7 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Altinn.App.Core.Models;
-using FluentAssertions;
 
 namespace Altinn.App.Core.Tests.Models;
 
@@ -30,7 +29,7 @@ public class LanguageCodeJsonConverterTest
 
         // Assert
         Assert.NotNull(result);
-        result.Value.Should().Be(expectedParsedCode);
+        Assert.Equal(expectedParsedCode, result.Value);
     }
 
     [Theory]
@@ -45,6 +44,6 @@ public class LanguageCodeJsonConverterTest
 
         // Assert
         Assert.NotNull(result);
-        result.Should().MatchRegex($"\"Value\":*.\"{expectedJsonResult}\"");
+        Assert.Matches($"\"Value\":*.\"{expectedJsonResult}\"", result);
     }
 }

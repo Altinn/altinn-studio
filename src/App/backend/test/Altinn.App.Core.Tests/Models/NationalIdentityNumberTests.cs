@@ -1,6 +1,5 @@
 #nullable disable
 using Altinn.App.Core.Models;
-using FluentAssertions;
 
 namespace Altinn.App.Core.Tests.Models;
 
@@ -20,7 +19,7 @@ public class NationalIdentityNumberTests
         foreach (var validNumber in _validNationalIdentityNumbers)
         {
             var number = NationalIdentityNumber.Parse(validNumber);
-            number.Value.Should().Be(validNumber);
+            Assert.Equal(validNumber, number.Value);
         }
     }
 
@@ -30,7 +29,7 @@ public class NationalIdentityNumberTests
         foreach (var invalidNumber in _invalidNationalIdentityNumbers)
         {
             Action act = () => NationalIdentityNumber.Parse(invalidNumber);
-            act.Should().Throw<FormatException>();
+            Assert.ThrowsAny<FormatException>(act);
         }
     }
 
@@ -53,14 +52,14 @@ public class NationalIdentityNumberTests
         bool result8 = stringValue != number1;
 
         // Assert
-        result1.Should().BeTrue();
-        result2.Should().BeTrue();
-        result3.Should().BeFalse();
-        result4.Should().BeTrue();
-        result5.Should().BeTrue();
-        result6.Should().BeFalse();
-        result7.Should().BeTrue();
-        result8.Should().BeFalse();
+        Assert.True(result1);
+        Assert.True(result2);
+        Assert.False(result3);
+        Assert.True(result4);
+        Assert.True(result5);
+        Assert.False(result6);
+        Assert.True(result7);
+        Assert.False(result8);
     }
 
     [Fact]
@@ -81,12 +80,12 @@ public class NationalIdentityNumberTests
         bool result6 = number1 != stringValue2;
 
         // Assert
-        result1.Should().BeFalse();
-        result2.Should().BeFalse();
-        result3.Should().BeTrue();
-        result4.Should().BeFalse();
-        result5.Should().BeFalse();
-        result6.Should().BeTrue();
+        Assert.False(result1);
+        Assert.False(result2);
+        Assert.True(result3);
+        Assert.False(result4);
+        Assert.False(result5);
+        Assert.True(result6);
     }
 
     [Fact]
@@ -101,7 +100,7 @@ public class NationalIdentityNumberTests
         var stringified2 = $"{number}";
 
         // Assert
-        stringified1.Should().Be(stringValue);
-        stringified2.Should().Be(stringValue);
+        Assert.Equal(stringValue, stringified1);
+        Assert.Equal(stringValue, stringified2);
     }
 }

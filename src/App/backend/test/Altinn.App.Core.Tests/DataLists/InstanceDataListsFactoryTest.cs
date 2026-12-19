@@ -1,7 +1,6 @@
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.DataLists;
 using Altinn.App.Core.Models;
-using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Altinn.App.PlatformServices.Tests.DataLists;
@@ -21,8 +20,8 @@ public class InstanceDataListsFactoryTest
 
         IInstanceDataListProvider dataListProvider = factory.GetDataListProvider("country");
 
-        dataListProvider.Should().BeOfType<CountryDataListProvider>();
-        dataListProvider.Id.Should().Be("country");
+        Assert.IsType<CountryDataListProvider>(dataListProvider);
+        Assert.Equal("country", dataListProvider.Id);
     }
 
     [Fact]
@@ -37,8 +36,8 @@ public class InstanceDataListsFactoryTest
 
         IInstanceDataListProvider dataListProvider = factory.GetDataListProvider("country");
 
-        dataListProvider.Should().BeOfType<NullInstanceDataListProvider>();
-        dataListProvider.Id.Should().Be(string.Empty);
+        Assert.IsType<NullInstanceDataListProvider>(dataListProvider);
+        Assert.Equal(string.Empty, dataListProvider.Id);
     }
 
     internal class CountryDataListProvider : IInstanceDataListProvider
