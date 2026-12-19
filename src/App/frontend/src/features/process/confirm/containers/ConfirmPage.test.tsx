@@ -7,7 +7,6 @@ import { getInstanceDataMock, getInstanceWithProcessMock } from 'src/__mocks__/g
 import { getPartyMock, getPartyWithSubunitMock } from 'src/__mocks__/getPartyMock';
 import { ConfirmPage, type IConfirmPageProps } from 'src/features/process/confirm/containers/ConfirmPage';
 import { renderWithInstanceAndLayout } from 'src/test/renderWithProviders';
-import { maskSsn } from 'src/utils/maskSsn';
 import type { IInstanceWithProcess } from 'src/core/api-client/instance.api';
 import type { AppMutations } from 'src/core/queries/types';
 
@@ -30,13 +29,10 @@ describe('ConfirmPage', () => {
     expect(contentLoader).not.toBeInTheDocument();
   });
 
-  it('should have person sender name present', async () => {
-    await render(props);
+  it.each(['010175*****', '01017512345'])('should show the sender with the ssn %s as given', async (ssn) => {
+    await render({ ...props, instanceOwnerParty: getPartyMock({ ssn }) });
 
-    const ssn = screen.getByText(maskSsn(personParty.ssn), { exact: false });
-    expect(ssn).toBeInTheDocument();
-    const name = screen.getByText(personParty.name, { exact: false });
-    expect(name).toBeInTheDocument();
+    expect(screen.getByText(`${ssn}-${personParty.name}`)).toBeInTheDocument();
   });
 
   it('should have subunit sender name present', async () => {

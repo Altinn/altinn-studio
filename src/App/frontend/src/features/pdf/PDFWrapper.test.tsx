@@ -28,6 +28,7 @@ enum RenderAs {
 }
 
 interface RenderOptions {
+  ssn?: string;
   taskId?: string;
   query?: string;
   mutateProcess?: (process: IProcess) => void;
@@ -36,7 +37,7 @@ interface RenderOptions {
 
 const render = async (
   renderAs: RenderAs,
-  { taskId = 'Task_1', query = 'pdf=1', mutateProcess, layouts = {} }: RenderOptions = {},
+  { ssn, taskId = 'Task_1', query = 'pdf=1', mutateProcess, layouts = {} }: RenderOptions = {},
 ) => {
   window.altinnAppGlobalData.applicationMetadata = getApplicationMetadataMock((m) => {
     m.org = 'brg';
@@ -44,7 +45,8 @@ const render = async (
     m.partyTypesAllowed.organisation = true;
   });
   const getInstanceMock = vi.fn(async () => {
-    const instanceOwnerParty = renderAs === RenderAs.User ? getPartyMock() : getServiceOwnerPartyMock();
+    const instanceOwnerParty =
+      renderAs === RenderAs.User ? getPartyMock(ssn ? { ssn } : undefined) : getServiceOwnerPartyMock();
     return {
       ...getInstanceDataMock(
         undefined,
@@ -90,13 +92,13 @@ const render = async (
 };
 
 describe('PDFWrapper', () => {
-  it('should render PDF with correct sender for user', async () => {
-    const result = await render(RenderAs.User);
+  it.each(['010175*****', '01017512345'])('should render PDF with the sender ssn %s as given', async (ssn) => {
+    const result = await render(RenderAs.User, { ssn });
 
     await waitFor(() => expect(result.container.querySelector('#readyForPrint')).not.toBeNull(), { timeout: 5000 });
 
     expect(screen.queryByText('Avsender:')).not.toBeNull();
-    expect(screen.queryByText('010175*****-Ola Privatperson')).not.toBeNull();
+    expect(screen.queryByText(`${ssn}-Ola Privatperson`)).not.toBeNull();
   });
 
   it('should render PDF with correct sender for service owner', async () => {
