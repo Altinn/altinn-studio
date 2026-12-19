@@ -96,6 +96,9 @@ public sealed class AzureMonitorAppMetricsTests
                     Environment = "tt02",
                 }
             ),
+            new StaticOptionsMonitor<MetricsClientSettings>(
+                new MetricsClientSettings { Provider = MetricsClientSettings.MetricsClientProvider.AzureMonitor }
+            ),
             logsQueryClient,
             new GatewayMetrics(TestMeterFactory.Shared),
             NullLogger<AzureMonitorClient>.Instance
