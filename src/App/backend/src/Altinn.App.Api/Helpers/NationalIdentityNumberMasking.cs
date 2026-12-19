@@ -32,8 +32,8 @@ internal sealed class NationalIdentityNumberMasking
 
     /// <summary>
     /// <p>Whether the responses carry the full number: for everyone when the app sets
-    /// <see cref="Application.ShowFullNationalIdentityNumber"/>, and otherwise only for the service owner and the app
-    /// itself.</p>
+    /// <see cref="Application.ShowFullNationalIdentityNumber"/>, and otherwise only for the app's own service owner and
+    /// the app itself.</p>
     /// <p>A PDF render often calls with the service owner's token, so there the setting decides alone, and the PDF
     /// shows the number as the instance owner sees it.</p>
     /// </summary>
@@ -54,7 +54,13 @@ internal sealed class NationalIdentityNumberMasking
             return false;
         }
 
-        return _authenticationContext.Current is Authenticated.ServiceOwner or Authenticated.App;
+        // A service owner token may belong to another organisation than the one that owns the app
+        return _authenticationContext.Current switch
+        {
+            Authenticated.App => true,
+            Authenticated.ServiceOwner serviceOwner => serviceOwner.Name == _appMetadata.ApplicationMetadata.Org,
+            _ => false,
+        };
     }
 
     /// <summary>
