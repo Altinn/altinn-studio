@@ -23,6 +23,10 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
   - `UserHelper`: `IAuthenticationContext`
   - `ValidationIssue.CustomTextParams`: `CustomTextParameters`
 
+### Security
+
+- The page source no longer shows full national identity numbers: `userProfile` and `selectedParty` in `window.altinnAppGlobalData` mask them as the first six digits followed by `*****`, as `profile/user` and `parties/current` do. Custom JavaScript that reads them gets the masked value.
+
 ## [9.0.0-preview.19] - 2026-12-18
 
 ### Added
