@@ -85,10 +85,10 @@ internal sealed class BootstrapGlobalService(
             FrontEndSettings = _frontEndSettings.Value,
             ReturnUrl = validatedUrl.DecodedUrl is not null ? validatedUrl.DecodedUrl : null,
             // The page source must not show more than the profile and party endpoints return
-            UserProfile = PartySsnMasking.MaskUserProfile(await userProfileTask),
+            UserProfile = PartyNationalIdentityNumberMasking.MaskUserProfile(await userProfileTask),
             OrgName = orgName,
             OrgLogoUrl = orgLogoUrl,
-            SelectedParty = PartySsnMasking.MaskParty(await currentPartyTask),
+            SelectedParty = PartyNationalIdentityNumberMasking.MaskParty(await currentPartyTask),
             PlatformFrontendSettings = _platformFrontendSettings.CurrentValue,
         };
     }

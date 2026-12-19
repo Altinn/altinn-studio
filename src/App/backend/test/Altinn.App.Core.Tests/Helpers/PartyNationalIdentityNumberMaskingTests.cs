@@ -6,7 +6,7 @@ using Altinn.Platform.Register.Models;
 
 namespace Altinn.App.Core.Tests.Helpers;
 
-public class PartySsnMaskingTests
+public class PartyNationalIdentityNumberMaskingTests
 {
     [Fact]
     public void MaskParty_MasksSsnOnParty_Person_AndChildParties()
@@ -29,13 +29,13 @@ public class PartySsnMaskingTests
             },
         };
 
-        Party masked = PartySsnMasking.MaskParty(party);
+        Party masked = PartyNationalIdentityNumberMasking.MaskParty(party);
 
         Assert.Equal("123456*****", masked.SSN);
         Assert.Equal("123456*****", masked.Person.SSN);
         Assert.Equal("109876*****", masked.ChildParties[0].SSN);
 
-        // Non-SSN fields are copied unchanged.
+        // Fields other than the number are copied unchanged.
         Assert.Equal("Ola Nordmann", masked.Name);
         Assert.Equal("Ola Nordmann", masked.Person.Name);
         Assert.Equal("Kari Nordmann", masked.ChildParties[0].Name);
@@ -51,9 +51,9 @@ public class PartySsnMaskingTests
             Person = new Person { SSN = "12345678901" },
         };
 
-        Party masked = PartySsnMasking.MaskParty(party);
+        Party masked = PartyNationalIdentityNumberMasking.MaskParty(party);
 
-        // The masking returns a copy; the original object keeps its full SSN.
+        // The masking returns a copy; the original object keeps its full number.
         Assert.Equal("12345678901", party.SSN);
         Assert.Equal("12345678901", party.Person.SSN);
         Assert.NotSame(party, masked);
@@ -71,7 +71,7 @@ public class PartySsnMaskingTests
             SSN = null,
         };
 
-        Party masked = PartySsnMasking.MaskParty(party);
+        Party masked = PartyNationalIdentityNumberMasking.MaskParty(party);
 
         Assert.Null(masked.SSN);
         Assert.Equal("987654321", masked.OrgNumber);
@@ -87,7 +87,7 @@ public class PartySsnMaskingTests
             new() { PartyId = 2, SSN = "10987654321" },
         };
 
-        List<Party> masked = PartySsnMasking.MaskParties(parties);
+        List<Party> masked = PartyNationalIdentityNumberMasking.MaskParties(parties);
 
         Assert.Equal("123456*****", masked[0].SSN);
         Assert.Equal("109876*****", masked[1].SSN);
@@ -111,18 +111,18 @@ public class PartySsnMaskingTests
             },
         };
 
-        UserProfile masked = PartySsnMasking.MaskUserProfile(profile);
+        UserProfile masked = PartyNationalIdentityNumberMasking.MaskUserProfile(profile);
 
         Assert.Equal("269176*****", masked.Party.SSN);
         Assert.Equal("269176*****", masked.Party.Person.SSN);
 
-        // Non-SSN fields are copied unchanged.
+        // Fields other than the number are copied unchanged.
         Assert.Equal(2029633, masked.UserId);
         Assert.Equal("nullstilt@altinn.xyz", masked.Email);
         Assert.Equal(51005394, masked.PartyId);
         Assert.Equal("GRENSE TROVERDIG", masked.Party.Name);
 
-        // The masking returns copies; the original keeps its full SSN.
+        // The masking returns copies; the original keeps its full number.
         Assert.Equal("26917699894", profile.Party.SSN);
         Assert.NotSame(profile, masked);
         Assert.NotSame(profile.Party, masked.Party);
@@ -143,7 +143,7 @@ public class PartySsnMaskingTests
         profile.Party = party;
         profile.ProfileSettingPreference = Filled<ProfileSettingPreference>();
 
-        UserProfile masked = PartySsnMasking.MaskUserProfile(profile);
+        UserProfile masked = PartyNationalIdentityNumberMasking.MaskUserProfile(profile);
 
         AssertCopiedButTheNumbers(profile, masked, nameof(UserProfile));
     }

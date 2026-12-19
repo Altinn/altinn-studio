@@ -7,13 +7,13 @@ using Altinn.Platform.Register.Models;
 namespace Altinn.App.Core.Helpers;
 
 /// <summary>
-/// Produces copies of <see cref="Party"/> objects with their social security numbers (SSNs) masked,
-/// so the full SSN is never leaked in HTTP responses (e.g. "12345678901" becomes "123456*****").
+/// Produces copies of <see cref="Party"/> objects with their national identity numbers masked,
+/// so the full number is never leaked in HTTP responses (e.g. "12345678901" becomes "123456*****").
 /// The masking rule itself lives in <see cref="NationalIdentityNumberExtensions.Mask"/>; this type only
 /// applies it across the party graph. The original objects (which may be cached and used server-side)
 /// are never modified.
 /// </summary>
-internal static class PartySsnMasking
+internal static class PartyNationalIdentityNumberMasking
 {
     // The properties we copy when cloning. Cached once per type so we don't reflect on every call.
     private static readonly PropertyInfo[] _partyProperties = CopyableProperties(typeof(Party));
@@ -21,7 +21,7 @@ internal static class PartySsnMasking
     private static readonly PropertyInfo[] _userProfileProperties = CopyableProperties(typeof(UserProfile));
 
     /// <summary>
-    /// Returns a copy of <paramref name="profile"/> with the SSN masked on its nested
+    /// Returns a copy of <paramref name="profile"/> with the national identity number masked on its nested
     /// <see cref="UserProfile.Party"/> (including that party's <see cref="Party.Person"/> and
     /// <see cref="Party.ChildParties"/>). Returns <c>null</c> if <paramref name="profile"/> is <c>null</c>.
     /// </summary>
@@ -56,7 +56,7 @@ internal static class PartySsnMasking
     }
 
     /// <summary>
-    /// Returns a copy of <paramref name="party"/> with the SSN masked, including the nested
+    /// Returns a copy of <paramref name="party"/> with the national identity number masked, including the nested
     /// <see cref="Party.Person"/> and any <see cref="Party.ChildParties"/>. Returns <c>null</c> if
     /// <paramref name="party"/> is <c>null</c>.
     /// </summary>
@@ -68,7 +68,7 @@ internal static class PartySsnMasking
             return null;
         }
 
-        // Copy every field as-is, then transform only the parts that carry an SSN.
+        // Copy every field as-is, then transform only the parts that carry a national identity number.
         Party clone = new Party();
         CopyProperties(_partyProperties, party, clone);
 
@@ -90,7 +90,7 @@ internal static class PartySsnMasking
     }
 
     /// <summary>
-    /// Returns a copy of <paramref name="person"/> with only the SSN masked; all other fields are
+    /// Returns a copy of <paramref name="person"/> with only the national identity number masked; all other fields are
     /// copied as-is. Returns <c>null</c> if <paramref name="person"/> is <c>null</c>.
     /// </summary>
     private static Person? MaskPerson(Person? person)

@@ -67,7 +67,7 @@ public class AuthorizationController : Controller
 
                 if (returnPartyObject)
                 {
-                    return Ok(PartySsnMasking.MaskParty(details.SelectedParty));
+                    return Ok(PartyNationalIdentityNumberMasking.MaskParty(details.SelectedParty));
                 }
 
                 return Ok(details.SelectedParty.PartyId);
@@ -77,7 +77,7 @@ public class AuthorizationController : Controller
                 var details = await org.LoadDetails();
                 if (returnPartyObject)
                 {
-                    return Ok(PartySsnMasking.MaskParty(details.Party));
+                    return Ok(PartyNationalIdentityNumberMasking.MaskParty(details.Party));
                 }
 
                 return Ok(details.Party.PartyId);
@@ -87,7 +87,7 @@ public class AuthorizationController : Controller
                 var details = await so.LoadDetails();
                 if (returnPartyObject)
                 {
-                    return Ok(PartySsnMasking.MaskParty(details.Party));
+                    return Ok(PartyNationalIdentityNumberMasking.MaskParty(details.Party));
                 }
 
                 return Ok(details.Party.PartyId);
@@ -97,7 +97,7 @@ public class AuthorizationController : Controller
                 var details = await su.LoadDetails();
                 if (returnPartyObject)
                 {
-                    return Ok(PartySsnMasking.MaskParty(details.Party));
+                    return Ok(PartyNationalIdentityNumberMasking.MaskParty(details.Party));
                 }
 
                 return Ok(details.Party.PartyId);
