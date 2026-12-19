@@ -9,7 +9,6 @@ internal sealed class FiksIOAmqpWatcher : IAmqpWatcher, IDisposable
 {
     private readonly ILogger _logger;
     private readonly Func<FiksIOAmqpWatcher, Task> _reconnect;
-    private volatile Task? _recovery;
     private readonly Lock _lock = new();
     private CancellationTokenSource _deliveries = new();
     private readonly CancellationTokenSource _retiring = new();
@@ -60,15 +59,35 @@ internal sealed class FiksIOAmqpWatcher : IAmqpWatcher, IDisposable
             deliveries.Cancel();
     }
 
-    public bool Cancelled => _recovery is not null;
-    internal Task Recovery => _recovery ?? Task.CompletedTask;
+    internal string? RecoveryReason { get; private set; }
+    internal Task? Recovery
+    {
+        get
+        {
+            lock (_lock)
+                return field;
+        }
+        private set;
+    }
 
     public Task HandleBasicChannelCancel(string consumerTag)
     {
         _logger.LogWarning("RabbitMQ Consumer Cancelled: {ConsumerTag}", consumerTag);
-        // RabbitMQ awaits this callback, and disposing the old client waits for the consumer to return.
-        _recovery = Task.Run(() => _reconnect(this));
+        RequestRecovery("the broker cancelled the subscription");
         return Task.CompletedTask;
+    }
+
+    internal void RequestRecovery(string reason)
+    {
+        lock (_lock)
+        {
+            if (Retiring.IsCancellationRequested || Recovery is { IsCompleted: false })
+                return;
+
+            // Disposing the old client waits for the callback that requested recovery to return.
+            RecoveryReason = reason;
+            Recovery = Task.Run(() => _reconnect(this));
+        }
     }
 
     public Task HandleConnectionBlocked(object sender, ConnectionBlockedEventArgs args)

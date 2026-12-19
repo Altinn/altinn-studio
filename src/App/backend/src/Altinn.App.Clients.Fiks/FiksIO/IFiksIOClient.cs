@@ -23,7 +23,9 @@ public interface IFiksIOClient : IAsyncDisposable
     Task Reconnect();
 
     /// <summary>
-    /// Registers a listener that receives one message at a time.
+    /// Registers a listener that receives one message at a time. If the listener throws before
+    /// acknowledging or rejecting a message, the default client requeues it after five seconds.
+    /// This counts toward the delivery limit.
     /// </summary>
     /// <param name="listener">The event handler to register.</param>
     Task OnMessageReceived(Func<FiksIOReceivedMessage, Task> listener);

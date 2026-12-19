@@ -45,6 +45,20 @@ public class FiksIOMessageResponderTest
     }
 
     [Fact]
+    public async Task AFailedAcknowledgement_CannotBeFollowedByARejectionOnACopy()
+    {
+        var sender = new Mock<ISvarSender>();
+        sender.Setup(x => x.AckAsync()).ThrowsAsync(new IOException());
+        var responder = new FiksIOMessageResponder(sender.Object);
+        var copy = responder with { };
+
+        await Assert.ThrowsAsync<IOException>(responder.Ack);
+        await Assert.ThrowsAsync<InvalidOperationException>(copy.RejectWithRequeue);
+
+        sender.Verify(x => x.RejectWithRequeueAsync(), Times.Never);
+    }
+
+    [Fact]
     public async Task Respond_IsMappedToSvar()
     {
         var svarSenderMock = new Mock<ISvarSender>();

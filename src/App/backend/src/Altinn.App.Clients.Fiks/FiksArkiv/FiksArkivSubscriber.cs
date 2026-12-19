@@ -181,7 +181,10 @@ internal sealed class FiksArkivSubscriber : BackgroundService
                 if (!await _fiksIOClient.IsHealthy())
                 {
                     _logger.LogError("FiksIO Client is unhealthy, reconnecting.");
-                    await _fiksIOClient.Reconnect();
+                    if (_fiksIOClient is FiksIOClient client)
+                        await client.ReconnectIfUnhealthy();
+                    else
+                        await _fiksIOClient.Reconnect();
                 }
             }
             catch (Exception e)
@@ -223,8 +226,7 @@ internal sealed class FiksArkivSubscriber : BackgroundService
     /// <remarks>
     /// The one decision made here is whether Fiks IO should redeliver, following the forwarder's verdict; a
     /// message with no usable reply address, or a settled outcome, is acknowledged and logged as an error.
-    /// Every read of the message happens inside the try — it came from outside, and a throw above the try
-    /// would escape the listener with no log and no acknowledgement.
+    /// Read the message inside the try so malformed replies follow the environment's error handling.
     /// </remarks>
     internal async Task IncomingMessageListener(FiksIOReceivedMessage message)
     {
@@ -325,9 +327,10 @@ internal sealed class FiksArkivSubscriber : BackgroundService
             mainActivity?.Errored(e);
 
             // Outside production a message that cannot be read is acknowledged, so a test queue does not fill up.
-            // In production only a failing responder ends up here, and Fiks IO redelivers what it never answered.
-            if (!_env.IsProduction())
-                await message.Responder.Ack();
+            if (_env.IsProduction() || message.Responder.SettlementAttempted)
+                throw;
+
+            await message.Responder.Ack();
         }
         finally
         {
@@ -369,7 +372,7 @@ internal sealed class FiksArkivSubscriber : BackgroundService
             message.Watcher?.Retiring ?? default
         );
         bool finalAttempt = false;
-        TimeSpan held = TimeSpan.Zero;
+        long started = _timeProvider.GetTimestamp();
         TimeSpan backoff = _firstRetryDelay;
 
         while (true)
@@ -419,32 +422,27 @@ internal sealed class FiksArkivSubscriber : BackgroundService
                     is ServiceTaskReplyForwardOutcome.EngineUnavailable
                         or ServiceTaskReplyForwardOutcome.SigningUnavailable;
                 string reason = forwardFailure?.Outcome.ToString() ?? e.GetType().Name;
-                TimeSpan remaining = (outage ? _outageHoldLimit : _messageFailureHoldLimit) - held;
+                TimeSpan limit = outage ? _outageHoldLimit : _messageFailureHoldLimit;
+                TimeSpan remaining = limit - _timeProvider.GetElapsedTime(started);
                 TimeSpan delay = backoff < remaining ? backoff : remaining;
                 var pause = hold.PauseRequested.Task;
-                if (!pause.IsCompleted)
+                if (!pause.IsCompleted && delay > TimeSpan.Zero)
                 {
-                    if (delay <= TimeSpan.Zero)
+                    if (delay < remaining)
                     {
                         _logger.LogWarning(
                             e,
-                            "Could not forward Fiks Arkiv message {MessageId} ({Reason}) within {HeldFor}. Requesting redelivery.",
+                            "Could not forward Fiks Arkiv message {MessageId} ({Reason}). Retrying in {RetryDelay}.",
                             message.Message.MessageId,
                             reason,
-                            held
+                            delay
                         );
-                        return Delivery.RequiresRedelivery;
                     }
-
-                    _logger.LogWarning(
-                        e,
-                        "Could not forward Fiks Arkiv message {MessageId} ({Reason}). Retrying in {RetryDelay}.",
-                        message.Message.MessageId,
-                        reason,
-                        delay
-                    );
                     await Task.WhenAny(pause, Task.Delay(delay, _timeProvider, cancellation.Token));
                 }
+
+                if (cancellation.IsCancellationRequested)
+                    return Delivery.Unsettled;
 
                 if (pause.IsCompleted)
                 {
@@ -464,8 +462,18 @@ internal sealed class FiksArkivSubscriber : BackgroundService
                         return Delivery.Unsettled;
                     }
                 }
+                else if (_timeProvider.GetElapsedTime(started) >= limit)
+                {
+                    _logger.LogWarning(
+                        e,
+                        "Could not forward Fiks Arkiv message {MessageId} ({Reason}) within {HeldFor}. Requesting redelivery.",
+                        message.Message.MessageId,
+                        reason,
+                        limit
+                    );
+                    return Delivery.RequiresRedelivery;
+                }
 
-                held += delay;
                 backoff = backoff * 2 < _maxRetryDelay ? backoff * 2 : _maxRetryDelay;
             }
         }

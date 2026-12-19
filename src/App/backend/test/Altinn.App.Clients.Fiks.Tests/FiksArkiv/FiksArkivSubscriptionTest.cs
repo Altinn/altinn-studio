@@ -326,6 +326,31 @@ public class FiksArkivSubscriptionTest : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Monitor_DoesNotReplaceAConnectionRestoredDuringTheHealthCheck()
+    {
+        await Subscriber.StartAsync(CancellationToken.None);
+        await _time.ExpectDelay(15);
+        var checking = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var health = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _client.Setup(x => x.IsOpenAsync()).Callback(() => checking.TrySetResult()).Returns(health.Task);
+
+        _time.Advance(TimeSpan.FromSeconds(15));
+        try
+        {
+            await checking.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            _client.Setup(x => x.IsOpenAsync()).ReturnsAsync(true);
+            await _fixture.FiksIOClient.Reconnect();
+        }
+        finally
+        {
+            health.SetResult(false);
+        }
+
+        await _time.ExpectDelay(15);
+        Assert.Equal(2, _subscriptions.Count);
+    }
+
+    [Fact]
     public async Task Monitor_FailedReconnectRetriesAfterBackoff()
     {
         await Subscriber.StartAsync(CancellationToken.None);
@@ -576,19 +601,58 @@ public class FiksArkivSubscriptionTest : IAsyncLifetime
         VerifyLog(LogLevel.Warning, "Pausing", Times.Never());
     }
 
+    [Theory]
+    [InlineData(ServiceTaskReplyForwardOutcome.EngineUnavailable, 10, -1)]
+    [InlineData(ServiceTaskReplyForwardOutcome.EngineUnavailable, 10, 5)]
+    [InlineData(null, 2, -1)]
+    public async Task HoldLimit_IncludesTimeSpentForwarding(
+        ServiceTaskReplyForwardOutcome? outcome,
+        int minutes,
+        int secondsPastLimit
+    )
+    {
+        _fixture.HostEnvironmentMock.Setup(x => x.EnvironmentName).Returns("Production");
+        var pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await StartDelivery(outcome, pending.Task);
+        _time.Advance(TimeSpan.FromMinutes(minutes) + TimeSpan.FromSeconds(secondsPastLimit));
+        pending.SetResult();
+        if (secondsPastLimit < 0)
+            await _time.AdvanceDelay(-secondsPastLimit);
+        await WaitForDelivery();
+
+        Assert.Single(_forwarder.Invocations);
+        _responder.Verify(x => x.RejectWithRequeueAsync(), Times.Once);
+    }
+
+    [Fact]
+    public async Task FailedAcknowledgement_RecoversTheSubscriptionWithoutAcknowledgingAgain()
+    {
+        _responder.Setup(x => x.AckAsync()).ThrowsAsync(new IOException());
+        await Subscriber.StartAsync(CancellationToken.None);
+        await _time.ExpectDelay(15);
+
+        await Deliver(_address);
+        await WaitForDelivery();
+        await Watcher.Recovery!.WaitAsync(TimeSpan.FromSeconds(10));
+
+        _responder.Verify(x => x.AckAsync(), Times.Once);
+        _responder.VerifyNoOtherCalls();
+        Assert.Equal(2, _subscriptions.Count);
+    }
+
     [Fact]
     public async Task Pause_WhenTheHoldExpiresDuringAForward_WaitsForTheFinalAttemptInsteadOfRequeueing()
     {
         _fixture.HostEnvironmentMock.Setup(x => x.EnvironmentName).Returns("Production");
         await StartDelivery(null);
-        foreach (int seconds in new[] { 1, 2, 4, 8, 16, 30, 30 })
+        foreach (int seconds in new[] { 1, 2, 4, 8, 16, 30 })
             await _time.AdvanceDelay(seconds);
-        await _time.ExpectDelay(29);
+        await _time.ExpectDelay(30);
         var pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         FailForwarding(null, pending.Task);
         _engine.Status = HttpStatusCode.ServiceUnavailable;
+        _time.Advance(TimeSpan.FromSeconds(30));
         _time.Advance(TimeSpan.FromSeconds(29));
-        _time.Advance(TimeSpan.FromSeconds(15));
         pending.SetResult();
 
         await _time.ExpectDelay(20);
@@ -873,7 +937,7 @@ public class FiksArkivSubscriptionTest : IAsyncLifetime
     private async Task CancelSubscription()
     {
         await Watcher.HandleBasicChannelCancel("consumer");
-        await Watcher.Recovery;
+        await Watcher.Recovery!;
     }
 
     private CancellationToken ForwardToken() =>
