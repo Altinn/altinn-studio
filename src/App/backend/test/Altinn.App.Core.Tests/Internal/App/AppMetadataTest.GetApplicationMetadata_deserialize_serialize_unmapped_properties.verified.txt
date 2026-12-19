@@ -94,6 +94,7 @@
   "Access": null,
   "ContactPoints": null,
   "Status": null,
+  "ShowFullNationalIdentityNumber": null,
   "Created": "2019-09-16T22:22:22",
   "CreatedBy": "username",
   "LastChanged": null,
