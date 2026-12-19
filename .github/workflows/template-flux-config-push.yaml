@@ -57,16 +57,19 @@ jobs:
           persist-credentials: false
 
       - name: Generate configuration file
+        env:
+          CHART: ${{ inputs.config-chart-name }}
+          SET_ARGUMENTS: ${{ inputs.helm-set-arguments }}
         run: |
-          mkdir ${{ inputs.config-chart-name }}-rendered
+          mkdir "${CHART}-rendered"
 
-          arguments=""
-
-          for setarg in $(echo ${{ inputs.helm-set-arguments }} | tr ',' '\n'); do
-            arguments+=" --set $setarg"
+          arguments=()
+          IFS=',' read -ra setargs <<< "${SET_ARGUMENTS}"
+          for setarg in "${setargs[@]}"; do
+            arguments+=(--set "${setarg}")
           done
 
-          helm template charts/${{ inputs.config-chart-name }} $arguments > ${{ inputs.config-chart-name }}-rendered/helm-release.yaml
+          helm template "charts/${CHART}" "${arguments[@]}" > "${CHART}-rendered/helm-release.yaml"
 
       - name: Push config artifact and tag it as latest
         uses: $/.github/actions/flux-artifact

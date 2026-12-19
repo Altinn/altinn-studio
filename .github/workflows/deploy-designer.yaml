@@ -49,10 +49,10 @@ jobs:
         id: determine-tag
         run: |
           SHORT_SHA="${GITHUB_SHA::10}"
-          if [ "${{ github.ref }}" == "refs/heads/main" ]; then
+          if [ "$GITHUB_REF" == "refs/heads/main" ]; then
             echo "tag=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
           else
-            sanitized_branch_name=$(echo "${{ github.ref_name }}" | tr -d '()' | tr '/' '-' | tr '_' '-')
+            sanitized_branch_name=$(echo "$GITHUB_REF_NAME" | tr -d '()' | tr '/' '-' | tr '_' '-')
             echo "tag=${sanitized_branch_name}-${SHORT_SHA}" >> "$GITHUB_OUTPUT"
           fi
 
