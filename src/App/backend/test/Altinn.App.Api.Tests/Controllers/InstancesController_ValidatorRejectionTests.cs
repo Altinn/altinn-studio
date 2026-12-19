@@ -104,6 +104,26 @@ public class InstancesController_ValidatorRejectionTests : ApiTestBase
 
     [Theory]
     [MemberData(nameof(Rejections))]
+    public async Task Rejection_TranslatesTheTextKeyInTheResponseAndNotInTheValidatorsResult(
+        RejectingEndpoint endpoint,
+        bool asServiceOwner
+    )
+    {
+        InstantiationValidationResult rejection = Rejection();
+        rejection.Message = string.Empty;
+        rejection.CustomTextKey = "Radioknapp.Label";
+
+        (HttpStatusCode status, _, string body) = await Reject(endpoint, asServiceOwner, rejection);
+
+        Assert.Equal(HttpStatusCode.Forbidden, status);
+        var result = JsonSerializer.Deserialize<InstantiationValidationResult>(body, JsonSerializerOptions);
+        Assert.NotNull(result);
+        Assert.Equal("Radioknapp komponent for automatisert testing", result.Message);
+        Assert.Equal(string.Empty, rejection.Message);
+    }
+
+    [Theory]
+    [MemberData(nameof(Rejections))]
     public async Task Rejection_LogsTheValidatorAndPartyButNoNationalIdentityNumber(
         RejectingEndpoint endpoint,
         bool asServiceOwner
