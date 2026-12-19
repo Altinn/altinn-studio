@@ -209,6 +209,63 @@ sealed class FormsProcessDocument : IAppDocument
     /// <summary>Starts a set of changes to the file, for one or more writers.</summary>
     public AppFileEdit Edit() => new(this, Content, _xml);
 
+    /// <summary>
+    /// Whether something in the process names one of the elements with these ids, other than the flows and what the
+    /// elements list as <c>incoming</c> and <c>outgoing</c>: an association or an event that points at it, or a setting
+    /// of another task. What the elements themselves hold does not count.
+    /// </summary>
+    public bool NamesBesideFlows(ICollection<string> ids)
+    {
+        SerializationCompat.ThrowIfNull(ids, nameof(ids));
+        foreach (XmlSourceElement element in ProcessElement?.Children ?? [])
+        {
+            if (
+                !element.Is(FormsProcess.BpmnNamespace, SequenceFlowEntry.Element)
+                && !(element.Attribute(string.Empty, "id") is { } id && ids.Contains(id.Value))
+                && Names(element, ids)
+            )
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool Names(XmlSourceElement element, ICollection<string> ids)
+    {
+        if (element.LocalName is "incoming" or "outgoing")
+        {
+            return false;
+        }
+
+        foreach (XmlSourceAttribute attribute in element.Attributes)
+        {
+            if (
+                attribute.LocalName is "sourceRef" or "targetRef" or "attachedToRef"
+                && ids.Contains(attribute.Value.Trim())
+            )
+            {
+                return true;
+            }
+        }
+
+        if (element.Children.Count == 0)
+        {
+            return ids.Contains(element.Text.Trim());
+        }
+
+        foreach (XmlSourceElement child in element.Children)
+        {
+            if (Names(child, ids))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     // Where an element is written. Parsers ask when they have a problem to report.
     internal TextRange Range(XmlSourceElement element)
     {

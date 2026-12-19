@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using Altinn.Studio.Cli.Upgrade.Forms;
 using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
@@ -20,9 +21,13 @@ internal abstract record V9ProjectMode
 /// <summary>The upgrade of a forms app from v8 to v9 of the app library.</summary>
 internal sealed class V8ToV9Upgrade(
     Func<string, NuGetVersion, CancellationToken, Task<DotnetSdk>>? probeSdk = null,
-    V9ProjectMode? projectMode = null
+    V9ProjectMode? projectMode = null,
+    Func<AppFolder, AppPath, CancellationToken, Task<BuildResult>>? build = null
 ) : IUpgrade
 {
+    /// <summary>The most build errors the report lists.</summary>
+    internal const int MaxBuildErrors = 25;
+
     /// <summary>The lowest .NET SDK version that can build a v9 app.</summary>
     internal static readonly NuGetVersion MinimumSdk = NuGetVersion.Parse("11.0.100");
 
@@ -394,6 +399,9 @@ internal sealed class V8ToV9Upgrade(
             new InTaskFolders(new EFormidlingServiceTasks()),
             // After the migrations that put PDF and eFormidling service tasks into the process.
             new InsertedServiceTaskPolicy(),
+            // After the migrations that insert service tasks, so that it names a gateway after one of them.
+            new GatewaysAfterServiceTasks(),
+            new FiksArkivFeedbackTasks(),
             new FeedbackTasksBehindServiceTasks(),
             new ConfirmationAtProcessEnd(),
             new CustomTaskTypes(),
@@ -455,8 +463,12 @@ internal sealed class V8ToV9Upgrade(
         if (after.Find(project) is null)
             return new Verification(null);
 
+        // The build needs the restored packages in its own folder, so an earlier restore does not do for it.
+        var builds = BuildsInToolFolder(after.Description);
         var (restore, lockFiles) =
-            run.TryGet(V9Packages.Value) is { Restored: { } cached } planned && planned.MatchesRestored(after, project)
+            !builds
+            && run.TryGet(V9Packages.Value) is { Restored: { } cached } planned
+            && planned.MatchesRestored(after, project)
                 ? (cached.Result, cached.LockFiles)
                 : await run.Tools.Use(
                     after,
@@ -478,7 +490,80 @@ internal sealed class V8ToV9Upgrade(
             foreach (var warning in V9Packages.LostDependencies(original, result, project, run.Token))
                 run.Report(warning);
         }
+
+        if (builds)
+            await run.Tools.Use(
+                after,
+                async folder =>
+                {
+                    await CheckBuild(folder, project, run);
+                    return true;
+                },
+                run.Token
+            );
         return new Verification(null, lockFiles);
+    }
+
+    // A project the upgrade could not move to v9 would build as v8, and references to the projects of a Studio checkout
+    // do not resolve from the private folder.
+    private bool BuildsInToolFolder(AppDescription app) =>
+        projectMode is not V9ProjectMode.UseStudioProjects
+        && app.AppProject is ProjectDescription.WellFormed project
+        && !HasAppLibraryProjectReferences(project, project.BuildPropsReferences ?? _parentBuildProps)
+        && EditableAppLibraryPackages(project) is { Count: > 0 } packages
+        && packages.TrueForAll(package => package.Version.Major == V9Packages.First.Major);
+
+    /// <summary>
+    /// Builds the upgraded app, so the report says when it does not build. The migrations report what they could not do,
+    /// but only the compiler and the analyzers of the app library know whether what is left builds.
+    /// </summary>
+    internal async Task CheckBuild(AppFolder folder, AppPath project, ToolRun run)
+    {
+        BuildResult result;
+        try
+        {
+            result = await (build ?? Dotnet.Build)(folder, project, run.Token);
+        }
+        catch (Exception error) when (error is IOException or InvalidOperationException or Win32Exception)
+        {
+            run.Report(
+                Finding.Manual(
+                    "project.buildNotRun",
+                    $"Could not build the upgraded app: {error.Message}. Run dotnet build to check it.",
+                    [new Evidence(project)]
+                )
+            );
+            return;
+        }
+
+        if (result.ExitCode == 0)
+            return;
+
+        run.Report(
+            Finding.Manual(
+                "project.buildFailed",
+                result.Errors.Count == 0
+                    ? $"The upgraded app does not build yet: dotnet build exited with {result.ExitCode}. Run dotnet build to see why."
+                    : $"The upgraded app does not build yet: dotnet build reports {result.Errors.Count} error(s). Fix them, then run dotnet build again.",
+                [new Evidence(project)]
+            )
+        );
+        foreach (var error in result.Errors.Take(MaxBuildErrors))
+            run.Report(
+                Finding.Manual(
+                    "project.buildError",
+                    error.Text,
+                    [error.Path is { } path ? new Evidence(path, error.Line) : new Evidence(project)]
+                )
+            );
+        if (result.Errors.Count > MaxBuildErrors)
+            run.Report(
+                Finding.Manual(
+                    "project.buildError",
+                    $"... and {result.Errors.Count - MaxBuildErrors} more. Run dotnet build to see them all.",
+                    [new Evidence(project)]
+                )
+            );
     }
 
     internal Finding? VerifyProject(AppDescription before, AppDescription after)

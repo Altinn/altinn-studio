@@ -36,6 +36,11 @@ public sealed class FeedbackTasksBehindServiceTasksTests
         Assert.Equal(("process.removeReceiptWait", FindingKind.Manual), (finding.Code, finding.Kind));
         Assert.Contains($"the {sender} service task 'Task_Send'", finding.Message, StringComparison.Ordinal);
         Assert.Contains("process.currentTask=Task_Wait", finding.Message, StringComparison.Ordinal);
+        Assert.Contains(
+            "To remove it, point the flow that leads to it at the element after it",
+            finding.Message,
+            StringComparison.Ordinal
+        );
         Assert.Equal(
             [
                 new Evidence(AppPath.Parse(AppPaths.Process), 5, "Task_Wait"),

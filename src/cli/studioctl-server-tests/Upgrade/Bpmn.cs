@@ -16,10 +16,20 @@ internal static class Bpmn
 
     public static string ServiceTask(string id, string type) => Task(id, type, "serviceTask");
 
+    public static string StartEvent(string id) => $"<bpmn:startEvent id=\"{id}\" />";
+
+    public static string EndEvent(string id) => $"<bpmn:endEvent id=\"{id}\" />";
+
     public static string Gateway(string id) => $"<bpmn:exclusiveGateway id=\"{id}\" />";
 
     public static string Flow(string source, string target) =>
         $"<bpmn:sequenceFlow id=\"{source}-{target}\" sourceRef=\"{source}\" targetRef=\"{target}\" />";
+
+    public static string Flow(string id, string source, string target) =>
+        $"<bpmn:sequenceFlow id=\"{id}\" sourceRef=\"{source}\" targetRef=\"{target}\" />";
+
+    public static string Flow(string id, string source, string target, string condition) =>
+        $"<bpmn:sequenceFlow id=\"{id}\" sourceRef=\"{source}\" targetRef=\"{target}\"><bpmn:conditionExpression>{condition}</bpmn:conditionExpression></bpmn:sequenceFlow>";
 
     public static async Task<UpgradeStep> Run(string process, IMigration migration)
     {

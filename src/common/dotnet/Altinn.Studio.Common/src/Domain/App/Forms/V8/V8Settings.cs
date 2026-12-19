@@ -128,6 +128,12 @@ static class V8Settings
         SectionSetting.Flag("ErrorHandling:MoveToNextTask");
 
     /// <summary>
+    /// The action the Fiks Arkiv task moves the process on with when the archiving fails. <c>reject</c> when not given,
+    /// in v9 too.
+    /// </summary>
+    public static SectionSetting<string> FiksArkivErrorAction { get; } = SectionSetting.Text("ErrorHandling:Action");
+
+    /// <summary>
     /// The settings that v9 takes from the runtime, or from studioctl for a local run, with what v8 gave an app for each.
     /// The runtime gives them as runtime configuration, or as an environment variable for the address the app listens
     /// on. Both override the app's files, so v9 never reads one of these from them.
