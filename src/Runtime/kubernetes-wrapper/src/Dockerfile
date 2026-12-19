@@ -11,13 +11,17 @@ COPY Runtime/kubernetes-wrapper/.csharpierignore ./Runtime/kubernetes-wrapper/
 COPY Runtime/kubernetes-wrapper/.csharpierrc.yaml ./Runtime/kubernetes-wrapper/
 COPY Runtime/kubernetes-wrapper/src/*.csproj ./Runtime/kubernetes-wrapper/src/
 COPY common/dotnet/Altinn.Studio.Common/Altinn.Studio.Common.csproj ./common/dotnet/Altinn.Studio.Common/
+COPY common/dotnet/Altinn.Studio.Common.Telemetry/Altinn.Studio.Common.Telemetry.csproj common/dotnet/Altinn.Studio.Common.Telemetry/Packages.props ./common/dotnet/Altinn.Studio.Common.Telemetry/
 # Warnings fail builds and tests, not image builds. Publish raises warnings of its own, which must not block an image.
 RUN dotnet restore ./Runtime/kubernetes-wrapper/src/Altinn.Studio.KubernetesWrapper.csproj /p:TreatWarningsAsErrors=false
 
 # Copy everything else and build
 COPY Runtime/kubernetes-wrapper/src/. ./Runtime/kubernetes-wrapper/src/
 COPY common/dotnet/Altinn.Studio.Common/src/. ./common/dotnet/Altinn.Studio.Common/src/
-RUN dotnet publish ./Runtime/kubernetes-wrapper/src/Altinn.Studio.KubernetesWrapper.csproj -c Release -o /app/out --no-restore /p:CSharpier_Bypass=true /p:RunAnalyzers=false /p:TreatWarningsAsErrors=false
+COPY common/dotnet/Altinn.Studio.Common.Telemetry/src/. ./common/dotnet/Altinn.Studio.Common.Telemetry/src/
+# The telemetry's service.version.
+ARG BUILD_VERSION=dev
+RUN dotnet publish ./Runtime/kubernetes-wrapper/src/Altinn.Studio.KubernetesWrapper.csproj -c Release -o /app/out --no-restore /p:CSharpier_Bypass=true /p:RunAnalyzers=false /p:TreatWarningsAsErrors=false /p:InformationalVersion=$BUILD_VERSION
 
 # Build runtime image. The chiseled image has no shell or package manager, so this stage only copies files.
 # The wrapper needs neither ICU nor time zones, so it runs on the plain variant rather than -extra.

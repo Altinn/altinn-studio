@@ -66,6 +66,7 @@ jobs:
             --cache-from "type=registry,ref=${IMAGE_BASE}:buildcache" \
             --cache-to "type=registry,ref=${IMAGE_BASE}:buildcache,mode=max" \
             -f src/Runtime/kubernetes-wrapper/src/Dockerfile \
+            --build-arg BUILD_VERSION="${SHA}" \
             -t "${IMAGE_BASE}:${SHA}"
 
       - name: Push docker image
