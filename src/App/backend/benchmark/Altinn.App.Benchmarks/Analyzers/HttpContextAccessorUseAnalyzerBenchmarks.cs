@@ -19,27 +19,15 @@ public class HttpContextAccessorUseAnalyzerBenchmarks
     private ImmutableArray<DiagnosticAnalyzer> _analyzers;
 
     [GlobalSetup]
-    public void Setup()
+    public async Task Setup()
     {
         var dir = Fixture.ProjectFolder;
 
         _workspace = new AdhocWorkspace();
-        _project = ProjectLoader
-            .Load(
-                _workspace,
-                Path.Join(
-                    dir.FullName,
-                    "..",
-                    "..",
-                    "test",
-                    "Altinn.App.Analyzers.Tests",
-                    "testapp",
-                    "App",
-                    "App.csproj"
-                )
-            )
-            .GetAwaiter()
-            .GetResult();
+        _project = await ProjectLoader.Load(
+            _workspace,
+            Path.Join(dir.FullName, "..", "..", "test", "Altinn.App.Analyzers.Tests", "testapp", "App", "App.csproj")
+        );
         _analyzers = [new HttpContextAccessorUsageAnalyzer()];
 
         var analyzerOptions = new AnalyzerOptions(ImmutableArray<AdditionalText>.Empty);

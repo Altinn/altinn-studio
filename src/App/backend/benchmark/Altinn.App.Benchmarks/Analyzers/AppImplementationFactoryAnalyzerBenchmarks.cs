@@ -19,15 +19,15 @@ public class AppImplementationFactoryAnalyzerBenchmarks
     private ImmutableArray<DiagnosticAnalyzer> _analyzers;
 
     [GlobalSetup]
-    public void Setup()
+    public async Task Setup()
     {
         var dir = Fixture.ProjectFolder;
 
         _workspace = new AdhocWorkspace();
-        _project = ProjectLoader
-            .Load(_workspace, Path.Join(dir.FullName, "..", "..", "src", "Altinn.App.Core", "Altinn.App.Core.csproj"))
-            .GetAwaiter()
-            .GetResult();
+        _project = await ProjectLoader.Load(
+            _workspace,
+            Path.Join(dir.FullName, "..", "..", "src", "Altinn.App.Core", "Altinn.App.Core.csproj")
+        );
         _analyzers = [new AppImplementationInjectionAnalyzer()];
 
         var analyzerOptions = new AnalyzerOptions(ImmutableArray<AdditionalText>.Empty);
