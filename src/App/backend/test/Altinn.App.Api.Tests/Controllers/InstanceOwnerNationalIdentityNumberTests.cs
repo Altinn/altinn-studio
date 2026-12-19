@@ -238,6 +238,53 @@ public class InstanceOwnerNationalIdentityNumberTests : ApiTestBase
         Assert.Equal(FullNumber, _processHistory.ProcessHistory[0].PerformedBy);
     }
 
+    [Fact]
+    public async Task UnknownUserAction_AnswersWithTheNumberMasked()
+    {
+        InstanceResponse created = await CreateInstance();
+        using HttpClient client = GetClient(
+            Caller.User,
+            showFullNationalIdentityNumber: null,
+            pdfRender: false,
+            Endpoint.UserAction
+        );
+
+        using HttpResponseMessage response = await client.PostAsync(
+            $"/{Org}/{App}/instances/{created.Id}/actions",
+            Json("""{"action": "no-such-action"}""")
+        );
+        string body = await response.Content.ReadAsStringAsync();
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Contains(MaskedNumber, body, StringComparison.Ordinal);
+        Assert.DoesNotContain(FullNumber, body, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(ProcessErrorType.Conflict)]
+    [InlineData(ProcessErrorType.Internal)]
+    public async Task FailingUserAction_AnswersWithTheNumberMasked(ProcessErrorType errorType)
+    {
+        InstanceResponse created = await CreateInstance();
+        using HttpClient client = GetClient(
+            Caller.User,
+            showFullNationalIdentityNumber: null,
+            pdfRender: false,
+            Endpoint.UserAction,
+            new FailingUserAction(errorType)
+        );
+
+        using HttpResponseMessage response = await client.PostAsync(
+            $"/{Org}/{App}/instances/{created.Id}/actions",
+            Json($$"""{"action": "{{FailingUserAction.ActionId}}"}""")
+        );
+        string body = await response.Content.ReadAsStringAsync();
+
+        Assert.False(response.IsSuccessStatusCode);
+        Assert.Contains(MaskedNumber, body, StringComparison.Ordinal);
+        Assert.DoesNotContain(FullNumber, body, StringComparison.Ordinal);
+    }
+
     public override async Task DisposeAsync()
     {
         foreach (string instanceId in _createdInstanceIds)
@@ -330,7 +377,13 @@ public class InstanceOwnerNationalIdentityNumberTests : ApiTestBase
         return instance;
     }
 
-    private HttpClient GetClient(Caller caller, bool? showFullNationalIdentityNumber, bool pdfRender, Endpoint endpoint)
+    private HttpClient GetClient(
+        Caller caller,
+        bool? showFullNationalIdentityNumber,
+        bool pdfRender,
+        Endpoint endpoint,
+        IUserAction? userAction = null
+    )
     {
         var pdp = new Mock<IPDP>();
         pdp.Setup(p => p.GetDecisionForRequest(It.IsAny<XacmlJsonRequestRoot>(), It.IsAny<CancellationToken>()))
@@ -356,7 +409,7 @@ public class InstanceOwnerNationalIdentityNumberTests : ApiTestBase
             {
                 services.AddSingleton(processEngine.Object);
             }
-            services.AddSingleton<IUserAction>(_userAction);
+            services.AddSingleton<IUserAction>(userAction ?? _userAction);
             if (endpoint == Endpoint.ProcessHistory)
             {
                 services.AddSingleton<IProcessClient>(sp => new ProcessClientWithHistory(
@@ -499,5 +552,20 @@ public class InstanceOwnerNationalIdentityNumberTests : ApiTestBase
             Instance = context.DataMutator.Instance;
             return Task.FromResult(UserActionResult.SuccessResult());
         }
+    }
+
+    private sealed class FailingUserAction(ProcessErrorType errorType) : IUserAction
+    {
+        public const string ActionId = "fail";
+
+        public string Id => ActionId;
+
+        public Task<UserActionResult> HandleAction(UserActionContext context) =>
+            Task.FromResult(
+                UserActionResult.FailureResult(
+                    new ActionError { Code = "failed", Message = "The action failed" },
+                    errorType: errorType
+                )
+            );
     }
 }
