@@ -277,6 +277,8 @@ internal sealed class V8ToV9Upgrade(
             new ServiceInterfaces(),
             // Also while the code compiles against v8, where the method that reads a secret is GetSecretAsync.
             new SecretsClientCalls(),
+            // Before the using directives of IServiceTask move, while the code still compiles against v8.
+            new ServiceTaskExecute(),
             new MovedNamespaces(
                 "csharp.serviceTaskNamespace",
                 "IServiceTask namespace",
@@ -520,7 +522,7 @@ internal sealed class V8ToV9Upgrade(
         return null;
     }
 
-    private static List<(string Name, NuGetVersion Version)>? EditableAppLibraryPackages(
+    private static List<(string Name, NuGetVersion Version, bool IsPullRequestBuild)>? EditableAppLibraryPackages(
         ProjectDescription.WellFormed project
     )
     {
@@ -530,13 +532,15 @@ internal sealed class V8ToV9Upgrade(
         if (items.Count == 0)
             return [];
 
-        var editable = new List<(string Name, NuGetVersion Version)>(items.Count);
+        var editable = new List<(string Name, NuGetVersion Version, bool IsPullRequestBuild)>(items.Count);
         foreach (var item in items)
         {
             if (!PackageVersions.TryReadEditable(item, out var version, out _))
                 return null;
 
-            editable.Add((FormsAppLibrary.FindName(item.Name) ?? item.Name, version));
+            editable.Add(
+                (V9Packages.ReleasedName(item.Name) ?? item.Name, version, V9Packages.IsPullRequestBuild(item.Name))
+            );
         }
 
         editable.Sort(
@@ -550,20 +554,18 @@ internal sealed class V8ToV9Upgrade(
     }
 
     private static bool PreservesPackageTarget(
-        List<(string Name, NuGetVersion Version)> before,
-        List<(string Name, NuGetVersion Version)> after
+        List<(string Name, NuGetVersion Version, bool IsPullRequestBuild)> before,
+        List<(string Name, NuGetVersion Version, bool IsPullRequestBuild)> after
     ) =>
         before.Count == after.Count
         && before
             .Zip(after)
             .All(pair =>
-                (
-                    pair.First.Name == pair.Second.Name
-                    || FormsAppLibrary.FindBaseName(pair.First.Name) == pair.Second.Name
-                )
+                pair.First.Name == pair.Second.Name
+                && !pair.Second.IsPullRequestBuild
                 && pair.Second.Version.Major == V9Packages.First.Major
                 && pair.Second.Version >= V9Packages.First
-                && pair.Second.Version >= pair.First.Version
+                && (pair.First.IsPullRequestBuild || pair.Second.Version >= pair.First.Version)
             );
 
     private static bool HasAppLibraryProjectReferences(

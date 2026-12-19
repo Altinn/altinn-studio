@@ -132,9 +132,11 @@ internal static class RemovedProcessApis
         file => Types(file.Root, _eventReceiver)
     );
 
-    private static readonly IReadOnlySet<string> _errorHandling = Names(
+    private static readonly IReadOnlySet<string> _resultTypes = Names(
         "ServiceTaskErrorHandling",
-        "ServiceTaskErrorStrategy"
+        "ServiceTaskErrorStrategy",
+        "ServiceTaskSuccessResult",
+        "ServiceTaskFailedResult"
     );
     private static readonly IReadOnlySet<string> _failedFactories = Names(
         "FailedAbortProcessNext",
@@ -151,22 +153,26 @@ internal static class RemovedProcessApis
     public static readonly RemovedApi ServiceTaskResults = new(
         "v9.api.updateServiceTaskResults",
         "The ServiceTaskResult API changed in v9. The ServiceTaskErrorHandling record and "
-            + "ServiceTaskErrorStrategy enum are removed, along with the Failed(...)/FailedAbortProcessNext()/"
-            + "FailedContinueProcessNext(...) factories. Rebuild the result using "
+            + "ServiceTaskErrorStrategy enum are removed, along with the ServiceTaskSuccessResult and "
+            + "ServiceTaskFailedResult types (declare ServiceTaskResult instead) and the Failed(...)/"
+            + "FailedAbortProcessNext()/FailedContinueProcessNext(...) factories. Rebuild the result using "
             + "ServiceTaskResult.FailedRetryable(message) (transient failure the engine should retry), "
             + "FailedPermanent(message) (give up), or EndTask(action) (succeed and advance the process). "
             + "For an external outcome that has not arrived yet, use a stage that returns Defer, or an ExternalStage. "
             + "Call sites found:",
         file =>
-            file.Semantics is { } semantics
-                ? ApiUses
-                    .LibraryTypes(file.Root, semantics, _errorHandling)
-                    .Concat(LibraryCalls(file.Root, semantics, _failedFactories))
-                    .Concat(LibraryCalls(file.Root, semantics, _failed, type: "ServiceTaskResult"))
-                : ApiUses
-                    .TypeReferences(file.Root, _errorHandling)
-                    .Concat(Calls(file.Root, _failedFactories))
-                    .Concat(CallsOn(file.Root, "ServiceTaskResult", _failed))
+            ServiceTaskExecute.Left(
+                file,
+                file.Semantics is { } semantics
+                    ? ApiUses
+                        .LibraryTypes(file.Root, semantics, _resultTypes)
+                        .Concat(LibraryCalls(file.Root, semantics, _failedFactories))
+                        .Concat(LibraryCalls(file.Root, semantics, _failed, type: "ServiceTaskResult"))
+                    : ApiUses
+                        .TypeReferences(file.Root, _resultTypes)
+                        .Concat(Calls(file.Root, _failedFactories))
+                        .Concat(CallsOn(file.Root, "ServiceTaskResult", _failed))
+            )
     )
     {
         ByMeaning = true,

@@ -11,6 +11,10 @@ internal sealed record PackageRemoval(string Id, string Name, string PackageId, 
     public bool Write(ProjectFileWriter writer) => writer.RemovePackageReference(PackageId);
 }
 
+/// <param name="Id">The package, as the project names it.</param>
+/// <param name="From">The version the project asks for.</param>
+/// <param name="To">The version to ask for.</param>
+/// <param name="ReplacementId">The package to reference instead, or <c>null</c> for another version of the same.</param>
 internal sealed record PackageMove(string Id, string From, string To, string? ReplacementId = null)
 {
     public void Write(ProjectFileWriter writer) => writer.SetPackageReferenceVersion(Id, To, ReplacementId);
@@ -59,6 +63,9 @@ internal sealed record V9Packages(
         FormsAppLibrary.CorePackageName,
     ];
 
+    /// <summary>The client for Fiks. It is released with the app library, and works with the same version of it.</summary>
+    public const string FiksClient = "Altinn.App.Clients.Fiks";
+
     /// <summary>The first version of v9 that an app can be moved to.</summary>
     public static readonly NuGetVersion First = NuGetVersion.Parse("9.0.0-preview.18");
 
@@ -68,17 +75,47 @@ internal sealed record V9Packages(
         Read
     );
 
-    /// <summary>Whether the ID is one of the two regular packages used to select the target version.</summary>
-    public static bool IsAppLibrary(string id) =>
-        AppLibrary.Any(library => string.Equals(library, id, StringComparison.OrdinalIgnoreCase));
+    /// <summary>
+    /// The released package a package ID stands for, when it is one of those released together: for its own name, or
+    /// the name its pull request builds have, such as <c>Altinn.App.Api.Experimental</c>.
+    /// </summary>
+    public static string? ReleasedName(string id) =>
+        AppLibrary
+            .Append(FiksClient)
+            .FirstOrDefault(name =>
+                string.Equals(name, id, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(name + FormsAppLibrary.ExperimentalSuffix, id, StringComparison.OrdinalIgnoreCase)
+            );
+
+    /// <summary>Whether a package ID is a pull request build of one of the packages released together.</summary>
+    public static bool IsPullRequestBuild(string id) =>
+        ReleasedName(id) is { } released && !string.Equals(released, id, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Whether a package ID is one of the two packages of the app library, or a pull request build of one.</summary>
+    public static bool IsAppLibrary(string id) => ReleasedName(id) is { } released && AppLibrary.Contains(released);
 
     /// <summary>
     /// The version of the app library to move to: the newest listed for both packages in v9, a release before a
     /// prerelease. <c>null</c> when the sources have none, or one of the packages is not known.
     /// </summary>
-    public static NuGetVersion? Target(PublishedPackages packages)
+    /// <param name="packages">What the sources publish.</param>
+    /// <param name="withFiksClient">
+    /// Whether the app references the Fiks client. The version is then one that it has too, when there is any.
+    /// </param>
+    public static NuGetVersion? Target(PublishedPackages packages, bool withFiksClient = false)
     {
-        IEnumerable<NuGetVersion>? shared = null;
+        if (
+            withFiksClient
+            && packages.Find(FiksClient) is { } fiks
+            && Newest(packages, fiks.Versions.Where(version => version.Listed).Select(version => version.Version))
+                is { } shared
+        )
+            return shared;
+        return Newest(packages, null);
+    }
+
+    private static NuGetVersion? Newest(PublishedPackages packages, IEnumerable<NuGetVersion>? shared)
+    {
         foreach (var id in AppLibrary)
         {
             if (packages.Find(id) is not { } package)
@@ -183,7 +220,8 @@ internal sealed record V9Packages(
         var referenced = (original?.References.Packages ?? [])
             .Where(item => item.Operation == ProjectReferenceItems.Operation.Include)
             .Select(item => item.Name)
-            .Where(name => FormsAppLibrary.FindName(name) is null && !name.Contains('$', StringComparison.Ordinal));
+            .Where(name => !name.Contains('$', StringComparison.Ordinal))
+            .Select(name => ReleasedName(name) ?? name);
         var ids = AppLibrary.Concat(referenced).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var results = await Task.WhenAll(ids.Select(id => sources.Read(id, run.Token)));
         var packages = new List<PublishedPackage>(ids.Count);
@@ -328,25 +366,41 @@ internal sealed record V9Packages(
 
     internal static V9Packages Plan(AppPath path, ProjectFile? project, PublishedPackages published)
     {
-        var target = Target(published);
         var references = project?.References.Packages ?? [];
+        var target = Target(published, references.Any(item => ReleasedName(item.Name) == FiksClient));
         var library = new List<PackageMove>();
         foreach (var item in references)
         {
             if (
                 target is not null
-                && FormsAppLibrary.FindBaseName(item.Name) is { } id
+                && FormsAppLibrary.FindBaseName(item.Name) is not null
                 && item.Version is { } from
                 && PackageVersions.TryReadEditable(item, out var version, out _)
-                && version < target
+                && (version < target || IsPullRequestBuild(item.Name))
             )
-                library.Add(new PackageMove(item.Name, from, target.ToString(), IsAppLibrary(item.Name) ? null : id));
+                library.Add(MoveTo(item.Name, from, target));
         }
 
         var others = new List<PackageChoice>();
+        var fiks = references.Where(item => ReleasedName(item.Name) == FiksClient).ToList();
+        if (
+            fiks.Count > 0
+            && PackageChoice.ForFiksClient(
+                path,
+                fiks,
+                published.Find(FiksClient),
+                FiksTarget(references, published, target)
+            )
+                is { } client
+        )
+            others.Add(client);
+
         foreach (var (id, items) in PackageVersions.GroupOtherPackages(references))
         {
-            if (Removals.Any(removal => removal.PackageId.Equals(id, StringComparison.OrdinalIgnoreCase)))
+            if (
+                ReleasedName(id) == FiksClient
+                || Removals.Any(removal => removal.PackageId.Equals(id, StringComparison.OrdinalIgnoreCase))
+            )
                 continue;
 
             if (PackageChoice.For(path, id, items, published.Find(id), target) is { } choice)
@@ -362,6 +416,50 @@ internal sealed record V9Packages(
             target is not null && project is not null
                 ? LibraryMinimums(published, target, project)
                 : new Dictionary<string, NuGetVersion>()
+        );
+    }
+
+    // The version the app library ends up at, which can be a newer one that the app has chosen.
+    private static NuGetVersion? FiksTarget(
+        IEnumerable<ProjectReferenceItems.Item> references,
+        PublishedPackages published,
+        NuGetVersion? target
+    ) =>
+        references
+            .Where(item => IsAppLibrary(item.Name) && !IsPullRequestBuild(item.Name))
+            .Select(item => PackageVersions.TryReadEditable(item, out var version, out _) ? version : null)
+            .OfType<NuGetVersion>()
+            .Where(version => published.Find(FiksClient)?.Find(version) is not null)
+            .Append(target)
+            .Max();
+
+    /// <summary>The move of one of the packages released together, from a pull request build to the released one.</summary>
+    public static PackageMove MoveTo(string id, string from, NuGetVersion target) =>
+        new(id, from, target.ToString(), IsPullRequestBuild(id) ? ReleasedName(id) : null);
+
+    /// <summary>What a person is told about the move of one of the packages released together.</summary>
+    public static Finding Moved(AppPath path, PackageMove move, string code)
+    {
+        if (move.ReplacementId is not { } released)
+            return Finding.Changed(
+                code,
+                $"Moved {move.Id} from {move.From} to {move.To} in {path}.",
+                [new Evidence(path, Symbol: move.Id)]
+            );
+
+        var isLater =
+            PackageVersions.TryParseExact(move.From, out var from, out _)
+            && PackageVersions.TryParseExact(move.To, out var to, out _)
+            && from > to;
+        return Finding.Warning(
+            "project.pullRequestBuildReplaced",
+            isLater
+                ? $"{move.Id} {move.From} is a pull request build of a version after {move.To}. Replaced it with the "
+                    + $"released {released} {move.To}, which does not have that pull request's changes. Set a release "
+                    + "that has them, if the app needs them."
+                : $"{move.Id} {move.From} is a pull request build. Replaced it with the released {released} {move.To}, "
+                    + "which has that pull request's changes only if it was merged before that release.",
+            [new Evidence(path, Symbol: move.Id)]
         );
     }
 

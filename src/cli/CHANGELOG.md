@@ -22,6 +22,12 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
     - `--dry-run` previews changes without editing or staging files.
     - `--verbose` includes migration messages. `--json --summary` returns only the report and `exitCode`.
 
+### Fixed
+
+- `studioctl app upgrade v9` moves `Altinn.App.Clients.Fiks` to the same v9 version as `Altinn.App.Api`. Before, Fiks Arkiv apps were left on the v8 package. Run the upgrade again on apps you have already upgraded. ([#22235](https://github.com/Altinn/altinn-studio/pull/22235))
+- `studioctl app upgrade v9` also moves `Altinn.App.Clients.Fiks.Experimental`, and a pull request build of a later version than the upgrade's, to the released package. It warns that a release has a pull request's changes only once that pull request is merged. ([#22235](https://github.com/Altinn/altinn-studio/pull/22235))
+- `studioctl app upgrade v9` ports v8 service tasks: it adds a `DefineExecute` that runs `Execute` as one stage, has `Execute` take a `StageContext`, and changes `FailedAbortProcessNext()` to `FailedPermanent(...)`. Before, the app did not build after the upgrade. ([#22235](https://github.com/Altinn/altinn-studio/pull/22235))
+
 ## [0.1.0-preview.37] - 2026-12-18
 
 ### Added

@@ -71,6 +71,37 @@ public sealed class V8ToV9UnsupportedTests
         Assert.Null(upgrade.Unsupported(Packages(version)));
     }
 
+    [Fact]
+    public void AcceptsPullRequestBuildsOfTheAppPackages()
+    {
+        var app = Describe(
+            """
+            <Project><ItemGroup>
+              <PackageReference Include="Altinn.App.Api.Experimental" Version="8.12.15-pr.6845.pdf-preview-v8.e2930d84" />
+              <PackageReference Include="Altinn.App.Core.Experimental" Version="8.12.15-pr.6845.pdf-preview-v8.e2930d84" />
+            </ItemGroup></Project>
+            """
+        );
+
+        Assert.Null(new V8ToV9Upgrade().Unsupported(app));
+    }
+
+    [Fact]
+    public void StopsAtAPullRequestBuildUnderACondition()
+    {
+        var app = Describe(
+            """
+            <Project><ItemGroup>
+              <PackageReference Include="Altinn.App.Api" Version="8.12.18" />
+            </ItemGroup><ItemGroup Condition="'$(Configuration)' == 'Release'">
+              <PackageReference Include="Altinn.App.Api.Experimental" Version="8.12.15-pr.1" />
+            </ItemGroup></Project>
+            """
+        );
+
+        Assert.Equal("project.unsupportedSource", new V8ToV9Upgrade().Unsupported(app)?.Code);
+    }
+
     [Theory]
     [InlineData("4.2.0")]
     [InlineData("5.0.0")]
