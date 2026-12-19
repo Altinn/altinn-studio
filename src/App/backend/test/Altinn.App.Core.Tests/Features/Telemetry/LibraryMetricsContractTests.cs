@@ -65,13 +65,7 @@ public class LibraryMetricsContractTests
                 && Core.Features.Telemetry.ErrorTypeCancelled == "cancelled",
             Contract
         );
-        Assert.True(
-            OrderTypeExtensions
-                .GetValues()
-                .Select(t => t.ToStringFast(useMetadataAttributes: true))
-                .SequenceEqual(["future"]),
-            Contract
-        );
+        Assert.True(Enum.GetValues<OrderType>().Select(TagValue).SequenceEqual(["future"]), Contract);
         Assert.True(
             Core.Features.Telemetry.InternalLabels.ErrorType == "error.type"
                 && Core.Features.Telemetry.InternalLabels.NotificationType == "altinn.notification.type"

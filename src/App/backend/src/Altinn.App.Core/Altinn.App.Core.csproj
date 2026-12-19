@@ -19,7 +19,6 @@
     <PackageReference Include="Microsoft.Extensions.Caching.Hybrid"/>
     <PackageReference Include="Microsoft.IdentityModel.Protocols.OpenIdConnect" />
     <PackageReference Include="Newtonsoft.Json"/>
-    <PackageReference Include="NetEscapades.EnumGenerators" PrivateAssets="all" ExcludeAssets="runtime" />
     <PackageReference Include="OpenTelemetry.Api"/>
   </ItemGroup>
 

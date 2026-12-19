@@ -68,7 +68,7 @@ internal abstract record StudioProjects
         var targets = new List<StudioProjectTarget>(ConvertiblePackages.Length);
         foreach (var (packageId, segments) in ConvertiblePackages)
         {
-            var projectPath = Path.Combine(fullRoot, Path.Combine(segments));
+            var projectPath = Path.Combine([fullRoot, .. segments]);
             var relativePath = File.Exists(projectPath) ? Path.GetRelativePath(projectDir, projectPath) : null;
             targets.Add(new StudioProjectTarget(packageId, projectPath, relativePath));
         }

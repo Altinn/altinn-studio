@@ -37,6 +37,15 @@ const tasks = [
   },
 ];
 
+const createSigningElement = (signatureConfig: object) => ({
+  ...mockBpmnDetails.element,
+  businessObject: {
+    extensionElements: {
+      values: [{ $type: 'altinn:TaskExtension', taskType: 'signing', signatureConfig }],
+    },
+  },
+});
+
 vi.mock('../../../utils/bpmnModeler/StudioModeler', () => {
   return {
     StudioModeler: vi.fn().mockImplementation(function () {
@@ -178,15 +187,6 @@ describe('ConfigContent', () => {
       'process_editor.configuration_panel_run_default_validator_label',
     );
 
-    const createSigningElement = (signatureConfig: object) => ({
-      ...mockBpmnDetails.element,
-      businessObject: {
-        extensionElements: {
-          values: [{ $type: 'altinn:TaskExtension', taskType: 'signing', signatureConfig }],
-        },
-      },
-    });
-
     it('shows the validator switch on a signing task', () => {
       renderConfigContent(
         {},
@@ -221,6 +221,58 @@ describe('ConfigContent', () => {
       renderConfigContent();
 
       expect(screen.queryByLabelText(runDefaultValidatorLabel)).not.toBeInTheDocument();
+    });
+  });
+
+  describe('Correspondence resource', () => {
+    const receiptLabel = textMock(
+      'process_editor.configuration_panel.correspondence_resource_receipt',
+    );
+    const userControlledSigningLabel = textMock(
+      'process_editor.configuration_panel.correspondence_resource',
+    );
+
+    it('shows the receipt field on a signing task', () => {
+      renderConfigContent(
+        {},
+        {
+          bpmnDetails: {
+            ...mockBpmnDetails,
+            taskType: 'signing',
+            element: createSigningElement({ dataTypesToSign: [] }),
+          },
+        },
+      );
+
+      expect(screen.getByRole('button', { name: receiptLabel })).toBeInTheDocument();
+      expect(
+        screen.queryByRole('button', { name: userControlledSigningLabel }),
+      ).not.toBeInTheDocument();
+    });
+
+    it('shows the field with its user-controlled signing texts on a user-controlled signing task', () => {
+      renderConfigContent(
+        {},
+        {
+          bpmnDetails: {
+            ...mockBpmnDetails,
+            taskType: 'signing',
+            element: createSigningElement({ signeeProviderId: 'my-provider' }),
+          },
+        },
+      );
+
+      expect(screen.getByRole('button', { name: userControlledSigningLabel })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: receiptLabel })).not.toBeInTheDocument();
+    });
+
+    it('does not show the field on a task that is not signing', () => {
+      renderConfigContent();
+
+      expect(screen.queryByRole('button', { name: receiptLabel })).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole('button', { name: userControlledSigningLabel }),
+      ).not.toBeInTheDocument();
     });
   });
 
