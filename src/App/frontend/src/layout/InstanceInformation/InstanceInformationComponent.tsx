@@ -10,6 +10,7 @@ import { useAppReceiver } from 'src/core/texts/appTexts';
 import { useLaxInstanceId } from 'src/features/instance/InstanceContext';
 import { useLanguage } from 'src/features/language/useLanguage';
 import { useInstanceOwnerParty } from 'src/features/party/PartiesProvider';
+import { getInstanceSender } from 'src/features/process/confirm/helpers/returnConfirmSummaryObject';
 import { toTimeZonedDate } from 'src/utils/dateUtils';
 import { useComponentConfig } from 'src/utils/layout/hooks';
 import { useComponentStructureData } from 'src/utils/layout/useComponentStructureData';
@@ -72,11 +73,7 @@ function useInstanceSummaryData(
   const instanceDateSent =
     lastChanged && dateSent !== false && formatDate(toTimeZonedDate(formatISO(lastChanged)), PrettyDateAndTime);
 
-  const identifier = instanceOwnerParty?.ssn || instanceOwnerParty?.orgNumber;
-  const instanceSender =
-    sender !== false &&
-    instanceOwnerParty &&
-    (identifier ? `${identifier}-${instanceOwnerParty.name}` : instanceOwnerParty.name);
+  const instanceSender = sender !== false && instanceOwnerParty && getInstanceSender(instanceOwnerParty);
 
   const instanceReceiver = receiver !== false ? (appReceiver ?? 'Error: Receiver org not found') : undefined;
 
