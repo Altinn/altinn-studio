@@ -54,7 +54,7 @@ internal sealed class NationalIdentityNumberMasking
             return false;
         }
 
-        // A service owner token may belong to another organisation than the one that owns the app
+        // A service owner token may belong to another organization than the one that owns the app
         return _authenticationContext.Current switch
         {
             Authenticated.App => true,

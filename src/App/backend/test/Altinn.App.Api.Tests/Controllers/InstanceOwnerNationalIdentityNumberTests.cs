@@ -41,7 +41,7 @@ public class InstanceOwnerNationalIdentityNumberTests : ApiTestBase
     private readonly List<string> _createdInstanceIds = [];
     private readonly CapturingUserAction _userAction = new();
 
-    // What Storage's process history holds for a user, the service owner, a system user and an organisation.
+    // What Storage's process history holds for a user, the service owner, a system user and an organization.
     private readonly ProcessHistoryList _processHistory = new()
     {
         ProcessHistory =
@@ -185,8 +185,8 @@ public class InstanceOwnerNationalIdentityNumberTests : ApiTestBase
         await AssertResponseCarriesTheNumber(endpoint, caller, showFullNationalIdentityNumber, pdfRender, expectFull);
     }
 
-    // A service owner token for an organisation other than the app's owner, which the app's policy lets read the
-    // instance. It is not the app's service owner, so it is masked like any other organisation.
+    // A service owner token for an organization other than the app's owner, which the app's policy lets read the
+    // instance. It is not the app's service owner, so it is masked like any other organization.
     [Theory]
     [InlineData(Endpoint.Get)]
     [InlineData(Endpoint.ProcessHistory)]
@@ -286,7 +286,7 @@ public class InstanceOwnerNationalIdentityNumberTests : ApiTestBase
                     .EnumerateArray()
                     .Select(item => item.GetProperty("performedBy").GetString()),
             ];
-            // Organisation codes and numbers are never masked.
+            // Organization codes and numbers are never masked.
             Assert.Equal(new[] { expected, ServiceOwnerOrgCode, SystemUserOrganizationNumber, "" }, performers);
             return;
         }
