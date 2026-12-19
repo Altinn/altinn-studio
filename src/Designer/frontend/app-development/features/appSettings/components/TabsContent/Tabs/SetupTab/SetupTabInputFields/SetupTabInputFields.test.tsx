@@ -160,6 +160,28 @@ describe('SetupTabInputFields', () => {
     ).not.toBeInTheDocument();
   });
 
+  it('does not show the "showFullNationalIdentityNumber" switch while the app version loads', () => {
+    renderSetupTabInputFields({
+      queries: { getAppVersion: () => new Promise<AppVersion>(() => {}) },
+    });
+    expect(
+      screen.queryByLabelText(
+        textMock('app_settings.setup_tab_switch_showFullNationalIdentityNumber'),
+      ),
+    ).not.toBeInTheDocument();
+  });
+
+  it('does not show the "showFullNationalIdentityNumber" switch when the app version cannot be read', async () => {
+    const getAppVersion = vi.fn(() => Promise.reject(new Error('No app version')));
+    renderSetupTabInputFields({ queries: { getAppVersion } });
+    await vi.waitFor(() => expect(getAppVersion).toHaveBeenCalled());
+    expect(
+      screen.queryByLabelText(
+        textMock('app_settings.setup_tab_switch_showFullNationalIdentityNumber'),
+      ),
+    ).not.toBeInTheDocument();
+  });
+
   it('loads the "showFullNationalIdentityNumber" value correctly', () => {
     renderSetupTabInputFields({
       appVersion: v9AppVersion,
