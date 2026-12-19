@@ -9,7 +9,7 @@ internal static class HealthEndpoints
 {
     public static WebApplication MapHealthEndpoints(this WebApplication app)
     {
-        // Probes are not traffic: kept out of the HTTP request metrics here, and out of traces by the tracing filter
+        // Probes are not traffic: kept out of the HTTP request metrics here, and out of traces by the telemetry setup
         var group = app.MapGroup("/api/v1/health")
             .WithTags("Health checks")
             .ExcludeFromDescription()
@@ -39,7 +39,8 @@ internal static class HealthEndpoints
 
     private static void RedirectVersionlessEndpoints(WebApplication app)
     {
-        var group = app.MapGroup("/health").ExcludeFromDescription().DisableHttpMetrics();
+        // The shared telemetry setup keeps these out of traces and request metrics.
+        var group = app.MapGroup("/health").ExcludeFromDescription();
         group.MapGet("", () => Results.Redirect("/api/v1/health", permanent: true));
         group.MapGet("/live", () => Results.Redirect("/api/v1/health", permanent: true));
         group.MapGet("/ready", () => Results.Redirect("/api/v1/health", permanent: true));

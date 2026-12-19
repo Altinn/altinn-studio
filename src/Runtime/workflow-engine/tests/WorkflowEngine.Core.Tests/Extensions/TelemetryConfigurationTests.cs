@@ -4,6 +4,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Reflection;
 using Altinn.Studio.Common.Telemetry;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -128,6 +129,19 @@ public sealed class TelemetryConfigurationTests
     private const string OtlpTracesEndpoint = "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT";
     private const string OtlpMetricsEndpoint = "OTEL_EXPORTER_OTLP_METRICS_ENDPOINT";
     private const string OtlpLogsEndpoint = "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT";
+
+    [Theory]
+    [InlineData("/api/v1/health/ready", false)]
+    [InlineData("/health", false)]
+    [InlineData("/dashboard/stream", false)]
+    [InlineData("/api/v1/workflows", true)]
+    public void AddTelemetry_HealthChecksAndTheDashboard_AreLeftOutOfTraces(string path, bool traced)
+    {
+        var context = new DefaultHttpContext();
+        context.Request.Path = path;
+
+        Assert.Equal(traced, !ServiceCollectionExtensions.IsHealthCheckOrDashboard(context.Request));
+    }
 
     [Fact]
     public void AddTelemetry_NoEndpointVariable_NoSignalIsExported()

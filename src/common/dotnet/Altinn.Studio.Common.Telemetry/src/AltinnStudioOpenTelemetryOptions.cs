@@ -1,5 +1,8 @@
+using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Reflection;
+using Microsoft.AspNetCore.Http;
 
 namespace Altinn.Studio.Common.Telemetry;
 
@@ -55,6 +58,19 @@ sealed class AltinnStudioOpenTelemetryOptions
     /// </summary>
     public IReadOnlyDictionary<string, object> BuildResourceAttributes { get; init; } =
         new Dictionary<string, object>();
+
+    /// <summary>
+    /// Requests that aren't units of work and stay out of traces, such as a long-lived connection. Probes, the
+    /// requests under <c>/health</c>, always stay out of traces and the request metrics.
+    /// </summary>
+    public Func<HttpRequest, bool>? ExcludeRequestFromTraces { get; init; }
+
+    /// <summary>
+    /// Adds the service's attributes to a request's server span once the request has been handled: after the
+    /// endpoint, authentication and the exception handler have run, so also for a request that authentication rejected
+    /// or that failed. ASP.NET Core sets the HTTP attributes when the span ends, after this.
+    /// </summary>
+    public Action<Activity, HttpContext>? EnrichRequestSpan { get; init; }
 
     /// <summary>
     /// Whether the service may export. It exports only when this is true and the deployment sets

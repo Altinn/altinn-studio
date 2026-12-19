@@ -2,12 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
-using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using OpenTelemetry;
-using OpenTelemetry.Instrumentation.AspNetCore;
 using OpenTelemetry.Logs;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
@@ -26,8 +25,39 @@ internal
 static class AltinnStudioOpenTelemetry
 {
     private const string LocalServiceVersion = "dev";
-    private const string ProbePathPrefix = "/health";
     private const string OtlpEndpointVariable = "OTEL_EXPORTER_OTLP_ENDPOINT";
+
+    // .NET's own instrumentation of ASP.NET Core and HttpClient, which the SDK collects without an instrumentation
+    // library. The sources and meters are those the OpenTelemetry instrumentation libraries listen to. A source or
+    // meter that a service doesn't use costs nothing.
+    private static readonly string[] _frameworkSources =
+    [
+        "Microsoft.AspNetCore",
+        "Microsoft.AspNetCore.SignalR.Server",
+        "Microsoft.AspNetCore.Components",
+        "Microsoft.AspNetCore.Components.Server.Circuits",
+        "System.Net.Http",
+    ];
+
+    private static readonly string[] _frameworkMeters =
+    [
+        "Microsoft.AspNetCore.Hosting",
+        "Microsoft.AspNetCore.Server.Kestrel",
+        "Microsoft.AspNetCore.Http.Connections",
+        "Microsoft.AspNetCore.Routing",
+        "Microsoft.AspNetCore.Diagnostics",
+        "Microsoft.AspNetCore.RateLimiting",
+        "Microsoft.AspNetCore.Components",
+        "Microsoft.AspNetCore.Components.Server.Circuits",
+        "Microsoft.AspNetCore.Components.Lifecycle",
+        "Microsoft.AspNetCore.Authorization",
+        "Microsoft.AspNetCore.Authentication",
+        "Microsoft.AspNetCore.Identity",
+        "Microsoft.AspNetCore.MemoryPool",
+        "System.Net.Http",
+        "System.Net.NameResolution",
+        "System.Runtime",
+    ];
 
     extension(IServiceCollection services)
     {
@@ -40,6 +70,13 @@ static class AltinnStudioOpenTelemetry
         /// The resource has <c>service.name</c>, <c>service.version</c> and <c>service.instance.id</c>.
         /// <c>OTEL_SERVICE_NAME</c> and <c>OTEL_RESOURCE_ATTRIBUTES</c> take precedence over the code's defaults, except
         /// for <c>service.version</c> and the other attributes the build knows for certain.
+        /// </para>
+        /// <para>
+        /// Requests, HttpClient calls and the runtime are traced and measured by .NET itself, without OpenTelemetry's
+        /// instrumentation libraries. A middleware that runs before every other leaves probes, the requests under
+        /// <c>/health</c>, out of traces and the request metrics, leaves out of traces the requests the service
+        /// excludes, redacts every value in a request's <c>url.query</c>, and lets the service enrich a request's span
+        /// when the request has been handled. HttpClient replaces the query in <c>url.full</c> with <c>*</c> itself.
         /// </para>
         /// <para>
         /// Every span is recorded, whatever the caller decided or <c>OTEL_TRACES_SAMPLER</c> says, since the collectors
@@ -75,12 +112,8 @@ static class AltinnStudioOpenTelemetry
             bool export = options.Export && !string.IsNullOrWhiteSpace(configuration[OtlpEndpointVariable]);
             Workload.EnsureStartTime(options.InstrumentationName);
 
-            services.PostConfigure<AspNetCoreTraceInstrumentationOptions>(instrumentation =>
-            {
-                Func<HttpContext, bool>? serviceFilter = instrumentation.Filter;
-                instrumentation.Filter = context =>
-                    !IsProbe(context.Request) && (serviceFilter?.Invoke(context) ?? true);
-            });
+            // First, so that its middleware runs before any other startup filter's, such as one that answers probes.
+            services.Insert(0, ServiceDescriptor.Singleton<IStartupFilter>(new RequestTelemetry(options)));
 
             if (options.LogExport == LogExport.WarningAndAbove)
             {
@@ -96,16 +129,10 @@ static class AltinnStudioOpenTelemetry
                 .WithTracing(tracing =>
                     tracing
                         .SetSampler(new KeepEveryTraceSampler())
-                        .AddSource([options.InstrumentationName, .. options.AdditionalSources])
-                        .AddAspNetCoreInstrumentation()
-                        .AddHttpClientInstrumentation()
+                        .AddSource([options.InstrumentationName, .. options.AdditionalSources, .. _frameworkSources])
                 )
                 .WithMetrics(metrics =>
-                    metrics
-                        .AddMeter([options.InstrumentationName, .. options.AdditionalMeters])
-                        .AddAspNetCoreInstrumentation()
-                        .AddHttpClientInstrumentation()
-                        .AddRuntimeInstrumentation()
+                    metrics.AddMeter([options.InstrumentationName, .. options.AdditionalMeters, .. _frameworkMeters])
                 )
                 .WithLogging(configureBuilder: null, logging => logging.IncludeFormattedMessage = true);
 
@@ -162,7 +189,4 @@ static class AltinnStudioOpenTelemetry
             .AddEnvironmentVariableDetector()
             .AddAttributes(buildAttributes);
     }
-
-    private static bool IsProbe(HttpRequest request) =>
-        request.Path.StartsWithSegments(ProbePathPrefix, StringComparison.OrdinalIgnoreCase);
 }

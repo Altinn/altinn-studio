@@ -315,7 +315,8 @@ void Configure(IConfiguration configuration)
 
     app.MapControllers().WithTelemetryRoute();
 
-    app.MapHealthChecks("/health").DisableHttpMetrics();
+    // The shared telemetry setup keeps health checks out of traces and request metrics.
+    app.MapHealthChecks("/health");
     app.MapHubs();
 
     app.UseMiddleware<RequestSynchronizationMiddleware>();

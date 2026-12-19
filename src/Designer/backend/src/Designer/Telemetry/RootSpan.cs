@@ -1,3 +1,4 @@
+using System;
 using System.Diagnostics;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Http;
@@ -46,9 +47,8 @@ internal static class RootSpan
     /// <summary>
     /// Adds the domain attributes found in the request's route and user to its root span.
     /// </summary>
-    public static void Enrich(Activity activity, HttpResponse response)
+    public static void Enrich(Activity activity, HttpContext httpContext)
     {
-        HttpContext httpContext = response.HttpContext;
         // The exception handler clears the route values before it handles a failed request, and keeps them here.
         RouteValueDictionary routeValues =
             httpContext.Features.Get<IExceptionHandlerFeature>()?.RouteValues ?? httpContext.Request.RouteValues;
@@ -78,13 +78,22 @@ internal static class RootSpan
 
     /// <summary>
     /// Names a job run's root span after the job's type. Quartz names it after the job's key, which can carry IDs,
-    /// such as the deploy polling job's build ID, and span names must be a fixed set.
+    /// such as the deploy polling job's build ID, and span names must be a fixed set. A failed run gets the exception's
+    /// type as error.type.
     /// </summary>
     public static void EnrichJobRun(Activity activity, string eventName, object payload)
     {
-        if (payload is IJobDetail jobDetail)
+        switch (payload)
         {
-            activity.DisplayName = $"execute {jobDetail.JobType.Name}";
+            case IJobDetail jobDetail:
+                activity.DisplayName = $"execute {jobDetail.JobType.Name}";
+                break;
+            case JobExecutionException { InnerException: { } inner }:
+                activity.SetTag(ServiceTelemetry.Attributes.ErrorType, inner.GetType().FullName);
+                break;
+            case Exception exception:
+                activity.SetTag(ServiceTelemetry.Attributes.ErrorType, exception.GetType().FullName);
+                break;
         }
     }
 

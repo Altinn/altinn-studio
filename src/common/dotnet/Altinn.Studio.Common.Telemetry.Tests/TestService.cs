@@ -49,7 +49,8 @@ internal sealed class TestService : IAsyncDisposable
         Func<AltinnStudioOpenTelemetryOptions, AltinnStudioOpenTelemetryOptions>? options = null,
         IDictionary<string, string?>? configuration = null,
         Action<OpenTelemetryBuilder>? configureOpenTelemetry = null,
-        Action<WebApplication>? configureApp = null
+        Action<WebApplication>? configureApp = null,
+        Action<IServiceCollection>? configureServices = null
     )
     {
         WebApplicationBuilder builder = WebApplication.CreateSlimBuilder();
@@ -60,6 +61,8 @@ internal sealed class TestService : IAsyncDisposable
         {
             builder.Configuration.AddInMemoryCollection(configuration);
         }
+
+        configureServices?.Invoke(builder.Services);
 
         var defaults = new AltinnStudioOpenTelemetryOptions
         {

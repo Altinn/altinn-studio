@@ -6,10 +6,9 @@ internal static class RequestTelemetry
 {
     /// <summary>
     /// Puts the app and the Studio environment a request is about on its server span, from the route or the query.
-    /// Runs when the span ends, so a request that authentication rejected has them too.
+    /// Runs after the request is handled, so a request that authentication rejected has them too.
     /// </summary>
-    public static void EnrichWithHttpResponse(Activity span, HttpResponse response) =>
-        SetRequestAttributes(span, response.HttpContext.Request);
+    public static void Enrich(Activity span, HttpContext context) => SetRequestAttributes(span, context.Request);
 
     internal static void SetRequestAttributes(Activity span, HttpRequest request)
     {

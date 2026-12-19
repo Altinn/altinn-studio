@@ -3,10 +3,10 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 using Altinn.Studio.Common.Telemetry;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using OpenTelemetry.Exporter;
-using OpenTelemetry.Instrumentation.AspNetCore;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Trace;
 
@@ -47,14 +47,6 @@ public static class ServiceCollectionExtensions
             double traceSamplingRate = 1.0
         )
         {
-            services.Configure<AspNetCoreTraceInstrumentationOptions>(opts =>
-                opts.Filter = httpContext =>
-                {
-                    var path = httpContext.Request.Path.Value ?? "";
-                    string[] excludedPaths = ["/health", "/dashboard"];
-                    return !excludedPaths.Any(p => path.Contains(p, StringComparison.OrdinalIgnoreCase));
-                }
-            );
             // The log exporter falls back to these batch settings too, where OTEL_BLRP_* sets none.
             services.Configure<OtlpExporterOptions>(opts =>
             {
@@ -72,6 +64,7 @@ public static class ServiceCollectionExtensions
                         InstrumentationName = Metrics.ServiceName,
                         ServiceAssembly = Metrics.ServiceAssembly,
                         DefaultServiceName = Metrics.ServiceName,
+                        ExcludeRequestFromTraces = IsHealthCheckOrDashboard,
                     }
                 )
                 .WithTracing(builder =>
@@ -234,6 +227,17 @@ public static class ServiceCollectionExtensions
 
             return services;
         }
+    }
+
+    /// <summary>
+    /// Whether a request is a health check, such as <c>/api/v1/health/ready</c>, or comes from the dashboard. Neither is
+    /// the engine's work, so both stay out of traces.
+    /// </summary>
+    internal static bool IsHealthCheckOrDashboard(HttpRequest request)
+    {
+        var path = request.Path.Value ?? "";
+        return path.Contains("/health", StringComparison.OrdinalIgnoreCase)
+            || path.Contains("/dashboard", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>

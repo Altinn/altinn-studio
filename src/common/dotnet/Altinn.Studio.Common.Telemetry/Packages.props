@@ -5,11 +5,11 @@
     A project without it, such as Altinn.Studio.Common.Telemetry, uses the version properties.
 
     Services get the packages that every service needs through Altinn.Studio.Common.Telemetry, and reference only
-    the ones their own setup adds, such as an instrumentation library or the in-memory exporter in tests.
+    the ones their own setup adds, such as an instrumentation library or the in-memory exporter in tests. ASP.NET Core,
+    HttpClient and the runtime instrument themselves, so no instrumentation library is needed for them.
   -->
   <PropertyGroup>
     <AltinnStudioOpenTelemetryVersion>1.19.1</AltinnStudioOpenTelemetryVersion>
-    <AltinnStudioOpenTelemetryInstrumentationVersion>1.19.0</AltinnStudioOpenTelemetryInstrumentationVersion>
   </PropertyGroup>
 
   <ItemGroup>
@@ -18,9 +18,6 @@
     <PackageVersion Include="OpenTelemetry.Exporter.InMemory" Version="$(AltinnStudioOpenTelemetryVersion)" />
     <PackageVersion Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="$(AltinnStudioOpenTelemetryVersion)" />
     <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="$(AltinnStudioOpenTelemetryVersion)" />
-    <PackageVersion Include="OpenTelemetry.Instrumentation.AspNetCore" Version="$(AltinnStudioOpenTelemetryInstrumentationVersion)" />
-    <PackageVersion Include="OpenTelemetry.Instrumentation.Http" Version="$(AltinnStudioOpenTelemetryInstrumentationVersion)" />
-    <PackageVersion Include="OpenTelemetry.Instrumentation.Runtime" Version="$(AltinnStudioOpenTelemetryInstrumentationVersion)" />
     <!-- Instrumentation that only some services add, at versions that work with the ones above. -->
     <PackageVersion Include="OpenTelemetry.Instrumentation.EntityFrameworkCore" Version="1.15.0-beta.1" />
     <PackageVersion Include="OpenTelemetry.Instrumentation.Quartz" Version="1.15.0-beta.1" />
