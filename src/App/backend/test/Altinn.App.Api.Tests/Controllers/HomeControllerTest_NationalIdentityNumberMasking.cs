@@ -180,8 +180,9 @@ public partial class HomeControllerTestNationalIdentityNumberMasking : ApiTestBa
             $"{Org}/{App}/api/authorization/parties/current?returnPartyObject=true"
         );
 
-        // The page leaves out null properties and the endpoints write them, so compare without them
         Assert.Equal(OtherPersonNationalIdentityNumberMasked, (string?)globalData["selectedParty"]?["person"]?["ssn"]);
+
+        // The page leaves out null properties and the endpoints write them, so compare without them
         Assert.Equal(WithoutNulls(profile).ToJsonString(), WithoutNulls(globalData["userProfile"]).ToJsonString());
         Assert.Equal(
             WithoutNulls(currentParty).ToJsonString(),
