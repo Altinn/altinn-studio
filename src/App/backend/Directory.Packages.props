@@ -6,7 +6,7 @@
   <ItemGroup>
     <PackageVersion Include="Altinn.Common.PEP" Version="5.0.1" />
     <PackageVersion Include="Altinn.Platform.Models" Version="1.6.1" />
-    <PackageVersion Include="Altinn.Platform.Storage.Interface" Version="5.0.0-rc.7" />
+    <PackageVersion Include="Altinn.Platform.Storage.Interface.Experimental" Version="5.0.0-pr.3770.show-full-national-identity-number.58b0980f" />
     <PackageVersion Include="BenchmarkDotNet" Version="0.15.8" />
     <PackageVersion Include="BenchmarkDotNet.Diagnostics.dotTrace" Version="0.15.8" />
     <PackageVersion Include="Buildalyzer.Workspaces" Version="8.0.0" />
