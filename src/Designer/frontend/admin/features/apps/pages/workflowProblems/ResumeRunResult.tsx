@@ -67,12 +67,7 @@ export const ResumeRunResult = ({
   if (count + result.dependents.length > MAX_FOLLOWED_WORKFLOWS) {
     return (
       <StudioAlert data-color={unfollowedRunColor(run)} data-size='sm'>
-        {[
-          ...queuedSentences(run, t),
-          ...stoppedSentences(run, t),
-          remainingSentence(run, t),
-          t('admin.workflows.failure_groups.result.not_followed', { max: MAX_FOLLOWED_WORKFLOWS }),
-        ]
+        {[...queuedSentences(run, t), ...stoppedSentences(run, t), remainingSentence(run, t)]
           .filter(Boolean)
           .join(' ')}
       </StudioAlert>

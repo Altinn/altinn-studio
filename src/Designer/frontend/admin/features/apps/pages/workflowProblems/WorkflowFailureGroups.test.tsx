@@ -12,7 +12,6 @@ import { textMock } from '@designer/testing/mocks/i18nMock';
 import { app, org } from '@designer/testing/testids';
 import type { WorkflowFailureGroup } from 'admin/features/apps/types/workflows/WorkflowFailureGroup';
 import type { PersistentItemStatus } from 'admin/features/apps/types/workflows/WorkflowStatus';
-import { formatDateAndTime } from 'admin/features/apps/utils/formatDateAndTime';
 import { WorkflowFailureGroups } from './WorkflowFailureGroups';
 
 vi.mock('app-shared/utils/networking', async (importOriginal) => ({
@@ -492,7 +491,10 @@ describe('WorkflowFailureGroups', () => {
 
     expect(
       await screen.findByText(
-        textMock('admin.workflows.failure_groups.result.not_followed', { max: 100 }),
+        textMock('admin.workflows.failure_groups.result.queued', {
+          count: 101,
+          step: 'SendToArchive',
+        }),
         { exact: false },
       ),
     ).toBeInTheDocument();
@@ -627,9 +629,6 @@ describe('WorkflowFailureGroups', () => {
     await screen.findByRole('cell', { name: 'SendToArchive' });
 
     await openResumeDialog(user);
-    expect(
-      screen.getByText(textMock('admin.workflows.failure_groups.resume.dependents')),
-    ).toBeInTheDocument();
     await user.clear(amountField());
     await user.type(amountField(), '1');
     await user.click(confirmButton());
@@ -1053,7 +1052,7 @@ describe('WorkflowFailureGroups', () => {
     expect(vi.mocked(post).mock.calls[0][1]).not.toHaveProperty('normalizedMessage');
   });
 
-  it('tells the operator which failures the resume takes', async () => {
+  it('names the failed step the resume is for', async () => {
     const user = userEvent.setup();
     respondWithGroups([archiveGroup]);
     renderFailureGroups();
@@ -1063,10 +1062,7 @@ describe('WorkflowFailureGroups', () => {
 
     expect(
       screen.getByText(
-        textMock('admin.workflows.failure_groups.resume.description', {
-          step: 'SendToArchive',
-          time: formatDateAndTime(evaluatedAt),
-        }),
+        textMock('admin.workflows.failure_groups.resume.description', { step: 'SendToArchive' }),
       ),
     ).toBeInTheDocument();
   });

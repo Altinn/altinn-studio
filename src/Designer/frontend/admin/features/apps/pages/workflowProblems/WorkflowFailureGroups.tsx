@@ -145,7 +145,6 @@ export const WorkflowFailureGroups = ({
       }
       stepName={failureGroupStepName(target.group, t, taskNameOf)}
       variantText={variantText}
-      evaluatedAt={data?.evaluatedAt}
       isPending={pendingKey === failureGroupKey(target)}
       disabled={isPending}
       onConfirm={(limit, perMinute) => handleResume(target, limit, perMinute)}
@@ -348,8 +347,6 @@ type ResumeGroupDialogProps = {
   stepName: string;
   /** What the target's message variant is listed as, when the target is one. */
   variantText?: string;
-  /** When the groups were counted. Only workflows that failed before it are resumed. */
-  evaluatedAt: string | undefined;
   /** This target is being resumed. */
   isPending: boolean;
   /** Another one is being resumed, so this one cannot be started. */
@@ -369,7 +366,6 @@ const ResumeGroupDialog = ({
   buttonText,
   stepName,
   variantText,
-  evaluatedAt,
   isPending,
   disabled,
   onConfirm,
@@ -428,13 +424,7 @@ const ResumeGroupDialog = ({
         </StudioDialog.Block>
         <StudioDialog.Block className={classes.dialogFields}>
           <StudioParagraph data-size='sm'>
-            {t('admin.workflows.failure_groups.resume.description', {
-              step: stepName,
-              time: formatDateAndTime(evaluatedAt),
-            })}
-          </StudioParagraph>
-          <StudioParagraph data-size='sm'>
-            {t('admin.workflows.failure_groups.resume.dependents')}
+            {t('admin.workflows.failure_groups.resume.description', { step: stepName })}
           </StudioParagraph>
           {variant && (
             <>
