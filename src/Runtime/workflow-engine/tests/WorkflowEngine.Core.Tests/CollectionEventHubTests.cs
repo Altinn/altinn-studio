@@ -310,35 +310,33 @@ public sealed class CollectionEventHubTests : IAsyncDisposable
     public async Task Sweep_RereadsEveryWatchedCollection_ChangedOrNot()
     {
         // Arrange
+        using var subscription = _hub.TrySubscribe(_collection)!;
         await StartHub();
-        var subscription = _hub.TrySubscribe(_collection)!;
         await Next(subscription);
-        var swept = Next(subscription);
+        await WaitFor(_time.FirstTimerCreated);
 
         // Act
-        await AdvanceUntilCompleted(swept, step: _sweepInterval);
+        _time.Advance(_sweepInterval);
 
         // Assert
-        Assert.Equal(2, (await swept)?.UpdatedAt?.Second);
-        subscription.Dispose();
+        Assert.Equal(2, (await Next(subscription))?.UpdatedAt?.Second);
     }
 
     [Fact]
     public async Task Sweep_KeepsItsInterval_WhenTheWallClockIsSetBack()
     {
         // Arrange
+        using var subscription = _hub.TrySubscribe(_collection)!;
         await StartHub();
-        var subscription = _hub.TrySubscribe(_collection)!;
         await Next(subscription);
-        var swept = Next(subscription);
+        await WaitFor(_time.FirstTimerCreated);
 
         // Act
         _time.WallClockSetBack = TimeSpan.FromDays(1);
-        await AdvanceUntilCompleted(swept, step: _sweepInterval);
+        _time.Advance(_sweepInterval);
 
         // Assert
-        Assert.Equal(2, (await swept)?.UpdatedAt?.Second);
-        subscription.Dispose();
+        Assert.Equal(2, (await Next(subscription))?.UpdatedAt?.Second);
     }
 
     [Fact]
@@ -540,6 +538,10 @@ public sealed class CollectionEventHubTests : IAsyncDisposable
     {
         public ConcurrentQueue<TimeSpan> Delays { get; } = new();
 
+        // With a subscription in place before startup, the first timer is the sweep after the initial read.
+        public TaskCompletionSource FirstTimerCreated { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         /// <summary>How far the wall clock has been set back. Timers and timestamps do not follow it.</summary>
         public TimeSpan WallClockSetBack { get; set; }
 
@@ -550,7 +552,9 @@ public sealed class CollectionEventHubTests : IAsyncDisposable
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
             Delays.Enqueue(dueTime);
-            return base.CreateTimer(callback, state, dueTime, period);
+            var timer = base.CreateTimer(callback, state, dueTime, period);
+            FirstTimerCreated.TrySetResult();
+            return timer;
         }
     }
 }
