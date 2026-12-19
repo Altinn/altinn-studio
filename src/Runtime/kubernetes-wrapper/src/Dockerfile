@@ -1,4 +1,6 @@
-FROM mcr.microsoft.com/dotnet/sdk:11.0.101-alpine3.24@sha256:92a0af16d2c12d44bcbac29e985153764654e7242a42f3627cb5e03aa0a71a73 AS build
+# The same Ubuntu as the final image, so that what dotnet publish builds for the build machine, such as the native
+# launcher, also runs there.
+FROM mcr.microsoft.com/dotnet/sdk:11.0.101-resolute@sha256:2a660309f71c98a08ed4f643fa97af262918c1ceb692121c05b08ad9b5e36e01 AS build
 WORKDIR /src
 
 # Copy restore inputs and restore as distinct layer
@@ -17,8 +19,10 @@ COPY Runtime/kubernetes-wrapper/src/. ./Runtime/kubernetes-wrapper/src/
 COPY common/dotnet/Altinn.Studio.Common/src/. ./common/dotnet/Altinn.Studio.Common/src/
 RUN dotnet publish ./Runtime/kubernetes-wrapper/src/Altinn.Studio.KubernetesWrapper.csproj -c Release -o /app/out --no-restore /p:CSharpier_Bypass=true /p:RunAnalyzers=false /p:TreatWarningsAsErrors=false
 
-# Build runtime image
-FROM mcr.microsoft.com/dotnet/aspnet:11.0.1-alpine3.24@sha256:2ed709f1f77e0d3fd033bbf28d8b183ad636e0fe7aae11eb6a58c78b5d5ea11c AS final
+# Build runtime image. The chiseled image has no shell or package manager, so this stage only copies files.
+# The wrapper needs neither ICU nor time zones, so it runs on the plain variant rather than -extra.
+FROM mcr.microsoft.com/dotnet/aspnet:11.0.1-resolute-chiseled@sha256:a6fc620aae47a926d932f1e076c5f0e97028e39ae3619ddffb8bdc7570b163d4 AS final
 WORKDIR /app
 COPY --from=build /app/out .
+USER $APP_UID
 ENTRYPOINT ["dotnet", "Altinn.Studio.KubernetesWrapper.dll"]
