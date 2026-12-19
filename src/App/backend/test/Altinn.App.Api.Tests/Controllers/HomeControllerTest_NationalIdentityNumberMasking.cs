@@ -97,7 +97,7 @@ public partial class HomeControllerTestNationalIdentityNumberMasking : ApiTestBa
     }
 
     [Fact]
-    public async Task Page_MasksTheUsersOwnNationalIdentityNumber()
+    public async Task Index_MasksTheUsersOwnNationalIdentityNumber()
     {
         using var client = GetRootedUserClient(Org, App, UserId, UserPartyId);
 
@@ -110,7 +110,7 @@ public partial class HomeControllerTestNationalIdentityNumberMasking : ApiTestBa
     }
 
     [Fact]
-    public async Task Page_MasksTheSelectedPartysNationalIdentityNumber_WhenTheUserActsForAnotherPerson()
+    public async Task Index_MasksTheSelectedPartysNationalIdentityNumber_WhenTheUserActsForAnotherPerson()
     {
         using var client = GetRootedUserClient(Org, App, UserId, UserPartyId);
         client.DefaultRequestHeaders.Add("Cookie", $"AltinnPartyId={OtherPersonPartyId}");
@@ -126,7 +126,7 @@ public partial class HomeControllerTestNationalIdentityNumberMasking : ApiTestBa
     }
 
     [Fact]
-    public async Task Page_KeepsTheOrganisationNumber_WhenTheUserActsForAnOrganisation()
+    public async Task Index_KeepsTheOrganisationNumber_WhenTheUserActsForAnOrganisation()
     {
         using var client = GetRootedUserClient(Org, App, UserId, UserPartyId);
         client.DefaultRequestHeaders.Add("Cookie", $"AltinnPartyId={OrganisationPartyId}");
@@ -140,7 +140,7 @@ public partial class HomeControllerTestNationalIdentityNumberMasking : ApiTestBa
     }
 
     [Fact]
-    public async Task Page_MasksLikeTheProfileAndCurrentPartyEndpoints()
+    public async Task Index_MasksLikeTheProfileAndCurrentPartyEndpoints()
     {
         // The register test data has no person details, so the other person's party gets them here
         var partyClient = new Mock<IAltinnPartyClient>();
@@ -190,7 +190,7 @@ public partial class HomeControllerTestNationalIdentityNumberMasking : ApiTestBa
     }
 
     [Fact]
-    public async Task Page_LeavesTheProfileThatTheServerHoldsUnmasked()
+    public async Task Index_LeavesTheProfileThatTheServerHoldsUnmasked()
     {
         // A profile client that hands out the same object every time, as a cache does
         var cachedPerson = new Person { SSN = UserNationalIdentityNumber, Name = "Sophie Salt" };
@@ -237,7 +237,7 @@ public partial class HomeControllerTestNationalIdentityNumberMasking : ApiTestBa
     }
 
     [Fact]
-    public async Task Page_ForAServiceOwner_HasNoProfileAndTheServiceOwnersOrganisation()
+    public async Task Index_ForAServiceOwner_HasNoProfileAndTheServiceOwnersOrganisation()
     {
         // The PDF generator loads the page with a service owner token
         var partyClient = new Mock<IAltinnPartyClient>();
