@@ -19,7 +19,6 @@ on:
         default: "at_ring1"
 
 permissions:
-  id-token: write
   contents: read
 
 jobs:
@@ -31,6 +30,9 @@ jobs:
   push-platform-proxy-artifact:
     name: Push platform proxy as OCI artifact
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     environment: dev
     env:
       REGISTRY_NAME: altinncr
@@ -92,6 +94,9 @@ jobs:
     name: Tag platform proxy
     needs: [push-platform-proxy-artifact, construct-rings-array]
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     environment: ${{ matrix.environment }}
     strategy:
       matrix:

@@ -29,9 +29,7 @@ on:
         type: boolean
 
 permissions:
-  id-token: write
   contents: read
-  packages: write
 
 jobs:
   construct-rings-array:
@@ -43,6 +41,10 @@ jobs:
   push-workflow-engine-app-artifact:
     name: Push workflow-engine-app as OCI artifact
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      packages: write
     environment: dev
     env:
       REGISTRY_NAME: altinncr
@@ -140,6 +142,10 @@ jobs:
     name: Tag workflow-engine-app
     needs: [push-workflow-engine-app-artifact, construct-rings-array]
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      packages: write
     environment: ${{ matrix.environment }}
     strategy:
       fail-fast: false

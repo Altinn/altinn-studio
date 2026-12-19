@@ -17,7 +17,6 @@ on:
         default: "at22"
 
 permissions:
-  id-token: write
   contents: read
 
 jobs:

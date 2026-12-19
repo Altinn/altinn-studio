@@ -16,7 +16,6 @@ on:
         default: "at_ring1"
 
 permissions:
-  id-token: write
   contents: read
 
 jobs:
@@ -28,6 +27,9 @@ jobs:
   push-observability-artifact:
     name: Push observability as OCI artifact
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     environment: dev
     outputs:
       config-repo: ${{ steps.vars.outputs.config-repo }}
@@ -59,6 +61,9 @@ jobs:
     name: Tag observability
     needs: [push-observability-artifact, construct-rings-array]
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     environment: ${{ matrix.environment }}
     strategy:
       matrix:

@@ -13,7 +13,6 @@ on:
   workflow_dispatch:
 
 permissions:
-  id-token: write
   contents: read
 
 # One run at a time, in the order they started, so that a run for an older commit cannot move an
@@ -94,6 +93,9 @@ jobs:
     name: Push syncroot as OCI artifact
     needs: push-image
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     outputs:
       short-sha: ${{ needs.push-image.outputs.short-sha }}
     defaults:
@@ -134,6 +136,9 @@ jobs:
     name: Tag syncroot (${{ matrix.tag }})
     needs: [push-syncroot, construct-environments]
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     environment: ${{ matrix.environment }}
     strategy:
       fail-fast: false

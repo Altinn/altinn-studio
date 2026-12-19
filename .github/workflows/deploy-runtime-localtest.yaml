@@ -12,12 +12,14 @@ on:
 
 permissions:
   contents: read
-  packages: write
 
 jobs:
   push-localtest:
     name: Push localtest image to GHCR
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     environment: dev
     defaults:
       run:

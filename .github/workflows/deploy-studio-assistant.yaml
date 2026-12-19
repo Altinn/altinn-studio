@@ -16,7 +16,6 @@ on:
         default: 'dev'
 
 permissions:
-  id-token: write
   contents: read
 
 jobs:
@@ -29,6 +28,9 @@ jobs:
   push-artifact:
     name: Push Studio Assistant as OCI artifact
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     environment: dev
     env:
       REGISTRY_NAME: altinntjenestercontainerregistry
@@ -86,6 +88,9 @@ jobs:
     name: Tag artifact
     needs: [push-artifact, construct-environments-array]
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     environment: ${{ matrix.environment }}
     strategy:
       matrix:

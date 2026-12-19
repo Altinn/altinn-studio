@@ -15,7 +15,6 @@ on:
         default: 'dev'
 
 permissions:
-  id-token: write
   contents: read
 
 jobs:
@@ -27,6 +26,9 @@ jobs:
   push-syncroot-artifact:
     name: Push syncroot as OCI artifact
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     environment: dev
     env:
       SYNCROOT_RELEASE_DIRECTORY: syncroot-release
@@ -61,6 +63,9 @@ jobs:
     name: Tag syncroot
     needs: [push-syncroot-artifact, construct-environments-array]
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     environment: ${{ matrix.environment }}
     strategy:
       matrix:

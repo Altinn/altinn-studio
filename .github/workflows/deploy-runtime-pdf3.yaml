@@ -23,9 +23,7 @@ on:
         default: "at22"
 
 permissions:
-  id-token: write
   contents: read
-  actions: write
 
 jobs:
   construct-rings-array:

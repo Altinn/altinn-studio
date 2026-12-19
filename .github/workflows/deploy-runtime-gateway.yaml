@@ -18,7 +18,6 @@ on:
         default: "at_ring1"
 
 permissions:
-  id-token: write
   contents: read
 
 jobs:
@@ -30,6 +29,9 @@ jobs:
   push-gateway-artifact:
     name: Push gateway as OCI artifact
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     environment: dev
     env:
       REGISTRY_NAME: altinncr
@@ -93,6 +95,9 @@ jobs:
     name: Tag gateway
     needs: [push-gateway-artifact, construct-rings-array]
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     environment: ${{ matrix.environment }}
     strategy:
       matrix:

@@ -18,9 +18,7 @@ on:
         default: "at_ring1"
 
 permissions:
-  id-token: write
   contents: read
-  actions: write
 
 jobs:
   construct-rings-array:

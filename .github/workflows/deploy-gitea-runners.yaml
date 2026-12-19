@@ -19,8 +19,7 @@ on:
         default: 'dev'
 
 permissions:
-      id-token: write
-      contents: read
+  contents: read
 
 jobs:
   construct-environments-array:
@@ -47,6 +46,9 @@ jobs:
   docker-build-push:
     needs: determine-tag
     uses: ./.github/workflows/template-docker-push.yaml
+    permissions:
+      contents: read
+      id-token: write
     with:
       tags: ${{ needs.determine-tag.outputs.tag }},latest
       registry-name: altinntjenestercontainerregistry.azurecr.io
@@ -62,6 +64,9 @@ jobs:
   helm-push:
     needs: determine-tag
     uses: ./.github/workflows/template-helm-push.yaml
+    permissions:
+      contents: read
+      id-token: write
     with:
       tag: 0.1.0+${{ needs.determine-tag.outputs.tag }} # Helm version needs to be valid semantic version
       chart-name: gitea-org-runner
@@ -78,6 +83,9 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.construct-environments-array.outputs.result) }}
     uses: ./.github/workflows/template-flux-config-push.yaml
+    permissions:
+      contents: read
+      id-token: write
     with:
       tag: ${{ needs.determine-tag.outputs.tag }}
       registry-name: altinntjenestercontainerregistry.azurecr.io
