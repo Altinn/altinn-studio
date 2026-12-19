@@ -477,8 +477,7 @@ public class InstancesController : ControllerBase
         InstantiationValidationResult? validationResult = await instantiationValidator.Validate(instanceTemplate);
         if (validationResult != null && !validationResult.Valid)
         {
-            await TranslateValidationResult(validationResult, language);
-            return StatusCode(StatusCodes.Status403Forbidden, validationResult);
+            return StatusCode(StatusCodes.Status403Forbidden, await RejectionResponse(validationResult, language));
         }
 
         instanceTemplate.Org = application.Org;
@@ -840,13 +839,8 @@ public class InstancesController : ControllerBase
 
         if (validationResult != null && !validationResult.Valid)
         {
-            _logger.LogWarning(
-                "InstantiationValidator rejected instantiation for party {PartyId}: {@ValidationResult}",
-                party.PartyId,
-                validationResult
-            );
-            await TranslateValidationResult(validationResult, language);
-            return StatusCode(StatusCodes.Status403Forbidden, validationResult);
+            _logger.LogWarning("InstantiationValidator rejected instantiation for party {PartyId}", party.PartyId);
+            return StatusCode(StatusCodes.Status403Forbidden, await RejectionResponse(validationResult, language));
         }
 
         Instance? instance = null;
@@ -870,12 +864,13 @@ public class InstancesController : ControllerBase
                     if (validationResult != null && !validationResult.Valid)
                     {
                         _logger.LogWarning(
-                            "CopyInstanceValidator rejected instantiation for party {PartyId}: {@ValidationResult}",
-                            party.PartyId,
-                            validationResult
+                            "CopyInstanceValidator rejected instantiation for party {PartyId}",
+                            party.PartyId
                         );
-                        await TranslateValidationResult(validationResult, language);
-                        return StatusCode(StatusCodes.Status403Forbidden, validationResult);
+                        return StatusCode(
+                            StatusCodes.Status403Forbidden,
+                            await RejectionResponse(validationResult, language)
+                        );
                     }
                 }
             }
@@ -1092,12 +1087,10 @@ public class InstancesController : ControllerBase
         if (validationResult != null && !validationResult.Valid)
         {
             _logger.LogWarning(
-                "InstantiationValidator rejected instantiation for party {PartyId}: {@ValidationResult}",
-                instanceOwnerPartyId,
-                validationResult
+                "InstantiationValidator rejected instantiation for party {PartyId}",
+                instanceOwnerPartyId
             );
-            await TranslateValidationResult(validationResult, language);
-            return ValidationFailedResult(validationResult, application, language);
+            return ValidationFailedResult(await RejectionResponse(validationResult, language), application, language);
         }
 
         var copyInstanceValidator = _appImplementationFactory.Get<ICopyInstanceValidator>();
@@ -1113,12 +1106,14 @@ public class InstancesController : ControllerBase
             if (validationResult != null && !validationResult.Valid)
             {
                 _logger.LogWarning(
-                    "CopyInstanceValidator rejected instantiation for party {PartyId}: {@ValidationResult}",
-                    instanceOwnerPartyId,
-                    validationResult
+                    "CopyInstanceValidator rejected instantiation for party {PartyId}",
+                    instanceOwnerPartyId
                 );
-                await TranslateValidationResult(validationResult, language);
-                return ValidationFailedResult(validationResult, application, language);
+                return ValidationFailedResult(
+                    await RejectionResponse(validationResult, language),
+                    application,
+                    language
+                );
             }
         }
 
@@ -2523,6 +2518,29 @@ public class InstancesController : ControllerBase
         }
 
         return quality;
+    }
+
+    /// <summary>
+    /// Builds the body of the 403 for a validator's rejection: a copy, so the validator's object stays as it was, with
+    /// the valid parties' national identity numbers masked as in party selection, and the message translated.
+    /// </summary>
+    private async Task<InstantiationValidationResult> RejectionResponse(
+        InstantiationValidationResult validationResult,
+        string? language
+    )
+    {
+        var response = new InstantiationValidationResult
+        {
+            Valid = validationResult.Valid,
+            Message = validationResult.Message,
+            CustomTextKey = validationResult.CustomTextKey,
+            CustomTextParameters = validationResult.CustomTextParameters,
+            ValidParties = validationResult.ValidParties is null
+                ? null
+                : PartySsnMasking.MaskParties(validationResult.ValidParties),
+        };
+        await TranslateValidationResult(response, language);
+        return response;
     }
 
     private async Task TranslateValidationResult(InstantiationValidationResult validationResult, string? language)
