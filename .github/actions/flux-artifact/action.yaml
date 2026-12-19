@@ -53,7 +53,8 @@ runs:
           echo "::error::Set path, tags or both."
           exit 1
         fi
-        if [[ "$ARTIFACT" != *:* || "$ARTIFACT" == oci://* ]]; then
+        # The tag is on the last path segment, since a registry host can carry a port.
+        if [[ "$ARTIFACT" == oci://* || "$ARTIFACT" != */* || "${ARTIFACT##*/}" != *:?* ]]; then
           echo "::error::Give artifact as registry/repository:tag, without oci://."
           exit 1
         fi
