@@ -6,7 +6,8 @@ using Altinn.Studio.Common.Telemetry;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using OpenTelemetry.Exporter;
+using OpenTelemetry;
+using OpenTelemetry.Logs;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Trace;
 
@@ -38,23 +39,20 @@ public static class ServiceCollectionExtensions
         /// <param name="emitQueryParameters">Include EF Core SQL parameter values on database spans. Disable in production to avoid PII leakage.</param>
         /// <param name="enableDatabaseInstrumentation">Enable EF Core and Npgsql tracing instrumentation. Implies <paramref name="enableDatabaseMetrics"/>.</param>
         /// <param name="enableDatabaseMetrics">Enable Npgsql connection pool and command metrics.</param>
-        /// <param name="traceSamplingRate">Trace sampling rate between 0.0 (drop all) and 1.0 (keep all). Metrics and logs are always exported at full fidelity.</param>
         public IServiceCollection AddTelemetry(
             IConfiguration configuration,
             bool emitQueryParameters = false,
             bool enableDatabaseInstrumentation = false,
-            bool enableDatabaseMetrics = true,
-            double traceSamplingRate = 1.0
+            bool enableDatabaseMetrics = true
         )
         {
-            // The log exporter falls back to these batch settings too, where OTEL_BLRP_* sets none.
-            services.Configure<OtlpExporterOptions>(opts =>
-            {
-                opts.BatchExportProcessorOptions.MaxQueueSize = 2048;
-                opts.BatchExportProcessorOptions.MaxExportBatchSize = 512;
-                opts.BatchExportProcessorOptions.ScheduledDelayMilliseconds = 2000;
-                opts.BatchExportProcessorOptions.ExporterTimeoutMilliseconds = 5000;
-            });
+            // The batch settings of the span and log exporters, which the shared setup adds last.
+            services.Configure<ActivityExportProcessorOptions>(opts =>
+                ConfigureBatch(opts.BatchExportProcessorOptions)
+            );
+            services.Configure<LogRecordExportProcessorOptions>(opts =>
+                ConfigureBatch(opts.BatchExportProcessorOptions)
+            );
 
             services
                 .AddAltinnStudioOpenTelemetry(
@@ -69,15 +67,6 @@ public static class ServiceCollectionExtensions
                 )
                 .WithTracing(builder =>
                 {
-                    if (traceSamplingRate < 1.0)
-                    {
-                        builder.SetSampler(
-                            new ParentBasedSampler(
-                                new TraceIdRatioBasedSampler(Math.Clamp(traceSamplingRate, 0.0, 1.0))
-                            )
-                        );
-                    }
-
                     if (enableDatabaseInstrumentation)
                     {
                         builder.AddSource("Npgsql");
@@ -227,6 +216,15 @@ public static class ServiceCollectionExtensions
 
             return services;
         }
+    }
+
+    private static void ConfigureBatch<T>(BatchExportProcessorOptions<T> batch)
+        where T : class
+    {
+        batch.MaxQueueSize = 2048;
+        batch.MaxExportBatchSize = 512;
+        batch.ScheduledDelayMilliseconds = 2000;
+        batch.ExporterTimeoutMilliseconds = 5000;
     }
 
     /// <summary>

@@ -179,6 +179,32 @@ public sealed class TelemetryConfigurationTests
     }
 
     [Fact]
+    public void AddTelemetry_EndpointVariable_SpansAndLogsAreExportedInTheEnginesBatches()
+    {
+        // Arrange
+        using var sp = BuildProvider(new() { [OtlpEndpoint] = "http://collector:4317" });
+
+        // Act
+        var processors = new[]
+        {
+            PipelineMember(sp.GetRequiredService<TracerProvider>(), "Processor"),
+            PipelineMember(sp.GetRequiredService<LoggerProvider>(), "Processor"),
+        };
+
+        // Assert
+        Assert.All(
+            processors,
+            processor =>
+            {
+                Assert.NotNull(processor);
+                Assert.Equal(512, BatchSetting(processor, "MaxExportBatchSize"));
+                Assert.Equal(2000, BatchSetting(processor, "ScheduledDelayMilliseconds"));
+                Assert.Equal(5000, BatchSetting(processor, "ExporterTimeoutMilliseconds"));
+            }
+        );
+    }
+
+    [Fact]
     public async Task AddTelemetry_EndpointAndProtocolVariables_EverySignalReachesTheEndpoint()
     {
         // Arrange
@@ -500,6 +526,15 @@ public sealed class TelemetryConfigurationTests
             .GetProperty(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
         Assert.NotNull(property);
         return property.GetValue(provider);
+    }
+
+    private static int BatchSetting(object processor, string name)
+    {
+        var field = processor
+            .GetType()
+            .GetField(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+        Assert.NotNull(field);
+        return (int)field.GetValue(processor)!;
     }
 
     private static Dictionary<string, object> Attributes(Resource resource) =>

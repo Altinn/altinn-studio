@@ -9,7 +9,7 @@
     HttpClient and the runtime instrument themselves, so no instrumentation library is needed for them.
   -->
   <PropertyGroup>
-    <AltinnStudioOpenTelemetryVersion>1.19.1</AltinnStudioOpenTelemetryVersion>
+    <AltinnStudioOpenTelemetryVersion>1.22.0</AltinnStudioOpenTelemetryVersion>
   </PropertyGroup>
 
   <ItemGroup>
@@ -18,8 +18,8 @@
     <PackageVersion Include="OpenTelemetry.Exporter.InMemory" Version="$(AltinnStudioOpenTelemetryVersion)" />
     <PackageVersion Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="$(AltinnStudioOpenTelemetryVersion)" />
     <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="$(AltinnStudioOpenTelemetryVersion)" />
-    <!-- Instrumentation that only some services add, at versions that work with the ones above. -->
-    <PackageVersion Include="OpenTelemetry.Instrumentation.EntityFrameworkCore" Version="1.15.0-beta.1" />
-    <PackageVersion Include="OpenTelemetry.Instrumentation.Quartz" Version="1.15.0-beta.1" />
+    <!-- Instrumentation that only some services add, from the release that goes with the version above. -->
+    <PackageVersion Include="OpenTelemetry.Instrumentation.EntityFrameworkCore" Version="$(AltinnStudioOpenTelemetryVersion)-beta.1" />
+    <PackageVersion Include="OpenTelemetry.Instrumentation.Quartz" Version="$(AltinnStudioOpenTelemetryVersion)-beta.1" />
   </ItemGroup>
 </Project>
