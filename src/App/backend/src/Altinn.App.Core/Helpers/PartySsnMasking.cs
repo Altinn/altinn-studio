@@ -4,7 +4,7 @@ using Altinn.App.Core.Extensions;
 using Altinn.Platform.Profile.Models;
 using Altinn.Platform.Register.Models;
 
-namespace Altinn.App.Api.Helpers;
+namespace Altinn.App.Core.Helpers;
 
 /// <summary>
 /// Produces copies of <see cref="Party"/> objects with their social security numbers (SSNs) masked,

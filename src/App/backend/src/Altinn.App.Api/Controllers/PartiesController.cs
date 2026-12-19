@@ -1,6 +1,7 @@
 using Altinn.App.Api.Helpers;
 using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Features.Auth;
+using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Models.Validation;
 using Altinn.Platform.Register.Models;
 using Microsoft.AspNetCore.Authorization;

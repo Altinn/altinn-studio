@@ -1,9 +1,9 @@
-using Altinn.App.Api.Helpers;
+using Altinn.App.Core.Helpers;
 using Altinn.Platform.Profile.Models;
 using Altinn.Platform.Register.Enums;
 using Altinn.Platform.Register.Models;
 
-namespace Altinn.App.Api.Tests.Helpers;
+namespace Altinn.App.Core.Tests.Helpers;
 
 public class PartySsnMaskingTests
 {
