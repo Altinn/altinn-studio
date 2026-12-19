@@ -62,6 +62,7 @@ public class InstanceOwnerNationalIdentityNumberTests : ApiTestBase
         Org,
         SystemUser,
         ServiceOwner,
+        OtherServiceOwner,
     }
 
     public enum Endpoint
@@ -182,6 +183,22 @@ public class InstanceOwnerNationalIdentityNumberTests : ApiTestBase
     )
     {
         await AssertResponseCarriesTheNumber(endpoint, caller, showFullNationalIdentityNumber, pdfRender, expectFull);
+    }
+
+    // A service owner token for an organisation other than the app's owner, which the app's policy lets read the
+    // instance. It is not the app's service owner, so it is masked like any other organisation.
+    [Theory]
+    [InlineData(Endpoint.Get)]
+    [InlineData(Endpoint.ProcessHistory)]
+    public async Task AnotherServiceOwner_GetsTheNumberMasked(Endpoint endpoint)
+    {
+        await AssertResponseCarriesTheNumber(
+            endpoint,
+            Caller.OtherServiceOwner,
+            showFullNationalIdentityNumber: null,
+            pdfRender: false,
+            expectFull: false
+        );
     }
 
     [Fact]
@@ -364,6 +381,7 @@ public class InstanceOwnerNationalIdentityNumberTests : ApiTestBase
             Caller.Org => TestAuthentication.GetOrgToken(),
             Caller.SystemUser => TestAuthentication.GetSystemUserToken(),
             Caller.ServiceOwner => TestAuthentication.GetServiceOwnerToken(org: Org),
+            Caller.OtherServiceOwner => TestAuthentication.GetServiceOwnerToken(orgNumber: "974760673", org: "brg"),
             _ => throw new ArgumentOutOfRangeException(nameof(caller), caller, null),
         };
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(AuthorizationSchemes.Bearer, token);
