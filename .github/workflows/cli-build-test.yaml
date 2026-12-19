@@ -100,7 +100,10 @@ jobs:
         uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
         with:
           global-json-file: src/cli/global.json
-          dotnet-version: '11.0.x'
+          # AppDist stays on .NET 10 while Designer, which references it, does. Its tests need that runtime.
+          dotnet-version: |
+            10.0.x
+            11.0.x
 
       - name: Setup Go
         uses: ./.github/actions/setup-go-cached
