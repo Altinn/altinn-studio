@@ -4,6 +4,7 @@ using Altinn.App.Core.Extensions;
 using Altinn.App.Core.Features.Auth;
 using Altinn.App.Core.Features.Bootstrap.Models;
 using Altinn.App.Core.Features.Redirect;
+using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Internal.AltinnCdn;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Language;
@@ -83,10 +84,11 @@ internal sealed class BootstrapGlobalService(
             Ui = ui,
             FrontEndSettings = _frontEndSettings.Value,
             ReturnUrl = validatedUrl.DecodedUrl is not null ? validatedUrl.DecodedUrl : null,
-            UserProfile = await userProfileTask,
+            // The page source must not show more than the profile and party endpoints return
+            UserProfile = PartySsnMasking.MaskUserProfile(await userProfileTask),
             OrgName = orgName,
             OrgLogoUrl = orgLogoUrl,
-            SelectedParty = await currentPartyTask,
+            SelectedParty = PartySsnMasking.MaskParty(await currentPartyTask),
             PlatformFrontendSettings = _platformFrontendSettings.CurrentValue,
         };
     }
