@@ -231,7 +231,7 @@ public sealed partial class OciRegistrySource : IAppDistSource
         var files = new List<AppDistFileEntry>();
         using var gzip = new GZipStream(archive, CompressionMode.Decompress, leaveOpen: true);
         using var reader = new TarReader(gzip);
-        while (reader.GetNextEntry() is { } entry)
+        while (NextEntry(reader) is { } entry)
         {
             var isFile =
                 entry.EntryType
@@ -246,6 +246,20 @@ public sealed partial class OciRegistrySource : IAppDistSource
             files.Add(new AppDistFileEntry(path, content.ToArray()));
         }
         return files;
+    }
+
+    // From .NET 11 the tar reader refuses a PAX or GNU header of more than 1 MiB, and says so with an
+    // InvalidOperationException, which is an archive that cannot be read as any other.
+    private static TarEntry? NextEntry(TarReader reader)
+    {
+        try
+        {
+            return reader.GetNextEntry();
+        }
+        catch (InvalidOperationException ex)
+        {
+            throw new InvalidDataException(ex.Message, ex);
+        }
     }
 
     private static string NormalizeEntryPath(string name)
