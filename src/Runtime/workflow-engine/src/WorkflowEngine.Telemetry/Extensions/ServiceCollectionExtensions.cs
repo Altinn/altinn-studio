@@ -6,8 +6,6 @@ using Altinn.Studio.Common.Telemetry;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using OpenTelemetry;
-using OpenTelemetry.Logs;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Trace;
 
@@ -46,14 +44,6 @@ public static class ServiceCollectionExtensions
             bool enableDatabaseMetrics = true
         )
         {
-            // The batch settings of the span and log exporters, which the shared setup adds last.
-            services.Configure<ActivityExportProcessorOptions>(opts =>
-                ConfigureBatch(opts.BatchExportProcessorOptions)
-            );
-            services.Configure<LogRecordExportProcessorOptions>(opts =>
-                ConfigureBatch(opts.BatchExportProcessorOptions)
-            );
-
             services
                 .AddAltinnStudioOpenTelemetry(
                     configuration,
@@ -216,15 +206,6 @@ public static class ServiceCollectionExtensions
 
             return services;
         }
-    }
-
-    private static void ConfigureBatch<T>(BatchExportProcessorOptions<T> batch)
-        where T : class
-    {
-        batch.MaxQueueSize = 2048;
-        batch.MaxExportBatchSize = 512;
-        batch.ScheduledDelayMilliseconds = 2000;
-        batch.ExporterTimeoutMilliseconds = 5000;
     }
 
     /// <summary>

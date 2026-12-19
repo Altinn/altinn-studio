@@ -179,29 +179,27 @@ public sealed class TelemetryConfigurationTests
     }
 
     [Fact]
-    public void AddTelemetry_EndpointVariable_SpansAndLogsAreExportedInTheEnginesBatches()
+    public void AddTelemetry_BatchVariables_SpansAndLogsAreExportedInTheDeploymentsBatches()
     {
         // Arrange
-        using var sp = BuildProvider(new() { [OtlpEndpoint] = "http://collector:4317" });
-
-        // Act
-        var processors = new[]
-        {
-            PipelineMember(sp.GetRequiredService<TracerProvider>(), "Processor"),
-            PipelineMember(sp.GetRequiredService<LoggerProvider>(), "Processor"),
-        };
-
-        // Assert
-        Assert.All(
-            processors,
-            processor =>
+        using var sp = BuildProvider(
+            new()
             {
-                Assert.NotNull(processor);
-                Assert.Equal(512, BatchSetting(processor, "MaxExportBatchSize"));
-                Assert.Equal(2000, BatchSetting(processor, "ScheduledDelayMilliseconds"));
-                Assert.Equal(5000, BatchSetting(processor, "ExporterTimeoutMilliseconds"));
+                [OtlpEndpoint] = "http://collector:4317",
+                ["OTEL_BSP_SCHEDULE_DELAY"] = "1234",
+                ["OTEL_BLRP_SCHEDULE_DELAY"] = "4321",
             }
         );
+
+        // Act
+        var spans = PipelineMember(sp.GetRequiredService<TracerProvider>(), "Processor");
+        var logs = PipelineMember(sp.GetRequiredService<LoggerProvider>(), "Processor");
+
+        // Assert
+        Assert.NotNull(spans);
+        Assert.NotNull(logs);
+        Assert.Equal(1234, BatchSetting(spans, "ScheduledDelayMilliseconds"));
+        Assert.Equal(4321, BatchSetting(logs, "ScheduledDelayMilliseconds"));
     }
 
     [Fact]

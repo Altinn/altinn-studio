@@ -90,7 +90,9 @@ a mark for each deploy, without lookups in Kubernetes or the deploy pipeline.
 ### Probes
 
 Health and readiness probes are not traffic. Services leave them out of traces and out of the request metrics, so
-request rates and latencies show only real callers. The shared setup does this for every request under `/health`.
+request rates and latencies show only real callers. In .NET, the shared setup does this for every request under
+`/health`. The Go shared setup instruments no requests, so a Go service registers its probe handlers outside its HTTP
+instrumentation, as pdf3's proxy does.
 
 ## Units of work and the entry span
 
