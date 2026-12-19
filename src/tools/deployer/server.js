@@ -110,6 +110,7 @@ const STUDIO_WORKFLOWS = [
   'deploy-studio-external-secrets-operator.yaml',
   'deploy-studio-keyvault-secret-store.yaml',
   'deploy-studio-ssl-cert.yaml',
+  'deploy-studio-preview.yaml',
 ];
 // Deployed to Studio prod only (override-default-studio-environments: prod).
 const STUDIO_PROD_WORKFLOWS = [
@@ -150,6 +151,9 @@ const SERVICES = [
   ]),
   service('deploy-runtime-pdf3-edge.yaml', [['dis-edge', DIS_EDGE_ENVS]]),
   service('deploy-dis-core-observability.yaml', [['dis-core', DIS_CORE_ENVS]]),
+  // Their environments input names at22 only.
+  service('deploy-dis-core-legacy-pdf.yaml', [['dis-core', DIS_CORE_ENVS.slice(0, 1)]]),
+  service('deploy-dis-core-storage.yaml', [['dis-core', DIS_CORE_ENVS.slice(0, 1)]]),
   ...ADMIN_WORKFLOWS.map((workflow) => service(workflow, [['admin', ADMIN_ENVS]])),
   ...STUDIO_PROD_WORKFLOWS.map((workflow) => service(workflow, [['studio', STUDIO_ENVS.slice(2)]])),
   service('deploy-studio-syncroot.yaml', [['studio', STUDIO_ENVS]]),
