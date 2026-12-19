@@ -12,11 +12,11 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Added
 
-- `showFullNationalIdentityNumber: true` in `applicationmetadata.json` shows the instance owner's full national identity number in the app, such as on the receipt and in the PDF. ([#22609](https://github.com/Altinn/altinn-studio/issues/22609))
+- `showFullNationalIdentityNumber: true` in `applicationmetadata.json` shows full national identity numbers in the app, such as the instance owner's on the receipt and in the PDF. ([#22609](https://github.com/Altinn/altinn-studio/issues/22609))
 
 ### Changed
 
-- Breaking: API responses with an instance carry the instance owner's national identity number masked after the first six digits, except to the service owner. Integrations that read it with a user, organization or system user token need `showFullNationalIdentityNumber: true` in `applicationmetadata.json`, or read it from Storage. ([#22609](https://github.com/Altinn/altinn-studio/issues/22609))
+- Breaking: The app's API responses mask the instance owner's national identity number, and those of the people in the process history, after the first six digits, except to the service owner. Integrations that read them with a user, organization or system user token need `showFullNationalIdentityNumber: true` in `applicationmetadata.json`, or read them from Storage. ([#22609](https://github.com/Altinn/altinn-studio/issues/22609))
 - Breaking: The v9 app libraries now name spans by area and operation, such as `process.get_next_elements`. Update queries, dashboards and alerts to match the new names and keep the old names for v8 apps. ([Span name mapping](https://github.com/Altinn/altinn-studio/pull/22686), [#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 
 ### Removed
