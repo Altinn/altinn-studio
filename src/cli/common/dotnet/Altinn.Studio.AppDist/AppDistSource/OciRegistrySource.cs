@@ -2,7 +2,6 @@ using System.Formats.Tar;
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
-using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -130,7 +129,11 @@ public sealed partial class OciRegistrySource : IAppDistSource
         {
             var parts = link.Split(';');
             var target = parts[0].Trim();
-            if (parts.Length < 2 || !target.StartsWith('<') || !target.EndsWith('>'))
+            if (
+                parts.Length < 2
+                || !target.StartsWith('<', StringComparison.Ordinal)
+                || !target.EndsWith('>', StringComparison.Ordinal)
+            )
                 continue;
             if (!parts.Skip(1).Any(p => p.Trim() is "rel=\"next\"" or "rel=next"))
                 continue;
