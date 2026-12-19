@@ -75,8 +75,10 @@ public sealed class RealFiksIO
     {
         await using var fixture = TestFixture.Create(services => services.AddFiksIOClient());
         fixture
-            .FiksIOClientFactoryMock.Setup(x => x.CreateClient(It.IsAny<ExternalFiksIOConfiguration>()))
-            .Returns((ExternalFiksIOConfiguration configuration) => CreateClient(configuration));
+            .FiksIOClientFactoryMock.Setup(x =>
+                x.CreateClient(It.IsAny<ExternalFiksIOConfiguration>(), It.IsAny<IAmqpWatcher>())
+            )
+            .Returns((ExternalFiksIOConfiguration configuration, IAmqpWatcher _) => CreateClient(configuration));
 
         return await fixture.FiksIOClient.SendMessage(request);
     }

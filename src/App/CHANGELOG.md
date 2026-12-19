@@ -21,6 +21,10 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - Breaking: `FiksIOMessageResponder.NackWithRequeue` is renamed `RejectWithRequeue`. Each requeue counts toward Fiks IO's delivery limit. ([#22698](https://github.com/Altinn/altinn-studio/pull/22698))
 - Breaking: The v9 app libraries now name spans by area and operation, such as `process.get_next_elements`. Update queries, dashboards and alerts to match the new names and keep the old names for v8 apps. ([Span name mapping](https://github.com/Altinn/altinn-studio/pull/22686), [#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 
+### Fixed
+
+- Fiks IO: apps resume receiving messages automatically if the broker cancels the subscription, for example when a reply takes too long to process. ([#22698](https://github.com/Altinn/altinn-studio/pull/22698))
+
 ### Removed
 
 - Breaking: The remaining obsolete app library APIs are removed. Use their replacements: ([#22124](https://github.com/Altinn/altinn-studio/issues/22124))
