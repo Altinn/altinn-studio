@@ -24,7 +24,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Fixed
 
-- `studioctl app upgrade` no longer warns "No instances of MSBuild could be detected" when the .NET 11 SDK is the only one installed. It compiles the app again, so the C# migrations leave less for you to check.
+- `studioctl app upgrade` no longer warns "No instances of MSBuild could be detected" when the .NET 11 SDK is the only one installed. It compiles the app again, so the C# migrations leave less for you to check. ([#22702](https://github.com/Altinn/altinn-studio/pull/22702))
 
 ## [0.1.0-preview.37] - 2026-12-18
 
