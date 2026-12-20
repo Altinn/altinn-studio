@@ -58,7 +58,9 @@ public class ApplicationMetadataJsonHelperTests
     {
         string json = "{\n  \"id\": \"ttd/app\",\n  \"title\": { \"nb\": \"Søknad\" }\n}\n";
 
-        string updated = ApplicationMetadataJsonHelper.SetStatusInRepositoryFile(json, AppStatus.Completed);
+        string updated = ApplicationMetadataJsonHelper
+            .SetStatusInRepositoryFile(json, AppStatus.Completed)
+            .ReplaceLineEndings("\n");
 
         Assert.Equal(
             "{\n  \"id\": \"ttd/app\",\n  \"title\": {\n    \"nb\": \"Søknad\"\n  },\n  \"status\": \"Completed\"\n}\n",
