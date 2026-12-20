@@ -90,9 +90,7 @@ a mark for each deploy, without lookups in Kubernetes or the deploy pipeline.
 ### Probes
 
 Health and readiness probes are not traffic. Services leave them out of traces and out of the request metrics, so
-request rates and latencies show only real callers. In .NET, the shared setup does this for every request under
-`/health`. The Go shared setup instruments no requests, so a Go service registers its probe handlers outside its HTTP
-instrumentation, as pdf3's proxy does.
+request rates and latencies show only real callers.
 
 ## Units of work and the entry span
 
@@ -160,13 +158,9 @@ When a unit of work fails, the service:
 An exception is logged once, where the unit of work fails, not again in each layer it passes through. Code that
 handles an exception, such as by retrying, neither logs it at ERROR nor marks the span.
 
-ASP.NET Core sets the status and `error.type` of a request's span itself. `error.type` is the exception's type when the
-exception reaches ASP.NET Core, and the status code, such as `500`, when an exception handler has handled it.
-
-Our code adds no span events, and records no exception events. OpenTelemetry has decided to deprecate the Span Events
-API in favor of log records, and the semantic conventions record exceptions as logs. The trace store can't search
-event attributes either. Events that an instrumentation library adds may stay until the SDKs stop adding them, such as
-the exception event .NET's HttpClient adds to a client span that fails without a response.
+Our code adds no span events, and records no exception events. OpenTelemetry is deprecating the Span Events API, and
+the trace store can't search event attributes. Events that an instrumentation library adds may stay until the SDKs
+stop adding them.
 
 An expected outcome is not an error. A 4xx response leaves a server span's status unset and gets no `error.type`, as
 the semantic conventions say. When the reason matters, such as the error code a client gets, the service records it
