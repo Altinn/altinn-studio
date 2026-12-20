@@ -119,4 +119,33 @@ describe('AppStatusField', () => {
       );
     },
   );
+
+  it('does not offer the choices until the changes to the file can be shown', async () => {
+    const user = userEvent.setup();
+    const updateAppStatus = vi
+      .fn()
+      .mockRejectedValueOnce(createApiErrorMock(409, 'OtherAppMetadataChanges'));
+    const getRepoDiff = vi
+      .fn()
+      .mockRejectedValueOnce(createApiErrorMock(500))
+      .mockResolvedValue({ [appMetadataFilePath]: '@@ -1 +1 @@\n-{}\n+{ }' });
+    renderAppStatusField('UnderDevelopment', { updateAppStatus, getRepoDiff });
+
+    await user.click(button('app_create_release.app_status_change'));
+    await user.click(statusRadio('app_create_release.app_status_completed'));
+    await user.click(button('app_create_release.app_status_save'));
+
+    expect(
+      await screen.findByText(textMock('sync_header.show_changes_modal.repo_diff_error_title')),
+    ).toBeInTheDocument();
+    expect(button('app_create_release.app_status_include_other_changes')).toBeDisabled();
+    expect(button('app_create_release.app_status_discard_other_changes')).toBeDisabled();
+
+    await user.click(button('general.try_again'));
+
+    await waitFor(() =>
+      expect(button('app_create_release.app_status_include_other_changes')).toBeEnabled(),
+    );
+    expect(button('app_create_release.app_status_discard_other_changes')).toBeEnabled();
+  });
 });

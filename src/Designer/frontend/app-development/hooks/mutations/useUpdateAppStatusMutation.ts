@@ -18,6 +18,7 @@ export const useUpdateAppStatusMutation = () => {
         [
           QueryKey.AppStatus,
           QueryKey.AppMetadata,
+          QueryKey.AppValidation,
           QueryKey.BranchStatus,
           QueryKey.RepoStatus,
           QueryKey.RepoDiff,

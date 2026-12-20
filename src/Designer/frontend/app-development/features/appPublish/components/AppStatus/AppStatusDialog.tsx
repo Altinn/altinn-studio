@@ -4,6 +4,7 @@ import {
   StudioAlert,
   StudioButton,
   StudioDialog,
+  StudioError,
   StudioHeading,
   StudioParagraph,
   StudioRadio,
@@ -110,7 +111,8 @@ type OtherChangesProps = {
 function OtherChanges({ isPending, onSave, onCancel }: OtherChangesProps): ReactElement {
   const { t } = useTranslation();
   const { org, app } = useStudioEnvironmentParams();
-  const { data: repoDiff, status: repoDiffStatus } = useRepoDiffQuery(org, app);
+  const { data: repoDiff, status: repoDiffStatus, refetch } = useRepoDiffQuery(org, app);
+  const canChoose = repoDiffStatus === 'success' && !isPending;
 
   return (
     <div className={classes.form}>
@@ -127,11 +129,21 @@ function OtherChanges({ isPending, onSave, onCancel }: OtherChangesProps): React
         diff={repoDiff?.[appMetadataFilePath]}
         repoDiffStatus={repoDiffStatus}
       />
+      {repoDiffStatus === 'error' && (
+        <StudioError>
+          <StudioParagraph>
+            {t('sync_header.show_changes_modal.repo_diff_error_title')}
+          </StudioParagraph>
+          <StudioButton variant='tertiary' onClick={() => refetch()}>
+            {t('general.try_again')}
+          </StudioButton>
+        </StudioError>
+      )}
       <div className={classes.buttons}>
-        <StudioButton onClick={() => onSave('Include')} disabled={isPending}>
+        <StudioButton onClick={() => onSave('Include')} disabled={!canChoose}>
           {t('app_create_release.app_status_include_other_changes')}
         </StudioButton>
-        <StudioButton variant='secondary' onClick={() => onSave('Discard')} disabled={isPending}>
+        <StudioButton variant='secondary' onClick={() => onSave('Discard')} disabled={!canChoose}>
           {t('app_create_release.app_status_discard_other_changes')}
         </StudioButton>
         <StudioButton variant='tertiary' onClick={onCancel}>
