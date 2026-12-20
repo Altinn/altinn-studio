@@ -1,5 +1,5 @@
 import { useId, useState, type ReactElement } from 'react';
-import { useTranslation } from 'react-i18next';
+import { Trans, useTranslation } from 'react-i18next';
 import {
   StudioAlert,
   StudioButton,
@@ -69,8 +69,16 @@ function AppStatusForm({ currentStatus, onClose }: AppStatusFormProps): ReactEle
     updateAppStatus({ status: selectedStatus, otherChanges }, { onSuccess: onClose });
   };
 
-  if (isOtherAppMetadataChangesError(error)) {
-    return <OtherChanges isPending={isPending} onSave={save} onCancel={onClose} />;
+  if (isOtherAppMetadataChangesError(error) && selectedStatus) {
+    return (
+      <OtherChanges
+        currentStatus={currentStatus}
+        selectedStatus={selectedStatus}
+        isPending={isPending}
+        onSave={save}
+        onCancel={onClose}
+      />
+    );
   }
 
   return (
@@ -106,12 +114,20 @@ function AppStatusForm({ currentStatus, onClose }: AppStatusFormProps): ReactEle
 }
 
 type OtherChangesProps = {
+  currentStatus: BuildAppStatus | undefined;
+  selectedStatus: BuildAppStatus;
   isPending: boolean;
   onSave: (otherChanges: OtherAppMetadataChanges) => void;
   onCancel: () => void;
 };
 
-function OtherChanges({ isPending, onSave, onCancel }: OtherChangesProps): ReactElement {
+function OtherChanges({
+  currentStatus,
+  selectedStatus,
+  isPending,
+  onSave,
+  onCancel,
+}: OtherChangesProps): ReactElement {
   const { t } = useTranslation();
   const { org, app } = useStudioEnvironmentParams();
   const { data: repoDiff, status: repoDiffStatus, refetch } = useRepoDiffQuery(org, app);
@@ -127,6 +143,21 @@ function OtherChanges({ isPending, onSave, onCancel }: OtherChangesProps): React
           {t('app_create_release.app_status_other_changes_message')}
         </StudioParagraph>
       </StudioAlert>
+      <StudioParagraph>
+        <Trans
+          i18nKey={
+            currentStatus
+              ? 'app_create_release.app_status_change_summary'
+              : 'app_create_release.app_status_set_summary'
+          }
+          values={{
+            from: currentStatus && t(appStatusTextKeys[currentStatus]),
+            to: t(appStatusTextKeys[selectedStatus]),
+          }}
+          components={{ strong: <strong /> }}
+          shouldUnescape
+        />
+      </StudioParagraph>
       <FilePath
         filePath={appMetadataFilePath}
         diff={repoDiff?.[appMetadataFilePath]}

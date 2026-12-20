@@ -112,6 +112,9 @@ describe('AppStatusField', () => {
         await screen.findByText(textMock('app_create_release.app_status_other_changes_heading')),
       ).toBeInTheDocument();
       expect(
+        screen.getByText(textMock('app_create_release.app_status_change_summary')),
+      ).toBeInTheDocument();
+      expect(
         await screen.findByTitle(
           textMock('sync_header.show_changes_modal.file_diff_title', {
             fileName: 'applicationmetadata.json',
@@ -160,5 +163,21 @@ describe('AppStatusField', () => {
       expect(button('app_create_release.app_status_include_other_changes')).toBeEnabled(),
     );
     expect(button('app_create_release.app_status_discard_other_changes')).toBeEnabled();
+  });
+
+  it('says which status is set when the app had none', async () => {
+    const user = userEvent.setup();
+    const updateAppStatus = vi
+      .fn()
+      .mockRejectedValueOnce(createApiErrorMock(409, 'OtherAppMetadataChanges'));
+    renderAppStatusField(undefined, { updateAppStatus });
+
+    await user.click(button('app_create_release.app_status_legend'));
+    await user.click(statusRadio('app_create_release.app_status_completed'));
+    await user.click(button('app_create_release.app_status_save'));
+
+    expect(
+      await screen.findByText(textMock('app_create_release.app_status_set_summary')),
+    ).toBeInTheDocument();
   });
 });
