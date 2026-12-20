@@ -76,7 +76,7 @@ public static class ApplicationMetadataJsonHelper
     public static string SetStatusInRepositoryFile(string json, AppStatus status)
     {
         string updatedJson = SetStatus(json, status, s_repositoryJsonOptions);
-        return json.EndsWith('\n') ? updatedJson + "\n" : updatedJson;
+        return json.EndsWith('\n') ? updatedJson + s_repositoryJsonOptions.NewLine : updatedJson;
     }
 
     /// <summary>

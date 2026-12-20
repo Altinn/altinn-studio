@@ -197,5 +197,5 @@ public class AppStatusServiceTests : IDisposable
         File.WriteAllText(path, content);
     }
 
-    private string ReadWorkingFile() => File.ReadAllText(Path.Join(_repoPath, FilePath));
+    private string ReadWorkingFile() => File.ReadAllText(Path.Join(_repoPath, FilePath)).ReplaceLineEndings("\n");
 }
