@@ -89,6 +89,7 @@ namespace Altinn.App.Models
     [MinLength(9)]
     [MaxLength(9)]
     [XmlText()]
+    [Required]
     public string value { get; set; }
 
     [XmlAttribute("orid")]
@@ -102,6 +103,7 @@ namespace Altinn.App.Models
     [MinLength(1)]
     [MaxLength(35)]
     [XmlText()]
+    [Required]
     public string value { get; set; }
 
     [XmlAttribute("orid")]
@@ -115,6 +117,7 @@ namespace Altinn.App.Models
     [MinLength(1)]
     [MaxLength(175)]
     [XmlText()]
+    [Required]
     public string value { get; set; }
 
     [XmlAttribute("orid")]
@@ -147,6 +150,7 @@ namespace Altinn.App.Models
     [MinLength(1)]
     [MaxLength(70)]
     [XmlText()]
+    [Required]
     public string value { get; set; }
 
     [XmlAttribute("orid")]
@@ -536,6 +540,7 @@ namespace Altinn.App.Models
     [MinLength(1)]
     [MaxLength(70)]
     [XmlText()]
+    [Required]
     public string value { get; set; }
 
     [XmlAttribute("orid")]

@@ -239,10 +239,10 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
         else if (element.IsTagContent)
         {
             classBuilder.AppendLine(Indent(2) + "[XmlText()]");
-            // No [Required] on text strings: the XSD has no required text, and empty text reaches validation as null,
-            // since XmlSerializer and ObjectUtils.PrepareModelForXmlStorage read it that way.
-            // Empty text is not a valid number, so value types keep [Required].
-            if (required && isValueType)
+            // Empty text reaches validation as null, since XmlSerializer and ObjectUtils.PrepareModelForXmlStorage read
+            // it that way. So text gets [Required] only where empty text is invalid: in a value type, or in a string
+            // with a minLength. The XSD has no required text otherwise.
+            if ((required && isValueType) || (useRequiredForReferenceTypes && HasPositiveMinLength(element)))
             {
                 classBuilder.AppendLine(Indent(2) + "[Required]");
             }
@@ -346,17 +346,22 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
         {
             // A required object starts out created, so that validation reaches the required properties inside it and
             // reports them on the fields that bind to them. [Required] catches code or API clients that set it to null.
+            // An object with a ShouldSerialize method is not created: the app sets it to null before every save when
+            // the method returns false, so a missing value fails [Required] on the object.
             string initializer = string.Empty;
             if (requiredReference && !primitiveType)
             {
                 classBuilder.AppendLine(Indent(2) + "[Required]");
-                initializer = " = new();";
+                if (!HasShouldSerializeForTagContent(element, modelMetadata))
+                {
+                    initializer = " = new();";
+                }
             }
             classBuilder.AppendLine(
                 $"{Indent(2)}public {dataType}{nullableReference} {element.Name} {{ get; set; }}{initializer}\n"
             );
 
-            if (_generationSettings.AddShouldSerializeForTagContent)
+            if (HasShouldSerializeForTagContent(element, modelMetadata))
             {
                 AddShouldSerializeForTagContent(element, classBuilder, modelMetadata);
             }
@@ -389,31 +394,44 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
         classBuilder.AppendLine($"""{Indent(2)}[XmlElement("{element.XName}"{additionalAttributeParams})]""");
     }
 
+    /// <summary>
+    /// Whether the element's property gets a ShouldSerialize method that leaves it out of the XML when its text is
+    /// empty: an element with text and exactly one fixed attribute, such as the orid or guid of a SERES model.
+    /// </summary>
+    private bool HasShouldSerializeForTagContent(ElementMetadata element, ModelMetadata modelMetadata)
+    {
+        if (!_generationSettings.AddShouldSerializeForTagContent || element.MaxOccurs > 1)
+        {
+            return false;
+        }
+        var children = modelMetadata.Elements.Values.Where(metadata => metadata.ParentElement == element.ID).ToList();
+        return children.Count(metadata => metadata.FixedValue != null) == 1
+            && children.Count(metadata => metadata.IsTagContent) == 1;
+    }
+
+    private static bool HasPositiveMinLength(ElementMetadata element) =>
+        element.Restrictions.TryGetValue("minLength", out var minLength)
+        && int.TryParse(minLength.Value, out int length)
+        && length > 0;
+
     private void AddShouldSerializeForTagContent(
         ElementMetadata element,
         StringBuilder classBuilder,
         ModelMetadata modelMetadata
     )
     {
-        var children = modelMetadata.Elements.Values.Where(metadata => metadata.ParentElement == element.ID);
-        if (
-            children.Count(metadata => metadata.FixedValue != null) == 1
-            && children.Count(metadata => metadata.IsTagContent) == 1
-        )
-        {
-            var taggedContentChild = children.Single(metadata => metadata.IsTagContent);
-            var value =
-                _generationSettings.XmlTextValueNullableHack
-                && taggedContentChild.XsdValueType.HasValue
-                && GetPropertyType(taggedContentChild.XsdValueType).IsValueType
-                    ? "valueNullable is not null"
-                    : "value is not null";
+        var taggedContentChild = modelMetadata.Elements.Values.Single(metadata =>
+            metadata.ParentElement == element.ID && metadata.IsTagContent
+        );
+        var value =
+            _generationSettings.XmlTextValueNullableHack
+            && taggedContentChild.XsdValueType.HasValue
+            && GetPropertyType(taggedContentChild.XsdValueType).IsValueType
+                ? "valueNullable is not null"
+                : "value is not null";
 
-            classBuilder.AppendLine(
-                $"{Indent(2)}public bool ShouldSerialize{element.Name}() => {element.Name}?.{value};"
-            );
-            classBuilder.AppendLine();
-        }
+        classBuilder.AppendLine($"{Indent(2)}public bool ShouldSerialize{element.Name}() => {element.Name}?.{value};");
+        classBuilder.AppendLine();
     }
 
     private void ParseAttributeProperty(

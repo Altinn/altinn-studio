@@ -7,6 +7,8 @@
         <xsd:element name="optionalString" type="xsd:string" minOccurs="0" />
         <xsd:element name="requiredInt" type="xsd:int" />
         <xsd:element name="textContent" type="TextContent" minOccurs="0" />
+        <xsd:element name="requiredTextContent" type="TextContent" />
+        <xsd:element name="minLengthText" type="MinLengthText" minOccurs="0" />
         <xsd:element name="requiredObject" type="Person" />
         <xsd:element name="optionalObject" type="Person" minOccurs="0" />
         <xsd:element name="nillableObject" type="Person" nillable="true" />
@@ -29,6 +31,18 @@
       <xsd:element name="street" type="xsd:string" />
     </xsd:sequence>
   </xsd:complexType>
+  <xsd:complexType name="MinLengthText">
+    <xsd:simpleContent>
+      <xsd:extension base="NonEmptyString">
+        <xsd:attribute name="lang" type="xsd:string" />
+      </xsd:extension>
+    </xsd:simpleContent>
+  </xsd:complexType>
+  <xsd:simpleType name="NonEmptyString">
+    <xsd:restriction base="xsd:string">
+      <xsd:minLength value="1" />
+    </xsd:restriction>
+  </xsd:simpleType>
   <xsd:complexType name="TextContent">
     <xsd:simpleContent>
       <xsd:extension base="xsd:string">

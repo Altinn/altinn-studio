@@ -155,6 +155,7 @@ namespace Altinn.App.Models
     [MinLength(9)]
     [MaxLength(9)]
     [XmlText()]
+    [Required]
     public string value { get; set; }
 
     [XmlAttribute("guid")]
@@ -516,6 +517,7 @@ namespace Altinn.App.Models
     [MinLength(1)]
     [MaxLength(60)]
     [XmlText()]
+    [Required]
     public string value { get; set; }
 
     [XmlAttribute("guid")]
@@ -552,6 +554,7 @@ namespace Altinn.App.Models
     [MinLength(1)]
     [MaxLength(255)]
     [XmlText()]
+    [Required]
     public string value { get; set; }
 
     [XmlAttribute("guid")]

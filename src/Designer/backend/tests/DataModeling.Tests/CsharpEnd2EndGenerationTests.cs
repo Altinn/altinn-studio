@@ -98,6 +98,10 @@ public class CsharpEnd2EndGenerationTests : CsharpModelConversionTestsBase<Cshar
     // Empty text reaches validation as null, so [Required] on text would reject empty text that the XSD allows.
     [InlineData("TextContent", "value", false, false)]
     [InlineData("TextContent", "value", true, false)]
+    // Empty text breaks a minLength, and a type without a ShouldSerialize method is always in the XML.
+    [InlineData("MinLengthText", "value", false, false)]
+    [InlineData("MinLengthText", "value", true, true)]
+    [InlineData("Root", "requiredTextContent", true, true)]
     [InlineData("Root", "optionalString", true, false)]
     [InlineData("Root", "optionalAttribute", true, false)]
     [InlineData("Root", "requiredInt", false, true)]
@@ -233,6 +237,8 @@ public class CsharpEnd2EndGenerationTests : CsharpModelConversionTestsBase<Cshar
         Assert.NotNull(GetValue(requiredObject, "address"));
         Assert.Null(GetValue(root, "optionalObject"));
         Assert.Null(GetValue(root, "nillableObject"));
+        // The app sets an object with a ShouldSerialize method to null when its text is empty, so it is not created.
+        Assert.Null(GetValue(root, "requiredTextContent"));
     }
 
     // A new form reports the required fields inside a required object, on the paths that components bind to.
@@ -250,6 +256,7 @@ public class CsharpEnd2EndGenerationTests : CsharpModelConversionTestsBase<Cshar
 
         Assert.Contains("requiredObject.name", errors);
         Assert.Contains("requiredObject.address.street", errors);
+        Assert.Contains("requiredTextContent", errors);
         Assert.DoesNotContain(errors, error => error.StartsWith("optionalObject"));
     }
 
@@ -269,7 +276,7 @@ public class CsharpEnd2EndGenerationTests : CsharpModelConversionTestsBase<Cshar
         const string xml =
             "<Root xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" requiredAttribute=\"\">"
             + "<requiredString></requiredString><requiredInt>1</requiredInt>"
-            + "<textContent orid=\"1234\"></textContent>"
+            + "<textContent orid=\"1234\"></textContent><requiredTextContent orid=\"1234\">x</requiredTextContent>"
             + $"<requiredObject>{person}</requiredObject><nillableObject xsi:nil=\"true\" />"
             + $"<requiredList>{person}</requiredList><requiredList>{person}</requiredList>"
             + "<requiredStringList></requiredStringList></Root>";
