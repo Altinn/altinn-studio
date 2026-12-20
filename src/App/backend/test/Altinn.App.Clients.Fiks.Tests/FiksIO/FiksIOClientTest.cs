@@ -1000,6 +1000,49 @@ public class FiksIOClientTest
         await delivery.WaitAsync(TimeSpan.FromSeconds(10));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task BrokerCancel_DuringRecoveryOrManualReconnect_CreatesOnlyOneReplacement(bool recovering)
+    {
+        await using var fixture = TestFixture.Create(services => services.AddFiksIOClient());
+        var creating = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var replacement = new TaskCompletionSource<KS.Fiks.IO.Client.IFiksIOClient>(
+            TaskCreationOptions.RunContinuationsAsynchronously
+        );
+        fixture
+            .FiksIOClientFactoryMock.SetupSequence(x =>
+                x.CreateClient(It.IsAny<ExternalFiksIOConfiguration>(), It.IsAny<IAmqpWatcher>())
+            )
+            .ReturnsAsync(Mock.Of<KS.Fiks.IO.Client.IFiksIOClient>())
+            .Returns(() =>
+            {
+                creating.SetResult();
+                return replacement.Task;
+            });
+
+        await fixture.FiksIOClient.OnMessageReceived(_ => Task.CompletedTask);
+        var watcher = FirstWatcher(fixture);
+        Task reconnect = recovering ? watcher.HandleBasicChannelCancel("consumer") : fixture.FiksIOClient.Reconnect();
+        try
+        {
+            await creating.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Task? recovery = watcher.Recovery;
+            await watcher.HandleBasicChannelCancel("consumer");
+            if (recovering)
+                Assert.Same(recovery, watcher.Recovery);
+        }
+        finally
+        {
+            replacement.SetResult(Mock.Of<KS.Fiks.IO.Client.IFiksIOClient>());
+        }
+
+        await reconnect;
+        Assert.NotNull(watcher.Recovery);
+        await watcher.Recovery.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(2, fixture.FiksIOClientFactoryMock.Invocations.Count);
+    }
+
     [Fact]
     public async Task BrokerCancel_ReportsHealthyWhileResubscribing()
     {

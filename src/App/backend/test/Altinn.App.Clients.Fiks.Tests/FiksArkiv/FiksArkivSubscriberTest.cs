@@ -240,7 +240,8 @@ public class FiksArkivSubscriberTest
         });
 
         Task listening = fixture.FiksArkivSubscriber.IncomingMessageListener(message);
-        await AdvanceTimeUntil(fakeTime, listening, TimeSpan.FromMinutes(10));
+        fakeTime.Advance(TimeSpan.FromHours(8));
+        await listening.WaitAsync(TimeSpan.FromSeconds(5));
 
         svarSenderMock.Verify(x => x.RejectWithRequeueAsync(), expectRedelivery ? Times.Once : Times.Never);
         svarSenderMock.Verify(x => x.AckAsync(), expectRedelivery ? Times.Never : Times.Once);
@@ -322,9 +323,26 @@ public class FiksArkivSubscriberTest
         );
     }
 
+    [Fact]
+    public async Task IncomingMessageListener_InProduction_PropagatesAnUnreadableEnvelopeWithoutAcknowledging()
+    {
+        var envelope = new Mock<IMottattMelding>();
+        envelope.Setup(x => x.MeldingType).Throws(new FormatException());
+        var responder = new Mock<ISvarSender>();
+        var message = new FiksIOReceivedMessage(new MottattMeldingArgs(envelope.Object, responder.Object));
+        await using var fixture = TestFixture.Create(
+            services => services.AddFiksArkiv(),
+            hostEnvironment: "Production"
+        );
+
+        await Assert.ThrowsAsync<FormatException>(() => fixture.FiksArkivSubscriber.IncomingMessageListener(message));
+
+        responder.VerifyNoOtherCalls();
+    }
+
     /// <summary>
     /// In production a message that cannot be read, such as a Dokumentlager download that fails for a moment,
-    /// is held and retried like an engine outage, and handed back to Fiks IO only after the hold.
+    /// is retried for up to two minutes before it goes back to Fiks IO.
     /// </summary>
     [Theory]
     [InlineData(2, false)]

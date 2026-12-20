@@ -28,8 +28,9 @@ internal sealed class FiksArkivSubscriber : BackgroundService
     private readonly WorkflowEngineReadiness _readiness;
     private CancellationToken _stoppingToken;
 
-    // Registering a hold and requesting a pause must agree on who owns the last attempt.
+    // The listener and monitor share the outage history and must agree on who owns the last attempt before a pause.
     private readonly Lock _holdLock = new();
+    private readonly Dictionary<Guid, long> _firstOutageFailures = [];
     private ReplyHold? _hold;
     private bool _pausing;
 
@@ -41,8 +42,11 @@ internal sealed class FiksArkivSubscriber : BackgroundService
 
     private static readonly TimeSpan _readinessInterval = TimeSpan.FromSeconds(15);
 
-    private static readonly TimeSpan _pauseWarningInterval = TimeSpan.FromMinutes(10);
-    private static readonly TimeSpan _outageHoldLimit = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan _warningInterval = TimeSpan.FromMinutes(10);
+
+    // Holding costs no delivery attempt. Eight hours waits out an outage that readiness misses and still gives
+    // the reply back well inside the one-day archive reply timeout.
+    private static readonly TimeSpan _outageHoldLimit = TimeSpan.FromHours(8);
     private static readonly TimeSpan _messageFailureHoldLimit = TimeSpan.FromMinutes(2);
     private static readonly TimeSpan _firstRetryDelay = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan _maxRetryDelay = TimeSpan.FromSeconds(30);
@@ -118,7 +122,7 @@ internal sealed class FiksArkivSubscriber : BackgroundService
     private async Task SubscribeWhenReady(bool resuming)
     {
         TimeSpan delay = TimeSpan.FromSeconds(5);
-        var nextWarning = _timeProvider.GetUtcNow() + _pauseWarningInterval;
+        var nextWarning = _timeProvider.GetUtcNow() + _warningInterval;
         bool waiting = resuming;
         while (true)
         {
@@ -134,7 +138,10 @@ internal sealed class FiksArkivSubscriber : BackgroundService
                 try
                 {
                     lock (_holdLock)
+                    {
+                        _firstOutageFailures.Clear();
                         _pausing = false;
+                    }
                     await _fiksIOClient.OnMessageReceived(IncomingMessageListener);
                     if (resuming)
                         _logger.LogInformation("Resumed the Fiks Arkiv subscription.");
@@ -160,7 +167,7 @@ internal sealed class FiksArkivSubscriber : BackgroundService
                     _logger.LogWarning("Still waiting to subscribe to Fiks Arkiv because {Cause}.", cause);
                 else
                     _logger.LogWarning("The Fiks Arkiv subscription is still paused because {Cause}.", cause);
-                nextWarning = _timeProvider.GetUtcNow() + _pauseWarningInterval;
+                nextWarning = _timeProvider.GetUtcNow() + _warningInterval;
             }
         }
     }
@@ -276,7 +283,7 @@ internal sealed class FiksArkivSubscriber : BackgroundService
                     message.Message.MessageId,
                     correlationId
                 );
-                await message.Responder.Ack();
+                await Acknowledge(message);
                 return;
             }
 
@@ -311,7 +318,7 @@ internal sealed class FiksArkivSubscriber : BackgroundService
                 return;
             }
 
-            await message.Responder.Ack();
+            await Acknowledge(message);
 
             settled = true;
             if (result == Delivery.Forwarded)
@@ -330,7 +337,7 @@ internal sealed class FiksArkivSubscriber : BackgroundService
             if (_env.IsProduction() || message.Responder.SettlementAttempted)
                 throw;
 
-            await message.Responder.Ack();
+            await Acknowledge(message);
         }
         finally
         {
@@ -346,6 +353,30 @@ internal sealed class FiksArkivSubscriber : BackgroundService
                 }
             }
             mainActivity?.Dispose();
+        }
+    }
+
+    private async Task Acknowledge(FiksIOReceivedMessage message)
+    {
+        await message.Responder.Ack();
+        lock (_holdLock)
+            _firstOutageFailures.Remove(message.Message.MessageId);
+    }
+
+    // A broker timeout can return a reply without counting a delivery, so the deadline
+    // must survive a broker reconnect on this replica.
+    private long GetOrRecordFirstOutageFailure(Guid messageId)
+    {
+        lock (_holdLock)
+        {
+            long now = _timeProvider.GetTimestamp();
+            foreach (var (id, firstFailure) in _firstOutageFailures)
+            {
+                if (_timeProvider.GetElapsedTime(firstFailure, now) > FiksArkivServiceTask.ArchiveReplyTimeout)
+                    _firstOutageFailures.Remove(id);
+            }
+            _firstOutageFailures.TryAdd(messageId, now);
+            return _firstOutageFailures[messageId];
         }
     }
 
@@ -371,29 +402,47 @@ internal sealed class FiksArkivSubscriber : BackgroundService
             message.DeliveryLost,
             message.Watcher?.Retiring ?? default
         );
+        bool firstAttempt = true;
         bool finalAttempt = false;
         long started = _timeProvider.GetTimestamp();
         TimeSpan backoff = _firstRetryDelay;
+        TimeSpan nextWarning = _warningInterval;
+
+        Delivery RecordLastFailure(Delivery result, Exception failure)
+        {
+            if (!firstAttempt)
+                activity?.AddException(failure);
+            return result;
+        }
+
+        if (cancellation.IsCancellationRequested)
+            return Delivery.Unsettled;
 
         while (true)
         {
             try
             {
-                if (cancellation.IsCancellationRequested)
-                    return Delivery.Unsettled;
-                await ForwardReply(message, replyAddressId);
+                await ForwardReply(message, replyAddressId, firstAttempt);
                 return Delivery.Forwarded;
             }
             catch (Exception e)
             {
-                if (message.DeliveryLost.IsCancellationRequested)
-                    return Delivery.Unsettled;
-
-                activity?.Errored(e);
                 var forwardFailure = e as ServiceTaskReplyForwardException;
+                if (
+                    forwardFailure is null
+                    && !finalAttempt
+                    && !cancellation.IsCancellationRequested
+                    && !_env.IsProduction()
+                )
+                    throw;
 
+                if (firstAttempt)
+                    activity?.Errored(e);
                 if (forwardFailure is not null && !ShouldRequestRedelivery(forwardFailure))
                 {
+                    if (message.DeliveryLost.IsCancellationRequested)
+                        return RecordLastFailure(Delivery.Unsettled, e);
+
                     _logger.LogError(
                         e,
                         "Fiks Arkiv message {MessageId} could not be delivered to a waiting service task ({Outcome}) and will not be retried: {Error}",
@@ -401,34 +450,44 @@ internal sealed class FiksArkivSubscriber : BackgroundService
                         forwardFailure.Outcome,
                         e.Message
                     );
-                    return Delivery.Undeliverable;
-                }
-
-                if (finalAttempt || cancellation.IsCancellationRequested)
-                    return Delivery.Unsettled;
-
-                if (forwardFailure is null && !_env.IsProduction())
-                    throw;
-
-                lock (_holdLock)
-                {
-                    if (_pausing && _hold != hold)
-                        return Delivery.Unsettled;
-                    _hold = hold;
+                    return RecordLastFailure(Delivery.Undeliverable, e);
                 }
 
                 bool outage =
                     forwardFailure?.Outcome
                     is ServiceTaskReplyForwardOutcome.EngineUnavailable
                         or ServiceTaskReplyForwardOutcome.SigningUnavailable;
+                long since = outage ? GetOrRecordFirstOutageFailure(message.Message.MessageId) : started;
+
+                if (finalAttempt || cancellation.IsCancellationRequested)
+                    return RecordLastFailure(Delivery.Unsettled, e);
+
+                lock (_holdLock)
+                {
+                    if (_pausing && _hold != hold)
+                        return RecordLastFailure(Delivery.Unsettled, e);
+                    _hold = hold;
+                }
+
                 string reason = forwardFailure?.Outcome.ToString() ?? e.GetType().Name;
                 TimeSpan limit = outage ? _outageHoldLimit : _messageFailureHoldLimit;
-                TimeSpan remaining = limit - _timeProvider.GetElapsedTime(started);
+                TimeSpan remaining = limit - _timeProvider.GetElapsedTime(since);
                 TimeSpan delay = backoff < remaining ? backoff : remaining;
                 var pause = hold.PauseRequested.Task;
                 if (!pause.IsCompleted && delay > TimeSpan.Zero)
                 {
-                    if (delay < remaining)
+                    TimeSpan heldFor = _timeProvider.GetElapsedTime(since);
+                    if (heldFor >= nextWarning)
+                    {
+                        _logger.LogWarning(
+                            "Still holding Fiks Arkiv message {MessageId} after {HeldFor} ({Reason}).",
+                            message.Message.MessageId,
+                            heldFor,
+                            reason
+                        );
+                        nextWarning = heldFor + _warningInterval;
+                    }
+                    else if (heldFor < _warningInterval && delay < remaining)
                     {
                         _logger.LogWarning(
                             e,
@@ -442,7 +501,7 @@ internal sealed class FiksArkivSubscriber : BackgroundService
                 }
 
                 if (cancellation.IsCancellationRequested)
-                    return Delivery.Unsettled;
+                    return RecordLastFailure(Delivery.Unsettled, e);
 
                 if (pause.IsCompleted)
                 {
@@ -459,10 +518,10 @@ internal sealed class FiksArkivSubscriber : BackgroundService
                     }
                     catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
                     {
-                        return Delivery.Unsettled;
+                        return RecordLastFailure(Delivery.Unsettled, e);
                     }
                 }
-                else if (_timeProvider.GetElapsedTime(started) >= limit)
+                else if (_timeProvider.GetElapsedTime(since) >= limit)
                 {
                     _logger.LogWarning(
                         e,
@@ -471,9 +530,12 @@ internal sealed class FiksArkivSubscriber : BackgroundService
                         reason,
                         limit
                     );
-                    return Delivery.RequiresRedelivery;
+                    return RecordLastFailure(Delivery.RequiresRedelivery, e);
                 }
 
+                if (cancellation.IsCancellationRequested)
+                    return RecordLastFailure(Delivery.Unsettled, e);
+                firstAttempt = false;
                 backoff = backoff * 2 < _maxRetryDelay ? backoff * 2 : _maxRetryDelay;
             }
         }
@@ -500,7 +562,7 @@ internal sealed class FiksArkivSubscriber : BackgroundService
             _ => exception.IsTransient,
         };
 
-    private async Task ForwardReply(FiksIOReceivedMessage message, Guid replyAddressId)
+    private async Task ForwardReply(FiksIOReceivedMessage message, Guid replyAddressId, bool firstAttempt)
     {
         var payloads = await message.Message.GetDecryptedPayloads();
         var storedMessage = new StoredFiksArkivMessage
@@ -527,13 +589,14 @@ internal sealed class FiksArkivSubscriber : BackgroundService
         await using AsyncServiceScope scope = _serviceScopeFactory.CreateAsyncScope();
         var forwarder = scope.ServiceProvider.GetRequiredService<IServiceTaskReplyForwarder>();
 
-        _logger.LogInformation(
-            "Forwarding Fiks Arkiv message {MessageType}:{MessageId} with {PayloadCount} payload(s) to reply address {ReplyAddressId}",
-            storedMessage.MessageType,
-            storedMessage.MessageId,
-            storedMessage.Payloads?.Count ?? 0,
-            replyAddressId
-        );
+        if (firstAttempt)
+            _logger.LogInformation(
+                "Forwarding Fiks Arkiv message {MessageType}:{MessageId} with {PayloadCount} payload(s) to reply address {ReplyAddressId}",
+                storedMessage.MessageType,
+                storedMessage.MessageId,
+                storedMessage.Payloads?.Count ?? 0,
+                replyAddressId
+            );
 
         // The Fiks IO message id is the idempotency key, making at-least-once delivery and retries safe. The
         // task type is named, not derived, so an envelope can never be sealed against the wrong handler.
