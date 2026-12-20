@@ -1,5 +1,4 @@
-using KS.Fiks.ASiC_E;
-using KS.Fiks.ASiC_E.Model;
+using Altinn.App.Clients.Fiks.Exceptions;
 using KS.Fiks.IO.Send.Client.Exceptions;
 
 namespace Altinn.App.Clients.Fiks.FiksIO;
@@ -33,22 +32,10 @@ internal static class FiksIOSendFailure
         exception is FiksIOSendPublicKeyNotFoundException or ArgumentException { ParamName: EmptyRecipientParamName };
 
     /// <summary>
-    /// The Fiks IO client's package writer refused a payload file name.
+    /// The app cannot package the generated payloads for Fiks IO.
     /// The app owner must fix the payload generator before resuming the workflow.
     /// </summary>
-    public static bool IsMessageRefused(Exception exception)
-    {
-        // KS checks for a missing name before AddEntry, which throws plain ArgumentException
-        // for invalid, reserved or duplicate names. Unrelated KS argument errors can be retryable.
-        var site = exception.TargetSite;
-        if (exception is ArgumentNullException { ParamName: "fileName" })
-            return site?.DeclaringType == typeof(MimeTypeExtractor)
-                && site.Name == nameof(MimeTypeExtractor.ExtractMimeType);
-
-        return exception.GetType() == typeof(ArgumentException)
-            && site?.DeclaringType == typeof(AsiceArchive)
-            && site.Name == nameof(AsiceArchive.AddEntry);
-    }
+    public static bool IsMessageRefused(Exception exception) => exception is FiksIOPayloadException;
 
     // The parameter the Fiks IO catalog lookup names when the recipient account id is empty.
     private const string EmptyRecipientParamName = "receiverAccountId";

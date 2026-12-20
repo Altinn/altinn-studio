@@ -78,22 +78,27 @@ public sealed class RealFiksIO
     /// <summary>Sends through the app's Fiks IO client, which builds its KS client with <see cref="CreateClient"/>.</summary>
     public async Task<FiksIOMessageResponse> Send(FiksIOMessageRequest request)
     {
-        await using var fixture = TestFixture.Create(services => services.AddFiksIOClient());
+        await using var fixture = CreateFixture();
+        return await fixture.FiksIOClient.SendMessage(request);
+    }
+
+    internal TestFixture CreateFixture()
+    {
+        var fixture = TestFixture.Create(services => services.AddFiksIOClient());
         fixture
             .FiksIOClientFactoryMock.Setup(x =>
                 x.CreateClient(It.IsAny<ExternalFiksIOConfiguration>(), It.IsAny<IAmqpWatcher>())
             )
             .Returns((ExternalFiksIOConfiguration configuration, IAmqpWatcher _) => CreateClient(configuration));
 
-        return await fixture.FiksIOClient.SendMessage(request);
+        return fixture;
     }
 
     /// <summary>The exception a send through the app's Fiks IO client ends in.</summary>
     public static async Task<Exception> SendFailure(
         CatalogAnswer recipientKey = CatalogAnswer.PublicKey,
         HttpStatusCode sendStatus = HttpStatusCode.Accepted,
-        Guid? recipient = null,
-        params string[] filenames
+        Guid? recipient = null
     )
     {
         var fiksIO = new RealFiksIO { RecipientKey = recipientKey, SendStatus = sendStatus };
@@ -101,12 +106,7 @@ public sealed class RealFiksIO
             recipient ?? Guid.NewGuid(),
             "no.ks.fiks.arkiv.v1.arkivering.arkivmelding.opprett",
             Guid.NewGuid(),
-            [
-                .. (filenames.Length > 0 ? filenames : ["arkivmelding.xml"]).Select(x => new FiksIOMessagePayload(
-                    x,
-                    Encoding.UTF8.GetBytes("content")
-                )),
-            ]
+            [new FiksIOMessagePayload("arkivmelding.xml", "content"u8.ToArray())]
         );
 
         return await Assert.ThrowsAnyAsync<Exception>(() => fiksIO.Send(request));

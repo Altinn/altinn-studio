@@ -373,34 +373,73 @@ public class FiksArkivServiceTaskTest
         sender.Verify();
     }
 
-    /// <summary>
-    /// App-level like refused credentials: the Fiks IO client refuses the same payloads on every attempt, so
-    /// retrying only spends the budget, and the reply address stays open for the send a resume re-runs.
-    /// </summary>
-    [Fact]
-    public async Task SendToArchive_MessageRefused_FailsTheWorkflowWithoutRetrying()
+    private const string RefusedFilenameReason =
+        "has a file name Fiks IO refuses: missing, `.`, `..`, `mimetype`, `META-INF`, over 65,535 UTF-8 bytes, "
+        + "or containing `\\`, a drive prefix or a character XML cannot hold.";
+
+    [Theory]
+    [InlineData(false, "Payload 2 " + RefusedFilenameReason, "arkivmelding.xml", null)]
+    [InlineData(false, "Payload 3 repeats the file name of an earlier payload.", "arkivmelding.xml", "a.pdf", "a.pdf")]
+    [InlineData(true, "Payload 2 repeats the file name of an earlier payload.", "arkivmelding.xml", "arkivmelding.xml")]
+    [InlineData(true, "Payload 2 " + RefusedFilenameReason, "arkivmelding.xml", "private\0name.pdf")]
+    [InlineData(true, "Payload 1 " + RefusedFilenameReason, "private\0name.pdf")]
+    [InlineData(false, "The payload generator must supply arkivmelding.xml.", "a.pdf")]
+    public async Task SendToArchive_InvalidGeneratedFilenames_FailPermanentlyBeforeSavingOrSending(
+        bool customClient,
+        string reason,
+        params string?[] filenames
+    )
     {
-        var settings = new FiksArkivSettings
-        {
-            ErrorHandling = new FiksArkivErrorHandlingSettings { Action = "reject" },
-        };
         var dataMutator = InstanceDataMutatorMockFactory(CreateInstance());
-        var sender = FailingSenderMockFactory(await RealFiksIO.SendFailure(filenames: ["a.pdf", "a.pdf"]));
-        await using var fixture = TestFixture.Create(
-            services =>
-            {
-                services.AddFiksArkiv().WithFiksArkivConfig("CustomFiksArkivSettings");
-                services.AddSingleton(sender.Object);
-            },
-            [("CustomFiksArkivSettings", settings)]
-        );
+        AllowAnyBinaryDataElement(dataMutator);
+        var client = new Mock<IFiksIOClient>();
+        var logger = new Mock<ILogger<FiksArkivServiceTask>>();
+        var resolver = new Mock<IFiksArkivConfigResolver>();
+        resolver
+            .Setup(x => x.GetRecipient(dataMutator.Object, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new FiksArkivRecipient(Guid.NewGuid(), "id", "archive", null));
+        var generator = new Mock<IFiksArkivPayloadGenerator>();
+        generator
+            .Setup(x =>
+                x.GeneratePayload(
+                    It.IsAny<string>(),
+                    It.IsAny<FiksArkivRecipient>(),
+                    It.IsAny<string>(),
+                    It.IsAny<DateTimeOffset>(),
+                    dataMutator.Object,
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(filenames.Select(name => new FiksIOMessagePayload(name!, Stream.Null)));
+        await using var fixture = TestFixture.Create(services =>
+        {
+            services.AddFiksArkiv();
+            services.AddSingleton(resolver.Object);
+            services.AddSingleton(logger.Object);
+            if (customClient)
+                services.AddSingleton(client.Object);
+            services.AddSingleton(generator.Object);
+        });
 
         ServiceTaskResult result = await Send(fixture)(CreateContext(dataMutator.Object), ReplyAddressFactory());
 
         var failed = Assert.IsType<FailedServiceTaskResult>(result);
         Assert.Equal(FailureKind.Permanent, failed.Kind);
-        Assert.Contains("refused the message", failed.ErrorMessage);
-        sender.Verify();
+        Assert.Equal(
+            $"The generated payloads cannot be sent to Fiks Arkiv. Fix the payload generator before resuming the workflow. {reason}",
+            failed.ErrorMessage
+        );
+        var error = Assert.Single(
+            logger.Invocations,
+            call => call.Method.Name == nameof(ILogger.Log) && call.Arguments[0] is LogLevel.Error
+        );
+        Assert.Equal($"The generated payloads cannot be sent to Fiks Arkiv: {reason}", error.Arguments[2]?.ToString());
+        Assert.DoesNotContain(
+            dataMutator.Invocations,
+            call => call.Method.Name == nameof(IInstanceDataMutator.AddBinaryDataElement)
+        );
+        client.VerifyNoOtherCalls();
+        fixture.FiksIOClientFactoryMock.VerifyNoOtherCalls();
     }
 
     [Fact]

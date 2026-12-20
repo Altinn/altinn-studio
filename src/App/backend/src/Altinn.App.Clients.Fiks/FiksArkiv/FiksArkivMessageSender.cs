@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Altinn.App.Clients.Fiks.Constants;
+using Altinn.App.Clients.Fiks.Exceptions;
 using Altinn.App.Clients.Fiks.Extensions;
 using Altinn.App.Clients.Fiks.FiksArkiv.Models;
 using Altinn.App.Clients.Fiks.FiksIO;
@@ -97,12 +98,14 @@ internal sealed class FiksArkivMessageSender : IFiksArkivMessageSender
             cancellationToken
         );
         List<FiksIOMessagePayload> messagePayloads = [.. generatedPayloads];
-        int archiveRecordIndex = messagePayloads.FindIndex(x =>
-            x.Filename == FiksArkivConstants.Filenames.ArchiveRecord
-        );
-        FiksIOMessagePayload archiveRecordPayload = messagePayloads.Single(x =>
-            x.Filename == FiksArkivConstants.Filenames.ArchiveRecord
-        );
+        messagePayloads.Select(x => x.Filename).ValidatePackageFilenames();
+
+        const string archiveRecord = FiksArkivConstants.Filenames.ArchiveRecord;
+        int archiveRecordIndex = messagePayloads.FindIndex(x => x.Filename == archiveRecord);
+        if (archiveRecordIndex < 0)
+            throw new FiksIOPayloadException($"The payload generator must supply {archiveRecord}.");
+
+        FiksIOMessagePayload archiveRecordPayload = messagePayloads[archiveRecordIndex];
         ReadOnlyMemory<byte> archiveRecordData = await ReadPayloadData(archiveRecordPayload, cancellationToken);
         messagePayloads[archiveRecordIndex] = new FiksIOMessagePayload(
             archiveRecordPayload.Filename,

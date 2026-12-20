@@ -143,12 +143,12 @@ internal sealed class FiksArkivServiceTask : IServiceTask
         }
         catch (Exception e) when (FiksIOSendFailure.IsMessageRefused(e))
         {
-            // Deterministic and app-level, like refused credentials: the same payloads are refused on every
-            // attempt, and the reply address stays open for the send a resume re-runs after the fix.
-            _logger.LogError(e, "The archive record can not be sent: {ErrorMessage}", e.Message);
+            // Like refused credentials, this is an app-level failure and the same payloads fail every time.
+            // Keep the reply address open so a resume after the fix can rerun the send with that address.
+            _logger.LogError(e, "The generated payloads cannot be sent to Fiks Arkiv: {ErrorMessage}", e.Message);
             return ServiceTaskResult.FailedPermanent(
-                "The archive record can not be sent: the Fiks IO client refused the message. Retrying cannot "
-                    + $"succeed; fix the payloads and resume the workflow. {e.Message}"
+                "The generated payloads cannot be sent to Fiks Arkiv. Fix the payload generator before resuming the workflow. "
+                    + e.Message
             );
         }
         catch (Exception e)

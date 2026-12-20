@@ -1,4 +1,5 @@
 using System.Text;
+using System.Xml;
 using Altinn.App.Clients.Fiks.Exceptions;
 
 namespace Altinn.App.Clients.Fiks.Extensions;
@@ -59,22 +60,58 @@ internal static class StringExtensions
             : throw new FiksArkivException($"Property cannot be empty: {paramName}");
 
     /// <summary>
-    /// The filename as a file in the root of an ASiC-E package, or <c>null</c> when nothing usable is left. The
-    /// Fiks IO client keeps only the part after the last '/' and refuses '\', a drive prefix and the names the
-    /// package format reserves.
+    /// The filename as a file in the root of an ASiC-E package, or <c>null</c> when nothing usable is left.
     /// </summary>
     public static string? ToPackageFilename(this string? filename)
     {
         if (string.IsNullOrWhiteSpace(filename))
             return null;
 
-        string name = filename[(filename.LastIndexOf('/') + 1)..].Replace('\\', '_');
+        string name = filename[(filename.LastIndexOf('/') + 1)..];
+        return string.IsNullOrWhiteSpace(name) ? null : SanitizePackageFilename(name);
+    }
+
+    internal static void ValidatePackageFilenames(this IEnumerable<string> filenames)
+    {
+        // KS keeps only the platform's file name. Root entries may differ by case.
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        // File names can contain personal data. Only the payload position belongs in logs and workflow failures.
+        int index = 0;
+        foreach (string filename in filenames)
+        {
+            index++;
+            string name = Path.GetFileName(filename);
+            if (string.IsNullOrEmpty(name) || name != SanitizePackageFilename(name))
+                throw new FiksIOPayloadException(
+                    $"Payload {index} has a file name Fiks IO refuses: missing, `.`, `..`, `mimetype`, `META-INF`, "
+                        + "over 65,535 UTF-8 bytes, or containing `\\`, a drive prefix or a character XML cannot hold."
+                );
+            if (!names.Add(name))
+                throw new FiksIOPayloadException($"Payload {index} repeats the file name of an earlier payload.");
+        }
+    }
+
+    private static string? SanitizePackageFilename(string name)
+    {
+        // KS writes the name into both the ZIP entry and the XML manifest.
+        if (Encoding.UTF8.GetByteCount(name) > ushort.MaxValue)
+            return null;
+
+        char[]? sanitized = null;
+        for (int i = 0; i < name.Length; i++)
+        {
+            if (char.IsSurrogatePair(name, i))
+                i++;
+            else if (name[i] == '\\' || !XmlConvert.IsXmlChar(name[i]))
+                (sanitized ??= name.ToCharArray())[i] = '_';
+        }
+        if (sanitized is not null)
+            name = new string(sanitized);
         if (name.Length >= 2 && char.IsAsciiLetter(name[0]) && name[1] == ':')
             name = $"{name[0]}_{name[2..]}";
 
         return
-            string.IsNullOrWhiteSpace(name)
-            || name is "." or ".."
+            name is "." or ".."
             || name.Equals("mimetype", StringComparison.OrdinalIgnoreCase)
             || name.Equals("META-INF", StringComparison.OrdinalIgnoreCase)
             ? null

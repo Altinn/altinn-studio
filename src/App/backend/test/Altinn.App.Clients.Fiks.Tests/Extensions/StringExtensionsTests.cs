@@ -132,14 +132,27 @@ public class StringExtensionsTests
         Assert.Equal(input, result);
     }
 
+    public static TheoryData<string, string?> ManifestAndZipFilenames =>
+        new()
+        {
+            { "a\uD800b", "a_b" },
+            { "a\uDC00b", "a_b" },
+            { new string('å', 32767) + "x", new string('å', 32767) + "x" },
+            { new string('å', 32768), null },
+        };
+
     [Theory]
+    [MemberData(nameof(ManifestAndZipFilenames), DisableDiscoveryEnumeration = true)]
     // Names the package format accepts are left alone.
+    [InlineData("a\nb\t\U0001F600", "a\nb\t\U0001F600")]
     [InlineData("Søknad om løyve.pdf", "Søknad om løyve.pdf")]
     [InlineData("tid 12:30.pdf", "tid 12:30.pdf")]
     [InlineData("mimetype.pdf", "mimetype.pdf")]
     // The Fiks IO client keeps only the part after the last '/'.
     [InlineData("mappe/under/fil.pdf", "fil.pdf")]
     // Refused by the Fiks IO client, so made acceptable.
+    [InlineData("a\0b", "a_b")]
+    [InlineData("a\uFFFFb", "a_b")]
     [InlineData("mappe\\fil.pdf", "mappe_fil.pdf")]
     [InlineData("C:fil.pdf", "C_fil.pdf")]
     // Nothing usable is left: the caller falls back to a name of its own.
