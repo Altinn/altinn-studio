@@ -1,6 +1,8 @@
 using System.Net;
 using Altinn.App.Clients.Fiks.FiksIO;
 using Altinn.App.Core.Features.Maskinporten.Exceptions;
+using KS.Fiks.ASiC_E;
+using KS.Fiks.ASiC_E.Model;
 using CatalogAnswer = Altinn.App.Clients.Fiks.Tests.FiksIO.RealFiksIO.CatalogAnswer;
 
 namespace Altinn.App.Clients.Fiks.Tests.FiksIO;
@@ -36,12 +38,27 @@ public class FiksIOSendFailureTest
         Verdict.MessageRefused
     )]
     [InlineData(CatalogAnswer.PublicKey, HttpStatusCode.Accepted, false, new[] { "mimetype" }, Verdict.MessageRefused)]
+    [InlineData(CatalogAnswer.PublicKey, HttpStatusCode.Accepted, false, new[] { "META-INF" }, Verdict.MessageRefused)]
     [InlineData(
         CatalogAnswer.PublicKey,
         HttpStatusCode.Accepted,
         false,
         new[] { "mappe\\a.pdf" },
         Verdict.MessageRefused
+    )]
+    [InlineData(
+        CatalogAnswer.PublicKey,
+        HttpStatusCode.Accepted,
+        false,
+        new string[] { "arkivmelding.xml", null! },
+        Verdict.MessageRefused
+    )]
+    [InlineData(
+        CatalogAnswer.PublicKeyWithoutCertificate,
+        HttpStatusCode.Accepted,
+        false,
+        new string[0],
+        Verdict.Retry
     )]
     [InlineData(CatalogAnswer.ServerError, HttpStatusCode.Accepted, false, new string[0], Verdict.Retry)]
     [InlineData(CatalogAnswer.PublicKey, HttpStatusCode.InternalServerError, false, new string[0], Verdict.Retry)]
@@ -75,6 +92,16 @@ public class FiksIOSendFailureTest
     }
 
     [Fact]
+    public void AMissingPackageEntry_IsRetried()
+    {
+        using var builder = AsiceBuilder.Create(Stream.Null, MessageDigestAlgorithm.SHA256, ManifestSpec.Cades, null);
+        var archive = builder.Build();
+        var failure = Assert.Throws<ArgumentNullException>(() => archive.AddEntry(Stream.Null, null));
+
+        Assert.Equal(Verdict.Retry, Classify(failure));
+    }
+
+    [Fact]
     public void EveryOtherFailure_IsRetried()
     {
         Exception[] transientOrUnknown =
@@ -82,8 +109,7 @@ public class FiksIOSendFailureTest
             new TimeoutException("Fiks unavailable"),
             new HttpRequestException("connection reset"),
             new OperationCanceledException("attempt deadline"),
-            // Only the Fiks IO client's own refusals are known to repeat; an argument error elsewhere is not.
-            Assert.Throws<ArgumentNullException>(() => ArgumentNullException.ThrowIfNull((object?)null)),
+            new ArgumentNullException("fileName"),
         ];
 
         Assert.All(transientOrUnknown, exception => Assert.Equal(Verdict.Retry, Classify(exception)));

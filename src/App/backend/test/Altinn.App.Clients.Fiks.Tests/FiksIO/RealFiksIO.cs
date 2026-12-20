@@ -27,10 +27,11 @@ public sealed class RealFiksIO
         PublicKey,
         NotFound,
         EmptyKey,
+        PublicKeyWithoutCertificate,
         ServerError,
     }
 
-    private static readonly Lazy<(string CertificatePem, string PrivateKeyPem)> _recipientKeys = new(() =>
+    private static readonly Lazy<(string Certificate, string PublicKey, string PrivateKey)> _recipientKeys = new(() =>
     {
         using RSA rsa = RSA.Create(2048);
         var request = new CertificateRequest("CN=recipient", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
@@ -38,7 +39,11 @@ public sealed class RealFiksIO
             DateTimeOffset.UtcNow.AddDays(-1),
             DateTimeOffset.UtcNow.AddYears(1)
         );
-        return (certificate.ExportCertificatePem(), rsa.ExportPkcs8PrivateKeyPem());
+        return (
+            certificate.ExportCertificatePem(),
+            rsa.ExportSubjectPublicKeyInfoPem(),
+            rsa.ExportPkcs8PrivateKeyPem()
+        );
     });
 
     /// <summary>What the catalog answers when asked for the recipient's public key.</summary>
@@ -99,7 +104,7 @@ public sealed class RealFiksIO
             [
                 .. (filenames.Length > 0 ? filenames : ["arkivmelding.xml"]).Select(x => new FiksIOMessagePayload(
                     x,
-                    Encoding.UTF8.GetBytes(x)
+                    Encoding.UTF8.GetBytes("content")
                 )),
             ]
         );
@@ -111,7 +116,7 @@ public sealed class RealFiksIO
     public async Task<IReadOnlyList<(string Filename, string Content)>> DecryptSentPackage()
     {
         Assert.NotNull(SentPackage);
-        var decrypter = new AsicDecrypter(DecryptionService.Create(_recipientKeys.Value.PrivateKeyPem));
+        var decrypter = new AsicDecrypter(DecryptionService.Create(_recipientKeys.Value.PrivateKey));
         var payloads = await decrypter.DecryptAndExtractPayloads(
             Task.FromResult<Stream>(new MemoryStream(SentPackage))
         );
@@ -141,7 +146,8 @@ public sealed class RealFiksIO
             {
                 return owner.RecipientKey switch
                 {
-                    CatalogAnswer.PublicKey => Json(new { nokkel = _recipientKeys.Value.CertificatePem }),
+                    CatalogAnswer.PublicKey => Json(new { nokkel = _recipientKeys.Value.Certificate }),
+                    CatalogAnswer.PublicKeyWithoutCertificate => Json(new { nokkel = _recipientKeys.Value.PublicKey }),
                     CatalogAnswer.EmptyKey => Json(new { nokkel = "" }),
                     CatalogAnswer.NotFound => new HttpResponseMessage(HttpStatusCode.NotFound),
                     _ => new HttpResponseMessage(HttpStatusCode.InternalServerError),
