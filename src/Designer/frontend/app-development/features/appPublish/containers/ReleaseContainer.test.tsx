@@ -131,6 +131,7 @@ describe('ReleaseContainer', () => {
         .fn()
         .mockResolvedValueOnce(createBranchStatus(featureCommitId))
         .mockResolvedValueOnce(null),
+      getAppStatus: () => Promise.resolve({ status: 'UnderDevelopment' }),
       createRelease,
     });
 

@@ -67,6 +67,7 @@ import {
   availableMaskinportenScopesPath,
   selectedMaskinportenScopesPath,
   appSettingsPath,
+  appStatusPath,
   resourceAccessPackageServicesPath,
   optionListPath,
   optionListReferencesPath,
@@ -144,6 +145,7 @@ import type { AppValidationResult } from 'app-development/hooks/queries/useAppVa
 import type { CustomTemplateList } from 'app-shared/types/CustomTemplate';
 import type { AppTemplate } from 'app-shared/types/AppTemplate';
 import type { AppSettings } from 'app-shared/types/AppSettings';
+import type { AppStatusResponse } from 'app-shared/types/api/AppStatusResponse';
 import type { UserApiKey } from 'app-shared/types/api/UserApiKey';
 import type { StudioctlAuthRequest } from 'app-shared/types/api/StudioctlAuth';
 import type { ContactPoint } from 'app-shared/types/ContactPoint';
@@ -153,6 +155,7 @@ import type { PrefillConfig } from 'app-shared/types/PrefillConfig';
 export const getMaskinportenScopes = (org: string, app: string) => get<MaskinportenScopes>(availableMaskinportenScopesPath(org, app));
 export const getSelectedMaskinportenScopes = (org: string, app: String) => get<MaskinportenScopes>(selectedMaskinportenScopesPath(org, app));
 export const getAppSettings = (org: string, app: string) => get<AppSettings>(appSettingsPath(org, app));
+export const getAppStatus = (org: string, app: string) => get<AppStatusResponse>(appStatusPath(org, app));
 
 export const getAppMetadataModelIds = (org: string, app: string, onlyUnReferenced: boolean) => get<string[]>(appMetadataModelIdsPath(org, app, onlyUnReferenced));
 export const getAppReleases = (owner: string, app: string) => get<AppReleasesResponse>(releasesPath(owner, app, 'Descending'));

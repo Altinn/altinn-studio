@@ -13,3 +13,4 @@ export { useReplaceDataModelXsdMutation } from './useReplaceDataModelXsdMutation
 export { useSchemaMutation } from './useSchemaMutation';
 export { useTextIdMutation } from './useTextIdMutation';
 export { useUpsertTextResourcesMutation } from 'app-shared/hooks/mutations/useUpsertTextResourcesMutation';
+export { useUpdateAppStatusMutation } from './useUpdateAppStatusMutation';

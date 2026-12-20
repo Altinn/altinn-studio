@@ -79,6 +79,7 @@ const renderCreateRelease = (
 ) => {
   const allQueries: ServicesContextProps = {
     ...queriesMock,
+    getAppStatus: () => Promise.resolve({ status: 'UnderDevelopment' }),
     ...queries,
   };
 
@@ -247,7 +248,6 @@ describe('CreateRelease', () => {
         body: newVersionDescription,
         targetCommitish: mockCommitId,
         branch: branchName,
-        appStatus: 'UnderDevelopment',
       });
     });
     await waitFor(() => expect(inputVersionNumber).toHaveValue(''));
@@ -275,79 +275,81 @@ describe('CreateRelease', () => {
     expect(inputVersionNumber).toHaveValue('v1');
   });
 
-  it('selects under development when the app has no status', async () => {
-    renderCreateRelease();
+  it('shows the committed status, with a button to change it', async () => {
+    renderCreateRelease({ getAppStatus: () => Promise.resolve({ status: 'Completed' }) });
 
-    await waitFor(() =>
-      expect(
-        screen.getByRole('radio', {
-          name: textMock('app_create_release.app_status_under_development'),
-        }),
-      ).toBeChecked(),
-    );
     expect(
-      screen.getByRole('radio', { name: textMock('app_create_release.app_status_completed') }),
-    ).not.toBeChecked();
-  });
-
-  it('disables the status and the build button until the app metadata has loaded', async () => {
-    const user = userEvent.setup();
-    renderCreateRelease({ getAppMetadata: () => new Promise(() => {}) });
-
-    await user.type(
-      screen.getByLabelText(textMock('app_create_release.release_version_number')),
-      'v2',
-    );
-
-    const statusRadios = screen.getAllByRole('radio');
-    statusRadios.forEach((radio) => {
-      expect(radio).toBeDisabled();
-      expect(radio).not.toBeChecked();
-    });
+      await screen.findByText(textMock('app_create_release.app_status_completed')),
+    ).toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: textMock('app_create_release.build_version') }),
-    ).toBeDisabled();
+      screen.getByRole('button', { name: textMock('app_create_release.app_status_change') }),
+    ).toBeInTheDocument();
   });
 
-  it('selects the status the app already has', async () => {
-    renderCreateRelease({
-      getAppMetadata: () => Promise.resolve({ id: `${org}/${app}`, org, status: 'Completed' }),
-    });
-
-    await waitFor(() =>
-      expect(
-        screen.getByRole('radio', { name: textMock('app_create_release.app_status_completed') }),
-      ).toBeChecked(),
-    );
-  });
-
-  it('sends the selected status when building', async () => {
+  it('asks for a status, and does not build, when none is committed', async () => {
     const user = userEvent.setup();
-    const mockCommitId = '123';
-    const mockCreateRelease = vi.fn();
-    renderCreateRelease({
-      getBranchStatus: () => Promise.resolve({ commit: { id: mockCommitId } } as never),
-      createRelease: mockCreateRelease,
-    });
+    renderCreateRelease({ getAppStatus: () => Promise.resolve({}) });
 
-    await user.type(
-      screen.getByLabelText(textMock('app_create_release.release_version_number')),
-      'v2',
+    await user.type(versionField(), 'v2');
+
+    expect(
+      await screen.findByText(textMock('app_create_release.app_status_not_set')),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(textMock('app_create_release.app_status_required')),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: textMock('app_create_release.app_status_set') }),
+    ).toBeInTheDocument();
+    expect(buildButton()).toBeDisabled();
+  });
+
+  it('does not build with a committed status that a build cannot carry', async () => {
+    const user = userEvent.setup();
+    renderCreateRelease({ getAppStatus: () => Promise.resolve({ status: 'Withdrawn' }) });
+
+    await user.type(versionField(), 'v2');
+
+    expect(
+      await screen.findByText(textMock('app_create_release.app_status_not_set')),
+    ).toBeInTheDocument();
+    expect(buildButton()).toBeDisabled();
+  });
+
+  it('disables the build button until the status has loaded', async () => {
+    const user = userEvent.setup();
+    renderCreateRelease({ getAppStatus: () => new Promise(() => {}) });
+
+    await user.type(versionField(), 'v2');
+
+    expect(screen.getByText(textMock('app_create_release.loading'))).toBeInTheDocument();
+    expect(buildButton()).toBeDisabled();
+  });
+
+  it('shows the new status once it is saved', async () => {
+    const user = userEvent.setup();
+    const getAppStatus = vi
+      .fn()
+      .mockResolvedValueOnce({ status: 'UnderDevelopment' })
+      .mockResolvedValue({ status: 'Completed' });
+    const updateAppStatus = vi.fn().mockResolvedValue({ status: 'Completed' });
+    renderCreateRelease({ getAppStatus, updateAppStatus });
+
+    await user.click(
+      await screen.findByRole('button', { name: textMock('app_create_release.app_status_change') }),
     );
     await user.click(
       screen.getByRole('radio', { name: textMock('app_create_release.app_status_completed') }),
     );
     await user.click(
-      screen.getByRole('button', { name: textMock('app_create_release.build_version') }),
+      screen.getByRole('button', { name: textMock('app_create_release.app_status_save') }),
     );
 
-    await waitFor(() =>
-      expect(mockCreateRelease).toHaveBeenCalledWith(
-        org,
-        app,
-        expect.objectContaining({ tagName: 'v2', appStatus: 'Completed' }),
-      ),
-    );
+    expect(updateAppStatus).toHaveBeenCalledWith(org, app, { status: 'Completed' });
+    await waitFor(() => expect(screen.queryByRole('radio')).not.toBeInTheDocument());
+    expect(
+      await screen.findByText(textMock('app_create_release.app_status_completed')),
+    ).toBeInTheDocument();
   });
 
   it('disables build version button when tag name is invalid', async () => {
