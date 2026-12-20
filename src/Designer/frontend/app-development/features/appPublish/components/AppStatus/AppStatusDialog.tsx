@@ -91,7 +91,10 @@ function AppStatusForm({ currentStatus, onClose }: AppStatusFormProps): ReactEle
         ))}
       </StudioRadioGroup>
       <div className={classes.buttons}>
-        <StudioButton onClick={() => save()} disabled={!selectedStatus || isPending}>
+        <StudioButton
+          onClick={() => save()}
+          disabled={!selectedStatus || selectedStatus === currentStatus || isPending}
+        >
           {t('app_create_release.app_status_save')}
         </StudioButton>
         <StudioButton variant='secondary' onClick={onClose}>

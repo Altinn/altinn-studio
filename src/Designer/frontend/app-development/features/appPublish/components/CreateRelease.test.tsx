@@ -45,6 +45,8 @@ const descriptionField = () =>
   screen.getByLabelText(textMock('app_create_release.release_description'));
 const buildButton = () =>
   screen.getByRole('button', { name: textMock('app_create_release.build_version') });
+const statusProperty = () =>
+  screen.getByRole('button', { name: textMock('app_create_release.app_status_legend') });
 
 const refusal = () =>
   createApiErrorMock(400, 'AppSpecInvalid', undefined, [
@@ -275,15 +277,14 @@ describe('CreateRelease', () => {
     expect(inputVersionNumber).toHaveValue('v1');
   });
 
-  it('shows the committed status, with a button to change it', async () => {
+  it('shows the committed status as a property', async () => {
     renderCreateRelease({ getAppStatus: () => Promise.resolve({ status: 'Completed' }) });
 
-    expect(
-      await screen.findByText(textMock('app_create_release.app_status_completed')),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole('button', { name: textMock('app_create_release.app_status_change') }),
-    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(statusProperty()).toHaveTextContent(
+        textMock('app_create_release.app_status_completed'),
+      ),
+    );
   });
 
   it('asks for a status, and does not build, when none is committed', async () => {
@@ -293,14 +294,11 @@ describe('CreateRelease', () => {
     await user.type(versionField(), 'v2');
 
     expect(
-      await screen.findByText(textMock('app_create_release.app_status_not_set')),
+      await screen.findByText(textMock('app_create_release.app_status_required')),
     ).toBeInTheDocument();
-    expect(
-      screen.getByText(textMock('app_create_release.app_status_required')),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole('button', { name: textMock('app_create_release.app_status_set') }),
-    ).toBeInTheDocument();
+    expect(statusProperty()).not.toHaveTextContent(
+      textMock('app_create_release.app_status_under_development'),
+    );
     expect(buildButton()).toBeDisabled();
   });
 
@@ -311,18 +309,18 @@ describe('CreateRelease', () => {
     await user.type(versionField(), 'v2');
 
     expect(
-      await screen.findByText(textMock('app_create_release.app_status_not_set')),
+      await screen.findByText(textMock('app_create_release.app_status_required')),
     ).toBeInTheDocument();
     expect(buildButton()).toBeDisabled();
   });
 
-  it('disables the build button until the status has loaded', async () => {
+  it('disables the status and the build button until the status has loaded', async () => {
     const user = userEvent.setup();
     renderCreateRelease({ getAppStatus: () => new Promise(() => {}) });
 
     await user.type(versionField(), 'v2');
 
-    expect(screen.getByText(textMock('app_create_release.loading'))).toBeInTheDocument();
+    expect(statusProperty()).toBeDisabled();
     expect(buildButton()).toBeDisabled();
   });
 
@@ -336,7 +334,7 @@ describe('CreateRelease', () => {
     renderCreateRelease({ getAppStatus, updateAppStatus });
 
     await user.click(
-      await screen.findByRole('button', { name: textMock('app_create_release.app_status_change') }),
+      await screen.findByRole('button', { name: textMock('app_create_release.app_status_legend') }),
     );
     await user.click(
       screen.getByRole('radio', { name: textMock('app_create_release.app_status_completed') }),

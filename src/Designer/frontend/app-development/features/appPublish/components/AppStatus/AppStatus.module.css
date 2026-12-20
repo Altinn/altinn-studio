@@ -4,10 +4,8 @@
   gap: var(--ds-size-2);
 }
 
-.value {
-  display: flex;
-  align-items: center;
-  gap: var(--ds-size-4);
+.field .statusProperty {
+  padding-inline: 0;
 }
 
 .form {

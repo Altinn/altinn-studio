@@ -1,12 +1,6 @@
 import { useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  StudioButton,
-  StudioLabelAsParagraph,
-  StudioParagraph,
-  StudioSpinner,
-} from '@designer/components';
-import { PencilIcon } from '@designer/icons';
+import { StudioAlert, StudioParagraph, StudioProperty } from '@designer/components';
 import type { BuildAppStatus } from 'app-shared/types/AppStatus';
 import { appStatusTextKeys } from '../utils';
 import { AppStatusDialog } from './AppStatusDialog';
@@ -21,37 +15,20 @@ export function AppStatusField({ status, isLoading }: AppStatusFieldProps): Reac
   const { t } = useTranslation();
   const [isDialogOpen, setIsDialogOpen] = useState(false);
 
-  if (isLoading) {
-    return (
-      <div className={classes.field}>
-        <StudioLabelAsParagraph>{t('app_create_release.app_status_legend')}</StudioLabelAsParagraph>
-        <StudioSpinner aria-hidden data-size='sm' spinnerTitle={t('app_create_release.loading')} />
-      </div>
-    );
-  }
-
   return (
     <div className={classes.field}>
-      <StudioLabelAsParagraph>{t('app_create_release.app_status_legend')}</StudioLabelAsParagraph>
-      <div className={classes.value}>
-        <StudioParagraph>
-          {status ? t(appStatusTextKeys[status]) : t('app_create_release.app_status_not_set')}
-        </StudioParagraph>
-        <StudioButton
-          variant='secondary'
-          data-size='sm'
-          icon={<PencilIcon />}
-          onClick={() => setIsDialogOpen(true)}
-        >
-          {status
-            ? t('app_create_release.app_status_change')
-            : t('app_create_release.app_status_set')}
-        </StudioButton>
-      </div>
-      {!status && (
-        <StudioParagraph data-size='sm'>
-          {t('app_create_release.app_status_required')}
-        </StudioParagraph>
+      <StudioProperty.Button
+        property={t('app_create_release.app_status_legend')}
+        value={status && t(appStatusTextKeys[status])}
+        disabled={isLoading}
+        withoutNegativeMargin
+        className={classes.statusProperty}
+        onClick={() => setIsDialogOpen(true)}
+      />
+      {!isLoading && !status && (
+        <StudioAlert data-color='warning' data-size='sm'>
+          <StudioParagraph>{t('app_create_release.app_status_required')}</StudioParagraph>
+        </StudioAlert>
       )}
       <AppStatusDialog
         open={isDialogOpen}

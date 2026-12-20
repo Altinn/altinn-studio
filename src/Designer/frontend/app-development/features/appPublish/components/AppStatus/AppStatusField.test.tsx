@@ -31,7 +31,7 @@ describe('AppStatusField', () => {
     const user = userEvent.setup();
     renderAppStatusField('Completed');
 
-    await user.click(button('app_create_release.app_status_change'));
+    await user.click(button('app_create_release.app_status_legend'));
 
     expect(statusRadio('app_create_release.app_status_completed')).toBeChecked();
     expect(statusRadio('app_create_release.app_status_under_development')).not.toBeChecked();
@@ -42,7 +42,7 @@ describe('AppStatusField', () => {
     const updateAppStatus = vi.fn().mockResolvedValue({ status: 'Completed' });
     renderAppStatusField('UnderDevelopment', { updateAppStatus });
 
-    await user.click(button('app_create_release.app_status_change'));
+    await user.click(button('app_create_release.app_status_legend'));
     await user.click(statusRadio('app_create_release.app_status_completed'));
     await user.click(button('app_create_release.app_status_save'));
 
@@ -54,11 +54,24 @@ describe('AppStatusField', () => {
     const user = userEvent.setup();
     renderAppStatusField(undefined);
 
-    await user.click(button('app_create_release.app_status_set'));
+    await user.click(button('app_create_release.app_status_legend'));
 
     expect(button('app_create_release.app_status_save')).toBeDisabled();
     await user.click(statusRadio('app_create_release.app_status_under_development'));
     expect(button('app_create_release.app_status_save')).toBeEnabled();
+  });
+
+  it('cannot save the status the app already has', async () => {
+    const user = userEvent.setup();
+    renderAppStatusField('Completed');
+
+    await user.click(button('app_create_release.app_status_legend'));
+
+    expect(button('app_create_release.app_status_save')).toBeDisabled();
+    await user.click(statusRadio('app_create_release.app_status_under_development'));
+    expect(button('app_create_release.app_status_save')).toBeEnabled();
+    await user.click(statusRadio('app_create_release.app_status_completed'));
+    expect(button('app_create_release.app_status_save')).toBeDisabled();
   });
 
   it('does not save when the dialog is cancelled', async () => {
@@ -66,7 +79,7 @@ describe('AppStatusField', () => {
     const updateAppStatus = vi.fn();
     renderAppStatusField('UnderDevelopment', { updateAppStatus });
 
-    await user.click(button('app_create_release.app_status_change'));
+    await user.click(button('app_create_release.app_status_legend'));
     await user.click(statusRadio('app_create_release.app_status_completed'));
     await user.click(button('general.cancel'));
 
@@ -91,7 +104,7 @@ describe('AppStatusField', () => {
       });
       renderAppStatusField('UnderDevelopment', { updateAppStatus, getRepoDiff });
 
-      await user.click(button('app_create_release.app_status_change'));
+      await user.click(button('app_create_release.app_status_legend'));
       await user.click(statusRadio('app_create_release.app_status_completed'));
       await user.click(button('app_create_release.app_status_save'));
 
@@ -131,7 +144,7 @@ describe('AppStatusField', () => {
       .mockResolvedValue({ [appMetadataFilePath]: '@@ -1 +1 @@\n-{}\n+{ }' });
     renderAppStatusField('UnderDevelopment', { updateAppStatus, getRepoDiff });
 
-    await user.click(button('app_create_release.app_status_change'));
+    await user.click(button('app_create_release.app_status_legend'));
     await user.click(statusRadio('app_create_release.app_status_completed'));
     await user.click(button('app_create_release.app_status_save'));
 
