@@ -37,12 +37,9 @@ namespace Altinn.Studio.Designer.Controllers;
 [Route("designer/api/repos")]
 public class RepositoryController : ControllerBase
 {
-    private const int MaxPublishAttempts = 3;
-
     private readonly IGiteaClient _giteaClient;
     private readonly ISourceControl _sourceControl;
     private readonly IRepository _repository;
-    private readonly IHubContext<SyncHub, ISyncClient> _syncHub;
     private readonly IBranchService _branchService;
     private readonly IAppTemplateCatalog _appTemplateCatalog;
     private readonly IAppRepositorySearchService _appRepositorySearchService;
@@ -56,7 +53,6 @@ public class RepositoryController : ControllerBase
     /// <param name="giteaClient">the gitea client</param>
     /// <param name="sourceControl">the source control</param>
     /// <param name="repository">the repository control</param>
-    /// <param name="syncHub">websocket syncHub</param>
     /// <param name="branchService">the branch service</param>
     /// <param name="appTemplateCatalog">the available app scaffolds</param>
     /// <param name="appRepositorySearchService">the search for the repositories that hold apps</param>
@@ -64,7 +60,6 @@ public class RepositoryController : ControllerBase
         IGiteaClient giteaClient,
         ISourceControl sourceControl,
         IRepository repository,
-        IHubContext<SyncHub, ISyncClient> syncHub,
         IBranchService branchService,
         IAppTemplateCatalog appTemplateCatalog,
         IAppRepositorySearchService appRepositorySearchService
@@ -73,7 +68,6 @@ public class RepositoryController : ControllerBase
         _giteaClient = giteaClient;
         _sourceControl = sourceControl;
         _repository = repository;
-        _syncHub = syncHub;
         _branchService = branchService;
         _appTemplateCatalog = appTemplateCatalog;
         _appRepositorySearchService = appRepositorySearchService;
@@ -418,52 +412,11 @@ public class RepositoryController : ControllerBase
         }
         catch (LibGit2Sharp.NonFastForwardException)
         {
-            // Someone else pushed first. Combining puts the new commit on top of theirs and keeps the history
-            // linear, where pulling would add a merge commit.
+            // Someone else pushed first.
             string branchName = !string.IsNullOrWhiteSpace(commitInfo.BranchName)
                 ? commitInfo.BranchName
                 : _sourceControl.GetCurrentBranch(authenticatedContext).BranchName;
-            List<RepositoryContent> changedFiles = CombineAndPublish(authenticatedContext, branchName);
-            await NotifyFileSyncSuccesses(developer, changedFiles);
-        }
-    }
-
-    private List<RepositoryContent> CombineAndPublish(
-        AltinnAuthenticatedRepoEditingContext authenticatedContext,
-        string branchName
-    )
-    {
-        List<RepositoryContent> changedFiles = [];
-        for (int attempt = 1; ; attempt++)
-        {
-            CombineResult combineResult = _sourceControl.CombineWithRemoteBranch(authenticatedContext, branchName);
-            if (combineResult.HasConflicts)
-            {
-                throw new LibGit2Sharp.NonFastForwardException(
-                    $"Combining with remote branch '{branchName}' met conflicts."
-                );
-            }
-
-            changedFiles.AddRange(combineResult.ContentStatus);
-            try
-            {
-                _sourceControl.PublishBranch(authenticatedContext, branchName);
-                return changedFiles;
-            }
-            catch (LibGit2Sharp.NonFastForwardException) when (attempt < MaxPublishAttempts)
-            {
-                // Someone pushed again while this combined.
-            }
-        }
-    }
-
-    private async Task NotifyFileSyncSuccesses(string developer, IEnumerable<RepositoryContent> contentStatuses)
-    {
-        foreach (RepositoryContent repoContent in contentStatuses)
-        {
-            Source source = new(Path.GetFileName(repoContent.FilePath), repoContent.FilePath);
-            SyncSuccess syncSuccess = new(source);
-            await _syncHub.Clients.Group(developer).FileSyncSuccess(syncSuccess);
+            await _branchService.CombineWithRemoteAndPublish(authenticatedContext, branchName);
         }
     }
 

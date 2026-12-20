@@ -65,6 +65,20 @@ public class GitExceptionFilterAttribute : HandledExceptionFilterAttribute
             };
         }
 
+        if (context.Exception is Exceptions.SourceControl.OtherAppMetadataChangesException)
+        {
+            context.Result = new ObjectResult(
+                ProblemDetailsUtils.GenerateProblemDetails(
+                    context.Exception,
+                    GitErrorCodes.OtherAppMetadataChanges,
+                    HttpStatusCode.Conflict
+                )
+            )
+            {
+                StatusCode = (int)HttpStatusCode.Conflict,
+            };
+        }
+
         if (context.Exception is Exceptions.UncommittedChangesException uncommittedChangesException)
         {
             context.Result = new ObjectResult(uncommittedChangesException.ErrorDetails)
