@@ -143,13 +143,7 @@ def _add_app_name_text(destination: Path, app: str) -> None:
 
 def _write_studio_settings(destination: Path) -> None:
     """RepositoryService.CreateAltinnStudioSettings, serialized as AltinnGitRepository.SaveAltinnStudioSettings does."""
-    settings = {
-        "repoType": "App",
-        "imports": None,
-        "useNullableReferenceTypes": True,
-        "useRequiredForReferenceTypes": True,
-        "templates": [],
-    }
+    settings = {"repoType": "App", "imports": None, "useNullableReferenceTypes": True, "templates": []}
     _write_json(destination / ".altinnstudio" / "settings.json", settings)
 
 
