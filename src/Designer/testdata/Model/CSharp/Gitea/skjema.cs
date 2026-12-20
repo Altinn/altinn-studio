@@ -346,11 +346,10 @@ namespace Altinn.App.Models
     [JsonPropertyName("SamfunnskritiskBransje")]
     public string SamfunnskritiskBransje { get; set; }
 
-    [RegularExpression(@"^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[1-2][0-9]|3[0-1])$")]
-    [XmlElement("BenyttesFraDato", Order = 15, IsNullable = true)]
+    [XmlElement("BenyttesFraDato", Order = 15)]
     [JsonProperty("BenyttesFraDato")]
     [JsonPropertyName("BenyttesFraDato")]
-    public string BenyttesFraDato { get; set; }
+    public DateOnly? BenyttesFraDato { get; set; }
 
     [XmlElement("BekreftetRiktig", Order = 16)]
     [JsonProperty("BekreftetRiktig")]

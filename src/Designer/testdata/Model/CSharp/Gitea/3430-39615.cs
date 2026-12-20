@@ -245,14 +245,14 @@ namespace Altinn.App.Models
     [JsonPropertyName("regnskapsstart")]
     public RegnskapStartdato17103 regnskapsstart { get; set; }
 
-    public bool ShouldSerializeregnskapsstart() => regnskapsstart?.value is not null;
+    public bool ShouldSerializeregnskapsstart() => regnskapsstart?.valueNullable is not null;
 
     [XmlElement("regnskapsslutt", Order = 2)]
     [JsonProperty("regnskapsslutt")]
     [JsonPropertyName("regnskapsslutt")]
     public RegnskapAvslutningsdato17104 regnskapsslutt { get; set; }
 
-    public bool ShouldSerializeregnskapsslutt() => regnskapsslutt?.value is not null;
+    public bool ShouldSerializeregnskapsslutt() => regnskapsslutt?.valueNullable is not null;
 
     [XmlElement("regnskapsaar", Order = 3)]
     [JsonProperty("regnskapsaar")]
@@ -265,9 +265,23 @@ namespace Altinn.App.Models
 
   public class RegnskapStartdato17103
   {
-    [RegularExpression(@"^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[1-2][0-9]|3[0-1])$")]
-    [XmlText()]
-    public string value { get; set; }
+    [Required]
+    [XmlIgnore]
+    [JsonPropertyName("value")]
+    [JsonProperty(PropertyName = "value")]
+    public DateOnly? valueNullable { get; set; }
+
+    [XmlText]
+    [System.Text.Json.Serialization.JsonIgnore]
+    [Newtonsoft.Json.JsonIgnore]
+    public DateOnly value
+    {
+      get => valueNullable ?? default;
+      set
+      {
+        this.valueNullable = value;
+      }
+    }
 
     [XmlAttribute("orid")]
     [BindNever]
@@ -277,9 +291,23 @@ namespace Altinn.App.Models
 
   public class RegnskapAvslutningsdato17104
   {
-    [RegularExpression(@"^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[1-2][0-9]|3[0-1])$")]
-    [XmlText()]
-    public string value { get; set; }
+    [Required]
+    [XmlIgnore]
+    [JsonPropertyName("value")]
+    [JsonProperty(PropertyName = "value")]
+    public DateOnly? valueNullable { get; set; }
+
+    [XmlText]
+    [System.Text.Json.Serialization.JsonIgnore]
+    [Newtonsoft.Json.JsonIgnore]
+    public DateOnly value
+    {
+      get => valueNullable ?? default;
+      set
+      {
+        this.valueNullable = value;
+      }
+    }
 
     [XmlAttribute("orid")]
     [BindNever]
@@ -512,7 +540,7 @@ namespace Altinn.App.Models
     [JsonPropertyName("fastsettelsesdato")]
     public RegnskapFastsettelseDato17105 fastsettelsesdato { get; set; }
 
-    public bool ShouldSerializefastsettelsesdato() => fastsettelsesdato?.value is not null;
+    public bool ShouldSerializefastsettelsesdato() => fastsettelsesdato?.valueNullable is not null;
 
     [XmlElement("bekreftendeSelskapsrepresentant", Order = 2)]
     [JsonProperty("bekreftendeSelskapsrepresentant")]
@@ -525,9 +553,23 @@ namespace Altinn.App.Models
 
   public class RegnskapFastsettelseDato17105
   {
-    [RegularExpression(@"^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[1-2][0-9]|3[0-1])$")]
-    [XmlText()]
-    public string value { get; set; }
+    [Required]
+    [XmlIgnore]
+    [JsonPropertyName("value")]
+    [JsonProperty(PropertyName = "value")]
+    public DateOnly? valueNullable { get; set; }
+
+    [XmlText]
+    [System.Text.Json.Serialization.JsonIgnore]
+    [Newtonsoft.Json.JsonIgnore]
+    public DateOnly value
+    {
+      get => valueNullable ?? default;
+      set
+      {
+        this.valueNullable = value;
+      }
+    }
 
     [XmlAttribute("orid")]
     [BindNever]

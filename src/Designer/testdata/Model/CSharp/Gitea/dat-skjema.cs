@@ -211,11 +211,10 @@ namespace Altinn.App.Models
     [JsonPropertyName("BekreftRiktig")]
     public bool? BekreftRiktig { get; set; }
 
-    [RegularExpression(@"^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[1-2][0-9]|3[0-1])$")]
-    [XmlElement("AnsatteInnen", Order = 4, IsNullable = true)]
+    [XmlElement("AnsatteInnen", Order = 4)]
     [JsonProperty("AnsatteInnen")]
     [JsonPropertyName("AnsatteInnen")]
-    public string AnsatteInnen { get; set; }
+    public DateOnly? AnsatteInnen { get; set; }
 
     [XmlElement("FastRepresentant", Order = 5)]
     [JsonProperty("FastRepresentant")]

@@ -255,11 +255,12 @@ namespace Altinn.App.Models
     [JsonPropertyName("foedselsEllerDNummer")]
     public string foedselsEllerDNummer { get; set; }
 
-    [RegularExpression(@"^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[1-2][0-9]|3[0-1])$")]
     [XmlElement("foedselsdato", Order = 4)]
     [JsonProperty("foedselsdato")]
     [JsonPropertyName("foedselsdato")]
-    public string foedselsdato { get; set; }
+    public DateOnly? foedselsdato { get; set; }
+
+    public bool ShouldSerializefoedselsdato() => foedselsdato.HasValue;
 
     [XmlElement("fulltNavn", Order = 5)]
     [JsonProperty("fulltNavn")]
@@ -589,12 +590,11 @@ namespace Altinn.App.Models
 
     public bool ShouldSerializeAltinnRowId() => AltinnRowId != default;
 
-    [RegularExpression(@"^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[1-2][0-9]|3[0-1])$")]
     [XmlElement("foedselsdato", Order = 1)]
     [JsonProperty("foedselsdato")]
     [JsonPropertyName("foedselsdato")]
-    [Required(AllowEmptyStrings = true)]
-    public string foedselsdato { get; set; }
+    [Required]
+    public DateOnly? foedselsdato { get; set; }
 
     [XmlElement("fulltNavn", Order = 2)]
     [JsonProperty("fulltNavn")]

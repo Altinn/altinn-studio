@@ -22,6 +22,9 @@ public class DataModelGeneratorOptionsTests
 
         Assert.Equal(useNullableReferenceTypes, options.UseNullableReferenceTypes);
         Assert.Equal(enforceRequiredReferenceTypes, options.EnforceRequiredReferenceTypes);
+        // Version 2 also brings DateOnly and nullable value type attributes.
+        Assert.Equal(enforceRequiredReferenceTypes, options.UseDateOnlyForDates);
+        Assert.Equal(enforceRequiredReferenceTypes, options.UseNullableValueTypeAttributes);
     }
 
     [Fact]

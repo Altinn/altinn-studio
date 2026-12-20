@@ -1,10 +1,8 @@
 using System;
 using System.Collections.Generic;
-using System.ComponentModel.DataAnnotations;
 using System.IO;
 using System.Linq;
 using System.Reflection;
-using Basic.Reference.Assemblies;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Emit;
@@ -14,6 +12,25 @@ namespace Altinn.Studio.DataModeling.Converter.Csharp;
 
 public static class Compiler
 {
+    // The assemblies of the runtime Designer runs on, so that MVC's version matches the runtime's. .NET Standard 2.0
+    // reference assemblies lack DateOnly, which generated models use for xs:date.
+    private static readonly Lazy<MetadataReference[]> s_references = new(() =>
+    {
+        string[] runtimeAssemblies = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") ?? string.Empty).Split(
+            Path.PathSeparator,
+            StringSplitOptions.RemoveEmptyEntries
+        );
+        string[] prefixes = ["System.", "Microsoft.AspNetCore.", "Microsoft.Extensions.", "netstandard", "mscorlib"];
+        return runtimeAssemblies
+            .Where(path => prefixes.Any(prefix => Path.GetFileName(path).StartsWith(prefix, StringComparison.Ordinal)))
+            .Append(typeof(object).Assembly.Location)
+            .Append(typeof(Microsoft.AspNetCore.Mvc.ModelBinding.BindNeverAttribute).Assembly.Location)
+            .Append(typeof(Newtonsoft.Json.JsonPropertyAttribute).Assembly.Location)
+            .Distinct(StringComparer.Ordinal)
+            .Select(path => (MetadataReference)MetadataReference.CreateFromFile(path))
+            .ToArray();
+    });
+
     /// <summary>
     /// Try to compile csharp class from generated csharp code as string
     /// </summary>
@@ -27,21 +44,7 @@ public static class Compiler
         var compilation = CSharpCompilation
             .Create(Guid.NewGuid().ToString())
             .WithOptions(new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary))
-            .WithReferenceAssemblies(ReferenceAssemblyKind.NetStandard20)
-            .AddReferences(
-                MetadataReference.CreateFromFile(
-                    typeof(Microsoft.AspNetCore.Mvc.ModelBinding.BindNeverAttribute).GetTypeInfo().Assembly.Location
-                )
-            )
-            .AddReferences(
-                MetadataReference.CreateFromFile(
-                    typeof(Newtonsoft.Json.JsonPropertyAttribute).GetTypeInfo().Assembly.Location
-                )
-            )
-            .AddReferences(
-                MetadataReference.CreateFromFile(typeof(System.Text.Json.JsonElement).GetTypeInfo().Assembly.Location)
-            )
-            .AddReferences(MetadataReference.CreateFromFile(typeof(RangeAttribute).GetTypeInfo().Assembly.Location))
+            .AddReferences(s_references.Value)
             .AddSyntaxTrees(syntaxTree);
 
         Assembly assembly;

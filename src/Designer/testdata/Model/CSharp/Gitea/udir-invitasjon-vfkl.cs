@@ -76,12 +76,11 @@ namespace Altinn.App.Models
     [Required(AllowEmptyStrings = true)]
     public string gruppeVurderingsID { get; set; }
 
-    [RegularExpression(@"^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[1-2][0-9]|3[0-1])$")]
     [XmlElement("VurderingsFrist", Order = 11)]
     [JsonProperty("VurderingsFrist")]
     [JsonPropertyName("VurderingsFrist")]
-    [Required(AllowEmptyStrings = true)]
-    public string VurderingsFrist { get; set; }
+    [Required]
+    public DateOnly? VurderingsFrist { get; set; }
 
     [XmlElement("MottakerEposter", Order = 12)]
     [JsonProperty("MottakerEposter")]

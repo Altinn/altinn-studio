@@ -182,9 +182,9 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
     )
     {
         string nullableReference = options.UseNullableReferenceTypes ? "?" : string.Empty;
-        (string dataType, bool isValueType) = GetPropertyType(element.XsdValueType);
+        (string dataType, bool isValueType) = GetPropertyType(element.XsdValueType, options);
 
-        WriteRestrictionAnnotations(classBuilder, element);
+        WriteRestrictionAnnotations(classBuilder, element, options);
 
         // [XmlText] properties can't be nullable value types, so we need a hack so that they behave as if nullable works.
         if (_generationSettings.XmlTextValueNullableHack && element.IsTagContent && isValueType)
@@ -282,7 +282,7 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
     )
     {
         var nullableReference = options.UseNullableReferenceTypes ? "?" : string.Empty;
-        WriteRestrictionAnnotations(classBuilder, element);
+        WriteRestrictionAnnotations(classBuilder, element, options);
         elementOrder += 1;
         AddXmlElementAnnotation(element, classBuilder, elementOrder, element.Nillable ?? false);
 
@@ -297,7 +297,7 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
         {
             try
             {
-                (dataType, _) = GetPropertyType(element.XsdValueType);
+                (dataType, _) = GetPropertyType(element.XsdValueType, options);
                 primitiveType = true;
             }
             catch (NotImplementedException)
@@ -338,7 +338,7 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
 
             if (HasShouldSerializeForTagContent(element, modelMetadata))
             {
-                AddShouldSerializeForTagContent(element, classBuilder, modelMetadata);
+                AddShouldSerializeForTagContent(element, classBuilder, modelMetadata, options);
             }
         }
 
@@ -392,7 +392,8 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
     private void AddShouldSerializeForTagContent(
         ElementMetadata element,
         StringBuilder classBuilder,
-        ModelMetadata modelMetadata
+        ModelMetadata modelMetadata,
+        DataModelGeneratorOptions options
     )
     {
         var taggedContentChild = modelMetadata.Elements.Values.Single(metadata =>
@@ -401,7 +402,7 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
         var value =
             _generationSettings.XmlTextValueNullableHack
             && taggedContentChild.XsdValueType.HasValue
-            && GetPropertyType(taggedContentChild.XsdValueType).IsValueType
+            && GetPropertyType(taggedContentChild.XsdValueType, options).IsValueType
                 ? "valueNullable is not null"
                 : "value is not null";
 
@@ -416,16 +417,31 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
         DataModelGeneratorOptions options
     )
     {
+        // XmlSerializer can't write a nullable value type as an attribute. Without the nullable workaround below, a
+        // date attribute stays a string, so that a missing date isn't written as 0001-01-01. A fixed date stays a
+        // string too, since its value is written as a literal.
+        if (!options.UseNullableValueTypeAttributes || element.FixedValue != null)
+        {
+            options = options with { UseDateOnlyForDates = false };
+        }
+
         string nullableReference = options.UseNullableReferenceTypes ? "?" : string.Empty;
         string dataType = "string";
         bool isValueType = false;
         if (element.XsdValueType != null)
         {
-            (dataType, isValueType) = GetPropertyType(element.XsdValueType.Value);
+            (dataType, isValueType) = GetPropertyType(element.XsdValueType.Value, options);
         }
 
-        WriteRestrictionAnnotations(classBuilder, element);
-        classBuilder.AppendLine(Indent(2) + "[XmlAttribute(\"" + element.XName + "\")]");
+        bool nullableValueTypeAttribute =
+            isValueType && element.FixedValue == null && options.UseNullableValueTypeAttributes;
+
+        WriteRestrictionAnnotations(classBuilder, element, options);
+        if (!nullableValueTypeAttribute)
+        {
+            classBuilder.AppendLine(Indent(2) + "[XmlAttribute(\"" + element.XName + "\")]");
+        }
+
         if (element.FixedValue != null)
         {
             // This value is fixed so model will ignore any values posted from use. Bind Never prevents MVC Binding
@@ -456,10 +472,46 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
             {
                 classBuilder.AppendLine(Indent(2) + RequiredAnnotation(isValueType));
             }
+
+            if (nullableValueTypeAttribute)
+            {
+                WriteNullableValueTypeAttribute(classBuilder, element, dataType);
+                return;
+            }
+
             classBuilder.AppendLine(
                 $"{Indent(2)}public {dataType}{nullableReference} {element.Name} {{ get; set; }}\n"
             );
         }
+    }
+
+    /// <summary>
+    /// XmlSerializer can't write a nullable value type as an attribute, so the nullable property that JSON and
+    /// validation use is hidden from XML, and a property of the value type carries the attribute. The Specified
+    /// property leaves the attribute out when the value is null. ShouldSerialize would work for XmlSerializer too,
+    /// but ObjectUtils.PrepareModelForXmlStorage in the app sets a property whose ShouldSerialize method returns false
+    /// to its default, which would turn a missing value into 0.
+    /// </summary>
+    private void WriteNullableValueTypeAttribute(StringBuilder classBuilder, ElementMetadata element, string dataType)
+    {
+        string xmlProperty = element.Name + "XmlValue";
+        classBuilder.AppendLine(Indent(2) + "[XmlIgnore]");
+        classBuilder.AppendLine($"{Indent(2)}public {dataType}? {element.Name} {{ get; set; }}");
+        classBuilder.AppendLine();
+        classBuilder.AppendLine(Indent(2) + "[XmlAttribute(\"" + element.XName + "\")]");
+        classBuilder.AppendLine(Indent(2) + "[System.Text.Json.Serialization.JsonIgnore]");
+        classBuilder.AppendLine(Indent(2) + "[Newtonsoft.Json.JsonIgnore]");
+        classBuilder.AppendLine(
+            $"{Indent(2)}public {dataType} {xmlProperty} {{ get => {element.Name} ?? default; set => {element.Name} = value; }}"
+        );
+        classBuilder.AppendLine();
+        classBuilder.AppendLine(Indent(2) + "[XmlIgnore]");
+        classBuilder.AppendLine(Indent(2) + "[System.Text.Json.Serialization.JsonIgnore]");
+        classBuilder.AppendLine(Indent(2) + "[Newtonsoft.Json.JsonIgnore]");
+        classBuilder.AppendLine(
+            $"{Indent(2)}public bool {xmlProperty}Specified {{ get => {element.Name}.HasValue; set {{ }} }}"
+        );
+        classBuilder.AppendLine();
     }
 
     /// <summary>
@@ -482,7 +534,11 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
     private static string RequiredAnnotation(bool isValueType) =>
         isValueType ? "[Required]" : "[Required(AllowEmptyStrings = true)]";
 
-    private void WriteRestrictionAnnotations(StringBuilder classBuilder, ElementMetadata element)
+    private void WriteRestrictionAnnotations(
+        StringBuilder classBuilder,
+        ElementMetadata element,
+        DataModelGeneratorOptions options
+    )
     {
         string errorMessage = string.Empty;
 
@@ -491,11 +547,23 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
             errorMessage = ", ErrorMessage = \"" + element.Texts[TextCategoryType.Error.ToString()] + "\"";
         }
 
-        WriteRestrictions(classBuilder, element, errorMessage, out bool hasRange);
+        // A DateOnly is its own validation of the date, and range and pattern annotations would read it as a string
+        // in the current culture.
+        bool isDateOnly = element.XsdValueType == BaseValueType.Date && options.UseDateOnlyForDates;
+        bool hasRange = false;
+        if (!isDateOnly)
+        {
+            WriteRestrictions(classBuilder, element, errorMessage, out hasRange);
+        }
 
         if (element.IsReadOnly)
         {
             classBuilder.AppendLine(Indent(2) + "[BindNever]");
+        }
+
+        if (isDateOnly)
+        {
+            return;
         }
 
         if (!element.XsdValueType.HasValue || hasRange)
@@ -713,8 +781,16 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
             _ => throw new CsharpGenerationException("Unsupported range for type: " + type),
         };
 
-    private static (string DataType, bool IsValueType) GetPropertyType(BaseValueType? typeName)
+    private static (string DataType, bool IsValueType) GetPropertyType(
+        BaseValueType? typeName,
+        DataModelGeneratorOptions options
+    )
     {
+        if (typeName == BaseValueType.Date && options.UseDateOnlyForDates)
+        {
+            return ("DateOnly", true);
+        }
+
         return typeName switch
         {
             BaseValueType.String

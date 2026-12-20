@@ -61,12 +61,11 @@ namespace Altinn.App.Models
 
     public bool ShouldSerializedepth() => depth.HasValue;
 
-    [RegularExpression(@"^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[1-2][0-9]|3[0-1])$")]
     [XmlElement("sampledate", Order = 8)]
     [JsonProperty("sampledate")]
     [JsonPropertyName("sampledate")]
-    [Required(AllowEmptyStrings = true)]
-    public string sampledate { get; set; }
+    [Required]
+    public DateOnly? sampledate { get; set; }
 
     [RegularExpression(@"^[\-\u2212]?[0-9]+(?:[.,]0+)?$")]
     [Range(Double.MinValue,Double.MaxValue)]

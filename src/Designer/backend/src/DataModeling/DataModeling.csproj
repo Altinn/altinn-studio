@@ -22,7 +22,6 @@
   </ItemGroup>
 
   <ItemGroup>
-      <PackageReference Include="Basic.Reference.Assemblies" />
       <PackageReference Include="JsonSchema.Net" />
       <PackageReference Include="Microsoft.AspNetCore.Mvc.NewtonsoftJson" />
       <PackageReference Include="Microsoft.CodeAnalysis.Common" />

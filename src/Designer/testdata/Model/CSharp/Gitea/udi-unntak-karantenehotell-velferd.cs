@@ -87,12 +87,11 @@ namespace Altinn.App.Models
     [Required(AllowEmptyStrings = true)]
     public string etternavn { get; set; }
 
-    [RegularExpression(@"^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[1-2][0-9]|3[0-1])$")]
     [XmlElement("fodselsdato", Order = 4)]
     [JsonProperty("fodselsdato")]
     [JsonPropertyName("fodselsdato")]
-    [Required(AllowEmptyStrings = true)]
-    public string fodselsdato { get; set; }
+    [Required]
+    public DateOnly? fodselsdato { get; set; }
 
     [RegularExpression(@"[0-9]{11}")]
     [XmlElement("personnummer", Order = 5)]
@@ -227,12 +226,11 @@ namespace Altinn.App.Models
 
   public class OmReisenTilNorge
   {
-    [RegularExpression(@"^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[1-2][0-9]|3[0-1])$")]
     [XmlElement("ankomstdato", Order = 1)]
     [JsonProperty("ankomstdato")]
     [JsonPropertyName("ankomstdato")]
-    [Required(AllowEmptyStrings = true)]
-    public string ankomstdato { get; set; }
+    [Required]
+    public DateOnly? ankomstdato { get; set; }
 
     [XmlElement("landOppholdtI", Order = 2)]
     [JsonProperty("landOppholdtI")]

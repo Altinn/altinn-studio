@@ -331,6 +331,87 @@ public class CsharpEnd2EndGenerationTests : CsharpModelConversionTestsBase<Cshar
     }
 
     [Theory]
+    [InlineData("Root", "requiredDate", 1, typeof(string))]
+    [InlineData("Root", "requiredDate", 2, typeof(DateOnly?))]
+    [InlineData("Root", "optionalDate", 2, typeof(DateOnly?))]
+    [InlineData("DateText", "valueNullable", 2, typeof(DateOnly?))]
+    [InlineData("DateText", "value", 2, typeof(DateOnly))]
+    [InlineData("Root", "dateAttribute", 1, typeof(string))]
+    [InlineData("Root", "dateAttribute", 2, typeof(DateOnly?))]
+    // Before version 2, an attribute of a value type is not nullable.
+    [InlineData("Root", "countAttribute", 1, typeof(int))]
+    [InlineData("Root", "countAttribute", 2, typeof(int?))]
+    public void Convert_Date_IsDateOnlyFromVersion2(
+        string className,
+        string propertyName,
+        int generatorVersion,
+        Type expectedType
+    )
+    {
+        Given
+            .That.XsdSchemaLoaded("Model/XmlSchema/General/Dates.xsd")
+            .When.LoadedXsdSchemaConvertedToJsonSchema()
+            .And.ConvertedJsonSchemaConvertedToModelMetadata()
+            .And.ModelMetadataConvertedToCsharpClass(generatorVersion)
+            .And.CSharpClassesCompiledToAssembly();
+
+        PropertyInfo property = CompiledAssembly
+            .GetTypes()
+            .Single(type => type.Name == className)
+            .GetProperty(propertyName);
+
+        Assert.NotNull(property);
+        Assert.Equal(expectedType, property.PropertyType);
+        bool isDate = propertyName != "countAttribute";
+        Assert.Equal(
+            isDate && expectedType == typeof(string),
+            property.GetCustomAttribute<RegularExpressionAttribute>() is not null
+        );
+    }
+
+    // XmlSerializer reads and writes DateOnly as xs:date.
+    [Fact]
+    public void Convert_Date_RoundTripsThroughXml()
+    {
+        Given
+            .That.XsdSchemaLoaded("Model/XmlSchema/General/Dates.xsd")
+            .When.LoadedXsdSchemaConvertedToJsonSchema()
+            .And.ConvertedJsonSchemaConvertedToModelMetadata()
+            .And.ModelMetadataConvertedToCsharpClass(generatorVersion: 2)
+            .And.CSharpClassesCompiledToAssembly();
+
+        const string xml =
+            "<Root dateAttribute=\"2024-02-29\"><requiredDate>2024-05-17</requiredDate>"
+            + "<dateText orid=\"1234\">1999-12-31</dateText></Root>";
+        Type rootType = CompiledAssembly.GetTypes().Single(type => type.Name == "Root");
+        var serializer = new XmlSerializer(rootType);
+        object root = serializer.Deserialize(new StringReader(xml));
+
+        Assert.Equal(new DateOnly(2024, 5, 17), GetValue(root, "requiredDate"));
+        Assert.Null(GetValue(root, "optionalDate"));
+        Assert.Equal(new DateOnly(2024, 2, 29), GetValue(root, "dateAttribute"));
+        Assert.Null(GetValue(root, "countAttribute"));
+        Assert.Equal(new DateOnly(1999, 12, 31), GetValue(GetValue(root, "dateText"), "valueNullable"));
+
+        var written = new StringWriter();
+        serializer.Serialize(written, root);
+        Assert.Contains("<requiredDate>2024-05-17</requiredDate>", written.ToString());
+        Assert.Contains("dateAttribute=\"2024-02-29\"", written.ToString());
+        Assert.Contains(">1999-12-31</dateText>", written.ToString());
+        Assert.DoesNotContain("countAttribute", written.ToString());
+        Assert.DoesNotContain("optionalDate", written.ToString());
+
+        // JSON has the nullable property under the attribute's name, and nothing of the XML workaround.
+        string json = System.Text.Json.JsonSerializer.Serialize(
+            root,
+            new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)
+        );
+        Assert.Contains("\"dateAttribute\":\"2024-02-29\"", json);
+        Assert.Contains("\"countAttribute\":null", json);
+        Assert.DoesNotContain("XmlValue", json);
+    }
+
+    [Theory]
     [ClassData(typeof(CSharpE2ERestrictionsTestData))]
     public void Convert_CSharpClass_ShouldContainRestriction(
         string xsdSchemaPath,
