@@ -5,6 +5,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
+using Altinn.Studio.DataModeling.Converter.Csharp;
 using Altinn.Studio.Designer.Filters;
 using Altinn.Studio.Designer.Filters.DataModeling;
 using Altinn.Studio.Designer.Models;
@@ -106,9 +107,31 @@ public class GenerateDatamodelTests
     }
 
     [Theory]
+    [InlineData(0, "#nullable disable", false)]
+    [InlineData(1, "#nullable enable", false)]
+    [InlineData(2, "#nullable enable", true)]
+    public async Task GenerateDatamodel_GeneratorVersion_GivesTheOutputOfTheVersion(
+        int dataModelGeneratorVersion,
+        string expectedDirective,
+        bool expectRequiredStrings
+    )
+    {
+        using HttpResponseMessage response = await PostGenerate(
+            NewModelName,
+            NewModelJsonSchema,
+            dataModelGeneratorVersion: dataModelGeneratorVersion
+        );
+
+        string csharpClasses = (await ReadGeneratedDatamodel(response)).CsharpClasses;
+        Assert.Contains(expectedDirective, csharpClasses);
+        Assert.Equal(expectRequiredStrings, csharpClasses.Contains("[Required(AllowEmptyStrings = true)]"));
+    }
+
+    // An assistant from before generator versions sends only useNullableReferenceTypes.
+    [Theory]
     [InlineData(true, "#nullable enable")]
     [InlineData(false, "#nullable disable")]
-    public async Task GenerateDatamodel_UseNullableReferenceTypes_SetsTheNullableContextOfTheClass(
+    public async Task GenerateDatamodel_WithoutGeneratorVersion_FollowsUseNullableReferenceTypes(
         bool useNullableReferenceTypes,
         string expectedDirective
     )
@@ -116,30 +139,13 @@ public class GenerateDatamodelTests
         using HttpResponseMessage response = await PostGenerate(
             NewModelName,
             NewModelJsonSchema,
-            useNullableReferenceTypes: useNullableReferenceTypes
+            useNullableReferenceTypes: useNullableReferenceTypes,
+            dataModelGeneratorVersion: null
         );
 
-        Assert.Contains(expectedDirective, (await ReadGeneratedDatamodel(response)).CsharpClasses);
-    }
-
-    [Theory]
-    [InlineData(true, true)]
-    [InlineData(false, false)]
-    public async Task GenerateDatamodel_UseRequiredForReferenceTypes_AddsRequiredToRequiredStrings(
-        bool useRequiredForReferenceTypes,
-        bool expectRequired
-    )
-    {
-        using HttpResponseMessage response = await PostGenerate(
-            NewModelName,
-            NewModelJsonSchema,
-            useRequiredForReferenceTypes: useRequiredForReferenceTypes
-        );
-
-        Assert.Equal(
-            expectRequired,
-            (await ReadGeneratedDatamodel(response)).CsharpClasses.Contains("[Required(AllowEmptyStrings = true)]")
-        );
+        string csharpClasses = (await ReadGeneratedDatamodel(response)).CsharpClasses;
+        Assert.Contains(expectedDirective, csharpClasses);
+        Assert.DoesNotContain("[Required(AllowEmptyStrings = true)]", csharpClasses);
     }
 
     [Theory]
@@ -278,7 +284,7 @@ public class GenerateDatamodelTests
         string modelName,
         string jsonSchema,
         bool useNullableReferenceTypes = false,
-        bool useRequiredForReferenceTypes = true,
+        int? dataModelGeneratorVersion = DataModelGeneratorOptions.LatestVersion,
         bool isV9OrNewer = false,
         HttpClient client = null,
         JsonNode applicationMetadata = null
@@ -291,7 +297,7 @@ public class GenerateDatamodelTests
                 schema = JsonNode.Parse(jsonSchema),
                 applicationMetadata = applicationMetadata ?? JsonNode.Parse(ApplicationMetadata),
                 useNullableReferenceTypes,
-                useRequiredForReferenceTypes,
+                dataModelGeneratorVersion,
                 isV9OrNewer,
             },
             JsonSerializerOptions

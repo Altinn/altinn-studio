@@ -104,14 +104,29 @@ public class AltinnGitRepositoryTests
         Assert.Equal(AltinnRepositoryType.Datamodels, await altinnGitRepository.GetRepositoryType());
     }
 
-    [Fact]
-    public async Task GetAltinnStudioSettings_SettingsWithoutUseRequiredForReferenceTypes_IsFalse()
+    // Settings from before generator versions get the version that matches useNullableReferenceTypes, which the
+    // version replaces in the file.
+    [Theory]
+    [InlineData("{\"repoType\": \"App\"}", 0)]
+    [InlineData("{\"repoType\": \"App\", \"useNullableReferenceTypes\": false}", 0)]
+    [InlineData("{\"repoType\": \"App\", \"useNullableReferenceTypes\": true}", 1)]
+    [InlineData("{\"repoType\": \"App\", \"useNullableReferenceTypes\": true, \"dataModelGeneratorVersion\": 2}", 2)]
+    public async Task GetAltinnStudioSettings_SettingsWithoutGeneratorVersion_GetsTheMatchingVersion(
+        string settingsJson,
+        int expectedVersion
+    )
     {
         var org = "ttd";
         var developer = "testUser";
         var targetRepository = TestDataHelper.GenerateTestRepoName();
 
         await TestDataHelper.CopyRepositoryForTest(org, "xyz-datamodels", developer, targetRepository);
+        string settingsPath = Path.Combine(
+            TestDataHelper.GetTestDataRepositoryDirectory(org, targetRepository, developer),
+            ".altinnstudio",
+            "settings.json"
+        );
+        await File.WriteAllTextAsync(settingsPath, settingsJson);
 
         try
         {
@@ -119,7 +134,10 @@ public class AltinnGitRepositoryTests
 
             AltinnStudioSettings settings = await altinnGitRepository.GetAltinnStudioSettings();
 
-            Assert.False(settings.UseRequiredForReferenceTypes);
+            Assert.Equal(expectedVersion, settings.DataModelGeneratorVersion);
+            string savedJson = await File.ReadAllTextAsync(settingsPath);
+            Assert.Contains($"\"dataModelGeneratorVersion\": {expectedVersion}", savedJson);
+            Assert.DoesNotContain("useNullableReferenceTypes", savedJson);
         }
         finally
         {

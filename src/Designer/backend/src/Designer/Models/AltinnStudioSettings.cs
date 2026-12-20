@@ -1,6 +1,7 @@
 #nullable disable
 using System.Collections.Generic;
 using System.Text.Json.Serialization;
+using Altinn.Studio.DataModeling.Converter.Csharp;
 using Altinn.Studio.Designer.Enums;
 
 namespace Altinn.Studio.Designer.Models;
@@ -20,18 +21,21 @@ public class AltinnStudioSettings
     public ImportedResources Imports { get; set; }
 
     /// <summary>
-    /// Toggle nullable for reference types.
+    /// The version of the generator that makes C# models from the app's data models. See
+    /// <see cref="DataModelGeneratorOptions"/>. New apps get the latest version. When Designer reads settings without
+    /// a version, it replaces the <c>useNullableReferenceTypes</c> setting of earlier apps with the version that
+    /// matches it, so regenerating their models changes nothing.
     /// </summary>
-    [JsonPropertyName("useNullableReferenceTypes")]
-    public bool UseNullableReferenceTypes { get; set; }
+    [JsonPropertyName("dataModelGeneratorVersion")]
+    public int? DataModelGeneratorVersion { get; set; }
 
     /// <summary>
-    /// Enforce required strings, objects and lists in generated C# models: [Required] on strings and objects, required
-    /// objects created with their parent, and [MinLength] for a list's minOccurs. Value types always get [Required]. Apps created before this setting existed get false, so that regenerating their
-    /// models doesn't add validation errors.
+    /// The generator options of <see cref="DataModelGeneratorVersion"/>.
     /// </summary>
-    [JsonPropertyName("useRequiredForReferenceTypes")]
-    public bool UseRequiredForReferenceTypes { get; set; }
+    public DataModelGeneratorOptions GetDataModelGeneratorOptions() =>
+        DataModelGeneratorOptions.FromVersionNumber(
+            DataModelGeneratorVersion ?? DataModelGeneratorOptions.VersionWithoutVersionSetting(false)
+        );
 
     /// <summary>
     /// The list of custom templates used to create this application.

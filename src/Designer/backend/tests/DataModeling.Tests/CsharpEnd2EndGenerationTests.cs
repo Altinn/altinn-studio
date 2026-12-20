@@ -40,8 +40,8 @@ public class CsharpEnd2EndGenerationTests : CsharpModelConversionTestsBase<Cshar
         And.GeneratedClassesShouldBeEquivalentToExpected(expectedCsharpClassPath);
     }
 
-    // Apps created before useRequiredForReferenceTypes existed get the same models as before: the expected models
-    // without the annotations and initializers for required strings, objects and lists.
+    // Apps with a generator version before 2 get the same models as before: the expected models without the
+    // annotations and initializers for required strings, objects and lists.
     [Theory]
     [InlineData("Model/XmlSchema/Gitea/bokskjema.xsd", "Model/CSharp/Gitea/bokskjema.cs")]
     [InlineData(
@@ -49,7 +49,7 @@ public class CsharpEnd2EndGenerationTests : CsharpModelConversionTestsBase<Cshar
         "Model/CSharp/Gitea/dihe-redusert-foreldrebetaling-bhg.cs"
     )]
     [InlineData("Model/XmlSchema/Gitea/udir-vfkl.xsd", "Model/CSharp/Gitea/udir-vfkl.cs")]
-    public void Convert_FromXsdWithoutRequiredForReferenceTypes_EqualsExpectedWithoutThem(
+    public void Convert_FromXsdWithVersion1_EqualsExpectedWithoutRequiredReferenceTypes(
         string xsdSchemaPath,
         string expectedCsharpClassPath
     )
@@ -62,7 +62,7 @@ public class CsharpEnd2EndGenerationTests : CsharpModelConversionTestsBase<Cshar
             .That.XsdSchemaLoaded(xsdSchemaPath)
             .When.LoadedXsdSchemaConvertedToJsonSchema()
             .And.ConvertedJsonSchemaConvertedToModelMetadata()
-            .And.ModelMetadataConvertedToCsharpClass(useRequiredForReferenceTypes: false)
+            .And.ModelMetadataConvertedToCsharpClass(generatorVersion: 1)
             .And.CSharpClassesCompiledToAssembly();
 
         Assert.DoesNotContain("AllowEmptyStrings", CSharpClasses);
@@ -91,30 +91,30 @@ public class CsharpEnd2EndGenerationTests : CsharpModelConversionTestsBase<Cshar
 
     // enum, max/min exclusive, fractions are ignored in c# class.
     [Theory]
-    [InlineData("Root", "requiredString", false, false)]
-    [InlineData("Root", "requiredString", true, true)]
-    [InlineData("Root", "requiredAttribute", false, false)]
-    [InlineData("Root", "requiredAttribute", true, true)]
+    [InlineData("Root", "requiredString", 1, false)]
+    [InlineData("Root", "requiredString", 2, true)]
+    [InlineData("Root", "requiredAttribute", 1, false)]
+    [InlineData("Root", "requiredAttribute", 2, true)]
     // Empty text reaches validation as null, so [Required] on text would reject empty text that the XSD allows.
-    [InlineData("TextContent", "value", false, false)]
-    [InlineData("TextContent", "value", true, false)]
+    [InlineData("TextContent", "value", 1, false)]
+    [InlineData("TextContent", "value", 2, false)]
     // Empty text breaks a minLength, and a type without a ShouldSerialize method is always in the XML.
-    [InlineData("MinLengthText", "value", false, false)]
-    [InlineData("MinLengthText", "value", true, true)]
-    [InlineData("Root", "requiredTextContent", true, true)]
-    [InlineData("Root", "optionalString", true, false)]
-    [InlineData("Root", "optionalAttribute", true, false)]
-    [InlineData("Root", "requiredInt", false, true)]
-    [InlineData("Root", "requiredInt", true, true)]
-    [InlineData("Root", "requiredObject", false, false)]
-    [InlineData("Root", "requiredObject", true, true)]
-    [InlineData("Root", "optionalObject", true, false)]
-    [InlineData("Root", "nillableObject", true, false)]
-    [InlineData("Root", "requiredList", true, false)]
-    public void Convert_RequiredProperty_HasRequiredAttributeOnReferenceTypesOnlyWhenEnabled(
+    [InlineData("MinLengthText", "value", 1, false)]
+    [InlineData("MinLengthText", "value", 2, true)]
+    [InlineData("Root", "requiredTextContent", 2, true)]
+    [InlineData("Root", "optionalString", 2, false)]
+    [InlineData("Root", "optionalAttribute", 2, false)]
+    [InlineData("Root", "requiredInt", 1, true)]
+    [InlineData("Root", "requiredInt", 2, true)]
+    [InlineData("Root", "requiredObject", 1, false)]
+    [InlineData("Root", "requiredObject", 2, true)]
+    [InlineData("Root", "optionalObject", 2, false)]
+    [InlineData("Root", "nillableObject", 2, false)]
+    [InlineData("Root", "requiredList", 2, false)]
+    public void Convert_RequiredProperty_HasRequiredAttributeOnReferenceTypesFromVersion2(
         string className,
         string propertyName,
-        bool useRequiredForReferenceTypes,
+        int generatorVersion,
         bool expectRequired
     )
     {
@@ -122,7 +122,7 @@ public class CsharpEnd2EndGenerationTests : CsharpModelConversionTestsBase<Cshar
             .That.XsdSchemaLoaded("Model/XmlSchema/General/RequiredReferenceTypes.xsd")
             .When.LoadedXsdSchemaConvertedToJsonSchema()
             .And.ConvertedJsonSchemaConvertedToModelMetadata()
-            .And.ModelMetadataConvertedToCsharpClass(useRequiredForReferenceTypes)
+            .And.ModelMetadataConvertedToCsharpClass(generatorVersion)
             .And.CSharpClassesCompiledToAssembly();
 
         PropertyInfo property = CompiledAssembly
@@ -143,7 +143,7 @@ public class CsharpEnd2EndGenerationTests : CsharpModelConversionTestsBase<Cshar
             .That.XsdSchemaLoaded("Model/XmlSchema/General/RequiredReferenceTypes.xsd")
             .When.LoadedXsdSchemaConvertedToJsonSchema()
             .And.ConvertedJsonSchemaConvertedToModelMetadata()
-            .And.ModelMetadataConvertedToCsharpClass(useRequiredForReferenceTypes: true)
+            .And.ModelMetadataConvertedToCsharpClass(generatorVersion: 2)
             .And.CSharpClassesCompiledToAssembly();
 
         RequiredAttribute required = CompiledAssembly
@@ -159,21 +159,21 @@ public class CsharpEnd2EndGenerationTests : CsharpModelConversionTestsBase<Cshar
     }
 
     // Only one alternative of a choice is in the data, so none of them is required, and none is created up front.
-    // Without the setting, a value type in a choice keeps the [Required] it had before.
+    // Before version 2, a value type in a choice keeps the [Required] it had before.
     [Theory]
-    [InlineData("Root", "before", true, true)]
-    [InlineData("Root", "choiceString", true, false)]
-    [InlineData("Root", "choiceInt", true, false)]
-    [InlineData("Root", "choicePerson", true, false)]
-    [InlineData("Root", "optionalChoiceString", true, false)]
-    [InlineData("Root", "optionalChoicePerson", true, false)]
-    [InlineData("Person", "name", true, true)]
-    [InlineData("Root", "choiceInt", false, true)]
-    [InlineData("Root", "choiceString", false, false)]
+    [InlineData("Root", "before", 2, true)]
+    [InlineData("Root", "choiceString", 2, false)]
+    [InlineData("Root", "choiceInt", 2, false)]
+    [InlineData("Root", "choicePerson", 2, false)]
+    [InlineData("Root", "optionalChoiceString", 2, false)]
+    [InlineData("Root", "optionalChoicePerson", 2, false)]
+    [InlineData("Person", "name", 2, true)]
+    [InlineData("Root", "choiceInt", 1, true)]
+    [InlineData("Root", "choiceString", 1, false)]
     public void Convert_Choice_RequiresNoAlternative(
         string className,
         string propertyName,
-        bool useRequiredForReferenceTypes,
+        int generatorVersion,
         bool expectRequired
     )
     {
@@ -181,7 +181,7 @@ public class CsharpEnd2EndGenerationTests : CsharpModelConversionTestsBase<Cshar
             .That.XsdSchemaLoaded("Model/XmlSchema/General/RequiredChoice.xsd")
             .When.LoadedXsdSchemaConvertedToJsonSchema()
             .And.ConvertedJsonSchemaConvertedToModelMetadata()
-            .And.ModelMetadataConvertedToCsharpClass(useRequiredForReferenceTypes)
+            .And.ModelMetadataConvertedToCsharpClass(generatorVersion)
             .And.CSharpClassesCompiledToAssembly();
 
         PropertyInfo property = CompiledAssembly
@@ -191,7 +191,7 @@ public class CsharpEnd2EndGenerationTests : CsharpModelConversionTestsBase<Cshar
 
         Assert.NotNull(property);
         Assert.Equal(expectRequired, property.GetCustomAttribute<RequiredAttribute>() is not null);
-        if (useRequiredForReferenceTypes)
+        if (generatorVersion >= 2)
         {
             object root = CreateInstance("Root");
             Assert.Null(GetValue(root, "choicePerson"));
@@ -200,13 +200,13 @@ public class CsharpEnd2EndGenerationTests : CsharpModelConversionTestsBase<Cshar
     }
 
     [Theory]
-    [InlineData("requiredList", true, 2)]
-    [InlineData("requiredStringList", true, 1)]
-    [InlineData("optionalList", true, null)]
-    [InlineData("requiredList", false, null)]
+    [InlineData("requiredList", 2, 2)]
+    [InlineData("requiredStringList", 2, 1)]
+    [InlineData("optionalList", 2, null)]
+    [InlineData("requiredList", 1, null)]
     public void Convert_RequiredList_HasMinLengthOfMinOccurs(
         string propertyName,
-        bool useRequiredForReferenceTypes,
+        int generatorVersion,
         int? expectedMinLength
     )
     {
@@ -214,7 +214,7 @@ public class CsharpEnd2EndGenerationTests : CsharpModelConversionTestsBase<Cshar
             .That.XsdSchemaLoaded("Model/XmlSchema/General/RequiredReferenceTypes.xsd")
             .When.LoadedXsdSchemaConvertedToJsonSchema()
             .And.ConvertedJsonSchemaConvertedToModelMetadata()
-            .And.ModelMetadataConvertedToCsharpClass(useRequiredForReferenceTypes)
+            .And.ModelMetadataConvertedToCsharpClass(generatorVersion)
             .And.CSharpClassesCompiledToAssembly();
 
         MinLengthAttribute minLength = CompiledAssembly
@@ -233,7 +233,7 @@ public class CsharpEnd2EndGenerationTests : CsharpModelConversionTestsBase<Cshar
             .That.XsdSchemaLoaded("Model/XmlSchema/General/RequiredReferenceTypes.xsd")
             .When.LoadedXsdSchemaConvertedToJsonSchema()
             .And.ConvertedJsonSchemaConvertedToModelMetadata()
-            .And.ModelMetadataConvertedToCsharpClass(useRequiredForReferenceTypes: true)
+            .And.ModelMetadataConvertedToCsharpClass(generatorVersion: 2)
             .And.CSharpClassesCompiledToAssembly();
 
         object root = CreateInstance("Root");
@@ -255,7 +255,7 @@ public class CsharpEnd2EndGenerationTests : CsharpModelConversionTestsBase<Cshar
             .That.XsdSchemaLoaded("Model/XmlSchema/General/RequiredReferenceTypes.xsd")
             .When.LoadedXsdSchemaConvertedToJsonSchema()
             .And.ConvertedJsonSchemaConvertedToModelMetadata()
-            .And.ModelMetadataConvertedToCsharpClass(useRequiredForReferenceTypes: true)
+            .And.ModelMetadataConvertedToCsharpClass(generatorVersion: 2)
             .And.CSharpClassesCompiledToAssembly();
 
         List<string> errors = ValidateRecursively(CreateInstance("Root"), "");
@@ -275,7 +275,7 @@ public class CsharpEnd2EndGenerationTests : CsharpModelConversionTestsBase<Cshar
             .That.XsdSchemaLoaded("Model/XmlSchema/General/RequiredReferenceTypes.xsd")
             .When.LoadedXsdSchemaConvertedToJsonSchema()
             .And.ConvertedJsonSchemaConvertedToModelMetadata()
-            .And.ModelMetadataConvertedToCsharpClass(useRequiredForReferenceTypes: true)
+            .And.ModelMetadataConvertedToCsharpClass(generatorVersion: 2)
             .And.CSharpClassesCompiledToAssembly();
 
         const string person = "<name></name><address><street></street></address>";

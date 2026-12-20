@@ -28,8 +28,7 @@ REQUEST = DatamodelGenerationRequest(
     model_name="model",
     schema={"type": "object"},
     application_metadata={"dataTypes": []},
-    use_nullable_reference_types=True,
-    use_required_for_reference_types=True,
+    data_model_generator_version=2,
     is_v9_or_newer=False,
 )
 
@@ -55,8 +54,8 @@ async def test_posts_the_request_to_the_apps_generate_endpoint_with_the_api_key(
         "modelName": "model",
         "schema": {"type": "object"},
         "applicationMetadata": {"dataTypes": []},
+        "dataModelGeneratorVersion": 2,
         "useNullableReferenceTypes": True,
-        "useRequiredForReferenceTypes": True,
         "isV9OrNewer": False,
     }
 

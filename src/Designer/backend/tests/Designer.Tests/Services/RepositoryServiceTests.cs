@@ -8,6 +8,7 @@ using System.Security.Claims;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Altinn.Studio.DataModeling.Converter.Csharp;
 using Altinn.Studio.Designer.Clients.Interfaces;
 using Altinn.Studio.Designer.Configuration;
 using Altinn.Studio.Designer.Enums;
@@ -266,8 +267,7 @@ public class RepositoryServiceTests
                 .GetAltinnGitRepository(org, repositoryName, developer)
                 .GetAltinnStudioSettings();
             Assert.Equal(AltinnRepositoryType.App, altinnStudioSettings.RepoType);
-            Assert.True(altinnStudioSettings.UseNullableReferenceTypes);
-            Assert.True(altinnStudioSettings.UseRequiredForReferenceTypes);
+            Assert.Equal(DataModelGeneratorOptions.LatestVersion, altinnStudioSettings.DataModelGeneratorVersion);
             appScopesServiceMock.Verify(
                 s =>
                     s.AddDefaultMaskinportenScopesAsync(

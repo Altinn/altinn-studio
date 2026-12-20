@@ -165,8 +165,9 @@ public class ElementMetadata
 
     /// <summary>
     /// Whether the element is required inside the branch of a choice (a oneOf or anyOf) it belongs to. MinOccurs
-    /// ignores that, since the data has only one of the alternatives. Models generated without
-    /// useRequiredForReferenceTypes still count it as required, as they did before.
+    /// ignores that, since the data has only one of the alternatives. Models generated with a version
+    /// before <see cref="Converter.Csharp.DataModelGeneratorOptions.EnforceRequiredReferenceTypes"/> still count it as
+    /// required, as they did before.
     /// </summary>
     [Newtonsoft.Json.JsonIgnore]
     [System.Text.Json.Serialization.JsonIgnore]

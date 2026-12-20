@@ -1,4 +1,5 @@
 #nullable disable
+using System;
 using System.IO;
 using System.Reflection;
 using System.Text.Json;
@@ -6,6 +7,7 @@ using System.Text.Json.Serialization;
 using System.Threading.Tasks;
 using System.Xml;
 using System.Xml.Schema;
+using Altinn.Studio.DataModeling.Converter.Csharp;
 using Altinn.Studio.Designer.Enums;
 using Altinn.Studio.Designer.Helpers;
 using Altinn.Studio.Designer.Models;
@@ -156,8 +158,7 @@ public class AltinnGitRepository : GitRepository, IAltinnGitRepository
         AltinnStudioSettings settings = new()
         {
             RepoType = IsDatamodelsRepo() ? AltinnRepositoryType.Datamodels : AltinnRepositoryType.App,
-            UseNullableReferenceTypes = false,
-            UseRequiredForReferenceTypes = false,
+            DataModelGeneratorVersion = DataModelGeneratorOptions.VersionWithoutVersionSetting(false),
         };
 
         await WriteObjectByRelativePathAsync(STUDIO_SETTINGS_FILEPATH, settings, true);
@@ -182,6 +183,19 @@ public class AltinnGitRepository : GitRepository, IAltinnGitRepository
 
         bool shouldSave = JsonMissingAnyModelProperty<AltinnStudioSettings>(altinnStudioSettingsJson);
 
+        // Settings from before generator versions had useNullableReferenceTypes, which the version replaces.
+        bool? useNullableReferenceTypes = ReadBooleanProperty(altinnStudioSettingsJson, "useNullableReferenceTypes");
+        if (useNullableReferenceTypes is not null)
+        {
+            altinnStudioSettings.DataModelGeneratorVersion ??= DataModelGeneratorOptions.VersionWithoutVersionSetting(
+                useNullableReferenceTypes.Value
+            );
+            shouldSave = true;
+        }
+        altinnStudioSettings.DataModelGeneratorVersion ??= DataModelGeneratorOptions.VersionWithoutVersionSetting(
+            false
+        );
+
         if (altinnStudioSettings.RepoType == AltinnRepositoryType.Unknown)
         {
             altinnStudioSettings.RepoType = IsDatamodelsRepo()
@@ -191,6 +205,19 @@ public class AltinnGitRepository : GitRepository, IAltinnGitRepository
         }
 
         return (altinnStudioSettings, shouldSave);
+    }
+
+    private static bool? ReadBooleanProperty(string json, string name)
+    {
+        using JsonDocument jsonDocument = JsonDocument.Parse(json);
+        foreach (JsonProperty property in jsonDocument.RootElement.EnumerateObject())
+        {
+            if (string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase))
+            {
+                return property.Value.ValueKind == JsonValueKind.True;
+            }
+        }
+        return null;
     }
 
     private static bool JsonMissingAnyModelProperty<T>(string json)

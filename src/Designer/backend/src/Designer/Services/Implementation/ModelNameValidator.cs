@@ -5,6 +5,7 @@ using System.Text.Unicode;
 using System.Threading.Tasks;
 using System.Xml;
 using System.Xml.Schema;
+using Altinn.Studio.DataModeling.Converter.Csharp;
 using Altinn.Studio.DataModeling.Converter.Interfaces;
 using Altinn.Studio.DataModeling.Converter.Json.Strategy;
 using Altinn.Studio.DataModeling.Converter.Metadata;
@@ -87,8 +88,7 @@ public class ModelNameValidator : IModelNameValidator
         _modelMetadataToCsharpConverter.CreateModelFromMetadata(
             modelMetadata,
             separateNamespaces: false,
-            altinnStudioSettings.UseNullableReferenceTypes,
-            altinnStudioSettings.UseRequiredForReferenceTypes
+            altinnStudioSettings.GetDataModelGeneratorOptions()
         );
         return modelMetadata;
     }
