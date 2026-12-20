@@ -138,7 +138,8 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
                 .Where(ele => ele.ParentElement == parentElement.ID)
         )
         {
-            bool required = element.MinOccurs > 0;
+            bool required =
+                element.MinOccurs > 0 || (!useRequiredForReferenceTypes && element.RequiredInChoiceAlternative);
 
             if (element.Type == ElementType.Field)
             {
@@ -280,7 +281,7 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
                 {
                     classBuilder.AppendLine($"{Indent(2)}public {dataType}? {element.Name} {{ get; set; }}\n");
 
-                    if (element.Nillable.HasValue && !element.Nillable.Value && element.MinOccurs == 0)
+                    if (element.Nillable.HasValue && !element.Nillable.Value && !required)
                     {
                         WriteShouldSerializeMethod(classBuilder, element.Name);
                     }

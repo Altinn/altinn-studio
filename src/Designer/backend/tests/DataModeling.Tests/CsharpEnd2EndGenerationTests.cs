@@ -159,38 +159,44 @@ public class CsharpEnd2EndGenerationTests : CsharpModelConversionTestsBase<Cshar
     }
 
     // Only one alternative of a choice is in the data, so none of them is required, and none is created up front.
+    // Without the setting, a value type in a choice keeps the [Required] it had before.
     [Theory]
-    [InlineData("Root", "before", true)]
-    [InlineData("Root", "choiceString", false)]
-    [InlineData("Root", "choiceInt", false)]
-    [InlineData("Root", "choicePerson", false)]
-    [InlineData("Root", "optionalChoiceString", false)]
-    [InlineData("Root", "optionalChoicePerson", false)]
-    [InlineData("Person", "name", true)]
-    public void Convert_Choice_RequiresNoAlternative(string className, string propertyName, bool expectRequired)
+    [InlineData("Root", "before", true, true)]
+    [InlineData("Root", "choiceString", true, false)]
+    [InlineData("Root", "choiceInt", true, false)]
+    [InlineData("Root", "choicePerson", true, false)]
+    [InlineData("Root", "optionalChoiceString", true, false)]
+    [InlineData("Root", "optionalChoicePerson", true, false)]
+    [InlineData("Person", "name", true, true)]
+    [InlineData("Root", "choiceInt", false, true)]
+    [InlineData("Root", "choiceString", false, false)]
+    public void Convert_Choice_RequiresNoAlternative(
+        string className,
+        string propertyName,
+        bool useRequiredForReferenceTypes,
+        bool expectRequired
+    )
     {
-        foreach (bool useRequiredForReferenceTypes in new[] { false, true })
+        Given
+            .That.XsdSchemaLoaded("Model/XmlSchema/General/RequiredChoice.xsd")
+            .When.LoadedXsdSchemaConvertedToJsonSchema()
+            .And.ConvertedJsonSchemaConvertedToModelMetadata()
+            .And.ModelMetadataConvertedToCsharpClass(useRequiredForReferenceTypes)
+            .And.CSharpClassesCompiledToAssembly();
+
+        PropertyInfo property = CompiledAssembly
+            .GetTypes()
+            .Single(type => type.Name == className)
+            .GetProperty(propertyName);
+
+        Assert.NotNull(property);
+        Assert.Equal(expectRequired, property.GetCustomAttribute<RequiredAttribute>() is not null);
+        if (useRequiredForReferenceTypes)
         {
-            Given
-                .That.XsdSchemaLoaded("Model/XmlSchema/General/RequiredChoice.xsd")
-                .When.LoadedXsdSchemaConvertedToJsonSchema()
-                .And.ConvertedJsonSchemaConvertedToModelMetadata()
-                .And.ModelMetadataConvertedToCsharpClass(useRequiredForReferenceTypes)
-                .And.CSharpClassesCompiledToAssembly();
-
-            PropertyInfo property = CompiledAssembly
-                .GetTypes()
-                .Single(type => type.Name == className)
-                .GetProperty(propertyName);
-
-            Assert.NotNull(property);
-            bool expected = expectRequired && (useRequiredForReferenceTypes || property.PropertyType.IsValueType);
-            Assert.Equal(expected, property.GetCustomAttribute<RequiredAttribute>() is not null);
+            object root = CreateInstance("Root");
+            Assert.Null(GetValue(root, "choicePerson"));
+            Assert.Null(GetValue(root, "choiceCompany"));
         }
-
-        object root = CreateInstance("Root");
-        Assert.Null(GetValue(root, "choicePerson"));
-        Assert.Null(GetValue(root, "choiceCompany"));
     }
 
     [Theory]

@@ -86,6 +86,9 @@ public class JsonSchemaToMetamodelConverter
 
     private readonly IJsonSchemaAnalyzer _schemaAnalyzer;
     private readonly Dictionary<string, List<string>> _requiredProperties = new Dictionary<string, List<string>>();
+
+    // The required properties of the branches of a choice, which are required only when the data takes that branch.
+    private readonly Dictionary<string, List<string>> _requiredInAlternatives = new Dictionary<string, List<string>>();
     private ModelMetadata _modelMetadata;
     private JsonSchema _schema;
     private JsonSchemaXsdMetadata _schemaXsdMetadata;
@@ -525,6 +528,7 @@ public class JsonSchemaToMetamodelConverter
                 XPath = xPath,
                 JsonSchemaPointer = path.ToString(),
                 MinOccurs = minOccurs,
+                RequiredInChoiceAlternative = IsRequiredInChoiceAlternative(context),
                 MaxOccurs = maxOccurs,
                 Type = ElementType.Group,
                 Restrictions = context.Restrictions,
@@ -582,6 +586,7 @@ public class JsonSchemaToMetamodelConverter
                 XPath = xPath,
                 JsonSchemaPointer = path.ToString(),
                 MinOccurs = minOccurs,
+                RequiredInChoiceAlternative = IsRequiredInChoiceAlternative(context),
                 MaxOccurs = maxOccurs,
                 Type = @type,
                 Restrictions = context.Restrictions,
@@ -851,32 +856,43 @@ public class JsonSchemaToMetamodelConverter
     private void CheckForRequiredPropertiesKeyword(JsonSchema subSchema, SchemaContext context)
     {
         var requiredKeyword = subSchema.GetKeywordOrNull<RequiredKeyword>();
-        if (requiredKeyword == null || context.InAlternative)
+        if (requiredKeyword == null)
         {
             return;
         }
 
-        AddRequiredProperties(context.Id, requiredKeyword.Properties.ToList());
+        AddRequiredProperties(
+            context.InAlternative ? _requiredInAlternatives : _requiredProperties,
+            context.Id,
+            requiredKeyword.Properties.ToList()
+        );
     }
 
-    private bool RequiredPropertiesAlreadyAdded(string id)
-    {
-        return _requiredProperties.ContainsKey(id);
-    }
+    private void AddRequiredProperties(string id, List<string> requiredProperties) =>
+        AddRequiredProperties(_requiredProperties, id, requiredProperties);
 
-    private void AddRequiredProperties(string id, List<string> requiredProperties)
+    private static void AddRequiredProperties(
+        Dictionary<string, List<string>> required,
+        string id,
+        List<string> requiredProperties
+    )
     {
-        if (RequiredPropertiesAlreadyAdded(id))
+        if (required.TryGetValue(id, out List<string> existing))
         {
-            _requiredProperties[id].AddRange(requiredProperties);
+            existing.AddRange(requiredProperties);
         }
         else
         {
-            _requiredProperties.Add(id, requiredProperties);
+            required.Add(id, requiredProperties);
         }
     }
 
-    private bool IsRequired(string id, string name)
+    private bool IsRequired(string id, string name) => IsRequired(_requiredProperties, id, name);
+
+    private bool IsRequiredInChoiceAlternative(SchemaContext context) =>
+        !context.IsNillable && IsRequired(_requiredInAlternatives, context.Id, context.Name);
+
+    private static bool IsRequired(Dictionary<string, List<string>> required, string id, string name)
     {
         string parentId;
         if (id.Contains("."))
@@ -888,12 +904,7 @@ public class JsonSchemaToMetamodelConverter
             parentId = id;
         }
 
-        if (_requiredProperties.ContainsKey(parentId))
-        {
-            return _requiredProperties[parentId].Contains(name);
-        }
-
-        return false;
+        return required.TryGetValue(parentId, out List<string> names) && names.Contains(name);
     }
 
     private static bool IsRefType(JsonSchema subSchema)
