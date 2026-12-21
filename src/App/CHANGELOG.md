@@ -656,7 +656,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Changed
 
-- Breaking: The eFormidling client ships in `Altinn.App.Core`. Remove the `Altinn.Common.EFormidlingClient` package reference and import `IEFormidlingClient` from `Altinn.App.Core.EFormidling.Interface`. ([#19955](https://github.com/Altinn/altinn-studio/pull/19955))
+- Breaking: The eFormidling client now ships in `Altinn.App.Core`, so remove the `Altinn.Common.EFormidlingClient` package reference. `studioctl app upgrade v9` updates plain `using` directives to import `IEFormidlingClient` from `Altinn.App.Core.EFormidling.Interface`. ([#19955](https://github.com/Altinn/altinn-studio/pull/19955))
 - Breaking: Drop the headers dictionary from `IEFormidlingClient` calls and await `UploadAttachment` without reading a Boolean. `CancellationToken` is optional. ([#19955](https://github.com/Altinn/altinn-studio/pull/19955))
 - eFormidling sends as the service owner even without a signed-in user. ([#19955](https://github.com/Altinn/altinn-studio/pull/19955))
 - Breaking: Catch `PlatformHttpException` for unsuccessful HTTP responses from `IEFormidlingClient`. Replace `WebException` parsing with `StatusCode`, `Response.Content` and `Response.ContentTruncated`. ([#19955](https://github.com/Altinn/altinn-studio/pull/19955))
