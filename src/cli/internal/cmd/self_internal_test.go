@@ -89,7 +89,7 @@ func TestResolveUpdateTargetInstallsOlderReleaseOnlyWhenNamed(t *testing.T) {
 		version     string
 		published   string
 		wantTarget  string
-		wantOutput  string
+		wantOutput  []string
 		wantProceed bool
 	}{
 		{
@@ -97,7 +97,7 @@ func TestResolveUpdateTargetInstallsOlderReleaseOnlyWhenNamed(t *testing.T) {
 			current:     "v1.0.0-rc.1",
 			published:   "v1.0.0-rc.2",
 			wantTarget:  "v1.0.0-rc.2",
-			wantOutput:  "Updating to v1.0.0-rc.2...",
+			wantOutput:  []string{"Updating to v1.0.0-rc.2..."},
 			wantProceed: true,
 		},
 		{
@@ -105,7 +105,7 @@ func TestResolveUpdateTargetInstallsOlderReleaseOnlyWhenNamed(t *testing.T) {
 			current:     "v1.0.0-rc.2",
 			published:   "v1.0.0-rc.1",
 			wantTarget:  "v1.0.0-rc.1",
-			wantOutput:  "self update --version v1.0.0-rc.1",
+			wantOutput:  []string{"is newer than the latest version", "self update --version v1.0.0-rc.1"},
 			wantProceed: false,
 		},
 		{
@@ -113,7 +113,7 @@ func TestResolveUpdateTargetInstallsOlderReleaseOnlyWhenNamed(t *testing.T) {
 			current:     "v1.0.0-rc.2",
 			version:     "v1.0.0-rc.1",
 			wantTarget:  "v1.0.0-rc.1",
-			wantOutput:  "Updating to v1.0.0-rc.1...",
+			wantOutput:  []string{"Updating to v1.0.0-rc.1..."},
 			wantProceed: true,
 		},
 		{
@@ -121,7 +121,7 @@ func TestResolveUpdateTargetInstallsOlderReleaseOnlyWhenNamed(t *testing.T) {
 			current:     "dev",
 			published:   "v1.0.0-rc.1",
 			wantTarget:  "v1.0.0-rc.1",
-			wantOutput:  "Updating to v1.0.0-rc.1...",
+			wantOutput:  []string{"Updating to v1.0.0-rc.1..."},
 			wantProceed: true,
 		},
 	}
@@ -160,8 +160,10 @@ func TestResolveUpdateTargetInstallsOlderReleaseOnlyWhenNamed(t *testing.T) {
 					target, proceed, tc.wantTarget, tc.wantProceed,
 				)
 			}
-			if !strings.Contains(out.String(), tc.wantOutput) {
-				t.Fatalf("output = %q, want it to contain %q", out.String(), tc.wantOutput)
+			for _, want := range tc.wantOutput {
+				if !strings.Contains(out.String(), want) {
+					t.Errorf("output = %q, want it to contain %q", out.String(), want)
+				}
 			}
 		})
 	}

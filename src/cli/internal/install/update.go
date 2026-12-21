@@ -369,6 +369,13 @@ func IsReleaseVersion(version string) bool {
 	return ok
 }
 
+// IsPrereleaseVersion reports whether version parses as a studioctl prerelease,
+// such as "1.0.0-rc.1".
+func IsPrereleaseVersion(version string) bool {
+	parsed, ok := parseStudioctlTagVersion(toStudioctlTag(version))
+	return ok && parsed.isPrerelease()
+}
+
 // toStudioctlTag normalizes a bare or partially-prefixed version into the
 // "studioctl/vX.Y.Z" form expected by parseStudioctlTagVersion.
 func toStudioctlTag(version string) string {
@@ -489,8 +496,7 @@ func (c *releaseCandidates) resolveTag(running string) (string, bool) {
 		return c.bestPrereleaseTag, c.bestPrereleaseTag != ""
 	}
 
-	version, ok := parseStudioctlTagVersion(toStudioctlTag(running))
-	aheadOfStable := ok && version.isPrerelease() && compareVersion(version, c.bestStable) > 0
+	aheadOfStable := IsPrereleaseVersion(running) && IsNewerReleaseVersion(c.bestStableTag, running)
 	if aheadOfStable && compareVersion(c.bestPrerelease, c.bestStable) > 0 {
 		return c.bestPrereleaseTag, true
 	}

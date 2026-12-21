@@ -206,9 +206,13 @@ func startDetachedRefresh(home string) error {
 	return nil
 }
 
-// notify prints the update notice when latest is a strictly newer release.
+// notify prints the update notice when latest is a strictly newer release that self update would install.
 func (c *Checker) notify(latest string) {
 	if latest == "" || !install.IsNewerReleaseVersion(c.current, latest) {
+		return
+	}
+	// The cache may hold a prerelease that was looked up for the prerelease this stable release replaced.
+	if install.IsPrereleaseVersion(latest) && !install.IsPrereleaseVersion(c.current) {
 		return
 	}
 
