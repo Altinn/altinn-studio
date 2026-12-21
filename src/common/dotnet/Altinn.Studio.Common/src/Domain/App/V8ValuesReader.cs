@@ -616,7 +616,7 @@ internal static class V8ValuesReader
 
         private static string Parent(string key)
         {
-            int dot = key.LastIndexOf('.');
+            int dot = key.LastIndexOf('.', StringComparison.Ordinal);
             return dot < 0 ? string.Empty : key.Substring(0, dot);
         }
     }

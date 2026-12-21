@@ -17,7 +17,7 @@ func TestStartTimeIsReportedOnEveryCollection(t *testing.T) {
 		}
 	})
 	started := time.Unix(1_700_000_000, 500_000_000)
-	if err := registerStartTime(provider.Meter(scopeName), started); err != nil {
+	if err := registerStartTime(provider.Meter("service"), started); err != nil {
 		t.Fatal(err)
 	}
 	// Nothing else is recorded: the idle process must keep reporting the original value.

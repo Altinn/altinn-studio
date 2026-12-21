@@ -148,7 +148,7 @@ public class FiksArkivReplyAddressRoundTripTest
         Assert.Equal(_replyAddressId.ToString(), stored.CorrelationId);
 
         svarSender.Verify(x => x.AckAsync(), Times.Once);
-        svarSender.Verify(x => x.NackWithRequeueAsync(), Times.Never);
+        svarSender.Verify(x => x.RejectWithRequeueAsync(), Times.Never);
     }
 
     private static FiksArkivSettings ComposedSettings() =>

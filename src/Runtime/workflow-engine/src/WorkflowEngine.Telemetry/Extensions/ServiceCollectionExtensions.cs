@@ -3,10 +3,9 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 using Altinn.Studio.Common.Telemetry;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using OpenTelemetry.Exporter;
-using OpenTelemetry.Instrumentation.AspNetCore;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Trace;
 
@@ -38,51 +37,26 @@ public static class ServiceCollectionExtensions
         /// <param name="emitQueryParameters">Include EF Core SQL parameter values on database spans. Disable in production to avoid PII leakage.</param>
         /// <param name="enableDatabaseInstrumentation">Enable EF Core and Npgsql tracing instrumentation. Implies <paramref name="enableDatabaseMetrics"/>.</param>
         /// <param name="enableDatabaseMetrics">Enable Npgsql connection pool and command metrics.</param>
-        /// <param name="traceSamplingRate">Trace sampling rate between 0.0 (drop all) and 1.0 (keep all). Metrics and logs are always exported at full fidelity.</param>
         public IServiceCollection AddTelemetry(
             IConfiguration configuration,
             bool emitQueryParameters = false,
             bool enableDatabaseInstrumentation = false,
-            bool enableDatabaseMetrics = true,
-            double traceSamplingRate = 1.0
+            bool enableDatabaseMetrics = true
         )
         {
-            services.Configure<AspNetCoreTraceInstrumentationOptions>(opts =>
-                opts.Filter = httpContext =>
-                {
-                    var path = httpContext.Request.Path.Value ?? "";
-                    string[] excludedPaths = ["/health", "/dashboard"];
-                    return !excludedPaths.Any(p => path.Contains(p, StringComparison.OrdinalIgnoreCase));
-                }
-            );
-            // The log exporter falls back to these batch settings too, where OTEL_BLRP_* sets none.
-            services.Configure<OtlpExporterOptions>(opts =>
-            {
-                opts.BatchExportProcessorOptions.MaxQueueSize = 2048;
-                opts.BatchExportProcessorOptions.MaxExportBatchSize = 512;
-                opts.BatchExportProcessorOptions.ScheduledDelayMilliseconds = 2000;
-                opts.BatchExportProcessorOptions.ExporterTimeoutMilliseconds = 5000;
-            });
-
             services
                 .AddAltinnStudioOpenTelemetry(
                     configuration,
-                    Metrics.ServiceAssembly,
-                    defaultServiceName: Metrics.ServiceName
+                    new AltinnStudioOpenTelemetryOptions
+                    {
+                        InstrumentationName = Metrics.ServiceName,
+                        ServiceAssembly = Metrics.ServiceAssembly,
+                        DefaultServiceName = Metrics.ServiceName,
+                        ExcludeRequestFromTraces = IsDashboardOrOldHealthCheck,
+                    }
                 )
                 .WithTracing(builder =>
                 {
-                    if (traceSamplingRate < 1.0)
-                    {
-                        builder.SetSampler(
-                            new ParentBasedSampler(
-                                new TraceIdRatioBasedSampler(Math.Clamp(traceSamplingRate, 0.0, 1.0))
-                            )
-                        );
-                    }
-
-                    builder.AddSource(Metrics.ServiceName);
-
                     if (enableDatabaseInstrumentation)
                     {
                         builder.AddSource("Npgsql");
@@ -199,8 +173,6 @@ public static class ServiceCollectionExtensions
                     ];
                     var waitBudgetView = new ExplicitBucketHistogramConfiguration { Boundaries = waitBudgetBuckets };
 
-                    builder.AddMeter(Metrics.ServiceName);
-
                     if (enableDatabaseInstrumentation)
                     {
                         builder.AddMeter("Microsoft.EntityFrameworkCore");
@@ -235,6 +207,14 @@ public static class ServiceCollectionExtensions
             return services;
         }
     }
+
+    /// <summary>
+    /// Whether a request comes from the dashboard, or probes the old health paths under <c>/api/v1/health</c>. Neither
+    /// is the engine's work, so both stay out of traces. The shared setup leaves out the probes under <c>/health</c>.
+    /// </summary>
+    internal static bool IsDashboardOrOldHealthCheck(HttpRequest request) =>
+        request.Path.StartsWithSegments("/dashboard", StringComparison.OrdinalIgnoreCase)
+        || request.Path.StartsWithSegments("/api/v1/health", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Sets one <c>db.query.parameter.&lt;name&gt;</c> attribute per parameter, as the semantic conventions name

@@ -2,6 +2,7 @@
 using Altinn.Studio.Designer.Enums;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Services.Interfaces;
+using Altinn.Studio.Designer.TypedHttpClients.ResourceRegistryOptions;
 using Designer.Tests.Controllers.ApiTests;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
@@ -16,11 +17,17 @@ public abstract class ResourceAdminControllerTestsBaseClass<TTesetClass> : Desig
     protected readonly Mock<IRepository> RepositoryMock;
     protected readonly Mock<IResourceRegistry> ResourceRegistryMock;
 
+    // data.norge.no, answered with recorded responses.
+    internal readonly DataNorgeHandler DataNorge = new();
+
     protected override void ConfigureTestServices(IServiceCollection services)
     {
         base.ConfigureTestServices(services);
         services.AddTransient(_ => RepositoryMock.Object);
         services.AddTransient(_ => ResourceRegistryMock.Object);
+        services
+            .AddHttpClient<IResourceRegistryOptions, ResourceRegistryOptionsClients>()
+            .ConfigurePrimaryHttpMessageHandler(() => DataNorge);
     }
 
     protected ResourceAdminControllerTestsBaseClass(WebApplicationFactory<Program> factory)

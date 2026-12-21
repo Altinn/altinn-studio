@@ -66,7 +66,7 @@ RUN cd src/Designer/frontend && yarn build
 # Building the backend
 # The same Ubuntu as the final image, so that what dotnet publish builds for the build machine, such as the native
 # launcher, also runs there.
-FROM mcr.microsoft.com/dotnet/sdk:10.0-resolute@sha256:667f3cee6f24afb202d3e32c7941e3800bbac57dd70bb68f89e52a6245aff88f AS generate-studio-backend
+FROM mcr.microsoft.com/dotnet/sdk:11.0-resolute@sha256:2a660309f71c98a08ed4f643fa97af262918c1ceb692121c05b08ad9b5e36e01 AS generate-studio-backend
 ARG DESIGNER_VERSION=''
 WORKDIR /build
 COPY src/common/dotnet/Altinn.Studio.Common ./src/common/dotnet/Altinn.Studio.Common
@@ -104,7 +104,7 @@ RUN rsync . -rv --exclude-from=.releaseignore --exclude-from=.gitignore /app-tem
 # git, which the repository cleanup runs git gc with. The chiseled image has no package manager, so chisel adds git's
 # slice to a copy of its file system, as https://github.com/dotnet/dotnet-docker/blob/main/documentation/ubuntu-chiseled.md
 # says, and only the files that differ from the image go on to the final stage.
-FROM mcr.microsoft.com/dotnet/sdk:10.0-resolute@sha256:667f3cee6f24afb202d3e32c7941e3800bbac57dd70bb68f89e52a6245aff88f AS chiseled-git
+FROM mcr.microsoft.com/dotnet/sdk:11.0-resolute@sha256:2a660309f71c98a08ed4f643fa97af262918c1ceb692121c05b08ad9b5e36e01 AS chiseled-git
 ARG TARGETARCH
 ARG CHISEL_VERSION=v1.5.1
 ARG CHISEL_WRAPPER_VERSION=v1.2.1
@@ -117,7 +117,7 @@ RUN chisel_url=https://github.com/canonical/chisel/releases/download/${CHISEL_VE
   && tar -xzf "chisel_${CHISEL_VERSION}_linux_${TARGETARCH}.tar.gz" -C /usr/bin/ chisel \
   && curl -fSL --output /usr/bin/chisel-wrapper "https://raw.githubusercontent.com/canonical/rocks-toolbox/${CHISEL_WRAPPER_VERSION}/chisel-wrapper" \
   && chmod 755 /usr/bin/chisel-wrapper
-COPY --from=mcr.microsoft.com/dotnet/aspnet:10.0-resolute-chiseled-extra@sha256:88c80a373b34893952cf9c01f5fe8e4271695842b8d5cc8f7eb85294f59b21ed / /base/
+COPY --from=mcr.microsoft.com/dotnet/aspnet:11.0-resolute-chiseled-extra@sha256:62902a8f21a98ade71a906ba685357939da9c385528ca7b36a3708f04e676e7f / /base/
 RUN cp -a /base /rootfs \
   && chisel-wrapper --generate-dpkg-status /rootfs/var/lib/dpkg/status -- \
     --release ubuntu-26.04 --root /rootfs/ \
@@ -126,7 +126,7 @@ RUN cp -a /base /rootfs \
 
 # Building the final image. The chiseled image has no shell or package manager, so this stage only copies files.
 # Its -extra variant adds ICU and time zones, which Designer needs.
-FROM mcr.microsoft.com/dotnet/aspnet:10.0-resolute-chiseled-extra@sha256:88c80a373b34893952cf9c01f5fe8e4271695842b8d5cc8f7eb85294f59b21ed AS final
+FROM mcr.microsoft.com/dotnet/aspnet:11.0-resolute-chiseled-extra@sha256:62902a8f21a98ade71a906ba685357939da9c385528ca7b36a3708f04e676e7f AS final
 COPY --from=chiseled-git /git /
 WORKDIR /app
 # Designer's database connections never use Kerberos. Without this, Npgsql looks for the Kerberos library, which the

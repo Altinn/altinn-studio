@@ -10,6 +10,12 @@ namespace Altinn.Studio.Designer.Health;
 /// </summary>
 public class HealthCheck : IHealthCheck
 {
+    /// <summary>
+    /// The tag of the checks that <c>/health/ready</c> runs: whether Designer can serve, including any dependency it
+    /// can't serve without.
+    /// </summary>
+    public const string ReadyTag = "ready";
+
     /// <inheritdoc/>
     public Task<HealthCheckResult> CheckHealthAsync(
         HealthCheckContext context,

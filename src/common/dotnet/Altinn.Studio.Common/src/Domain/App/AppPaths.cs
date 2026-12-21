@@ -152,7 +152,9 @@ static class AppPaths
             return null;
         }
 
-        return path.IndexOf('/', uiPrefix.Length, length) < 0 ? path.Substring(uiPrefix.Length, length) : null;
+        return path.IndexOf('/', uiPrefix.Length, length, StringComparison.Ordinal) < 0
+            ? path.Substring(uiPrefix.Length, length)
+            : null;
     }
 
     // A relative path whose segments are not empty, . or .., without \ or NUL. It has no : either, which on Windows

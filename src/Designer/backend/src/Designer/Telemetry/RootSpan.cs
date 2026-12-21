@@ -1,8 +1,11 @@
+using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Routing;
+using OpenTelemetry;
 using Quartz;
 
 namespace Altinn.Studio.Designer.Telemetry;
@@ -46,9 +49,8 @@ internal static class RootSpan
     /// <summary>
     /// Adds the domain attributes found in the request's route and user to its root span.
     /// </summary>
-    public static void Enrich(Activity activity, HttpResponse response)
+    public static void Enrich(Activity activity, HttpContext httpContext)
     {
-        HttpContext httpContext = response.HttpContext;
         // The exception handler clears the route values before it handles a failed request, and keeps them here.
         RouteValueDictionary routeValues =
             httpContext.Features.Get<IExceptionHandlerFeature>()?.RouteValues ?? httpContext.Request.RouteValues;
@@ -78,13 +80,66 @@ internal static class RootSpan
 
     /// <summary>
     /// Names a job run's root span after the job's type. Quartz names it after the job's key, which can carry IDs,
-    /// such as the deploy polling job's build ID, and span names must be a fixed set.
+    /// such as the deploy polling job's build ID, and span names must be a fixed set. A run that fails with a
+    /// <see cref="JobExecutionException"/> gets the exception's type as error.type. Quartz reports no other exception,
+    /// so <see cref="JobErrorTypeProcessor"/> sets it for those.
     /// </summary>
     public static void EnrichJobRun(Activity activity, string eventName, object payload)
     {
-        if (payload is IJobDetail jobDetail)
+        switch (payload)
         {
-            activity.DisplayName = $"execute {jobDetail.JobType.Name}";
+            case IJobDetail jobDetail:
+                activity.DisplayName = $"execute {jobDetail.JobType.Name}";
+                break;
+            case JobExecutionException { InnerException: { } inner }:
+                activity.SetTag(ServiceTelemetry.Attributes.ErrorType, inner.GetType().FullName);
+                break;
+            case Exception exception:
+                activity.SetTag(ServiceTelemetry.Attributes.ErrorType, exception.GetType().FullName);
+                break;
+        }
+    }
+
+    /// <summary>
+    /// Gives a failed job run's span the type of the exception it failed with as error.type, from the exception the job
+    /// recorded on it. It runs when the span ends, before the exporters.
+    /// </summary>
+    internal sealed class JobErrorTypeProcessor : BaseProcessor<Activity>
+    {
+        private const string ExceptionEventName = "exception";
+        private const string ExceptionTypeAttribute = "exception.type";
+
+        public override void OnEnd(Activity data)
+        {
+            if (
+                data.OperationName != QuartzJobOperationName
+                || data.Status != ActivityStatusCode.Error
+                || data.GetTagItem(ServiceTelemetry.Attributes.ErrorType) is not null
+            )
+            {
+                return;
+            }
+
+            string? exceptionType = null;
+            foreach (ActivityEvent activityEvent in data.Events)
+            {
+                if (activityEvent.Name != ExceptionEventName)
+                {
+                    continue;
+                }
+                foreach (ref readonly KeyValuePair<string, object?> tag in activityEvent.EnumerateTagObjects())
+                {
+                    if (tag.Key == ExceptionTypeAttribute && tag.Value is string type)
+                    {
+                        exceptionType = type;
+                    }
+                }
+            }
+
+            if (exceptionType is not null)
+            {
+                data.SetTag(ServiceTelemetry.Attributes.ErrorType, exceptionType);
+            }
         }
     }
 

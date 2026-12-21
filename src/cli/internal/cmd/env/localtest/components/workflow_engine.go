@@ -32,11 +32,16 @@ const (
 	workflowEngineHealthRetries     = 60
 	workflowEngineHealthStartPeriod = 2 * time.Second
 
-	// The aspnet base image ships no curl or wget, so the probe speaks HTTP over bash's /dev/tcp;
-	// the versionless /health/ready is a redirect and would pass before the engine could serve.
-	workflowEngineHealthProbe = `bash -c "exec 3<>/dev/tcp/127.0.0.1/` + workflowEngineHTTPPort +
-		` && printf 'GET /api/v1/health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3` +
-		` && head -n 1 <&3 | grep -q ' 200 '"`
+	// The aspnet base image ships no curl or wget, so the probe speaks HTTP over bash's /dev/tcp. It
+	// passes on a 200 from /health/ready, or from /api/v1/health/ready on the engine builds from before
+	// the probes moved to /health, where /health/ready is a redirect that answers before the engine can
+	// serve.
+	workflowEngineHealthProbe = `bash -c "` +
+		`(` + workflowEngineReadyRequest + `/health/ready` + workflowEngineReadyCheck + `)` +
+		` || (` + workflowEngineReadyRequest + `/api/v1/health/ready` + workflowEngineReadyCheck + `)"`
+	workflowEngineReadyRequest = `exec 3<>/dev/tcp/127.0.0.1/` + workflowEngineHTTPPort + ` && printf 'GET `
+	workflowEngineReadyCheck   = ` HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3` +
+		` && head -n 1 <&3 | grep -q ' 200 '`
 
 	postgresUser     = "postgres"
 	postgresPassword = "postgres"

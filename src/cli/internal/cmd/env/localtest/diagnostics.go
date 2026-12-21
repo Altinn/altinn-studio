@@ -194,7 +194,7 @@ func diagnosticServiceDefinitions(
 			Host:      workflowEngine.Host(),
 			Image:     images.Core.WorkflowEngine,
 			HTTPProbes: []diagnosticHTTPProbe{
-				{ID: "workflow_health", Label: "HTTP: health", Path: "/api/v1/health/ready", Host: "", Port: ""},
+				{ID: "workflow_health", Label: "HTTP: health", Path: "/health/ready", Host: "", Port: ""},
 			},
 			TCPProbes: nil,
 		},

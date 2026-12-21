@@ -286,7 +286,7 @@ public sealed class BoundTopologyIndex
                 return true;
             }
 
-            if (prefix.EndsWith('/'))
+            if (prefix.EndsWith('/', StringComparison.Ordinal))
             {
                 return path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
             }

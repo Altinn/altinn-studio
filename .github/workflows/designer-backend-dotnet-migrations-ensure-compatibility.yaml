@@ -42,7 +42,7 @@ jobs:
           global-json-file: src/Designer/backend/global.json
 
       - name: Install dotnet ef # Version should be the same as Migrations docker file and project
-        run: dotnet tool install --version 10.0.10 --global dotnet-ef
+        run: dotnet tool install --version 11.0.1 --global dotnet-ef
 
       - name: Build Designer backend
         run: |
