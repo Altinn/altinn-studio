@@ -23,7 +23,7 @@ internal static class TelemetryExtensions
                     ServiceAssembly = typeof(TelemetryExtensions).Assembly,
                     ExcludeRequestFromTraces = HubsEndpointExtensions.IsHubConnection,
                     EnrichRequestSpan = RootSpan.Enrich,
-                    SpanProcessors = [new SecretUrlPath.Processor()],
+                    SpanProcessors = [new SecretUrlPath.Processor(), new RootSpan.JobErrorTypeProcessor()],
                 }
             )
             .WithTracing(tracing =>
