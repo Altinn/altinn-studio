@@ -1068,7 +1068,8 @@ public class WorkflowEngineCallbackControllerTests
         var problem = Assert.IsType<ProblemDetails>(objectResult.Value);
         Assert.False(problem.Extensions.ContainsKey("nonRetryable"));
         AssertDenialReported(setup);
-        Assert.DoesNotContain(setup.ServiceProvider.Logs, log => log.Exception is PlatformHttpException);
+        // The denial is logged once, with Storage's exception.
+        Assert.Single(setup.ServiceProvider.Logs, log => log.Exception is PlatformHttpException);
 
         setup.Services.Storage.ForbidMutations = false;
 
@@ -1341,7 +1342,7 @@ public class WorkflowEngineCallbackControllerTests
     }
 
     [Fact]
-    public async Task ExecuteCommand_WhenCommandThrowsAWrappedForbidden_PropagatesWithTheDiagnosis()
+    public async Task ExecuteCommand_WhenCommandThrowsAWrappedForbidden_FailsRetryablyWithTheDiagnosis()
     {
         await using ControllerSetup setup = CreateSetup(services =>
         {
@@ -1349,11 +1350,11 @@ public class WorkflowEngineCallbackControllerTests
             services.Services.AddTelemetrySink();
         });
 
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            setup.Execute(ThrowWrappedForbiddenCommand.Key, Guid.NewGuid())
-        );
+        IActionResult result = await setup.Execute(ThrowWrappedForbiddenCommand.Key, Guid.NewGuid());
 
+        AssertRetryableFailure(result);
         Activity callback = AssertDenialReported(setup);
+        var exception = Assert.IsType<InvalidOperationException>(DenialLog(setup).Exception);
         Assert.DoesNotContain(exception.Message, callback.StatusDescription, StringComparison.Ordinal);
         Assert.DoesNotContain(
             Assert.IsType<PlatformHttpException>(exception.InnerException).Message,
@@ -1364,17 +1365,17 @@ public class WorkflowEngineCallbackControllerTests
     }
 
     [Fact]
-    public async Task ExecuteCommand_WhenAcquireIsForbidden_PropagatesWithTheDiagnosis()
+    public async Task ExecuteCommand_WhenAcquireIsForbidden_FailsRetryablyWithTheDiagnosis()
     {
         await using ControllerSetup setup = CreateSetup(services => services.Services.AddTelemetrySink());
         setup.Services.Storage.ForbidMutations = true;
 
-        PlatformHttpException exception = await Assert.ThrowsAsync<PlatformHttpException>(() =>
-            setup.Execute(ProcessingStatusAcquirer.Key, stepId: Guid.NewGuid())
-        );
+        IActionResult result = await setup.Execute(ProcessingStatusAcquirer.Key, stepId: Guid.NewGuid());
 
-        Assert.Equal(HttpStatusCode.Forbidden, exception.StatusCode);
+        AssertRetryableFailure(result);
         Activity callback = AssertDenialReported(setup);
+        var exception = Assert.IsType<PlatformHttpException>(DenialLog(setup).Exception);
+        Assert.Equal(HttpStatusCode.Forbidden, exception.StatusCode);
         Assert.DoesNotContain(exception.Message, callback.StatusDescription, StringComparison.Ordinal);
         var (storedInstance, _) = setup.Services.Storage.GetInstanceAndData(InstanceOwnerPartyId, setup.InstanceGuid);
         Assert.True(ProcessStatusHelper.IsIdle(storedInstance));
@@ -1471,9 +1472,8 @@ public class WorkflowEngineCallbackControllerTests
         Assert.Contains(
             setup.ServiceProvider.Logs,
             log =>
-                log.Exception is null
-                && log.FormattedMessage?.Contains(nameof(DataElementContentConflictException), StringComparison.Ordinal)
-                    == true
+                log.Exception is DataElementContentConflictException
+                && log.FormattedMessage?.Contains("no_matching_save", StringComparison.Ordinal) == true
         );
         AssertStaleRead(result);
         var contentRequest = Assert.Single(
@@ -1535,7 +1535,11 @@ public class WorkflowEngineCallbackControllerTests
     public async Task ExecuteCommand_StepThatReplacedAFile_AnOverlappingRunGoesOnFromTheCommittedSave()
     {
         var serviceTask = new LazyReadServiceTask(Guid.NewGuid(), contentToSave: "rewritten"u8.ToArray());
-        await using ControllerSetup setup = CreateLazyReadSetup(serviceTask, "captured"u8.ToArray());
+        await using ControllerSetup setup = CreateLazyReadSetup(
+            serviceTask,
+            "captured"u8.ToArray(),
+            services => services.Services.AddTelemetrySink()
+        );
         Guid stepId = Guid.NewGuid();
 
         IActionResult committed = await setup.Execute(
@@ -1558,6 +1562,12 @@ public class WorkflowEngineCallbackControllerTests
             Assert.IsType<AppCallbackResponse>(Assert.IsType<OkObjectResult>(overlapping).Value).State!
         );
         Assert.Equal(2, serviceTask.Runs);
+        var spans = setup
+            .ServiceProvider.GetRequiredService<TelemetrySink>()
+            .CapturedActivities.Where(a => a.OperationName == "process.execute_service_task")
+            .ToList();
+        Assert.NotEmpty(spans);
+        Assert.All(spans, a => Assert.Equal(ActivityStatusCode.Unset, a.Status));
         Assert.Equal(committedState.InstanceVersion, followedState.InstanceVersion);
         Assert.Equal(
             Assert.Single(committedState.Instance.Data).BlobVersionId,
@@ -1609,10 +1619,8 @@ public class WorkflowEngineCallbackControllerTests
         Assert.Contains(
             setup.ServiceProvider.Logs,
             log =>
-                log.Exception is null
-                && log.FormattedMessage?.Contains(nameof(DataElementContentConflictException), StringComparison.Ordinal)
-                    == true
-                && log.FormattedMessage?.Contains("LookupFailed", StringComparison.Ordinal) == true
+                log.Exception is DataElementContentConflictException
+                && log.FormattedMessage?.Contains("lookup_failed", StringComparison.Ordinal) == true
         );
     }
 
@@ -1658,7 +1666,8 @@ public class WorkflowEngineCallbackControllerTests
                     new MailboxDeliveryEnvelope(
                         serviceProvider.GetRequiredService<WorkflowStateSigner>(),
                         serviceProvider.GetRequiredService<WorkflowDataEncryptor>()
-                    )
+                    ),
+                    serviceProvider.GetService<Telemetry>()
                 ));
                 services.Services.AddSingleton(Mock.Of<IProcessEngine>());
             },
@@ -2151,11 +2160,15 @@ public class WorkflowEngineCallbackControllerTests
             Assert.IsType<ProblemDetails>(error.Value).Detail,
             StringComparison.Ordinal
         );
-        Assert.DoesNotContain(
-            FailingServiceTask.Failure,
-            CallbackActivity(setup).StatusDescription,
-            StringComparison.Ordinal
-        );
+        var callback = CallbackActivity(setup);
+        Assert.Equal(ActivityStatusCode.Error, callback.Status);
+        Assert.Equal("workflow_command_failed", callback.GetTagItem("error.type"));
+        Assert.Empty(callback.Events);
+        Assert.DoesNotContain(FailingServiceTask.Failure, callback.StatusDescription, StringComparison.Ordinal);
+        var failure = Assert.Single(setup.ServiceProvider.Logs, log => log.LogLevel == LogLevel.Error);
+        Assert.Equal(callback.TraceId, failure.TraceId);
+        Assert.Equal(callback.SpanId, failure.SpanId);
+        Assert.Contains(FailingServiceTask.Failure, failure.FormattedMessage, StringComparison.Ordinal);
         Assert.Empty(GetMutationRequests(setup.Services));
         var (storedInstance, _) = setup.Services.Storage.GetInstanceAndData(InstanceOwnerPartyId, setup.InstanceGuid);
         Assert.Equal(ProcessStatus.Processing, storedInstance.Process?.Status);
@@ -2350,10 +2363,33 @@ public class WorkflowEngineCallbackControllerTests
     {
         Assert.True(LoggedDenialDiagnosis(setup));
         Activity callback = CallbackActivity(setup);
+        Assert.Single(
+            setup.ServiceProvider.Logs,
+            log => log.SpanId == callback.SpanId && log.LogLevel == LogLevel.Error
+        );
         Assert.Equal(true, callback.GetTagItem(Telemetry.InternalLabels.ServiceOwnerAuthorizationDenied));
         Assert.Equal("service_owner_authorization_denied", callback.GetTagItem("error.type"));
         Assert.Equal(ActivityStatusCode.Error, callback.Status);
         return callback;
+    }
+
+    private static void AssertRetryableFailure(IActionResult result)
+    {
+        var objectResult = Assert.IsType<ObjectResult>(result);
+        Assert.Equal(StatusCodes.Status500InternalServerError, objectResult.StatusCode);
+        var problem = Assert.IsType<ProblemDetails>(objectResult.Value);
+        Assert.False(problem.Extensions.ContainsKey("nonRetryable"));
+    }
+
+    private static OpenTelemetry.Logs.LogRecord DenialLog(ControllerSetup setup)
+    {
+        string diagnosis = ServiceOwnerAuthorizationDiagnostics.Describe(setup.Services.AppMetadata);
+        return Assert.Single(
+            setup.ServiceProvider.Logs,
+            log =>
+                log.LogLevel == LogLevel.Error
+                && log.FormattedMessage?.Contains(diagnosis, StringComparison.Ordinal) == true
+        );
     }
 
     private static bool LoggedDenialDiagnosis(ControllerSetup setup)

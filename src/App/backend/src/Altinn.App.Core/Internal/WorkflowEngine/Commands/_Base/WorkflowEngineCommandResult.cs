@@ -52,6 +52,9 @@ internal sealed class FailedWorkflowEngineCommandResult : WorkflowEngineCommandR
 {
     public readonly string ErrorMessage;
     public readonly string ExceptionType;
+
+    /// <summary>The reason code a failure without an exception was given, if any.</summary>
+    public readonly string? ReasonCode;
     public readonly bool NonRetryable;
     public readonly Exception? Exception;
 
@@ -78,6 +81,7 @@ internal sealed class FailedWorkflowEngineCommandResult : WorkflowEngineCommandR
     {
         ErrorMessage = errorMessage;
         ExceptionType = exceptionType ?? "Not specified";
+        ReasonCode = exception is null ? exceptionType : null;
         NonRetryable = nonRetryable;
         Exception = exception;
     }

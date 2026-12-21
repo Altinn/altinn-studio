@@ -81,11 +81,12 @@ public class WorkflowEngineCallbackController : ControllerBase
         if (payload.State is null)
         {
             _logger.LogError(
-                "State blob is missing from callback payload. CommandKey: {CommandKey}, Instance: {InstanceId}.",
+                "State blob is missing from the payload of workflow command {altinn.process.callback.command} for instance {altinn.instance.owner.party.id}/{altinn.instance.guid}",
                 commandKey,
-                instanceId
+                instanceId.InstanceOwnerPartyId,
+                instanceId.InstanceGuid
             );
-            activity?.SetStatus(ActivityStatusCode.Error, "Missing state blob");
+            activity?.Errored("missing_state", "Missing state blob");
             return NonRetryableProblem(
                 "Missing State",
                 "State blob is missing from callback payload.",
@@ -95,7 +96,13 @@ public class WorkflowEngineCallbackController : ControllerBase
 
         if (payload.StepId == Guid.Empty)
         {
-            activity?.SetStatus(ActivityStatusCode.Error, "Missing step ID");
+            _logger.LogError(
+                "Step ID is missing from the payload of workflow command {altinn.process.callback.command} for instance {altinn.instance.owner.party.id}/{altinn.instance.guid}",
+                commandKey,
+                instanceId.InstanceOwnerPartyId,
+                instanceId.InstanceGuid
+            );
+            activity?.Errored("missing_step_id", "Missing step ID");
             return NonRetryableProblem(
                 "StepIdMissing",
                 "A workflow callback requires a step ID to identify its save and successor.",
@@ -120,11 +127,12 @@ public class WorkflowEngineCallbackController : ControllerBase
             {
                 _logger.LogError(
                     e,
-                    "Failed to decrypt the command payload. CommandKey: {CommandKey}, Instance: {InstanceId}.",
+                    "Failed to decrypt the payload of workflow command {altinn.process.callback.command} for instance {altinn.instance.owner.party.id}/{altinn.instance.guid}",
                     commandKey,
-                    instanceId
+                    instanceId.InstanceOwnerPartyId,
+                    instanceId.InstanceGuid
                 );
-                activity?.SetStatus(ActivityStatusCode.Error, "Invalid command payload");
+                activity?.Errored("invalid_command_payload", "Invalid command payload");
                 return NonRetryableProblem(
                     "Invalid Payload",
                     "The command payload could not be decrypted.",
@@ -156,8 +164,7 @@ public class WorkflowEngineCallbackController : ControllerBase
                 $"This pod has no command '{commandKey}'.",
                 cause: null,
                 commandKey,
-                instanceId,
-                activity
+                instanceId
             );
         }
 
@@ -170,7 +177,7 @@ public class WorkflowEngineCallbackController : ControllerBase
             }
             catch (WorkflowCallbackUnreadableException e)
             {
-                return DeferUnreadable(payload, e.Message, e, commandKey, instanceId, activity);
+                return DeferUnreadable(payload, e.Message, e, commandKey, instanceId);
             }
             catch (WorkflowCallbackStateException e)
             {
@@ -207,7 +214,7 @@ public class WorkflowEngineCallbackController : ControllerBase
         }
         catch (WorkflowCallbackUnreadableException e)
         {
-            return DeferUnreadable(payload, e.Message, e, commandKey, instanceId, activity);
+            return DeferUnreadable(payload, e.Message, e, commandKey, instanceId);
         }
         catch (WorkflowCallbackStateException e)
         {
@@ -231,9 +238,7 @@ public class WorkflowEngineCallbackController : ControllerBase
         }
         catch (Exception ex) when (ServiceOwnerAuthorizationDiagnostics.IsForbidden(ex))
         {
-            ReportServiceOwnerDenial(command.GetKey(), instanceId, activity);
-            activity?.SetStatus(ActivityStatusCode.Error, ServiceOwnerDenied);
-            throw;
+            return ServiceOwnerDenialProblem(command.GetKey(), instanceId, ex, activity);
         }
 
         return outcome is StepOutcome.Done done
@@ -255,17 +260,9 @@ public class WorkflowEngineCallbackController : ControllerBase
                 string? signedState = context.StateCarry.HasChanges
                     ? _workflowCallbackStateService.SealState(state with { Mailboxes = context.StateCarry.Mailboxes })
                     : context.Payload.State;
-                activity?.SetStatus(ActivityStatusCode.Ok);
                 return Ok(new AppCallbackResponse { State = signedState });
             case DeferredWorkflowEngineCommandResult { CallbackUnreadable: true, Reason: { } reason }:
-                return DeferUnreadable(
-                    context.Payload,
-                    reason,
-                    cause: null,
-                    command.GetKey(),
-                    context.InstanceId,
-                    activity
-                );
+                return DeferUnreadable(context.Payload, reason, cause: null, command.GetKey(), context.InstanceId);
             case FailedWorkflowEngineCommandResult failed:
                 return CommandFailure(
                     failed,
@@ -292,7 +289,6 @@ public class WorkflowEngineCallbackController : ControllerBase
                 if (success.ServiceTaskContinuation is { } continuation)
                 {
                     await RunServiceTaskRelay(continuation, run, updatedState, success.ProcessNextContinuation?.Action);
-                    activity?.SetStatus(ActivityStatusCode.Ok);
                     return Ok(new AppCallbackResponse { State = updatedState });
                 }
 
@@ -318,12 +314,11 @@ public class WorkflowEngineCallbackController : ControllerBase
                         );
                 }
 
-                activity?.SetStatus(ActivityStatusCode.Ok);
                 return Ok(new AppCallbackResponse { State = updatedState });
             }
 
             case DeferredWorkflowEngineCommandResult { CallbackUnreadable: true, Reason: { } reason }:
-                return DeferUnreadable(run.Payload, reason, cause: null, run.CommandKey, run.InstanceId, activity);
+                return DeferUnreadable(run.Payload, reason, cause: null, run.CommandKey, run.InstanceId);
 
             case DeferredWorkflowEngineCommandResult deferred:
                 // Deferrals echo the incoming state, so staged writes would be lost.
@@ -341,15 +336,16 @@ public class WorkflowEngineCallbackController : ControllerBase
                 if (deferredChanges.AllChanges.Count > 0 || hasInstanceFieldChanges)
                 {
                     _logger.LogError(
-                        "Callback handler deferred after modifying instance data ({ChangeCount} change(s)). "
-                            + "A deferral is stateless: move the work that records data into its own step. "
-                            + "CommandKey: {CommandKey}, Instance: {InstanceId}, Task: {TaskId}.",
-                        deferredChanges.AllChanges.Count,
+                        "Workflow command {altinn.process.callback.command} in task {altinn.process.task.id} of instance {altinn.instance.owner.party.id}/{altinn.instance.guid} deferred after "
+                            + "changing {altinn.instance.changed_data_elements.count} data element(s). A deferral is "
+                            + "stateless: move the work that records data into its own step.",
                         run.CommandKey,
-                        run.InstanceId,
-                        run.TaskId
+                        run.TaskId,
+                        run.InstanceId.InstanceOwnerPartyId,
+                        run.InstanceId.InstanceGuid,
+                        deferredChanges.AllChanges.Count
                     );
-                    activity?.SetStatus(ActivityStatusCode.Error, "Deferring handler modified instance data");
+                    activity?.Errored("deferral_with_changes", "Deferring handler modified instance data");
                     return NonRetryableProblem(
                         "Deferral With Data Changes",
                         "A deferring handler must not modify instance data — a deferral is stateless. "
@@ -359,13 +355,12 @@ public class WorkflowEngineCallbackController : ControllerBase
                 }
 
                 _logger.LogInformation(
-                    "Callback handler deferred. CommandKey: {CommandKey}, Instance: {InstanceId}, Task: {TaskId}, Delay: {Delay}",
+                    "Workflow command {altinn.process.callback.command} in task {altinn.process.task.id} of instance {altinn.instance.owner.party.id}/{altinn.instance.guid} deferred",
                     run.CommandKey,
-                    run.InstanceId,
                     run.TaskId,
-                    deferred.Delay
+                    run.InstanceId.InstanceOwnerPartyId,
+                    run.InstanceId.InstanceGuid
                 );
-                activity?.SetStatus(ActivityStatusCode.Ok);
 
                 return Ok(
                     new AppCallbackResponse
@@ -379,13 +374,9 @@ public class WorkflowEngineCallbackController : ControllerBase
                 return CommandFailure(failed, run.CommandKey, run.InstanceId, run.TaskId, activity);
 
             default:
-                _logger.LogError(
-                    "Unexpected callback result type: {ResultType}. CommandKey: {CommandKey}, Instance: {InstanceId}",
-                    result.GetType().Name,
-                    run.CommandKey,
-                    run.InstanceId
+                throw new InvalidOperationException(
+                    $"Workflow command '{run.CommandKey}' returned an unexpected result type: {result.GetType().Name}"
                 );
-                throw new InvalidOperationException($"Unexpected result type: {result.GetType().Name}");
         }
     }
 
@@ -399,25 +390,18 @@ public class WorkflowEngineCallbackController : ControllerBase
     {
         if (failed.Exception is DataElementContentConflictException contentConflict)
         {
-            activity?.SetStatus(ActivityStatusCode.Error, "Data element content conflict");
             return Conflict(InstanceStateConflictResult.Create(contentConflict));
         }
 
-        _logger.LogError(
-            "Callback handler failed. CommandKey: {CommandKey}, Instance: {InstanceId}, Task: {TaskId}, Error: {ErrorMessage}, ExceptionType: {ExceptionType}",
-            commandKey,
-            instanceId,
-            taskId,
-            failed.ErrorMessage,
-            failed.ExceptionType
-        );
-
         if (failed.ServiceOwnerAuthorizationDenied)
         {
-            ReportServiceOwnerDenial(commandKey, instanceId, activity);
+            ReportServiceOwnerDenial(commandKey, instanceId, failed.Exception, activity);
         }
-
-        activity?.SetStatus(ActivityStatusCode.Error, "Workflow command failed");
+        else
+        {
+            activity?.Errored("workflow_command_failed", "Workflow command failed");
+            LogCommandFailure(failed, commandKey, instanceId, taskId);
+        }
 
         if (failed.NonRetryable)
         {
@@ -444,11 +428,12 @@ public class WorkflowEngineCallbackController : ControllerBase
     {
         _logger.LogError(
             e,
-            "Failed to restore workflow callback state. CommandKey: {CommandKey}, Instance: {InstanceId}.",
+            "Failed to restore the callback state of workflow command {altinn.process.callback.command} for instance {altinn.instance.owner.party.id}/{altinn.instance.guid}",
             commandKey,
-            instanceId
+            instanceId.InstanceOwnerPartyId,
+            instanceId.InstanceGuid
         );
-        activity?.SetStatus(ActivityStatusCode.Error, "Invalid callback state");
+        activity?.Errored("invalid_callback_state", "Invalid callback state");
         return NonRetryableProblem(
             "Invalid State",
             "Workflow callback state could not be restored for this instance.",
@@ -463,7 +448,7 @@ public class WorkflowEngineCallbackController : ControllerBase
             case StepOutcome.UnresolvedRead { Failure: var readFailure }:
                 if (readFailure.StatusCode == HttpStatusCode.NotFound)
                 {
-                    activity?.SetStatus(ActivityStatusCode.Error, "Data element unavailable");
+                    activity?.Errored("data_element_unavailable", "Data element unavailable");
                     return Problem(
                         title: "Data element unavailable",
                         detail: $"Storage could not return data element {readFailure.Element.Id} and has no matching save for this step.",
@@ -471,8 +456,7 @@ public class WorkflowEngineCallbackController : ControllerBase
                     );
                 }
 
-                activity?.SetStatus(ActivityStatusCode.Error, "Stale read");
-                activity?.SetTag("error.type", "stale_read");
+                activity?.Errored("stale_read", "Stale read");
                 return NonRetryableProblem(
                     "Stale Read",
                     $"Data element {readFailure.Element.Id} changed after the callback state was captured and Storage has no matching save for this step.",
@@ -481,14 +465,13 @@ public class WorkflowEngineCallbackController : ControllerBase
 
             case StepOutcome.ServiceTaskResultTooLong:
                 _logger.LogError(
-                    "Service task result exceeds {Limit} characters. CommandKey: {CommandKey}, Instance: {InstanceId}, Task: {TaskId}.",
-                    ServiceTaskVerdictFormat.MaxLength,
+                    "Service task result of workflow command {altinn.process.callback.command} in task {altinn.process.task.id} of instance {altinn.instance.owner.party.id}/{altinn.instance.guid} exceeds Storage's length limit",
                     run.CommandKey,
-                    run.InstanceId,
-                    run.TaskId
+                    run.TaskId,
+                    run.InstanceId.InstanceOwnerPartyId,
+                    run.InstanceId.InstanceGuid
                 );
-                activity?.SetStatus(ActivityStatusCode.Error, "Service task result too long");
-                activity?.SetTag("error.type", "service_task_result_too_long");
+                activity?.Errored("service_task_result_too_long", "Service task result too long");
                 return NonRetryableProblem(
                     "ServiceTaskResultTooLong",
                     $"The serialized service task result exceeds Storage's limit of {ServiceTaskVerdictFormat.MaxLength} characters. Use a shorter EndTask action.",
@@ -497,12 +480,13 @@ public class WorkflowEngineCallbackController : ControllerBase
 
             case StepOutcome.DataAbandoned:
                 _logger.LogError(
-                    "Data abandonment detected during callback. CommandKey: {CommandKey}, Instance: {InstanceId}, Task: {TaskId}.",
+                    "Workflow command {altinn.process.callback.command} in task {altinn.process.task.id} of instance {altinn.instance.owner.party.id}/{altinn.instance.guid} abandoned its data",
                     run.CommandKey,
-                    run.InstanceId,
-                    run.TaskId
+                    run.TaskId,
+                    run.InstanceId.InstanceOwnerPartyId,
+                    run.InstanceId.InstanceGuid
                 );
-                activity?.SetStatus(ActivityStatusCode.Error, "Data abandonment detected");
+                activity?.Errored("data_abandoned", "Data abandonment detected");
                 return NonRetryableProblem(
                     "Data Abandonment",
                     "Data abandonment detected during callback.",
@@ -521,12 +505,13 @@ public class WorkflowEngineCallbackController : ControllerBase
             case StepOutcome.StaleSave staleSave:
                 _logger.LogError(
                     staleSave.Exception,
-                    "Storage rejected workflow callback save with 412 Precondition Failed. CommandKey: {CommandKey}, Instance: {InstanceId}, Task: {TaskId}.",
+                    "Storage rejected the save of workflow command {altinn.process.callback.command} in task {altinn.process.task.id} of instance {altinn.instance.owner.party.id}/{altinn.instance.guid} with 412 Precondition Failed",
                     run.CommandKey,
-                    run.InstanceId,
-                    run.TaskId
+                    run.TaskId,
+                    run.InstanceId.InstanceOwnerPartyId,
+                    run.InstanceId.InstanceGuid
                 );
-                activity?.SetStatus(ActivityStatusCode.Error, "Stale callback state");
+                activity?.Errored("stale_callback_state", "Stale callback state");
                 return NonRetryableProblem(
                     "StoragePreconditionFailedException",
                     "Storage rejected workflow callback save with 412 Precondition Failed. The workflow callback state is stale.",
@@ -535,13 +520,15 @@ public class WorkflowEngineCallbackController : ControllerBase
 
             case StepOutcome.CallerResultForbidden callerResultForbidden:
                 _logger.LogError(
-                    "Storage refused a workflow callback save with 403 Forbidden after an authentication override. CommandKey: {CommandKey}, Instance: {InstanceId}, Task: {TaskId}.",
+                    callerResultForbidden.Exception,
+                    "Storage refused the save of workflow command {altinn.process.callback.command} in task {altinn.process.task.id} of instance {altinn.instance.owner.party.id}/{altinn.instance.guid} with 403 Forbidden after an authentication override",
                     run.CommandKey,
-                    run.InstanceId,
-                    run.TaskId
+                    run.TaskId,
+                    run.InstanceId.InstanceOwnerPartyId,
+                    run.InstanceId.InstanceGuid
                 );
-                activity?.SetStatus(
-                    ActivityStatusCode.Error,
+                activity?.Errored(
+                    "caller_result_forbidden",
                     "Step result sent with an overridden authentication method"
                 );
                 return NonRetryableProblem(
@@ -551,15 +538,7 @@ public class WorkflowEngineCallbackController : ControllerBase
                 );
 
             case StepOutcome.StorageForbidden forbidden:
-                _logger.LogError(
-                    "{Rejection} CommandKey: {CommandKey}, Instance: {InstanceId}, Task: {TaskId}.",
-                    forbidden.Rejection,
-                    run.CommandKey,
-                    run.InstanceId,
-                    run.TaskId
-                );
-                ReportServiceOwnerDenial(run.CommandKey, run.InstanceId, activity);
-                activity?.SetStatus(ActivityStatusCode.Error, forbidden.Rejection);
+                ReportServiceOwnerDenial(run.CommandKey, run.InstanceId, forbidden.Exception, activity);
 
                 // Authorization outages can also produce a denial. The engine stops retrying on 403.
                 return Problem(
@@ -576,18 +555,87 @@ public class WorkflowEngineCallbackController : ControllerBase
     // A service-owner 403 reads as a platform failure but is usually a policy gap. It is logged and tagged separately so
     // ops can tell a policy change from a redrive. The app's own metadata names the app, because route values are
     // caller-supplied.
-    private void ReportServiceOwnerDenial(string commandKey, InstanceIdentifier instanceId, Activity? activity)
+    // The exception, or the reason a failure without one was given, says what went wrong.
+    private void LogCommandFailure(
+        FailedWorkflowEngineCommandResult failed,
+        string commandKey,
+        InstanceIdentifier instanceId,
+        string? taskId
+    )
+    {
+        const string Message =
+            "Workflow command {altinn.process.callback.command} failed in task {altinn.process.task.id} of instance {altinn.instance.owner.party.id}/{altinn.instance.guid}";
+        if (failed.Exception is { } exception)
+        {
+            _logger.LogError(
+                exception,
+                Message,
+                commandKey,
+                taskId,
+                instanceId.InstanceOwnerPartyId,
+                instanceId.InstanceGuid
+            );
+        }
+        else if (failed.ReasonCode is { } reasonCode)
+        {
+            _logger.LogError(
+                Message + " with {error.type}: {error.message}",
+                commandKey,
+                taskId,
+                instanceId.InstanceOwnerPartyId,
+                instanceId.InstanceGuid,
+                reasonCode,
+                failed.ErrorMessage
+            );
+        }
+        else
+        {
+            _logger.LogError(
+                Message + ": {error.message}",
+                commandKey,
+                taskId,
+                instanceId.InstanceOwnerPartyId,
+                instanceId.InstanceGuid,
+                failed.ErrorMessage
+            );
+        }
+    }
+
+    private void ReportServiceOwnerDenial(
+        string commandKey,
+        InstanceIdentifier instanceId,
+        Exception? exception,
+        Activity? activity
+    )
     {
         activity?.SetTag(Telemetry.InternalLabels.ServiceOwnerAuthorizationDenied, true);
-        activity?.SetTag("error.type", "service_owner_authorization_denied");
+        activity?.Errored("service_owner_authorization_denied", ServiceOwnerDenied);
 
         ApplicationMetadata appMetadata = _serviceProvider.GetRequiredService<IAppMetadata>().ApplicationMetadata;
 
         _logger.LogError(
-            "{ServiceOwnerAuthorizationDiagnosis} CommandKey: {CommandKey}, Instance: {InstanceId}.",
-            ServiceOwnerAuthorizationDiagnostics.Describe(appMetadata),
+            exception,
+            "Workflow command {altinn.process.callback.command} for instance {altinn.instance.owner.party.id}/{altinn.instance.guid} was denied as the service owner: {error.message}",
             commandKey,
-            instanceId
+            instanceId.InstanceOwnerPartyId,
+            instanceId.InstanceGuid,
+            ServiceOwnerAuthorizationDiagnostics.Describe(appMetadata)
+        );
+    }
+
+    // Authorization outages can also produce a denial, so the engine gets a retryable 500.
+    private ObjectResult ServiceOwnerDenialProblem(
+        string commandKey,
+        InstanceIdentifier instanceId,
+        Exception exception,
+        Activity? activity
+    )
+    {
+        ReportServiceOwnerDenial(commandKey, instanceId, exception, activity);
+        return Problem(
+            title: nameof(PlatformHttpException),
+            detail: ServiceOwnerDenied,
+            statusCode: StatusCodes.Status500InternalServerError
         );
     }
 
@@ -616,45 +664,43 @@ public class WorkflowEngineCallbackController : ControllerBase
         }
         catch (WorkflowCallbackUnreadableException e)
         {
-            return DeferUnreadable(payload, e.Message, e, ProcessingStatusAcquirer.Key, instanceId, activity);
+            return DeferUnreadable(payload, e.Message, e, ProcessingStatusAcquirer.Key, instanceId);
         }
         catch (WorkflowCallbackStateException e)
         {
             return InvalidState(e, ProcessingStatusAcquirer.Key, instanceId, activity);
         }
-        // The acquire also saves to Storage as the service owner, so a 403 on it gets the same diagnosis before it
-        // reaches the engine as a retryable 500.
+        // The acquire also saves to Storage as the service owner, so a 403 on it gets the same diagnosis and reaches
+        // the engine as a retryable 500.
         catch (Exception e) when (ServiceOwnerAuthorizationDiagnostics.IsForbidden(e))
         {
-            ReportServiceOwnerDenial(ProcessingStatusAcquirer.Key, instanceId, activity);
-            activity?.SetStatus(ActivityStatusCode.Error, ServiceOwnerDenied);
-            throw;
+            return ServiceOwnerDenialProblem(ProcessingStatusAcquirer.Key, instanceId, e, activity);
         }
 
         switch (acquisition)
         {
             case ProcessingStatusAcquisition.Acquired acquired:
-                activity?.SetStatus(ActivityStatusCode.Ok);
                 return Ok(new AppCallbackResponse { State = acquired.State });
 
             case ProcessingStatusAcquisition.Superseded superseded:
                 _logger.LogInformation(
-                    "Process/next acquire lost to a newer change and completes without a transition. Instance: {InstanceId}, Storage status: {StatusCode}.",
-                    instanceId,
+                    "Process/next acquire for instance {altinn.instance.owner.party.id}/{altinn.instance.guid} lost to a newer change with status {http.response.status_code} and completes without a transition",
+                    instanceId.InstanceOwnerPartyId,
+                    instanceId.InstanceGuid,
                     (int)superseded.Exception.Response.StatusCode
                 );
-                activity?.SetStatus(ActivityStatusCode.Ok);
                 return Ok(new AppCallbackResponse { State = state });
 
             case ProcessingStatusAcquisition.Rejected rejected:
                 _logger.LogError(
-                    "Callback handler failed. CommandKey: {CommandKey}, Instance: {InstanceId}, Error: {ErrorMessage}, ExceptionType: {ExceptionType}",
+                    "Workflow command {altinn.process.callback.command} failed for instance {altinn.instance.owner.party.id}/{altinn.instance.guid} with {error.type}: {error.message}",
                     ProcessingStatusAcquirer.Key,
-                    instanceId,
-                    rejected.Message,
-                    rejected.ExceptionType
+                    instanceId.InstanceOwnerPartyId,
+                    instanceId.InstanceGuid,
+                    rejected.ExceptionType,
+                    rejected.Message
                 );
-                activity?.SetStatus(ActivityStatusCode.Error, rejected.Message);
+                activity?.Errored("processing_status_rejected", "Processing status rejected");
                 return NonRetryableProblem(
                     rejected.ExceptionType,
                     rejected.Message,
@@ -675,12 +721,12 @@ public class WorkflowEngineCallbackController : ControllerBase
     private ObjectResult MissingCollectionKey(string commandKey, InstanceIdentifier instanceId, Activity? activity)
     {
         _logger.LogError(
-            "Workflow callback is missing the '{Header}' header required for process-next continuation. CommandKey: {CommandKey}, Instance: {InstanceId}.",
-            CollectionKeyHeader,
+            "Workflow command {altinn.process.callback.command} for instance {altinn.instance.owner.party.id}/{altinn.instance.guid} is missing the Collection-Key header required for process-next continuation",
             commandKey,
-            instanceId
+            instanceId.InstanceOwnerPartyId,
+            instanceId.InstanceGuid
         );
-        activity?.SetStatus(ActivityStatusCode.Error, "Missing Collection-Key header");
+        activity?.Errored("missing_collection_key", "Missing Collection-Key header");
         return NonRetryableProblem(
             "Missing Collection-Key",
             "Workflow callback is missing the Collection-Key header required for process-next continuation.",
@@ -722,12 +768,13 @@ public class WorkflowEngineCallbackController : ControllerBase
     {
         _logger.LogError(
             exception,
-            "Callback handler changed the instance in a way that cannot be saved. CommandKey: {CommandKey}, Instance: {InstanceId}, Task: {TaskId}.",
+            "Workflow command {altinn.process.callback.command} in task {altinn.process.task.id} of instance {altinn.instance.owner.party.id}/{altinn.instance.guid} changed the instance in a way that cannot be saved",
             commandKey,
-            instanceId,
-            taskId
+            taskId,
+            instanceId.InstanceOwnerPartyId,
+            instanceId.InstanceGuid
         );
-        activity?.SetStatus(ActivityStatusCode.Error, "Instance change cannot be saved");
+        activity?.Errored("instance_change_not_savable", "Instance change cannot be saved");
         return NonRetryableProblem(
             "Instance Change Not Savable",
             exception.Message,
@@ -742,19 +789,19 @@ public class WorkflowEngineCallbackController : ControllerBase
         string reason,
         Exception? cause,
         string commandKey,
-        InstanceIdentifier instanceId,
-        Activity? activity
+        InstanceIdentifier instanceId
     )
     {
         _logger.LogWarning(
             cause,
-            "This pod cannot read the workflow callback and leaves it to a pod that can. CommandKey: {CommandKey}, Instance: {InstanceId}, FinalWaitCheck: {FinalWaitCheck}, Reason: {Reason}",
+            "This pod cannot read workflow command {altinn.process.callback.command} for instance {altinn.instance.owner.party.id}/{altinn.instance.guid} and leaves it to a pod that can "
+                + "(final wait check: {altinn.process.callback.is_final_wait_check}): {error.message}",
             LogSanitizer.Sanitize(commandKey),
-            instanceId,
+            instanceId.InstanceOwnerPartyId,
+            instanceId.InstanceGuid,
             payload.IsFinalWaitCheck,
             LogSanitizer.Sanitize(reason)
         );
-        activity?.SetStatus(ActivityStatusCode.Ok);
 
         DeferredWorkflowEngineCommandResult deferred = UnreadableCallback.Defer(payload, reason);
         return Ok(

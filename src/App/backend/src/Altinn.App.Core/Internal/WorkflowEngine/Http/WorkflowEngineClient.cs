@@ -53,14 +53,7 @@ internal sealed class WorkflowEngineClient : IWorkflowEngineClient
         }
 
         using HttpResponseMessage response = await _httpClient.SendAsync(httpRequest, cancellationToken);
-        if (!response.IsSuccessStatusCode)
-        {
-            _logger.LogError(
-                "Workflow engine enqueue failed with status {StatusCode}. URL: {Url}",
-                response.StatusCode,
-                url
-            );
-        }
+        // The caller logs the failure where it handles it
         response.EnsureSuccessStatusCode();
 
         return await ReadEngineResponse<WorkflowEnqueueResponse.Accepted>(response, cancellationToken)
@@ -250,39 +243,19 @@ internal sealed class WorkflowEngineClient : IWorkflowEngineClient
         using HttpResponseMessage response = await _httpClient.SendAsync(httpRequest, cancellationToken);
 
         // A 400 cannot change on retry, so it is a value the caller fails permanently on rather than an
-        // exception the retry ladder chews on.
+        // exception the retry ladder chews on. The caller logs the failure where it handles it.
         if (response.StatusCode == HttpStatusCode.BadRequest)
         {
-            string detail = await ReadProblemDetail(response, cancellationToken);
-            _logger.LogError(
-                "Workflow engine refused the mailbox mint as invalid. URL: {Url}. Detail: {Detail}",
-                url,
-                detail
-            );
-            return new MailboxMintResult.Rejected(detail);
+            return new MailboxMintResult.Rejected(await ReadProblemDetail(response, cancellationToken));
         }
 
         // A 429 (collection cap) stays retryable, but carries the engine's detail so the first failure names
         // the runaway.
         if (response.StatusCode == HttpStatusCode.TooManyRequests)
         {
-            string detail = await ReadProblemDetail(response, cancellationToken);
-            _logger.LogError(
-                "Workflow engine mailbox mint hit the open-mailbox cap. URL: {Url}. Detail: {Detail}",
-                url,
-                detail
-            );
-            return new MailboxMintResult.AtCapacity(detail);
+            return new MailboxMintResult.AtCapacity(await ReadProblemDetail(response, cancellationToken));
         }
 
-        if (!response.IsSuccessStatusCode)
-        {
-            _logger.LogError(
-                "Workflow engine mailbox mint failed with status {StatusCode}. URL: {Url}",
-                response.StatusCode,
-                url
-            );
-        }
         response.EnsureSuccessStatusCode();
 
         MailboxResponse mailbox =
@@ -308,21 +281,13 @@ internal sealed class WorkflowEngineClient : IWorkflowEngineClient
         if (response.StatusCode == HttpStatusCode.NotFound)
         {
             _logger.LogWarning(
-                "Workflow engine reported no mailbox to close. URL: {Url}. The mailbox was purged, or it was never "
-                    + "minted in this namespace.",
-                url
+                "Workflow engine reported no mailbox {altinn.workflow_engine.mailbox.id} to close. The mailbox was "
+                    + "purged, or it was never minted in this namespace.",
+                mailboxId
             );
             return null;
         }
 
-        if (!response.IsSuccessStatusCode)
-        {
-            _logger.LogError(
-                "Workflow engine mailbox close failed with status {StatusCode}. URL: {Url}",
-                response.StatusCode,
-                url
-            );
-        }
         response.EnsureSuccessStatusCode();
 
         return await ReadEngineResponse<MailboxResponse>(response, cancellationToken)
@@ -362,7 +327,8 @@ internal sealed class WorkflowEngineClient : IWorkflowEngineClient
             {
                 _logger.LogWarning(
                     ex,
-                    "Workflow engine accepted the delivery into mailbox {MailboxId} with {StatusCode}, but its "
+                    "Workflow engine accepted the delivery into mailbox {altinn.workflow_engine.mailbox.id} with "
+                        + "{http.response.status_code}, but its "
                         + "response body could not be read. The message is delivered; only its position is unknown.",
                     mailboxId,
                     (int)response.StatusCode

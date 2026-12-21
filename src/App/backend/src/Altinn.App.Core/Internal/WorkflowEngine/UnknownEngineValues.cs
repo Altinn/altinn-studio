@@ -54,7 +54,7 @@ internal sealed class UnknownEngineValues
         foreach (string value in values)
         {
             logger.LogWarning(
-                "The workflow engine sent {EngineValue}, which this version of the app does not know, so the app "
+                "The workflow engine sent {altinn.workflow_engine.unknown_value}, which this version of the app does not know, so the app "
                     + "reads it as unknown. A newer version of the app libraries may know it.",
                 value
             );
