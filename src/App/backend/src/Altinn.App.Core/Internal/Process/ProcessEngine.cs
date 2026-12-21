@@ -392,8 +392,8 @@ internal class ProcessEngine : IProcessEngine
         {
             // A failure's detail can include exception messages from app code.
             _logger.LogError(
-                "Process action failed with a workflow failure ({WorkflowFailureKind}).",
-                failure.WorkflowFailure.Kind
+                "Process action failed with a workflow failure ({error.type}).",
+                WorkflowFailureErrorType(failure.WorkflowFailure.Kind)
             );
             return new ProcessChangeResult(workflowResult.Instance, workflowResult.InstanceVersions)
             {
@@ -458,7 +458,8 @@ internal class ProcessEngine : IProcessEngine
         }
 
         _logger.LogDebug(
-            "User successfully authorized to perform process next. Task ID: {CurrentTaskId}. Task type: {AltinnTaskType}. Action: {ProcessNextAction}.",
+            "User successfully authorized to perform process next. Task ID: {altinn.process.task.id}. Task type: "
+                + "{altinn.process.task.type}. Action: {altinn.process.action}.",
             LogSanitizer.Sanitize(currentTaskId),
             LogSanitizer.Sanitize(altinnTaskType),
             LogSanitizer.Sanitize(request.Action ?? "none")
@@ -514,8 +515,8 @@ internal class ProcessEngine : IProcessEngine
                     if (result.IsServerError)
                     {
                         _logger.LogError(
-                            "The process action handler failed with {ProcessErrorType}.",
-                            result.ErrorType
+                            "The process action handler failed with {altinn.process.error.type}.",
+                            result.ErrorType.ToString()
                         );
                     }
                     return result;
@@ -579,7 +580,8 @@ internal class ProcessEngine : IProcessEngine
         {
             _logger.LogError(
                 exception,
-                "Could not prepare the process transition from task {CurrentTaskId}. Action: {ProcessNextAction}.",
+                "Could not prepare the process transition from task {altinn.process.task.id}. Action: "
+                    + "{altinn.process.action}.",
                 LogSanitizer.Sanitize(currentTaskId),
                 LogSanitizer.Sanitize(processNextAction ?? "none")
             );
@@ -611,8 +613,8 @@ internal class ProcessEngine : IProcessEngine
         {
             // A failure's detail can include exception messages from app code.
             _logger.LogError(
-                "Process action failed with a workflow failure ({WorkflowFailureKind}).",
-                failure.WorkflowFailure.Kind
+                "Process action failed with a workflow failure ({error.type}).",
+                WorkflowFailureErrorType(failure.WorkflowFailure.Kind)
             );
             var failureResult = new ProcessChangeResult(workflowResult.Instance, workflowResult.InstanceVersions)
             {
@@ -1312,6 +1314,17 @@ internal class ProcessEngine : IProcessEngine
         state = new CurrentTaskIdAndAltinnTaskType(taskId, taskType);
         return true;
     }
+
+    // The same error.type as Telemetry.RecordWorkflowFailure sets on the span
+    private static string WorkflowFailureErrorType(WorkflowFailureKind kind) =>
+        kind switch
+        {
+            WorkflowFailureKind.StepFailed => "workflow_step_failed",
+            WorkflowFailureKind.DependencyFailed => "workflow_dependency_failed",
+            WorkflowFailureKind.EngineFault => "workflow_engine_fault",
+            WorkflowFailureKind.Timeout => "workflow_timeout",
+            _ => "process_change_failed",
+        };
 
     private static string CreateWorkflowFailureMessage(WorkflowFailure workflowFailure) =>
         workflowFailure.Kind switch

@@ -96,13 +96,7 @@ internal sealed class ValidationService : IValidationService
             }
             catch (Exception e) when (e is not InstanceStateConflictException)
             {
-                _logger.LogError(
-                    e,
-                    "Error while running validator {ValidatorName} for task {TaskId} on instance {InstanceId}",
-                    v.ValidationSource,
-                    taskId,
-                    dataAccessor.Instance.Id
-                );
+                // The caller logs the failure where it handles it
                 validatorActivity?.Errored(e);
                 throw;
             }
@@ -199,13 +193,7 @@ internal sealed class ValidationService : IValidationService
             }
             catch (Exception e) when (e is not InstanceStateConflictException)
             {
-                _logger.LogError(
-                    e,
-                    "Error while running validator {validatorName} on task {taskId} in instance {instanceId}",
-                    validator.GetType().Name,
-                    taskId,
-                    dataAccessor.Instance.Id
-                );
+                // The caller logs the failure where it handles it
                 validatorActivity?.Errored(e);
                 throw;
             }
@@ -270,12 +258,15 @@ internal sealed class ValidationService : IValidationService
 
             if (await MapRowIndexes(cleanAccessor, layouts, issue, componentId, rowsDeleted) is { } problem)
             {
+                var (instanceOwnerPartyId, instanceGuid) = InstanceLogIds.Split(cleanAccessor.Instance.Id);
                 _logger.LogError(
-                    "Validator {ValidationSource} returned an issue with code {Code} on instance {InstanceId} where "
-                        + "{Problem}. Its ComponentId and RowIndexes were removed.",
+                    "Validator {altinn.validator.source} returned an issue with code {altinn.validation.issue.code} on "
+                        + "instance {altinn.instance.owner.party.id}/{altinn.instance.guid} where {error.message}. "
+                        + "Its ComponentId and RowIndexes were removed.",
                     validator.ValidationSource,
                     issue.Code,
-                    cleanAccessor.Instance.Id,
+                    instanceOwnerPartyId,
+                    instanceGuid,
                     problem
                 );
                 issue.ComponentId = null;

@@ -21,6 +21,6 @@
 fail: Altinn.App.Api.Controllers.WorkflowEngineCallbackController[0]
       Callback handler failed. CommandKey: ExecuteServiceTask, Instance: 501337/<instanceGuid>, Task: Task_Service, ExceptionType: ServiceTaskFailedException, StackTrace: none
 fail: Altinn.App.Core.Internal.Process.ProcessEngine[0]
-      Process action failed with a workflow failure (StepFailed).
+      Process action failed with a workflow failure (workflow_step_failed).
 [basic/workflow-engine-failure] [INFO] ### Request: Instances.Get - User: User/1337/501337, AuthLevel: 3, AuthMethod: BankID
 [basic/workflow-engine-failure] [INFO] ### Response: Instances.Get - OkObjectResult, StatusCode: 200

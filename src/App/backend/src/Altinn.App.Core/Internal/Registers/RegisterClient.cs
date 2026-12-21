@@ -10,7 +10,6 @@ using Altinn.App.Core.Internal.Auth;
 using Altinn.App.Core.Models;
 using Altinn.Platform.Register.Models;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Altinn.App.Core.Internal.Registers;
@@ -52,7 +51,6 @@ internal interface IRegisterClient
 
 internal sealed class RegisterClient : IRegisterClient
 {
-    private readonly ILogger _logger;
     private readonly HttpClient _client;
     private readonly IAuthenticationTokenResolver _authenticationTokenResolver;
     private readonly Telemetry? _telemetry;
@@ -60,14 +58,12 @@ internal sealed class RegisterClient : IRegisterClient
     private readonly AuthenticationMethod _defaultAuthenticationMethod = StorageAuthenticationMethod.CurrentUser();
 
     public RegisterClient(
-        ILogger<RegisterClient> logger,
         IOptionsMonitor<PlatformSettings> platformSettings,
         HttpClient client,
         IAuthenticationTokenResolver authenticationTokenResolver,
         Telemetry? telemetry = null
     )
     {
-        _logger = logger;
         client.BaseAddress = new Uri(platformSettings.CurrentValue.ApiRegisterEndpoint);
         client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         _client = client;
@@ -117,10 +113,7 @@ internal sealed class RegisterClient : IRegisterClient
         }
         else
         {
-            _logger.LogError(
-                "Getting the party list for party IDs failed with status code {StatusCode}",
-                response.StatusCode
-            );
+            // The caller logs the failure where it handles it, and the client span has the status code
             throw new ServiceException(HttpStatusCode.Unauthorized, "Unauthorized for party");
         }
     }

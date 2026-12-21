@@ -50,7 +50,7 @@ internal sealed class ProcessTaskConfigurationValidationService(
         }
         catch (Exception e) when (e is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
-            logger.LogError(e, "Could not load the process configuration or task registrations.");
+            // The host logs the exception when it fails to start
             throw new ApplicationConfigException("Could not validate the process configuration: " + e.Message, e);
         }
 
@@ -373,7 +373,8 @@ internal sealed class ProcessTaskConfigurationValidationService(
         foreach (IServiceTask task in unreferenced)
         {
             logger.LogWarning(
-                "Service task type '{TaskType}' is registered ({ServiceTaskImplementation}), but no task in the process definition declares it.",
+                "Service task type '{altinn.process.service_task.type}' is registered "
+                    + "({altinn.process.service_task.implementation}), but no task in the process definition declares it.",
                 task.Type,
                 task.GetType().FullName
             );
