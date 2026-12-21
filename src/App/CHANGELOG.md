@@ -33,10 +33,6 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
   - `UserHelper`: `IAuthenticationContext`
   - `ValidationIssue.CustomTextParams`: `CustomTextParameters`
 
-### Security
-
-- When an `IInstantiationValidator` or `ICopyInstanceValidator` rejects an instantiation, the response masks the national identity numbers of its `ValidParties`, as party selection does, and the logged warning leaves the validator's result out. ([#22706](https://github.com/Altinn/altinn-studio/pull/22706))
-
 ## [9.0.0-preview.19] - 2026-12-18
 
 ### Added
