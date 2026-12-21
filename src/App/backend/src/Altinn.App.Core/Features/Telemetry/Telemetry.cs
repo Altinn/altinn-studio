@@ -229,11 +229,6 @@ public sealed partial class Telemetry : IDisposable
         public const string CorrespondenceId = "altinn.correspondence.id";
 
         /// <summary>
-        /// Label for the Fiks Message ID.
-        /// </summary>
-        public const string FiksMessageId = "altinn.fiks.message.id";
-
-        /// <summary>
         /// Label for the Fiks Message type.
         /// </summary>
         public const string FiksMessageType = "altinn.fiks.message.type";
@@ -244,11 +239,6 @@ public sealed partial class Telemetry : IDisposable
         public const string FiksMessageSender = "altinn.fiks.message.sender";
 
         /// <summary>
-        /// Label for the Fiks Message recipient account.
-        /// </summary>
-        public const string FiksMessageRecipient = "altinn.fiks.message.recipient";
-
-        /// <summary>
         /// Label for the Fiks Message this was sent in reply to.
         /// </summary>
         public const string FiksInReplyToMessage = "altinn.fiks.message.in_reply_to";
@@ -257,11 +247,6 @@ public sealed partial class Telemetry : IDisposable
         /// Label for the Fiks Message senders internal reference.
         /// </summary>
         public const string FiksSendersReference = "altinn.fiks.message.senders_reference";
-
-        /// <summary>
-        /// Label for the Fiks Message correlation id.
-        /// </summary>
-        public const string FiksMessageCorrelationId = "altinn.fiks.message.correlation_id";
 
         /// <summary>
         /// Marks telemetry that the collectors keep whatever their sampling, with the value <c>always</c>. Set it on

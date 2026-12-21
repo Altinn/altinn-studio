@@ -1026,9 +1026,6 @@ namespace Altinn.App.Core.Features
         {
             public const string CorrespondenceId = "altinn.correspondence.id";
             public const string FiksInReplyToMessage = "altinn.fiks.message.in_reply_to";
-            public const string FiksMessageCorrelationId = "altinn.fiks.message.correlation_id";
-            public const string FiksMessageId = "altinn.fiks.message.id";
-            public const string FiksMessageRecipient = "altinn.fiks.message.recipient";
             public const string FiksMessageSender = "altinn.fiks.message.sender";
             public const string FiksMessageType = "altinn.fiks.message.type";
             public const string FiksSendersReference = "altinn.fiks.message.senders_reference";
