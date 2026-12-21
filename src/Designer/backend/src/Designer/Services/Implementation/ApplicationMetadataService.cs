@@ -35,13 +35,6 @@ public class ApplicationMetadataService : IApplicationMetadataService
     private const string EnableFileScanPropertyName = "enableFileScan";
     public const string ApplicationMetadataFilePath = "App/config/applicationmetadata.json";
 
-    // Matches how Designer writes applicationmetadata.json, so committing a status keeps the file's formatting
-    private static readonly System.Text.Json.JsonSerializerOptions s_repositoryJsonOptions = new()
-    {
-        WriteIndented = true,
-        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-    };
-
     private readonly ILogger<ApplicationMetadataService> _logger;
     private readonly IAltinnStorageAppMetadataClient _storageAppMetadataClient;
     private readonly IAltinnGitRepositoryFactory _altinnGitRepositoryFactory;
@@ -336,61 +329,6 @@ public class ApplicationMetadataService : IApplicationMetadataService
     {
         FileSystemObject file = await GetApplicationMetadataFileFromSpecificReference(org, app, referenceId);
         return await DecodeFileContent(file);
-    }
-
-    /// <inheritdoc />
-    public async Task<string> CommitAppStatusAsync(
-        string org,
-        string app,
-        string branch,
-        string baseCommitId,
-        AppStatus appStatus,
-        CancellationToken cancellationToken = default
-    )
-    {
-        FileSystemObject file = await GetApplicationMetadataFileFromSpecificReference(
-            org,
-            app,
-            baseCommitId,
-            cancellationToken
-        );
-        string appMetadataJson = await DecodeFileContent(file);
-        if (ApplicationMetadataJsonHelper.GetStatus(appMetadataJson) == appStatus)
-        {
-            return baseCommitId;
-        }
-
-        string latestCommitId = await _giteaClient.GetLatestCommitOnBranch(org, app, branch, cancellationToken);
-        if (!string.Equals(latestCommitId, baseCommitId, StringComparison.OrdinalIgnoreCase))
-        {
-            throw new HttpRequestWithStatusException(
-                $"The app status can only be set on the latest commit on {branch}."
-            )
-            {
-                StatusCode = HttpStatusCode.Conflict,
-            };
-        }
-
-        string updatedAppMetadataJson = ApplicationMetadataJsonHelper.SetStatus(
-            appMetadataJson,
-            appStatus,
-            s_repositoryJsonOptions
-        );
-        if (appMetadataJson.EndsWith('\n'))
-        {
-            updatedAppMetadataJson += "\n";
-        }
-
-        return await _giteaClient.UpdateFileAsync(
-            org,
-            app,
-            ApplicationMetadataFilePath,
-            updatedAppMetadataJson,
-            file.Sha,
-            branch,
-            $"Set app status to {appStatus}",
-            cancellationToken
-        );
     }
 
     private async Task<FileSystemObject> GetApplicationMetadataFileFromSpecificReference(

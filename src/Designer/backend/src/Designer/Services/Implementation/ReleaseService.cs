@@ -79,7 +79,7 @@ public class ReleaseService : IReleaseService
     }
 
     /// <inheritdoc/>
-    public async Task<ReleaseEntity> CreateAsync(ReleaseEntity release, AppStatus? appStatus = null)
+    public async Task<ReleaseEntity> CreateAsync(ReleaseEntity release)
     {
         var httpContext = _httpContextAccessor.HttpContext;
         var cancellationToken = httpContext.RequestAborted;
@@ -87,23 +87,6 @@ public class ReleaseService : IReleaseService
         release.PopulateBaseProperties(release.Org, release.App, httpContext);
 
         await ValidateUniquenessOfRelease(release, cancellationToken);
-
-        if (appStatus is not null)
-        {
-            // The app serves applicationmetadata.json from its image, so the status is committed, to the branch being
-            // built, before the commit is accepted and built. The commit stays there if accepting it or queuing the
-            // build fails below. A retry then finds the status in place and makes no new commit. Gitea commits on top
-            // of the head of the branch when the update is made, and only checks that this file is unchanged, so a push
-            // to another file just before that ends up in the build.
-            release.TargetCommitish = await _applicationMetadataService.CommitAppStatusAsync(
-                release.Org,
-                release.App,
-                release.Branch ?? General.DefaultBranch,
-                release.TargetCommitish,
-                appStatus.Value,
-                cancellationToken
-            );
-        }
 
         // The release and its build are of the commit the target names now, also when it names a branch.
         AcceptedCommit acceptedCommit = await _releaseAcceptor.Accept(
@@ -113,7 +96,7 @@ public class ReleaseService : IReleaseService
             cancellationToken
         );
         release.TargetCommitish = acceptedCommit.Commit;
-        release.AppStatus = appStatus ?? await GetCommittedAppStatus(release);
+        release.AppStatus = await GetCommittedAppStatus(release);
         AcceptedRelease accepted = acceptedCommit.Release;
         IReadOnlyDictionary<string, string> record = accepted.Record();
 
@@ -198,31 +181,35 @@ public class ReleaseService : IReleaseService
     }
 
     // Deploys read the same file and fail the same way, so a build that cannot read it would not deploy either.
-    // A missing status is allowed, so that workflows from before app statuses keep building.
-    private async Task<AppStatus?> GetCommittedAppStatus(ReleaseEntity release)
+    private async Task<AppStatus> GetCommittedAppStatus(ReleaseEntity release)
     {
         string appMetadataJson = await _applicationMetadataService.GetApplicationMetadataJsonFromSpecificReference(
             release.Org,
             release.App,
             release.TargetCommitish
         );
-        if (
-            ApplicationMetadataJsonHelper.TryGetStatus(appMetadataJson, out AppStatus? status, out string value)
-            && status?.IsReleaseStatus() != false
-        )
+        bool isKnownStatus = ApplicationMetadataJsonHelper.TryGetStatus(
+            appMetadataJson,
+            out AppStatus? status,
+            out string value
+        );
+        IEnumerable<string> allowed = AppStatusExtensions.ReleaseStatuses.Select(s => s.ToString());
+        if (isKnownStatus && status is null)
         {
-            return status;
+            throw new ReleaseRefusedException(
+                ReleaseErrorCodes.AppStatusMissing,
+                [ReleaseProblem.MissingAppStatus(ApplicationMetadataService.ApplicationMetadataFilePath, allowed)]
+            );
+        }
+
+        if (isKnownStatus && status.Value.IsReleaseStatus())
+        {
+            return status.Value;
         }
 
         throw new ReleaseRefusedException(
             ReleaseErrorCodes.AppStatusInvalid,
-            [
-                ReleaseProblem.InvalidAppStatus(
-                    ApplicationMetadataService.ApplicationMetadataFilePath,
-                    value,
-                    AppStatusExtensions.ReleaseStatuses.Select(s => s.ToString())
-                ),
-            ]
+            [ReleaseProblem.InvalidAppStatus(ApplicationMetadataService.ApplicationMetadataFilePath, value, allowed)]
         );
     }
 
