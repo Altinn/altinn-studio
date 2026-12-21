@@ -34,7 +34,7 @@ internal static class SecretUrlPath
 
     /// <summary>
     /// Redacts the URL path of client spans sent with <see cref="SendWithSecretUrlPathAsync" />. It runs when the span
-    /// ends, since the HTTP client sets the URL after the span starts, and before the exporters, which come last.
+    /// ends, since the HTTP client sets the URL after the span starts, and before the exporters.
     /// </summary>
     internal sealed class Processor : BaseProcessor<Activity>
     {

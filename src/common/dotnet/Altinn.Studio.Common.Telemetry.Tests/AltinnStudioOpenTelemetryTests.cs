@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using OpenTelemetry;
+using OpenTelemetry.Exporter;
 using OpenTelemetry.Logs;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Trace;
@@ -168,24 +169,63 @@ public sealed class AltinnStudioOpenTelemetryTests
     }
 
     [Fact]
-    public async Task Exporters_ComeAfterTheServicesProcessors()
+    public async Task Exporters_ComeAfterTheProcessorsTheServiceGivesTheSetup()
     {
         using var collector = new FakeCollector();
         await using TestService service = await TestService.StartAsync(
-            configuration: Exporting(collector),
-            configureOpenTelemetry: openTelemetry =>
-                openTelemetry
-                    .WithTracing(tracing => tracing.AddProcessor(new TagWhenEnded()))
-                    .WithLogging(logging => logging.AddProcessor(new NoOpLogProcessor()))
+            options => new AltinnStudioOpenTelemetryOptions
+            {
+                InstrumentationName = options.InstrumentationName,
+                SpanProcessors = [new TagWhenEnded()],
+                LogProcessors = [new NoOpLogProcessor()],
+            },
+            configuration: Exporting(collector)
         );
 
         List<object> spanProcessors = Pipeline.Processors(service.Services.GetRequiredService<TracerProvider>());
         List<object> logProcessors = Pipeline.Processors(service.Services.GetRequiredService<LoggerProvider>());
 
-        Assert.Equal("OtlpTraceExporter", Pipeline.ExporterOf(spanProcessors[^1])?.GetType().Name);
-        Assert.Contains(spanProcessors, processor => processor is TagWhenEnded);
-        Assert.Equal("OtlpLogExporter", Pipeline.ExporterOf(logProcessors[^1])?.GetType().Name);
-        Assert.Contains(logProcessors, processor => processor is NoOpLogProcessor);
+        int tagger = spanProcessors.FindIndex(processor => processor is TagWhenEnded);
+        int spanExporter = spanProcessors.FindIndex(IsOtlpExporter);
+        Assert.InRange(tagger, 0, spanExporter - 1);
+        int logProcessor = logProcessors.FindIndex(processor => processor is NoOpLogProcessor);
+        int logExporter = logProcessors.FindIndex(IsOtlpExporter);
+        Assert.InRange(logProcessor, 0, logExporter - 1);
+
+        using (TestService.Source.StartActivity("test.span")) { }
+        service.Flush();
+
+        Assert.True(collector.Received("/v1/traces", TagWhenEnded.Key));
+    }
+
+    [Fact]
+    public async Task Exporters_LetTheServiceAddOtlpExportersOfItsOwn()
+    {
+        using var collector = new FakeCollector();
+        using var first = new FakeCollector();
+        using var second = new FakeCollector();
+        await using TestService service = await TestService.StartAsync(
+            configuration: Exporting(collector),
+            configureOpenTelemetry: openTelemetry =>
+                openTelemetry.WithTracing(tracing =>
+                    tracing
+                        .AddOtlpExporter("first", options => SendTo(options, first))
+                        .AddOtlpExporter("second", options => SendTo(options, second))
+                )
+        );
+
+        using (TestService.Source.StartActivity("test.span")) { }
+        service.Flush();
+
+        Assert.True(collector.Received("/v1/traces", "test.span"));
+        Assert.True(first.Received("/v1/traces", "test.span"));
+        Assert.True(second.Received("/v1/traces", "test.span"));
+
+        static void SendTo(OtlpExporterOptions options, FakeCollector collector)
+        {
+            options.Endpoint = new Uri(collector.Endpoint, "/v1/traces");
+            options.Protocol = OtlpExportProtocol.HttpProtobuf;
+        }
     }
 
     [Fact]
@@ -282,6 +322,9 @@ public sealed class AltinnStudioOpenTelemetryTests
         logger.LogError("An error record");
         service.Flush();
     }
+
+    private static bool IsOtlpExporter(object processor) =>
+        Pipeline.ExporterOf(processor)?.GetType().Name is "OtlpTraceExporter" or "OtlpLogExporter";
 
     private static Dictionary<string, string?> Exporting(FakeCollector collector) =>
         new()

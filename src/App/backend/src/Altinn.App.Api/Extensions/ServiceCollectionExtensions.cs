@@ -150,6 +150,9 @@ public static class ServiceCollectionExtensions
     /// <c>OTEL_EXPORTER_OTLP_ENDPOINT</c>, or in a test, the app exports nothing. The SDK keeps every trace, whatever
     /// the configuration says, and exports logs from the levels the app's logging configuration lets through; the
     /// collectors sample and filter.</para>
+    /// <para>An app can send its telemetry to an OTLP destination of its own as well, with a named exporter, such as
+    /// <c>services.ConfigureOpenTelemetryTracerProvider(b =&gt; b.AddOtlpExporter("my-backend", options =&gt; …))</c>.
+    /// </para>
     /// </summary>
     private static void AddOpenTelemetry(IServiceCollection services, IConfiguration config, IWebHostEnvironment env)
     {

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Reflection;
 using Microsoft.AspNetCore.Hosting;
@@ -87,8 +88,15 @@ static class AltinnStudioOpenTelemetry
         /// a collector then sends nothing and logs no export errors, rather than falling back to the SDK's default
         /// endpoint. The per-signal endpoint variables don't turn exporting on. The exporters read the endpoint, the
         /// protocol and the other <c>OTEL_*</c> settings themselves, and the deployment sets the export interval with
-        /// <c>OTEL_METRIC_EXPORT_INTERVAL</c>. The exporters come last in the pipeline, after every processor the service
-        /// adds, so a processor that changes a span or a log record when it ends does so before it's exported.
+        /// <c>OTEL_METRIC_EXPORT_INTERVAL</c>. Each signal's exporter is added on its own, so that the service, or an
+        /// app, can add more OTLP exporters, each with its own name, such as
+        /// <c>AddOtlpExporter("my-backend", options =&gt; …)</c>.
+        /// </para>
+        /// <para>
+        /// A processor runs before the exporters only when it comes in
+        /// <see cref="AltinnStudioOpenTelemetryOptions.SpanProcessors"/> or
+        /// <see cref="AltinnStudioOpenTelemetryOptions.LogProcessors"/>. One the service adds to the returned builder
+        /// runs after the exporter has the span or log record, so it must not change it.
         /// </para>
         /// <para>
         /// Exceptions aren't recorded as span events. Set <c>error.type</c> on the span and log the exception once, at
@@ -147,10 +155,35 @@ static class AltinnStudioOpenTelemetry
                 )
                 .WithLogging(configureBuilder: null, logging => logging.IncludeFormattedMessage = true);
 
+            // The processors before the exporters, which run in the order they're added. The cross-cutting
+            // UseOtlpExporter would put its exporters last by itself, but the SDK then refuses every other OTLP exporter.
+            builder
+                .WithTracing(tracing =>
+                {
+                    foreach (BaseProcessor<Activity> processor in options.SpanProcessors)
+                    {
+                        tracing.AddProcessor(processor);
+                    }
+                    if (export)
+                    {
+                        tracing.AddOtlpExporter();
+                    }
+                })
+                .WithLogging(logging =>
+                {
+                    foreach (BaseProcessor<LogRecord> processor in options.LogProcessors)
+                    {
+                        logging.AddProcessor(processor);
+                    }
+                    if (export)
+                    {
+                        logging.AddOtlpExporter();
+                    }
+                });
+
             if (export)
             {
-                // Unlike the per-signal AddOtlpExporter, this puts each exporter after every other processor.
-                builder.UseOtlpExporter();
+                builder.WithMetrics(metrics => metrics.AddOtlpExporter());
             }
 
             return builder;

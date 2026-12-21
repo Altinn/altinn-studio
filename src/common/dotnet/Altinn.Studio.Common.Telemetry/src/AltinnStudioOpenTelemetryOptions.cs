@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Reflection;
 using Microsoft.AspNetCore.Http;
+using OpenTelemetry;
+using OpenTelemetry.Logs;
 
 namespace Altinn.Studio.Common.Telemetry;
 
@@ -71,6 +73,19 @@ sealed class AltinnStudioOpenTelemetryOptions
     /// or that failed. ASP.NET Core sets the HTTP attributes when the span ends, after this.
     /// </summary>
     public Action<Activity, HttpContext>? EnrichRequestSpan { get; init; }
+
+    /// <summary>
+    /// Span processors that run before the exporter, in this order, such as one that removes a secret from a span or
+    /// adds an attribute to it when it ends. A processor added to the builder the setup returns runs after the
+    /// exporter has the span.
+    /// </summary>
+    public IReadOnlyList<BaseProcessor<Activity>> SpanProcessors { get; init; } = [];
+
+    /// <summary>
+    /// Log processors that run before the exporter, in this order, such as one that removes a secret from a log
+    /// record.
+    /// </summary>
+    public IReadOnlyList<BaseProcessor<LogRecord>> LogProcessors { get; init; } = [];
 
     /// <summary>
     /// Whether the service may export. It exports only when this is true and the deployment sets

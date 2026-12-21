@@ -23,11 +23,11 @@ internal static class TelemetryExtensions
                     ServiceAssembly = typeof(TelemetryExtensions).Assembly,
                     ExcludeRequestFromTraces = HubsEndpointExtensions.IsHubConnection,
                     EnrichRequestSpan = RootSpan.Enrich,
+                    SpanProcessors = [new SecretUrlPath.Processor()],
                 }
             )
             .WithTracing(tracing =>
                 tracing
-                    .AddProcessor(new SecretUrlPath.Processor())
                     .AddEntityFrameworkCoreInstrumentation()
                     .AddQuartzInstrumentation(options => options.Enrich = RootSpan.EnrichJobRun)
             );

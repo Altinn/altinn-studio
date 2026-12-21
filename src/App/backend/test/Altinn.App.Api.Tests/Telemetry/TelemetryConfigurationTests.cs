@@ -69,6 +69,36 @@ public class TelemetryConfigurationTests
     }
 
     [Fact]
+    public async Task An_App_Can_Send_To_Otlp_Destinations_Of_Its_Own_As_Well()
+    {
+        await using var app = AppBuilder.Build(
+            configData: Exporting(),
+            registerCustomAppServices: services =>
+            {
+                services.ConfigureOpenTelemetryTracerProvider(builder =>
+                    builder
+                        .AddOtlpExporter("first", options => options.Endpoint = new Uri(UnusedOtlpEndpoint))
+                        .AddOtlpExporter("second", options => options.Endpoint = new Uri(UnusedOtlpEndpoint))
+                );
+                services.ConfigureOpenTelemetryLoggerProvider(builder =>
+                    builder.AddOtlpExporter("first", options => options.Endpoint = new Uri(UnusedOtlpEndpoint))
+                );
+            }
+        );
+
+        Assert.Equal(
+            3,
+            ExportProcessors(app.Services.GetRequiredService<TracerProvider>())
+                .Count(exporter => exporter.GetType().Name == "OtlpTraceExporter")
+        );
+        Assert.Equal(
+            2,
+            LogExportProcessors(app.Services.GetRequiredService<LoggerProvider>())
+                .Count(exporter => exporter.GetType().Name == "OtlpLogExporter")
+        );
+    }
+
+    [Fact]
     public async Task Metric_Export_Interval_Comes_From_OTEL_METRIC_EXPORT_INTERVAL()
     {
         await using var app = AppBuilder.Build(
