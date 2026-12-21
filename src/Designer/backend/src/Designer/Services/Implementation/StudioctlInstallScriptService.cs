@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -512,7 +513,9 @@ public class StudioctlInstallScriptService : IStudioctlInstallScriptService
 
         string channel = labels[0];
         string number = labels[1];
-        return (channel == "preview" || channel == "rc") && number.All(char.IsAsciiDigit);
+        // NuGet compares a number beyond int's range as text, so such a label would sort out of order.
+        return (channel == "preview" || channel == "rc")
+            && int.TryParse(number, NumberStyles.None, CultureInfo.InvariantCulture, out _);
     }
 
     private sealed record class GitHubRelease

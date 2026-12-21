@@ -143,14 +143,15 @@ public class StudioctlInstallScriptServiceTests
                     """
                     [
                       { "tag_name": "v2026.1", "draft": false, "prerelease": false },
-                      { "tag_name": "studioctl/v1.2.3-beta.1", "draft": false, "prerelease": true }
+                      { "tag_name": "studioctl/v1.2.3-beta.1", "draft": false, "prerelease": true },
+                      { "tag_name": "studioctl/v1.2.3-preview.2147483648", "draft": false, "prerelease": true }
                     ]
                     """
                 );
             }
 
             throw new InvalidOperationException(
-                "Asset download should not be attempted when no stable or preview studioctl release exists."
+                "Asset download should not be attempted when no stable or supported prerelease studioctl release exists."
             );
         });
 
