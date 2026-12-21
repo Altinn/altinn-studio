@@ -14,6 +14,10 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 - Breaking: The v9 app libraries now name spans by area and operation, such as `process.get_next_elements`. Update queries, dashboards and alerts to match the new names and keep the old names for v8 apps. ([Span name mapping](https://github.com/Altinn/altinn-studio/pull/22686), [#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 
+### Fixed
+
+- A data model property whose `ShouldSerialize{Name}()` method returns false keeps its initial value when the app saves the data, as it does when the data is read back, instead of becoming empty or zero. ([#22722](https://github.com/Altinn/altinn-studio/issues/22722))
+
 ### Removed
 
 - Breaking: The remaining obsolete app library APIs are removed. Use their replacements: ([#22124](https://github.com/Altinn/altinn-studio/issues/22124))

@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Text.RegularExpressions;
 using System.Xml.Serialization;
@@ -79,7 +80,8 @@ public static partial class ObjectUtils
     /// * Recursively initialize all <see cref="List{T}"/> properties on the object that are currently null
     /// * Ensure that all string properties with `[XmlTextAttribute]` that are empty or whitespace are set to null
     /// * If a class has `[XmlTextAttribute]` and no value, set the parent property to null (if the other properties has [BindNever] attribute)
-    /// * If a property has a `ShouldSerialize{PropertyName}` method that returns false, set the property to default value
+    /// * If a property has a `ShouldSerialize{PropertyName}` method that returns false, set the property to the value it
+    ///   has in a new object, because deserialization leaves out the element and never calls the setter
     /// </remarks>
     /// <param name="model">The object to mutate</param>
     /// <param name="depth">Remaining recursion depth. To prevent infinite recursion we stop prepeation after this depth. (default matches json serialization)</param>
@@ -100,6 +102,17 @@ public static partial class ObjectUtils
         }
 
         var methodInfos = type.GetMethods();
+        object? newInstance = null;
+        var newInstanceCreated = false;
+        object? GetNewInstance()
+        {
+            if (!newInstanceCreated)
+            {
+                newInstanceCreated = true;
+                TryCreateInstance(type, out newInstance);
+            }
+            return newInstance;
+        }
 
         // Iterate over properties of the model
         foreach (var prop in type.GetProperties(BindingFlags.Instance | BindingFlags.Public))
@@ -134,8 +147,11 @@ public static partial class ObjectUtils
                 // Property does not have an index parameter, thus we should recurse into the property
                 var value = prop.GetValue(model);
                 if (value is null)
+                {
+                    ResetIfShouldSerializeFalse(model, prop, methodInfos, GetNewInstance);
                     continue;
-                SetToDefaultIfShouldSerializeFalse(model, prop, methodInfos);
+                }
+                ResetIfShouldSerializeFalse(model, prop, methodInfos, GetNewInstance);
 
                 // Set string properties with [XmlText] attribute to null if they are empty or whitespace
                 if (value is string s)
@@ -162,7 +178,7 @@ public static partial class ObjectUtils
                 // continue recursion over all properties that are NOT null or value types
                 PrepareModelForXmlStorage(value, depth - 1);
 
-                SetToDefaultIfShouldSerializeFalse(model, prop, methodInfos);
+                ResetIfShouldSerializeFalse(model, prop, methodInfos, GetNewInstance);
             }
         }
     }
@@ -174,7 +190,17 @@ public static partial class ObjectUtils
     )]
     private static partial Regex XmlInvalidCharsRegex();
 
-    private static void SetToDefaultIfShouldSerializeFalse(object model, PropertyInfo prop, MethodInfo[] methodInfos)
+    /// <summary>
+    /// Gives the property the value it has in a new object when its <c>ShouldSerialize{Name}</c> method returns false,
+    /// as reading the XML back would. It writes only when the value differs, so a setter with side effects does not run
+    /// for a property that already has that value.
+    /// </summary>
+    private static void ResetIfShouldSerializeFalse(
+        object model,
+        PropertyInfo prop,
+        MethodInfo[] methodInfos,
+        Func<object?> getNewInstance
+    )
     {
         string methodName = $"ShouldSerialize{prop.Name}";
 
@@ -182,10 +208,35 @@ public static partial class ObjectUtils
             .Where(m => m.Name == methodName && m.GetParameters().Length == 0 && m.ReturnType == typeof(bool))
             .SingleElement();
 
-        if (shouldSerializeMethod?.Invoke(model, null) is false)
+        if (shouldSerializeMethod?.Invoke(model, null) is not false || !prop.CanWrite)
         {
-            prop.SetValue(model, default);
+            return;
         }
+
+        var newInstance = getNewInstance();
+        var newValue =
+            newInstance is not null ? prop.GetValue(newInstance)
+            : prop.PropertyType.IsValueType ? Activator.CreateInstance(prop.PropertyType)
+            : null;
+
+        if (!Equals(prop.GetValue(model), newValue))
+        {
+            prop.SetValue(model, newValue);
+        }
+    }
+
+    /// <summary>
+    /// Creates an instance of the type with its public parameterless constructor, when it has one and no required
+    /// members, the way a deserializer would create it.
+    /// </summary>
+    internal static bool TryCreateInstance(Type type, [NotNullWhen(true)] out object? instance)
+    {
+        var canBeCreated =
+            !type.IsAbstract
+            && type.GetConstructor(Type.EmptyTypes) is not null
+            && !type.IsDefined(typeof(System.Runtime.CompilerServices.RequiredMemberAttribute), inherit: true);
+        instance = canBeCreated ? Activator.CreateInstance(type) : null;
+        return instance is not null;
     }
 
     private static T? SingleElement<T>(this IEnumerable<T> source)

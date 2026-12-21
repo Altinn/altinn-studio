@@ -616,13 +616,8 @@ internal class ReflectionFormDataWrapper : IFormDataWrapper
             return null;
         }
 
-        var type = container.GetType();
-        var canBeCreated =
-            !type.IsAbstract
-            && type.GetConstructor(Type.EmptyTypes) is not null
-            && !type.IsDefined(typeof(System.Runtime.CompilerServices.RequiredMemberAttribute), inherit: true);
-        return canBeCreated
-            ? property.GetValue(Activator.CreateInstance(type))
+        return ObjectUtils.TryCreateInstance(container.GetType(), out var newContainer)
+            ? property.GetValue(newContainer)
             : Activator.CreateInstance(property.PropertyType);
     }
 }
