@@ -145,9 +145,10 @@ public static class ServiceCollectionExtensions
     /// <para>The deployment configures the exporter with the standard <c>OTEL_*</c> variables, which the libraries
     /// never set: the endpoint, the protocol, <c>OTEL_METRIC_EXPORT_INTERVAL</c> and <c>OTEL_RESOURCE_ATTRIBUTES</c>.
     /// The runtime sets them for a deployed app, and studioctl for a local run. Without
-    /// <c>OTEL_EXPORTER_OTLP_ENDPOINT</c>, or in a test, the app exports nothing. The SDK keeps every trace, whatever
-    /// the configuration says, and exports logs from the levels the app's logging configuration lets through; the
-    /// collectors sample and filter.</para>
+    /// <c>OTEL_EXPORTER_OTLP_ENDPOINT</c>, or in a test, the app exports nothing. Whatever the configuration says, the
+    /// SDK keeps every trace that starts in the app or comes from a caller, but not the spans under a local span that
+    /// isn't recorded, such as a health check's. It exports logs from the levels the app's logging configuration lets
+    /// through; the collectors sample and filter.</para>
     /// <para>An app can send its telemetry to an OTLP destination of its own as well, with a named exporter, such as
     /// <c>services.ConfigureOpenTelemetryTracerProvider(b =&gt; b.AddOtlpExporter("my-backend", options =&gt; …))</c>.
     /// </para>
