@@ -128,7 +128,18 @@ static class AltinnStudioOpenTelemetry
                 .ConfigureResource(resource => ConfigureResource(resource, options))
                 .WithTracing(tracing =>
                     tracing
-                        .SetSampler(new KeepEveryTraceSampler())
+                        // Every span is recorded, also when the caller decided not to sample, except under a local
+                        // span that isn't recorded, such as a probe left out of traces: its children would otherwise
+                        // be exported without their parent.
+                        .SetSampler(
+                            new ParentBasedSampler(
+                                rootSampler: new AlwaysOnSampler(),
+                                remoteParentSampled: new AlwaysOnSampler(),
+                                remoteParentNotSampled: new AlwaysOnSampler(),
+                                localParentSampled: new AlwaysOnSampler(),
+                                localParentNotSampled: new AlwaysOffSampler()
+                            )
+                        )
                         .AddSource([options.InstrumentationName, .. options.AdditionalSources, .. _frameworkSources])
                 )
                 .WithMetrics(metrics =>

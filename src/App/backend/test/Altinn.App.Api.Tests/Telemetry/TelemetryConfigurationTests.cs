@@ -106,7 +106,7 @@ public class TelemetryConfigurationTests
             configData: Exporting(new("OTEL_TRACES_SAMPLER", "traceidratio"), new("OTEL_TRACES_SAMPLER_ARG", "0.1"))
         );
 
-        Assert.IsType<KeepEveryTraceSampler>(GetSampler(app.Services.GetRequiredService<TracerProvider>()));
+        AssertKeepsEveryTrace(GetSampler(app.Services.GetRequiredService<TracerProvider>()));
     }
 
     [Fact]
@@ -259,11 +259,40 @@ public class TelemetryConfigurationTests
             });
         });
 
-        Assert.IsType<KeepEveryTraceSampler>(GetSampler(app.Services.GetRequiredService<TracerProvider>()));
+        AssertKeepsEveryTrace(GetSampler(app.Services.GetRequiredService<TracerProvider>()));
     }
 
     private static Dictionary<string, string> Attributes(Resource resource) =>
         resource.Attributes.ToDictionary(a => a.Key, a => Convert.ToString(a.Value) ?? "");
+
+    /// <summary>
+    /// The sampler records new traces and traces whose caller decided not to sample. Many trace IDs, so that a ratio
+    /// sampler can't pass by chance.
+    /// </summary>
+    private static void AssertKeepsEveryTrace(Sampler sampler)
+    {
+        for (int i = 0; i < 64; i++)
+        {
+            var traceId = ActivityTraceId.CreateRandom();
+            var unsampledCaller = new ActivityContext(
+                traceId,
+                ActivitySpanId.CreateRandom(),
+                ActivityTraceFlags.None,
+                isRemote: true
+            );
+
+            Assert.Equal(
+                SamplingDecision.RecordAndSample,
+                sampler.ShouldSample(new SamplingParameters(default, traceId, "root", ActivityKind.Server)).Decision
+            );
+            Assert.Equal(
+                SamplingDecision.RecordAndSample,
+                sampler
+                    .ShouldSample(new SamplingParameters(unsampledCaller, traceId, "continued", ActivityKind.Server))
+                    .Decision
+            );
+        }
+    }
 
     private static Sampler GetSampler(TracerProvider provider)
     {
