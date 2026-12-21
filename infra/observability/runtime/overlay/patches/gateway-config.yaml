@@ -129,7 +129,7 @@ spec:
             statements:
               - delete_matching_keys(instrumentation_scope.attributes, ".*")
               - set(instrumentation_scope.version, "")
-              - aggregate_on_attributes("sum", ["error.type", "altinn.notification.type", "altinn.maskinporten.token.cached"]) where instrumentation_scope.name == "Altinn.App"
+              - aggregate_on_attributes("sum", ["error.type", "altinn.notification.type", "altinn.maskinporten.token.cached", "messaging.system.name", "messaging.operation.name"]) where instrumentation_scope.name == "Altinn.App"
               - aggregate_on_attributes("sum", ["http.request.method", "http.response.status_code"]) where instrumentation_scope.name == "Microsoft.AspNetCore.Hosting"
 
     connectors:
