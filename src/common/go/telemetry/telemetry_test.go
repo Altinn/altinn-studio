@@ -2,8 +2,12 @@ package telemetry
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/sdk/resource"
@@ -153,12 +157,10 @@ func TestTracerProviderRedactsQueryValues(t *testing.T) {
 	} {
 		t.Run(tc.attribute.Value.AsString(), func(t *testing.T) {
 			provider, exporter := newTestTracerProvider(t)
-			_, span := provider.Tracer("service").Start(
-				t.Context(),
-				"GET",
-				oteltrace.WithSpanKind(oteltrace.SpanKindClient),
-				oteltrace.WithAttributes(tc.attribute),
-			)
+			_, span := provider.Tracer("service").
+				Start(t.Context(), "GET", oteltrace.WithSpanKind(oteltrace.SpanKindClient))
+			// After the span starts, as otelhttp's transport sets url.full.
+			span.SetAttributes(tc.attribute)
 			span.End()
 			if err := provider.ForceFlush(t.Context()); err != nil {
 				t.Fatal(err)
@@ -168,17 +170,67 @@ func TestTracerProviderRedactsQueryValues(t *testing.T) {
 			if len(spans) != 1 {
 				t.Fatalf("exported %d spans, want 1", len(spans))
 			}
-			for _, kv := range spans[0].Attributes {
-				if kv.Key == tc.attribute.Key {
-					if got := kv.Value.AsString(); got != tc.want {
-						t.Errorf("%s = %q, want %q", kv.Key, got, tc.want)
-					}
-					return
-				}
+			if got := attributeValue(spans[0].Attributes, tc.attribute.Key); got != tc.want {
+				t.Errorf("%s = %q, want %q", tc.attribute.Key, got, tc.want)
 			}
-			t.Errorf("%s missing", tc.attribute.Key)
 		})
 	}
+}
+
+func TestTracerProviderRedactsQueryValuesOfOtelhttpSpans(t *testing.T) {
+	provider, exporter := newTestTracerProvider(t)
+	server := httptest.NewServer(otelhttp.NewHandler(
+		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }),
+		"GET /path",
+		otelhttp.WithTracerProvider(provider),
+	))
+	t.Cleanup(server.Close)
+	client := &http.Client{
+		Transport: otelhttp.NewTransport(http.DefaultTransport, otelhttp.WithTracerProvider(provider)),
+	}
+
+	request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL+"/path?token=secret&flag", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, err := client.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := response.Body.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := provider.ForceFlush(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	var clientSpans int
+	for _, span := range exporter.GetSpans() {
+		for _, kv := range span.Attributes {
+			if strings.Contains(kv.Value.String(), "secret") {
+				t.Errorf("%s span exports %s = %q", span.SpanKind, kv.Key, kv.Value.String())
+			}
+		}
+		if span.SpanKind == oteltrace.SpanKindClient {
+			clientSpans++
+			want := server.URL + "/path?token=Redacted&flag"
+			if got := attributeValue(span.Attributes, semconv.URLFullKey); got != want {
+				t.Errorf("url.full = %q, want %q", got, want)
+			}
+		}
+	}
+	if clientSpans != 1 {
+		t.Errorf("exported %d client spans, want 1", clientSpans)
+	}
+}
+
+func attributeValue(attributes []attribute.KeyValue, key attribute.Key) string {
+	for _, kv := range attributes {
+		if kv.Key == key {
+			return kv.Value.AsString()
+		}
+	}
+	return ""
 }
 
 func newTestTracerProvider(t *testing.T) (*sdktrace.TracerProvider, *tracetest.InMemoryExporter) {

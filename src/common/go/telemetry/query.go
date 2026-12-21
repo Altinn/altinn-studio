@@ -2,6 +2,8 @@ package telemetry
 
 import (
 	"context"
+	"fmt"
+	"slices"
 	"strings"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -12,35 +14,74 @@ import (
 // redactedValue replaces every query value in telemetry.
 const redactedValue = "Redacted"
 
-// redactQueryValues replaces the values in url.full's and url.query's query with redactedValue,
-// keeping the names, as in q=Redacted&flag. Query values can identify a person or carry a secret,
-// and otelhttp's client spans record the whole URL in url.full.
+// redactingExporter replaces the values in url.full's and url.query's query with redactedValue
+// before the spans reach the exporter, keeping the names, as in q=Redacted&flag. Query values can
+// identify a person or carry a secret, and otelhttp's client spans record the whole URL in url.full.
 //
-// It sees the attributes a span starts with, which is where instrumentation libraries such as
-// otelhttp put them. An attribute set later, or on a span that isn't recorded, isn't redacted.
-type redactQueryValues struct{}
-
-func (redactQueryValues) OnStart(_ context.Context, span trace.ReadWriteSpan) {
-	var redacted []attribute.KeyValue
-	for _, kv := range span.Attributes() {
-		switch kv.Key {
-		case semconv.URLFullKey:
-			if value := kv.Value.AsString(); strings.ContainsRune(value, '?') {
-				redacted = append(redacted, semconv.URLFull(redactURLQuery(value)))
-			}
-		case semconv.URLQueryKey:
-			redacted = append(redacted, semconv.URLQuery(redactQuery(kv.Value.AsString())))
-		default:
-		}
-	}
-	if len(redacted) > 0 {
-		span.SetAttributes(redacted...)
-	}
+// It redacts on export rather than when a span starts, since otelhttp's transport sets url.full
+// after starting the span, and an attribute can be set at any time before the span ends.
+type redactingExporter struct {
+	trace.SpanExporter
 }
 
-func (redactQueryValues) OnEnd(trace.ReadOnlySpan)         {}
-func (redactQueryValues) Shutdown(context.Context) error   { return nil }
-func (redactQueryValues) ForceFlush(context.Context) error { return nil }
+func (e redactingExporter) ExportSpans(ctx context.Context, spans []trace.ReadOnlySpan) error {
+	redacted := spans
+	copied := false
+	for i, span := range spans {
+		attributes, changed := redactQueryAttributes(span.Attributes())
+		if !changed {
+			continue
+		}
+		if !copied {
+			// Copy before the first change: the slice belongs to the span processor.
+			redacted, copied = slices.Clone(spans), true
+		}
+		redacted[i] = redactedSpan{ReadOnlySpan: span, attributes: attributes}
+	}
+	if err := e.SpanExporter.ExportSpans(ctx, redacted); err != nil {
+		return fmt.Errorf("export spans: %w", err)
+	}
+	return nil
+}
+
+// redactedSpan is a span with its attributes replaced.
+type redactedSpan struct {
+	trace.ReadOnlySpan
+
+	attributes []attribute.KeyValue
+}
+
+func (s redactedSpan) Attributes() []attribute.KeyValue {
+	return s.attributes
+}
+
+// redactQueryAttributes returns attributes with the query values in url.full and url.query
+// redacted, and whether that changed any. It doesn't change attributes.
+func redactQueryAttributes(attributes []attribute.KeyValue) ([]attribute.KeyValue, bool) {
+	var redacted []attribute.KeyValue
+	for i, kv := range attributes {
+		var value string
+		switch kv.Key {
+		case semconv.URLFullKey:
+			value = redactURLQuery(kv.Value.AsString())
+		case semconv.URLQueryKey:
+			value = redactQuery(kv.Value.AsString())
+		default:
+			continue
+		}
+		if value == kv.Value.AsString() {
+			continue
+		}
+		if redacted == nil {
+			redacted = slices.Clone(attributes)
+		}
+		redacted[i] = kv.Key.String(value)
+	}
+	if redacted == nil {
+		return attributes, false
+	}
+	return redacted, true
+}
 
 // redactQuery returns query, without its leading ?, with every value replaced by redactedValue and
 // the names kept: token=abc&flag becomes token=Redacted&flag.

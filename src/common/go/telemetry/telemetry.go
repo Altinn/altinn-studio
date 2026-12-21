@@ -30,8 +30,8 @@ var errNoInstrumentationName = errors.New("telemetry: Config.InstrumentationName
 
 // Config describes the process to Setup.
 type Config struct {
-	// InstrumentationName names the service's own tracer and meter, such as "pdf3". The process's
-	// start time is reported on that meter.
+	// InstrumentationName names the meter the process's start time is reported on. Pass the name
+	// the service gives its own tracer and meter, such as "pdf3".
 	InstrumentationName string
 	// ServiceVersion is the build's version, reported as service.version. Services set it from
 	// the commit the image is built from.
@@ -144,8 +144,7 @@ func newTracerProvider(res *resource.Resource, exporter trace.SpanExporter) *tra
 	return trace.NewTracerProvider(
 		trace.WithResource(res),
 		trace.WithSampler(newSampler()),
-		trace.WithSpanProcessor(redactQueryValues{}),
-		trace.WithBatcher(exporter),
+		trace.WithBatcher(redactingExporter{SpanExporter: exporter}),
 	)
 }
 

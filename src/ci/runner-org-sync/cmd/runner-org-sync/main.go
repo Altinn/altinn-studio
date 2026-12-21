@@ -44,23 +44,28 @@ const (
 
 func main() {
 	if err := run(); err != nil {
-		slog.Error("fatal", telemetry.Error, err)
 		os.Exit(1)
 	}
 }
 
-func run() error { //nolint:funlen // Main wires dependencies and emits run telemetry in one place.
+// run logs its own fatal error, so that one after telemetry is configured is exported before the
+// deferred shutdown stops the exporters.
+func run() error {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 
 	cfg, err := config.Load()
 	if err != nil {
-		return fmt.Errorf("config: %w", err)
+		err = fmt.Errorf("config: %w", err)
+		slog.Error("fatal", telemetry.Error, err)
+		return err
 	}
 
 	shutdown, err := telemetry.ConfigureOTel(ctx)
 	if err != nil {
-		return fmt.Errorf("telemetry init: %w", err)
+		err = fmt.Errorf("telemetry init: %w", err)
+		slog.Error("fatal", telemetry.Error, err)
+		return err
 	}
 	defer func() {
 		sctx, scancel := context.WithTimeout(context.Background(), telemetryShutdownTimeout)
@@ -70,6 +75,16 @@ func run() error { //nolint:funlen // Main wires dependencies and emits run tele
 		}
 	}()
 
+	if err := reconcileOnce(ctx, cfg); err != nil {
+		slog.ErrorContext(ctx, "fatal", telemetry.Error, err)
+		return err
+	}
+	return nil
+}
+
+// reconcileOnce wires the dependencies and runs one reconcile with its telemetry. It returns an
+// error only when it can't start the run; a failed run is reported through telemetry.
+func reconcileOnce(ctx context.Context, cfg config.Config) error {
 	metrics, err := telemetry.NewMetrics()
 	if err != nil {
 		return fmt.Errorf("telemetry metrics: %w", err)
@@ -194,12 +209,12 @@ func applyKedaSecret(
 		attributes = append(attributes, attribute.String(telemetry.ErrorType, kedaSecretErrorType))
 	}
 	metrics.KedaSecretApplied.Add(ctx, 1, metric.WithAttributes(attributes...))
-	trace.SpanFromContext(ctx).SetAttributes(attribute.Bool(telemetry.KedaSecretChanged, changed))
 	if err != nil {
 		logger.WarnContext(ctx, "keda.secret.apply.failed",
 			telemetry.Secret, cfg.KedaPATSecretName, telemetry.ErrorType, kedaSecretErrorType, telemetry.Error, err)
 		return
 	}
+	trace.SpanFromContext(ctx).SetAttributes(attribute.Bool(telemetry.KedaSecretChanged, changed))
 	logger.InfoContext(ctx, "keda.secret.applied", telemetry.Secret, cfg.KedaPATSecretName, telemetry.Changed, changed)
 }
 
