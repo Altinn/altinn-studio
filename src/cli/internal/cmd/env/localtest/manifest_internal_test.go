@@ -673,9 +673,8 @@ func dependencyNames(deps []resource.ResourceRef) []string {
 }
 
 // The engine reports ready as soon as its process is launched unless a health check says otherwise,
-// which used to let `env up` return before an enqueue would be accepted. The probe has to target the
-// versioned readiness endpoint: /health/ready is a 301 redirect and would pass while the engine was
-// still starting.
+// which used to let `env up` return before an enqueue would be accepted. The probe asks the readiness
+// endpoint, and the old versioned one on engine builds where /health/ready is still a redirect.
 func assertWorkflowEngineHealthCheck(t *testing.T, workflowEngine components.ContainerSpec) {
 	t.Helper()
 	hc := workflowEngine.HealthCheck
@@ -686,8 +685,10 @@ func assertWorkflowEngineHealthCheck(t *testing.T, workflowEngine components.Con
 		t.Fatalf("workflowEngine.HealthCheck.Test = %v, want a CMD-SHELL probe", hc.Test)
 	}
 	probe := hc.Test[1]
-	if !strings.Contains(probe, "/api/v1/health/ready") {
-		t.Fatalf("workflowEngine.HealthCheck probe = %q, want it to request /api/v1/health/ready", probe)
+	for _, path := range []string{"GET /health/ready ", "GET /api/v1/health/ready "} {
+		if !strings.Contains(probe, path) {
+			t.Fatalf("workflowEngine.HealthCheck probe = %q, want it to request %s", probe, path)
+		}
 	}
 	if !strings.Contains(probe, "/dev/tcp/127.0.0.1/9090") {
 		t.Fatalf("workflowEngine.HealthCheck probe = %q, want it to connect to port 9090", probe)

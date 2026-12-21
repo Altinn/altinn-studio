@@ -49,6 +49,22 @@ An image's build context holds only what the image needs.
 
 [check-image-contexts.sh](../.github/scripts/check-image-contexts.sh) checks this in CI, for each allowlist with that first line.
 
+## Health checks
+
+Every service that Kubernetes runs answers its probes on the same paths, so deployments and people debugging a pod
+know what each one means.
+
+- `/health/live` answers while the process runs and checks nothing else. A failing liveness probe restarts the pod,
+  and a restart doesn't bring back a dependency.
+- `/health/ready` answers whether the service can serve: the service itself, and any dependency it can't serve
+  without, such as its database. A failing readiness probe takes the pod out of its Service until it passes.
+- `/health/startup` is for a service that starts slowly, so that the liveness probe doesn't restart it before it has
+  started.
+- `/health` may run every check, for people and tests. No probe uses it.
+
+The deployment probes `/health/live` and `/health/ready`, and `/health/startup` where the service has it. Probes are
+not traffic, so services leave them out of traces and request metrics ([observability](observability.md#probes)).
+
 ## Workflow names
 
 - `deploy-<target>-<name>.yaml` deploys a service or resource when a change to it reaches `main`. The target is the

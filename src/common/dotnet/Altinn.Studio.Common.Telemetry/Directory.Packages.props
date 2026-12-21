@@ -1,0 +1,28 @@
+<Project>
+  <!--
+    The OpenTelemetry packages and versions every Studio service and the App backend use, defined once. A project with
+    central package management imports this file into its Directory.Packages.props and gets the PackageVersion items.
+    Altinn.Studio.Common.Telemetry gets them as its own Directory.Packages.props.
+
+    Services get the packages that every service needs through Altinn.Studio.Common.Telemetry, and reference only
+    the ones their own setup adds, such as an instrumentation library or the in-memory exporter in tests. ASP.NET Core,
+    HttpClient and the runtime instrument themselves, so no instrumentation library is needed for them.
+
+    Every version is written out, so that Renovate reads and updates each one. The instrumentation libraries are
+    released apart from the SDK, so their versions don't follow it.
+  -->
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageVersion Include="OpenTelemetry" Version="1.22.0" />
+    <PackageVersion Include="OpenTelemetry.Api" Version="1.22.0" />
+    <PackageVersion Include="OpenTelemetry.Exporter.InMemory" Version="1.22.0" />
+    <PackageVersion Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.22.0" />
+    <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.22.0" />
+    <!-- Instrumentation that only some services add. -->
+    <PackageVersion Include="OpenTelemetry.Instrumentation.EntityFrameworkCore" Version="1.22.0-beta.1" />
+    <PackageVersion Include="OpenTelemetry.Instrumentation.Quartz" Version="1.22.0-beta.1" />
+  </ItemGroup>
+</Project>
