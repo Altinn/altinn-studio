@@ -23,8 +23,8 @@ public class AltinnStudioSettings
     /// <summary>
     /// The version of the generator that makes C# models from the app's data models. See
     /// <see cref="DataModelGeneratorOptions"/>. New apps get the latest version. When Designer reads settings without
-    /// a version, it replaces the <c>useNullableReferenceTypes</c> setting of earlier apps with the version that
-    /// matches it, so regenerating their models changes nothing.
+    /// a version, it sets the version that matches the <c>useNullableReferenceTypes</c> setting of earlier apps, so
+    /// regenerating their models changes nothing.
     /// </summary>
     [JsonPropertyName("dataModelGeneratorVersion")]
     public int? DataModelGeneratorVersion { get; set; }
@@ -36,6 +36,18 @@ public class AltinnStudioSettings
         DataModelGeneratorOptions.FromVersionNumber(
             DataModelGeneratorVersion ?? DataModelGeneratorOptions.VersionWithoutVersionSetting(false)
         );
+
+    /// <summary>
+    /// Whether the generated C# models use nullable reference types, which follows from
+    /// <see cref="DataModelGeneratorVersion"/>. Designer writes it next to the version for a Designer from before
+    /// generator versions, after a rollback: that Designer reads only this setting, and drops the version when it
+    /// saves the settings, so a later Designer gets a version with the same nullability back from this setting.
+    /// </summary>
+    // TODO: Stop writing useNullableReferenceTypes, and remove it from the settings files, once rolling Designer back
+    // to a version from before generator versions (2026) is no longer an option.
+    [System.Obsolete("Use DataModelGeneratorVersion. Written only for Designers from before generator versions.")]
+    [JsonPropertyName("useNullableReferenceTypes")]
+    public bool UseNullableReferenceTypes => GetDataModelGeneratorOptions().UseNullableReferenceTypes;
 
     /// <summary>
     /// The list of custom templates used to create this application.

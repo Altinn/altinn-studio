@@ -183,18 +183,15 @@ public class AltinnGitRepository : GitRepository, IAltinnGitRepository
 
         bool shouldSave = JsonMissingAnyModelProperty<AltinnStudioSettings>(altinnStudioSettingsJson);
 
-        // Settings from before generator versions had useNullableReferenceTypes, which the version replaces.
+        // Settings from before generator versions, or saved by such a Designer after a rollback, have only
+        // useNullableReferenceTypes. The version follows it, and the setting follows the version from then on.
         bool? useNullableReferenceTypes = ReadBooleanProperty(altinnStudioSettingsJson, "useNullableReferenceTypes");
-        if (useNullableReferenceTypes is not null)
-        {
-            altinnStudioSettings.DataModelGeneratorVersion ??= DataModelGeneratorOptions.VersionWithoutVersionSetting(
-                useNullableReferenceTypes.Value
-            );
-            shouldSave = true;
-        }
         altinnStudioSettings.DataModelGeneratorVersion ??= DataModelGeneratorOptions.VersionWithoutVersionSetting(
-            false
+            useNullableReferenceTypes ?? false
         );
+#pragma warning disable CS0618 // Written for Designers from before generator versions.
+        shouldSave |= useNullableReferenceTypes != altinnStudioSettings.UseNullableReferenceTypes;
+#pragma warning restore CS0618
 
         if (altinnStudioSettings.RepoType == AltinnRepositoryType.Unknown)
         {

@@ -104,13 +104,16 @@ public class AltinnGitRepositoryTests
         Assert.Equal(AltinnRepositoryType.Datamodels, await altinnGitRepository.GetRepositoryType());
     }
 
-    // Settings from before generator versions get the version that matches useNullableReferenceTypes, which the
-    // version replaces in the file.
+    // Settings from before generator versions, or saved by such a Designer after a rollback, get the version that
+    // matches useNullableReferenceTypes. The file keeps useNullableReferenceTypes, matching the version, for such a
+    // Designer.
     [Theory]
     [InlineData("{\"repoType\": \"App\"}", 0)]
     [InlineData("{\"repoType\": \"App\", \"useNullableReferenceTypes\": false}", 0)]
     [InlineData("{\"repoType\": \"App\", \"useNullableReferenceTypes\": true}", 1)]
     [InlineData("{\"repoType\": \"App\", \"useNullableReferenceTypes\": true, \"dataModelGeneratorVersion\": 2}", 2)]
+    [InlineData("{\"repoType\": \"App\", \"dataModelGeneratorVersion\": 2}", 2)]
+    [InlineData("{\"repoType\": \"App\", \"useNullableReferenceTypes\": false, \"dataModelGeneratorVersion\": 1}", 1)]
     public async Task GetAltinnStudioSettings_SettingsWithoutGeneratorVersion_GetsTheMatchingVersion(
         string settingsJson,
         int expectedVersion
@@ -137,7 +140,7 @@ public class AltinnGitRepositoryTests
             Assert.Equal(expectedVersion, settings.DataModelGeneratorVersion);
             string savedJson = await File.ReadAllTextAsync(settingsPath);
             Assert.Contains($"\"dataModelGeneratorVersion\": {expectedVersion}", savedJson);
-            Assert.DoesNotContain("useNullableReferenceTypes", savedJson);
+            Assert.Contains($"\"useNullableReferenceTypes\": {(expectedVersion >= 1 ? "true" : "false")}", savedJson);
         }
         finally
         {

@@ -2,5 +2,6 @@
   "repoType": "Datamodels",
   "imports": null,
   "dataModelGeneratorVersion": 0,
+  "useNullableReferenceTypes": false,
   "templates": []
 }
