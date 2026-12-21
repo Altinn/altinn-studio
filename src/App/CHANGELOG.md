@@ -32,18 +32,13 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Removed
 
-- Breaking: Replace `IAppMetadata` getters such as `GetApplicationMetadata()` with `ApplicationMetadata`, `XacmlPolicy` and `ProcessDefinition`. `studioctl app upgrade v9` rewrites awaited calls and direct `.Result` reads. ([#22124](https://github.com/Altinn/altinn-studio/issues/22124))
-- Breaking: Update `IDataClient` form data calls ([#22124](https://github.com/Altinn/altinn-studio/issues/22124))
-  - use `GetFormData(instance, dataElement)` for overloads taking `org` and `app`
-  - drop the explicit `Type` and use `InsertFormData(instance, dataTypeId, model)`
-  - replace `UpdateData<T>` with `UpdateFormData(instance, model, dataElement)`
-- Breaking: Drop `org` and `app` from these `IDataClient` calls ([#22124](https://github.com/Altinn/altinn-studio/issues/22124))
-  - keep the IDs for `GetBinaryData`, `GetDataBytes`, `GetBinaryDataList` and `DeleteData`
-  - pass `instance.Id` (`{instanceOwnerPartyId}/{instanceGuid}`), data type, content type, filename and stream to `InsertBinaryData`
+- Breaking: Replace obsolete APIs ([#22124](https://github.com/Altinn/altinn-studio/issues/22124))
+  - `studioctl app upgrade v9` replaces awaited `IAppMetadata` getters with properties
+  - use `IDataClient.GetFormData(instance, dataElement)` and `GetBinaryData(instanceOwnerPartyId, instanceGuid, dataId)`
+  - replace `UserActionResult.AddUpdatedDataModel` with `await context.DataMutator.ReplaceFormData(dataElementIdentifier, model)`
+  - inject `IAuthenticationContext` instead of `UserHelper`
+  - replace `ValidationIssue.CustomTextParams` with `CustomTextParameters` keyed by variable name
 - Breaking: Remove the `user` argument when constructing `UserActionAuthorizerContext` and read `Authentication` instead of `User`. ([#22124](https://github.com/Altinn/altinn-studio/issues/22124))
-- Breaking: Replace `UserActionResult.AddUpdatedDataModel` with `await context.DataMutator.ReplaceFormData(dataElementIdentifier, model)`. Edits to models read through the mutator are tracked automatically. ([#22124](https://github.com/Altinn/altinn-studio/issues/22124))
-- Breaking: Inject `IAuthenticationContext` in place of `UserHelper`. If `Current` is an `Authenticated.User`, await its `LookupProfile()` or `LookupSelectedParty()` method as needed. ([#22124](https://github.com/Altinn/altinn-studio/issues/22124))
-- Breaking: In `ValidationIssue` and `ValidationIssueWithSource`, replace the `CustomTextParams` list with `CustomTextParameters`, a `Dictionary<string, string>` keyed by text resource variable names. Remove `ValidationIssue.Source` assignments because the service supplies the source on `ValidationIssueWithSource`. ([#22124](https://github.com/Altinn/altinn-studio/issues/22124))
 
 ## [9.0.0-preview.19] - 2026-12-18
 
@@ -188,13 +183,12 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Removed
 
-- Breaking: Replace `DataModelWrapper` with `IFormDataWrapper` from `IInstanceDataAccessor.GetFormDataWrapper`. ([#22124](https://github.com/Altinn/altinn-studio/issues/22124))
-- Breaking: Replace `await GetFrontendFeatures()` with the synchronous `IFrontendFeatures.GetDictionary()`. ([#22124](https://github.com/Altinn/altinn-studio/issues/22124))
-- Breaking: Remove `AddAltinn3CodeList` and use `lib**{creatorOrg}**{codeListId}**{version}` as the options ID. Use `latest` for the latest version. ([#22124](https://github.com/Altinn/altinn-studio/issues/22124))
-- Breaking: Remove references to `MetricsSettings`. ([#22124](https://github.com/Altinn/altinn-studio/issues/22124))
-- Breaking: Remove `IgnorePropertiesWithPrefix` from your JSON serialization settings. ([#22124](https://github.com/Altinn/altinn-studio/issues/22124))
-- Breaking: Pass `Expression[]` instead of `List<Expression>` to the `Expression` constructor. ([#22124](https://github.com/Altinn/altinn-studio/issues/22124))
-- Breaking: Pass `IInstanceDataMutator` instead of `Instance` to the `UserActionContext` constructor. ([#22124](https://github.com/Altinn/altinn-studio/issues/22124))
+- Breaking: Replace these removed `Altinn.App.Core` APIs ([#22124](https://github.com/Altinn/altinn-studio/issues/22124))
+  - replace `DataModelWrapper` with `IFormDataWrapper` from `IInstanceDataAccessor.GetFormDataWrapper`
+  - replace `await GetFrontendFeatures()` with `IFrontendFeatures.GetDictionary()`
+  - use `lib**{creatorOrg}**{codeListId}**{version}` as the options ID instead of `AddAltinn3CodeList`
+  - pass `Expression[]` instead of `List<Expression>` to `Expression`
+  - pass `IInstanceDataMutator` instead of `Instance` to `UserActionContext`
 - Breaking: Replace `IAppEvents` and `DefaultAppEvents` with `IOnProcessEndedHandler` for `OnEndAppEvent` logic, which v9 never called. Put blocking checks in validation or the last task's ending or abandoning hook. ([#21877](https://github.com/Altinn/altinn-studio/pull/21877))
 - Breaking: Replace `IEmailNotificationClient`, `ISmsNotificationClient` and their models with `INotificationOrderClient`. `studioctl app upgrade v9` rewrites most uses and flags the rest. ([notifications documentation](https://docs.altinn.studio/nb/altinn-studio/v9/develop-a-service/integration/notifications/), [Altinn/altinn-notifications#1483](https://github.com/Altinn/altinn-notifications/issues/1483))
 - Breaking: Hidden rows marked for removal no longer leave `null` placeholders, so later rows move up. `studioctl app upgrade v9` removes `RowRemovalOption` from supported calls to `GetCleanAccessor`, `LayoutEvaluator.RemoveHiddenData`, `IFormDataWrapper.RemoveField` and `LayoutEvaluatorState.RemoveDataField`. ([#22458](https://github.com/Altinn/altinn-studio/pull/22458))
