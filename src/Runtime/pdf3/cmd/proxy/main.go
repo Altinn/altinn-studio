@@ -44,11 +44,7 @@ func main() {
 	logger.Info("Starting", attr.GoMaxProcs, runtime.GOMAXPROCS(0), attr.NumCPU, runtime.NumCPU())
 
 	cfg := config.ReadConfig()
-	otelShutdown, err := telemetry.ConfigureOTel(
-		context.Background(),
-		cfg.Environment,
-		config.ResolveOTelSignals(cfg.Environment),
-	)
+	otelShutdown, err := telemetry.ConfigureOTel(context.Background(), cfg.Environment)
 	if err != nil {
 		logger.Error("Failed to initialize telemetry", attr.Error, err)
 		os.Exit(1)

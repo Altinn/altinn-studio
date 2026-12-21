@@ -36,27 +36,43 @@ func studioctlReleaseTag(buildVersion string) (string, error) {
 	return releaseTag, nil
 }
 
-// WindowsFileVersion maps a studioctl release to four unsigned 16-bit numbers.
-// The highest revision sorts the stable release after all previews of the same version.
+// windowsRCRevision is the revision of rc.0, half of the 16-bit range. Previews keep their number as the revision,
+// as they always have, so each channel gets one half below the stable release's 65535.
+const windowsRCRevision = 32768
+
+// WindowsFileVersion maps a studioctl release to four unsigned 16-bit numbers. The revision sorts the releases
+// of one version: preview.N is N, rc.N is 32768+N and the stable release is 65535.
 func WindowsFileVersion(buildVersion string) ([4]uint16, error) {
 	tag, err := normalizeReleaseVersion(buildVersion)
 	if err != nil {
 		return [4]uint16{}, err
 	}
 	v, ok := parseStudioctlTagVersion(tag)
-	if !ok || max(v.major, v.minor, v.patch) > math.MaxUint16 || v.preview >= math.MaxUint16 {
-		return [4]uint16{}, fmt.Errorf(
-			"%w: cannot encode %q as a Windows file version",
-			errInvalidReleaseVersion,
-			buildVersion,
-		)
+	if ok {
+		revision, encodable := windowsRevision(v)
+		if encodable && max(v.major, v.minor, v.patch) <= math.MaxUint16 {
+			//nolint:gosec // G115: all components are nonnegative and bounded above.
+			return [4]uint16{uint16(v.major), uint16(v.minor), uint16(v.patch), uint16(revision)}, nil
+		}
 	}
-	revision := math.MaxUint16
-	if v.isPreview {
-		revision = v.preview
+	return [4]uint16{}, fmt.Errorf(
+		"%w: cannot encode %q as a Windows file version",
+		errInvalidReleaseVersion,
+		buildVersion,
+	)
+}
+
+func windowsRevision(v studioctlTagVersion) (int, bool) {
+	switch v.channel {
+	case channelPreview:
+		return v.number, v.number < windowsRCRevision
+	case channelRC:
+		return windowsRCRevision + v.number, v.number < math.MaxUint16-windowsRCRevision
+	case channelStable:
+		return math.MaxUint16, true
+	default:
+		return 0, false
 	}
-	//nolint:gosec // G115: all components are nonnegative and bounded above.
-	return [4]uint16{uint16(v.major), uint16(v.minor), uint16(v.patch), uint16(revision)}, nil
 }
 
 func copyInstallScript(src, outputDir, releaseTag string) (string, error) {

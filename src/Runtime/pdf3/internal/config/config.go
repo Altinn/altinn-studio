@@ -8,8 +8,6 @@ import (
 
 	"altinn.studio/common/domain/serviceowner"
 
-	"altinn.studio/common/telemetry"
-
 	"altinn.studio/pdf3/internal/assert"
 	"altinn.studio/pdf3/internal/log"
 	"altinn.studio/pdf3/internal/telemetry/attr"
@@ -131,21 +129,6 @@ func (t PDFATarget) matches(environment string, serviceOwner string) bool {
 
 func equalConfigValue(value string, candidate string) bool {
 	return strings.EqualFold(strings.TrimSpace(value), strings.TrimSpace(candidate))
-}
-
-// ResolveOTelSignals returns the signals pdf3 exports. In a cluster it exports all of them. In
-// localtest, exporting is opt-in, to avoid noisy connection errors in the default setup:
-// OTEL_EXPORTER_OTLP_ENDPOINT turns on every signal, and a signal's own endpoint turns on that
-// signal, so no exporter falls back to a default endpoint that isn't there.
-func ResolveOTelSignals(environment string) telemetry.Signals {
-	if environment != EnvironmentLocaltest || os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT") != "" {
-		return telemetry.AllSignals()
-	}
-	return telemetry.Signals{
-		Traces:  os.Getenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT") != "",
-		Metrics: os.Getenv("OTEL_EXPORTER_OTLP_METRICS_ENDPOINT") != "",
-		Logs:    os.Getenv("OTEL_EXPORTER_OTLP_LOGS_ENDPOINT") != "",
-	}
 }
 
 // HostParameters contains timeout values for runtime.NewHost.

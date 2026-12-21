@@ -4,6 +4,6 @@ var builder = WebApplication.CreateSlimBuilder(args);
 builder.AddObservabilityProxy();
 
 var app = builder.Build();
-app.UseObservabilityProxy();
+await app.UseObservabilityProxyAsync();
 
 await app.RunAsync();

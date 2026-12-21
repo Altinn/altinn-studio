@@ -151,8 +151,12 @@ Grafana lists traces by their root span's name.
 When a unit of work fails, the service:
 
 - sets the span status to error, with a message
-- sets `error.type` to a low-cardinality value: the exception's type, or the failed step in snake_case
+- sets `error.type` to a low-cardinality value: the exception's fully qualified type name, or the failed step in
+  snake_case
 - logs one ERROR record with the exception and its stack trace, in the span's context
+
+An exception is logged once, where the unit of work fails, not again in each layer it passes through. Code that
+handles an exception, such as by retrying, neither logs it at ERROR nor marks the span.
 
 Our code adds no span events, and records no exception events. OpenTelemetry is deprecating the Span Events API, and
 the trace store can't search event attributes. Events that an instrumentation library adds may stay until the SDKs
@@ -317,9 +321,10 @@ section.
 - The router drops logs below WARN.
 - The router drops the `http.client.*` data points of a service's own exports to the router.
 - The gateway keeps only the metrics in its allowlist: our own (`altinn.*`), and the semantic conventions'
-  namespaces that our services emit, such as `http.*`, `signalr.server.*`, `cicd.*` and the language runtimes'
-  `dotnet.*` and `go.*`. A service that needs another namespace adds it to the allowlist, with the number of series
-  it adds per process.
+  namespaces that our dashboards and alerts read, such as `http.*`, `signalr.server.*` and `cicd.*`. It drops the
+  language runtimes' `dotnet.*` and `go.*`, and the other namespaces the frameworks emit, such as `kestrel.*`. Go
+  services don't start runtime metrics. A service that needs another namespace adds it to the allowlist, with the
+  number of series it adds per process.
 - The gateway samples traces, as [Sampling](#sampling) describes. A service sets `altinn.sampling` only to mark a
   trace to be kept.
 

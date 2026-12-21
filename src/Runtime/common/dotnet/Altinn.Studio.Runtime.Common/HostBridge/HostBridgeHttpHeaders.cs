@@ -55,7 +55,7 @@ public static class HostBridgeHttpHeaders
         if (HeadersToExclude.Contains(headerName))
             return true;
 
-        return headerName.StartsWith(':');
+        return headerName.StartsWith(':', StringComparison.Ordinal);
     }
 
     public static bool ShouldSkipResponseHeader(string headerName) => HeadersToExclude.Contains(headerName);

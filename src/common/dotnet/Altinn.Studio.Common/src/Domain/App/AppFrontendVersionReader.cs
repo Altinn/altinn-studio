@@ -153,7 +153,7 @@ static class AppFrontendVersionReader
                     SkipRawText();
                 }
 
-                int open = _html.IndexOf('<', _position);
+                int open = _html.IndexOf('<', _position, StringComparison.Ordinal);
                 if (open < 0 || open + 1 >= _html.Length)
                 {
                     _position = _html.Length;
@@ -250,7 +250,7 @@ static class AppFrontendVersionReader
             if (position < _tagEnd && _html[position] is '"' or '\'')
             {
                 char quote = _html[position];
-                int close = _html.IndexOf(quote, position + 1);
+                int close = _html.IndexOf(quote, position + 1, StringComparison.Ordinal);
                 int end = close < 0 || close > _tagEnd ? _tagEnd : close;
                 return (_html.Substring(position + 1, end - position - 1), Math.Min(end + 1, _tagEnd));
             }

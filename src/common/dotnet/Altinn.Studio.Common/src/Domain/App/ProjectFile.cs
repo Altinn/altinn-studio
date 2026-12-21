@@ -162,7 +162,7 @@ sealed class ProjectFile
         int position = 0;
         while (start >= 0)
         {
-            int end = value.IndexOf(')', start);
+            int end = value.IndexOf(')', start, StringComparison.Ordinal);
             if (end < 0)
             {
                 return null;

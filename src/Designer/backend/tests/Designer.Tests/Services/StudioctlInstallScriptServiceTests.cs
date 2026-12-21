@@ -95,7 +95,45 @@ public class StudioctlInstallScriptServiceTests
     }
 
     [Fact]
-    public async Task GetInstallScriptAsync_NoCache_NotFound_WhenNoStableOrPreviewReleaseExists()
+    public async Task GetInstallScriptAsync_NoCache_UsesReleaseCandidateOverPreviews()
+    {
+        byte[] payload = Encoding.UTF8.GetBytes("echo release candidate");
+        var handler = new TestHttpMessageHandler(request =>
+        {
+            if (IsReleaseLookupRequest(request))
+            {
+                return CreateReleaseLookupResponse(
+                    """
+                    [
+                      { "tag_name": "studioctl/v1.0.0-rc.2", "draft": false, "prerelease": true },
+                      { "tag_name": "studioctl/v1.0.0-rc.10", "draft": false, "prerelease": true },
+                      { "tag_name": "studioctl/v1.0.0-preview.38", "draft": false, "prerelease": true },
+                      { "tag_name": "studioctl/v0.1.0-preview.37", "draft": false, "prerelease": true }
+                    ]
+                    """
+                );
+            }
+
+            Assert.Equal(
+                "/Altinn/altinn-studio/releases/download/studioctl/v1.0.0-rc.10/install.sh",
+                request.RequestUri?.AbsolutePath
+            );
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(payload) };
+        });
+
+        var service = CreateService(handler);
+
+        StudioctlInstallScriptResult result = await service.GetInstallScriptAsync(
+            StudioctlInstallScriptType.Bash,
+            CancellationToken.None
+        );
+
+        Assert.Equal(StudioctlInstallScriptStatus.Ok, result.Status);
+        Assert.Equal(payload, result.Content);
+    }
+
+    [Fact]
+    public async Task GetInstallScriptAsync_NoCache_NotFound_WhenNoStableOrSupportedPrereleaseExists()
     {
         var handler = new TestHttpMessageHandler(request =>
         {
@@ -105,14 +143,15 @@ public class StudioctlInstallScriptServiceTests
                     """
                     [
                       { "tag_name": "v2026.1", "draft": false, "prerelease": false },
-                      { "tag_name": "studioctl/v1.2.3-rc.1", "draft": false, "prerelease": true }
+                      { "tag_name": "studioctl/v1.2.3-beta.1", "draft": false, "prerelease": true },
+                      { "tag_name": "studioctl/v1.2.3-preview.2147483648", "draft": false, "prerelease": true }
                     ]
                     """
                 );
             }
 
             throw new InvalidOperationException(
-                "Asset download should not be attempted when no stable or preview studioctl release exists."
+                "Asset download should not be attempted when no stable or supported prerelease studioctl release exists."
             );
         });
 

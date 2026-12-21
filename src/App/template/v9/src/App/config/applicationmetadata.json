@@ -47,5 +47,6 @@
       "en": "By granting access to this service, you are authorising another person to use it on your behalf. Please read the service description for more information about what this access entails."
     }
   },
+  "status": "UnderDevelopment",
   "autoDeleteOnProcessEnd": false
 }
