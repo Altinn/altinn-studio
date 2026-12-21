@@ -663,7 +663,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 - Breaking: `IEFormidlingClient` no longer supports operations such as listing conversations, checking capabilities or managing subscriptions. Call the integration point's REST API directly for removed operations flagged by `studioctl app upgrade v9`. ([#19955](https://github.com/Altinn/altinn-studio/pull/19955))
 - Breaking: Replace calls to `Altinn.EFormidlingClient.Extensions.HttpClientExtension` with `HttpClient.SendAsync` and set headers on the `HttpRequestMessage`. ([#19955](https://github.com/Altinn/altinn-studio/pull/19955))
-- Breaking: Remove `WithResiliencePipeline` and `FiksIOConstants.UserDefinedResiliencePipelineId` from Fiks IO configuration. The workflow engine retries failed Fiks Arkiv sends. ([#17970](https://github.com/Altinn/altinn-studio/issues/17970))
+- Breaking: Remove `WithResiliencePipeline` and `FiksIOConstants.UserDefinedResiliencePipelineId` from Fiks IO configuration and supply your own retry policy for direct `IFiksIOClient.SendMessage` calls, which make one attempt. The workflow engine retries transient Fiks Arkiv send failures. ([#17970](https://github.com/Altinn/altinn-studio/issues/17970))
 - Breaking: Replace `Altinn.App.Core.Interface.IData` with `Altinn.App.Core.Internal.Data.IDataClient`. ([#19922](https://github.com/Altinn/altinn-studio/issues/19922))
 
 ## [9.0.0-preview.4] - 2026-08-11
@@ -719,7 +719,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - Correspondence notifications support multiple custom recipients ([#19652](https://github.com/Altinn/altinn-studio/issues/19652))
   - chain `WithRecipientOverride` or pass a list to `WithRecipientOverrides`
   - set `OverrideRegisteredContactInformation` to `true` to notify only custom recipients and skip registered contacts
-- Reuse `CorrespondenceRequest.IdempotentKey` or call `WithIdempotentKey(Guid)` with the same nonempty key when retrying a single-recipient request. A duplicate returns `409 Conflict`. ([#19652](https://github.com/Altinn/altinn-studio/issues/19652))
+- When retrying a single-recipient request, reuse the same nonempty key via `CorrespondenceRequest.IdempotentKey` or `WithIdempotentKey(Guid)`. For a duplicate, catch `CorrespondenceRequestException` with `409 Conflict` and treat the correspondence as already sent. ([#19652](https://github.com/Altinn/altinn-studio/issues/19652))
 - `MaskinportenTokenRequest` lets you specify `consumer_org`, `resource` and system user `authorization_details` when requesting tokens or configuring Maskinporten authorization for an HTTP client. ([#19603](https://github.com/Altinn/altinn-studio/issues/19603))
 
 ### Changed
