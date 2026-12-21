@@ -23,13 +23,11 @@
 administratorbrukernavn
 administratorbrukernavnet
 administratorkontoer
-algetestdata
 appbiblioteket
 appens
 applikasjonsfeil
 applikasjonsmetrikker
 applikasjonsnavnet
-appstyrt
 appversjon
 arbeidsflytmotoren
 arbeidslagsnavn
@@ -39,8 +37,6 @@ autentiseringsapplikasjonen
 autentiseringstjeneren
 autorisasjonsforespørselen
 autorisasjonsnavn
-avgiver
-avgivere
 avmerkingsboks
 avmerkingsbokser
 avpubliser
@@ -54,14 +50,12 @@ avvisningsknapp
 behandlingsreferanse
 bekreftelseskoden
 beskjæringsområde
-betalingsavtaler
 betalingsdetaljer
 betalingskvittering
 betalingsoppgave
 betalingssteg
 bildefil
 bildeopplaster
-borettslagsandel
 brukerdataene
 brukerkontoer
 brukersynkronisering
@@ -72,7 +66,6 @@ datamodellfeltet
 datamodellknytning
 deaktiver
 delegerbar
-delegerbare
 delegeringstekst
 driftsmeldinger
 endringslogg
@@ -81,7 +74,6 @@ endringstransaksjonen
 endringsvalg
 engangssamtykke
 enhetsregisterroller
-enkeltpersonforetaks
 filbane
 filbanen
 filendelse
@@ -106,7 +98,6 @@ gjenopprettingsprosessen
 handlingsknapp
 handlingstype
 headerne
-hjemmelserklæring
 hovedflyten
 infoboks
 infoside
@@ -117,7 +108,6 @@ innloggingsløsningen
 innloggingsmetode
 innloggingsmetoden
 innsendingsknapp
-innsendingsrett
 innstillingsfiler
 instansier
 instansiering
