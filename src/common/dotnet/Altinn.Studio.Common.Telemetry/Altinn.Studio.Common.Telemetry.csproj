@@ -18,6 +18,10 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="Altinn.Studio.Common.Telemetry.Tests" />
+  </ItemGroup>
+
   <Import Project="Packages.props" />
 
   <ItemGroup>

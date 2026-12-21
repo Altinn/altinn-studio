@@ -30,20 +30,50 @@ internal sealed class RequestTelemetry(AltinnStudioOpenTelemetryOptions options)
         request.Path.StartsWithSegments(ProbePathPrefix, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
-    /// The query with every value redacted and the names kept, as in <c>q=Redacted&amp;flag</c>.
+    /// The query with every value redacted and the names kept, as in <c>q=Redacted&amp;flag</c>. Allocates only the
+    /// result, and nothing when every value is already redacted.
     /// </summary>
     internal static string RedactedQuery(string query)
     {
-        string[] parameters = query.Split('&');
-        for (int i = 0; i < parameters.Length; i++)
+        int length = 0;
+        bool changed = false;
+        foreach (Range range in query.AsSpan().Split('&'))
         {
-            int equals = parameters[i].IndexOf('=', StringComparison.Ordinal);
+            ReadOnlySpan<char> parameter = query.AsSpan(range);
+            int equals = parameter.IndexOf('=');
+            if (equals < 0)
+            {
+                length += parameter.Length + 1;
+                continue;
+            }
+            length += equals + 1 + RedactedValue.Length + 1;
+            changed |= !parameter[(equals + 1)..].SequenceEqual(RedactedValue);
+        }
+
+        // Without the separator after the last parameter.
+        return changed ? string.Create(length - 1, query, WriteRedactedQuery) : query;
+    }
+
+    private static void WriteRedactedQuery(Span<char> destination, string query)
+    {
+        foreach (Range range in query.AsSpan().Split('&'))
+        {
+            ReadOnlySpan<char> parameter = query.AsSpan(range);
+            int equals = parameter.IndexOf('=');
+            ReadOnlySpan<char> name = equals < 0 ? parameter : parameter[..(equals + 1)];
+            name.CopyTo(destination);
+            destination = destination[name.Length..];
             if (equals >= 0)
             {
-                parameters[i] = string.Concat(parameters[i].AsSpan(0, equals + 1), RedactedValue);
+                RedactedValue.CopyTo(destination);
+                destination = destination[RedactedValue.Length..];
+            }
+            if (!destination.IsEmpty)
+            {
+                destination[0] = '&';
+                destination = destination[1..];
             }
         }
-        return string.Join('&', parameters);
     }
 
     // ASP.NET Core redacts only the values the semantic conventions name, such as sig. Telemetry carries no query
@@ -52,7 +82,11 @@ internal sealed class RequestTelemetry(AltinnStudioOpenTelemetryOptions options)
     {
         if (span.GetTagItem(UrlQueryAttribute) is string { Length: > 0 } query)
         {
-            span.SetTag(UrlQueryAttribute, RedactedQuery(query));
+            string redacted = RedactedQuery(query);
+            if (!ReferenceEquals(redacted, query))
+            {
+                span.SetTag(UrlQueryAttribute, redacted);
+            }
         }
     }
 
