@@ -64,7 +64,7 @@ internal sealed class FiksArkivSubscriber : BackgroundService
                 {
                     if (await _fiksIOClient.IsHealthy() is false)
                     {
-                        _logger.LogError("FiksIO Client is unhealthy, reconnecting.");
+                        _logger.LogWarning("FiksIO Client is unhealthy, reconnecting.");
                         await _fiksIOClient.Reconnect();
                     }
 
@@ -94,13 +94,16 @@ internal sealed class FiksArkivSubscriber : BackgroundService
     /// </remarks>
     internal async Task IncomingMessageListener(FiksIOReceivedMessage message)
     {
-        Activity? mainActivity = null;
+        long startTimestamp = Stopwatch.GetTimestamp();
+        Activity? activity = null;
+        string? errorType = null;
 
         try
         {
             string? correlationId = ReadCorrelationId(message);
 
-            mainActivity = _telemetry?.StartReceiveFiksActivity(
+            activity = _telemetry?.StartProcessFiksActivity(
+                message.Message.Recipient,
                 message.Message.Sender,
                 message.Message.MessageId,
                 message.Message.MessageType,
@@ -110,8 +113,9 @@ internal sealed class FiksArkivSubscriber : BackgroundService
             );
 
             _logger.LogInformation(
-                "Received message {MessageType}:{MessageId} from {MessageSender}, in reply to {MessageReplyFor} with "
-                    + "senders-reference {SendersReference} and correlation-id {CorrelationId}",
+                "Received message {altinn.fiks.message.type}:{messaging.message.id} from {altinn.fiks.message.sender}, "
+                    + "in reply to {altinn.fiks.message.in_reply_to} with senders reference "
+                    + "{altinn.fiks.message.senders_reference} and correlation ID {messaging.message.conversation_id}",
                 message.Message.MessageType,
                 message.Message.MessageId,
                 message.Message.Sender,
@@ -120,15 +124,14 @@ internal sealed class FiksArkivSubscriber : BackgroundService
                 correlationId
             );
 
-            _telemetry?.RecordFiksMessageReceived(
-                message.IsErrorResponse ? Telemetry.Fiks.FiksResult.Error : Telemetry.Fiks.FiksResult.Success
-            );
-
             if (!Guid.TryParse(correlationId, out Guid replyAddressId) || replyAddressId == Guid.Empty)
             {
+                errorType = Telemetry.Fiks.ErrorTypeNoConversationId;
+                activity?.Errored(errorType, errorType);
                 _logger.LogError(
-                    "Fiks Arkiv message {MessageId} carries no usable correlation id ({CorrelationId}), so there is "
-                        + "no way to tell which service task is waiting for it. Acknowledging without forwarding.",
+                    "Fiks Arkiv message {messaging.message.id} carries no usable correlation ID "
+                        + "({messaging.message.conversation_id}), so there is no way to tell which service task is "
+                        + "waiting for it. Acknowledging without forwarding.",
                     message.Message.MessageId,
                     correlationId
                 );
@@ -147,26 +150,27 @@ internal sealed class FiksArkivSubscriber : BackgroundService
             }
             catch (ServiceTaskReplyForwardException e)
             {
-                mainActivity?.Errored(e);
+                errorType = Telemetry.Fiks.ErrorType(e.Outcome);
+                activity?.Errored(errorType, errorType);
                 requestRedelivery = ShouldRequestRedelivery(e);
 
                 if (requestRedelivery)
                 {
                     _logger.LogWarning(
                         e,
-                        "Could not forward Fiks Arkiv message {MessageId} ({Outcome}). Requesting redelivery.",
+                        "Could not forward Fiks Arkiv message {messaging.message.id} ({error.type}). Requesting redelivery.",
                         message.Message.MessageId,
-                        e.Outcome
+                        errorType
                     );
                 }
                 else
                 {
                     _logger.LogError(
                         e,
-                        "Fiks Arkiv message {MessageId} could not be delivered to a waiting service task ({Outcome}) and will not be retried: {Error}",
+                        "Fiks Arkiv message {messaging.message.id} could not be delivered to a waiting service task "
+                            + "({error.type}) and will not be retried",
                         message.Message.MessageId,
-                        e.Outcome,
-                        e.Message
+                        errorType
                     );
                 }
             }
@@ -180,16 +184,16 @@ internal sealed class FiksArkivSubscriber : BackgroundService
             await message.Responder.Ack();
 
             if (forwarded)
-                _logger.LogInformation("Message {MessageId} forwarded successfully", message.Message.MessageId);
+                _logger.LogInformation(
+                    "Message {messaging.message.id} forwarded successfully",
+                    message.Message.MessageId
+                );
         }
         catch (Exception e)
         {
-            _logger.LogError(
-                e,
-                "Fiks Arkiv MessageReceivedHandler failed with unrecoverable error: {Error}",
-                e.Message
-            );
-            mainActivity?.Errored(e);
+            errorType = Telemetry.Fiks.ErrorType(e);
+            activity?.Errored(e);
+            _logger.LogError(e, "Fiks Arkiv MessageReceivedHandler failed with unrecoverable error");
 
             // Don't ack messages we failed to process in PROD. Let Fiks IO redeliver and/or trigger alarms.
             if (!_env.IsProduction())
@@ -197,7 +201,8 @@ internal sealed class FiksArkivSubscriber : BackgroundService
         }
         finally
         {
-            mainActivity?.Dispose();
+            activity?.Dispose();
+            _telemetry?.RecordFiksMessageProcessed(startTimestamp, errorType);
         }
     }
 
@@ -250,7 +255,8 @@ internal sealed class FiksArkivSubscriber : BackgroundService
         var forwarder = scope.ServiceProvider.GetRequiredService<IServiceTaskReplyForwarder>();
 
         _logger.LogInformation(
-            "Forwarding Fiks Arkiv message {MessageType}:{MessageId} with {PayloadCount} payload(s) to reply address {ReplyAddressId}",
+            "Forwarding Fiks Arkiv message {altinn.fiks.message.type}:{messaging.message.id} with "
+                + "{altinn.fiks.message.payloads.count} payload(s) to reply address {messaging.message.conversation_id}",
             storedMessage.MessageType,
             storedMessage.MessageId,
             storedMessage.Payloads?.Count ?? 0,
@@ -282,9 +288,8 @@ internal sealed class FiksArkivSubscriber : BackgroundService
         {
             _logger.LogWarning(
                 e,
-                "Fiks Arkiv message {MessageId} has a correlation id that could not be decoded: {Error}",
-                message.Message.MessageId,
-                e.Message
+                "Fiks Arkiv message {messaging.message.id} has a correlation ID that could not be decoded",
+                message.Message.MessageId
             );
             return null;
         }

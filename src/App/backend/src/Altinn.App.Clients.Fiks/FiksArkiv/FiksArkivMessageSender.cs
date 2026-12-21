@@ -5,6 +5,7 @@ using Altinn.App.Clients.Fiks.FiksArkiv.Models;
 using Altinn.App.Clients.Fiks.FiksIO;
 using Altinn.App.Clients.Fiks.FiksIO.Models;
 using Altinn.App.Core.Features;
+using Altinn.App.Core.Models;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -130,10 +131,15 @@ internal sealed class FiksArkivMessageSender : IFiksArkivMessageSender
         CancellationToken cancellationToken
     )
     {
-        _logger.LogInformation("Sending Fiks Arkiv message for instance {InstanceId}", instance.Id);
+        var instanceIdentifier = new InstanceIdentifier(instance);
+        _logger.LogInformation(
+            "Sending Fiks Arkiv message for instance {altinn.instance.owner.party.id}/{altinn.instance.guid}",
+            instanceIdentifier.InstanceOwnerPartyId,
+            instanceIdentifier.InstanceGuid
+        );
 
         FiksIOMessageResponse response = await _fiksIOClient.SendMessage(request, cancellationToken);
-        _logger.LogInformation("Fiks Arkiv responded with message ID {MessageId}", response.MessageId);
+        _logger.LogInformation("Fiks IO accepted the Fiks Arkiv message as {messaging.message.id}", response.MessageId);
 
         return response;
     }
@@ -145,7 +151,11 @@ internal sealed class FiksArkivMessageSender : IFiksArkivMessageSender
         string taskId
     )
     {
-        _logger.LogInformation("Staging archive record for Fiks Arkiv request: {Request}", request);
+        _logger.LogInformation(
+            "Staging archive record for Fiks Arkiv message {altinn.fiks.message.type}:{altinn.fiks.message.senders_reference}",
+            request.MessageType,
+            request.SendersReference
+        );
         ArgumentNullException.ThrowIfNull(_fiksArkivSettings.Receipt);
 
         RemoveExistingDataElements(dataMutator, _fiksArkivSettings.Receipt.ArchiveRecord);
@@ -167,10 +177,9 @@ internal sealed class FiksArkivMessageSender : IFiksArkivMessageSender
         foreach (DataElement dataElement in dataMutator.RemoveDataElementsFor(dataTypeSettings))
         {
             _logger.LogInformation(
-                "Removing existing {DataType} data from unit of work: {Filename} -> {DataElementId}",
-                dataTypeSettings.DataType,
-                dataTypeSettings.GetFilenameOrDefault(),
-                dataElement.Id
+                "Removing existing data element {altinn.data.guid} of type {altinn.data.type} from unit of work",
+                dataElement.Id,
+                dataTypeSettings.DataType
             );
         }
     }
