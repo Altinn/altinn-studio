@@ -164,7 +164,7 @@ internal sealed record InstancesControllerFixture(IServiceProvider ServiceProvid
         var httpContextMock = new Mock<HttpContext>(MockBehavior.Strict);
         services.AddTransient(_ => httpContextMock.Object);
         // Not registered as the IHttpContextAccessor, which AppImplementationFactory would then read services from.
-        services.AddSingleton(sp => new NationalIdentityNumberMasking(
+        services.AddSingleton(sp => new NationalIdentityNumberDisclosure(
             sp.GetRequiredService<IAuthenticationContext>(),
             new HttpContextAccessor { HttpContext = httpContextMock.Object },
             sp.GetRequiredService<IAppMetadata>()

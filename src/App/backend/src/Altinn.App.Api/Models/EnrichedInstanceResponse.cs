@@ -108,13 +108,13 @@ public sealed class EnrichedInstanceResponse
         Instance instance,
         Party instanceOwnerParty,
         CoreAppProcessState processState,
-        NationalIdentityNumberMasking masking
+        NationalIdentityNumberDisclosure disclosure
     )
     {
         return new EnrichedInstanceResponse
         {
             Id = instance.Id,
-            InstanceOwner = InstanceOwnerResponse.From(instance.InstanceOwner, instanceOwnerParty, masking),
+            InstanceOwner = InstanceOwnerResponse.From(instance.InstanceOwner, instanceOwnerParty, disclosure),
             AppId = instance.AppId,
             Org = instance.Org,
             SelfLinks = instance.SelfLinks,

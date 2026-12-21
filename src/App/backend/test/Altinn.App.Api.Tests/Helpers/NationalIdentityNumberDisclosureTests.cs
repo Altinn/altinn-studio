@@ -8,7 +8,7 @@ using Moq;
 
 namespace Altinn.App.Api.Tests.Helpers;
 
-public class NationalIdentityNumberMaskingTests
+public class NationalIdentityNumberDisclosureTests
 {
     private const string FullNumber = "01039012345";
     private const string MaskedNumber = "010390*****";
@@ -68,28 +68,28 @@ public class NationalIdentityNumberMaskingTests
         bool expected
     )
     {
-        var masking = CreateMasking(caller, showFullNationalIdentityNumber, pdfRender);
+        var disclosure = CreateDisclosure(caller, showFullNationalIdentityNumber, pdfRender);
 
-        Assert.Equal(expected, masking.ShowsFullNumber());
-        Assert.Equal(expected ? FullNumber : MaskedNumber, masking.ForResponse(FullNumber));
+        Assert.Equal(expected, disclosure.ShowsFullNumber());
+        Assert.Equal(expected ? FullNumber : MaskedNumber, disclosure.ForResponse(FullNumber));
         Assert.Equal(
             expected ? FullNumber : MaskedNumber,
-            masking.ForResponse(NewInstance(FullNumber)).InstanceOwner.PersonNumber
+            disclosure.ForResponse(NewInstance(FullNumber)).InstanceOwner.PersonNumber
         );
         Assert.Equal(
             expected ? FullNumber : MaskedNumber,
-            masking.ForResponse(NewHistory(FullNumber)).ProcessHistory[0].PerformedBy
+            disclosure.ForResponse(NewHistory(FullNumber)).ProcessHistory[0].PerformedBy
         );
     }
 
     [Fact]
     public void ForResponse_MasksACopy_AndLeavesTheInstanceTheAppHolds()
     {
-        var masking = CreateMasking(Caller.User, showFullNationalIdentityNumber: null, pdfRender: false);
+        var disclosure = CreateDisclosure(Caller.User, showFullNationalIdentityNumber: null, pdfRender: false);
         Instance instance = NewInstance(FullNumber);
         InstanceOwner owner = instance.InstanceOwner;
 
-        Instance response = masking.ForResponse(instance);
+        Instance response = disclosure.ForResponse(instance);
 
         Assert.NotSame(instance, response);
         Assert.NotSame(owner, response.InstanceOwner);
@@ -101,10 +101,10 @@ public class NationalIdentityNumberMaskingTests
     [Fact]
     public void ForResponse_CopiesEveryOtherPropertyOfTheInstanceAndItsOwner()
     {
-        var masking = CreateMasking(Caller.User, showFullNationalIdentityNumber: null, pdfRender: false);
+        var disclosure = CreateDisclosure(Caller.User, showFullNationalIdentityNumber: null, pdfRender: false);
         Instance instance = NewInstance(FullNumber);
 
-        Instance response = masking.ForResponse(instance);
+        Instance response = disclosure.ForResponse(instance);
 
         Assert.Equal(instance.Id, response.Id);
         Assert.Equal(instance.AppId, response.AppId);
@@ -122,30 +122,30 @@ public class NationalIdentityNumberMaskingTests
     [Fact]
     public void ForResponse_ReturnsTheInstanceItself_WhenTheResponseCarriesTheFullNumber()
     {
-        var masking = CreateMasking(Caller.ServiceOwner, showFullNationalIdentityNumber: null, pdfRender: false);
+        var disclosure = CreateDisclosure(Caller.ServiceOwner, showFullNationalIdentityNumber: null, pdfRender: false);
         Instance instance = NewInstance(FullNumber);
 
-        Assert.Same(instance, masking.ForResponse(instance));
+        Assert.Same(instance, disclosure.ForResponse(instance));
     }
 
     [Fact]
     public void ForResponse_LeavesAnOrganizationOwnersNumbersAlone()
     {
-        var masking = CreateMasking(Caller.User, showFullNationalIdentityNumber: null, pdfRender: false);
+        var disclosure = CreateDisclosure(Caller.User, showFullNationalIdentityNumber: null, pdfRender: false);
         Instance instance = NewInstance(personNumber: null);
         instance.InstanceOwner.OrganisationNumber = "910423185";
 
-        Instance response = masking.ForResponse(instance);
+        Instance response = disclosure.ForResponse(instance);
 
         Assert.Null(response.InstanceOwner.PersonNumber);
         Assert.Equal("910423185", response.InstanceOwner.OrganisationNumber);
-        Assert.Null(masking.ForResponse((string?)null));
+        Assert.Null(disclosure.ForResponse((string?)null));
     }
 
     [Fact]
     public void ForResponse_MasksOnlyThePerformersWithANationalIdentityNumber()
     {
-        var masking = CreateMasking(Caller.User, showFullNationalIdentityNumber: null, pdfRender: false);
+        var disclosure = CreateDisclosure(Caller.User, showFullNationalIdentityNumber: null, pdfRender: false);
         ProcessHistoryList history = NewHistory(
             FullNumber,
             "ttd",
@@ -157,7 +157,7 @@ public class NationalIdentityNumberMaskingTests
             "elevenchars"
         );
 
-        ProcessHistoryList response = masking.ForResponse(history);
+        ProcessHistoryList response = disclosure.ForResponse(history);
 
         Assert.Equal(
             new[] { MaskedNumber, "ttd", "310702641", "", null, "0103901234", "010390123456", "elevenchars" },
@@ -168,12 +168,12 @@ public class NationalIdentityNumberMaskingTests
     [Fact]
     public void ForResponse_MasksCopiesOfTheProcessHistory_AndLeavesTheHistoryTheAppHolds()
     {
-        var masking = CreateMasking(Caller.User, showFullNationalIdentityNumber: null, pdfRender: false);
+        var disclosure = CreateDisclosure(Caller.User, showFullNationalIdentityNumber: null, pdfRender: false);
         ProcessHistoryList history = NewHistory(FullNumber, "ttd");
         List<ProcessHistoryItem> items = history.ProcessHistory;
         ProcessHistoryItem userItem = items[0];
 
-        ProcessHistoryList response = masking.ForResponse(history);
+        ProcessHistoryList response = disclosure.ForResponse(history);
 
         Assert.NotSame(history, response);
         Assert.NotSame(items, response.ProcessHistory);
@@ -190,13 +190,13 @@ public class NationalIdentityNumberMaskingTests
     [Fact]
     public void ForResponse_ReturnsTheProcessHistoryItself_WhenTheResponseCarriesTheFullNumber()
     {
-        var masking = CreateMasking(Caller.ServiceOwner, showFullNationalIdentityNumber: null, pdfRender: false);
+        var disclosure = CreateDisclosure(Caller.ServiceOwner, showFullNationalIdentityNumber: null, pdfRender: false);
         ProcessHistoryList history = NewHistory(FullNumber);
 
-        Assert.Same(history, masking.ForResponse(history));
+        Assert.Same(history, disclosure.ForResponse(history));
     }
 
-    private static NationalIdentityNumberMasking CreateMasking(
+    private static NationalIdentityNumberDisclosure CreateDisclosure(
         Caller caller,
         bool? showFullNationalIdentityNumber,
         bool pdfRender
@@ -233,7 +233,7 @@ public class NationalIdentityNumberMaskingTests
             httpContext.Request.Headers.Cookie = $"{PdfGeneratorClient.RenderCookieName}=true";
         }
 
-        return new NationalIdentityNumberMasking(
+        return new NationalIdentityNumberDisclosure(
             authenticationContext.Object,
             new HttpContextAccessor { HttpContext = httpContext },
             appMetadata.Object

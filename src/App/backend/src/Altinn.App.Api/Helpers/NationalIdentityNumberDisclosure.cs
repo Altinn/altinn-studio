@@ -13,13 +13,13 @@ namespace Altinn.App.Api.Helpers;
 /// <see cref="NationalIdentityNumberExtensions.Mask"/> where they don't. Masking works on copies, so what the app holds
 /// keeps the full numbers.
 /// </summary>
-internal sealed class NationalIdentityNumberMasking
+internal sealed class NationalIdentityNumberDisclosure
 {
     private readonly IAuthenticationContext _authenticationContext;
     private readonly IHttpContextAccessor _httpContextAccessor;
     private readonly IAppMetadata _appMetadata;
 
-    public NationalIdentityNumberMasking(
+    public NationalIdentityNumberDisclosure(
         IAuthenticationContext authenticationContext,
         IHttpContextAccessor httpContextAccessor,
         IAppMetadata appMetadata
