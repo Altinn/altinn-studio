@@ -113,14 +113,17 @@ public sealed partial class Telemetry : IDisposable
     public static class Metrics
     {
         internal static readonly string Prefix = "altinn.app_lib";
-        internal static readonly string PrefixCustom = "altinn_app";
+        internal static readonly string PrefixCustom = "altinn.app_custom";
 
         /// <summary>
-        /// Creates a name for a metric with the prefix "altinn_app".
+        /// Creates a name for one of the app's own metrics, with the prefix <c>altinn.app_custom.</c>.
         /// </summary>
-        /// <param name="name">Name of the metric, naming-convention is 'snake_case'</param>
+        /// <param name="name">
+        /// What the metric measures, lowercase, with <c>.</c> between segments and snake_case within one, such as
+        /// <c>options.validation_failures</c>. Put the unit in the instrument's unit, not in the name.
+        /// </param>
         /// <returns>Full metric name</returns>
-        public static string CreateName(string name) => $"{PrefixCustom}_{name}";
+        public static string CreateName(string name) => $"{PrefixCustom}.{name}";
 
         internal static string CreateLibName(string name) => $"{Prefix}.{name}";
     }
