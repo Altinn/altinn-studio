@@ -26,6 +26,7 @@ func TestWindowsFileVersion(t *testing.T) {
 	for _, input := range []string{
 		"v1.2.3-preview.32768",
 		"v1.2.3-rc.32767",
+		"v1.2.3-rc.9223372036854743040",
 		"v1.65536.3",
 		"v1.2.3-preview.bad",
 		"v1.2.3-beta.1",

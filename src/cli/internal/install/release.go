@@ -67,7 +67,7 @@ func windowsRevision(v studioctlTagVersion) (int, bool) {
 	case channelPreview:
 		return v.number, v.number < windowsRCRevision
 	case channelRC:
-		return windowsRCRevision + v.number, windowsRCRevision+v.number < math.MaxUint16
+		return windowsRCRevision + v.number, v.number < math.MaxUint16-windowsRCRevision
 	default:
 		return math.MaxUint16, true
 	}
