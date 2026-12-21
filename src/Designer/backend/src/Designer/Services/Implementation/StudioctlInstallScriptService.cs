@@ -503,8 +503,17 @@ public class StudioctlInstallScriptService : IStudioctlInstallScriptService
     }
 
     // studioctl releases preview.N and then rc.N, and studioctl itself parses no other prerelease versions.
-    private static bool IsStudioctlPrereleaseLabel(string[] labels) =>
-        labels is ["preview" or "rc", var number] && number.All(char.IsAsciiDigit);
+    private static bool IsStudioctlPrereleaseLabel(string[] labels)
+    {
+        if (labels.Length != 2)
+        {
+            return false;
+        }
+
+        string channel = labels[0];
+        string number = labels[1];
+        return (channel == "preview" || channel == "rc") && number.All(char.IsAsciiDigit);
+    }
 
     private sealed record class GitHubRelease
     {

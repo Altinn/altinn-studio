@@ -133,7 +133,7 @@ public class StudioctlInstallScriptServiceTests
     }
 
     [Fact]
-    public async Task GetInstallScriptAsync_NoCache_NotFound_WhenNoStableOrPreviewReleaseExists()
+    public async Task GetInstallScriptAsync_NoCache_NotFound_WhenNoStableOrSupportedPrereleaseExists()
     {
         var handler = new TestHttpMessageHandler(request =>
         {
