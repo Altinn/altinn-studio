@@ -467,7 +467,7 @@ func (c *SelfCommand) runUpdate(ctx context.Context, name string, args []string)
 
 // resolveUpdateTarget resolves and reports the release version an update would
 // install. It returns proceed=false when the running build is already on the
-// target version, in which case no update is needed.
+// target version, or on a newer one that --version did not ask to replace.
 func (c *SelfCommand) resolveUpdateTarget(
 	ctx context.Context,
 	opts installpkg.UpdateOptions,
@@ -487,6 +487,15 @@ func (c *SelfCommand) resolveUpdateTarget(
 
 	if isSameReleaseVersion(c.cfg.Version.String(), target) {
 		c.out.Successf("%s is already up to date.", osutil.CurrentBin())
+		return target, false, nil
+	}
+
+	// A withdrawn release is newer than what is published. Migrations only go forward, so moving back to an older
+	// release takes an explicit --version.
+	if opts.Version == "" && installpkg.IsNewerReleaseVersion(target, c.cfg.Version.String()) {
+		bin := osutil.CurrentBin()
+		c.out.Successf("%s is newer than the latest version.", bin)
+		c.out.Printlnf("Run '%s self update --version %s' to install the older version.", bin, target)
 		return target, false, nil
 	}
 

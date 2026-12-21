@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -13,9 +15,16 @@ import (
 
 	selfcmd "altinn.studio/studioctl/internal/cmd/self"
 	"altinn.studio/studioctl/internal/config"
+	installpkg "altinn.studio/studioctl/internal/install"
 	"altinn.studio/studioctl/internal/osutil"
 	"altinn.studio/studioctl/internal/ui"
 )
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
+	return f(req)
+}
 
 func TestSelfUninstallConfirmationRequiresYesWithoutTerminal(t *testing.T) {
 	command := &SelfCommand{
@@ -67,6 +76,92 @@ func TestIsSameReleaseVersion(t *testing.T) {
 
 			if got := isSameReleaseVersion(tc.current, tc.target); got != tc.want {
 				t.Fatalf("isSameReleaseVersion(%q, %q) = %v, want %v", tc.current, tc.target, got, tc.want)
+			}
+		})
+	}
+}
+
+//nolint:paralleltest // Replaces http.DefaultTransport.
+func TestResolveUpdateTargetInstallsOlderReleaseOnlyWhenNamed(t *testing.T) {
+	tests := []struct {
+		name        string
+		current     string
+		version     string
+		published   string
+		wantTarget  string
+		wantOutput  string
+		wantProceed bool
+	}{
+		{
+			name:        "newer release",
+			current:     "v1.0.0-rc.1",
+			published:   "v1.0.0-rc.2",
+			wantTarget:  "v1.0.0-rc.2",
+			wantOutput:  "Updating to v1.0.0-rc.2...",
+			wantProceed: true,
+		},
+		{
+			name:        "withdrawn release stays",
+			current:     "v1.0.0-rc.2",
+			published:   "v1.0.0-rc.1",
+			wantTarget:  "v1.0.0-rc.1",
+			wantOutput:  "self update --version v1.0.0-rc.1",
+			wantProceed: false,
+		},
+		{
+			name:        "older release named by --version",
+			current:     "v1.0.0-rc.2",
+			version:     "v1.0.0-rc.1",
+			wantTarget:  "v1.0.0-rc.1",
+			wantOutput:  "Updating to v1.0.0-rc.1...",
+			wantProceed: true,
+		},
+		{
+			name:        "development build",
+			current:     "dev",
+			published:   "v1.0.0-rc.1",
+			wantTarget:  "v1.0.0-rc.1",
+			wantOutput:  "Updating to v1.0.0-rc.1...",
+			wantProceed: true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			oldTransport := http.DefaultTransport
+			t.Cleanup(func() { http.DefaultTransport = oldTransport })
+			http.DefaultTransport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				body := fmt.Sprintf(`[{"tag_name":"studioctl/%s","prerelease":true}]`, tc.published)
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Body:       io.NopCloser(strings.NewReader(body)),
+					Request:    req,
+				}, nil
+			})
+
+			var out bytes.Buffer
+			cfg := &config.Config{Version: config.NewVersion(tc.current)}
+			command := &SelfCommand{
+				cfg:     cfg,
+				out:     ui.NewOutput(&out, &out, false),
+				service: installpkg.NewService(cfg),
+			}
+
+			target, proceed, err := command.resolveUpdateTarget(
+				t.Context(),
+				installpkg.UpdateOptions{Version: tc.version, SkipChecksum: false},
+			)
+			if err != nil {
+				t.Fatalf("resolveUpdateTarget() error = %v", err)
+			}
+			if target != tc.wantTarget || proceed != tc.wantProceed {
+				t.Fatalf(
+					"resolveUpdateTarget() = %q, %v, want %q, %v",
+					target, proceed, tc.wantTarget, tc.wantProceed,
+				)
+			}
+			if !strings.Contains(out.String(), tc.wantOutput) {
+				t.Fatalf("output = %q, want it to contain %q", out.String(), tc.wantOutput)
 			}
 		})
 	}
