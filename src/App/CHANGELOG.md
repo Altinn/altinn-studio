@@ -147,7 +147,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
   - map paths with `ToOriginalField` and read original values through `GetOriginalAccessor()`
 - Breaking: Expression validation and validators using `ShouldRunAfterRemovingHiddenData` now check values kept by `removeWhenHidden: false`. Make those values valid or remove the setting to prevent blocked submissions. ([#22458](https://github.com/Altinn/altinn-studio/pull/22458), [#22555](https://github.com/Altinn/altinn-studio/pull/22555))
 - For validators using cleaned data, the app maps `Field` and `RowIndexes` back to the original rows. For unknown components, mismatched index counts or rows it cannot map, it clears `ComponentId` and `RowIndexes` but keeps `Field`. ([#22502](https://github.com/Altinn/altinn-studio/issues/22502))
-- Breaking: `IInstanceDataAccessor.GetCleanAccessor()` now returns `ICleanInstanceDataAccessor`. Update mocks to return that type and set up `TranslateTextKey` if your tests translate text using instance data. ([#22458](https://github.com/Altinn/altinn-studio/pull/22458), [#22502](https://github.com/Altinn/altinn-studio/issues/22502))
+- Breaking: Custom `IInstanceDataAccessor` implementations must add `TranslateTextKey` and change `GetCleanAccessor()` to take no arguments and return `ICleanInstanceDataAccessor`. Update mocks that use either method. ([#22458](https://github.com/Altinn/altinn-studio/pull/22458), [#22502](https://github.com/Altinn/altinn-studio/issues/22502))
 - For issues with `customTextKey` and no `description`, translations now use the correct data element and row. ([#22502](https://github.com/Altinn/altinn-studio/issues/22502))
 - Breaking: Validation returns `500` for `RowIndexes` without `ComponentId`, `Field` without `DataElementId`, or a `DataElementId` that does not belong to the instance. `IFormDataValidator` and `IDataElementValidator` fill in missing `DataElementId` values automatically. ([ALTINNAPP1100](https://docs.altinn.studio/nb/altinn-studio/v9/develop-a-service/reference/analysis/rules/altinnapp1100/), [#22266](https://github.com/Altinn/altinn-studio/pull/22266), [#22542](https://github.com/Altinn/altinn-studio/pull/22542))
 - Breaking: Remove `language` from implementations of `IValidationService.ValidateInstanceAtTask` and `ValidateIncrementalFormData` and use the data accessor's `Language`. `studioctl app upgrade v9` updates supported calls and flags unresolved ones. ([#22542](https://github.com/Altinn/altinn-studio/pull/22542))
@@ -205,7 +205,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - Repeating group rows with errors keep their configured edit-button text. ([#19853](https://github.com/Altinn/altinn-studio/issues/19853))
 - Errors on a repeating group row's data object appear on the row and in the summary. Depending on validation settings, they can block saving the row or choosing **Next**. ([#19853](https://github.com/Altinn/altinn-studio/issues/19853))
 - Breaking: `IServiceTask` cannot reuse built-in task types, and `IProcessTask` cannot reuse built-in service task types. To avoid startup failure, update conflicting `Type` values in both custom implementations and `process.bpmn`. ([#20919](https://github.com/Altinn/altinn-studio/issues/20919))
-- Breaking: Finish workflows before upgrading. Workflows from earlier previews fail at their next callback, even after resuming. ([#22251](https://github.com/Altinn/altinn-studio/pull/22251))
+- Breaking: Let active workflows finish before upgrading because the new version rejects their callbacks. If you’ve already upgraded, resume those workflows on the previous app version. ([#22251](https://github.com/Altinn/altinn-studio/pull/22251))
 - Breaking: Update localtest before running locally. Older workflow engines reject new workflows. ([#22251](https://github.com/Altinn/altinn-studio/pull/22251))
 - Breaking: Use a system user to create instances or advance the process if the organization's Maskinporten token lacks the service owner scope. ([#22251](https://github.com/Altinn/altinn-studio/pull/22251))
 
@@ -321,7 +321,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Changed
 
-- Breaking: In `models/<dataType>.calculation.json`, `calculations` must list `field` and `expression` pairs in order. Run `studioctl app upgrade v9` before startup to convert the old format. ([#21928](https://github.com/Altinn/altinn-studio/pull/21928), [Altinn/app-lib-dotnet#1821](https://github.com/Altinn/app-lib-dotnet/pull/1821))
+- Breaking: `calculations` in `models/<dataType>.calculation.json` must be an array of objects with `field` and `expression` properties, evaluated in array order. The old format prevents startup, so convert it with `studioctl app upgrade v9`. ([#21928](https://github.com/Altinn/altinn-studio/pull/21928), [Altinn/app-lib-dotnet#1821](https://github.com/Altinn/app-lib-dotnet/pull/1821))
 
 ### Fixed
 
@@ -606,7 +606,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
   - `studioctl app upgrade v9` removes `moveToNextTask` where possible and flags missing gateways
 - Route `successHandling.action` on Fiks Arkiv confirmation separately from `errorHandling.action` on rejection or a nonexistent recipient account. Grant the service owner `reject` if using the default error action. ([#20328](https://github.com/Altinn/altinn-studio/pull/20328))
 - Breaking: Storage can reject Fiks Arkiv's default attempt to mark the instance complete during processing. Set `successHandling.markInstanceComplete` to `false` to skip that request and advance. ([#20328](https://github.com/Altinn/altinn-studio/pull/20328))
-- Breaking: For Fiks Arkiv owner classification, add `{ "source": "InstanceOwner" }` to `metadata.caseFileClassifications`. Shipments then fail for owners lacking both an organization number (`ORGNR`) and a national identity number (`PNR`). ([#20328](https://github.com/Altinn/altinn-studio/pull/20328))
+- Breaking: Fiks Arkiv now omits the instance owner classification unless you add `{ "source": "InstanceOwner" }` to `metadata.caseFileClassifications`. With this setting, shipments fail if the owner has neither an organization number (`ORGNR`) nor a national identity number (`PNR`). ([#20328](https://github.com/Altinn/altinn-studio/pull/20328))
 - Breaking: Replace `IFiksArkivConfigResolver.GetInstanceOwnerClassification` with `GetCaseFileClassifications` and return the configured list for the instance. Pass `CaseFileAdministrativeUnit` as the sixth `FiksArkivDocumentMetadata` argument. ([#20328](https://github.com/Altinn/altinn-studio/pull/20328))
 - Fiks Arkiv uses UTC, so submissions just after midnight in Norway can carry the previous day's date. ([#20328](https://github.com/Altinn/altinn-studio/pull/20328), [Altinn/app-lib-dotnet#1765](https://github.com/Altinn/app-lib-dotnet/pull/1765))
 - The archive assigns document identifiers, so Fiks Arkiv omits `systemID` from `dokumentobjekt`. ([#20328](https://github.com/Altinn/altinn-studio/pull/20328))
@@ -655,7 +655,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - eFormidling sends as the service owner even without a signed-in user. ([#19955](https://github.com/Altinn/altinn-studio/pull/19955))
 - Breaking: Catch `PlatformHttpException` for unsuccessful HTTP responses from `IEFormidlingClient`. Replace `WebException` parsing with `StatusCode`, `Response.Content` and `Response.ContentTruncated`. ([#19955](https://github.com/Altinn/altinn-studio/pull/19955))
 - Breaking: In eFormidling Standard Business Documents, rename the types `Arkivmelding` to `ArkivmeldingMetadata` and `DPF` to `Dpf`. Keep the `Arkivmelding` property and the Noark 5 `Arkivmelding` type. ([#19955](https://github.com/Altinn/altinn-studio/pull/19955))
-- Breaking: In arkivmelding initializers, wrap registrations, documents, correspondence parties and document objects in collections, even for single values. ([#19955](https://github.com/Altinn/altinn-studio/pull/19955))
+- Breaking: In `arkivmelding` initializers, use lists for `Mappe.Basisregistrering`, `Basisregistrering.Dokumentbeskrivelse`, `Basisregistrering.Korrespondansepart` and `Dokumentbeskrivelse.Dokumentobjekt`, even for single values. ([#19955](https://github.com/Altinn/altinn-studio/pull/19955))
 - Breaking: eFormidling status types now belong to `Statuses` ([#19955](https://github.com/Altinn/altinn-studio/pull/19955))
   - replace `Content` with `Statuses.Entry`
   - replace `Sort` with `Statuses.SortInfo`
@@ -699,7 +699,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Added
 
-- Save changes in a separate stage before deferring with `ServiceTaskResult.Defer(delay, reason)`. `workflow.waitingReason` shows the reason, and the step fails when total waiting time exceeds `ProcessStepOptions.WaitBudget`. ([#19621](https://github.com/Altinn/altinn-studio/issues/19621))
+- `ServiceTaskResult.Defer(delay, reason)` reruns the task after `delay` without saving changes, so save them in an earlier stage. `workflow.waitingReason` shows the reason, and the step fails when total waiting time exceeds `ProcessStepOptions.WaitBudget`. ([#19621](https://github.com/Altinn/altinn-studio/issues/19621))
 - `ServiceTaskContext` exposes `Attempt` and `Wait` for retries and waits. Use `StepId` as the idempotency key for a single external call. ([#19621](https://github.com/Altinn/altinn-studio/issues/19621))
 - Save progress between service task stages with `IPipelineServiceTask.Define`, `Stage` and `Finally`. Renaming stages while workflows are active can permanently fail callbacks. ([#19621](https://github.com/Altinn/altinn-studio/issues/19621))
 - To fix `ALTINNAPP0700`, implement `IPipelineServiceTask` directly instead of overriding `Define` on `IServiceTask`. ([#19621](https://github.com/Altinn/altinn-studio/issues/19621))
