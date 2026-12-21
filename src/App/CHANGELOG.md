@@ -28,7 +28,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 ### Fixed
 
 - Rendering a PDF no longer saves what `ProcessDataRead` changed in a subform entry. ([#22259](https://github.com/Altinn/altinn-studio/issues/22259))
-- For data types with `actionRequiredToRead`, calculations run again on new data at task start. Task completion removes `AltinnRowId` and cleans hidden data as configured, but with `saveToDataType` only the copy loses shadow fields. ([#22257](https://github.com/Altinn/altinn-studio/issues/22257))
+- The app no longer skips calculations at task start or data cleanup at task end for data types with `actionRequiredToRead`. ([#22257](https://github.com/Altinn/altinn-studio/issues/22257))
 
 ### Removed
 
