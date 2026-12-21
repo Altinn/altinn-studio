@@ -96,6 +96,7 @@ public class LookupPersonController : ControllerBase
                     Status = StatusCodes.Status429TooManyRequests,
                 };
             }
+            _logger.LogError(e, "Error when calling the Person Register Api.");
             return new ProblemDetails
             {
                 Title = "Error when calling register",

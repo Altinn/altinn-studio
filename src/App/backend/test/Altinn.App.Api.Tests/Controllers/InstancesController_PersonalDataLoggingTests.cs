@@ -102,12 +102,21 @@ public class InstancesController_PersonalDataLoggingTests : ApiTestBase
         FakeLogRecord warning = Assert.Single(records, r => r.Message.StartsWith("Failed to lookup party by"));
         Assert.Equal(LogLevel.Warning, warning.Level);
         Assert.Null(warning.Exception);
-        Assert.Contains(new KeyValuePair<string, string?>("LookupKind", expectedKind), warning.StructuredState!);
         Assert.Contains(
-            new KeyValuePair<string, string?>("LookupIdentifier", expectedIdentifier),
+            new KeyValuePair<string, string?>(Telemetry.InternalLabels.InstanceOwnerLookupKind, expectedKind),
             warning.StructuredState!
         );
-        Assert.Contains(new KeyValuePair<string, string?>("LookupStatus", expectedStatus), warning.StructuredState!);
+        Assert.Contains(
+            new KeyValuePair<string, string?>(
+                Telemetry.InternalLabels.InstanceOwnerLookupIdentifier,
+                expectedIdentifier
+            ),
+            warning.StructuredState!
+        );
+        Assert.Contains(
+            new KeyValuePair<string, string?>(Telemetry.InternalLabels.ErrorType, expectedStatus),
+            warning.StructuredState!
+        );
         AssertNoRecordContains(records, PersonNumber);
         AssertNoRecordContains(records, "hidden.person");
     }
@@ -143,8 +152,14 @@ public class InstancesController_PersonalDataLoggingTests : ApiTestBase
         IReadOnlyList<FakeLogRecord> records = Services.GetRequiredService<FakeLogCollector>().GetSnapshot();
         FakeLogRecord warning = Assert.Single(records, r => r.Message.StartsWith("Party lookup by"));
         Assert.Equal("Party lookup by partyId 501337 returned Unauthorized (401)", warning.Message);
-        Assert.Contains(new KeyValuePair<string, string?>("LookupKind", "partyId"), warning.StructuredState!);
-        Assert.Contains(new KeyValuePair<string, string?>("LookupIdentifier", "501337"), warning.StructuredState!);
+        Assert.Contains(
+            new KeyValuePair<string, string?>(Telemetry.InternalLabels.InstanceOwnerLookupKind, "partyId"),
+            warning.StructuredState!
+        );
+        Assert.Contains(
+            new KeyValuePair<string, string?>(Telemetry.InternalLabels.InstanceOwnerLookupIdentifier, "501337"),
+            warning.StructuredState!
+        );
     }
 
     [Fact]
@@ -173,10 +188,13 @@ public class InstancesController_PersonalDataLoggingTests : ApiTestBase
         IReadOnlyList<FakeLogRecord> records = Services.GetRequiredService<FakeLogCollector>().GetSnapshot();
         FakeLogRecord record = Assert.Single(records, r => r.Message.StartsWith("Authorization of action"));
         Assert.Equal(
-            "Authorization of action instantiate for party 501337 and instance (null) got no decision",
+            "Authorization of action instantiate for instance owner 501337 and instance (null) got no decision",
             record.Message
         );
-        Assert.Contains(new KeyValuePair<string, string?>("PartyId", "501337"), record.StructuredState!);
+        Assert.Contains(
+            new KeyValuePair<string, string?>(Telemetry.Labels.InstanceOwnerPartyId, "501337"),
+            record.StructuredState!
+        );
         AssertNoRecordContains(records, "AccessSubject");
         AssertNoRecordContains(records, "urn:altinn:userid");
     }

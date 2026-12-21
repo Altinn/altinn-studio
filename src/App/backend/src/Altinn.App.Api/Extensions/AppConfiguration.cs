@@ -153,7 +153,7 @@ internal sealed class AppConfigurationCheck(IConfiguration configuration, ILogge
             provider.ReloadFailed += (failed, exception) =>
                 logger.LogError(
                     exception,
-                    "A changed file in {Directory} could not be read. The app keeps the values it read before.",
+                    "A changed file in {file.directory} could not be read. The app keeps the values it read before.",
                     failed.Source.Directory
                 );
         }

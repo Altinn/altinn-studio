@@ -490,7 +490,7 @@ public class ProcessController : ControllerBase
         };
         if (statusCode >= StatusCodes.Status500InternalServerError)
         {
-            _logger.LogError(exception, "Process request failed with status {StatusCode}.", statusCode);
+            _logger.LogError(exception, "Process request failed with status {http.response.status_code}", statusCode);
         }
 
         return StatusCode(

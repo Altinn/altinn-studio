@@ -47,7 +47,8 @@ public class NotificationCallbackController(
         if (isValid is false)
         {
             logger.LogWarning(
-                "Notification callback rejected: invalid or missing code for instance {InstanceGuid}.",
+                "Notification callback rejected: invalid or missing code for instance {altinn.instance.owner.party.id}/{altinn.instance.guid}",
+                instanceOwnerPartyId,
                 instanceGuid
             );
             return Unauthorized();
@@ -67,7 +68,8 @@ public class NotificationCallbackController(
         catch (PlatformHttpException e) when (e.Response.StatusCode == HttpStatusCode.NotFound)
         {
             logger.LogInformation(
-                "Instance {InstanceGuid} not found on notification callback - cancelling scheduled notification.",
+                "Instance {altinn.instance.owner.party.id}/{altinn.instance.guid} not found on notification callback - cancelling scheduled notification",
+                instanceOwnerPartyId,
                 instanceGuid
             );
             return new NotificationCallbackResponse { SendNotification = false };
@@ -76,7 +78,8 @@ public class NotificationCallbackController(
         {
             logger.LogError(
                 e,
-                "Unable to get instance {InstanceGuid} on notification callback: Maskinporten is not configured for the app, so scheduled notifications can never be cancelled.",
+                "Unable to get instance {altinn.instance.owner.party.id}/{altinn.instance.guid} on notification callback: Maskinporten is not configured for the app, so scheduled notifications can never be cancelled",
+                instanceOwnerPartyId,
                 instanceGuid
             );
             return StatusCode(StatusCodes.Status500InternalServerError);
@@ -84,7 +87,12 @@ public class NotificationCallbackController(
         catch (Exception e)
         {
             // Altinn Notifications retries a failed condition check, and sends the notification if the retry fails too.
-            logger.LogWarning(e, "Unable to get instance {InstanceGuid} on notification callback.", instanceGuid);
+            logger.LogError(
+                e,
+                "Unable to get instance {altinn.instance.owner.party.id}/{altinn.instance.guid} on notification callback",
+                instanceOwnerPartyId,
+                instanceGuid
+            );
             return StatusCode(StatusCodes.Status500InternalServerError);
         }
 

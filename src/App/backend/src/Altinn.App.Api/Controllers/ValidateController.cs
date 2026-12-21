@@ -104,6 +104,17 @@ public class ValidateController : ControllerBase
         }
         catch (PlatformHttpException exception)
         {
+            if ((int)exception.Response.StatusCode >= StatusCodes.Status500InternalServerError)
+            {
+                HttpContext
+                    ?.RequestServices.GetService<ILogger<ValidateController>>()
+                    ?.LogError(
+                        exception,
+                        "Validation request failed with status {http.response.status_code}",
+                        (int)exception.Response.StatusCode
+                    );
+            }
+
             return Problem(
                 statusCode: (int)exception.Response.StatusCode,
                 title: "Something went wrong.",

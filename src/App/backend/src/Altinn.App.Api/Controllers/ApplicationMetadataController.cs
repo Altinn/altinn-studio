@@ -119,7 +119,7 @@ public class ApplicationMetadataController : ControllerBase
         }
         catch (ApplicationConfigException ex)
         {
-            _logger.LogError(ex, "Failed to read process from file for appId: ${WantedApp}", wantedAppId);
+            _logger.LogError(ex, "Failed to read the app's process definition");
             return NotFound();
         }
     }

@@ -74,11 +74,7 @@ public partial class OptionsController : ControllerBase
         }
         catch (HttpRequestException exception)
         {
-            return Problem(
-                statusCode: (int?)exception.StatusCode,
-                title: $"Something went wrong while getting optionsIdOrLibraryRef: {optionsIdOrLibraryRef}",
-                detail: exception.Message
-            );
+            return OptionsProblem(exception, optionsIdOrLibraryRef);
         }
 
         if (appOptions?.Options == null)
@@ -164,11 +160,7 @@ public partial class OptionsController : ControllerBase
         }
         catch (HttpRequestException exception)
         {
-            return Problem(
-                statusCode: (int?)exception.StatusCode,
-                title: $"Something went wrong while getting optionsIdOrLibraryRef: {optionsIdOrLibraryRef}",
-                detail: exception.Message
-            );
+            return OptionsProblem(exception, optionsIdOrLibraryRef);
         }
 
         // Only return NotFound if we can't find an options provider.
@@ -188,4 +180,24 @@ public partial class OptionsController : ControllerBase
 
     [GeneratedRegex(@"^lib\*\*(?<org>[a-zA-Z0-9]+)\*\*(?<codeListId>[a-zA-Z0-9_-]+)\*\*(?<version>[a-zA-Z0-9._-]+)$")]
     private static partial Regex LibraryRefRegex();
+
+    private ObjectResult OptionsProblem(HttpRequestException exception, string optionsIdOrLibraryRef)
+    {
+        const string Message = "Failed to get options {altinn.options.id}";
+        ILogger? logger = HttpContext?.RequestServices.GetService<ILogger<OptionsController>>();
+        if (exception.StatusCode is null || (int)exception.StatusCode >= StatusCodes.Status500InternalServerError)
+        {
+            logger?.LogError(exception, Message, optionsIdOrLibraryRef);
+        }
+        else
+        {
+            logger?.LogWarning(exception, Message, optionsIdOrLibraryRef);
+        }
+
+        return Problem(
+            statusCode: (int?)exception.StatusCode,
+            title: $"Something went wrong while getting optionsIdOrLibraryRef: {optionsIdOrLibraryRef}",
+            detail: exception.Message
+        );
+    }
 }
