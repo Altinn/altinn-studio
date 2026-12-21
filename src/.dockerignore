@@ -43,6 +43,10 @@
 !Runtime/workflow-engine/**
 !Runtime/workflow-engine/Directory.Packages.props
 !Runtime/workflow-engine/tests/WorkflowEngine.TestApp/
+!ci/runner-org-sync/cmd/**
+!ci/runner-org-sync/go.mod
+!ci/runner-org-sync/go.sum
+!ci/runner-org-sync/internal/**
 !cli/.editorconfig
 !cli/Directory.Build.props
 !cli/Directory.Packages.props
