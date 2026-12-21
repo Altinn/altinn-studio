@@ -1,5 +1,5 @@
 <Project>
-  <Import Project="$(MSBuildThisFileDirectory)../../common/dotnet/Altinn.Studio.Common.Telemetry/Packages.props" />
+  <Import Project="$(MSBuildThisFileDirectory)../../common/dotnet/Altinn.Studio.Common.Telemetry/Directory.Packages.props" />
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
     <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>

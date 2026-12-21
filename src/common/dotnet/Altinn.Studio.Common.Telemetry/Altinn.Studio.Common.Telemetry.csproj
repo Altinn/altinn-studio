@@ -22,10 +22,8 @@
     <InternalsVisibleTo Include="Altinn.Studio.Common.Telemetry.Tests" />
   </ItemGroup>
 
-  <Import Project="Packages.props" />
-
   <ItemGroup>
-    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="$(AltinnStudioOpenTelemetryVersion)" />
-    <PackageReference Include="OpenTelemetry.Extensions.Hosting" Version="$(AltinnStudioOpenTelemetryVersion)" />
+    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
+    <PackageReference Include="OpenTelemetry.Extensions.Hosting" />
   </ItemGroup>
 </Project>
