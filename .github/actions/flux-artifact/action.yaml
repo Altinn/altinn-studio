@@ -26,8 +26,8 @@ inputs:
   client-id:
     description: >-
       The Azure client ID to log in with. With it, the action logs in to Azure
-      and to the artifact's Azure Container Registry. Leave it empty when an
-      earlier step has logged in to the registry.
+      and to the artifact's Azure Container Registry. Leave it, tenant-id and
+      subscription-id empty when an earlier step has logged in to the registry.
     required: false
     default: ""
   tenant-id:
@@ -48,6 +48,7 @@ runs:
         PUSH_PATH: ${{ inputs.path }}
         TAGS: ${{ inputs.tags }}
         CLIENT_ID: ${{ inputs.client-id }}
+        AZURE_IDS_WITHOUT_CLIENT_ID: ${{ inputs.client-id == '' && (inputs.tenant-id != '' || inputs.subscription-id != '') }}
       run: |
         if [[ -z "$PUSH_PATH" && -z "${TAGS//[,[:space:]]/}" ]]; then
           echo "::error::Set path, tags or both."
@@ -60,6 +61,11 @@ runs:
         fi
         if [[ -n "$CLIENT_ID" && "${ARTIFACT%%/*}" != *.azurecr.io ]]; then
           echo "::error::Azure credentials log in to an Azure Container Registry, but the artifact is in ${ARTIFACT%%/*}."
+          exit 1
+        fi
+        # An empty client-id skips the login, and a secret that does not exist arrives empty.
+        if [[ "$AZURE_IDS_WITHOUT_CLIENT_ID" == "true" ]]; then
+          echo "::error::tenant-id or subscription-id is set, but client-id is empty. Check that the secret passed as client-id exists."
           exit 1
         fi
 
