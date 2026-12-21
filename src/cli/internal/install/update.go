@@ -24,11 +24,19 @@ const (
 	githubAPIReposBaseURL = "https://api.github.com/repos"
 	httpTimeout           = 5 * time.Minute
 	studioctlTagPrefix    = "studioctl/v"
-	channelPreview        = "preview"
-	channelRC             = "rc"
 	releasePageSize       = 100
 	releaseMaxPages       = 10
 	versionCorePartCount  = 3
+)
+
+// releaseChannel is where a studioctl release sits in the sequence preview.N, rc.N, stable. studioctl accepts no
+// other tags, and the exhaustive linter makes every switch on a channel handle each of them.
+type releaseChannel string
+
+const (
+	channelStable  releaseChannel = ""
+	channelPreview releaseChannel = "preview"
+	channelRC      releaseChannel = "rc"
 )
 
 var (
@@ -220,8 +228,7 @@ func (d httpDownloader) resolveLatestStudioctlVersion(ctx context.Context, repo 
 }
 
 type studioctlTagVersion struct {
-	// channel is the prerelease channel, channelPreview or channelRC, and empty for a stable release.
-	channel string
+	channel releaseChannel
 	major   int
 	minor   int
 	patch   int
@@ -230,19 +237,20 @@ type studioctlTagVersion struct {
 }
 
 func (v studioctlTagVersion) isPrerelease() bool {
-	return v.channel != ""
+	return v.channel != channelStable
 }
 
 // channelRank orders the versions of one core: preview.N, then rc.N, then the stable release.
-func channelRank(channel string) int {
+func channelRank(channel releaseChannel) int {
 	switch channel {
 	case channelPreview:
 		return 0
 	case channelRC:
 		return 1
-	default:
+	case channelStable:
 		return 2
 	}
+	panic(fmt.Sprintf("install: unknown release channel %q", channel))
 }
 
 // TODO: Consolidate studioctl tag parsing/comparison with releaser into a shared package to prevent selection drift.
@@ -259,10 +267,11 @@ func parseStudioctlTagVersion(tag string) (studioctlTagVersion, bool) {
 		return empty, false
 	}
 	if !hasPrerelease {
-		return studioctlTagVersion{channel: "", major: major, minor: minor, patch: patch, number: 0}, true
+		return studioctlTagVersion{channel: channelStable, major: major, minor: minor, patch: patch, number: 0}, true
 	}
 
-	channel, rawNumber, _ := strings.Cut(prerelease, ".")
+	name, rawNumber, _ := strings.Cut(prerelease, ".")
+	channel := releaseChannel(name)
 	if channel != channelPreview && channel != channelRC {
 		return empty, false
 	}

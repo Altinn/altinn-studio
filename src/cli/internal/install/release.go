@@ -36,9 +36,9 @@ func studioctlReleaseTag(buildVersion string) (string, error) {
 	return releaseTag, nil
 }
 
-// windowsRCRevision is the revision of rc.0. Previews keep the revision they shipped with, their number, so each
-// channel gets half of the range below the stable release.
-const windowsRCRevision = 1 << 15
+// windowsRCRevision is the revision of rc.0, half of the 16-bit range. Previews keep their number as the revision,
+// as they always have, so each channel gets one half below the stable release's 65535.
+const windowsRCRevision = 32768
 
 // WindowsFileVersion maps a studioctl release to four unsigned 16-bit numbers. The revision sorts the releases
 // of one version: preview.N is N, rc.N is 32768+N and the stable release is 65535.
@@ -68,8 +68,10 @@ func windowsRevision(v studioctlTagVersion) (int, bool) {
 		return v.number, v.number < windowsRCRevision
 	case channelRC:
 		return windowsRCRevision + v.number, v.number < math.MaxUint16-windowsRCRevision
-	default:
+	case channelStable:
 		return math.MaxUint16, true
+	default:
+		return 0, false
 	}
 }
 
