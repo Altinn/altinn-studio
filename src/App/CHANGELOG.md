@@ -817,7 +817,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Changed
 
-- Breaking: Keep `MaskinportenSettings` and the default `IMaskinportenClient` for Studio's provisioned client. You can set `authority`, but use separate settings and HTTP client registrations for custom credentials. ([#19781](https://github.com/Altinn/altinn-studio/issues/19781))
+- Breaking: Keep `MaskinportenSettings` and the default `IMaskinportenClient` for Studio's provisioned client. Use separate settings and HTTP client registrations for custom credentials. ([#19781](https://github.com/Altinn/altinn-studio/issues/19781))
 
 ### Removed
 
