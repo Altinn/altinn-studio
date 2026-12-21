@@ -1,10 +1,16 @@
 package telemetry
 
 import (
+	"context"
 	"testing"
 
+	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/sdk/resource"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
+	oteltrace "go.opentelemetry.io/otel/trace"
 )
 
 func TestNewResource(t *testing.T) {
@@ -57,12 +63,132 @@ func TestNewResourceAllowsIdentityOverride(t *testing.T) {
 	}
 }
 
-func TestSetupWithoutSignalsExportsNothing(t *testing.T) {
-	shutdown, err := Setup(t.Context(), Config{ServiceVersion: "build-1"})
+func TestSetupRequiresAnInstrumentationName(t *testing.T) {
+	if _, err := Setup(t.Context(), Config{ServiceVersion: "build-1"}); err == nil {
+		t.Fatal("Setup() without an instrumentation name succeeded")
+	}
+}
+
+func TestSetupWithoutAnEndpointExportsNothing(t *testing.T) {
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
+	// A signal's own endpoint doesn't turn exporting on.
+	t.Setenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "http://traces:4317")
+
+	shutdown, err := Setup(t.Context(), Config{InstrumentationName: "service", ServiceVersion: "build-1"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := shutdown(t.Context()); err != nil {
-		t.Fatal(err)
+	t.Cleanup(func() {
+		if err := shutdown(t.Context()); err != nil {
+			t.Error(err)
+		}
+	})
+	if _, ok := otel.GetTracerProvider().(*sdktrace.TracerProvider); ok {
+		t.Error("Setup() installed a tracer provider without OTEL_EXPORTER_OTLP_ENDPOINT")
 	}
+}
+
+func TestTracerProviderRecordsSpans(t *testing.T) {
+	sampled := oteltrace.NewSpanContext(oteltrace.SpanContextConfig{
+		TraceID:    oteltrace.TraceID{1},
+		SpanID:     oteltrace.SpanID{1},
+		TraceFlags: oteltrace.FlagsSampled,
+	})
+	unsampled := sampled.WithTraceFlags(0)
+
+	for _, tc := range []struct {
+		parent func(context.Context, oteltrace.Tracer) context.Context
+		name   string
+		want   bool
+	}{
+		{
+			name:   "root",
+			parent: func(ctx context.Context, _ oteltrace.Tracer) context.Context { return ctx },
+			want:   true,
+		},
+		{
+			name: "caller sampled",
+			parent: func(ctx context.Context, _ oteltrace.Tracer) context.Context {
+				return oteltrace.ContextWithRemoteSpanContext(ctx, sampled)
+			},
+			want: true,
+		},
+		{
+			name: "caller did not sample",
+			parent: func(ctx context.Context, _ oteltrace.Tracer) context.Context {
+				return oteltrace.ContextWithRemoteSpanContext(ctx, unsampled)
+			},
+			want: true,
+		},
+		{
+			name: "under a local span that isn't recorded",
+			parent: func(ctx context.Context, _ oteltrace.Tracer) context.Context {
+				return oteltrace.ContextWithSpanContext(ctx, unsampled)
+			},
+			want: false,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			provider, _ := newTestTracerProvider(t)
+			tracer := provider.Tracer("service")
+			_, span := tracer.Start(tc.parent(t.Context(), tracer), "work")
+			defer span.End()
+			if got := span.IsRecording(); got != tc.want {
+				t.Errorf("IsRecording() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestTracerProviderRedactsQueryValues(t *testing.T) {
+	for _, tc := range []struct {
+		attribute attribute.KeyValue
+		want      string
+	}{
+		{semconv.URLFull("https://host/path?token=abc&flag&q=x%20y#frag"), "https://host/path?token=Redacted&flag&q=Redacted"},
+		{semconv.URLFull("https://host/path?token=Redacted"), "https://host/path?token=Redacted"},
+		{semconv.URLFull("https://host/path"), "https://host/path"},
+		{semconv.URLFull("https://host/path?"), "https://host/path?"},
+		{semconv.URLQuery("token=abc&flag"), "token=Redacted&flag"},
+	} {
+		t.Run(tc.attribute.Value.AsString(), func(t *testing.T) {
+			provider, exporter := newTestTracerProvider(t)
+			_, span := provider.Tracer("service").Start(
+				t.Context(),
+				"GET",
+				oteltrace.WithSpanKind(oteltrace.SpanKindClient),
+				oteltrace.WithAttributes(tc.attribute),
+			)
+			span.End()
+			if err := provider.ForceFlush(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+
+			spans := exporter.GetSpans()
+			if len(spans) != 1 {
+				t.Fatalf("exported %d spans, want 1", len(spans))
+			}
+			for _, kv := range spans[0].Attributes {
+				if kv.Key == tc.attribute.Key {
+					if got := kv.Value.AsString(); got != tc.want {
+						t.Errorf("%s = %q, want %q", kv.Key, got, tc.want)
+					}
+					return
+				}
+			}
+			t.Errorf("%s missing", tc.attribute.Key)
+		})
+	}
+}
+
+func newTestTracerProvider(t *testing.T) (*sdktrace.TracerProvider, *tracetest.InMemoryExporter) {
+	t.Helper()
+	exporter := tracetest.NewInMemoryExporter()
+	provider := newTracerProvider(resource.Empty(), exporter)
+	t.Cleanup(func() {
+		if err := provider.Shutdown(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+	return provider, exporter
 }

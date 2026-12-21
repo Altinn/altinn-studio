@@ -3,12 +3,8 @@ package telemetry
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"os"
-	"time"
 
-	"go.opentelemetry.io/contrib/instrumentation/runtime"
 	"go.opentelemetry.io/otel"
 	otelmetric "go.opentelemetry.io/otel/metric"
 	oteltrace "go.opentelemetry.io/otel/trace"
@@ -40,23 +36,12 @@ func Meter() otelmetric.Meter {
 // and none otherwise. The runtime cluster's router sets the environment and the service owner. If it
 // does not return an error, call shutdown before the process exits.
 func Configure(ctx context.Context) (func(context.Context) error, error) {
-	signals := commontelemetry.Signals{}
-	if os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT") != "" {
-		signals = commontelemetry.AllSignals()
-	}
 	shutdown, err := commontelemetry.Setup(ctx, commontelemetry.Config{
-		ServiceVersion: serviceVersion,
-		Signals:        signals,
+		InstrumentationName: scopeName,
+		ServiceVersion:      serviceVersion,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("configure OpenTelemetry: %w", err)
-	}
-
-	if signals.Metrics {
-		if err := runtime.Start(runtime.WithMinimumReadMemStatsInterval(15 * time.Second)); err != nil {
-			err = fmt.Errorf("start runtime metrics instrumentation: %w", err)
-			return nil, errors.Join(err, shutdown(ctx))
-		}
 	}
 	return shutdown, nil
 }
