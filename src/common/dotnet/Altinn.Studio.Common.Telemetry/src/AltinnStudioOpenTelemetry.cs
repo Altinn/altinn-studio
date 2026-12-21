@@ -118,7 +118,7 @@ static class AltinnStudioOpenTelemetry
             ArgumentNullException.ThrowIfNull(options);
             ArgumentException.ThrowIfNullOrWhiteSpace(options.InstrumentationName);
             bool export = options.Export && !string.IsNullOrWhiteSpace(configuration[OtlpEndpointVariable]);
-            Workload.EnsureStartTime(options.InstrumentationName);
+            Workload.EnsureStartTime(options.InstrumentationName, options.InstrumentationVersion);
 
             // First, so that its middleware runs before any other startup filter's, such as one that answers probes.
             services.Insert(0, ServiceDescriptor.Singleton<IStartupFilter>(new RequestTelemetry(options)));

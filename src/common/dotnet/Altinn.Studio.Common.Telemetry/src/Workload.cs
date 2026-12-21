@@ -34,22 +34,24 @@ internal static class Workload
     public static string InstanceId { get; } = Guid.NewGuid().ToString();
 
     /// <summary>
-    /// Makes sure the <c>altinn.workload.start_time</c> gauge exists on a meter of the given name: the process start
+    /// Makes sure the <c>altinn.workload.start_time</c> gauge exists on a meter of the given name and version: the process start
     /// time in seconds since the Unix epoch, reported at every collection whether or not the service is doing
     /// anything. It's on the service's own meter, since the collectors of some clusters, such as an app's, keep
     /// metrics only from the service's meter.
     /// </summary>
     /// <param name="meterName">The name of the service's meter.</param>
-    public static void EnsureStartTime(string meterName) =>
+    /// <param name="meterVersion">The version of the service's meter, if it has one.</param>
+    public static void EnsureStartTime(string meterName, string? meterVersion = null) =>
         _startTimeGauges.GetOrAdd(
-            meterName,
-            static name =>
-                new Meter(name).CreateObservableGauge(
+            $"{meterName}@{meterVersion}",
+            static (_, meter) =>
+                new Meter(meter.Name, meter.Version).CreateObservableGauge(
                     StartTimeMetricName,
                     static () => _startTime,
                     unit: "s",
                     description: "Process start time in seconds since the Unix epoch."
-                )
+                ),
+            (Name: meterName, Version: meterVersion)
         );
 
     private static double ResolveProcessStartTime()

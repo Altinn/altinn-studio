@@ -26,6 +26,12 @@ sealed class AltinnStudioOpenTelemetryOptions
     public required string InstrumentationName { get; init; }
 
     /// <summary>
+    /// The version of the service's own <see cref="System.Diagnostics.Metrics.Meter"/>, where it has one, so that
+    /// <c>altinn.workload.start_time</c> is reported in the same instrumentation scope as the service's other metrics.
+    /// </summary>
+    public string? InstrumentationVersion { get; init; }
+
+    /// <summary>
     /// The service's own assembly, whose informational version is the <c>service.version</c>, which the deployment
     /// can't override. An image build sets it with <c>/p:InformationalVersion=…</c>. Null leaves
     /// <c>service.version</c> to <c>OTEL_RESOURCE_ATTRIBUTES</c>, for a process whose version only the deployment

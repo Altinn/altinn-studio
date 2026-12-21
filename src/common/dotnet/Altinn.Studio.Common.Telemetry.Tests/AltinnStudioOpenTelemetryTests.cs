@@ -123,6 +123,23 @@ public sealed class AltinnStudioOpenTelemetryTests
     }
 
     [Fact]
+    public async Task StartTime_IsInTheScopeOfTheServicesVersionedMeter()
+    {
+        const string name = TestService.InstrumentationName + ".Versioned";
+        await using TestService service = await TestService.StartAsync(options => new AltinnStudioOpenTelemetryOptions
+        {
+            InstrumentationName = name,
+            InstrumentationVersion = "1.2.3",
+        });
+
+        service.Flush();
+
+        Metric metric = Assert.Single(service.Metrics, metric => metric.Name == "altinn.workload.start_time");
+        Assert.Equal(name, metric.MeterName);
+        Assert.Equal("1.2.3", metric.MeterVersion);
+    }
+
+    [Fact]
     public async Task Spans_AreRecordedWhateverTheCallerDecided()
     {
         await using TestService service = await TestService.StartAsync(

@@ -170,6 +170,7 @@ public static class ServiceCollectionExtensions
                 // The runtime's collectors keep an app's metrics only from the libraries' meter, which is why the
                 // process start time is on it too.
                 InstrumentationName = Telemetry.LibraryInstrumentationName,
+                InstrumentationVersion = Core.Internal.LibraryVersion.Package,
                 // The app's own spans and metrics, from Telemetry.ActivitySource and Telemetry.Meter.
                 AdditionalSources = [appId],
                 AdditionalMeters = [appId],
