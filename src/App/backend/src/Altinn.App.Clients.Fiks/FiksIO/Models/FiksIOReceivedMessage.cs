@@ -205,7 +205,7 @@ public sealed record FiksIOMessageResponder
     /// <summary>
     /// Acknowledge that the message could not be consumed and request to put it back in the queue to be consumed again.
     /// </summary>
-    public async Task NackWithRequeue() => await _svarSender.NackWithRequeueAsync();
+    public async Task NackWithRequeue() => await _svarSender.RejectWithRequeueAsync();
 
     private ISvarSender _svarSender { get; init; }
 
