@@ -138,10 +138,11 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - Breaking: `ALTINNAPP1032` requires `actionRequiredToRead` and `actionRequiredToWrite` for signatures in any `signatureConfig` and signee states on signing tasks ([#22200](https://github.com/Altinn/altinn-studio/pull/22200), [#22207](https://github.com/Altinn/altinn-studio/pull/22207))
   - reserve writes for the service owner. User read access is optional
   - `studioctl app upgrade v9` fills missing actions and sets app ownership
-- Breaking: `ALTINNAPP1031` requires signatures ([#22200](https://github.com/Altinn/altinn-studio/pull/22200))
-  - set a positive `minCount` and count only signatures from this task
-  - include the signing task in `taskIds` or enable `runDefaultValidator`
-  - `studioctl app upgrade v9` fixes or flags missing counts
+- Breaking: `ALTINNAPP1031` checks each signing task's `signatureDataType` ([#22200](https://github.com/Altinn/altinn-studio/pull/22200))
+  - set `minCount` above zero
+  - use separate types if another task's signatures count
+  - list the task in `taskIds` or enable `runDefaultValidator`
+  - `studioctl app upgrade v9` fixes or flags `minCount`
   - suppress only with equivalent validation
 - Breaking: `ALTINNAPP1033` rejects shadow fields on form data bound to the task that signs it. Move temporary values to an unsigned model and remove `appLogic.shadowFields` from the signed one. ([#22095](https://github.com/Altinn/altinn-studio/issues/22095))
 - Breaking: In workflow callbacks, replace HTTP user lookups with `IAuthenticationContext.Current` (`ALTINNAPP0805`) and handle `Authenticated.App` when checking the caller's identity (`ALTINNAPP0806`). `studioctl app upgrade v9` rewrites common user ID lookups. ([ALTINNAPP0805](https://docs.altinn.studio/nb/altinn-studio/v9/develop-a-service/reference/analysis/rules/altinnapp0805/), [ALTINNAPP0806](https://docs.altinn.studio/nb/altinn-studio/v9/develop-a-service/reference/analysis/rules/altinnapp0806/), [#22435](https://github.com/Altinn/altinn-studio/issues/22435))
@@ -196,7 +197,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - Breaking: Pass `IInstanceDataMutator` instead of `Instance` to the `UserActionContext` constructor. ([#22124](https://github.com/Altinn/altinn-studio/issues/22124))
 - Breaking: Replace `IAppEvents` and `DefaultAppEvents` with `IOnProcessEndedHandler` for `OnEndAppEvent` logic, which v9 never called. Put blocking checks in validation or the last task's ending or abandoning hook. ([#21877](https://github.com/Altinn/altinn-studio/pull/21877))
 - Breaking: Replace `IEmailNotificationClient`, `ISmsNotificationClient` and their models with `INotificationOrderClient`. `studioctl app upgrade v9` rewrites most uses and flags the rest. ([notifications documentation](https://docs.altinn.studio/nb/altinn-studio/v9/develop-a-service/integration/notifications/), [Altinn/altinn-notifications#1483](https://github.com/Altinn/altinn-notifications/issues/1483))
-- Breaking: `studioctl app upgrade v9` removes `RowRemovalOption` from supported calls such as `GetCleanAccessor` and `LayoutEvaluator.RemoveHiddenData`. Check row indexes where removed rows previously left `null` placeholders. ([#22458](https://github.com/Altinn/altinn-studio/pull/22458))
+- Breaking: `GetCleanAccessor` and `LayoutEvaluator.RemoveHiddenData` no longer leave `null` placeholders for removed rows, so later rows move up. `studioctl app upgrade v9` removes `RowRemovalOption` from supported calls. ([#22458](https://github.com/Altinn/altinn-studio/pull/22458))
 
 ## [9.0.0-preview.17] - 2026-12-03
 
@@ -417,7 +418,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - Breaking: Check task settings in `process.bpmn` ([#21025](https://github.com/Altinn/altinn-studio/pull/21025))
   - `ALTINNAPP1020` blocks builds for missing or invalid required settings
   - `ALTINNAPP1021` and `ALTINNAPP1022` warn about misspelled elements and unsupported `env` attributes
-- Breaking: Fix missing flow targets and remove conditions on default flows in `process.bpmn` to pass build checks `ALTINNAPP1004`–`ALTINNAPP1012` and `ALTINNAPP1023`. Gateway loops and unlisted gateway defaults produce warnings. ([#21023](https://github.com/Altinn/altinn-studio/pull/21023), [#21105](https://github.com/Altinn/altinn-studio/pull/21105))
+- Breaking: Build checks `ALTINNAPP1004`–`ALTINNAPP1012` and `ALTINNAPP1023` reject invalid flows in `process.bpmn`, such as missing targets and conditions on default flows. Gateway loops and unlisted gateway defaults produce warnings. ([#21023](https://github.com/Altinn/altinn-studio/pull/21023), [#21105](https://github.com/Altinn/altinn-studio/pull/21105))
 - Set `ValidationIssue.ComponentId`, `DataElementId` and `RowIndexes` (outermost first) to target a repeating group row without a `Field`. Required-field errors appear only on the relevant component. ([#21286](https://github.com/Altinn/altinn-studio/pull/21286))
 - Breaking: Builds fail with `ALTINNAPP0902` when `autoDeleteOnProcessEnd` is true and `preventInstanceDeletionForDays` is positive. Disable automatic deletion or remove the retention period in `applicationmetadata.json`. ([#21014](https://github.com/Altinn/altinn-studio/issues/21014))
 - `IOnProcessEndedHandler` can read or change instance data after process end, before `autoDeleteOnProcessEnd` runs. Make the handler idempotent because it may retry. ([#21014](https://github.com/Altinn/altinn-studio/issues/21014))
@@ -746,7 +747,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Added
 
-- Use `WithRecipientOverride` or `WithRecipientOverrides` to notify additional contacts alongside registered contacts. Set `OverrideRegisteredContactInformation` to `true` to notify only the additional contacts. ([#19652](https://github.com/Altinn/altinn-studio/issues/19652))
+- To notify multiple contacts, chain `WithRecipientOverride` calls or use `WithRecipientOverrides`. ([#19652](https://github.com/Altinn/altinn-studio/issues/19652))
 - When retrying single-recipient correspondence ([#19652](https://github.com/Altinn/altinn-studio/issues/19652))
   - reuse a nonempty `CorrespondenceRequest.IdempotentKey` or `WithIdempotentKey(Guid)` value
   - supply fresh streams for uploads and reuse IDs in `ExistingAttachments`
@@ -778,7 +779,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - Breaking: Replace `WithRecipientToOverride` and `WithCorrespondenceNotificationRecipients` ([#19652](https://github.com/Altinn/altinn-studio/issues/19652))
   - build recipients on `ICorrespondenceNotificationOverrideBuilder` with `WithOrganizationNumber`, `WithNationalIdentityNumber` or contact details
   - on `ICorrespondenceNotificationBuilder`, pass a builder to `WithRecipientOverride` or call `Build()` on each builder and pass the recipients to `WithRecipientOverrides`
-- Breaking: Replace `CorrespondenceNotification.CustomNotificationRecipients` and `CorrespondenceNotificationRecipientWrapper` with `CorrespondenceNotification.CustomRecipients`. ([#19652](https://github.com/Altinn/altinn-studio/issues/19652))
+- Breaking: Replace `CorrespondenceNotification.CustomNotificationRecipients` and `CorrespondenceNotificationRecipientWrapper` with `CorrespondenceNotification.CustomRecipients`. Registered contacts also receive notifications unless you set `OverrideRegisteredContactInformation` to `true`. ([#19652](https://github.com/Altinn/altinn-studio/issues/19652))
 - Breaking: Remove `CorrespondenceNotificationRecipient.IsReserved`, which the client never sent. Set `CorrespondenceRequest.IgnoreReservation` only to override recipients' reservations against digital communication. ([#19652](https://github.com/Altinn/altinn-studio/issues/19652))
 - Breaking: Pass a stream to `ICorrespondenceAttachmentBuilder.WithData`, wrapping byte arrays in a `MemoryStream`. Remove `CorrespondenceAttachment.DataLocationType` and `WithDataLocationType`. ([#19652](https://github.com/Altinn/altinn-studio/issues/19652))
 - Breaking: Replace `UseMaskinportenAuthorisation` and `UseMaskinportenAltinnAuthorisation` with `UseMaskinportenAuthorization` and `UseMaskinportenAltinnAuthorization`. ([#19603](https://github.com/Altinn/altinn-studio/issues/19603))
