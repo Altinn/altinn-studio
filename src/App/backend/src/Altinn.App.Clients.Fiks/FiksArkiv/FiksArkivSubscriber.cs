@@ -143,6 +143,7 @@ internal sealed class FiksArkivSubscriber : BackgroundService
 
         try
         {
+            // Read inside the try so malformed replies follow the environment's error handling.
             string? correlationId = ReadCorrelationId(message);
 
             mainActivity = _telemetry?.StartReceiveFiksActivity(
@@ -337,7 +338,7 @@ internal sealed class FiksArkivSubscriber : BackgroundService
                 {
                     _logger.LogWarning(
                         e,
-                        "Could not forward Fiks Arkiv message {MessageId} ({Reason}) within {HeldFor}. Requesting redelivery.",
+                        "Could not forward Fiks Arkiv message {MessageId} ({Reason}) within {RetryLimit}. Requesting redelivery.",
                         message.Message.MessageId,
                         reason,
                         _unexpectedFailureLimit

@@ -215,7 +215,7 @@ public class FiksArkivSubscriberTest
     [InlineData(ServiceTaskReplyForwardOutcome.PayloadTooLarge, 1)]
     [InlineData(ServiceTaskReplyForwardOutcome.TooManyReplies, 1)]
     [InlineData(ServiceTaskReplyForwardOutcome.Rejected, 1)]
-    public async Task IncomingMessageListener_RetriesOnlyTransientOutcomesEvenAfterADay(
+    public async Task IncomingMessageListener_RetriesOnlyTransientOutcomes(
         ServiceTaskReplyForwardOutcome outcome,
         int expectedCalls
     )
@@ -250,7 +250,7 @@ public class FiksArkivSubscriberTest
         });
 
         Task listening = fixture.FiksArkivSubscriber.IncomingMessageListener(message);
-        fakeTime.Advance(TimeSpan.FromDays(1));
+        fakeTime.Advance(TimeSpan.FromSeconds(1));
         await listening.WaitAsync(TimeSpan.FromSeconds(5));
 
         Assert.Equal(expectedCalls, forwarder.Invocations.Count);

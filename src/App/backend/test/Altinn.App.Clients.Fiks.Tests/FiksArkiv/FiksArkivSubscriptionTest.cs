@@ -340,10 +340,13 @@ public class FiksArkivSubscriptionTest : IAsyncLifetime
         _responder.VerifyNoOtherCalls();
     }
 
-    [Fact]
-    public async Task Outage_ClosedMailboxAfterADayEndsRetriesWithoutRequeue()
+    [Theory]
+    [InlineData(ServiceTaskReplyForwardOutcome.EngineUnavailable)]
+    [InlineData(ServiceTaskReplyForwardOutcome.SigningUnavailable)]
+    public async Task Outage_InProduction_RetriesUntilTheMailboxClosesAfterADay(ServiceTaskReplyForwardOutcome outcome)
     {
-        await StartDelivery(ServiceTaskReplyForwardOutcome.EngineUnavailable);
+        _fixture.HostEnvironmentMock.Setup(x => x.EnvironmentName).Returns("Production");
+        await StartDelivery(outcome);
         await _time.ExpectDelay(1);
         _time.Advance(TimeSpan.FromDays(1));
         await _time.ExpectDelay(2);
