@@ -28,8 +28,6 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.IdentityModel.Protocols;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Microsoft.IdentityModel.Tokens;
-using OpenTelemetry;
-using OpenTelemetry.Context.Propagation;
 using OpenTelemetry.Logs;
 using Swashbuckle.AspNetCore.SwaggerUI;
 
@@ -216,13 +214,6 @@ public static class ServiceCollectionExtensions
     // Based on the workaround discussed in https://github.com/open-telemetry/opentelemetry-dotnet-contrib/issues/1773.
     private static void ConfigureRootRequestPropagation(IServiceCollection services)
     {
-        _ = Sdk.SuppressInstrumentation; // Triggers Sdk static initialization before reading the default propagator.
-
-        if (Propagators.DefaultTextMapPropagator is not OtelPropagator)
-        {
-            Sdk.SetDefaultTextMapPropagator(new OtelPropagator(Propagators.DefaultTextMapPropagator));
-        }
-
         if (DistributedContextPropagator.Current is not AspNetCorePropagator)
         {
             DistributedContextPropagator.Current = new AspNetCorePropagator(
@@ -267,30 +258,6 @@ public static class ServiceCollectionExtensions
         }
 
         return (DistributedContextPropagator.Current, false);
-    }
-
-    internal sealed class OtelPropagator : TextMapPropagator
-    {
-        private readonly TextMapPropagator _inner;
-
-        public OtelPropagator(TextMapPropagator inner) => _inner = inner;
-
-        public override ISet<string>? Fields => _inner.Fields;
-
-        public override PropagationContext Extract<T>(
-            PropagationContext context,
-            T carrier,
-            Func<T, string, IEnumerable<string>?> getter
-        )
-        {
-            if (carrier is HttpRequest req && !IsPdfGeneratorRequest(req.Headers))
-                return default;
-
-            return _inner.Extract(context, carrier, getter);
-        }
-
-        public override void Inject<T>(PropagationContext context, T carrier, Action<T, string, string> setter) =>
-            _inner.Inject(context, carrier, setter);
     }
 
     internal sealed class AspNetCorePropagator : DistributedContextPropagator, IDisposable, IAsyncDisposable
