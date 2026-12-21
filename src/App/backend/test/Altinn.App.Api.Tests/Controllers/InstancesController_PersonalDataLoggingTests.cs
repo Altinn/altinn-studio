@@ -78,6 +78,26 @@ public class InstancesController_PersonalDataLoggingTests : ApiTestBase
         };
 
     [Theory]
+    [InlineData(PersonNumber + "x")]
+    [InlineData(Username)]
+    public async Task PartyIdThatIsNotANumber_IsAClientErrorWithoutALog(string partyId)
+    {
+        using HttpClient client = GetRootedOrgClient(Org, App);
+        using var content = new StringContent(
+            $$"""{ "instanceOwner": { "partyId": "{{partyId}}" } }""",
+            Encoding.UTF8,
+            "application/json"
+        );
+
+        using var response = await client.PostAsync($"{Org}/{App}/instances/create", content);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        IReadOnlyList<FakeLogRecord> records = Services.GetRequiredService<FakeLogCollector>().GetSnapshot();
+        AssertNoRecordContains(records, PersonNumber);
+        AssertNoRecordContains(records, "hidden.person");
+    }
+
+    [Theory]
     [MemberData(nameof(FailedLookups))]
     public async Task FailedPartyLookup_LogsTheLookupKindStatusAndOrganisationButNoPerson(
         string endpoint,

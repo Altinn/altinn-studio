@@ -2019,12 +2019,18 @@ public class InstancesController : ControllerBase
     {
         if (instanceOwner.PartyId != null)
         {
+            // A party ID that is not a number is the client's error, so it is answered without a log.
+            if (!int.TryParse(instanceOwner.PartyId, CultureInfo.InvariantCulture, out int partyId))
+            {
+                throw new ServiceException(
+                    HttpStatusCode.BadRequest,
+                    "Failed to lookup party by partyId: it is not a number."
+                );
+            }
+
             try
             {
-                return await _registerClient.GetPartyUnchecked(
-                    int.Parse(instanceOwner.PartyId, CultureInfo.InvariantCulture),
-                    cancellationToken: cancellationToken
-                );
+                return await _registerClient.GetPartyUnchecked(partyId, cancellationToken: cancellationToken);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -2035,11 +2041,11 @@ public class InstancesController : ControllerBase
                 _logger.LogWarning(
                     e,
                     "Failed to lookup instance owner party {altinn.instance.owner.party.id}",
-                    instanceOwner.PartyId
+                    partyId
                 );
                 throw new ServiceException(
                     HttpStatusCode.BadRequest,
-                    $"Failed to lookup party by partyId: {instanceOwner.PartyId}. The exception was: {e.Message}",
+                    $"Failed to lookup party by partyId: {partyId}. The exception was: {e.Message}",
                     e
                 );
             }
