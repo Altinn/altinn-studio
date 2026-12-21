@@ -218,7 +218,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 ### Fixed
 
 - The task error report now shows field errors missing both `dataElementId` and `componentId`. ([#22250](https://github.com/Altinn/altinn-studio/pull/22250))
-- If Storage cannot serve the captured version, workflow steps can use the current file if its contents still match. Otherwise, the step fails with a conflict. ([#22233](https://github.com/Altinn/altinn-studio/pull/22233))
+- When Storage cannot serve the captured file version, a workflow step can read the current file only if its version ID matches. A different version causes a conflict and a missing file returns `404`. ([#22233](https://github.com/Altinn/altinn-studio/pull/22233))
 - `UserProfile` prefill works again at task start and when process hooks call `IPrefill.PrefillDataModel`. ([#22251](https://github.com/Altinn/altinn-studio/pull/22251))
 - Receipts now appear without attachments when every data type has `autoDeleteOnProcessEnd`. ([#21999](https://github.com/Altinn/altinn-studio/pull/21999))
 
@@ -237,7 +237,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 ### Changed
 
 - Breaking: Finish active service tasks before upgrading or later stages, including the final stage, can run twice. ([#22101](https://github.com/Altinn/altinn-studio/pull/22101))
-- Breaking: In `IServiceTask.DefineExecute`, compose `Stage` and `ExternalStage` calls on `PipelineBuilder.ServiceTask` and return `void`. Rerun `studioctl app upgrade v9` to migrate preview code. ([v9 migration guide](https://docs.altinn.studio/nb/altinn-studio/v9/new-in-v9/changes/#egendefinerte-systemoppgaver-trenger-ny-form-og-nye-svarverdier), [#22104](https://github.com/Altinn/altinn-studio/pull/22104))
+- Breaking: In `IServiceTask.DefineExecute`, compose `Stage` and `ExternalStage` calls on `PipelineBuilder.ServiceTask` and return `void`. Rerun `studioctl app upgrade v9` and check that `Stage` callbacks return `Task<ServiceTaskResult>` for service tasks and `Task<StageResult>` for lifecycle stages. ([v9 migration guide](https://docs.altinn.studio/nb/altinn-studio/v9/new-in-v9/changes/#egendefinerte-systemoppgaver-trenger-ny-form-og-nye-svarverdier), [#22104](https://github.com/Altinn/altinn-studio/pull/22104))
 - Breaking: Replace `pipeline.Finally(Execute)` with `pipeline.Stage(Execute)` and `ServiceTaskResult.Success()` with `ServiceTaskResult.Completed()` to continue normally. Use `ServiceTaskResult.EndTask(action)` to skip remaining stages and select the next flow. ([#22104](https://github.com/Altinn/altinn-studio/pull/22104))
 - Breaking: Create results through `ServiceTaskResult`, `ServiceTaskReplyResult` or `StageResult` factories ([#22104](https://github.com/Altinn/altinn-studio/pull/22104))
   - store results as those base types
@@ -434,8 +434,8 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
   - replace `IServiceTask.StepOptions` with timeout, retry and wait settings on individual steps
 - Users can browse read-only pages from `pages.order` in `ui/<taskId>` during service tasks, including waits and retries. They cannot edit, submit or run server actions. ([v9 migration guide](https://docs.altinn.studio/nb/altinn-studio/v9/new-in-v9/changes/#systemoppgaver-viser-sidene-i-ui-mappen-mens-de-kjører), [#21361](https://github.com/Altinn/altinn-studio/issues/21361), [#21362](https://github.com/Altinn/altinn-studio/issues/21362))
 - Service task pages warn when a step fails twice consecutively or remains unsuccessful 20 seconds after its first failure. ([#21380](https://github.com/Altinn/altinn-studio/issues/21380))
-- Breaking: PDF tasks ignore `pages.order`. To build and start the app, specify one of the following ([v9 migration guide](https://docs.altinn.studio/nb/altinn-studio/v9/new-in-v9/changes/#pdf-en-har-fått-sitt-eget-steg-i-prosessen), [#21361](https://github.com/Altinn/altinn-studio/issues/21361))
-  - `pdfLayoutName` in `Settings.json` naming an existing layout (`ALTINNAPP1026`)
+- Breaking: `pages.order` controls on-screen pages. PDF tasks require one of the following at build and startup ([v9 migration guide](https://docs.altinn.studio/nb/altinn-studio/v9/new-in-v9/changes/#pdf-en-har-fått-sitt-eget-steg-i-prosessen), [#21361](https://github.com/Altinn/altinn-studio/issues/21361))
+  - `pages.pdfLayoutName` in `Settings.json` naming an existing layout (`ALTINNAPP1026`), or
   - a nonblank `autoPdfTaskIds` entry in `process.bpmn` (`ALTINNAPP1000`). `ALTINNAPP1002` warns about self-references and extra blanks
 - Grid cells now show all their text. Remove the deprecated `textOverflow` setting from layouts. ([#21379](https://github.com/Altinn/altinn-studio/pull/21379))
 - `GET .../pdf/preview` allows 20 previews per minute across all instances by default. Adjust `PdfGeneratorSettings:PreviewRateLimit` or follow `Retry-After` on `429` responses. ([Altinn/app-lib-dotnet#1659](https://github.com/Altinn/app-lib-dotnet/issues/1659))
@@ -557,7 +557,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - Breaking: Replace `EnabledFor` filters with `true` or `false` under `FeatureManagement` or startup fails. For `IFeatureManager`, add `Microsoft.FeatureManagement.AspNetCore` and call `AddFeatureManagement()`, or switch to `IFrontendFeatures.IsEnabled`. ([#20744](https://github.com/Altinn/altinn-studio/pull/20744))
 - Breaking: Implement `IFrontendFeatures.GetDictionary()` in custom providers and use it in place of the obsolete `GetFrontendFeatures()`. ([#20744](https://github.com/Altinn/altinn-studio/pull/20744))
 - Breaking: Only named arguments to `IAppResources.GetModelJsonSchema`, `GetPrefillJson` and `GetXsdSchema` change. `studioctl app upgrade v9` renames `modelId:` and `dataModelName:` to `dataTypeId:`. ([#20745](https://github.com/Altinn/altinn-studio/pull/20745))
-- Breaking: Replace `DataClient` and `Altinn.App.Core.Internal.Language.ApplicationLanguage` with injected `IDataClient` and `IApplicationLanguage`. `studioctl app upgrade v9` flags affected references for manual migration. ([#20746](https://github.com/Altinn/altinn-studio/pull/20746), [#20645](https://github.com/Altinn/altinn-studio/pull/20645))
+- Breaking: App service classes such as `DataClient` and `Altinn.App.Core.Internal.Language.ApplicationLanguage` are now internal. Inject their interfaces (`IDataClient` and `IApplicationLanguage`) and review other references flagged by `studioctl app upgrade v9`. ([#20746](https://github.com/Altinn/altinn-studio/pull/20746), [#20645](https://github.com/Altinn/altinn-studio/pull/20645))
 - Breaking: Implement or mock the new `IAppMetadata` properties `ApplicationMetadata`, `XacmlPolicy` and `ProcessDefinition`, treating shared metadata as read-only. `studioctl app upgrade v9` rewrites awaited calls to the obsolete getters. ([#20645](https://github.com/Altinn/altinn-studio/pull/20645))
 - Breaking: Remove `ApplicationMetadata.Client.*` and `ApplicationMetadata.Service.*` span filters from dashboards and queries. The app no longer traces these reads. ([#20645](https://github.com/Altinn/altinn-studio/pull/20645))
 - Breaking: `RequiredValidation`, `ExpressionValidation` and `RemoveHiddenData` default to `true` in `AppSettings`. To keep hidden values, set `RemoveHiddenData` to `false`. ([v9 migration guide](https://docs.altinn.studio/nb/altinn-studio/v9/new-in-v9/changes/#v9-sletter-data-i-skjulte-felt-som-standard), [#18684](https://github.com/Altinn/altinn-studio/issues/18684))
@@ -651,7 +651,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
   - handle timeouts and operator closures with `onClosed`
   - finish early with `ServiceTaskOpeningStageResult.Conclude`
 - A mailbox's `Timeout` starts when it opens (21-day maximum by default). If the original `WorkflowEngineCallback` code expires, `ForwardReply` can succeed while processing fails permanently, even if you rotated the code. ([#17970](https://github.com/Altinn/altinn-studio/issues/17970))
-- Resolve `IServiceTaskReplyForwarder` per message. Pass the mailbox ID and source message ID to `ForwardReply` as `mailboxId` and `idempotencyKey`, and check `ServiceTaskReplyForwardException.IsTransient` before retrying. ([#17970](https://github.com/Altinn/altinn-studio/issues/17970))
+- Resolve `IServiceTaskReplyForwarder` per message. Call `ForwardReply(mailboxId, serviceTaskType, payload, idempotencyKey)` using the source message ID as `idempotencyKey`, and check `ServiceTaskReplyForwardException.IsTransient` before retrying. ([#17970](https://github.com/Altinn/altinn-studio/issues/17970))
 - Register exactly one reply handler per mailbox to avoid build errors `ALTINNAPP0702` and `ALTINNAPP0703`. ([#17970](https://github.com/Altinn/altinn-studio/issues/17970))
 
 ### Changed
