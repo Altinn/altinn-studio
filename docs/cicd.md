@@ -21,6 +21,12 @@ jobs that hold each environment's approval and secrets. Flux reads the registry 
 endpoint instead of falling back to the Azure CLI login. Jobs call it as `uses: $/.github/actions/flux-artifact`,
 GitHub's self-repository syntax, which loads the action from the commit that is running without a checkout.
 
+Every deploy workflow has the same `concurrency` block, and a new one copies it. A push run replaces the previous push
+run of that workflow, together with the environments it still has waiting for approval, so an older commit cannot be
+deployed after a newer one and only the newest run waits for approval. Manual runs and re-runs are outside the group.
+To take a replaced run's build to another environment, re-run its job for that environment in GitHub and approve it
+there. [Deployer](../src/tools/deployer) offers only the newest run.
+
 [Cache warming](../.github/workflows/cache-warm.yml) populates shared dependency caches from `main` so pull requests can
 reuse them. Entries saved under one pull request cannot serve other pull requests and can evict shared entries.
 

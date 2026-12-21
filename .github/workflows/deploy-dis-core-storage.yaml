@@ -15,11 +15,12 @@ on:
 permissions:
   contents: read
 
-# One run at a time, in the order they started, so that a run for an older commit cannot move an
-# environment's tag back after a newer one has set it.
+# A push run replaces the previous push run of this workflow, with the environments it still has waiting
+# for approval, so an older commit cannot be deployed after a newer one. Manual runs and re-runs are left
+# alone, so re-running a job of a replaced run takes that build further.
 concurrency:
-  group: deploy-dis-core-storage
-  cancel-in-progress: false
+  group: ${{ github.workflow }}-${{ github.event_name == 'push' && github.run_attempt == 1 && github.ref || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   construct-environments:
