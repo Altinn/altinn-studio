@@ -1,4 +1,4 @@
-FROM mcr.microsoft.com/dotnet/sdk:10.0-alpine@sha256:d8ee39817ca03a3757288e83c37ed73cc969a286c603b827c7cbe33add1c2d1c AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0-alpine@sha256:92a0af16d2c12d44bcbac29e985153764654e7242a42f3627cb5e03aa0a71a73 AS build
 
 WORKDIR /src
 
@@ -11,7 +11,7 @@ COPY cli/common/dotnet/Directory.Build.props ./cli/common/dotnet/
 COPY cli/common/dotnet/Altinn.Studio.AppDist ./cli/common/dotnet/Altinn.Studio.AppDist
 COPY Designer/backend ./Designer/backend
 
-RUN dotnet tool install --version 10.0.10 --global dotnet-ef
+RUN dotnet tool install --version 11.0.1 --global dotnet-ef
 ENV PATH="$PATH:/root/.dotnet/tools"
 
 ENV StudioOidcLoginSettings__FetchClientIdAndSecretFromRootEnvFile=false

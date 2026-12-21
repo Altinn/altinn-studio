@@ -70,6 +70,11 @@ public sealed class DataProcessorGenerationTests
         "string?",
         "\"Kari Nordmann\""
     )]
+    // Fractions that binary cannot hold exactly must become the decimal written in the rule, not the decimal
+    // expansion of the double that JavaScript parses them to.
+    [InlineData("if (obj.a == 0.1) { return 1; } return 0;", "{\"a\":0.1}", "decimal?", "1")]
+    [InlineData(Defaults + "return obj.a + 1.23;", "{\"a\":1}", "decimal?", "2.23")]
+    [InlineData("if (obj.a < 100.15) { return 1; } return 0;", "{\"a\":100.15}", "decimal?", "0")]
     public async Task GeneratedProcessorProducesThePlausibleResult(
         string body,
         string inputs,
@@ -98,11 +103,7 @@ public sealed class DataProcessorGenerationTests
     public async Task FailingRuleKeepsTheCurrentValue()
     {
         // Decimal division by zero throws; the legacy rule's result is not written.
-        var result = await Execute(
-            "return obj.a / obj.b;",
-            new() { ["a"] = JsonDocument.Parse("1").RootElement },
-            "decimal?"
-        );
+        var result = await Execute("return obj.a / obj.b;", new() { ["a"] = JsonElement.Parse("1") }, "decimal?");
         Assert.Equal(19m, result);
     }
 

@@ -138,7 +138,8 @@ internal sealed class ServiceOwnerPolicy : IMigration
                 Finding.Changed(
                     "policy.addedOwnerGrant",
                     $"Added rule {id} to {file.Path}, which gives the service owner {org} the right to {actions} on {org}/{app} in any task. A v9 app reads and writes the instance as the service owner while it moves the process on, and the process does not move on without these rights. Check the new rule.",
-                    [new Evidence(file.Path, 0, id)]
+                    [new Evidence(file.Path, 0, id)],
+                    needsReview: true
                 )
             );
         });

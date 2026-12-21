@@ -43,7 +43,8 @@ internal sealed class PlatformCredentialSettings : IMigration
                             $"Removed {V8Settings.SubscriptionKey.Key} from {file.Path}"
                                 + (ownKey ? ", which gave it a value of its own: " : ": ")
                                 + $"{Why}.",
-                            [new Evidence(file.Path, key?.Range.Start.Line ?? 0, V8Settings.SubscriptionKey.Key)]
+                            [new Evidence(file.Path, key?.Range.Start.Line ?? 0, V8Settings.SubscriptionKey.Key)],
+                            needsReview: ownKey
                         )
                     );
 

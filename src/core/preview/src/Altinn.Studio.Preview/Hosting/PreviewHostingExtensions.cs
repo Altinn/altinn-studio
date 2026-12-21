@@ -7,7 +7,6 @@ using Altinn.Studio.Preview.Sessions;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
-using OpenTelemetry.Instrumentation.AspNetCore;
 using StackExchange.Redis;
 
 namespace Altinn.Studio.Preview.Hosting;
@@ -83,15 +82,14 @@ internal static class PreviewHostingExtensions
         );
         app.UseExceptionHandler();
 
-        // Probes aren't traffic: the shared telemetry setup keeps them out of traces, and these out of request metrics.
+        // Probes aren't traffic: the shared telemetry setup keeps them out of traces and request metrics.
         // Liveness runs no checks, since restarting the service doesn't bring its Redis back. Readiness takes a pod out of
         // the Services while it can't reach its sessions.
-        app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false }).DisableHttpMetrics();
+        app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
         app.MapHealthChecks(
-                "/health/ready",
-                new HealthCheckOptions { Predicate = check => check.Tags.Contains(ReadyTag) }
-            )
-            .DisableHttpMetrics();
+            "/health/ready",
+            new HealthCheckOptions { Predicate = check => check.Tags.Contains(ReadyTag) }
+        );
 
         app.MapSessionEndpoints();
         app.MapPreviewEndpoints();
@@ -103,16 +101,18 @@ internal static class PreviewHostingExtensions
     {
         builder.Services.AddAltinnStudioOpenTelemetry(
             builder.Configuration,
-            typeof(PreviewHostingExtensions).Assembly,
-            ServiceName
-        );
-        builder.Services.Configure<AspNetCoreTraceInstrumentationOptions>(options =>
-            options.EnrichWithHttpRequest = (activity, request) =>
+            new AltinnStudioOpenTelemetryOptions
             {
-                if (PreviewUrls.WithoutSessionId(request.Path.Value) is { } path)
+                InstrumentationName = ServiceName,
+                ServiceAssembly = typeof(PreviewHostingExtensions).Assembly,
+                DefaultServiceName = ServiceName,
+                EnrichRequestSpan = static (span, context) =>
                 {
-                    activity.SetTag(UrlPathAttribute, path);
-                }
+                    if (PreviewUrls.WithoutSessionId(context.Request.Path.Value) is { } path)
+                    {
+                        span.SetTag(UrlPathAttribute, path);
+                    }
+                },
             }
         );
     }

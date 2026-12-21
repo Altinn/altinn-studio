@@ -32,12 +32,15 @@ const (
 )
 
 // operatorFiles stand for the files the operator writes. The stand-in app only answers the probes, so their content is
-// made up.
-var operatorFiles = map[string]string{
-	"app-codes.json":             `{"AppCodes":{}}`,
-	"maskinporten-settings.json": `{"made-up":"maskinporten settings"}`,
-	"postgresql.json":            `{"made-up":"postgresql"}`,
-}
+// made up. They include the provisioned services that runtimeVersion9 writes, so that it changes none of them.
+var operatorFiles = func() map[string]string {
+	files := map[string]string{
+		"app-codes.json":             `{"AppCodes":{}}`,
+		"maskinporten-settings.json": `{"made-up":"maskinporten settings"}`,
+	}
+	maps.Copy(files, provisionedServices)
+	return files
+}()
 
 // stored is the shape of a release's stored manifest, and the chart that installs a release with it.
 type stored struct {
@@ -374,7 +377,7 @@ func TestMoveBetweenSetupsKeepsTheSecretsData(t *testing.T) {
 			t.Parallel()
 			helmRelease, release, uid := c.install(t, tc)
 			declares := tc.shape.declaresData
-			// Writes the app codes the operator's files already have, and the app's other Secret.
+			// Writes the files the operator's files already have, and the app's other Secret.
 			c.runtimeVersion9(t, release)
 
 			fromRing(helmRelease)

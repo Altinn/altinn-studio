@@ -12,7 +12,19 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Changed
 
+- Breaking: The app libraries use OpenTelemetry 1.22 and no longer include the OpenTelemetry instrumentation packages for ASP.NET Core, HttpClient and the runtime, whose telemetry .NET now emits itself. An app that calls them, such as `AddAspNetCoreInstrumentation`, references the package or removes the call. ([#22715](https://github.com/Altinn/altinn-studio/pull/22715))
+- Breaking: HTTP requests the app sends carry the baggage of `Activity.Current` instead of OpenTelemetry's `Baggage.Current`. An app that passes baggage on to the services it calls sets it with `Activity.AddBaggage`. ([#22715](https://github.com/Altinn/altinn-studio/pull/22715))
+- Request spans no longer carry exception events. A failed request still has `error.type`, and its exception is logged at ERROR. ([#22715](https://github.com/Altinn/altinn-studio/pull/22715))
 - Breaking: The v9 app libraries now name spans by area and operation, such as `process.get_next_elements`. Update queries, dashboards and alerts to match the new names and keep the old names for v8 apps. ([Span name mapping](https://github.com/Altinn/altinn-studio/pull/22686), [#19775](https://github.com/Altinn/altinn-studio/issues/19775))
+
+### Removed
+
+- Breaking: The remaining obsolete app library APIs are removed. Use their replacements: ([#22124](https://github.com/Altinn/altinn-studio/issues/22124))
+  - `IAppMetadata.GetApplicationMetadata()`: the `ApplicationMetadata` property
+  - `IDataClient` overloads that take `org` and `app`: the overloads that take the `Instance`
+  - `UserActionResult.AddUpdatedDataModel`: `context.DataMutator.ReplaceFormData`
+  - `UserHelper`: `IAuthenticationContext`
+  - `ValidationIssue.CustomTextParams`: `CustomTextParameters`
 
 ## [9.0.0-preview.19] - 2026-12-18
 

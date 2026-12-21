@@ -170,8 +170,10 @@ public sealed class StudioProjectsTests : IDisposable
         Assert.Null(StudioProjects.FindParentBuildProps(appRoot, studio));
     }
 
-    [Fact]
-    public async Task ProjectFrameworkConvertsConvertiblePackagesKeepsOtherPackagesAndIsIdempotent()
+    [Theory]
+    [InlineData("")]
+    [InlineData(".Experimental")]
+    public async Task ProjectFrameworkConvertsConvertiblePackagesKeepsOtherPackagesAndIsIdempotent(string suffix)
     {
         var ready = new StudioProjects.Ready(
             "/studio",
@@ -202,14 +204,14 @@ public sealed class StudioProjectsTests : IDisposable
             .Empty()
             .WithFile(
                 AppPaths.Project,
-                """
+                $"""
                 <Project Sdk="Microsoft.NET.Sdk.Web">
                   <PropertyGroup>
                     <TargetFramework>net10.0</TargetFramework>
                   </PropertyGroup>
                   <ItemGroup>
-                    <PackageReference Include="Altinn.App.Api" Version="9.0.0-preview.7" />
-                    <PackageReference Include="Altinn.App.Core" Version="9.0.0-preview.7" />
+                    <PackageReference Include="Altinn.App.Api{suffix}" Version="9.0.0-preview.7" />
+                    <PackageReference Include="Altinn.App.Core{suffix}" Version="9.0.0-preview.7" />
                     <PackageReference Include="Altinn.Codelists" Version="8.0.1" />
                     <PackageReference Include="Altinn.FileAnalyzers" Version="1.0.0" />
                     <PackageReference Include="Other.Package" Version="1.0.0" />

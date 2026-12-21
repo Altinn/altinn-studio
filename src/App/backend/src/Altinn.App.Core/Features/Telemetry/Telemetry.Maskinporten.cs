@@ -1,8 +1,6 @@
-using System.ComponentModel.DataAnnotations;
 using System.Diagnostics;
 using Altinn.App.Core.Features.Maskinporten.Models;
 using Altinn.App.Core.Models;
-using NetEscapades.EnumGenerators;
 using static Altinn.App.Core.Features.Telemetry.Maskinporten;
 
 namespace Altinn.App.Core.Features;
@@ -87,16 +85,10 @@ partial class Telemetry
             "maskinporten.altinn_token_exchanges"
         );
 
-        [EnumExtensions(MetadataSource = MetadataSource.DisplayAttribute)]
         internal enum RequestResult
         {
-            [Display(Name = "cached")]
             Cached,
-
-            [Display(Name = "new")]
             New,
-
-            [Display(Name = "error")]
             Error,
         }
     }

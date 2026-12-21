@@ -20,6 +20,11 @@ The server reads workflow runs and jobs through `gh`, stores them in `deployer.d
 active. Delete `deployer.db` to start over. Deployer shows approve controls only for environments where you are a
 reviewer, and approves with your `gh` credentials.
 
+An environment runs the deployment that finished there last. When that deployment comes from an older run than one
+deployed there before, after a late approval or a re-run, Deployer marks the environment as moved back and links to
+the newer run. Deployer keeps reading only the newest run that waits in each environment, so it can miss a deployment
+that an older run makes after an approval in GitHub, until `deployer.db` is deleted.
+
 ## Adding a deploy workflow
 
 Deployer lists the deploy workflows and their environments in [`server.js`](server.js). A new deploy workflow shows

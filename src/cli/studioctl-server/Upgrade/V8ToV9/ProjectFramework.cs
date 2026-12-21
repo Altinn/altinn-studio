@@ -56,9 +56,11 @@ internal sealed class ProjectFramework(
                 : null;
 
             var inheritedReferences = buildProps?.References ?? parentBuildProps;
-            var appPackages = said.References.Packages.Where(item => V9Packages.IsAppLibrary(item.Name)).ToList();
+            var appPackages = said
+                .References.Packages.Where(item => FormsAppLibrary.FindName(item.Name) is not null)
+                .ToList();
             var inheritedAppPackages = (inheritedReferences?.Packages ?? [])
-                .Where(item => V9Packages.IsAppLibrary(item.Name))
+                .Where(item => FormsAppLibrary.FindName(item.Name) is not null)
                 .ToList();
             var appProjects = said
                 .References.Projects.Concat(inheritedReferences?.Projects ?? [])
@@ -92,7 +94,9 @@ internal sealed class ProjectFramework(
                     run.Report(
                         Finding.Changed(
                             "project.packageFloor",
-                            $"Moved {move.Id} from {move.From} to {move.To} in {file.Path}.",
+                            move.ReplacementId is { } id
+                                ? $"Replaced {move.Id} {move.From} with {id} {move.To} in {file.Path}."
+                                : $"Moved {move.Id} from {move.From} to {move.To} in {file.Path}.",
                             [new Evidence(file.Path, Symbol: move.Id)]
                         )
                     );
@@ -222,7 +226,7 @@ internal sealed class ProjectFramework(
                 || item.Conditional
                 || item.VersionOverride is not null
                 || string.IsNullOrEmpty(item.Version)
-                || !seen.Add(item.Name)
+                || !seen.Add(FormsAppLibrary.FindBaseName(item.Name) ?? item.Name)
                 || (
                     !PackageVersions.TryParseExact(item.Version, out _, out _)
                     && !PackageVersions.IsRangeOrFloating(item.Version)
@@ -308,12 +312,12 @@ internal sealed class ProjectFramework(
                 return false;
 
             case StudioProjects.Ready ready:
-                var included = new HashSet<string>(
-                    project
-                        .References.Packages.Where(item => item.Operation == ProjectReferenceItems.Operation.Include)
-                        .Select(item => item.Name),
-                    StringComparer.OrdinalIgnoreCase
-                );
+                var included = project
+                    .References.Packages.Where(item => item.Operation == ProjectReferenceItems.Operation.Include)
+                    .ToLookup(
+                        item => FormsAppLibrary.FindBaseName(item.Name) ?? item.Name,
+                        StringComparer.OrdinalIgnoreCase
+                    );
                 var matched = ready.Targets.Where(target => included.Contains(target.PackageId)).ToList();
                 if (matched.Count == 0)
                     return true;
@@ -336,8 +340,8 @@ internal sealed class ProjectFramework(
                     relativePaths.Add(relativePath);
                 }
 
-                foreach (var target in matched)
-                    write.RemovePackageReference(target.PackageId);
+                foreach (var item in matched.SelectMany(target => included[target.PackageId]))
+                    write.RemovePackageReference(item.Name);
                 write.AddProjectReferences([.. relativePaths]);
                 run.Report(
                     Finding.Changed(

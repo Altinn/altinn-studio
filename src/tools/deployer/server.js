@@ -110,6 +110,7 @@ const STUDIO_WORKFLOWS = [
   'deploy-studio-external-secrets-operator.yaml',
   'deploy-studio-keyvault-secret-store.yaml',
   'deploy-studio-ssl-cert.yaml',
+  'deploy-studio-preview.yaml',
 ];
 // Deployed to Studio prod only (override-default-studio-environments: prod).
 const STUDIO_PROD_WORKFLOWS = [
@@ -150,6 +151,9 @@ const SERVICES = [
   ]),
   service('deploy-runtime-pdf3-edge.yaml', [['dis-edge', DIS_EDGE_ENVS]]),
   service('deploy-dis-core-observability.yaml', [['dis-core', DIS_CORE_ENVS]]),
+  // Their environments input names at22 only.
+  service('deploy-dis-core-legacy-pdf.yaml', [['dis-core', DIS_CORE_ENVS.slice(0, 1)]]),
+  service('deploy-dis-core-storage.yaml', [['dis-core', DIS_CORE_ENVS.slice(0, 1)]]),
   ...ADMIN_WORKFLOWS.map((workflow) => service(workflow, [['admin', ADMIN_ENVS]])),
   ...STUDIO_PROD_WORKFLOWS.map((workflow) => service(workflow, [['studio', STUDIO_ENVS.slice(2)]])),
   service('deploy-studio-syncroot.yaml', [['studio', STUDIO_ENVS]]),
@@ -198,6 +202,7 @@ function normalizeRunJobsForService(service, jobs) {
       env,
       status: job.status,
       conclusion: job.conclusion ?? null,
+      completedAt: job.completed_at ?? null,
     });
   }
   return normalized;
@@ -245,6 +250,7 @@ function storeRunJobs(run, jobs, workflowOverride = null) {
       job.conclusion,
       run.created_at,
       run.updated_at,
+      job.completedAt,
       prNumber,
     );
   }
@@ -651,6 +657,7 @@ function buildStatus() {
       status: row.job_status,
       conclusion: row.job_conclusion,
       updatedAt: row.updated_at,
+      completedAt: row.completed_at ?? null,
       prNumber: row.pr_number ?? null,
       prUrl: row.pr_number ? `https://github.com/${REPO}/pull/${row.pr_number}` : null,
     };
@@ -665,12 +672,15 @@ function buildStatus() {
       const envs = {};
       for (const env of plane.envs) {
         const current = stmts.getCurrent.get(service.workflow, env.name) || null;
+        const newest = stmts.getNewestDeployed.get(service.workflow, env.name) || null;
         const next =
           stmts.getNext.get(service.workflow, env.name, service.workflow, env.name) || null;
         envs[env.name] = {
           name: env.name,
           displayName: env.displayName,
           current: mapDeployment(current),
+          // The newer run's deployment that the current one replaced, when the environment moved back.
+          movedBackFrom: mapDeployment(newest && newest.run_id > current.run_id ? newest : null),
           next: mapDeployment(next, true),
         };
       }

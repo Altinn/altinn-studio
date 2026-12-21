@@ -1,8 +1,4 @@
-"""`edit_file` — replace a literal string in one file.
-
-When the exact text is not found, the tool tries once more and ignores
-whitespace around punctuation.
-"""
+"""`edit_file`: replace a literal string in one file."""
 
 from __future__ import annotations
 
@@ -65,7 +61,7 @@ class EditFileTool(WriteTool[EditFileArgs]):
         "  - `new_string equals old_string` — nothing to do.\n\n"
         "Each successful edit lands on disk immediately and the file is "
         "marked as changed — call `verify_changes` once your set of edits "
-        "is complete, then `commit_session_branch`."
+        "is complete, then `save_changes`."
     )
     input_schema = EditFileArgs
     is_concurrency_safe = False  # writes — must serialize

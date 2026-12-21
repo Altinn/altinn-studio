@@ -64,12 +64,32 @@ internal abstract record StudioProjects
         var targets = new List<StudioProjectTarget>(ConvertiblePackages.Length);
         foreach (var (packageId, segments) in ConvertiblePackages)
         {
-            var projectPath = Path.Combine(fullRoot, Path.Combine(segments));
+            var projectPath = Path.Combine([fullRoot, .. segments]);
             var relativePath = File.Exists(projectPath) ? Path.GetRelativePath(projectDir, projectPath) : null;
             targets.Add(new StudioProjectTarget(packageId, projectPath, relativePath));
         }
 
         return new Ready(fullRoot, [.. targets]);
+    }
+
+    // After conversion the API project can be outside the app snapshot, so there is no package version to infer from.
+    public static bool ReferencesApi(AppDescription app, string? studioRoot, string appFolder)
+    {
+        if (
+            app.AppProject is not ProjectDescription.WellFormed project
+            || !project.Path.Equals(AppPaths.Project, StringComparison.OrdinalIgnoreCase)
+            || project.Declarations.Packages.Any(item => FormsAppLibrary.FindName(item.Name) is not null)
+            || Inspect(studioRoot, appFolder) is not Ready ready
+        )
+            return false;
+
+        var api = ready.Targets.Single(target => target.PackageId == FormsAppLibrary.ApiPackageName);
+        return api.RelativePath is { } path
+            && project.Declarations.Projects.Any(item =>
+                item.Operation == ProjectReferenceItems.Operation.Include
+                && !item.Conditional
+                && item.Name.Replace('\\', '/') == path.Replace('\\', '/')
+            );
     }
 
     /// <summary>

@@ -96,7 +96,7 @@ internal static partial class PackageVersions
         foreach (var item in items)
         {
             if (
-                FormsAppLibrary.FindName(item.Name) is FormsAppLibrary.ApiPackageName or FormsAppLibrary.CorePackageName
+                FormsAppLibrary.FindName(item.Name) is not null
                 || item.Name.Contains('$', StringComparison.Ordinal)
                 || item.Name.Contains(';', StringComparison.Ordinal)
             )

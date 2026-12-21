@@ -22,7 +22,7 @@ sealed record AppPath : IComparable<AppPath>
     private AppPath(string value)
     {
         Value = value;
-        int slash = value.LastIndexOf('/');
+        int slash = value.LastIndexOf('/', StringComparison.Ordinal);
         FileName = value.Substring(slash + 1);
         Directory = slash < 0 ? string.Empty : value.Substring(0, slash);
     }

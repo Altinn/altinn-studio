@@ -4,6 +4,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Reflection;
 using Altinn.Studio.Common.Telemetry;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -129,6 +130,21 @@ public sealed class TelemetryConfigurationTests
     private const string OtlpMetricsEndpoint = "OTEL_EXPORTER_OTLP_METRICS_ENDPOINT";
     private const string OtlpLogsEndpoint = "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT";
 
+    [Theory]
+    [InlineData("/api/v1/health/ready", false)]
+    [InlineData("/api/v1/health", false)]
+    [InlineData("/dashboard/stream", false)]
+    [InlineData("/api/v1/workflows", true)]
+    [InlineData("/api/v1/healthcare/workflows", true)]
+    [InlineData("/api/v1/ns/workflows/dashboard", true)]
+    public void AddTelemetry_TheDashboardAndOldHealthChecks_AreLeftOutOfTraces(string path, bool traced)
+    {
+        var context = new DefaultHttpContext();
+        context.Request.Path = path;
+
+        Assert.Equal(traced, !ServiceCollectionExtensions.IsDashboardOrOldHealthCheck(context.Request));
+    }
+
     [Fact]
     public void AddTelemetry_NoEndpointVariable_NoSignalIsExported()
     {
@@ -162,6 +178,30 @@ public sealed class TelemetryConfigurationTests
 
         // Assert — a per-signal endpoint alone exports nothing, so no signal falls back to the SDK's default
         Assert.Equal((exported, exported, exported), signals);
+    }
+
+    [Fact]
+    public void AddTelemetry_BatchVariables_SpansAndLogsAreExportedInTheDeploymentsBatches()
+    {
+        // Arrange
+        using var sp = BuildProvider(
+            new()
+            {
+                [OtlpEndpoint] = "http://collector:4317",
+                ["OTEL_BSP_SCHEDULE_DELAY"] = "1234",
+                ["OTEL_BLRP_SCHEDULE_DELAY"] = "4321",
+            }
+        );
+
+        // Act
+        var spans = PipelineMember(sp.GetRequiredService<TracerProvider>(), "Processor");
+        var logs = PipelineMember(sp.GetRequiredService<LoggerProvider>(), "Processor");
+
+        // Assert
+        Assert.NotNull(spans);
+        Assert.NotNull(logs);
+        Assert.Equal(1234, BatchSetting(spans, "ScheduledDelayMilliseconds"));
+        Assert.Equal(4321, BatchSetting(logs, "ScheduledDelayMilliseconds"));
     }
 
     [Fact]
@@ -204,7 +244,7 @@ public sealed class TelemetryConfigurationTests
         {
             Assert.Equal("WorkflowEngine", resource["service.name"]);
             Assert.Equal(Metrics.ServiceVersion, resource["service.version"]);
-            Assert.Equal(Workload.InstanceId, resource["service.instance.id"]);
+            Assert.True(Guid.TryParse(resource["service.instance.id"] as string, out _));
         }
     }
 
@@ -304,7 +344,7 @@ public sealed class TelemetryConfigurationTests
 
             // Still from code: the deployment sets neither
             Assert.Equal(Metrics.ServiceVersion, resource["service.version"]);
-            Assert.Equal(Workload.InstanceId, resource["service.instance.id"]);
+            Assert.True(Guid.TryParse(resource["service.instance.id"] as string, out _));
         }
     }
 
@@ -486,6 +526,15 @@ public sealed class TelemetryConfigurationTests
             .GetProperty(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
         Assert.NotNull(property);
         return property.GetValue(provider);
+    }
+
+    private static int BatchSetting(object processor, string name)
+    {
+        var field = processor
+            .GetType()
+            .GetField(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+        Assert.NotNull(field);
+        return (int)field.GetValue(processor)!;
     }
 
     private static Dictionary<string, object> Attributes(Resource resource) =>

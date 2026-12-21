@@ -270,9 +270,38 @@ public class ReleaseAcceptorTests
         Assert.Equal("RepositoryTooLarge", Assert.Single(ex.Problems).Kind);
     }
 
-    // The tar reader holds a header in memory, so reading stops in a header past the limit, not after it.
+    // The tar reader holds a header in memory, so reading stops in a header past the limit, not after it. The header
+    // is just under the 1 MiB that the tar reader reads at most of one.
     [Fact]
     public async Task Accept_StopsReadingInsideAHeaderPastTheLimit()
+    {
+        _files["App/App.csproj"] = Project("9.0.0");
+        _entries.Add(
+            new PaxTarEntry(
+                TarEntryType.RegularFile,
+                "app/notes.txt",
+                new Dictionary<string, string> { ["comment"] = new string('x', 1_000_000) }
+            )
+        );
+        var archive = new CountingStream(Gzip(Tar(), CompressionLevel.NoCompression));
+        _gitea.Setup(g => g.GetArchiveAsync(Org, App, Commit, It.IsAny<CancellationToken>())).ReturnsAsync(archive);
+
+        var ex = await Assert.ThrowsAsync<ReleaseRefusedException>(() =>
+            new ReleaseAcceptor(_gitea.Object, Contract, TimeSpan.FromMinutes(1), 64 << 10).Accept(
+                Org,
+                App,
+                Commit,
+                CancellationToken.None
+            )
+        );
+
+        Assert.Equal("RepositoryTooLarge", Assert.Single(ex.Problems).Kind);
+        Assert.True(archive.BytesRead < 512 << 10, $"It read {archive.BytesRead} bytes.");
+    }
+
+    // From .NET 11 the tar reader refuses a header of more than 1 MiB before it reads one, however much may be read.
+    [Fact]
+    public async Task Accept_FailsForAHeaderLargerThanTheTarReaderReads()
     {
         _files["App/App.csproj"] = Project("9.0.0");
         _entries.Add(
@@ -285,14 +314,7 @@ public class ReleaseAcceptorTests
         var archive = new CountingStream(Gzip(Tar(), CompressionLevel.NoCompression));
         _gitea.Setup(g => g.GetArchiveAsync(Org, App, Commit, It.IsAny<CancellationToken>())).ReturnsAsync(archive);
 
-        await Assert.ThrowsAsync<ReleaseRefusedException>(() =>
-            new ReleaseAcceptor(_gitea.Object, Contract, TimeSpan.FromMinutes(1), 64 << 10).Accept(
-                Org,
-                App,
-                Commit,
-                CancellationToken.None
-            )
-        );
+        await Assert.ThrowsAsync<ReleaseArchiveException>(Accept);
 
         Assert.True(archive.BytesRead < 1 << 20, $"It read {archive.BytesRead} bytes.");
     }
