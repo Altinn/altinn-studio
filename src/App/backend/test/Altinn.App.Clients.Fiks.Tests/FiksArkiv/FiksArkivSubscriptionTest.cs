@@ -340,145 +340,23 @@ public class FiksArkivSubscriptionTest : IAsyncLifetime
         _responder.VerifyNoOtherCalls();
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task RedeliveredReply_ChannelOrConnectionLossDoesNotRestartTheEightHours(bool channel)
+    [Fact]
+    public async Task Outage_ClosedMailboxAfterADayEndsRetriesWithoutRequeue()
     {
         await StartDelivery(ServiceTaskReplyForwardOutcome.EngineUnavailable);
         await _time.ExpectDelay(1);
-        await SignalShutdown(channel);
-        await WaitForDelivery();
-
-        _time.Advance(TimeSpan.FromHours(1));
-        await Deliver(_address);
-        await _time.ExpectDelay(1);
-        _time.Advance(TimeSpan.FromMinutes(10));
+        _time.Advance(TimeSpan.FromDays(1));
         await _time.ExpectDelay(2);
-        VerifyLog(LogLevel.Warning, "after 01:10:00", Times.Once());
-        _time.Advance(TimeSpan.FromHours(7) - TimeSpan.FromMinutes(10) - TimeSpan.FromSeconds(1));
-        await _time.AdvanceDelay(1);
-        await WaitForDelivery();
-
-        _responder.Verify(x => x.RejectWithRequeueAsync(), Times.Once);
-        _responder.VerifyNoOtherCalls();
-    }
-
-    [Theory]
-    [InlineData(8)]
-    [InlineData(23)]
-    public async Task RedeliveredReply_ExhaustedDeadlineWithinADay_RequeuesOnTheFirstFailure(int hours)
-    {
-        await StartDelivery(ServiceTaskReplyForwardOutcome.SigningUnavailable);
-        await _time.ExpectDelay(1);
-        await SignalShutdown(channel: true);
-        await WaitForDelivery();
-        _time.Advance(TimeSpan.FromHours(hours));
-        _forwarder.Invocations.Clear();
-        _responder.Invocations.Clear();
-
-        Activity? receive = null;
-        using var listener = ListenForReceive(activity => receive = activity);
-        await Deliver(_address);
-        await WaitForDelivery();
-
-        AssertReceiveFailures(receive, "SigningUnavailable");
-        Assert.Single(_forwarder.Invocations);
-        _responder.Verify(x => x.RejectWithRequeueAsync(), Times.Once);
-        _responder.VerifyNoOtherCalls();
-    }
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData(ServiceTaskReplyForwardOutcome.Rejected)]
-    public async Task RedeliveredReply_AcknowledgementClearsTheFirstFailure(ServiceTaskReplyForwardOutcome? verdict)
-    {
-        await StartDelivery(ServiceTaskReplyForwardOutcome.EngineUnavailable);
-        await _time.ExpectDelay(1);
-        _forwarder.Reset();
-        if (verdict is not null)
-            FailForwarding(verdict);
-        _time.Advance(TimeSpan.FromSeconds(1));
-        await WaitForDelivery();
-        _time.Advance(TimeSpan.FromHours(9));
-        FailForwarding(ServiceTaskReplyForwardOutcome.EngineUnavailable);
-        await AssertDeliveryRetries(_messageId);
-        _responder.Verify(x => x.AckAsync(), Times.Exactly(2));
-        _responder.VerifyNoOtherCalls();
-    }
-
-    private async Task AssertDeliveryRetries(Guid messageId)
-    {
-        await Deliver(_address, messageId: messageId);
-        await _time.ExpectDelay(1);
-        _forwarder.Reset();
-        _time.Advance(TimeSpan.FromSeconds(1));
-        await WaitForDelivery();
-    }
-
-    [Fact]
-    public async Task FailedRequeue_PreservesTheExpiredDeadlineAcrossRecovery()
-    {
-        _responder
-            .SetupSequence(x => x.RejectWithRequeueAsync())
-            .ThrowsAsync(new IOException())
-            .Returns(Task.CompletedTask);
-        await StartDelivery(ServiceTaskReplyForwardOutcome.EngineUnavailable);
-        await _time.ExpectDelay(1);
-        _time.Advance(TimeSpan.FromHours(8));
-        await WaitForDelivery();
-        await Watcher.Recovery!.WaitAsync(TimeSpan.FromSeconds(10));
-
-        await Deliver(_address);
-        await WaitForDelivery();
-
-        _responder.Verify(x => x.RejectWithRequeueAsync(), Times.Exactly(2));
-        _responder.VerifyNoOtherCalls();
-        Assert.Equal(2, _forwarder.Invocations.Count);
-    }
-
-    [Fact]
-    public async Task AfterAnIntentionalReturn_TheSameReplyGetsAnotherEightHours()
-    {
-        await StartDelivery(ServiceTaskReplyForwardOutcome.EngineUnavailable);
-        await _time.ExpectDelay(1);
-        _time.Advance(TimeSpan.FromHours(8));
-        await WaitForDelivery();
-        _responder.Verify(x => x.RejectWithRequeueAsync(), Times.Once);
-
-        await Deliver(_address);
-        await _time.ExpectDelay(1);
-        _time.Advance(TimeSpan.FromHours(8) - TimeSpan.FromSeconds(1));
-        await _time.AdvanceDelay(1);
-        await WaitForDelivery();
-        _responder.Verify(x => x.RejectWithRequeueAsync(), Times.Exactly(2));
-    }
-
-    [Fact]
-    public async Task RedeliveredReply_AfterTenMinutes_WarnsImmediatelyAndEveryTenMinutesWithoutRetryWarnings()
-    {
-        await StartDelivery(ServiceTaskReplyForwardOutcome.EngineUnavailable);
-        await _time.ExpectDelay(1);
-        await SignalShutdown(channel: true);
-        await WaitForDelivery();
-        _time.Advance(TimeSpan.FromMinutes(30));
-        _logger.Invocations.Clear();
-
-        await Deliver(_address);
-        await _time.ExpectDelay(1);
-        VerifyLog(LogLevel.Warning, "Still holding", Times.Once());
-        _time.Advance(TimeSpan.FromMinutes(10) - TimeSpan.FromSeconds(2));
-        await _time.ExpectDelay(2);
-        VerifyLog(LogLevel.Warning, "Still holding", Times.Once());
+        FailForwarding(ServiceTaskReplyForwardOutcome.Late);
         _time.Advance(TimeSpan.FromSeconds(2));
-        await _time.ExpectDelay(4);
-        VerifyLog(LogLevel.Warning, "Still holding", Times.Exactly(2));
-        VerifyLog(LogLevel.Warning, "Retrying in", Times.Never());
-        VerifyLog(LogLevel.Information, "Forwarding Fiks Arkiv message", Times.Once());
+        await WaitForDelivery();
+
+        VerifyLog(LogLevel.Error, "Late", Times.Once());
+        _responder.Verify(x => x.AckAsync(), Times.Once);
+        _responder.VerifyNoOtherCalls();
     }
 
     [Theory]
-    [InlineData(ServiceTaskReplyForwardOutcome.SigningUnavailable)]
     [InlineData(ServiceTaskReplyForwardOutcome.Rejected)]
     [InlineData(null)]
     public async Task ReceiveSpan_RecordsOnlyTheFirstAndLastFailures(ServiceTaskReplyForwardOutcome? lastFailure)
@@ -496,9 +374,7 @@ public class FiksArkivSubscriptionTest : IAsyncLifetime
         Assert.Single(receive.Events, e => e.Name == "exception");
 
         FailForwarding(lastFailure);
-        _time.Advance(TimeSpan.FromHours(8) - TimeSpan.FromSeconds(2));
-        if (lastFailure == ServiceTaskReplyForwardOutcome.SigningUnavailable)
-            await _time.AdvanceDelay(1);
+        _time.Advance(TimeSpan.FromSeconds(2));
         await WaitForDelivery();
 
         AssertReceiveFailures(receive, "EngineUnavailable", lastFailure?.ToString() ?? new IOException().Message);
@@ -561,50 +437,36 @@ public class FiksArkivSubscriptionTest : IAsyncLifetime
         return listener;
     }
 
-    [Theory]
-    [InlineData(ServiceTaskReplyForwardOutcome.EngineUnavailable, 480)]
-    [InlineData(ServiceTaskReplyForwardOutcome.SigningUnavailable, 480)]
-    [InlineData(null, 2)]
-    public async Task ExhaustedHold_RequeuesOnceAndKeepsTheSubscriptionOpen(
-        ServiceTaskReplyForwardOutcome? outcome,
-        int minutes
-    )
+    [Fact]
+    public async Task UnexpectedFailure_RequeuesOnceAfterTwoMinutesAndKeepsTheSubscriptionOpen()
     {
         _fixture.HostEnvironmentMock.Setup(x => x.EnvironmentName).Returns("Production");
-        await StartDelivery(outcome);
-        foreach (int seconds in new[] { 1, 2, 4, 8, 16 })
+        await StartDelivery(null);
+        foreach (int seconds in new[] { 1, 2, 4, 8, 16, 30, 30 })
             await _time.AdvanceDelay(seconds);
-        await _time.ExpectDelay(30);
-        if (outcome is not null)
-        {
-            _time.Advance(TimeSpan.FromMinutes(10));
-            await _time.ExpectDelay(30);
-            _time.Advance(TimeSpan.FromMinutes(minutes - 11));
-        }
-        else
-            _time.Advance(TimeSpan.FromMinutes(minutes - 1));
         await _time.AdvanceDelay(29);
         await WaitForDelivery();
         _responder.Verify(x => x.RejectWithRequeueAsync(), Times.Once);
         _responder.VerifyNoOtherCalls();
-        VerifyLog(LogLevel.Warning, $"within {TimeSpan.FromMinutes(minutes)}. Requesting redelivery", Times.Once());
+        VerifyLog(LogLevel.Warning, "within 00:02:00. Requesting redelivery", Times.Once());
         _time.Advance(TimeSpan.FromSeconds(15));
         Assert.True(await _fixture.FiksIOClient.IsHealthy());
         _client.Verify(x => x.DisposeAsync(), Times.Never);
     }
 
     [Theory]
-    [InlineData(-1)]
-    [InlineData(5)]
-    public async Task MessageFailureHoldLimit_IncludesTimeSpentForwarding(int secondsPastLimit)
+    [InlineData(-TimeSpan.TicksPerSecond)]
+    [InlineData(-1L)]
+    [InlineData(5 * TimeSpan.TicksPerSecond)]
+    public async Task UnexpectedFailure_IncludesTimeSpentForwardingAndRoundsDownTheFinalWait(long ticksPastLimit)
     {
         _fixture.HostEnvironmentMock.Setup(x => x.EnvironmentName).Returns("Production");
         var pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await StartDelivery(null, pending.Task);
-        _time.Advance(TimeSpan.FromMinutes(2) + TimeSpan.FromSeconds(secondsPastLimit));
+        _time.Advance(TimeSpan.FromMinutes(2) + TimeSpan.FromTicks(ticksPastLimit));
         pending.SetResult();
-        if (secondsPastLimit < 0)
-            await _time.AdvanceDelay(-secondsPastLimit);
+        if (ticksPastLimit == -TimeSpan.TicksPerSecond)
+            await _time.AdvanceDelay(1);
         await WaitForDelivery();
 
         Assert.Single(_forwarder.Invocations);
@@ -901,15 +763,14 @@ public class FiksArkivSubscriptionTest : IAsyncLifetime
             });
     }
 
-    private Task Deliver(Guid address, Guid? messageId = null) =>
-        _subscriptions[^1](Message(address, messageId)).WaitAsync(TimeSpan.FromSeconds(5));
+    private Task Deliver(Guid address) => _subscriptions[^1](Message(address)).WaitAsync(TimeSpan.FromSeconds(5));
 
-    private MottattMeldingArgs Message(Guid address, Guid? messageId = null)
+    private MottattMeldingArgs Message(Guid address)
     {
         var message = Mock.Of<IMottattMelding>(x =>
             x.KlientKorrelasjonsId == address.ToString().ToUrlSafeBase64()
             && x.MeldingType == "reply"
-            && x.MeldingId == (messageId ?? _messageId)
+            && x.MeldingId == _messageId
         );
         return new MottattMeldingArgs(message, _responder.Object);
     }

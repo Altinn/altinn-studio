@@ -208,22 +208,32 @@ public class FiksArkivSubscriberTest
     }
 
     [Theory]
-    // Nothing left the app and the next attempt can succeed.
-    [InlineData(ServiceTaskReplyForwardOutcome.EngineUnavailable, true)]
-    [InlineData(ServiceTaskReplyForwardOutcome.SigningUnavailable, true)]
-    // Settled: no amount of redelivery places this message anywhere, so requeuing only loops the queue.
-    [InlineData(ServiceTaskReplyForwardOutcome.Unroutable, false)]
-    [InlineData(ServiceTaskReplyForwardOutcome.Late, false)]
-    [InlineData(ServiceTaskReplyForwardOutcome.PayloadTooLarge, false)]
-    [InlineData(ServiceTaskReplyForwardOutcome.TooManyReplies, false)]
-    [InlineData(ServiceTaskReplyForwardOutcome.Rejected, false)]
-    public async Task IncomingMessageListener_RedeliveryFollowsTheForwardingOutcome(
+    [InlineData(ServiceTaskReplyForwardOutcome.EngineUnavailable, 2)]
+    [InlineData(ServiceTaskReplyForwardOutcome.SigningUnavailable, 2)]
+    [InlineData(ServiceTaskReplyForwardOutcome.Unroutable, 1)]
+    [InlineData(ServiceTaskReplyForwardOutcome.Late, 1)]
+    [InlineData(ServiceTaskReplyForwardOutcome.PayloadTooLarge, 1)]
+    [InlineData(ServiceTaskReplyForwardOutcome.TooManyReplies, 1)]
+    [InlineData(ServiceTaskReplyForwardOutcome.Rejected, 1)]
+    public async Task IncomingMessageListener_RetriesOnlyTransientOutcomesEvenAfterADay(
         ServiceTaskReplyForwardOutcome outcome,
-        bool expectRedelivery
+        int expectedCalls
     )
     {
         var fakeTime = new FakeTimeProvider();
-        var forwarder = FailingForwarder(outcome, failures: int.MaxValue, out Func<int> forwardCalls);
+        var forwarder = new Mock<IServiceTaskReplyForwarder>(MockBehavior.Strict);
+        forwarder
+            .SetupSequence(x =>
+                x.ForwardReply(
+                    It.IsAny<Guid>(),
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ThrowsAsync(new ServiceTaskReplyForwardException(outcome, _replyAddressId, "key", outcome.ToString()))
+            .Returns(Task.CompletedTask);
         var svarSenderMock = new Mock<ISvarSender>();
         FiksIOReceivedMessage message = ReceivedMessage(
             FiksArkivMeldingtype.ArkivmeldingOpprettKvittering,
@@ -240,47 +250,10 @@ public class FiksArkivSubscriberTest
         });
 
         Task listening = fixture.FiksArkivSubscriber.IncomingMessageListener(message);
-        fakeTime.Advance(TimeSpan.FromHours(8));
+        fakeTime.Advance(TimeSpan.FromDays(1));
         await listening.WaitAsync(TimeSpan.FromSeconds(5));
 
-        svarSenderMock.Verify(x => x.RejectWithRequeueAsync(), expectRedelivery ? Times.Once : Times.Never);
-        svarSenderMock.Verify(x => x.AckAsync(), expectRedelivery ? Times.Never : Times.Once);
-        if (!expectRedelivery)
-            Assert.Equal(1, forwardCalls());
-    }
-
-    /// <summary>
-    /// Fiks IO dead-letters a message after a few redeliveries and tells the archive delivery failed, so a short
-    /// outage must be waited out while the message is held, not handed back.
-    /// </summary>
-    [Fact]
-    public async Task IncomingMessageListener_AnOutageShorterThanTheHoldLimit_IsWaitedOutWithoutRedelivery()
-    {
-        var fakeTime = new FakeTimeProvider();
-        var forwarder = FailingForwarder(
-            ServiceTaskReplyForwardOutcome.EngineUnavailable,
-            failures: 3,
-            out Func<int> forwardCalls
-        );
-        var svarSenderMock = new Mock<ISvarSender>();
-        FiksIOReceivedMessage message = ReceivedMessage(
-            FiksArkivMeldingtype.ArkivmeldingOpprettKvittering,
-            Guid.NewGuid(),
-            _replyAddressId.ToString().ToUrlSafeBase64(),
-            svarSenderMock
-        );
-
-        await using var fixture = TestFixture.Create(services =>
-        {
-            services.AddFiksArkiv();
-            services.AddSingleton(forwarder.Object);
-            services.AddSingleton<TimeProvider>(fakeTime);
-        });
-
-        Task listening = fixture.FiksArkivSubscriber.IncomingMessageListener(message);
-        await AdvanceTimeUntil(fakeTime, listening, TimeSpan.FromMinutes(10));
-
-        Assert.Equal(4, forwardCalls());
+        Assert.Equal(expectedCalls, forwarder.Invocations.Count);
         svarSenderMock.Verify(x => x.AckAsync(), Times.Once);
         svarSenderMock.Verify(x => x.RejectWithRequeueAsync(), Times.Never);
     }
@@ -393,40 +366,6 @@ public class FiksArkivSubscriberTest
     }
 
     private static readonly Guid _replyAddressId = Guid.Parse("c0ffee11-1111-4a1a-9c3d-4d5e6f708192");
-
-    private static Mock<IServiceTaskReplyForwarder> FailingForwarder(
-        ServiceTaskReplyForwardOutcome outcome,
-        int failures,
-        out Func<int> calls
-    )
-    {
-        int count = 0;
-        calls = () => Volatile.Read(ref count);
-        var forwarder = new Mock<IServiceTaskReplyForwarder>(MockBehavior.Strict);
-        forwarder
-            .Setup(x =>
-                x.ForwardReply(
-                    It.IsAny<Guid>(),
-                    It.IsAny<string>(),
-                    It.IsAny<string>(),
-                    It.IsAny<string>(),
-                    It.IsAny<CancellationToken>()
-                )
-            )
-            .Returns(() =>
-                Interlocked.Increment(ref count) <= failures
-                    ? Task.FromException(
-                        new ServiceTaskReplyForwardException(
-                            outcome,
-                            _replyAddressId,
-                            "key",
-                            $"forwarding failed: {outcome}"
-                        )
-                    )
-                    : Task.CompletedTask
-            );
-        return forwarder;
-    }
 
     private static Mock<IServiceTaskReplyForwarder> RecordingForwarder(
         out List<(Guid ReplyAddressId, string ServiceTaskType, string Payload, string IdempotencyKey)> forwarded

@@ -25,9 +25,9 @@ internal sealed class FiksArkivSubscriber : BackgroundService
     private readonly TimeProvider _timeProvider;
     private readonly IServiceScopeFactory _serviceScopeFactory;
     private readonly WorkflowEngineReadiness _readiness;
-    private readonly FiksArkivRetryPolicy _retryPolicy;
     private CancellationToken _stoppingToken;
 
+    private static readonly TimeSpan _unexpectedFailureLimit = TimeSpan.FromMinutes(2);
     private static readonly TimeSpan _warningInterval = TimeSpan.FromMinutes(10);
 
     public FiksArkivSubscriber(
@@ -47,7 +47,6 @@ internal sealed class FiksArkivSubscriber : BackgroundService
         _timeProvider = timeProvider ?? TimeProvider.System;
         _env = env;
         _readiness = readiness;
-        _retryPolicy = new FiksArkivRetryPolicy(_timeProvider);
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -138,11 +137,6 @@ internal sealed class FiksArkivSubscriber : BackgroundService
         return await _readiness.GetUnavailableReason(_stoppingToken);
     }
 
-    /// <remarks>
-    /// The one decision made here is whether Fiks IO should redeliver, following the forwarder's verdict; a
-    /// message with no usable reply address, or a settled outcome, is acknowledged and logged as an error.
-    /// Read the message inside the try so malformed replies follow the environment's error handling.
-    /// </remarks>
     internal async Task IncomingMessageListener(FiksIOReceivedMessage message)
     {
         Activity? mainActivity = null;
@@ -183,13 +177,13 @@ internal sealed class FiksArkivSubscriber : BackgroundService
                     message.Message.MessageId,
                     correlationId
                 );
-                await Acknowledge(message);
+                await message.Responder.Ack();
                 return;
             }
 
             // Turned into a verdict inside this try so the responder call stays covered: a throw from Ack in a
             // sibling catch would escape the listener.
-            var result = await ForwardWithinHoldLimit(message, replyAddressId, mainActivity);
+            var result = await ForwardWithRetry(message, replyAddressId, mainActivity);
             if (message.DeliveryLost.IsCancellationRequested)
             {
                 _logger.LogInformation(
@@ -215,11 +209,10 @@ internal sealed class FiksArkivSubscriber : BackgroundService
             if (result == Delivery.RequiresRedelivery)
             {
                 await message.Responder.RejectWithRequeue();
-                _retryPolicy.Settled(message.Message.MessageId);
                 return;
             }
 
-            await Acknowledge(message);
+            await message.Responder.Ack();
 
             if (result == Delivery.Forwarded)
                 _logger.LogInformation("Message {MessageId} forwarded successfully", message.Message.MessageId);
@@ -237,18 +230,12 @@ internal sealed class FiksArkivSubscriber : BackgroundService
             if (_env.IsProduction() || message.Responder.SettlementAttempted)
                 throw;
 
-            await Acknowledge(message);
+            await message.Responder.Ack();
         }
         finally
         {
             mainActivity?.Dispose();
         }
-    }
-
-    private async Task Acknowledge(FiksIOReceivedMessage message)
-    {
-        await message.Responder.Ack();
-        _retryPolicy.Settled(message.Message.MessageId);
     }
 
     private enum Delivery
@@ -259,7 +246,7 @@ internal sealed class FiksArkivSubscriber : BackgroundService
         Unsettled,
     }
 
-    private async Task<Delivery> ForwardWithinHoldLimit(
+    private async Task<Delivery> ForwardWithRetry(
         FiksIOReceivedMessage message,
         Guid replyAddressId,
         Activity? activity
@@ -317,19 +304,22 @@ internal sealed class FiksArkivSubscriber : BackgroundService
                 if (cancellation.IsCancellationRequested)
                     return RecordLastFailure(Delivery.Unsettled, e);
 
-                var retry = _retryPolicy.NextRetry(
-                    message.Message.MessageId,
-                    forwardFailure?.Outcome,
-                    started,
-                    attempt
-                );
+                // The engine decides when the mailbox is closed. Unexpected failures, such as an
+                // unreadable payload, may never reach the engine and must eventually yield the queue.
+                TimeSpan elapsed = _timeProvider.GetElapsedTime(started);
+                TimeSpan delay = TimeSpan.FromSeconds(attempt < 5 ? 1 << attempt : 30);
+                bool lastWait = forwardFailure is null && elapsed + delay >= _unexpectedFailureLimit;
                 string reason = forwardFailure?.Outcome.ToString() ?? e.GetType().Name;
-                if (retry.Delay > TimeSpan.Zero)
+                if (lastWait)
+                    delay = _unexpectedFailureLimit - elapsed;
+                else
+                    LogRetry(message.Message.MessageId, reason, e, elapsed, delay, ref nextWarning);
+
+                if (delay > TimeSpan.Zero)
                 {
-                    LogRetry(message.Message.MessageId, reason, e, retry, ref nextWarning);
                     try
                     {
-                        await Task.Delay(retry.Delay, _timeProvider, cancellation.Token);
+                        await Task.Delay(delay, _timeProvider, cancellation.Token);
                     }
                     catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
                     {
@@ -339,14 +329,18 @@ internal sealed class FiksArkivSubscriber : BackgroundService
 
                 if (cancellation.IsCancellationRequested)
                     return RecordLastFailure(Delivery.Unsettled, e);
-                if (_retryPolicy.ExpiredAfterWait(retry))
+                // Timers can run late or round the final wait down to whole milliseconds.
+                if (
+                    lastWait
+                    || (forwardFailure is null && _timeProvider.GetElapsedTime(started) >= _unexpectedFailureLimit)
+                )
                 {
                     _logger.LogWarning(
                         e,
                         "Could not forward Fiks Arkiv message {MessageId} ({Reason}) within {HeldFor}. Requesting redelivery.",
                         message.Message.MessageId,
                         reason,
-                        retry.Limit
+                        _unexpectedFailureLimit
                     );
                     return RecordLastFailure(Delivery.RequiresRedelivery, e);
                 }
@@ -360,28 +354,29 @@ internal sealed class FiksArkivSubscriber : BackgroundService
         Guid messageId,
         string reason,
         Exception failure,
-        FiksArkivRetryPolicy.RetryWindow retry,
+        TimeSpan elapsed,
+        TimeSpan delay,
         ref TimeSpan nextWarning
     )
     {
-        if (retry.HeldFor >= nextWarning)
+        if (elapsed >= nextWarning)
         {
             _logger.LogWarning(
                 "Still holding Fiks Arkiv message {MessageId} after {HeldFor} ({Reason}).",
                 messageId,
-                retry.HeldFor,
+                elapsed,
                 reason
             );
-            nextWarning = retry.HeldFor + _warningInterval;
+            nextWarning = elapsed + _warningInterval;
         }
-        else if (retry.HeldFor < _warningInterval && !retry.LastWait)
+        else if (elapsed < _warningInterval)
         {
             _logger.LogWarning(
                 failure,
                 "Could not forward Fiks Arkiv message {MessageId} ({Reason}). Retrying in {RetryDelay}.",
                 messageId,
                 reason,
-                retry.Delay
+                delay
             );
         }
     }
