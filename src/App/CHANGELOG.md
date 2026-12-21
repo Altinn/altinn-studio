@@ -50,7 +50,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
   - `health` and `shutdown` control probe and shutdown timing
   - `scaling.vertical.fixed` sets guaranteed CPU and memory per replica
 - For rare operations, call `activity.SetAlwaysSample()` on a span to keep the entire trace. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
-- Apps can read settings for platform-provisioned services through app configuration. ([#22655](https://github.com/Altinn/altinn-studio/pull/22655))
+- When the platform provisions a service for your app, its settings are added to `IConfiguration`. ([#22655](https://github.com/Altinn/altinn-studio/pull/22655))
 
 ### Changed
 
