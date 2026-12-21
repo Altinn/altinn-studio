@@ -788,14 +788,14 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
         }
     }
 
-    internal async Task SaveChanges(DataElementChanges changes)
+    internal async Task SaveChanges(DataElementChanges changes, bool requireInstanceVersion = false)
     {
         using var activity = _telemetry?.StartSaveChanges(changes);
         await SaveAggregate(
             changes,
             workflowOwned: false,
             _defaultAuthenticationMethod,
-            GetTaskBoundWritePreconditions(),
+            GetTaskBoundWritePreconditions(requireInstanceVersion),
             expectedProcessStatus: null,
             callerResult: null,
             CancellationToken.None
@@ -1751,10 +1751,16 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
         }
     }
 
-    private StorageWritePreconditions GetTaskBoundWritePreconditions()
+    private StorageWritePreconditions GetTaskBoundWritePreconditions(bool requireInstanceVersion)
     {
         StorageVersionMetadata storageVersions = _storageVersions;
-        return new StorageWritePreconditions(ProcessStateVersion: storageVersions.ProcessStateVersion);
+        return new StorageWritePreconditions(
+            ProcessStateVersion: storageVersions.ProcessStateVersion,
+            InstanceVersion: requireInstanceVersion
+                ? storageVersions.InstanceVersion
+                    ?? throw new InvalidOperationException("The instance version is missing.")
+                : null
+        );
     }
 
     private static StorageWritePreconditions GetWorkflowOwnedWritePreconditions(

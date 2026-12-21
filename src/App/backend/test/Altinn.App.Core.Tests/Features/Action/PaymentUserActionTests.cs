@@ -45,7 +45,11 @@ public class PaymentUserActionTests
 
         _paymentServiceMock
             .Setup(x =>
-                x.StartPayment(It.IsAny<Instance>(), It.IsAny<ValidAltinnPaymentConfiguration>(), It.IsAny<string>())
+                x.StartPayment(
+                    It.IsAny<IInstanceDataMutator>(),
+                    It.IsAny<ValidAltinnPaymentConfiguration>(),
+                    It.IsAny<string>()
+                )
             )
             .ReturnsAsync((paymentInformation, false));
 
@@ -83,7 +87,11 @@ public class PaymentUserActionTests
 
         _paymentServiceMock
             .Setup(x =>
-                x.StartPayment(It.IsAny<Instance>(), It.IsAny<ValidAltinnPaymentConfiguration>(), It.IsAny<string>())
+                x.StartPayment(
+                    It.IsAny<IInstanceDataMutator>(),
+                    It.IsAny<ValidAltinnPaymentConfiguration>(),
+                    It.IsAny<string>()
+                )
             )
             .ReturnsAsync((paymentInformation, false));
 
@@ -119,7 +127,11 @@ public class PaymentUserActionTests
 
         _paymentServiceMock
             .Setup(x =>
-                x.StartPayment(It.IsAny<Instance>(), It.IsAny<ValidAltinnPaymentConfiguration>(), It.IsAny<string>())
+                x.StartPayment(
+                    It.IsAny<IInstanceDataMutator>(),
+                    It.IsAny<ValidAltinnPaymentConfiguration>(),
+                    It.IsAny<string>()
+                )
             )
             .ReturnsAsync((paymentInformation, true));
 
@@ -136,6 +148,20 @@ public class PaymentUserActionTests
                     errorType: ProcessErrorType.Conflict
                 )
             );
+    }
+
+    [Fact]
+    public async Task Pay_WithDuplicatePayments_RefusesToStartAnother()
+    {
+        Instance instance = CreateInstance();
+        instance.Data.Add(new DataElement { DataType = "paymentInformation" });
+        instance.Data.Add(new DataElement { DataType = "paymentInformation" });
+
+        var result = await CreatePaymentUserAction().HandleAction(CreateUserActionContext(instance, 1337));
+
+        Assert.Equal(ProcessErrorType.Conflict, result.ErrorType);
+        Assert.Equal("TooManyDataElementsOfType", result.Error.Code);
+        _paymentServiceMock.VerifyNoOtherCalls();
     }
 
     private static UserActionContext CreateUserActionContext(Instance instance, int userId)

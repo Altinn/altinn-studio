@@ -87,13 +87,107 @@ public sealed class PaymentTaskTests(ITestOutputHelper output, AppFixtureClassFi
         Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
     }
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public async Task BackRefusesAPaidOrderEvenBeforeTheStatusPoll(bool pollFirst, bool restricted)
+    {
+        await using var scope = await GetFixture();
+        using var session = await InstanceSession.Start(scope.Fixture);
+        await EnterPayment(session, restricted: restricted);
+        await Complete(session, await Pay(session));
+        if (pollFirst)
+        {
+            Assert.Equal(PaymentStatus.Paid, (await session.Get<PaymentInformation>("payment")).Ok().Status);
+        }
+
+        if (restricted)
+        {
+            // This task omits reject, so ordinary validation runs before the checkout can be settled.
+            AssertPaymentNotCompleted((await session.Next("reject")).ValidationIssues());
+            var owner = await scope.Fixture.Auth.GetServiceOwnerToken();
+            using var response = await scope.Fixture.Generic.Get($"{session.InstancePath}/payment", owner);
+            using var paid = await response.Read<PaymentInformation>();
+            Assert.Equal(PaymentStatus.Paid, paid.Data.Model?.Status);
+        }
+
+        AssertPaymentIssue((await session.Next("reject")).ValidationIssues(), "PaymentAlreadyCompleted");
+        Assert.Equal(ProcessStatus.Idle, (await session.Reload()).Process.Status);
+        Assert.Equal("EndEvent_1", (await session.Next("confirm")).Ok().EndEvent);
+    }
+
     [Fact]
-    public async Task FreeOrderEndsWithoutAReceipt()
+    public async Task ReturningToAnUnpaidOrderStartsANewCheckoutForTheEditedTotal()
+    {
+        await using var scope = await GetFixture();
+        using var session = await InstanceSession.Start(scope.Fixture);
+        await EnterPayment(session);
+        Uri previous = await Pay(session);
+        Assert.Equal("Task_1", (await session.Next("reject")).Ok().CurrentTask?.ElementId);
+
+        await EnterPayment(session, quantity: 4);
+        AssertPaymentNotCompleted((await session.Next("confirm")).ValidationIssues());
+        Uri current = await Pay(session);
+        Assert.NotEqual(previous, current);
+        var payment = (await session.Get<PaymentInformation>("payment")).Ok();
+        Assert.Equal(1000m, payment.OrderDetails.TotalPriceIncVat);
+        Assert.Equal(PaymentStatus.Created, payment.Status);
+    }
+
+    [Fact]
+    public async Task ConcurrentPayRequestsReturnOnlyTheCheckoutThatWasStored()
+    {
+        await using var scope = await GetFixture();
+        using var session = await InstanceSession.Start(scope.Fixture);
+        await EnterPayment(session);
+        await SynchronizeCheckouts(session);
+
+        var results = await Task.WhenAll(
+            session.PostAction<UserActionResponse>("pay"),
+            session.PostAction<UserActionResponse>("pay")
+        );
+
+        var checkout = Assert.Single(results, r => r.Status == HttpStatusCode.OK).Ok().RedirectUrl;
+        Assert.Single(results, r => r.Status == HttpStatusCode.Conflict);
+        var payment = (await session.Get<PaymentInformation>("payment")).Ok();
+        Assert.Equal(Assert.IsType<Uri>(checkout).AbsoluteUri, payment.PaymentDetails?.RedirectUrl);
+    }
+
+    [Fact]
+    public async Task ConcurrentPayThroughProcessNextStoresOnlyOneCheckoutAndKeepsTheTaskOpen()
+    {
+        await using var scope = await GetFixture();
+        using var session = await InstanceSession.Start(scope.Fixture);
+        await EnterPayment(session);
+        await SynchronizeCheckouts(session);
+
+        var results = await Task.WhenAll(session.Next("pay"), session.Next("pay"));
+
+        // One request loses the version check. The other still needs a completed payment to advance.
+        Assert.All(results, result => Assert.Equal(HttpStatusCode.Conflict, result.Status));
+        var instance = await session.Reload();
+        Assert.Single(instance.Data, d => d.DataType == "paymentInformation");
+        Assert.Equal("Task_Payment", instance.Process.CurrentTask.ElementId);
+    }
+
+    private static async Task SynchronizeCheckouts(InstanceSession session)
+    {
+        using var race = await session
+            .Fixture.GetDirectAppClient()
+            .PostAsync($"/test/payment/race/{session.Created.Id}", null);
+        race.EnsureSuccessStatusCode();
+    }
+
+    [Fact]
+    public async Task RetryingAFreeOrderLeavesOnePaymentAndEndsWithoutAReceipt()
     {
         await using var scope = await GetFixture();
         using var session = await InstanceSession.Start(scope.Fixture);
         await EnterPayment(session, quantity: 0);
         Assert.Null((await session.PostAction<UserActionResponse>("pay")).Ok().RedirectUrl);
+        Assert.Null((await session.PostAction<UserActionResponse>("pay")).Ok().RedirectUrl);
+        Assert.Single((await session.Reload()).Data, d => d.DataType == "paymentInformation");
         Assert.Equal(PaymentStatus.Skipped, (await session.Get<PaymentInformation>("payment")).Ok().Status);
         Assert.Equal("EndEvent_1", (await session.Next("confirm")).Ok().EndEvent);
         Assert.DoesNotContain((await session.Reload()).Data, d => d.DataType == "paymentReceipt");
@@ -121,10 +215,13 @@ public sealed class PaymentTaskTests(ITestOutputHelper output, AppFixtureClassFi
         response.EnsureSuccessStatusCode();
     }
 
-    private static ValidationIssueWithSource AssertPaymentNotCompleted(List<ValidationIssueWithSource> issues)
+    private static ValidationIssueWithSource AssertPaymentNotCompleted(List<ValidationIssueWithSource> issues) =>
+        AssertPaymentIssue(issues, "PaymentNotCompleted");
+
+    private static ValidationIssueWithSource AssertPaymentIssue(List<ValidationIssueWithSource> issues, string code)
     {
         var issue = Assert.Single(issues, i => i.Severity == ValidationIssueSeverity.Error);
-        Assert.Equal("PaymentNotCompleted", issue.Code);
+        Assert.Equal(code, issue.Code);
         Assert.True(issue.NoIncrementalUpdates);
         Assert.Null(issue.CustomTextParameters);
         return issue;

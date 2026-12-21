@@ -30,14 +30,14 @@ export const PaymentProvider: FC<PaymentContextProvider> = ({ children }) => {
   const instanceOwnerPartyId = useNavigationParam('instanceOwnerPartyId');
   const instanceGuid = useNavigationParam('instanceGuid');
   const {
-    mutateAsync,
+    mutate,
     error: paymentError,
     isPending: isPaymentPending,
   } = usePerformPayActionMutation(instanceOwnerPartyId, instanceGuid);
 
   const isLoading = isPaymentPending;
 
-  const performPayment = useOurEffectEvent(() => mutateAsync());
+  const performPayment = useOurEffectEvent(() => mutate());
 
   const contextValue = useShallowMemo({ performPayment, paymentError });
 
