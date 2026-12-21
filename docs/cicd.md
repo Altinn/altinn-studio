@@ -15,6 +15,20 @@ Reuse deployment templates for environment selection and artifact publishing.
 The [Designer deployment](../.github/workflows/deploy-designer.yaml) shows how to combine them.
 See [Environments](infrastructure/environments.md) for deployment targets and configuration sources.
 
+Deployments push and tag Flux OCI artifacts with the [flux-artifact action](../.github/actions/flux-artifact), in the
+jobs that hold each environment's approval and secrets. Flux reads the registry login from the Docker configuration
+(`--provider=generic`), because Azure's credential chain can fail on a GitHub-hosted runner's managed identity
+endpoint instead of falling back to the Azure CLI login. Jobs call it as `uses: $/.github/actions/flux-artifact`,
+GitHub's self-repository syntax, which loads the action from the commit that is running without a checkout.
+
+Deploy workflows have the same `concurrency` block, and a new one copies it. A push run replaces the previous push
+run of that workflow, together with the environments it still has waiting for approval, so an older commit cannot be
+deployed after a newer one and only the newest run waits for approval. Manual runs and re-runs are outside the group.
+To take a replaced run's build to another environment, re-run its job for that environment in GitHub and approve it
+there. [Deployer](../src/tools/deployer) offers only the newest run. The
+[app chart deployment](../.github/workflows/deploy-runtime-app-chart.yaml) is the exception and has no block: a run
+publishes the chart only when its own push changed it, so a newer run does not take an older run's chart further.
+
 [Cache warming](../.github/workflows/cache-warm.yml) populates shared dependency caches from `main` so pull requests can
 reuse them. Entries saved under one pull request cannot serve other pull requests and can evict shared entries.
 

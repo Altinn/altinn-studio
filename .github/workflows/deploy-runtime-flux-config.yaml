@@ -15,8 +15,14 @@ on:
         default: "at_ring1"
 
 permissions:
-  id-token: write
   contents: read
+
+# A push run replaces the previous push run of this workflow, with the environments it still has waiting
+# for approval, so an older commit cannot be deployed after a newer one. Manual runs and re-runs are left
+# alone, so re-running a job of a replaced run takes that build further.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'push' && github.run_attempt == 1 && github.ref || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   construct-rings-array:
@@ -27,9 +33,10 @@ jobs:
   push-flux-config-artifact:
     name: Push flux config as OCI artifact
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     environment: dev
-    env:
-      REGISTRY_NAME: altinncr
     outputs:
       config-repo: ${{ steps.vars.outputs.config-repo }}
     defaults:
@@ -44,52 +51,32 @@ jobs:
         id: vars
         run: echo "config-repo=altinncr.azurecr.io/studio-apps/runtime-flux-config-repo:${GITHUB_SHA::10}" >> "$GITHUB_OUTPUT"
 
-      - name: az login
-        uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2.3.1
+      - name: push artifact
+        uses: $/.github/actions/flux-artifact
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID_FC }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID_FC }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID_FC }}
-
-      - name: az acr login
-        run: az acr login --name ${{ env.REGISTRY_NAME }}
-
-      - name: flux install
-        uses: fluxcd/flux2/action@889be9d6cc8afa8ed639e1e1ba4ab678e3b38d8c # v2.9.4
-
-      - name: push artifact
-        working-directory: infra/runtime/flux-config
-        run: |
-          flux push artifact oci://${{ steps.vars.outputs.config-repo }} \
-            --provider=azure \
-            --reproducible \
-            --path="." \
-            --source="$(git config --get remote.origin.url)" \
-            --revision="$(git branch --show-current)/$(git rev-parse HEAD)"
+          artifact: ${{ steps.vars.outputs.config-repo }}
+          path: infra/runtime/flux-config
 
   tag-flux-config:
     name: Tag flux config
     needs: [push-flux-config-artifact, construct-rings-array]
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     environment: ${{ matrix.environment }}
     strategy:
       matrix:
         include: ${{ fromJson(needs.construct-rings-array.outputs.result) }}
     steps:
-      - name: az login
-        uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2.3.1
+      - name: tag artifact
+        uses: $/.github/actions/flux-artifact
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID_FC }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID_FC }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID_FC }}
-
-      - name: az acr login
-        run: az acr login --name altinncr
-
-      - name: flux install
-        uses: fluxcd/flux2/action@889be9d6cc8afa8ed639e1e1ba4ab678e3b38d8c # v2.9.4
-
-      - name: tag artifact
-        run: |
-          flux tag artifact oci://${{ needs.push-flux-config-artifact.outputs.config-repo }} \
-            --tag ${{ matrix.ring }}
+          artifact: ${{ needs.push-flux-config-artifact.outputs.config-repo }}
+          tags: ${{ matrix.ring }}
