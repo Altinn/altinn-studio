@@ -1,8 +1,14 @@
 import type { ReactElement } from 'react';
 import { Assistant } from '@designer/assistant';
-import { useAssistant, useAssistantTexts } from '../hooks';
+import {
+  useAssistantDocsUrl,
+  useAssistantTexts,
+  useAssistantThreads,
+  useAssistantWorkflow,
+} from '../hooks';
 import { Preview } from './Preview';
 import { FileBrowser } from './FileBrowser';
+import { UnsharedChangesDialog } from './UnsharedChangesDialog';
 import classes from '../AiAssistant.module.css';
 import { useUserQuery } from 'app-shared/hooks/queries';
 import { useChatFeedbackMutation } from 'app-shared/hooks/mutations/useChatFeedbackMutation';
@@ -15,37 +21,43 @@ export function AssistantWorkspace(): ReactElement {
   const { mutate: sendChatFeedback } = useChatFeedbackMutation(org, app);
   const { mutate: clearChatFeedback } = useClearChatFeedbackMutation(org, app);
   const texts = useAssistantTexts();
+  const assistantDocsUrl = useAssistantDocsUrl(org, app);
+  const threads = useAssistantThreads();
 
   const {
     connectionStatus,
     workflowStatusByThread,
-    chatThreads,
-    messages,
-    selectedThreadId,
     onSubmitMessage,
     cancelCurrentWorkflow,
     respondToPermission,
+    isActionHeld,
+    sendHeldAction,
+    cancelHeldAction,
     cancelledMessageContent,
     clearCancelledMessageContent,
-    selectThread,
-    deleteThread,
-  } = useAssistant();
+  } = useAssistantWorkflow(threads);
 
   return (
     <div className={classes.container}>
+      <UnsharedChangesDialog
+        open={isActionHeld}
+        onContinue={sendHeldAction}
+        onClose={cancelHeldAction}
+      />
       <Assistant
         texts={texts}
+        assistantDocsUrl={assistantDocsUrl}
         enableCompactInterface={false}
-        chatThreads={chatThreads}
-        messages={messages}
-        activeThreadId={selectedThreadId}
+        chatThreads={threads.chatThreads}
+        messages={threads.chatMessages}
+        activeThreadId={threads.selectedThreadId}
         onSubmitMessage={onSubmitMessage}
         onCancelWorkflow={cancelCurrentWorkflow}
         cancelledMessageContent={cancelledMessageContent}
         onCancelledMessageConsumed={clearCancelledMessageContent}
-        onSelectThread={selectThread}
-        onCreateThread={() => selectThread(null)}
-        onDeleteThread={deleteThread}
+        onSelectThread={threads.selectThread}
+        onCreateThread={() => threads.selectThread(null)}
+        onDeleteThread={threads.deleteThread}
         onMessageFeedback={sendChatFeedback}
         onClearMessageFeedback={clearChatFeedback}
         onPermissionResponse={respondToPermission}

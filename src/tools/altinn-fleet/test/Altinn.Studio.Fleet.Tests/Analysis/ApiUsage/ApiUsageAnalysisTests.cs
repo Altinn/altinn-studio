@@ -58,7 +58,7 @@ public sealed class ApiUsageAnalysisTests : IDisposable
     {
         using ProjectAssets assets = Assets();
 
-        AltinnAppPackage? package = AppCollector.CompiledLibraryPackage(assets, LibraryFiles(files));
+        FormsAppLibrary? package = AppCollector.CompiledLibraryPackage(assets, LibraryFiles(files));
 
         Assert.Equal(expected, package is null ? null : $"{package.Name}/{package.Version}");
     }
@@ -83,7 +83,7 @@ public sealed class ApiUsageAnalysisTests : IDisposable
 
         string? note = AppCollector.MixedLibraryNote(
             assets,
-            AltinnAppPackage.TryParse(new PackageReference("Altinn.App.Api", "8.11.3"), out var library)
+            FormsAppLibrary.TryParse(new PackageReference("Altinn.App.Api", "8.11.3"), out var library)
                 ? library
                 : throw new InvalidOperationException(),
             LibraryFiles($"Altinn.App.Api=Altinn.App.Api/8.11.3,{usedFile}"),

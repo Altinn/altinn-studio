@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -39,6 +40,7 @@ var (
 	errControllerPodNotRunning    = errors.New("controller pod not running")
 	errTokenRequestFailed         = errors.New("token request failed")
 	errExpectedRotatedKeyCount    = errors.New("expected two keys after rotation")
+	errKeysNotRotated             = errors.New("status key IDs unchanged since rotation request")
 	errClientStillExistsInFakesDB = errors.New("client still exists in fakes db")
 )
 
@@ -556,6 +558,18 @@ var _ = Describe("controller", Ordered, func() {
 			By("triggering pod secret volume sync")
 			err = TriggerPodSecretSync(k8sClient, clientNamespace, "ttd-localtestapp-deployment")
 			Expect(err).NotTo(HaveOccurred())
+
+			By("getting a token for the remaining scope, with the same keys")
+			Eventually(func() error {
+				resp, err := FetchToken("altinn:serviceowner/instances.read")
+				if err != nil {
+					return err
+				}
+				if !resp.Success {
+					return fmt.Errorf("%w: %s", errTokenRequestFailed, resp.Error)
+				}
+				return nil
+			}, time.Second*30, time.Second).Should(Succeed())
 		})
 
 		It("should handle manual JWK rotation via annotation", func() {
@@ -573,6 +587,8 @@ var _ = Describe("controller", Ordered, func() {
 				Do(ctx).
 				Into(mpClient)
 			Expect(err).To(Succeed())
+
+			keyIdsBefore := slices.Clone(mpClient.Status.KeyIds)
 
 			By("adding rotate-jwk annotation")
 			if mpClient.Annotations == nil {
@@ -595,6 +611,10 @@ var _ = Describe("controller", Ordered, func() {
 				func(client *resourcesv1alpha1.MaskinportenClient, secret *corev1.Secret) error {
 					if client.Annotations[maskinporten.AnnotationRotateJwk] == rotateJwkEnabled {
 						return errAnnotationNotRemoved
+					}
+					// The annotation is removed before rotating, so also wait for the new keys in status.
+					if slices.Equal(client.Status.KeyIds, keyIdsBefore) {
+						return errKeysNotRotated
 					}
 					return stateIsReconciled(client, secret)
 				},
@@ -624,6 +644,8 @@ var _ = Describe("controller", Ordered, func() {
 				Into(mpClient)
 			Expect(err).To(Succeed())
 
+			keyIdsBefore := slices.Clone(mpClient.Status.KeyIds)
+
 			By("adding rotate-jwk annotation for second rotation")
 			if mpClient.Annotations == nil {
 				mpClient.Annotations = make(map[string]string)
@@ -645,6 +667,10 @@ var _ = Describe("controller", Ordered, func() {
 				func(client *resourcesv1alpha1.MaskinportenClient, secret *corev1.Secret) error {
 					if client.Annotations[maskinporten.AnnotationRotateJwk] == rotateJwkEnabled {
 						return errAnnotationNotRemoved
+					}
+					// The annotation is removed before rotating, so also wait for the new keys in status.
+					if slices.Equal(client.Status.KeyIds, keyIdsBefore) {
+						return errKeysNotRotated
 					}
 					reconcileErr := stateIsReconciled(client, secret)
 					if reconcileErr != nil {

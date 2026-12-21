@@ -1,0 +1,21 @@
+# An environment that replaces only vertical keeps horizontal and secrets.
+apiVersion: altinn.studio/v1
+kind: App
+spec:
+  scaling:
+    horizontal:
+      autoscaling:
+        min: 2
+        max: 10
+    vertical:
+      fixed:
+        cpu: 250m
+  secrets:
+    names:
+      - Shared-ApiKey
+  environments:
+    tt02:
+      scaling:
+        vertical:
+          fixed:
+            memory: 2Gi

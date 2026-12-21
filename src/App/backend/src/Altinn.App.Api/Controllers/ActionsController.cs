@@ -219,32 +219,11 @@ public class ActionsController : ControllerBase
             );
         }
 
-#pragma warning disable CS0618 // Type or member is obsolete
-
-        // Replace the forms returned in the deprecated UpdatedDataModels, so that they are saved to storage
-        // and the diff against the previous binary data reaches validation and the frontend
-        if (result.UpdatedDataModels is { Count: > 0 })
-        {
-            await Task.WhenAll(
-                result.UpdatedDataModels.Select(async row =>
-                    (await dataMutator.GetFormDataWrapper(new DataElementIdentifier(row.Key))).ReplaceBackingData(
-                        row.Value
-                    )
-                )
-            );
-        }
-#pragma warning restore CS0618 // Type or member is obsolete
-
         var changes = dataMutator.GetDataElementChanges(initializeAltinnRowId: true);
 
         await dataMutator.SaveChanges(changes);
 
-        var validationIssues = await GetIncrementalValidations(
-            dataMutator,
-            changes,
-            actionRequest.IgnoredValidators,
-            language
-        );
+        var validationIssues = await GetIncrementalValidations(dataMutator, changes, actionRequest.IgnoredValidators);
 
         var updatedDataModels = changes
             .FormDataChanges.Where(c => c.Type != ChangeType.Deleted)
@@ -270,8 +249,7 @@ public class ActionsController : ControllerBase
     >?> GetIncrementalValidations(
         InstanceDataUnitOfWork dataAccessor,
         DataElementChanges changes,
-        List<string>? ignoredValidators,
-        string? language
+        List<string>? ignoredValidators
     )
     {
         var taskId =
@@ -281,8 +259,7 @@ public class ActionsController : ControllerBase
             dataAccessor,
             taskId,
             changes,
-            ignoredValidators,
-            language
+            ignoredValidators
         );
 
         // For historical reasons the validation issues from actions controller is separated per data element

@@ -11,12 +11,6 @@ public enum ProcessSequenceFlowType
     CompleteCurrentMoveToNext = 0,
 
     /// <summary>
-    /// Abandon the current task and return to next process element.
-    /// </summary>
-    [Obsolete("Never used in our process engine code.")]
-    AbandonCurrentReturnToNext = 1,
-
-    /// <summary>
     /// Abandon the current task and move to next process element. T
     /// </summary>
     AbandonCurrentMoveToNext = 2,

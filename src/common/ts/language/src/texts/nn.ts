@@ -1,4 +1,4 @@
-import type { FixedLanguageList } from '@app/language/types';
+import type { FixedLanguageList } from '../types';
 
 export function nn() {
   return {
@@ -82,6 +82,7 @@ export function nn() {
     'form_filler.back_to_summary': 'Attende til samandrag',
     'form_filler.back_to_page': 'Attende til {0}',
     'form_filler.error_report_header': 'Du må retta desse feila før du kan gå vidare',
+    'form_filler.error_report_header_found_on_submit': 'Desse feila vart funne då du sende inn',
     'form_filler.error_required': 'Du må fylla ut {0}',
     'form_filler.file_upload_valid_file_format_all': 'alle',
     'form_filler.file_uploader_add_attachment': 'Legg til fleire vedlegg',
@@ -131,6 +132,7 @@ export function nn() {
     'form_filler.placeholder_receipt_header': 'Skjemaet er no fullført og sendt inn.',
     'form_filler.placeholder_user': 'OLA PRIVATPERSON',
     'form_filler.radiobutton_alert_label': 'Er du sikker på at du vil endre frå {0}?',
+    'form_filler.required_description': 'Felt som må fyllast ut, er markerte med *',
     'form_filler.required_label': 'Må fyllast ut',
     'form_filler.summary_item_change': 'Endre',
     'form_filler.summary_go_to_correct_page': 'Gå til riktig side i skjema',
@@ -240,6 +242,15 @@ export function nn() {
       'Ei av radene er ikkje fylt ut riktig. Dette må bli retta før skjema kan sendast inn.',
     'group.row_popover_delete_message': 'Er du sikker på at du vil sletta denne rada?',
     'group.row_popover_delete_button_confirm': 'Ja, slett rada',
+    'group.row_validation_error': 'Vis feil',
+    'group.row_validation_warning': 'Vis åtvaringar',
+    'group.row_validation_info': 'Vis informasjon',
+    'group.row_validation_success': 'Vis suksessmeldingar',
+    'group.row_validation_messages': 'Meldingar',
+    'group.validation_severity_error': 'Feil',
+    'group.validation_severity_warning': 'Åtvaring',
+    'group.validation_severity_info': 'Informasjon',
+    'group.validation_severity_success': 'Suksess',
     'group.row_deleted_sr': 'Rad sletta, {0} står att',
     'iframe_component.unsupported_browser_title': 'Nettlesaren din er ikkje støtta',
     'iframe_component.unsupported_browser':
@@ -529,6 +540,7 @@ export function nn() {
     'soft_validation.warning_title': 'OBS',
     'soft_validation.success_title': 'Så flott!',
     'validation.generic_field': 'dette feltet',
+    'validation.submit_again': '(Blir sjekka på nytt når du sender inn)',
     'validation_errors.min': 'Minste gyldige tal er {0}',
     'validation_errors.max': 'Største gyldige tal er {0}',
     'validation_errors.minLength': 'Bruk {0} eller fleire teikn',

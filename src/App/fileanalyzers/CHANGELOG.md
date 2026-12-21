@@ -9,6 +9,8 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ## [Unreleased]
 
+## [9.0.0-preview.2] - 2026-12-18
+
 ### Changed
 
 - The "file type not allowed" error from the MIME type validator is now in the user's language. Change it with the text key `validation_errors.file_content_type_not_allowed`, which can use parameters such as `filename`. ([#16705](https://github.com/Altinn/altinn-studio/issues/16705))

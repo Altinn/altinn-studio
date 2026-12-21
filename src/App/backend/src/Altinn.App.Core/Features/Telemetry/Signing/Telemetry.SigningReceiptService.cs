@@ -5,8 +5,8 @@ namespace Altinn.App.Core.Features;
 partial class Telemetry
 {
     internal Activity? StartSendSignatureReceiptActivity() =>
-        ActivitySource.StartActivity("SigningReceiptService.SendSignatureReceipt");
+        LibraryActivitySource.StartActivity("signing.send_receipt");
 
     internal Activity? StartGetCorrespondenceHeadersActivity() =>
-        ActivitySource.StartActivity("SigningReceiptService.GetCorrespondenceHeaders");
+        LibraryActivitySource.StartActivity("signing.get_correspondence_headers");
 }

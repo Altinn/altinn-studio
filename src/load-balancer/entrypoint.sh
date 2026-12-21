@@ -1,5 +1,5 @@
 #!/bin/sh
-VARS='${DESIGNER_HOST} ${DASHBOARD_HOST} ${EDITOR_HOST} ${PREVIEW_HOST} ${ADMIN_HOST} ${INFO_HOST} ${RESOURCEADM_HOST} ${SETTINGS_HOST} ${REPOS_HOST} ${SERVER_NAME} ${PREVIEW_SERVER_NAME} ${PREVIEW_SERVICE_HOST} ${PREVIEW_RESOLVER} ${LISTEN_DIRECTIVE} ${OTEL_ENDPOINT} ${OTEL_SERVICE_NAME} ${OTEL_TRACE}'
+VARS='${DESIGNER_HOST} ${DASHBOARD_HOST} ${EDITOR_HOST} ${PREVIEW_HOST} ${ADMIN_HOST} ${INFO_HOST} ${RESOURCEADM_HOST} ${SETTINGS_HOST} ${REPOS_HOST} ${SERVER_NAME} ${PREVIEW_SERVER_NAME} ${PREVIEW_SERVICE_HOST} ${RESOLVER} ${DESIGNER_SERVER_PARAMETERS} ${LISTEN_DIRECTIVE} ${OTEL_ENDPOINT} ${OTEL_SERVICE_NAME} ${OTEL_TRACE}'
 
 certificate_checksum() {
   cert_checksum="$(cksum "$SSL_CERTIFICATE_PATH")" || return 1
@@ -35,6 +35,15 @@ reload_nginx_on_certificate_change() {
     fi
   done
 }
+
+# Use the container's first IPv4 nameserver in both Kubernetes and Compose.
+# Resolving the DNS server by name can use up the startup delay before nginx looks up any backends.
+RESOLVER="$(awk '$1 == "nameserver" && $2 ~ /^[0-9.]+$/ { print $2; exit }' /etc/resolv.conf)"
+if [ -z "$RESOLVER" ]; then
+  echo "No IPv4 nameserver found in /etc/resolv.conf" >&2
+  exit 1
+fi
+export RESOLVER
 
 # Preview's servers, only where the environment has a preview host name, since only there is its certificate.
 if [ -n "${PREVIEW_SERVER_NAME:-}" ]; then

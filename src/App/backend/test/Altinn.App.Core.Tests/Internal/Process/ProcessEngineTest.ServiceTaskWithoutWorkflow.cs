@@ -225,13 +225,15 @@ public sealed partial class ProcessEngineTest
     }
 
     [Theory]
-    [InlineData(WorkflowActivityStatus.Processing, ProcessNextState.Retrying)]
-    [InlineData(WorkflowActivityStatus.Failed, ProcessNextState.ResumeRequired)]
+    [InlineData(WorkflowActivityStatus.Processing, nameof(ProcessNextState.Retrying))]
+    [InlineData(WorkflowActivityStatus.Failed, nameof(ProcessNextState.ResumeRequired))]
     public async Task Next_OnAnIdleServiceTaskWithAWorkflow_AnswersWithItsStateAndMovesNothing(
         WorkflowActivityStatus status,
-        ProcessNextState expected
+        string expectedName
     )
     {
+        // A public test method cannot take the internal enum, so the cases name its values.
+        ProcessNextState expected = Enum.Parse<ProcessNextState>(expectedName);
         // As after a workflow that starts the task again was enqueued and has not yet claimed the instance, or failed
         // to.
         Instance instance = CreateServiceTaskInstance();
@@ -304,7 +306,7 @@ public sealed partial class ProcessEngineTest
             .Callback<Instance, StorageVersionMetadata, string, ProcessStateChange, string?, CancellationToken>(
                 (_, _, _, transition, _, _) => captured.Add(transition)
             )
-            .ReturnsAsync(new ProcessNextWorkflowResult(afterTransition, _storageVersions, null, true, parked));
+            .ReturnsAsync(new ProcessNextWorkflowResult(afterTransition, _storageVersions, Failure: null, parked));
         return captured;
     }
 
@@ -366,7 +368,7 @@ public sealed partial class ProcessEngineTest
     {
         public string Type => ServiceTaskWithoutWorkflowType;
 
-        public ServiceTaskPipeline DefineExecute(PipelineBuilder pipeline) =>
-            pipeline.Finally(_ => Task.FromResult<ServiceTaskResult>(ServiceTaskResult.Success()));
+        public void DefineExecute(PipelineBuilder.ServiceTask pipeline) =>
+            pipeline.Stage(_ => Task.FromResult(ServiceTaskResult.Completed()));
     }
 }

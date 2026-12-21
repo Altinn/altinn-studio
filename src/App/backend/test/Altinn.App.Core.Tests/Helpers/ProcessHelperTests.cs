@@ -152,7 +152,7 @@ public class ProcessHelperTests
             new SequenceFlow()
             {
                 Id = "Flow1",
-                FlowType = "AbandonCurrentReturnToNext",
+                FlowType = "AbandonCurrentMoveToNext",
                 SourceRef = "Task1",
                 TargetRef = "Task2",
             },
@@ -164,10 +164,7 @@ public class ProcessHelperTests
                 TargetRef = "Task3",
             },
         };
-        ProcessHelper
-            .GetSequenceFlowType(sequenceFlows)
-            .Should()
-            .Be(ProcessSequenceFlowType.AbandonCurrentReturnToNext);
+        ProcessHelper.GetSequenceFlowType(sequenceFlows).Should().Be(ProcessSequenceFlowType.AbandonCurrentMoveToNext);
     }
 
     [Fact]
@@ -184,15 +181,12 @@ public class ProcessHelperTests
             new SequenceFlow()
             {
                 Id = "Flow2",
-                FlowType = "AbandonCurrentReturnToNext",
+                FlowType = "AbandonCurrentMoveToNext",
                 SourceRef = "Task2",
                 TargetRef = "Task3",
             },
         };
-        ProcessHelper
-            .GetSequenceFlowType(sequenceFlows)
-            .Should()
-            .Be(ProcessSequenceFlowType.AbandonCurrentReturnToNext);
+        ProcessHelper.GetSequenceFlowType(sequenceFlows).Should().Be(ProcessSequenceFlowType.AbandonCurrentMoveToNext);
     }
 
     [Fact]

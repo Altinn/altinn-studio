@@ -11,13 +11,13 @@ import (
 	"strings"
 	"time"
 
-	containerruntime "altinn.studio/devenv/pkg/container"
 	"altinn.studio/studioctl/internal/appcontainers"
 	"altinn.studio/studioctl/internal/appimage"
 	"altinn.studio/studioctl/internal/auth"
 	appsvc "altinn.studio/studioctl/internal/cmd/app"
 	envlocaltest "altinn.studio/studioctl/internal/cmd/env/localtest"
 	"altinn.studio/studioctl/internal/config"
+	"altinn.studio/studioctl/internal/containerclient"
 	repocontext "altinn.studio/studioctl/internal/context"
 	"altinn.studio/studioctl/internal/envtopology"
 	"altinn.studio/studioctl/internal/osutil"
@@ -36,8 +36,12 @@ type AppCommand struct {
 	stop    *StopCommand
 	server  studioctlServerAccess
 	service *appsvc.Service
-	// checkLegacyLocaltest reports a running localtest that studioctl did not start. Nil skips the check.
-	checkLegacyLocaltest func(context.Context) error
+	// probeLocaltest reports a running localtest that studioctl did not start, and otherwise returns the
+	// environment's OTLP endpoint, empty while no collector runs. Nil skips both checks.
+	probeLocaltest  func(context.Context, envtopology.Local) (string, error)
+	containerClient containerclient.Connect
+	// localRuns decides the setup of a local run, which studioctl-server does with Designer's rules.
+	localRuns appsvc.LocalRunAcceptor
 }
 
 const (
@@ -89,21 +93,24 @@ func (o appBuildOutput) PrintFinal(out *ui.Output) error {
 }
 
 // NewAppCommand creates a new app command.
-func NewAppCommand(cfg *config.Config, out *ui.Output) *AppCommand {
+func NewAppCommand(cfg *config.Config, out *ui.Output, containerClient containerclient.Connect) *AppCommand {
 	service := appsvc.NewService(cfg)
 	return &AppCommand{
 		out:     out,
 		cfg:     cfg,
-		logs:    newAppLogsCommand(cfg, out, service),
+		logs:    newAppLogsCommand(cfg, out, service, containerClient),
 		ps:      newAppPsCommand(cfg, out, service),
-		run:     newRunCommand(cfg, out, service),
-		stop:    newStopCommand(cfg, out, service),
+		run:     newRunCommand(cfg, out, service, containerClient),
+		stop:    newStopCommand(cfg, out, service, containerClient),
 		server:  newStudioctlServerAccess(cfg),
 		service: service,
 
-		checkLegacyLocaltest: func(ctx context.Context) error {
-			return checkLegacyLocaltestRunning(ctx, out)
+		localRuns: studioctlserver.NewClient(cfg),
+
+		probeLocaltest: func(ctx context.Context, topology envtopology.Local) (string, error) {
+			return probeLocaltestRuntime(ctx, out, containerClient, topology)
 		},
+		containerClient: containerClient,
 	}
 }
 
@@ -193,7 +200,13 @@ func (c *AppCommand) runBuild(ctx context.Context, args []string) error {
 		return fmt.Errorf("detect app: %w", err)
 	}
 
-	spec, err := appimage.BuildSpecForApp(result, flags.imageTag)
+	var studioDefault *appimage.DefaultDockerfile
+	if !appimage.HasDockerfile(result.AppRoot) {
+		if studioDefault, err = c.defaultDockerfile(ctx, result.AppRoot); err != nil {
+			return err
+		}
+	}
+	spec, err := appimage.BuildSpecForApp(result, flags.imageTag, studioDefault)
 	if err != nil {
 		return fmt.Errorf("build docker image spec: %w", err)
 	}
@@ -203,15 +216,10 @@ func (c *AppCommand) runBuild(ctx context.Context, args []string) error {
 	}
 	defer cleanupGeneratedDockerfile(c.out, cleanupDockerfile)
 
-	client, err := containerruntime.Detect(ctx)
+	client, err := c.containerClient(ctx)
 	if err != nil {
 		return fmt.Errorf("connect to container runtime: %w", err)
 	}
-	defer func() {
-		if cerr := client.Close(); cerr != nil {
-			c.out.Verbosef("failed to close container client: %v", cerr)
-		}
-	}()
 
 	c.out.Verbosef("Building app image %s", spec.ImageTag)
 	if err := client.Build(ctx, spec.ContextPath, spec.Dockerfile, spec.ImageTag, spec.Build); err != nil {
@@ -231,6 +239,23 @@ func (c *AppCommand) runBuild(ctx context.Context, args []string) error {
 	}
 
 	return output.PrintFinal(c.out)
+}
+
+// defaultDockerfile is Studio's default Dockerfile for an app without a Dockerfile at its root, as studioctl-server
+// gives it from the app's files.
+func (c *AppCommand) defaultDockerfile(ctx context.Context, appRoot string) (*appimage.DefaultDockerfile, error) {
+	if c.cfg == nil {
+		return nil, errStudioctlConfigRequired
+	}
+	if err := c.server.ensure(ctx); err != nil {
+		return nil, startStudioctlServerError(err)
+	}
+	dockerfile, err := appsvc.ResolveDefaultDockerfile(ctx, c.out, c.localRuns, appRoot)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // ResolveDefaultDockerfile says what is wrong, for the developer.
+	}
+	c.out.Verbosef("The app has no Dockerfile. Building it with Studio's default for %s", dockerfile.Line)
+	return dockerfile, nil
 }
 
 func (c *AppCommand) parseAppBuildFlags(args []string) (appBuildFlags, bool, error) {
@@ -282,6 +307,8 @@ type appEnvFlags struct {
 	devFrontend    bool
 	jsonOutput     bool
 	randomHostPort bool
+	// runtimeVersion is the runtime version of the app's libraries that the developer names, or zero.
+	runtimeVersion runtimeVersionFlag
 }
 
 func (c *AppCommand) runEnv(ctx context.Context, args []string) error {
@@ -302,18 +329,29 @@ func (c *AppCommand) runEnv(ctx context.Context, args []string) error {
 		return fmt.Errorf("%w: run from an app directory or use -p to specify path", ErrNoAppFound)
 	}
 
-	// The app libraries run `app env --json` whenever an app starts in Development and studioctl is installed,
-	// and apply what it prints. With app-localtest running instead of studioctl's environment, that would
-	// point the app at the wrong ports, so the command fails and the app keeps its own configuration.
-	if c.checkLegacyLocaltest != nil {
-		if err = c.checkLegacyLocaltest(ctx); err != nil {
-			return err
-		}
-	}
-
 	topology, err := envlocaltest.RecordedTopology(c.cfg)
 	if err != nil {
 		return fmt.Errorf("read localtest port: %w", err)
+	}
+
+	// The app libraries run `app env --json` whenever an app starts in Development and studioctl is installed,
+	// and apply what it prints. With app-localtest running instead of studioctl's environment, that would
+	// point the app at the wrong ports, so the command fails and the app keeps its own configuration.
+	var otlpEndpoint string
+	if c.probeLocaltest != nil {
+		if otlpEndpoint, err = c.probeLocaltest(ctx, topology); err != nil {
+			return err
+		}
+	}
+	if c.cfg == nil {
+		return errStudioctlConfigRequired
+	}
+	if ensureErr := c.server.ensure(ctx); ensureErr != nil {
+		return startStudioctlServerError(ensureErr)
+	}
+	setup, err := appsvc.ResolveLocalSetup(ctx, c.out, c.localRuns, result.AppRoot, int(flags.runtimeVersion))
+	if err != nil {
+		return err //nolint:wrapcheck // ResolveLocalSetup says what is wrong, for the developer.
 	}
 	spec, err := c.service.BuildDotnetRunSpec(
 		ctx,
@@ -322,8 +360,10 @@ func (c *AppCommand) runEnv(ctx context.Context, args []string) error {
 		nil,
 		topology,
 		appsvc.DotnetRunOptions{
+			OTLPEndpoint:            otlpEndpoint,
 			AppFrontendAssetBaseUrl: appEnvFrontendAssetBaseURL(topology, flags),
 			RandomHostPort:          flags.randomHostPort,
+			Setup:                   setup,
 		},
 	)
 	if err != nil {
@@ -333,31 +373,36 @@ func (c *AppCommand) runEnv(ctx context.Context, args []string) error {
 	return printAppEnv(c.out, spec.Env, flags.jsonOutput)
 }
 
-// legacyLocaltestCheckTimeout bounds the container runtime probe, which app startup waits on. Detecting the
-// runtime alone can take half a second, and the app libraries give the whole of `app env` three seconds.
-const legacyLocaltestCheckTimeout = 2 * time.Second
+// localtestProbeTimeout bounds the container runtime probe, which app startup waits on. Detecting the runtime
+// alone can take half a second, and the app libraries give the whole of `app env` three seconds.
+const localtestProbeTimeout = 2 * time.Second
 
-// checkLegacyLocaltestRunning returns ErrLegacyLocaltestRunning when a localtest that studioctl did not start
-// is running. A container runtime that cannot be reached or inspected has no legacy localtest to report.
-func checkLegacyLocaltestRunning(ctx context.Context, out *ui.Output) error {
-	ctx, cancel := context.WithTimeout(ctx, legacyLocaltestCheckTimeout)
+// probeLocaltestRuntime returns ErrLegacyLocaltestRunning when a localtest that studioctl did not start is running,
+// and otherwise the environment's OTLP endpoint, empty while no collector runs. Both checks share one client and one
+// timeout. A container runtime that cannot be reached or inspected has neither.
+func probeLocaltestRuntime(
+	ctx context.Context,
+	out *ui.Output,
+	connect containerclient.Connect,
+	topology envtopology.Local,
+) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, localtestProbeTimeout)
 	defer cancel()
 
-	client, err := containerruntime.Detect(ctx)
+	client, err := connect(ctx)
 	if err != nil {
-		return nil
+		return "", nil
 	}
-	defer func() {
-		if cerr := client.Close(); cerr != nil {
-			out.Verbosef("failed to close container client: %v", cerr)
-		}
-	}()
 
 	err = envlocaltest.CheckForLegacyLocaltest(ctx, client)
 	if errors.Is(err, envlocaltest.ErrLegacyLocaltestRunning) {
-		return fmt.Errorf("app env: %w", err)
+		return "", fmt.Errorf("app env: %w", err)
 	}
-	return nil
+	endpoint, err := envlocaltest.CollectorEndpoint(ctx, client, topology)
+	if err != nil {
+		out.Verbosef("no OpenTelemetry collector: %v", err)
+	}
+	return endpoint, nil
 }
 
 func (c *AppCommand) parseAppEnvFlags(args []string) (appEnvFlags, bool, error) {
@@ -371,6 +416,7 @@ func (c *AppCommand) parseAppEnvFlags(args []string) (appEnvFlags, bool, error) 
 	fs.BoolVar(&flags.devFrontend, "dev-frontend", false, "Use frontend dev server assets")
 	fs.BoolVar(&flags.jsonOutput, "json", false, "Output as JSON")
 	fs.BoolVar(&flags.randomHostPort, "random-host-port", true, "Use a random host port")
+	fs.Var(&flags.runtimeVersion, "runtime-version", "Runtime version of the app's libraries")
 
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -392,7 +438,7 @@ func appEnvFrontendAssetBaseURL(topology envtopology.Local, flags appEnvFlags) s
 func (c *AppCommand) appEnvUsage() string {
 	return joinLines(
 		fmt.Sprintf(
-			"Usage: %s app env [-p PATH] [--project PATH] [--random-host-port] [--dev-frontend] [--json]",
+			"Usage: %s app env [-p PATH] [--project PATH] [--random-host-port] [--dev-frontend] [--runtime-version N] [--json]",
 			osutil.CurrentBin(),
 		),
 		"",
@@ -403,6 +449,7 @@ func (c *AppCommand) appEnvUsage() string {
 		"  --project PATH        App project or directory path",
 		"  --random-host-port    Use a random host port (default: true)",
 		"  --dev-frontend        Use frontend dev server assets",
+		runtimeVersionUsage,
 		"  --json                Output as JSON",
 		"  -h, --help            Show this help",
 	)
@@ -490,28 +537,36 @@ func (c *AppCommand) runUpgrade(ctx context.Context, args []string) error {
 		return startStudioctlServerError(ensureErr)
 	}
 
+	progress := appsvc.NewUpgradeProgress(c.out)
 	upgrade := studioctlserver.AppUpgrade{
+		OnProgress:               nil,
 		ProjectFolder:            detection.AppRoot,
 		StudioRoot:               "",
 		Kind:                     flags.kind,
 		ConvertPackageReferences: false,
 		AllowDirty:               flags.allowDirty,
+		IncludeReport:            true,
+		DryRun:                   flags.dryRun,
 	}
-	if flags.kind == appUpgradeKindV9 && detection.InStudioRepo {
+	if detection.InStudioRepo && (flags.kind == "" || flags.kind == appUpgradeKindV9) {
 		upgrade.ConvertPackageReferences = true
 		upgrade.StudioRoot = detection.StudioRoot
 	}
 
+	if !flags.jsonOutput && c.out.CanRedraw() {
+		upgrade.OnProgress = progress.Update
+	}
 	result, err := c.server.client.UpgradeApp(ctx, upgrade)
+	progress.Clear()
 	if err != nil {
 		return fmt.Errorf("upgrade app: %w", err)
 	}
 	if flags.jsonOutput {
-		if err := printJSONOutput(c.out, "app upgrade", result); err != nil {
+		if err := printUpgradeJSON(c.out, result, flags.summary); err != nil {
 			return err
 		}
 	} else {
-		appsvc.PrintUpgradeResult(c.out, result)
+		appsvc.PrintUpgradeResult(c.out, result, flags.verbose || c.cfg.Verbose)
 	}
 	if result.Failed() {
 		return fmt.Errorf("%w with exit code %d", errAppUpgradeFailed, result.ExitCode)
@@ -519,10 +574,25 @@ func (c *AppCommand) runUpgrade(ctx context.Context, args []string) error {
 	return nil
 }
 
+// Keep the same report and exitCode in both JSON modes. Fall back to the
+// execution log when talking to a server that predates structured reports.
+func printUpgradeJSON(out *ui.Output, result studioctlserver.AppUpgradeResult, summary bool) error {
+	if summary && result.Report != nil {
+		return printJSONOutput(out, "app upgrade", struct {
+			Report   *studioctlserver.AppUpgradeReport `json:"report"`
+			ExitCode int                               `json:"exitCode"`
+		}{Report: result.Report, ExitCode: result.ExitCode})
+	}
+	return printJSONOutput(out, "app upgrade", result)
+}
+
 type appUpgradeFlags struct {
 	appPath    string
 	kind       string
 	allowDirty bool
+	dryRun     bool
+	verbose    bool
+	summary    bool
 	jsonOutput bool
 }
 
@@ -538,6 +608,10 @@ func (c *AppCommand) parseAppUpgradeFlags(args []string) (appUpgradeFlags, bool,
 	var flags appUpgradeFlags
 	fs.StringVar(&flags.appPath, "p", "", "App directory path")
 	fs.StringVar(&flags.appPath, "path", "", "App directory path")
+	fs.BoolVar(&flags.dryRun, "dry-run", false, "Preview without applying or staging changes")
+	fs.BoolVar(&flags.verbose, "verbose", false, "Include migration details")
+	fs.BoolVar(&flags.verbose, "v", false, "Include migration details")
+	fs.BoolVar(&flags.summary, "summary", false, "Omit the execution log from JSON")
 	fs.BoolVar(&flags.allowDirty, "allow-dirty", false, "Upgrade even with uncommitted local changes")
 	fs.BoolVar(&flags.jsonOutput, "json", false, "Output as JSON")
 
@@ -553,9 +627,11 @@ func (c *AppCommand) parseAppUpgradeFlags(args []string) (appUpgradeFlags, bool,
 		return flags, false, fmt.Errorf("parsing flags: %w", err)
 	}
 
+	if flags.summary && !flags.jsonOutput {
+		return flags, false, fmt.Errorf("%w: --summary requires --json", ErrInvalidFlagValue)
+	}
 	remaining := fs.Args()
 	if flags.kind == "" && len(remaining) == 0 {
-		flags.kind = appUpgradeKindV9
 		return flags, false, nil
 	}
 	if flags.kind == "" && len(remaining) == 1 {
@@ -575,19 +651,24 @@ func isSupportedAppUpgradeKind(kind string) bool {
 }
 
 func (c *AppCommand) appUpgradeUsageLine() string {
-	return osutil.CurrentBin() + " app upgrade [frontend-v4|backend-v8|v9] [-p PATH] [--allow-dirty] [--json]"
+	return osutil.CurrentBin() + " app upgrade [frontend-v4|backend-v8|v9] [-p PATH] [--allow-dirty] [--dry-run] [--verbose | --json [--summary]]"
 }
 
 func (c *AppCommand) appUpgradeUsage() string {
 	return joinLines(
 		"Usage: "+c.appUpgradeUsageLine(),
 		"",
-		"Upgrades an Altinn app. Defaults to v9 when no kind is specified. Package references are converted to project references only for v9 apps inside an Altinn Studio repo.",
+		"Upgrades an Altinn app one step at a time. Without a kind, studioctl reads the app directory",
+		"and selects backend-v8 for v7, frontend-v4 for frontend 3, or v9 for v8 and v9 apps.",
+		"Only the v9 upgrade in an Altinn Studio repo converts package references to project references.",
 		"",
 		"Options:",
 		"  -p, --path PATH             Specify app directory (overrides auto-detect)",
 		"  --allow-dirty               Allow updating when the repository contains modified or untracked files.",
-		"  --json                      Output the upgrade result as JSON instead of the rendered report.",
+		"  --dry-run                   Plan and check the upgrade without changing or staging app files.",
+		"  -v, --verbose               Include individual migration messages.",
+		"  --json                      Output the report, exitCode and migration log as JSON.",
+		"  --summary                   With --json, return only the report and exitCode.",
 		"  -h, --help                  Show this help",
 	)
 }
@@ -767,12 +848,17 @@ func parseOrgRepo(s string) (org, repo string, err error) {
 
 // AppContainersCommand is a hidden command used by studioctl-server for container runtime discovery.
 type AppContainersCommand struct {
-	out *ui.Output
+	out             *ui.Output
+	containerClient containerclient.Connect
 }
 
 // NewAppContainersCommand creates a hidden app-container discovery command.
-func NewAppContainersCommand(_ *config.Config, out *ui.Output) *AppContainersCommand {
-	return &AppContainersCommand{out: out}
+func NewAppContainersCommand(
+	_ *config.Config,
+	out *ui.Output,
+	containerClient containerclient.Connect,
+) *AppContainersCommand {
+	return &AppContainersCommand{out: out, containerClient: containerClient}
 }
 
 // Name returns the command name.
@@ -786,15 +872,10 @@ func (c *AppContainersCommand) Usage() string { return "" }
 
 // Run executes the command.
 func (c *AppContainersCommand) Run(ctx context.Context, _ []string) error {
-	client, err := containerruntime.Detect(ctx)
+	client, err := c.containerClient(ctx)
 	if err != nil {
 		return fmt.Errorf("connect to container runtime: %w", err)
 	}
-	defer func() {
-		if cerr := client.Close(); cerr != nil {
-			c.out.Verbosef("failed to close container client: %v", cerr)
-		}
-	}()
 
 	candidates, err := appcontainers.Discover(ctx, client)
 	if err != nil {

@@ -10,7 +10,12 @@ namespace Altinn.Studio.Common.Telemetry;
 /// processes reporting, a mark for each restart or scale-up, and, as the earliest start per <c>service.version</c>, a
 /// mark for each deploy.
 /// </summary>
-public static class Workload
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+static class Workload
 {
     /// <summary>
     /// The one metric every service reports under the same name, outside its own <c>altinn.&lt;service&gt;.</c>
@@ -35,13 +40,24 @@ public static class Workload
     /// meter. It's created once per process, so that every meter provider in the process sees one gauge, as with
     /// several test hosts.
     /// </summary>
-    public static ObservableGauge<double> StartTime { get; } =
-        _meter.CreateObservableGauge(
+    public static ObservableGauge<double> StartTime { get; } = CreateStartTime(_meter);
+
+    /// <summary>
+    /// The <c>altinn.workload.start_time</c> gauge on a meter of the caller's, for a process whose collectors keep only
+    /// the metrics of its own meter, such as an app's. Create it once per process.
+    /// </summary>
+    /// <param name="meter">The meter to report it on.</param>
+    /// <returns>The gauge.</returns>
+    public static ObservableGauge<double> CreateStartTime(Meter meter)
+    {
+        ArgumentNullException.ThrowIfNull(meter);
+        return meter.CreateObservableGauge(
             StartTimeMetricName,
             static () => _startTime,
             unit: "s",
             description: "Process start time in seconds since the Unix epoch."
         );
+    }
 
     private static double ResolveProcessStartTime()
     {

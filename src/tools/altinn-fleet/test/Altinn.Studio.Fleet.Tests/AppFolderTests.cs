@@ -68,18 +68,18 @@ public sealed class AppFolderTests : IDisposable
         Assert.Equal(
             [
                 new FileRecord(
-                    AppPath("App/App.csproj"),
+                    AppPath.Parse("App/App.csproj"),
                     csproj.Length,
                     Sha256Digest.Of(SHA256.HashData(Encoding.UTF8.GetBytes(csproj)))
                 ),
-                new FileRecord(AppPath("large.bin"), large.Length, Sha256Digest.Of(SHA256.HashData(large))),
+                new FileRecord(AppPath.Parse("large.bin"), large.Length, Sha256Digest.Of(SHA256.HashData(large))),
             ],
             files.Files
         );
         Assert.Equal(csproj.Length + large.Length, files.Bytes);
         Assert.Equal(large, File.ReadAllBytes(Path.Join(_root, "out", "large.bin")));
-        var description = Assert.IsType<AppDescription.FormApp.V8OrEarlier>(reader.Build());
-        Assert.Equal("8.1.0", description.AltinnApp?.Version);
+        var description = Assert.IsType<AppDescription.FormsApp.LibraryV8OrEarlier>(reader.Build());
+        Assert.Equal("8.1.0", description.Library?.Version);
     }
 
     [Fact]
@@ -95,7 +95,7 @@ public sealed class AppFolderTests : IDisposable
 
         Assert.Equal(extracted.Files, scanned.Files);
         Assert.Equal(extracted.Bytes, scanned.Bytes);
-        var fromArchive = Assert.IsType<AppDescription.FormApp.V8OrEarlier>(extractReader.Build());
+        var fromArchive = Assert.IsType<AppDescription.FormsApp.LibraryV8OrEarlier>(extractReader.Build());
         Assert.Equal<AppDescription>(fromArchive, scanReader.Build());
     }
 
@@ -348,9 +348,4 @@ public sealed class AppFolderTests : IDisposable
 
         Encoding.ASCII.GetBytes(Convert.ToString(sum, 8).PadLeft(6, '0') + "\0 ").CopyTo(block[148..]);
     }
-
-    private static AppFilePath AppPath(string relativePath) =>
-        AppFolder.TryPath(relativePath, out AppFilePath? path)
-            ? path
-            : throw new ArgumentException($"'{relativePath}' is not a path inside an app.", nameof(relativePath));
 }

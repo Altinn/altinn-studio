@@ -44,7 +44,7 @@ public sealed class FleetSyncTests
                 ],
             ],
             context.Query(
-                "SELECT org, app, version, commit_sha, studio_host, altinn_app_package, altinn_app_version, altinn_app_major, "
+                "SELECT org, app, version, commit_sha, studio_host, library_package, library_version, library_major, "
                     + "frontend_version, target_framework, file_count FROM apps WHERE org = 'ttd'"
             )
         );
@@ -161,7 +161,7 @@ public sealed class FleetSyncTests
             [
                 ["1.1.0", "9"],
             ],
-            context.Query("SELECT version, altinn_app_major FROM apps WHERE app = 'app-one'")
+            context.Query("SELECT version, library_major FROM apps WHERE app = 'app-one'")
         );
         Assert.Equal(
             [

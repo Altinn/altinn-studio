@@ -1,19 +1,30 @@
 .inputContainer {
-  display: flex;
-  flex-direction: column;
+  box-sizing: border-box;
   width: 100%;
-  padding: var(--ds-size-4);
-  gap: var(--ds-size-4);
+  padding: 0 var(--ds-size-4) var(--ds-size-3);
+  background-color: var(--ds-color-neutral-background-default);
 }
 
-.textareaContainer {
-  flex: 1;
-  min-height: 0;
+/* In a low window, a fixed input field would leave no room for the messages. */
+@media (min-height: 30rem) {
+  .inputContainer {
+    position: sticky;
+    bottom: 0;
+  }
+}
+
+.inputContent {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-size-3);
+  max-width: var(--message-column-content-max-width);
+  margin-inline: auto;
 }
 
 .textareaContainer textarea {
-  height: 100%;
-  min-height: 0;
+  --textarea-frame: calc(2 * var(--dsc-input-padding-block) + 2 * var(--dsc-input-border-width));
+  min-height: calc(2lh + var(--textarea-frame));
+  max-height: min(calc(10lh + var(--textarea-frame)), 30vh);
   resize: none;
 }
 
@@ -21,52 +32,33 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: var(--ds-size-4);
+  gap: var(--ds-size-3);
 }
 
 .actionsRowLeft {
   display: flex;
   align-items: center;
-  gap: var(--ds-size-4);
+  gap: var(--ds-size-3);
 }
 
 .hiddenFileInput {
   display: none;
 }
 
-.attachmentList {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--ds-size-2);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.attachmentItem {
-  display: flex;
-  align-items: center;
-  gap: var(--ds-size-2);
-  background: var(--ds-color-neutral-surface-strong-subtle);
-  border-radius: var(--ds-border-radius-md);
-  padding: var(--ds-size-2) var(--ds-size-3);
-}
-
-.attachmentName {
-  font-size: var(--ds-font-size-xs);
+.privacyNotice {
   color: var(--ds-color-neutral-text-subtle);
 }
 
-.removeAttachmentButton {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: none;
-  background: none;
-  cursor: pointer;
-  color: var(--ds-color-danger-border);
+.privacyNoticeLink {
+  color: inherit;
+  text-decoration-line: none;
 }
 
-.removeAttachmentButton:hover {
-  color: var(--ds-color-danger-text);
+.privacyNoticeLink:hover {
+  text-decoration-line: underline;
+}
+
+.privacyNoticeLink svg {
+  width: 1em;
+  height: 1em;
 }

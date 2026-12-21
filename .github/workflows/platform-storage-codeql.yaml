@@ -1,0 +1,94 @@
+name: Platform Storage - CodeQL
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/platform/storage/src/**'
+      - 'src/platform/storage/global.json'
+      - 'src/platform/storage/Directory.Build.props'
+      - '.github/actions/codeql-config/**'
+      - '.github/codeql/**'
+      - '.github/workflows/platform-storage-codeql.yaml'
+      - '!**/AGENTS.md'
+      - '!**/README.md'
+      - '!**/readme.md'
+      - '!**/CONTRIBUTING.md'
+      - '!**/CHANGELOG.md'
+      - '!**/docs/**'
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review, converted_to_draft, closed]
+    paths:
+      - 'src/platform/storage/src/**'
+      - 'src/platform/storage/global.json'
+      - 'src/platform/storage/Directory.Build.props'
+      - '.github/actions/codeql-config/**'
+      - '.github/codeql/**'
+      - '.github/workflows/platform-storage-codeql.yaml'
+      - '!**/AGENTS.md'
+      - '!**/README.md'
+      - '!**/readme.md'
+      - '!**/CONTRIBUTING.md'
+      - '!**/CHANGELOG.md'
+      - '!**/docs/**'
+  workflow_dispatch:
+  schedule:
+    - cron: '40 1 * * 0'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  analyze:
+    if: ${{ github.event_name != 'pull_request' || (github.event.action != 'closed' && !github.event.pull_request.draft) }}
+    name: Analyze
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: src/platform/storage
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [ 'csharp' ]
+
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+
+    - name: Generate CodeQL config
+      id: codeql-config
+      uses: ./.github/actions/codeql-config
+      with:
+        language: ${{ matrix.language }}
+
+    - name: Initialize CodeQL
+      uses: github/codeql-action/init@c4dd10e44af883a891fe31ced449bcb4a6728b9b # v3.37.6
+      with:
+        languages: ${{ matrix.language }}
+        build-mode: manual
+        queries: ${{ steps.codeql-config.outputs.queries }}
+        config-file: ${{ steps.codeql-config.outputs.config-file }}
+
+    - name: Setup .NET
+      uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
+      with:
+        global-json-file: src/platform/storage/global.json
+
+    - name: Build
+      run: |
+        dotnet build src/Storage/Altinn.Platform.Storage.csproj -v m
+        dotnet build src/Storage.Interface/Altinn.Platform.Storage.Interface.csproj -v m
+
+    - name: Perform CodeQL Analysis
+      uses: github/codeql-action/analyze@c4dd10e44af883a891fe31ced449bcb4a6728b9b # v3.37.6
+      with:
+        category: "/codeql/platform/storage/${{ matrix.language }}"

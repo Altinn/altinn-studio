@@ -37,7 +37,7 @@ internal sealed record IndexedAppContent(IndexedApp App, AppFiles Files, AppDesc
 internal sealed class FleetIndex : IDisposable
 {
     /// <summary>The version of the schema below. A tool with a newer one rebuilds the index from disk.</summary>
-    public const int SchemaVersion = 1;
+    public const int SchemaVersion = 2;
 
     private const string Schema = """
         CREATE TABLE meta (
@@ -53,14 +53,22 @@ internal sealed class FleetIndex : IDisposable
             studio_host TEXT,
             released_at TEXT,
             fetched_at TEXT,
-            -- The version contract the files prove: v8 (or earlier), v9 (or later), inconsistent (an Altinn.App
-            -- package of v9 with a v8 app frontend) or unknown. NULL when the app is not a form app.
-            contract TEXT,
-            -- Why the contract is unknown, when it is.
-            altinn_app_unknown TEXT,
-            altinn_app_package TEXT,
-            altinn_app_version TEXT,
-            altinn_app_major INTEGER,
+            -- What kind of app the files prove: forms-app, custom (not a forms app, with deployment/app.yaml) or
+            -- unrecognized.
+            kind TEXT NOT NULL,
+            -- The generation of the forms app library the files prove: v8 (or earlier), v9 (or later), inconsistent
+            -- (an Altinn.App package of v9 with a v8 app frontend) or unknown. NULL when the app is not a forms app.
+            generation TEXT,
+            -- Why the generation is unknown, when it is.
+            generation_unknown TEXT,
+            -- What the app has at deployment/app.yaml: absent, valid or invalid. NULL for an unrecognized app.
+            spec_file TEXT,
+            -- The record of a valid deployment/app.yaml, as Designer writes it on a release's image.
+            spec TEXT,
+            -- The forms app library's package, the version its project asks for, and that version's major.
+            library_package TEXT,
+            library_version TEXT,
+            library_major INTEGER,
             frontend_version TEXT,
             target_framework TEXT,
             file_count INTEGER NOT NULL,
@@ -402,11 +410,11 @@ internal sealed class FleetIndex : IDisposable
                 connection,
                 transaction,
                 """
-                INSERT INTO apps (org, app, version, commit_sha, studio_host, released_at, fetched_at, contract,
-                    altinn_app_unknown, altinn_app_package, altinn_app_version, altinn_app_major, frontend_version,
-                    target_framework, file_count, bytes)
-                VALUES ($org, $app, $version, $commit, $host, $released, $fetched, $contract, $unknown, $package,
-                    $packageVersion, $major, $frontend, $framework, $fileCount, $bytes)
+                INSERT INTO apps (org, app, version, commit_sha, studio_host, released_at, fetched_at, kind, generation,
+                    generation_unknown, spec_file, spec, library_package, library_version, library_major,
+                    frontend_version, target_framework, file_count, bytes)
+                VALUES ($org, $app, $version, $commit, $host, $released, $fetched, $kind, $generation, $unknown,
+                    $specFile, $spec, $package, $packageVersion, $major, $frontend, $framework, $fileCount, $bytes)
                 """
             );
             _putPackage = Command(
@@ -449,45 +457,72 @@ internal sealed class FleetIndex : IDisposable
 
         public void ClearFailure(AppIdentifier app) => Run(_clearFailure, app);
 
-        // The Altinn.App package of a form app, its contract and, when that is unknown, why.
-        private static (PackageReference? Reference, int? Major, string? Contract, string? Unknown) Contract(
-            AppDescription description
-        ) =>
+        // What the index has of an app's description: its kind, its deployment/app.yaml, and for a forms app its
+        // library, its generation and, when that is unknown, why.
+        private sealed record DescriptionColumns(
+            string Kind,
+            AppSpecFile? SpecFile,
+            PackageReference? LibraryReference,
+            AppFrontendVersion? FrontendVersion,
+            int? Major,
+            string? Generation,
+            string? Unknown
+        );
+
+        private static DescriptionColumns Columns(AppDescription description) =>
             description switch
             {
-                AppDescription.FormApp.V8OrEarlier v8 => (v8.AltinnAppReference, v8.AltinnApp?.Major, "v8", null),
-                AppDescription.FormApp.V9OrLater v9 => (v9.AltinnAppReference, v9.AltinnApp.Major, "v9", null),
-                AppDescription.FormApp.Inconsistent inconsistent => (
-                    inconsistent.AltinnAppReference,
-                    inconsistent.AltinnApp.Major,
+                AppDescription.FormsApp.LibraryV8OrEarlier v8 => FormsApp(v8, v8.Library?.Major, "v8", null),
+                AppDescription.FormsApp.LibraryV9OrLater v9 => FormsApp(v9, v9.Library.Major, "v9", null),
+                AppDescription.FormsApp.Inconsistent inconsistent => FormsApp(
+                    inconsistent,
+                    inconsistent.Library.Major,
                     "inconsistent",
                     null
                 ),
-                AppDescription.FormApp.UnknownContract unknown => (
-                    unknown.AltinnAppReference,
+                AppDescription.FormsApp.UnknownGeneration unknown => FormsApp(
+                    unknown,
                     null,
                     "unknown",
                     unknown.Reason switch
                     {
-                        UnknownContractReason.VersionNotResolved => "version-not-resolved",
-                        UnknownContractReason.NoMajorVersion => "no-major-version",
-                        UnknownContractReason.NotReferencedByAppProject => "not-referenced-by-app-project",
-                        UnknownContractReason.FrontendNotOfV8 => "frontend-not-of-v8",
+                        UnknownGenerationReason.VersionNotResolved => "version-not-resolved",
+                        UnknownGenerationReason.VersionNotReadable => "version-not-readable",
+                        UnknownGenerationReason.ProjectsDisagree => "projects-disagree",
+                        UnknownGenerationReason.NotReferencedByAppProject => "not-referenced-by-app-project",
+                        UnknownGenerationReason.FrontendNotOfV8 => "frontend-not-of-v8",
                         _ => throw new InvalidOperationException($"Unknown reason {unknown.Reason}"),
                     }
                 ),
-                AppDescription.FormApp form => throw new InvalidOperationException($"Unknown form app {form}"),
-                _ => (null, null, null, null),
+                AppDescription.FormsApp form => throw new InvalidOperationException($"Unknown forms app {form}"),
+                AppDescription.CustomApp custom => new("custom", custom.SpecFile, null, null, null, null, null),
+                AppDescription.Unrecognized => new("unrecognized", null, null, null, null, null, null),
+                _ => throw new InvalidOperationException($"Unknown kind of app {description}"),
             };
+
+        private static DescriptionColumns FormsApp(
+            AppDescription.FormsApp formsApp,
+            int? major,
+            string generation,
+            string? unknown
+        ) =>
+            new(
+                "forms-app",
+                formsApp.SpecFile,
+                formsApp.LibraryReference,
+                formsApp.FrontendVersion,
+                major,
+                generation,
+                unknown
+            );
 
         public void Put(IndexedAppContent content)
         {
             IndexedApp app = content.App;
             StoredRelease? release = app.Release;
             Remove(app.App, includingFailure: true);
-            (PackageReference? altinnAppReference, int? major, string? contract, string? unknown) = Contract(
-                content.Description
-            );
+            DescriptionColumns columns = Columns(content.Description);
+            AppSpecFile? specFile = columns.SpecFile;
             Run(
                 _putApp,
                 app.App,
@@ -496,12 +531,25 @@ internal sealed class FleetIndex : IDisposable
                 ("$host", release?.StudioHost.Value),
                 ("$released", release is null ? null : FormatTime(release.ReleasedAt)),
                 ("$fetched", release is null ? null : FormatTime(release.FetchedAt)),
-                ("$contract", contract),
-                ("$package", altinnAppReference?.Name),
-                ("$packageVersion", altinnAppReference?.Version),
-                ("$major", major),
-                ("$unknown", unknown),
-                ("$frontend", (content.Description as AppDescription.FormApp)?.FrontendVersion?.Value),
+                ("$kind", columns.Kind),
+                ("$generation", columns.Generation),
+                (
+                    "$specFile",
+                    specFile switch
+                    {
+                        null => null,
+                        AppSpecFile.Absent => "absent",
+                        AppSpecFile.Present.Valid => "valid",
+                        AppSpecFile.Present.Invalid => "invalid",
+                        _ => throw new InvalidOperationException($"Unknown spec file {specFile}"),
+                    }
+                ),
+                ("$spec", (specFile as AppSpecFile.Present.Valid)?.Spec.Record()),
+                ("$package", columns.LibraryReference?.Name),
+                ("$packageVersion", columns.LibraryReference?.Version),
+                ("$major", columns.Major),
+                ("$unknown", columns.Unknown),
+                ("$frontend", columns.FrontendVersion?.Value),
                 ("$framework", content.Description.TargetFramework),
                 ("$fileCount", content.Files.Files.Count),
                 ("$bytes", content.Files.Bytes)

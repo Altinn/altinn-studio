@@ -14,6 +14,9 @@
 !src/App/template/v9/src/**
 !src/common/ts
 !src/common/ts/**
+!src/common/app-contract/app-contract.json
+!src/common/app-contract/app-contract.props
+!src/common/app-contract/runtime-versions/**
 !src/common/dotnet/Altinn.Studio.Common
 !src/common/dotnet/Altinn.Studio.Common/**
 !src/common/dotnet/Altinn.Studio.Common.Telemetry

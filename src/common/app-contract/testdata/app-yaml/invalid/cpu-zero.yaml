@@ -1,0 +1,8 @@
+# expect: /spec/scaling/vertical/fixed/cpu 8:14-8:15 NotACpuQuantity value=0
+apiVersion: altinn.studio/v1
+kind: App
+spec:
+  scaling:
+    vertical:
+      fixed:
+        cpu: 0

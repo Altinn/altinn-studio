@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using Altinn.App.Core.Constants;
 using Altinn.App.Core.Features;
@@ -210,32 +211,8 @@ public class ProcessTaskConfigurationValidationServiceTests
     {
         public string Type => type;
 
-        public ProcessTaskPipeline DefineStart(PipelineBuilder pipeline) =>
+        public void DefineStart(PipelineBuilder.Lifecycle pipeline) =>
             throw new InvalidOperationException("no stages for you");
-    }
-
-    [Fact]
-    public async Task StartAsync_ReportsALifecyclePipelineComposedAsNull()
-    {
-        // The interface promises a pipeline, but a null slips through at run time as a failed step on every
-        // transition out of the task; at startup it is a finding like any other composition failure.
-        var exception = await Validate(
-            services => services.AddSingleton<IProcessTask>(new NullPipelineTask("archive")),
-            ProcessTestUtils.SetupProcessReader("plain-task-custom-type.bpmn")
-        );
-
-        Assert.NotNull(exception);
-        Assert.Contains(
-            "Task 'Task_Custom': composing its end pipeline failed: NullPipelineTask.DefineEnd returned null",
-            exception.Message
-        );
-    }
-
-    private sealed class NullPipelineTask(string type) : IProcessTask
-    {
-        public string Type => type;
-
-        public ProcessTaskPipeline DefineEnd(PipelineBuilder pipeline) => null!;
     }
 
     [Theory]
@@ -280,7 +257,7 @@ public class ProcessTaskConfigurationValidationServiceTests
 
         public IEnumerable<string> ValidateConfiguration(ProcessTaskValidationContext context) => validate(context);
 
-        public ServiceTaskPipeline DefineExecute(PipelineBuilder pipeline) => pipeline.Finally(Execute);
+        public void DefineExecute(PipelineBuilder.ServiceTask pipeline) => pipeline.Stage(Execute);
 
         public Task<ServiceTaskResult> Execute(StageContext context) =>
             throw new InvalidOperationException("Validation must not execute the task.");
@@ -533,7 +510,7 @@ public class ProcessTaskConfigurationValidationServiceTests
     }
 
     [Fact]
-    public async Task StartAsync_UnreferencedAppReplacementOfLibraryServiceTask_LogsWarning()
+    public async Task StartAsync_UnreferencedAppServiceTaskWithALibraryTaskType_LogsWarning()
     {
         var logger = new FakeLogger<ProcessTaskConfigurationValidationService>();
 
@@ -739,267 +716,317 @@ public class ProcessTaskConfigurationValidationServiceTests
         return reader.Object;
     }
 
-    public static TheoryData<Type> TaskHookTypes =>
-        [typeof(IOnTaskStartingHandler), typeof(IOnTaskEndingHandler), typeof(IOnTaskAbandoningHandler)];
-
     [Theory]
-    [MemberData(nameof(TaskHookTypes))]
-    public async Task StartAsync_TwoTaskHooksRunForTheSameTask_FailsValidation(Type hookType)
+    [InlineData(typeof(IOnTaskStartingHandler))]
+    [InlineData(typeof(IOnTaskEndingHandler))]
+    [InlineData(typeof(IOnTaskAbandoningHandler))]
+    [InlineData(typeof(IOnProcessEndedHandler))]
+    public async Task StartAsync_SameHandlerTypeRegisteredTwiceForOneHook_FailsValidation(Type hookType)
     {
         var exception = await Validate(
             s =>
             {
-                s.AddSingleton(hookType, new Hook(_ => true));
-                s.AddSingleton(hookType, new OtherHook(taskId => taskId == "Task1"));
+                s.AddTransient(hookType, typeof(Hook));
+                s.AddScoped(hookType, typeof(Hook));
             },
-            ProcessTestUtils.SetupProcessReader("simple-linear.bpmn")
-        );
-
-        Assert.NotNull(exception);
-        string finding = Assert.Single(
-            exception.Message.Split(Environment.NewLine),
-            line => line.StartsWith("  - ", StringComparison.Ordinal)
-        );
-        Assert.Equal(
-            $"  - Task 'Task1' has 2 {hookType.Name} implementations that run for it "
-                + $"({typeof(Hook).FullName}, {typeof(OtherHook).FullName}). Only one may run for a task: combine them, "
-                + "or change ShouldRunForTask so that only one returns true.",
-            finding
-        );
-    }
-
-    [Theory]
-    [MemberData(nameof(TaskHookTypes))]
-    public async Task StartAsync_TaskHooksForDifferentTasks_PassValidation(Type hookType)
-    {
-        var exception = await Validate(
-            s =>
-            {
-                s.AddSingleton(hookType, new Hook(taskId => taskId == "Task1"));
-                s.AddSingleton(hookType, new OtherHook(taskId => taskId == "Task2"));
-            },
-            ProcessTestUtils.SetupProcessReader("simple-linear.bpmn")
-        );
-
-        Assert.Null(exception);
-    }
-
-    [Fact]
-    public async Task StartAsync_TwoProcessEndedHooks_FailsValidation()
-    {
-        var exception = await Validate(
-            s =>
-            {
-                s.AddSingleton<IOnProcessEndedHandler>(new Hook(_ => true));
-                s.AddSingleton<IOnProcessEndedHandler>(new OtherHook(_ => true));
-            },
-            ProcessTestUtils.SetupProcessReader("simple-linear.bpmn")
+            EmptyProcess()
         );
 
         Assert.NotNull(exception);
         Assert.Contains(
-            $"  - 2 {nameof(IOnProcessEndedHandler)} implementations are registered "
-                + $"({typeof(Hook).FullName}, {typeof(OtherHook).FullName}). Register only one.",
+            $"  - {typeof(Hook).FullName} is registered 2 times for {hookType.Name}, so it would run 2 times in one "
+                + "step. Register it once.",
             exception.Message,
             StringComparison.Ordinal
         );
     }
 
     [Fact]
-    public async Task StartAsync_OneHookOfEachKind_PassesValidation()
+    public async Task StartAsync_SeveralDuplicatedHandlerTypes_ReportsEachWithItsCount()
     {
-        var hook = new Hook(_ => true);
         var exception = await Validate(
             s =>
             {
-                s.AddSingleton<IOnTaskStartingHandler>(hook);
-                s.AddSingleton<IOnTaskEndingHandler>(hook);
-                s.AddSingleton<IOnTaskAbandoningHandler>(hook);
-                s.AddSingleton<IOnProcessEndedHandler>(hook);
+                s.AddTransient<IOnTaskEndingHandler, Hook>();
+                s.AddTransient<IOnTaskEndingHandler, Hook>();
+                s.AddTransient<IOnTaskEndingHandler, Hook>();
+                s.AddTransient<IOnProcessEndedHandler, Hook>();
+                s.AddTransient<IOnProcessEndedHandler, Hook>();
             },
-            ProcessTestUtils.SetupProcessReader("simple-linear.bpmn")
-        );
-
-        Assert.Null(exception);
-    }
-
-    [Fact]
-    public async Task StartAsync_HookThatCannotBeCreated_IsSkippedWithAWarning()
-    {
-        var logger = new FakeLogger<ProcessTaskConfigurationValidationService>();
-
-        var exception = await Validate(
-            s =>
-            {
-                s.AddTransient<IOnTaskEndingHandler>(_ => throw new InvalidOperationException("needs request state"));
-                s.AddSingleton<IOnTaskEndingHandler>(new Hook(_ => true));
-            },
-            ProcessTestUtils.SetupProcessReader("simple-linear.bpmn"),
-            logger
-        );
-
-        Assert.Null(exception);
-        FakeLogRecord warning = Assert.Single(
-            logger.Collector.GetSnapshot(),
-            record => record.Level == LogLevel.Warning
-        );
-        Assert.StartsWith(
-            $"Could not create a factory registration of {nameof(IOnTaskEndingHandler)} at startup",
-            warning.Message,
-            StringComparison.Ordinal
-        );
-    }
-
-    [Theory]
-    [MemberData(nameof(TaskHookTypes))]
-    public async Task StartAsync_HookThatCannotBeCreated_DoesNotHideTwoOthersForTheSameTask(Type hookType)
-    {
-        var logger = new FakeLogger<ProcessTaskConfigurationValidationService>();
-
-        var exception = await Validate(
-            s =>
-            {
-                s.AddTransient(hookType, typeof(Task1Hook));
-                s.AddTransient(hookType, _ => throw new InvalidOperationException("needs request state"));
-                s.AddScoped(hookType, typeof(OtherTask1Hook));
-            },
-            ProcessTestUtils.SetupProcessReader("simple-linear.bpmn"),
-            logger
+            EmptyProcess()
         );
 
         Assert.NotNull(exception);
         Assert.Contains(
-            $"  - Task 'Task1' has 2 {hookType.Name} implementations that run for it "
-                + $"({typeof(Task1Hook).FullName}, {typeof(OtherTask1Hook).FullName}).",
+            $"{typeof(Hook).FullName} is registered 3 times for {nameof(IOnTaskEndingHandler)}",
             exception.Message,
             StringComparison.Ordinal
         );
-        Assert.Single(logger.Collector.GetSnapshot(), record => record.Level == LogLevel.Warning);
-    }
-
-    [Fact]
-    public async Task StartAsync_TwoProcessEndedHooks_FailsValidationEvenIfOneCannotBeCreated()
-    {
-        var exception = await Validate(
-            s =>
-            {
-                s.AddSingleton<IOnProcessEndedHandler>(new Hook(_ => true));
-                s.AddTransient<IOnProcessEndedHandler>(_ => throw new InvalidOperationException("needs request state"));
-            },
-            ProcessTestUtils.SetupProcessReader("simple-linear.bpmn")
-        );
-
-        Assert.NotNull(exception);
         Assert.Contains(
-            $"  - 2 {nameof(IOnProcessEndedHandler)} implementations are registered "
-                + $"({typeof(Hook).FullName}, a factory registration of {nameof(IOnProcessEndedHandler)}). "
-                + "Register only one.",
+            $"{typeof(Hook).FullName} is registered 2 times for {nameof(IOnProcessEndedHandler)}",
             exception.Message,
             StringComparison.Ordinal
         );
     }
 
-    public static TheoryData<Type> AllHookTypes =>
-        [
-            typeof(IOnTaskStartingHandler),
-            typeof(IOnTaskEndingHandler),
-            typeof(IOnTaskAbandoningHandler),
-            typeof(IOnProcessEndedHandler),
-        ];
-
-    [Theory]
-    [MemberData(nameof(AllHookTypes))]
-    public async Task StartAsync_KeyedHook_IsNotChecked(Type hookType)
+    [Fact]
+    public async Task StartAsync_MultipleHookInstancesAndFactories_PassValidation()
     {
-        var logger = new FakeLogger<ProcessTaskConfigurationValidationService>();
-
         var exception = await Validate(
             s =>
             {
-                s.AddKeyedSingleton(hookType, "other", new Hook(_ => true));
-                s.AddSingleton(hookType, new Hook(_ => true));
+                s.AddSingleton<IOnTaskEndingHandler>(new Hook());
+                s.AddSingleton<IOnTaskEndingHandler>(new Hook());
+                s.AddTransient<IOnTaskEndingHandler>(_ => new Hook());
+                s.AddTransient<IOnTaskEndingHandler>(_ => new Hook());
             },
-            ProcessTestUtils.SetupProcessReader("simple-linear.bpmn"),
-            logger
+            EmptyProcess()
         );
 
         Assert.Null(exception);
-        Assert.Empty(logger.Collector.GetSnapshot());
     }
 
     [Fact]
-    public async Task StartAsync_DisposesHooksCreatedFromTheirTypeButNotFactoryResults()
+    public async Task StartAsync_SameHandlerTypeRegisteredForDifferentHooks_PassesValidation()
     {
-        var disposals = new DisposalLog();
-        var factoryHook = new DisposableHook(disposals);
-
         var exception = await Validate(
             s =>
             {
-                s.AddSingleton(disposals);
-                s.AddTransient<IOnTaskEndingHandler, DisposableHook>();
-                // A factory may return an instance the service provider owns.
-                s.AddTransient<IOnTaskStartingHandler>(_ => factoryHook);
+                s.AddTransient<IOnTaskStartingHandler, Hook>();
+                s.AddTransient<IOnTaskEndingHandler, Hook>();
             },
-            ProcessTestUtils.SetupProcessReader("simple-linear.bpmn")
+            EmptyProcess()
         );
 
         Assert.Null(exception);
-        DisposableHook disposed = Assert.Single(disposals.Hooks);
-        Assert.NotSame(factoryHook, disposed);
     }
 
-    private sealed class DisposalLog
-    {
-        public List<DisposableHook> Hooks { get; } = [];
-    }
-
-    private sealed class DisposableHook(DisposalLog disposals)
-        : IOnTaskStartingHandler,
-            IOnTaskEndingHandler,
-            IDisposable
-    {
-        public bool ShouldRunForTask(string taskId) => true;
-
-        public Task<HandlerResult> Execute(OnTaskStartingContext context) =>
-            throw new InvalidOperationException("Validation must not execute the hook.");
-
-        public Task<HandlerResult> Execute(OnTaskEndingContext context) =>
-            throw new InvalidOperationException("Validation must not execute the hook.");
-
-        public void Dispose() => disposals.Hooks.Add(this);
-    }
-
-    private sealed class Task1Hook() : Hook(taskId => taskId == "Task1");
-
-    private sealed class OtherTask1Hook() : Hook(taskId => taskId == "Task1");
-
-    private class Hook(Func<string, bool> runsForTask)
+    private sealed class Hook
         : IOnTaskStartingHandler,
             IOnTaskEndingHandler,
             IOnTaskAbandoningHandler,
             IOnProcessEndedHandler
     {
-        public bool ShouldRunForTask(string taskId) => runsForTask(taskId);
+        public bool ShouldRunForTask(string taskId) => throw new InvalidOperationException();
 
-        public Task<HandlerResult> Execute(OnTaskStartingContext context) => throw NotExecuted();
+        public Task<HandlerResult> Execute(OnTaskStartingContext context) => throw new InvalidOperationException();
 
-        public Task<HandlerResult> Execute(OnTaskEndingContext context) => throw NotExecuted();
+        public Task<HandlerResult> Execute(OnTaskEndingContext context) => throw new InvalidOperationException();
 
-        public Task<HandlerResult> Execute(OnTaskAbandoningContext context) => throw NotExecuted();
+        public Task<HandlerResult> Execute(OnTaskAbandoningContext context) => throw new InvalidOperationException();
 
-        public Task<HandlerResult> Execute(OnProcessEndedContext context) => throw NotExecuted();
-
-        private static InvalidOperationException NotExecuted() => new("Validation must not execute the hook.");
+        public Task<HandlerResult> Execute(OnProcessEndedContext context) => throw new InvalidOperationException();
     }
 
-    private sealed class OtherHook(Func<string, bool> runsForTask) : Hook(runsForTask);
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task StartAsync_AppServiceTaskWithABuiltInServiceTaskType_FailsValidation(bool registeredBeforeBuiltIn)
+    {
+        // The v9 template registers app services before the built-in tasks, so the built-in task would run instead.
+        var exception = await Validate(
+            s =>
+            {
+                if (registeredBeforeBuiltIn)
+                    s.AddSingleton<IServiceTask>(new SimpleTask(AltinnTaskTypes.Pdf));
+                s.AddSingleton<IServiceTask>(Uninitialized<PdfServiceTask>());
+                if (!registeredBeforeBuiltIn)
+                    s.AddSingleton<IServiceTask>(new SimpleTask(AltinnTaskTypes.Pdf));
+            },
+            EmptyProcess()
+        );
+
+        AssertBuiltInTypeTaken(exception, typeof(SimpleTask), AltinnTaskTypes.Pdf, nameof(PdfServiceTask));
+    }
+
+    [Fact]
+    public async Task StartAsync_AppServiceTaskWithABuiltInProcessTaskType_FailsValidationWithoutElementAdvice()
+    {
+        // The lookup takes service tasks first, so the app's task would take over every data task. Advice to change
+        // the data tasks to <bpmn:serviceTask> elements would complete that.
+        var exception = await Validate(
+            s =>
+            {
+                s.AddSingleton<IProcessTask>(new DataProcessTask());
+                s.AddSingleton<IServiceTask>(new SimpleTask(AltinnTaskTypes.Data));
+            },
+            ProcessTestUtils.SetupProcessReader("simple-linear.bpmn")
+        );
+
+        AssertBuiltInTypeTaken(exception, typeof(SimpleTask), AltinnTaskTypes.Data, nameof(DataProcessTask));
+        Assert.DoesNotContain("<bpmn:serviceTask>", exception.Message);
+    }
+
+    [Fact]
+    public async Task StartAsync_AppProcessTaskWithABuiltInServiceTaskType_FailsValidation()
+    {
+        // The lookup takes service tasks first, so the app's task would never run.
+        var exception = await Validate(
+            s =>
+            {
+                s.AddSingleton<IServiceTask>(Uninitialized<EFormidlingServiceTask>());
+                s.AddSingleton<IProcessTask>(new TestTask(AltinnTaskTypes.EFormidling));
+            },
+            EmptyProcess()
+        );
+
+        AssertBuiltInTypeTaken(
+            exception,
+            typeof(TestTask),
+            AltinnTaskTypes.EFormidling,
+            nameof(EFormidlingServiceTask)
+        );
+    }
+
+    [Fact]
+    public async Task StartAsync_AppProcessTaskWithABuiltInProcessTaskType_IsValidatedInItsPlace()
+    {
+        var contexts = new List<ProcessTaskValidationContext>();
+
+        var exception = await Validate(
+            s =>
+            {
+                s.AddSingleton<IProcessTask>(new DataProcessTask());
+                s.AddSingleton<IProcessTask>(
+                    new TestTask(
+                        AltinnTaskTypes.Data,
+                        context =>
+                        {
+                            contexts.Add(context);
+                            return [];
+                        }
+                    )
+                );
+            },
+            ProcessTestUtils.SetupProcessReader("simple-linear.bpmn")
+        );
+
+        Assert.Null(exception);
+        Assert.Contains(contexts, context => context.TaskId == "Task1");
+    }
+
+    [Fact]
+    public async Task StartAsync_AppTaskWithoutAType_DoesNotFailTheBuiltInTypeCheck()
+    {
+        // An app task whose Type is null, such as one read from a missing setting, answers to no BPMN task. The
+        // validation must not stop startup with an exception that names no task.
+        ServiceCollection services = CreateServices(ProcessTestUtils.SetupProcessReader("simple-linear.bpmn"));
+        services.AddSingleton<IServiceTask>(Uninitialized<PdfServiceTask>());
+        services.AddSingleton<IServiceTask>(new UntypedAppTask());
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        var service = new ProcessTaskConfigurationValidationService(
+            provider.GetRequiredService<IServiceScopeFactory>(),
+            services,
+            NullLogger<ProcessTaskConfigurationValidationService>.Instance
+        );
+
+        Exception? exception = await Record.ExceptionAsync(() => service.StartAsync(CancellationToken.None));
+
+        Assert.True(
+            exception is null or ApplicationConfigException,
+            $"Expected startup to pass or report a finding, but got {exception}"
+        );
+    }
+
+#nullable disable
+    private sealed class UntypedAppTask : IServiceTask
+    {
+        public string Type => null;
+
+        public void DefineExecute(PipelineBuilder.ServiceTask pipeline) =>
+            pipeline.Stage(_ => Task.FromResult(ServiceTaskResult.Completed()));
+    }
+
+#nullable restore
+
+    [Fact]
+    public async Task StartAsync_ReportedAppTaskThatEqualsTheBuiltIn_KeepsTheBuiltInInTheLookup()
+    {
+        // Only the reported app task leaves the lookup. One whose Equals compares task types takes the built-in
+        // service task with it, and the pdf <bpmn:serviceTask> is then reported as the wrong element.
+        var exception = await Validate(
+            s =>
+            {
+                s.AddSingleton<IServiceTask>(Uninitialized<PdfServiceTask>());
+                s.AddSingleton<IProcessTask>(new EqualByTypeTask(AltinnTaskTypes.Pdf));
+            },
+            ProcessTestUtils.SetupProcessReader("pdf-service-task.bpmn")
+        );
+
+        AssertBuiltInTypeTaken(exception, typeof(EqualByTypeTask), AltinnTaskTypes.Pdf, nameof(PdfServiceTask));
+        Assert.DoesNotContain("which is not a service task", exception.Message);
+    }
+
+    private sealed class EqualByTypeTask(string type) : IProcessTask
+    {
+        public string Type => type;
+
+        public override bool Equals(object? obj) => obj is IProcessTask other && other.Type == Type;
+
+        public override int GetHashCode() => StringComparer.Ordinal.GetHashCode(Type);
+    }
+
+    [Fact]
+    public async Task StartAsync_ReportedAppTaskThatWrapsTheBuiltIn_KeepsTheBuiltInInTheLookup()
+    {
+        // A wrapper that hands Equals and GetHashCode to the built-in task matches it in any hash set that compares
+        // by equality, and the pdf task would then be reported as having no implementation at all.
+        var builtIn = Uninitialized<PdfServiceTask>();
+        var exception = await Validate(
+            s =>
+            {
+                s.AddSingleton<IServiceTask>(builtIn);
+                s.AddSingleton<IServiceTask>(new WrappingTask(builtIn));
+            },
+            ProcessTestUtils.SetupProcessReader("pdf-service-task.bpmn")
+        );
+
+        AssertBuiltInTypeTaken(exception, typeof(WrappingTask), AltinnTaskTypes.Pdf, nameof(PdfServiceTask));
+        Assert.DoesNotContain("no registered implementation answers to", exception.Message);
+    }
+
+    private sealed class WrappingTask(IServiceTask inner) : IServiceTask
+    {
+        public string Type => inner.Type;
+
+        public void DefineExecute(PipelineBuilder.ServiceTask pipeline) => inner.DefineExecute(pipeline);
+
+        public override bool Equals(object? obj) => ReferenceEquals(obj, this) || inner.Equals(obj);
+
+        public override int GetHashCode() => inner.GetHashCode();
+    }
+
+    private static IProcessReader EmptyProcess()
+    {
+        var reader = new Mock<IProcessReader>();
+        reader.Setup(r => r.GetProcessTasks()).Returns([]);
+        reader.Setup(r => r.GetExclusiveGateways()).Returns([]);
+        return reader.Object;
+    }
+
+    private static void AssertBuiltInTypeTaken(
+        [NotNull] ApplicationConfigException? exception,
+        Type appTask,
+        string taskType,
+        string builtInTask
+    )
+    {
+        Assert.NotNull(exception);
+        Assert.Contains(
+            $"{appTask.FullName} has task type '{taskType}', which belongs to the built-in {builtInTask}.",
+            exception.Message
+        );
+        Assert.Contains(
+            "A built-in task cannot be replaced. Give the task its own type and use that type in process.bpmn.",
+            exception.Message
+        );
+    }
 
     private sealed class OtherSimpleTask(string type) : IServiceTask
     {
         public string Type => type;
 
-        public ServiceTaskPipeline DefineExecute(PipelineBuilder pipeline) => pipeline.Finally(Execute);
+        public void DefineExecute(PipelineBuilder.ServiceTask pipeline) => pipeline.Stage(Execute);
 
         public Task<ServiceTaskResult> Execute(StageContext context) =>
             throw new InvalidOperationException("Validation must not execute the task.");
@@ -1012,7 +1039,7 @@ public class ProcessTaskConfigurationValidationServiceTests
     {
         public string Type => type;
 
-        public ServiceTaskPipeline DefineExecute(PipelineBuilder pipeline) => pipeline.Finally(Execute);
+        public void DefineExecute(PipelineBuilder.ServiceTask pipeline) => pipeline.Stage(Execute);
 
         public Task<ServiceTaskResult> Execute(StageContext context) =>
             throw new InvalidOperationException("Validation must not execute the task.");

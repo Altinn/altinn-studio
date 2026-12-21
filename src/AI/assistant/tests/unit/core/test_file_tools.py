@@ -1,10 +1,4 @@
-"""Tests for the CC-style file tools: read_file / edit_file / write_file /
-discard_file_changes.
-
-These tools operate on a real filesystem (tmp_path) — that's the point.
-Each test gets its own tmp_path so they don't interfere.  The tests of
-discard_file_changes use a real repository.
-"""
+"""Tests for the file tools read_file, edit_file, write_file and discard_file_changes, on a real filesystem."""
 
 from __future__ import annotations
 
@@ -20,6 +14,7 @@ from agents.core import (
     ReadFileTool,
     WriteFileTool,
 )
+from agents.services.git import git_ops
 
 from .git_repo import create_committed_repo, git
 
@@ -303,6 +298,19 @@ class TestWriteFile:
         assert not result.is_error
         assert (tmp_path / "f.txt").read_text() == "new"
 
+    @pytest.mark.parametrize("path", [".git/config", ".GIT/config", ".git/hooks/pre-commit", "linked/config"])
+    async def test_refuses_the_git_folder(self, tmp_path: Path, path: str):
+        repo = create_committed_repo(tmp_path, {"App/a.json": "{}\n"})
+        (repo / "linked").symlink_to(repo / ".git")
+        config = (repo / ".git" / "config").read_text(encoding="utf-8")
+        tool = WriteFileTool()
+
+        result = await tool.run(tool.input_schema.model_validate({"path": path, "content": "x"}), _ctx(repo))
+
+        assert result.is_error
+        assert "not allowed" in result.content
+        assert (repo / ".git" / "config").read_text(encoding="utf-8") == config
+
     async def test_refuses_to_replace_a_file_read_only_in_part(self, tmp_path: Path):
         text = _text_resource_file(2_000)
         (tmp_path / "resource.nn.json").write_text(text, encoding="utf-8")
@@ -475,7 +483,7 @@ class TestDiscardInARepository:
 
         result = await self._discard(ctx, "App/old.json")
 
-        assert result.content == "Reset App/old.json to HEAD."
+        assert result.content == "Reset App/old.json to the user's version."
         assert (repo / "App/old.json").read_text(encoding="utf-8") == '{"old": true}'
         # Only the named file is dropped from tracking — the other survives.
         assert ctx.extras["changed_files"] == {"App/other.json"}
@@ -546,6 +554,63 @@ class TestDiscardInARepository:
 
         assert result.is_error
         assert "did not match" in result.content
+
+
+class TestDiscardAfterASave:
+    """A discard saves the user's version, so that the change set does not carry the discarded version."""
+
+    def _repo(self, tmp_path: Path) -> Path:
+        return create_committed_repo(tmp_path / "app", {"App/old.json": '{"old": true}', "App/other.json": "{}"})
+
+    def _ctx(self, repo: Path) -> LoopContext:
+        ctx = _ctx(repo)
+        ctx.start_commit = git(repo, "rev-parse", "HEAD")
+        return ctx
+
+    async def _discard(self, ctx: LoopContext, path: str):
+        tool = DiscardFileChangesTool()
+        return await tool.run(tool.input_schema.model_validate({"path": path}), ctx)
+
+    @pytest.mark.parametrize("path", ["App/old.json", "./App/old.json", "App//old.json"])
+    async def test_a_saved_file_of_the_user_goes_back_to_the_user_version(self, tmp_path: Path, path: str):
+        repo = self._repo(tmp_path)
+        ctx = self._ctx(repo)
+        (repo / "App/old.json").write_text('{"old": false}', encoding="utf-8")
+        git_ops.save(str(repo), "edit")
+
+        result = await self._discard(ctx, path)
+
+        assert not result.is_error, result.content
+        assert (repo / "App/old.json").read_text(encoding="utf-8") == '{"old": true}'
+        assert git_ops.change_set(str(repo), ctx.start_commit_or_head) == []
+        assert git_ops.uncommitted_files(str(repo)) == []
+
+    async def test_a_saved_new_file_is_deleted_from_the_save(self, tmp_path: Path):
+        repo = self._repo(tmp_path)
+        ctx = self._ctx(repo)
+        (repo / "App/new.json").write_text("{}", encoding="utf-8")
+        git_ops.save(str(repo), "add")
+
+        result = await self._discard(ctx, "App/new.json")
+
+        assert not result.is_error, result.content
+        assert not (repo / "App/new.json").exists()
+        assert git_ops.change_set(str(repo), ctx.start_commit_or_head) == []
+        assert git_ops.uncommitted_files(str(repo)) == []
+
+    async def test_an_edit_of_another_file_stays_unsaved(self, tmp_path: Path):
+        repo = self._repo(tmp_path)
+        ctx = self._ctx(repo)
+        (repo / "App/old.json").write_text('{"old": false}', encoding="utf-8")
+        git_ops.save(str(repo), "edit")
+        (repo / "App/other.json").write_text('{"edited": true}', encoding="utf-8")
+        git(repo, "add", "App/other.json")
+
+        await self._discard(ctx, "App/old.json")
+
+        assert git_ops.change_set(str(repo), ctx.start_commit_or_head) == []
+        assert git_ops.uncommitted_files(str(repo)) == ["App/other.json"]
+        assert (repo / "App/other.json").read_text(encoding="utf-8") == '{"edited": true}'
 
 
 SETTINGS = """{

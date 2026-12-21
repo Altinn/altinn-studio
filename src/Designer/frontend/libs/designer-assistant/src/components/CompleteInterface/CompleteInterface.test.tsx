@@ -32,6 +32,13 @@ describe('CompleteInterface', () => {
     expect(heading).toBeInTheDocument();
   });
 
+  it('should link to the assistant documentation', () => {
+    renderCompleteInterface();
+    const docsLink = screen.getByRole('link', { name: mockTexts.privacyNoticeLink });
+
+    expect(docsLink).toHaveAttribute('href', assistantDocsUrl);
+  });
+
   it('should render the tool mode toggle group', () => {
     renderCompleteInterface();
     const previewToggle = screen.getByRole('radio', { name: mockTexts.preview });
@@ -122,6 +129,24 @@ describe('CompleteInterface', () => {
     },
   );
 
+  it.each(['disconnected', 'error'] as const)(
+    'should say that the connection is lost when the connection status is %s',
+    (connectionStatus) => {
+      renderCompleteInterface({ connectionStatus });
+
+      expect(screen.getByText(mockTexts.connectionLost)).toBeInTheDocument();
+    },
+  );
+
+  it.each(['connected', 'connecting'] as const)(
+    'should not say that the connection is lost when the connection status is %s',
+    (connectionStatus) => {
+      renderCompleteInterface({ connectionStatus });
+
+      expect(screen.queryByText(mockTexts.connectionLost)).not.toBeInTheDocument();
+    },
+  );
+
   it('should render tool column with preview placeholder', () => {
     renderCompleteInterface();
     const previewPlaceholder = screen.getByText('Preview placeholder');
@@ -135,7 +160,7 @@ describe('CompleteInterface', () => {
       messages: mockMessages,
       activeThreadId: '1',
       workflowStatusByThread: {
-        '1': { isActive: true, sessionId: '1', message: loadingBubbleMessage },
+        '1': { isActive: true, steps: [{ id: 'a', message: loadingBubbleMessage, offsetMs: 0 }] },
       },
     });
 
@@ -148,7 +173,7 @@ describe('CompleteInterface', () => {
       messages: mockMessages,
       activeThreadId: '1',
       workflowStatusByThread: {
-        '2': { isActive: true, sessionId: '2', message: loadingBubbleMessage },
+        '2': { isActive: true, steps: [{ id: 'a', message: loadingBubbleMessage, offsetMs: 0 }] },
       },
     });
 
@@ -156,8 +181,11 @@ describe('CompleteInterface', () => {
   });
 });
 
+const assistantDocsUrl = 'https://docs.altinn.studio/assistant/';
+
 const defaultProps: CompleteInterfaceProps = {
   texts: mockTexts,
+  assistantDocsUrl,
   onSubmitMessage,
   onSelectThread,
   chatThreads: mockChatThreads,

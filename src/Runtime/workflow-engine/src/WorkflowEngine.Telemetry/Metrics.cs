@@ -168,15 +168,6 @@ public static class Metrics
     );
 
     /// <summary>
-    /// Counter of unsuccessful terminal workflows marked <c>Abandoned</c> (failure written off by a caller).
-    /// </summary>
-    public static readonly Counter<long> WorkflowsAbandoned = Meter.CreateCounter<long>(
-        "altinn.workflow_engine.workflow.execution.abandoned",
-        unit: "{workflow}",
-        description: "Number of unsuccessful terminal workflows whose failure was written off by a caller"
-    );
-
-    /// <summary>
     /// Counter of parked workflows (<c>Requeued</c> or <c>Waiting</c>) whose pending backoff was cleared
     /// by a caller asking for an immediate re-check. For a <c>Waiting</c> step this is the push signal
     /// that accelerates a poll; it is an optimization, never load-bearing for correctness.
@@ -206,12 +197,13 @@ public static class Metrics
     );
 
     /// <summary>
-    /// Counter of in-flight workflows this host gave up processing because their lease was reclaimed by another host.
+    /// Counter of claimed workflows this host gave up processing because it no longer held their lease, whether it found
+    /// that out before it loaded them, at a heartbeat or at a write-back.
     /// </summary>
     public static readonly Counter<long> WorkflowsLeaseLost = Meter.CreateCounter<long>(
         "altinn.workflow_engine.workflow.execution.lease_lost",
         unit: "{workflow}",
-        description: "Number of in-flight workflows this host gave up processing because their lease was reclaimed by another host"
+        description: "Number of claimed workflows this host gave up processing because it no longer held their lease"
     );
 
     /// <summary>
@@ -400,6 +392,42 @@ public static class Metrics
         "altinn.workflow_engine.mailbox.rendezvous.violations",
         unit: "{violation}",
         description: "Number of receive workflows the rendezvous could not answer for, tagged by the state that could not be answered"
+    );
+
+    /// <summary>
+    /// The collection event streams this process serves.
+    /// </summary>
+    public static readonly UpDownCounter<long> CollectionEventStreams = Meter.CreateUpDownCounter<long>(
+        "altinn.workflow_engine.collection_event.streams",
+        unit: "{stream}",
+        description: "Number of collection event streams open on this process"
+    );
+
+    /// <summary>
+    /// One recording per batched read of subscribed collections, failed reads included.
+    /// </summary>
+    public static readonly Histogram<double> CollectionEventReadDuration = Meter.CreateHistogram<double>(
+        "altinn.workflow_engine.collection_event.read.duration",
+        "s",
+        "Seconds one batched read of subscribed collections took, failed reads included"
+    );
+
+    /// <summary>
+    /// Collections read by the batched reads that succeeded.
+    /// </summary>
+    public static readonly Counter<long> CollectionEventCollectionsRead = Meter.CreateCounter<long>(
+        "altinn.workflow_engine.collection_event.read.collections",
+        unit: "{collection}",
+        description: "Number of subscribed collections read by successful batched reads"
+    );
+
+    /// <summary>
+    /// Notifications this process's <c>LISTEN</c> connection received, tagged by channel.
+    /// </summary>
+    public static readonly Counter<long> DatabaseNotificationsReceived = Meter.CreateCounter<long>(
+        "altinn.workflow_engine.notification.received",
+        unit: "{notification}",
+        description: "Number of PostgreSQL notifications the LISTEN connection received, tagged by channel"
     );
 
     /// <summary>
@@ -659,6 +687,20 @@ public static class Metrics
         unit: "{workflow}"
     );
 
+    private static Measurement<long>[] _workflowCounts = [];
+
+    /// <summary>
+    /// Gauge of the incomplete and failed workflows, per namespace (<c>altinn.workflow_engine.namespace</c>) and status
+    /// (<c>altinn.workflow_engine.workflow.status</c>), with <c>scheduled</c> split from <c>enqueued</c>.
+    /// </summary>
+    /// <remarks>One series per namespace and status; the workflow count collector bounds the namespaces.</remarks>
+    public static readonly ObservableGauge<long> WorkflowCount = Meter.CreateObservableGauge(
+        "altinn.workflow_engine.workflow.count",
+        static () => _workflowCounts,
+        unit: "{workflow}",
+        description: "Number of incomplete and failed workflows, per namespace and status"
+    );
+
     private static long _overdueOpenMailboxesCount;
 
     /// <summary>
@@ -849,6 +891,19 @@ public static class Metrics
     /// Sets the value reported by <see cref="FinishedWorkflows"/>.
     /// </summary>
     public static void SetFinishedWorkflowsCount(long count) => _finishedWorkflowsCount = count;
+
+    /// <summary>
+    /// Replaces every series <see cref="WorkflowCount"/> reports: a series left out of
+    /// <paramref name="counts"/> is no longer reported.
+    /// </summary>
+    public static void SetWorkflowCounts(IEnumerable<(string Namespace, string Status, long Count)> counts) =>
+        _workflowCounts = [
+            .. counts.Select(c => new Measurement<long>(
+                c.Count,
+                new KeyValuePair<string, object?>(TelemetryAttributes.Namespace, c.Namespace),
+                new KeyValuePair<string, object?>(TelemetryAttributes.WorkflowStatus, c.Status)
+            )),
+        ];
 
     /// <summary>Sets the value reported by <see cref="OverdueOpenMailboxes"/>.</summary>
     public static void SetOverdueOpenMailboxesCount(long count) => _overdueOpenMailboxesCount = count;

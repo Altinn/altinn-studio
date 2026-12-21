@@ -37,11 +37,11 @@ internal sealed class EngineApiDocsOperationTransformer : IOpenApiOperationTrans
         ["GetWorkflowDependencyGraph"] = "dependency-graphs",
         ["CancelWorkflow"] = "immediate-vs-distributed-cancellation",
         ["ResumeWorkflow"] = "resume",
-        ["AbandonWorkflow"] = "abandon",
         ["NudgeWorkflow"] = "nudge",
         ["FailWorkflow"] = "fail",
         ["ListCollections"] = "list-collections",
         ["GetCollection"] = "get-collection",
+        ["StreamCollectionEvents"] = "collection-events",
         ["ListNamespaceThrottles"] = "list-namespace-throttles",
         ["GetNamespaceThrottle"] = "get-namespace-throttle",
         ["TripNamespaceThrottle"] = "force-trip-throttle",
@@ -80,13 +80,20 @@ internal sealed class EngineApiDocsOperationTransformer : IOpenApiOperationTrans
             + "collection row are reported in unmatchedKeys.",
         ["failures"] =
             "Discover mode: only collections containing at least one failed workflow (Failed, Canceled, "
-            + "DependencyFailed; Abandoned never matches). 'Primary' restricts to failed primary workflows, "
-            + "'Auxiliary' to failed auxiliary workflows, 'Any' takes both roles. Case-insensitive; an "
-            + "unrecognized value returns 400.",
+            + "DependencyFailed). 'Primary' restricts to failed primary workflows, 'Auxiliary' to failed "
+            + "auxiliary workflows, 'Any' takes both roles. Case-insensitive; an unrecognized value returns 400.",
         ["cursor"] =
             "Pagination cursor — pass the nextCursor from the previous response to fetch the next page. "
             + "Not valid together with key.",
         ["pageSize"] = "Items per page (default 25, clamped to 1–100). Ignored in annotate (key) mode.",
+    };
+
+    private static readonly Dictionary<string, string> _collectionEventsParamDescriptions = new()
+    {
+        ["until"] =
+            "'Settled' ends the stream after the first snapshot in which the collection has a head and every head is "
+            + "terminal (Waiting and Held are not). Case-insensitive; an unrecognized value returns 400. Without it, "
+            + "only the client, the collection's deletion or the replica's shutdown ends the stream.",
     };
 
     public Task TransformAsync(
@@ -128,6 +135,13 @@ internal sealed class EngineApiDocsOperationTransformer : IOpenApiOperationTrans
                 operation,
                 _listCollectionParamDescriptions,
                 new() { ["failures"] = EnumSchema<CollectionFailureFilter>() }
+            );
+
+        if (operationId == "StreamCollectionEvents")
+            ApplyParameterDocs(
+                operation,
+                _collectionEventsParamDescriptions,
+                new() { ["until"] = EnumSchema<CollectionEventsUntil>() }
             );
 
         return Task.CompletedTask;

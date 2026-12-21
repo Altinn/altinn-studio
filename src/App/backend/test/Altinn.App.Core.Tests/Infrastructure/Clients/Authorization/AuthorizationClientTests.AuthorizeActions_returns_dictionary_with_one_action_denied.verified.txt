@@ -1,11 +1,11 @@
 ﻿{
   Activities: [
     {
-      Name: Authorization.Client.AuthorizeActions,
+      Name: authorization.request_action_decisions,
       IdFormat: W3C,
       Tags: [
         {
-          instance.guid: Guid_1
+          altinn.instance.guid: Guid_1
         }
       ],
       HasParent: false

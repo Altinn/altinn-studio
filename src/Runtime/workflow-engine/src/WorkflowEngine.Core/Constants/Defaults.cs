@@ -13,6 +13,7 @@ internal static class Defaults
         MaxStepsPerWorkflow = 50,
         MaxLabels = 50,
         MetricsCollectionInterval = TimeSpan.FromSeconds(5),
+        WorkflowCountCollectionInterval = TimeSpan.FromSeconds(15),
         DefaultStepCommandTimeout = TimeSpan.FromSeconds(100),
         MaxStepCommandTimeout = TimeSpan.FromHours(2),
         DefaultStepWaitBudget = TimeSpan.FromDays(1),
@@ -72,6 +73,12 @@ internal static class Defaults
                 MaxQueueSize = 10_000,
                 FlushConcurrency = 2,
             },
+        },
+        CollectionEvents = new CollectionEventSettings
+        {
+            MaxBatchSize = 100,
+            SweepInterval = TimeSpan.FromSeconds(5),
+            MaxStreams = 5_000,
         },
         Retention = new RetentionSettings
         {

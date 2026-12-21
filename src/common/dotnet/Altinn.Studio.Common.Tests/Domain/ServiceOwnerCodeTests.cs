@@ -8,37 +8,20 @@ using Assert = Xunit.Assert;
 
 public sealed class ServiceOwnerCodeTests
 {
+    public static TheoryData<string, bool> Codes() => SharedCases.Read("service-owner-codes.json");
+
     [Theory]
-    [InlineData("ttd", true)]
-    [InlineData("a", true)]
-    [InlineData("1org", true)]
-    [InlineData("nav2", true)]
-    [InlineData("TTD", false)]
-    [InlineData("Ttd", false)]
-    [InlineData("org-1", false)]
-    [InlineData("org_x", false)]
-    [InlineData("org.y", false)]
-    [InlineData("org/x", false)]
-    [InlineData("org x", false)]
-    [InlineData("ørg", false)]
-    [InlineData("ttd\n", false)]
-    [InlineData("", false)]
-    [InlineData(null, false)]
-    public void TryParse_AcceptsLowerCaseLettersAndDigits(string? value, bool valid)
+    [MemberData(nameof(Codes))]
+    public void TryParse_FollowsTheSharedCases(string value, bool valid)
     {
         Assert.Equal(valid, ServiceOwnerCode.TryParse(value, out ServiceOwnerCode code));
         Assert.Equal(valid ? value : string.Empty, code.ToString());
-        if (valid)
-        {
-            Assert.Equal(value, code.Value);
-        }
     }
 
     [Fact]
-    public void TryParse_AllowsUpTo40Characters()
+    public void TryParse_RefusesNull()
     {
-        Assert.True(ServiceOwnerCode.TryParse(new string('a', 40), out _));
-        Assert.False(ServiceOwnerCode.TryParse(new string('a', 41), out _));
+        Assert.False(ServiceOwnerCode.TryParse(null, out _));
     }
 
     [Fact]

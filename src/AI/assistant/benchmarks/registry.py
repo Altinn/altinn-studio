@@ -9,7 +9,7 @@ from .app_templates import template_ids
 
 DATASETS_DIR = Path(__file__).parent / "datasets"
 
-# prompt: one message. decision: the request gate. generation: a replayed trace. planner: a file. e2e: tools run.
+# prompt: one message, which nothing runs. decision: the request gate. generation: a replayed trace. planner: a file. e2e: tools run.
 KINDS = ("prompt", "decision", "generation", "planner", "e2e")
 
 STATUSES = ("live", "retired", "orphan")
@@ -58,9 +58,9 @@ class Eval:
         parts = [self.summary.strip()]
 
         claims = manifest.for_eval(self.name)
-        pinned = [b for b in claims if b.is_pinned]
-        if pinned:
-            held = "; ".join(f"{b.text} ({b.evaluator})" for b in pinned)
+        tested = [b for b in claims if b.is_tested]
+        if tested:
+            held = "; ".join(f"{b.text} ({b.evaluator})" for b in tested)
             parts.append(f"Holds: {held}.")
         elif claims:
             parts.append(f"Declared by {claims[0].id}, which nothing scores yet, so runs here prove nothing.")
@@ -115,17 +115,6 @@ EVALS = (
         ),
     ),
     Eval(
-        name="Planner/intake",
-        kind="prompt",
-        file="planner_intake.jsonl",
-        prompt="intake_planning",
-        summary=(
-            "The intake node classifies a request before anything else runs, so a wrong "
-            "task_type sends the whole workflow down the wrong path. Scored on the intent "
-            "family rather than the exact string, because task_type is open-ended."
-        ),
-    ),
-    Eval(
         name="Planner/spec",
         kind="planner",
         file="planner_spec.jsonl",
@@ -147,7 +136,7 @@ EVALS = (
             app_template=template,
             summary=(
                 f"The assistant builds an app on a new copy of the {template} app template. The only eval that "
-                "runs tools and pushes a branch. The scores read the committed app: one score for each skill."
+                "runs tools. The scores read the app with the saved changes: one score for each skill."
             ),
         )
         for template in template_ids()

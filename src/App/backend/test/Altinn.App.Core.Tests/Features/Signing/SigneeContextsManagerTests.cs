@@ -14,6 +14,7 @@ using Altinn.Platform.Register.Models;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Testing;
 using Moq;
 using EmailModel = Altinn.App.Core.Features.Signing.Email;
 using InternalOrganizationSignee = Altinn.App.Core.Features.Signing.Models.Signee.OrganizationSignee;
@@ -220,6 +221,94 @@ public sealed class SigneeContextsManagerTests : IDisposable
         Assert.Equal("person2@example.com", secondContext.CommunicationConfig.Notification.Email.EmailAddress);
         Assert.NotNull(secondContext.CommunicationConfig.Notification.Sms);
         Assert.Equal("22222222", secondContext.CommunicationConfig.Notification.Sms.MobileNumber);
+    }
+
+    [Fact]
+    public async Task GenerateSigneeContexts_LogsTheTaskInstanceCountAndPartiesButNoSignee()
+    {
+        var logger = new FakeLogger<SigneeContextsManager>();
+        var manager = new SigneeContextsManager(
+            _altinnPartyClient.Object,
+            _appImplementationFactory,
+            _appMetadata.Object,
+            logger
+        );
+        var instance = new Instance
+        {
+            Id = "50000/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+            Process = new ProcessState { CurrentTask = new ProcessElementInfo { ElementId = "Task_1" } },
+        };
+        var instanceMutator = new Mock<IInstanceDataMutator>();
+        instanceMutator.Setup(x => x.Instance).Returns(instance);
+        _altinnPartyClient
+            .Setup(x =>
+                x.LookupParty(
+                    It.IsAny<PartyLookup>(),
+                    It.IsAny<StorageAuthenticationMethod?>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(
+                (PartyLookup lookup, StorageAuthenticationMethod? _, CancellationToken _) =>
+                    lookup.Ssn is not null
+                        ? new Party
+                        {
+                            PartyId = 50001,
+                            SSN = lookup.Ssn,
+                            Name = "Test Person",
+                            Person = new Person { SSN = lookup.Ssn, Name = "Test Person" },
+                        }
+                        : new Party
+                        {
+                            PartyId = 50002,
+                            OrgNumber = lookup.OrgNo,
+                            Name = "Test Organization",
+                            Organization = new Organization { OrgNumber = lookup.OrgNo, Name = "Test Organization" },
+                        }
+            );
+        _signeeProvider.Setup(x => x.Id).Returns("testProvider");
+        _signeeProvider
+            .Setup(x => x.GetSignees(It.IsAny<GetSigneesParameters>()))
+            .ReturnsAsync(
+                new SigneeProviderResult
+                {
+                    Signees =
+                    [
+                        new ProvidedPerson { SocialSecurityNumber = "12345678901", FullName = "Person One" },
+                        new ProvidedOrganization { OrganizationNumber = "310000001", Name = "Test Organization" },
+                    ],
+                }
+            );
+
+        await manager.GenerateSigneeContexts(
+            instanceMutator.Object,
+            new AltinnSignatureConfiguration
+            {
+                SigneeProviderId = "testProvider",
+                SigneeStatesDataTypeId = SigneeStatesDataTypeId,
+            },
+            CancellationToken.None
+        );
+
+        IReadOnlyList<FakeLogRecord> records = logger.Collector.GetSnapshot();
+        Assert.Contains(
+            records,
+            r =>
+                r.Message
+                == "Assigning 2 signees to task Task_1 of instance 50000/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa."
+        );
+        Assert.Contains(records, r => r.Message == "Signee parties for task Task_1: 50001, 50002");
+        foreach (FakeLogRecord record in records)
+        {
+            Assert.DoesNotContain("12345678901", record.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain("Person One", record.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain("Test Person", record.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain("Test Organization", record.Message, StringComparison.Ordinal);
+            foreach (KeyValuePair<string, string?> pair in record.StructuredState ?? [])
+            {
+                Assert.DoesNotContain("12345678901", pair.Value ?? "", StringComparison.Ordinal);
+            }
+        }
     }
 
     [Fact]

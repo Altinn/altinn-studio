@@ -74,6 +74,9 @@ export default defineConfig(({ mode }) => {
       // LocalTest, studioctl and CI all expect the dev server on port 8080
       port: 8080,
       strictPort: true,
+      // LocalTest forwards to 127.0.0.1:8080. With the default 'localhost', Vite listens only on ::1
+      // where localhost resolves to IPv6 first, and LocalTest answers 502 for the frontend.
+      host: '127.0.0.1',
       // The app page is served by the app backend (through LocalTest), not by this dev server,
       // and it contains a <base href> pointing at the backend. Asset URLs (e.g. the leaflet
       // icons referenced from CSS and JS) must therefore be absolute, or the browser would

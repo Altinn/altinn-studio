@@ -118,6 +118,7 @@ innloggingsmetode
 innloggingsmetoden
 innsendingsknapp
 innsendingsrett
+innstillingsfiler
 instansier
 instansiering
 instansieringer
@@ -138,8 +139,10 @@ mappesti
 medieposisjon
 medlemsprofil
 meldingsboks
+meldingsressurs
 metadataene
 migreringsverktøyene
+millikjerner
 minimumshøyde
 målgren
 navigasjonsfelt
@@ -215,6 +218,7 @@ sidenavigasjonen
 signatarliste
 signeringsknapp
 signeringsoppgave
+signeringsoppgaven
 signeringsrett
 signeringsrettighet
 signeringsstatus

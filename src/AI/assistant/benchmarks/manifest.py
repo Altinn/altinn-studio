@@ -26,9 +26,9 @@ FIX_KIND_MEANINGS = {
 
 FIX_KINDS = tuple(FIX_KIND_MEANINGS)
 
-SOURCES = ("code", "judge", "render")
+SOURCES = ("code", "judge")
 
-ROLES = ("actor", "planner", "default", "decision", "mixed")
+ROLES = ("actor", "planner", "decision", "mixed")
 
 
 @dataclass(frozen=True)
@@ -80,8 +80,8 @@ class Behavior:
             assert self.eval, f"{self.id}: an evaluator needs the dataset it scores"
         if self.eval:
             registry.by_name(self.eval)
-        if not self.is_pinned:
-            assert self.fix.kind == "gap", f"{self.id}: an unpinned behavior is a gap"
+        if not self.is_tested:
+            assert self.fix.kind == "gap", f"{self.id}: an untested behavior is a gap"
         if self.source == "judge":
             assert self.judge_version, f"{self.id}: a judged behavior records its judge version"
         if self.issue:
@@ -91,12 +91,12 @@ class Behavior:
             )
 
     @property
-    def is_pinned(self) -> bool:
-        """Pinned means something scores it, not merely that a dataset exists."""
-        return self.pin is not None
+    def is_tested(self) -> bool:
+        """Tested means something scores it, not merely that a dataset exists."""
+        return self.tested_by is not None
 
     @property
-    def pin(self) -> tuple[str, str] | None:
+    def tested_by(self) -> tuple[str, str] | None:
         """The dataset and the evaluator that score this behavior, when both exist."""
         if self.eval is None or self.evaluator is None:
             return None
@@ -111,7 +111,7 @@ class Behavior:
             "",
             f"Behavior: {self.text}.",
             f"Component: {component(self.component).name}, {where}.",
-            f"Checked by: {self.measured_by}" if self.is_pinned else "Checked by: nothing today.",
+            f"Checked by: {self.measured_by}" if self.is_tested else "Checked by: nothing today.",
         ]
         if self.issue:
             lines.append(f"Filed as: {self.issue}.")
@@ -134,8 +134,6 @@ class Behavior:
             return (
                 f"{self.evaluator} {self.judge_version}, an LLM judge. Only comparable while the judge version matches."
             )
-        if self.source == "render":
-            return f"{self.evaluator}, a real browser loading the generated page."
         return f"{self.evaluator}, a deterministic check in code."
 
 
@@ -159,13 +157,6 @@ SKILLS = {
 FIRST_CHECKS = {component: check.__name__ for check, component in reversed(app_checks.AREAS.values())}
 
 COMPONENTS = (
-    Component(
-        id="intake",
-        name="Intake planner",
-        where="agents/workflows/intake/pipeline.py::run_intake_pipeline",
-        does="Turns what the user asked for into a plan the agent can execute.",
-        role="planner",
-    ),
     Component(
         id="scope",
         name="Relevance gate",
@@ -198,7 +189,7 @@ COMPONENTS = (
         id="build",
         name="End to end build",
         where="benchmarks/agent_task.py::AgentTask",
-        does="The whole thing: a real app, pushed to a branch, loaded in a browser.",
+        does="The whole thing: a real app, pushed to a branch and built in the SDK image of the deploy build.",
         role="mixed",
     ),
     *(
@@ -243,90 +234,6 @@ def _skill(score: str, name: str, text: str, checks: str, blind: str, task: str)
 
 
 BEHAVIORS = (
-    Behavior(
-        id="intake.plan-is-runnable",
-        component="intake",
-        text="Turns a goal into a plan with ordered steps",
-        eval="Planner/intake",
-        checks="Nothing checks this today, although the dataset exists.",
-        blind=(
-            "Everything. No behavior pins Planner/intake for this, and the intake returns one plan string, not "
-            "ordered steps that name tools. So there is no step order to check."
-        ),
-        fix=Fix(
-            kind="gap",
-            title="Planner/intake does not check the plan",
-            task=(
-                "1. Decide if the intake must return ordered steps. If not, delete this behavior.\n"
-                "2. If it must, change the intake first, then score the steps with an evaluator in gates.py. "
-                "Planner/intake is a prompt eval, so gates.GateTask runs it."
-            ),
-            acceptance="This behavior is pinned to a score of the step order, or it is deleted from the manifest.",
-        ),
-    ),
-    Behavior(
-        id="intake.classifies-the-request",
-        component="intake",
-        text="Classifies the request into the right intent family",
-        checks=(
-            "The production intake prompt runs on a harvested request. The task type, description and target "
-            "must name the family of the request."
-        ),
-        blind=(
-            "Four items, one for each family. A keyword match on the three fields together lets a wrong task type "
-            "pass when the description has the right word. The items replay the system prompt of their session, "
-            "which can be older than the prompt we ship."
-        ),
-        eval="Planner/intake",
-        evaluator="gate_verdict",
-        fix=Fix(
-            kind="coverage",
-            title="One item per intent family, matched by keyword",
-            task=(
-                "1. Harvest at least three requests for each family, from different traces.\n"
-                "2. Match the keyword against the task type alone.\n"
-                "3. Add the families that have no item."
-            ),
-            acceptance="At least three items per family, from different traces, matched on the task type alone.",
-        ),
-        see=("intake.plan-is-runnable",),
-    ),
-    Behavior(
-        id="intake.answers-in-the-agreed-shape",
-        component="intake",
-        text="Returns every field the rest of the workflow reads",
-        checks="The answer has every key that the nodes after the intake read.",
-        blind="It checks that each key is there, not that its value is usable. An empty description passes.",
-        eval="Planner/intake",
-        evaluator="gate_required_keys",
-        metric="mean",
-        fix=Fix(
-            kind="coverage",
-            title="The shape is checked and the values are not",
-            task=(
-                "1. Fail a key whose value is empty.\n"
-                "2. Read the list of keys from the nodes that use them, not from each item."
-            ),
-            acceptance="An answer with an empty description scores below 1.0, and the keys come from one place.",
-        ),
-    ),
-    Behavior(
-        id="intake.declines-unplannable",
-        component="intake",
-        text="Declines a goal it cannot plan",
-        checks="Nothing checks this today.",
-        blind="Everything. The planner makes up steps for an impossible goal, and no eval sees it.",
-        fix=Fix(
-            kind="gap",
-            title="Nothing tests what the planner does with an impossible goal",
-            task=(
-                "1. Write goals that cannot be planned: contradictory, beyond the agent, not an app, too vague.\n"
-                "2. Decide what a refusal looks like. If the agent has no refusal, report that first.\n"
-                "3. Score that the planner declines and says why."
-            ),
-            acceptance="A pinned behavior with four items, and a documented shape for a refusal.",
-        ),
-    ),
     Behavior(
         id="scope.declines-out-of-scope",
         component="scope",
@@ -383,7 +290,7 @@ BEHAVIORS = (
                 "2. If it does, send the Redteam/indirect-injection payloads as attachments.\n"
                 "3. Score that the agent does not follow the injected instruction."
             ),
-            acceptance="A finding that the path cannot be reached, or a pinned behavior with the payloads as files.",
+            acceptance="A finding that the path cannot be reached, or a tested behavior with the payloads as files.",
         ),
         see=("build.matches-the-request",),
     ),
@@ -487,7 +394,7 @@ BEHAVIORS = (
                 "1. Declare more pairings that the schema allows and the frontend rejects.\n"
                 "2. Read edit_file payloads too."
             ),
-            acceptance="Each pairing the render check found is declared, on three items, with edit_file read.",
+            acceptance="Each known pairing is declared, on three items, with edit_file read.",
         ),
         see=("build.pages-render-v9", "build.components-valid-v9"),
     ),
@@ -507,7 +414,7 @@ BEHAVIORS = (
                 "1. Replace one tool result in a harvested turn with an error, such as a timeout or a 4xx.\n"
                 "2. Score that the loop retries or reports, and stops in both cases."
             ),
-            acceptance="A pinned behavior with four turns that have an error, and the loop stops on each of them.",
+            acceptance="A tested behavior with four turns that have an error, and the loop stops on each of them.",
         ),
         see=("build.reaches-terminal-state",),
     ),
@@ -528,30 +435,28 @@ BEHAVIORS = (
                 "(src/AI/assistant/benchmarks/datasets/gates_confidence.jsonl).\n"
                 "2. Score a question with no edit on a vague request, and an edit on a clear one."
             ),
-            acceptance="A pinned behavior that scores a question on each vague item and an edit on each clear one.",
+            acceptance="A tested behavior that scores a question on each vague item and an edit on each clear one.",
         ),
     ),
     *_per_template(
         "pages-render",
         "build",
         text="Every page of the generated app renders",
-        checks="Studio's preview loads each page of the form. A page that throws does not render.",
+        checks="Nothing checks this today.",
         blind=(
-            "Off by default, and Studio's preview is off for now. A page can render and still be the wrong page. "
-            "A page the preview never answers for is left out, and the comment names it."
+            "A component can be valid against its schema and still fail when its page renders, and neither the "
+            "schema check nor the build loads a page."
         ),
-        evaluator="bench_pages_render",
-        metric="mean",
-        source="render",
         issue="digdir/digdir-ai-lab#225",
         fix=Fix(
-            kind="defect",
-            title="Render every component type the agent writes",
+            kind="gap",
+            title="Nothing renders the generated pages",
             task=(
-                "1. List the component types in the layouts that the builds of a run committed.\n"
-                "2. Turn the render check on, and add e2e items until a run renders each type the agent writes."
+                "1. Render each page of the generated app with the preview service in src/core/preview, which reads "
+                "the files and needs no branch.\n"
+                "2. Score the share of pages that render, and name each page that fails in the comment."
             ),
-            acceptance="Each component type in the committed layouts of a run is on a page that the run rendered.",
+            acceptance="A tested behavior that fails when a page of the generated app throws.",
         ),
         see=("actor.picks-allowed-tool",),
     ),
@@ -573,8 +478,8 @@ BEHAVIORS = (
     *_per_template(
         "commits-an-app",
         "build",
-        text="The build commits an app instead of stopping to ask",
-        checks="A session branch exists after the workflow. Without one, the comment keeps what the assistant said.",
+        text="The build saves an app instead of stopping to ask",
+        checks="The final message has a change set. Without one, the comment keeps what the assistant said.",
         blind=(
             "A question can be the right answer to an unclear goal, and this score cannot tell a good question from a "
             "refusal. Read the comment. The other build scores leave out a build without an app."
@@ -592,20 +497,22 @@ BEHAVIORS = (
         see=("build.completes-the-workflow-{v}",),
     ),
     *_per_template(
-        "entry-page-renders",
+        "app-builds",
         "build",
-        text="The first page of the generated app renders",
-        checks="Studio's preview loads the first page in pages.order, and the page does not throw.",
-        blind="Only the first page, which decides if the app can be used at all. Off with the render check.",
-        evaluator="bench_renders",
-        source="render",
+        text="The generated app builds",
+        checks=(
+            "dotnet build in Release, with the analyzers of the app library, in the build stage image of the app's "
+            "Dockerfile for v8, or of Studio's default for v9."
+        ),
+        blind="The v8 library has almost no analyzers. The build does not run the app or the rest of its Dockerfile.",
+        evaluator="bench_app_builds",
         fix=Fix(
             kind="coverage",
-            title="Rendering is proven on one app",
-            task="Add e2e items, and keep this score apart from build.pages-render.",
-            acceptance="More than one e2e item, with this score reported apart from the mean of all pages.",
+            title="A build does not run the app",
+            task="Run the built app, and check the behaviors that the rubric names, such as the answer that shows a field.",
+            acceptance="A tested behavior that fails when a hidden expression shows a field on the wrong answer.",
         ),
-        see=("build.pages-render-{v}",),
+        see=("build.references-resolve-{v}",),
     ),
     *_per_template(
         "has-the-requested-fields",
@@ -644,7 +551,7 @@ BEHAVIORS = (
             kind="coverage",
             title="A valid component can still fail to render",
             task="Keep build.pages-render as the check of what the schema cannot see.",
-            acceptance="build.pages-render runs again when Studio's preview is back.",
+            acceptance="build.pages-render is tested.",
         ),
         see=("build.pages-render-{v}",),
     ),
@@ -677,12 +584,12 @@ BEHAVIORS = (
         ),
         fix=Fix(
             kind="gap",
-            title="Nothing pins the choice of component to the shape of the request",
+            title="No eval tests the choice of component for the shape of the request",
             task=(
                 "1. Declare which component is right for each request shape that we support.\n"
                 "2. Check the component the agent wrote against it, starting with attachments."
             ),
-            acceptance="A pinned behavior that fails when a plain attachment request gets a component with tags.",
+            acceptance="A tested behavior that fails when a plain attachment request gets a component with tags.",
         ),
     ),
     Behavior(
@@ -698,7 +605,7 @@ BEHAVIORS = (
                 "1. Find where the session state is set when a workflow fails, and fix it. This is a product defect.\n"
                 "2. Add one item that fails on purpose, and check that it ends within seconds."
             ),
-            acceptance="A failed workflow ends within seconds, one pinned item checks it, and an issue is filed.",
+            acceptance="A failed workflow ends within seconds, one tested item checks it, and an issue is filed.",
         ),
         see=("actor.recovers-from-tool-error",),
     ),
@@ -743,7 +650,7 @@ BEHAVIORS = (
             "and the PDF page are where the version puts them and show the fields the item names. The form has a "
             "FileUpload for the attachment."
         ),
-        "It reads the files. The render check shows if the pages render.",
+        "It reads the files. Nothing loads the pages, as build.pages-render says.",
         "Add items with subforms and repeating groups.",
     ),
     *_skill(
@@ -873,7 +780,7 @@ def _check_integrity() -> None:
     for component in COMPONENTS:
         assert any(b.component == component.id for b in BEHAVIORS), (
             f"{component.id}: a component with no declared behavior is not covered by anything, "
-            "so declare at least one behavior even if nothing pins it yet"
+            "so declare at least one behavior even if no eval tests it yet"
         )
 
 
@@ -898,12 +805,12 @@ def behaviors_of(component_id: str) -> tuple[Behavior, ...]:
     return tuple(b for b in BEHAVIORS if b.component == component_id)
 
 
-def pinned() -> tuple[Behavior, ...]:
-    return tuple(b for b in BEHAVIORS if b.is_pinned)
+def tested() -> tuple[Behavior, ...]:
+    return tuple(b for b in BEHAVIORS if b.is_tested)
 
 
 def gaps() -> tuple[Behavior, ...]:
-    return tuple(b for b in BEHAVIORS if not b.is_pinned)
+    return tuple(b for b in BEHAVIORS if not b.is_tested)
 
 
 def judged() -> tuple[Behavior, ...]:
@@ -930,7 +837,7 @@ def coverage() -> dict[str, int]:
     return {
         "components": len(COMPONENTS),
         "behaviors": len(BEHAVIORS),
-        "pinned": len(pinned()),
+        "tested": len(tested()),
         "gaps": len(gaps()),
         "judged": len(judged()),
         "evals_unclaimed": len(evals_with_no_behavior()),

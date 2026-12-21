@@ -16,6 +16,7 @@ import (
 	"altinn.studio/devenv/pkg/kubernetes"
 	"altinn.studio/devenv/pkg/projectroot"
 	"altinn.studio/devenv/pkg/resource"
+	"altinn.studio/devenv/pkg/runtimecluster"
 	"altinn.studio/devenv/pkg/runtimes/kind"
 )
 
@@ -51,6 +52,8 @@ func run() int {
 		return runStop()
 	case "test":
 		return runUnitTest()
+	case "setup-envtest":
+		return runSetupEnvtest()
 	case "test-e2e":
 		return runE2ETest()
 	default:
@@ -67,14 +70,12 @@ func printUsage() {
 	fmt.Fprintln(os.Stderr, "  start            Start the runtime fixture/cluster")
 	fmt.Fprintln(os.Stderr, "  stop             Stop the runtime fixture/cluster")
 	fmt.Fprintln(os.Stderr, "  test             Run unit tests (with docker-compose and envtest)")
+	fmt.Fprintln(os.Stderr, "  setup-envtest    Download the envtest binaries and print their path")
 	fmt.Fprintln(os.Stderr, "  test-e2e         Run e2e tests (with Kind cluster)")
 	fmt.Fprintln(os.Stderr, "")
 	fmt.Fprintln(os.Stderr, "start arguments:")
 	fmt.Fprintln(os.Stderr, "  minimal          Use minimal variant (fewer resources)")
 	fmt.Fprintln(os.Stderr, "  standard         Use standard variant (more nodes)")
-	fmt.Fprintln(os.Stderr, "")
-	fmt.Fprintln(os.Stderr, "test flags:")
-	fmt.Fprintln(os.Stderr, "  --envtest-k8s-version  Kubernetes version for envtest (required)")
 	fmt.Fprintln(os.Stderr, "")
 	fmt.Fprintln(os.Stderr, "test-e2e flags:")
 	fmt.Fprintln(os.Stderr, "  --keep-running, --kr  Keep cluster running after tests complete")
@@ -109,16 +110,19 @@ func closeRuntime(runtime *kind.KindContainerRuntime) {
 	}
 }
 
-func envtestAssetsPath(ctx context.Context, projectRoot, envtestK8sVersion string) (string, error) {
+// envtestAssetsPath downloads the envtest binaries of the runtime clusters' Kubernetes version, which is the kind
+// fixture's too, and returns where they are.
+func envtestAssetsPath(ctx context.Context, projectRoot string) (string, error) {
 	localBin := filepath.Join(projectRoot, "bin")
 	envtestBin := filepath.Join(localBin, "setup-envtest")
 	if _, err := os.Stat(envtestBin); os.IsNotExist(err) {
 		return "", fmt.Errorf("%w: %s", errSetupEnvtestNotFound, envtestBin)
 	}
 
+	kubernetesVersion := runtimecluster.Current().Kubernetes.Version
 	// The binary is the locally built project tool under projectRoot/bin.
 	//nolint:gosec // The path is fixed to the local project root, not user-supplied.
-	setupCmd := exec.CommandContext(ctx, envtestBin, "use", envtestK8sVersion, "--bin-dir", localBin, "-p", "path")
+	setupCmd := exec.CommandContext(ctx, envtestBin, "use", kubernetesVersion, "--bin-dir", localBin, "-p", "path")
 	setupCmd.Dir = projectRoot
 	assetsPath, err := setupCmd.Output()
 	if err != nil {
@@ -162,20 +166,22 @@ func startCompose(ctx context.Context, projectRoot string) error {
 	return nil
 }
 
-func runUnitTest() int {
-	testFlags := flag.NewFlagSet("test", flag.ExitOnError)
-	envtestK8sVersion := testFlags.String("envtest-k8s-version", "", "Kubernetes version for envtest (required)")
-	err := testFlags.Parse(os.Args[2:])
+func runSetupEnvtest() int {
+	projectRoot, err := projectroot.Find(projectroot.Marker)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error parsing flags: %v\n", err)
+		fmt.Fprintf(os.Stderr, "Failed to find project root: %v\n", err)
 		return 1
 	}
-
-	if *envtestK8sVersion == "" {
-		fmt.Fprintln(os.Stderr, "Error: --envtest-k8s-version is required")
+	kubebuilderAssets, err := envtestAssetsPath(context.Background(), projectRoot)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Failed to setup envtest: %v\n", err)
 		return 1
 	}
+	stdoutln(kubebuilderAssets)
+	return 0
+}
 
+func runUnitTest() int {
 	ctx := context.Background()
 	stdoutln("=== Unit Tests ===")
 
@@ -192,7 +198,7 @@ func runUnitTest() int {
 	}
 
 	stdoutln("Setting up envtest binaries...")
-	kubebuilderAssets, err := envtestAssetsPath(ctx, projectRoot, *envtestK8sVersion)
+	kubebuilderAssets, err := envtestAssetsPath(ctx, projectRoot)
 	if err != nil {
 		if strings.Contains(err.Error(), "setup-envtest not found") {
 			fmt.Fprintln(os.Stderr, err)
@@ -228,6 +234,11 @@ func runUnitTest() int {
 		return 1
 	}
 
+	if moduleErr := runTestModuleTests(ctx, projectRoot); moduleErr != nil {
+		fmt.Fprintf(os.Stderr, "%v\n\n=== Unit Tests FAILED ===\n", moduleErr)
+		return 1
+	}
+
 	stdoutln("\n=== Unit Tests PASSED ===")
 	return 0
 }
@@ -243,6 +254,8 @@ func setupRuntime(
 
 	options := kind.DefaultOptions()
 	options.IncludeMonitoring = includeMonitoring
+	// localtestapp runs on this checkout's app chart, with what a runtime cluster gives apps.
+	options.IncludeApps = true
 	runtime, err := kind.New(variant, filepath.Join(projectRoot, ".cache"), options)
 	if err != nil {
 		return nil, fmt.Errorf("create kind runtime: %w", err)
@@ -269,9 +282,20 @@ func operatorGraph(projectRoot string, runtime *kind.KindContainerRuntime) (*res
 		return nil, nil, fmt.Errorf("build kind runtime graph: %w", err)
 	}
 
-	bundle, _, err := cabundle.FromEnv()
+	envBundle, _, err := cabundle.FromEnv()
 	if err != nil {
 		return nil, nil, fmt.Errorf("resolve CA bundle: %w", err)
+	}
+	// After what devenv gives apps, whose vault credential has no service principal.
+	bundle, keyVaultTLS, err := keyVaultFake(
+		filepath.Join(projectRoot, ".cache"),
+		envBundle, runtime.ClusterRef(), []resource.ResourceRef{runtime.BaseInfrastructureRef(), runtime.AppsRef()},
+	)
+	if err != nil {
+		return nil, nil, err
+	}
+	if addErr := graph.AddAll(keyVaultTLS); addErr != nil {
+		return nil, nil, fmt.Errorf("add the fake Key Vault's certificate: %w", addErr)
 	}
 	workloads := operatorCABundleWorkloads()
 
@@ -279,7 +303,9 @@ func operatorGraph(projectRoot string, runtime *kind.KindContainerRuntime) (*res
 	if err != nil {
 		return nil, nil, err
 	}
-	publishedDeps := append([]resource.ResourceRef{runtime.BaseInfrastructureRef()}, publishedRefs...)
+	publishedDeps := append(
+		[]resource.ResourceRef{runtime.BaseInfrastructureRef(), resource.Ref(keyVaultTLS)}, publishedRefs...,
+	)
 	if err := addOperatorDeploymentResources(
 		graph,
 		runtime,
@@ -403,30 +429,10 @@ func operatorArtifactResources(
 		Revision:  "local",
 		DependsOn: []resource.ResourceRef{runtime.RegistryRef()},
 	}
-	chartCheckout := &resource.GitCheckout{
-		Name:    "helm-chart-deployment",
-		RepoURL: "https://github.com/Altinn/altinn-studio-charts.git",
-		Ref:     "main",
-		Path:    filepath.Join(projectRoot, ".cache", "helm-charts", "deployment"),
-	}
-	chartArtifact := &resource.OCIArtifact{
-		Format: resource.OCIArtifactFormatHelmChart,
-		Name:   "helm-chart-deployment",
-		URL:    "oci://localhost:5001",
-		Path:   filepath.Join(chartCheckout.Path, "charts/deployment"),
-		DependsOn: []resource.ResourceRef{
-			resource.Ref(chartCheckout),
-			runtime.RegistryRef(),
-		},
-	}
-
 	return []resource.Resource{
 		operatorArtifact,
-		chartCheckout,
-		chartArtifact,
 	}, []resource.ResourceRef{
 		resource.Ref(operatorArtifact),
-		resource.Ref(chartArtifact),
 	}, preparedArtifact.Cleanup, nil
 }
 
@@ -478,7 +484,7 @@ func addOperatorDeploymentResources(
 		Name:      "deployment-localtestapp",
 		Cluster:   runtime.ClusterRef(),
 		Path:      filepath.Join(projectRoot, "config/local-minimal/localtestapp.yaml"),
-		DependsOn: publishedDeps,
+		DependsOn: append([]resource.ResourceRef{runtime.AppsRef()}, publishedDeps...),
 		Readiness: []resource.KubernetesReadinessCheck{
 			{
 				Kind:      resource.KubernetesReadinessFluxHelmRelease,
@@ -617,6 +623,24 @@ func runStop() int {
 
 	stdoutln("=== Runtime Stopped ===")
 	return 0
+}
+
+// runTestModuleTests runs the test module's own packages, such as the tester's, besides the e2e tests.
+func runTestModuleTests(ctx context.Context, projectRoot string) error {
+	testModule := filepath.Join(projectRoot, "test")
+	packages, err := listNonE2EPackages(ctx, testModule)
+	if err != nil {
+		return fmt.Errorf("list the test module's packages: %w", err)
+	}
+	//nolint:gosec // The go test arguments are built from a trusted package list under the current repo.
+	cmd := exec.CommandContext(ctx, "go", append([]string{"test", "-count=1"}, packages...)...)
+	cmd.Dir = testModule
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("test the test module: %w", err)
+	}
+	return nil
 }
 
 func runE2ETest() int {

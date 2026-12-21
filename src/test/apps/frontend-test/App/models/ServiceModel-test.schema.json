@@ -512,6 +512,7 @@
         "neverValidatedInput": {
           "type": "string"
         },
+        "LanguageFromProcessDataRead": { "type": "string" },
         "CustomSimple": { "type": "string" },
         "CustomNamed": { "type": "string" },
         "CustomSecondary": { "type": "string" },

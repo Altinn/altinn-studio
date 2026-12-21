@@ -1,0 +1,42 @@
+{
+  "tt02": {
+    "scaling": {
+      "horizontal": {
+        "autoscaling": {
+          "min": 2,
+          "max": 10
+        }
+      },
+      "vertical": {
+        "fixed": {
+          "memory": "2Gi"
+        }
+      }
+    },
+    "secrets": {
+      "names": [
+        "Shared-ApiKey"
+      ]
+    }
+  },
+  "at22": {
+    "scaling": {
+      "horizontal": {
+        "autoscaling": {
+          "min": 2,
+          "max": 10
+        }
+      },
+      "vertical": {
+        "fixed": {
+          "cpu": "250m"
+        }
+      }
+    },
+    "secrets": {
+      "names": [
+        "Shared-ApiKey"
+      ]
+    }
+  }
+}

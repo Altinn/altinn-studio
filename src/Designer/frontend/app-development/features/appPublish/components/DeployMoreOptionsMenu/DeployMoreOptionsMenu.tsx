@@ -18,7 +18,8 @@ type DeployMoreOptionsMenuProps = {
   environment: string;
   envTitle: string;
   linkToEnv: string;
-  runningApp: RunningApp;
+  /** Missing when the app does not run, though it can still be undeployed. */
+  runningApp?: RunningApp;
 };
 
 export const DeployMoreOptionsMenu = ({
@@ -28,7 +29,7 @@ export const DeployMoreOptionsMenu = ({
   runningApp,
 }: DeployMoreOptionsMenuProps): ReactElement => {
   const { t } = useTranslation();
-  const canRestart = useCanRestart(runningApp, environment);
+  const restartableApp = useRestartableApp(runningApp, environment);
   const [isRestartDialogOpen, setIsRestartDialogOpen] = useState(false);
   const [isUndeployDialogOpen, setIsUndeployDialogOpen] = useState(false);
   const triggerRef = useReturnFocusAfter(isRestartDialogOpen || isUndeployDialogOpen);
@@ -46,13 +47,13 @@ export const DeployMoreOptionsMenu = ({
       >
         {/* The items set their color, since the menu would otherwise take the color of the status alert it is in. */}
         <StudioDropdown.List>
-          {canRestart && (
+          {restartableApp && (
             <StudioDropdown.Item>
               <StudioDropdown.Button
                 data-color='accent'
                 icon={<ArrowsCirclepathIcon />}
                 onClick={() => setIsRestartDialogOpen(true)}
-                disabled={runningApp.status === 'updating'}
+                disabled={restartableApp.status === 'updating'}
               >
                 {t('app_deployment.restart_button')}
               </StudioDropdown.Button>
@@ -82,9 +83,9 @@ export const DeployMoreOptionsMenu = ({
           </StudioDropdown.Item>
         </StudioDropdown.List>
       </StudioDropdown>
-      {canRestart && (
+      {restartableApp && (
         <RestartAppDialog
-          runningApp={runningApp}
+          runningApp={restartableApp}
           envTitle={envTitle}
           isOpen={isRestartDialogOpen}
           onClose={() => setIsRestartDialogOpen(false)}
@@ -113,7 +114,10 @@ const useReturnFocusAfter = (isDialogOpen: boolean) => {
 };
 
 // The backend checks both again. Hiding the action saves the user a refusal.
-const useCanRestart = (runningApp: RunningApp, environment: string): boolean => {
+const useRestartableApp = (
+  runningApp: RunningApp | undefined,
+  environment: string,
+): RunningApp | undefined => {
   const { org, app } = useStudioEnvironmentParams();
   const { data: permissions = [] } = useDeployPermissionsQuery(org, app, {
     hideDefaultError: true,
@@ -121,5 +125,5 @@ const useCanRestart = (runningApp: RunningApp, environment: string): boolean => 
   const mayDeployHere = permissions.some(
     (permission) => permission.toLowerCase() === environment.toLowerCase(),
   );
-  return runningApp.canRestart === true && mayDeployHere;
+  return runningApp?.canRestart === true && mayDeployHere ? runningApp : undefined;
 };

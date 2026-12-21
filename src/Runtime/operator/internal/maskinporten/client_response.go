@@ -1,6 +1,8 @@
 package maskinporten
 
 import (
+	"regexp"
+	"strings"
 	"time"
 
 	"altinn.studio/operator/internal/crypto"
@@ -64,4 +66,72 @@ type ApiErrorResponse struct {
 	Error            *string    `json:"error,omitempty"`
 	ErrorDescription *string    `json:"error_description,omitempty"`
 	Errors           []ApiError `json:"errors,omitempty"`
+}
+
+// apiErrorBody holds the fields of an error response that the operator reports. It leaves out the rest,
+// so that a field it doesn't use, such as a timestamp in an unexpected format, can't fail the decoding.
+// The self-service API and Maskinporten's token endpoint both answer in this shape.
+type apiErrorBody struct {
+	CorrelationId    *string    `json:"correlation_id,omitempty"`
+	Error            *string    `json:"error,omitempty"`
+	ErrorDescription *string    `json:"error_description,omitempty"`
+	Errors           []ApiError `json:"errors,omitempty"`
+}
+
+// maxErrorDetailRunes bounds the API's explanation in an error. The error ends up in a status condition
+// message, which the CRD limits to 32768 characters.
+const maxErrorDetailRunes = 1000
+
+// traceIdSuffix matches the "(trace_id: ...)" that Maskinporten's token endpoint appends to its
+// error description.
+var traceIdSuffix = regexp.MustCompile(`\s*\(trace_id:\s*([^)\s]+)\)\s*$`)
+
+// describe returns what the API says went wrong, its field errors or else its error description, and the
+// ID Digdir gave the call, which differs on every call.
+func (r *apiErrorBody) describe() (detail string, callId string) {
+	if r.CorrelationId != nil {
+		callId = *r.CorrelationId
+	}
+	detail = describeFieldErrors(r.Errors)
+	for _, text := range []*string{r.ErrorDescription, r.Error} {
+		if detail != "" {
+			break
+		}
+		if text == nil {
+			continue
+		}
+		var traceId string
+		detail, traceId = splitTraceId(*text)
+		if callId == "" {
+			callId = traceId
+		}
+	}
+	if runes := []rune(detail); len(runes) > maxErrorDetailRunes {
+		detail = string(runes[:maxErrorDetailRunes]) + "…"
+	}
+	return detail, callId
+}
+
+func describeFieldErrors(errs []ApiError) string {
+	var parts []string
+	for _, e := range errs {
+		switch {
+		case e.ErrorMessage == nil || *e.ErrorMessage == "":
+		case e.FieldIdentifier != nil && *e.FieldIdentifier != "":
+			parts = append(parts, *e.FieldIdentifier+": "+*e.ErrorMessage)
+		default:
+			parts = append(parts, *e.ErrorMessage)
+		}
+	}
+	return strings.Join(parts, "; ")
+}
+
+// splitTraceId separates an error description from the trace ID the token endpoint appends to it.
+func splitTraceId(text string) (description string, traceId string) {
+	if m := traceIdSuffix.FindStringSubmatchIndex(text); m != nil {
+		traceId = text[m[2]:m[3]]
+		text = text[:m[0]]
+	}
+	// The self-service API prefixes its description with ", " when it joins field errors into it.
+	return strings.Trim(text, " ,"), traceId
 }

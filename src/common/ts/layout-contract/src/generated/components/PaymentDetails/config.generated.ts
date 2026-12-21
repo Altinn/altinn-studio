@@ -1,9 +1,6 @@
-import { CompCategory, ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
-import {
-  ComponentBase,
-  IQueryParameters,
-  ISummaryOverridesCommon,
-} from '@app/layout-contract/generated/common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { ComponentBase, IQueryParameters, ISummaryOverridesCommon } from '../../common.generated';
+import { CompCategory } from '../../../types';
 
 export interface CompPaymentDetailsExternal extends ComponentBase {
   type: 'PaymentDetails';
@@ -48,4 +45,4 @@ export type TypeConfig = {
   summaryOverridesWithRef: PaymentDetailsSummaryOverridesWithRef;
 };
 
-// Source hash: a9b76a3a30bbdbac3f57f78e2d7eabfc2150cb47183ba7e34e197c9af842632e
+// Source hash: f47f31bcc11e47f79a8d52493f60ba5ba0a6fffb76dd3ae46c4e64147de41ae5

@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
@@ -26,6 +26,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="../../common/dotnet/Altinn.Studio.Common.AppTesting/Altinn.Studio.Common.AppTesting.csproj" />
     <ProjectReference Include="../studioctl-server/studioctl-server.csproj" />
   </ItemGroup>
 
@@ -34,7 +35,15 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Content Include="Upgrade/v8Tov9/TestData/**" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Upgrade/TestData/**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- The App library's public API, which the names the v9 upgrade writes and reports are checked against. -->
+  <PropertyGroup>
+    <AppCorePublicApi>../../App/backend/test/Altinn.App.Core.Tests/PublicApiTests.PublicApi_ShouldNotChange_Unintentionally.verified.txt</AppCorePublicApi>
+  </PropertyGroup>
+  <ItemGroup Condition="Exists('$(AppCorePublicApi)')">
+    <Content Include="$(AppCorePublicApi)" Link="Upgrade/TestData/AppCorePublicApi.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

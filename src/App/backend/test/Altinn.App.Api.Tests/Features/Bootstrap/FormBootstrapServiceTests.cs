@@ -90,7 +90,6 @@ public class FormBootstrapServiceTests
             new InstanceDataUnitOfWorkInitializer(
                 _metadataDataClient.Object,
                 _mutationClient.Object,
-                _metadataInstanceClient.Object,
                 _appMetadata.Object,
                 _translationService.Object,
                 new ModelSerializationService(resolvedAppModel),
@@ -141,7 +140,7 @@ public class FormBootstrapServiceTests
 
         SetupMocks(appMetadata);
         _validationService
-            .Setup(x => x.ValidateInstanceAtTask(It.IsAny<IInstanceDataAccessor>(), "Task_1", null, true, "nb"))
+            .Setup(x => x.ValidateInstanceAtTask(It.IsAny<IInstanceDataAccessor>(), "Task_1", null, true))
             .ReturnsAsync([
                 new ValidationIssueWithSource
                 {
@@ -481,14 +480,7 @@ public class FormBootstrapServiceTests
         Assert.Null(result.ValidationIssues);
         Assert.All(result.DataModels.Values, dataModel => Assert.Null(dataModel.InitialValidationIssues));
         _validationService.Verify(
-            x =>
-                x.ValidateInstanceAtTask(
-                    It.IsAny<IInstanceDataAccessor>(),
-                    It.IsAny<string>(),
-                    null,
-                    true,
-                    It.IsAny<string>()
-                ),
+            x => x.ValidateInstanceAtTask(It.IsAny<IInstanceDataAccessor>(), It.IsAny<string>(), null, true),
             Times.Never
         );
     }
@@ -826,7 +818,7 @@ public class FormBootstrapServiceTests
     }
 
     [Fact]
-    public async Task GetInstanceFormBootstrap_DataElementIdOverride_PartitionsFieldValidationToOverride()
+    public async Task GetInstanceFormBootstrap_FieldIssueWithoutDataElement_IsTaskIssue()
     {
         var parentDataElementId = Guid.NewGuid().ToString();
         var subformDataElementId = Guid.NewGuid().ToString();
@@ -839,7 +831,7 @@ public class FormBootstrapServiceTests
 
         SetupMocks(appMetadata, uiFolder: "subform", dataType: "submodel");
         _validationService
-            .Setup(x => x.ValidateInstanceAtTask(It.IsAny<IInstanceDataAccessor>(), "Task_1", null, true, "nb"))
+            .Setup(x => x.ValidateInstanceAtTask(It.IsAny<IInstanceDataAccessor>(), "Task_1", null, true))
             .ReturnsAsync([
                 new ValidationIssueWithSource
                 {
@@ -855,10 +847,10 @@ public class FormBootstrapServiceTests
         var service = CreateService();
         var result = await service.GetInstanceFormBootstrap(instance, "subform", subformDataElementId, false, "nb");
 
-        Assert.Null(result.ValidationIssues);
-        Assert.Single(result.DataModels["submodel"].InitialValidationIssues!);
-        Assert.DoesNotContain(result.DataModels, entry => entry.Key == "model");
-        Assert.Equal(subformDataElementId, result.DataModels["submodel"].InitialValidationIssues![0].DataElementId);
+        var issue = Assert.Single(result.ValidationIssues!);
+        Assert.Equal("some.path", issue.Field);
+        Assert.Null(issue.DataElementId);
+        Assert.Null(result.DataModels["submodel"].InitialValidationIssues);
     }
 
     [Fact]
@@ -1459,15 +1451,7 @@ public class FormBootstrapServiceTests
             .Setup(x => x.GetOptions(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Dictionary<string, string>>()))
             .ReturnsAsync(new AppOptions { Options = [] });
         _validationService
-            .Setup(x =>
-                x.ValidateInstanceAtTask(
-                    It.IsAny<IInstanceDataAccessor>(),
-                    It.IsAny<string>(),
-                    null,
-                    true,
-                    It.IsAny<string>()
-                )
-            )
+            .Setup(x => x.ValidateInstanceAtTask(It.IsAny<IInstanceDataAccessor>(), It.IsAny<string>(), null, true))
             .ReturnsAsync([]);
         _formDataReader
             .Setup(x => x.ReadStatelessFormData(It.IsAny<object>(), It.IsAny<string?>(), It.IsAny<InstanceOwner?>()))

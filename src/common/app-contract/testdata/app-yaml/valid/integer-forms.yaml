@@ -1,0 +1,9 @@
+# YAML 1.2 reads 0o and 0x numbers as integers.
+apiVersion: altinn.studio/v1
+kind: App
+spec:
+  scaling:
+    horizontal:
+      autoscaling:
+        min: 0o2
+        max: 0x10

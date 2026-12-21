@@ -13,6 +13,7 @@ internal sealed class StubLogsQueryClient(
 {
     public List<string> Queries { get; } = [];
     public List<LogsQueryTimeRange> TimeRanges { get; } = [];
+    public List<string[]> Workspaces { get; } = [];
 
     public override Task<Response<LogsQueryResult>> QueryResourceAsync(
         ResourceIdentifier resourceId,
@@ -24,6 +25,7 @@ internal sealed class StubLogsQueryClient(
     {
         Queries.Add(query);
         TimeRanges.Add(timeRange);
+        Workspaces.Add([resourceId.ToString(), .. options?.AdditionalWorkspaces ?? []]);
         var rows = rowsForQuery(query);
         using var response = new EmptyResponse();
         var result = LogsQueryModelFactory.LogsQueryResult(

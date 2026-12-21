@@ -499,6 +499,7 @@
         "neverValidatedInput": {
           "type": "string"
         },
+        "LanguageFromProcessDataRead": { "type": "string" },
         "MapData": {
           "type": "object",
           "properties": {

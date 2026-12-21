@@ -1,5 +1,5 @@
 {
-  "$schema": "https://altinn.studio/designer/app-dist/9.0.0-preview.10/schemas/json/application/application-metadata.schema.v1.json",
+  "$schema": "https://altinn.studio/designer/app-dist/9.0.0-preview.19/schemas/json/application/application-metadata.schema.v1.json",
   "id": "[ORG]/[APP]",
   "org": "[ORG]",
   "title": { "nb": "[APP]" },
@@ -47,5 +47,6 @@
       "en": "By granting access to this service, you are authorising another person to use it on your behalf. Please read the service description for more information about what this access entails."
     }
   },
+  "status": "UnderDevelopment",
   "autoDeleteOnProcessEnd": false
 }

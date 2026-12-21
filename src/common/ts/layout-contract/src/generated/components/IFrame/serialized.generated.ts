@@ -1,5 +1,5 @@
-import { ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
-import { ComponentBase } from '@app/layout-contract/generated/common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { ComponentBase } from '../../common.generated';
 
 export interface ISandboxProperties {
   allowPopups?: boolean;
@@ -13,4 +13,4 @@ export type CompIFrameSerialized = {
   dataModelBindings?: undefined;
 } & ComponentBase;
 
-// Source hash: bbc6a7948124d44f3642c28c5bbbc0fa8b40d493a8a20a182bf577126876effa
+// Source hash: 31ba9614a0daa12241e05704a59d197963598f593540caee87ab77815830b922

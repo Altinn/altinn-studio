@@ -1,8 +1,4 @@
-import {
-  ComponentBase,
-  LabeledComponentProps,
-  TRBLabel,
-} from '@app/layout-contract/generated/common.generated';
+import { ComponentBase, LabeledComponentProps, TRBLabel } from '../../common.generated';
 
 export type CompInstanceInformationSerialized = {
   type: 'InstanceInformation';
@@ -17,4 +13,4 @@ export type CompInstanceInformationSerialized = {
 } & ComponentBase &
   LabeledComponentProps;
 
-// Source hash: 9a650a04f820b130c2d3a999a94867771bd184cf4d1d5c9a36608828cd4c82ff
+// Source hash: 6a6263f4598dfda39af273351c4716dffdef51eca1a6722988b9606842124eb1

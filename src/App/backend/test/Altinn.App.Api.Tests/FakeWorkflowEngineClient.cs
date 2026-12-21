@@ -3,6 +3,8 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net;
+using System.Net.Http;
+using System.Runtime.CompilerServices;
 using System.Security.Claims;
 using System.Text.Json;
 using System.Threading;
@@ -231,6 +233,20 @@ internal sealed class FakeWorkflowEngineClient : IWorkflowEngineClient
         };
 
         return Task.FromResult<WorkflowCollectionDetailResponse?>(collection);
+    }
+
+    /// <summary>
+    /// Sends the current snapshot and ends, as the engine does once the collection has settled: the workflows run
+    /// during the enqueue here, so that snapshot is settled already.
+    /// </summary>
+    public async IAsyncEnumerable<WorkflowCollectionDetailResponse> StreamCollectionEvents(
+        string ns,
+        string key,
+        [EnumeratorCancellation] CancellationToken cancellationToken = default
+    )
+    {
+        yield return await GetCollection(ns, key, cancellationToken)
+            ?? throw new HttpRequestException("Not found", null, HttpStatusCode.NotFound);
     }
 
     public Task<WorkflowStatusResponse?> GetWorkflow(
@@ -487,8 +503,7 @@ internal sealed class FakeWorkflowEngineClient : IWorkflowEngineClient
                 .Where(workflow =>
                     workflow.DependencyIds.All(dependencyId =>
                         _workflows.TryGetValue(dependencyId, out StoredWorkflow? dependency)
-                        // Abandoned satisfies a dependency: terminal, and its failure is written off.
-                        && dependency.Status is PersistentItemStatus.Completed or PersistentItemStatus.Abandoned
+                        && dependency.Status == PersistentItemStatus.Completed
                     )
                 )
                 .OrderBy(workflow => workflow.CreatedAt)
@@ -575,7 +590,6 @@ internal sealed class FakeWorkflowEngineClient : IWorkflowEngineClient
                 AppCallbackPayload payload = new()
                 {
                     CommandKey = appCommandData.CommandKey,
-                    Actor = workflow.Context.Actor,
                     Payload = appCommandData.Payload,
                     State = currentState,
                     WorkflowId = workflow.DatabaseId,
@@ -883,7 +897,6 @@ internal sealed class FakeWorkflowEngineClient : IWorkflowEngineClient
             Status = step.Status,
             RetryCount = step.RetryCount,
             StateOut = step.StateOut,
-            RetryStrategy = step.RetryStrategy,
             ErrorHistory = step.ErrorHistory.Count == 0 ? null : step.ErrorHistory.ToList(),
         };
 
@@ -920,7 +933,10 @@ internal sealed class FakeWorkflowEngineClient : IWorkflowEngineClient
             new ClaimsIdentity(
                 [
                     new Claim(JwtClaimTypes.JwtId, context.InstanceGuid.ToString()),
-                    new Claim(JwtClaimTypes.WorkflowCallback.ActorHash, validated.ActorHash),
+                    new Claim(
+                        JwtClaimTypes.WorkflowCallback.Actor,
+                        WorkflowCallbackActorClaim.Serialize(validated.Actor)
+                    ),
                 ],
                 WorkflowEngineCallbackDefaults.AuthenticationScheme
             )

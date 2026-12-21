@@ -1,11 +1,11 @@
-import { useState } from 'react';
-
-import { withComponentGrid } from '@app/form-component/layout-components/common/storybook';
 import { fn } from 'storybook/test';
-import type { PropCategories } from '@app/form-component/layout-components/common/storybook';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
+import { renderWithImmediateArgs } from '../../../.storybook/renderWithImmediateArgs';
+import { withComponentGrid } from '../common/storybook';
 import { TextAreaLayout } from './TextAreaLayout';
+import type { StoryArgsProps } from '../../../.storybook/renderWithImmediateArgs';
+import type { PropCategories } from '../common/storybook';
 import type { TextAreaLayoutProps } from './TextAreaLayout';
 
 /**
@@ -32,15 +32,13 @@ export const TEXT_AREA_PROP_CATEGORIES = {
   validationMessages: 'runtime',
 } satisfies PropCategories<TextAreaLayoutProps>;
 
-function StatefulTextAreaLayout({ value: initialValue, onChange, ...args }: TextAreaLayoutProps) {
-  const [value, setValue] = useState(initialValue);
+function StatefulTextAreaLayout({ args, updateArgs }: StoryArgsProps<TextAreaLayoutProps>) {
   return (
     <TextAreaLayout
       {...args}
-      value={value}
       onChange={(newValue) => {
-        onChange?.(newValue);
-        setValue(newValue);
+        args.onChange?.(newValue);
+        updateArgs({ value: newValue });
       }}
     />
   );
@@ -58,7 +56,7 @@ const meta = {
     onChange: fn(),
     onBlur: fn(),
   },
-  render: (args) => <StatefulTextAreaLayout {...args} />,
+  render: renderWithImmediateArgs(StatefulTextAreaLayout),
 } satisfies Meta<typeof TextAreaLayout>;
 
 export default meta;

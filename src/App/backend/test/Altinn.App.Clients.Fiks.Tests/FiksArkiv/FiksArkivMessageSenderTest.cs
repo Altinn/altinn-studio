@@ -152,7 +152,7 @@ public class FiksArkivMessageSenderTest
         Assert.Equal(_replyAddress.ToString(), sentRequest.CorrelationId);
         Assert.Equal(Guid.Parse("120ec76a-c73b-43f7-957b-1450422c32b3"), sentRequest.Recipient);
         Assert.Equal(workflowStepId, sentRequest.SendersReference);
-        Assert.Equal(TimeSpan.FromDays(2), sentRequest.MessageLifetime);
+        Assert.Equal(FiksArkivMessageSender.ArchiveMessageLifetime, sentRequest.MessageLifetime);
         Assert.NotSame(generatedArchivePayload, sentRequest.Payload.ElementAt(1));
         Assert.Equal("dummy"u8.ToArray(), stagedArchiveRecord?.ToArray());
         Assert.Equal("dummy"u8.ToArray(), sentArchiveRecord);
@@ -309,7 +309,6 @@ public class FiksArkivMessageSenderTest
             initialVersions,
             fixture.DataClientWithStorageMetadataMock.Object,
             fixture.InstanceMutationClientMock.Object,
-            fixture.InstanceClientWithStorageMetadataMock.Object,
             applicationMetadata,
             Mock.Of<ITranslationService>(),
             new ModelSerializationService(null!),
@@ -337,11 +336,12 @@ public class FiksArkivMessageSenderTest
         WorkflowAggregateSaveOutcome saveOutcome = await unitOfWork.SaveWorkflowOwnedAggregate(
             changes,
             "d483baea-587c-47cf-beca-1d1a4e3849b1",
+            callerResult: null,
             CancellationToken.None
         );
 
         Assert.Equal(1, commitCalls);
-        Assert.Equal(WorkflowAggregateSaveOutcome.Saved, saveOutcome);
+        Assert.Equal(WorkflowAggregateSaveKind.Saved, saveOutcome.Kind);
         Assert.Equal(committedVersions, unitOfWork.StorageVersions);
     }
 }

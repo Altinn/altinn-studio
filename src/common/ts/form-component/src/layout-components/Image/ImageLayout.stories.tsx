@@ -1,9 +1,9 @@
-import { AppCard } from '@app/form-component/app-components';
-import { withComponentGrid } from '@app/form-component/layout-components/common/storybook';
-import type { PropCategories } from '@app/form-component/layout-components/common/storybook';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
+import { AppCard } from '../../app-components';
+import { withComponentGrid } from '../common/storybook';
 import { ImageLayout } from './ImageLayout';
+import type { PropCategories } from '../common/storybook';
 import type { ImageLayoutProps } from './ImageLayout';
 
 /**

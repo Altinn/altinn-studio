@@ -1,7 +1,7 @@
 ﻿{
   Activities: [
     {
-      ActivityName: Validation.RunValidator,
+      ActivityName: validation.run_validator,
       Tags: [
         {
           validator.source: Validator
@@ -13,7 +13,7 @@
       IdFormat: W3C
     },
     {
-      ActivityName: Validation.ValidateInstanceAtTask,
+      ActivityName: validation.validate_instance_at_task,
       Tags: [
         {
           task.id: Task_1

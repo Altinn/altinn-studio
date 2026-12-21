@@ -44,7 +44,7 @@ public class RunTest2
         };
         var state = await LayoutTestUtils.GetLayoutModelTools(data, "Test2");
 
-        var hidden = await LayoutEvaluator.GetHiddenFieldsForRemoval(state);
+        var hidden = await LayoutEvaluator.GetHiddenFieldsForRemoval(state, evaluateRemoveWhenHidden: false);
         hidden
             .Select(d => d.Field)
             .Should()
@@ -65,7 +65,7 @@ public class RunTest2
         data.Some.Data[0].Binding2.Should().Be(0); // binding is not nullable, but will be reset to zero
         data.Some.Data[1].Binding.Should().Be("binding");
         data.Some.Data[1].Binding2.Should().Be(2);
-        await LayoutEvaluator.RemoveHiddenData(state, RowRemovalOption.DeleteRow, evaluateRemoveWhenHidden: false);
+        await LayoutEvaluator.RemoveHiddenData(state, evaluateRemoveWhenHidden: false);
 
         // Verify data was removed
         data.Some.Data.Should().BeNull();
@@ -89,7 +89,7 @@ public class RunTest2
             },
             "Test2"
         );
-        var hidden = await LayoutEvaluator.GetHiddenFieldsForRemoval(state);
+        var hidden = await LayoutEvaluator.GetHiddenFieldsForRemoval(state, evaluateRemoveWhenHidden: false);
 
         hidden.Select(d => d.Field).Should().BeEquivalentTo(["some.data[1].binding2"]);
     }
@@ -113,7 +113,7 @@ public class RunTest2
             "Test2"
         );
 
-        var hidden = await LayoutEvaluator.GetHiddenFieldsForRemoval(state);
+        var hidden = await LayoutEvaluator.GetHiddenFieldsForRemoval(state, evaluateRemoveWhenHidden: false);
         hidden.Select(d => d.Field).Should().BeEquivalentTo(["some.data[1].binding2"]);
 
         // ["component", ...] lookups go through context.State, so a fresh state per call would regenerate all contexts

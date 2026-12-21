@@ -32,6 +32,17 @@ internal static class ServiceTelemetry
         public const string FluxReason = "altinn.gateway.flux.reason";
 
         /// <summary>
+        /// Why the gateway didn't pass a Flux event on to Designer, when it chose not to, from
+        /// <see cref="DeployEventSkipReasons"/>. Unlike <c>error.type</c>, nothing failed.
+        /// </summary>
+        public const string DeployEventSkipped = "altinn.gateway.deploy_event.skipped";
+
+        /// <summary>
+        /// Whether Flux will try a failed install again, set only when it will. Such a failure doesn't end the deploy.
+        /// </summary>
+        public const string DeployEventWillRetry = "altinn.gateway.deploy_event.will_retry";
+
+        /// <summary>
         /// Whether a reconcile request is for an undeploy.
         /// </summary>
         public const string ReconcileUndeploy = "altinn.gateway.reconcile.undeploy";
@@ -56,6 +67,23 @@ internal static class ServiceTelemetry
         /// A Flux event whose HelmRelease names no app the gateway can report on.
         /// </summary>
         public const string HelmReleaseUnresolved = "helm_release_unresolved";
+    }
+
+    /// <summary>
+    /// Values of <see cref="Attributes.DeployEventSkipped"/>.
+    /// </summary>
+    internal static class DeployEventSkipReasons
+    {
+        /// <summary>
+        /// helm-controller's uninstall of a failed install before it tries again, as the event's message says.
+        /// </summary>
+        public const string Remediation = "remediation";
+
+        /// <summary>
+        /// Another uninstall while the HelmRelease the event is about exists and isn't being deleted, so not an
+        /// undeploy, such as before a reinstall under a new release name or namespace.
+        /// </summary>
+        public const string ReleaseNotDeleted = "release_not_deleted";
     }
 
     public static void SetApp(this Activity? activity, string app) =>

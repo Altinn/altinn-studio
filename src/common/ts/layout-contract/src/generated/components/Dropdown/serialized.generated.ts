@@ -6,9 +6,9 @@ import {
   TRBFormComp,
   TRBLabel,
   TRBSummarizable,
-} from '@app/layout-contract/generated/common.generated';
-import { ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
-import { IDataModelBindingsOptionsSimple } from '@app/layout-contract/generated/serialized-common.generated';
+} from '../../common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { IDataModelBindingsOptionsSimple } from '../../serialized-common.generated';
 
 export type CompDropdownSerialized = {
   type: 'Dropdown';
@@ -25,4 +25,4 @@ export type CompDropdownSerialized = {
   ISelectionComponentFull &
   LabeledComponentProps;
 
-// Source hash: 4d6e5ee4dae2862020083279561b92c5f843d0c8ef9008277afb17be756026a4
+// Source hash: dca1807e5e52597c0cbf8ad87e82d4cf846b87036b43b3a80217d02868594da0

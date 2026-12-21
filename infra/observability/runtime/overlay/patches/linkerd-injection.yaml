@@ -13,6 +13,11 @@ spec:
     config.alpha.linkerd.io/proxy-wait-before-exit-seconds: "0"
     config.linkerd.io/shutdown-grace-period: "5s"
     cluster-autoscaler.kubernetes.io/safe-to-evict: "true"
+    # The proxies pass the routers' exports on as TCP, still over mTLS, without reading their
+    # gRPC. Reading it, the router's proxy answers an export whose connection to a gateway fails,
+    # such as one on a node that stops responding, with gRPC Internal, which the router drops
+    # without a retry. A closed connection or a timeout is one it retries on another gateway.
+    config.linkerd.io/opaque-ports: "4317"
 ---
 apiVersion: opentelemetry.io/v1beta1
 kind: OpenTelemetryCollector

@@ -8,8 +8,9 @@ import {
   TRBFormComp,
   TRBLabel,
   TRBSummarizable,
-} from '@app/layout-contract/generated/common.generated';
-import { CompCategory, ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
+} from '../../common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { CompCategory } from '../../../types';
 
 export interface CompDropdownExternal
   extends ComponentBase, FormComponentProps, ISelectionComponentFull, LabeledComponentProps {
@@ -60,4 +61,4 @@ export type TypeConfig = {
   summaryOverridesWithRef: DropdownSummaryOverridesWithRef;
 };
 
-// Source hash: b25e626953fe7e7c0eca0e9cd280f49b115331dd98b3da65539fa1d9acc7a7ff
+// Source hash: f5d761f318ace5ba0d87bd802c03f6c987da92155a2278f9d379e297534d1624

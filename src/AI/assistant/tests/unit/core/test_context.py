@@ -24,10 +24,6 @@ def _base_ctx(**overrides) -> SessionContext:
 
 
 class TestRequiredSections:
-    def test_identity_present(self):
-        prompt = build_system_prompt(_base_ctx())
-        assert "Altinity" in prompt
-
     def test_goal_present(self):
         prompt = build_system_prompt(_base_ctx())
         assert "Add a date field" in prompt
@@ -57,10 +53,19 @@ class TestMode:
     def test_read_mode_names_the_switch_the_user_has_to_turn_on(self):
         prompt = build_system_prompt(_base_ctx(allow_app_changes=False))
 
-        assert "Tillat endringer i appen" in prompt
+        assert '"Tillat endringer" switch' in prompt
 
 
 class TestOptionalSections:
+    def test_app_named_when_known(self):
+        """Without the name, a model that could not find a page asked the user for the name of the app."""
+        prompt = build_system_prompt(_base_ctx(org="ttd", app="my-app"))
+        assert "- App: ttd/my-app" in prompt
+
+    def test_app_omitted_when_unknown(self):
+        prompt = build_system_prompt(_base_ctx())
+        assert "- App:" not in prompt
+
     def test_form_spec_omitted_when_absent(self):
         prompt = build_system_prompt(_base_ctx())
         assert "Form spec" not in prompt
@@ -77,7 +82,7 @@ class TestStableOrdering:
         # identity → principles → anatomy → rules → tool-use → session →
         # form spec → final answer
         order = [
-            "Altinity",
+            "AI assistant for Altinn Studio",
             "Operating principles",
             "Altinn app anatomy",
             "Critical rules",
@@ -171,9 +176,11 @@ class TestAppVersion:
 
 
 class TestFinalAnswerContract:
-    def test_mentions_conventional_commit_style(self):
+    def test_leaves_whether_the_app_has_the_changes_to_the_sentence_that_studio_adds(self):
+        """Designer gets the changes after the final message, so the model cannot know whether the app has them."""
         prompt = build_system_prompt(_base_ctx())
-        assert "Conventional Commit" in prompt or "feat" in prompt
+        assert "Don't write whether the changes are in the user's app" in prompt
+        assert "commit hash" not in prompt
         # And cites format guidance for Q&A mode too.
         assert "SOURCES" in prompt
 
@@ -197,30 +204,3 @@ class TestFinalAnswerContract:
         assert "listed `old_errors`" in prompt
         assert "name them after the files and offer to fix them" in prompt
         assert "Don't fix them unasked" in prompt
-
-
-class TestPreviewRenderCheck:
-    """The model hears about the render check only where the check is registered.
-    A model that is told to run a check that cannot run tells the user about it."""
-
-    @pytest.mark.parametrize("enabled", [True, False])
-    def test_the_prompt_names_the_check_only_when_the_registry_has_it(self, monkeypatch, enabled: bool):
-        from agents.graph.nodes.agentic_loop_node import _build_registry
-        from shared.config.base_config import BaseConfig
-
-        monkeypatch.setattr(BaseConfig, "PREVIEW_CHECK_ENABLED", enabled)
-
-        for allow_app_changes in (True, False):
-            prompt = build_system_prompt(_base_ctx(allow_app_changes=allow_app_changes))
-            assert ("preview_render_check" in prompt) is enabled
-        assert ("preview_render_check" in _build_registry([])) is enabled
-
-    def test_the_check_comes_after_the_tool_use_section(self, monkeypatch):
-        from shared.config.base_config import BaseConfig
-
-        monkeypatch.setattr(BaseConfig, "PREVIEW_CHECK_ENABLED", True)
-
-        prompt = build_system_prompt(_base_ctx())
-
-        assert prompt.index("Working with tools") < prompt.index("Render check before you finish")
-        assert prompt.index("Render check before you finish") < prompt.index("## Session")

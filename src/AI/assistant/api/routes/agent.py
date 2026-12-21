@@ -1,15 +1,15 @@
 """Agent workflow API routes"""
 
+import asyncio
 import re
-from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, Field, field_validator
+from pydantic import Base64Bytes, BaseModel, Field, field_validator
 
 from agents.graph.runner import run_in_background
 from agents.graph.state import AgentState
 from agents.services.events import permission_broker, sink
-from agents.services.git.repo_manager import get_repo_manager
+from agents.services.git import git_ops
 from api.dependencies import get_designer_api_key
 from api.rate_limiting import RateLimiter
 from shared.config import get_config
@@ -17,7 +17,6 @@ from shared.models import AgentAttachment, AttachmentUpload
 from shared.models.attachments import cleanup_session_attachments, get_session_dir
 from shared.models.experiment import ExperimentContext
 from shared.utils.logging_utils import get_logger
-from shared.utils.path_utils import repo_owner_and_app_name
 
 router = APIRouter()
 log = get_logger(__name__)
@@ -39,11 +38,27 @@ rate_limit_start_all_developers = RateLimiter(ALL_DEVELOPERS_LIMIT, "all-develop
 rate_limit_start_developer = RateLimiter(PER_DEVELOPER_LIMIT, _require_developer)
 
 
+class AppFile(BaseModel):
+    path: str  # Relative to the app folder, with forward slashes
+    data: Base64Bytes = Field(alias="dataBase64")
+
+    @field_validator("path")
+    @classmethod
+    def _validate_path(cls, v: str) -> str:
+        git_ops.path_parts(v)
+        return v
+
+
 class StartReq(BaseModel):
     session_id: str
     goal: str
-    repo_url: str  # Git repository URL to clone
-    branch: str | None = None  # Optional branch to checkout (for continuing work)
+    # An organization, or the developer for the developer's own repository
+    org: str
+    app: str
+    # The developer's working copy, with the changes that are not committed
+    files: list[AppFile]
+    # The branch of the working copy. The change set goes back with it, so Designer can see a branch change.
+    branch: str | None = None
     # Fail closed: write access is opt-in. A caller that omits the flag
     # gets a read-only (chat mode) session, never silent write access.
     allow_app_changes: bool = False
@@ -57,12 +72,6 @@ class StartReq(BaseModel):
     def _validate_session_id(cls, v: str) -> str:
         if not _SESSION_ID_PATTERN.match(v):
             raise ValueError("session_id must be 1-128 alphanumeric, hyphen, or underscore characters")
-        return v
-
-    @field_validator("repo_url")
-    @classmethod
-    def _validate_repo_url(cls, v: str) -> str:
-        repo_owner_and_app_name(v)
         return v
 
 
@@ -83,28 +92,6 @@ async def start_agent(
         developer = _require_developer(request)
 
         sink.register_developer_session(developer, req.session_id)
-        log.info(f"🔗 Pre-registered session {req.session_id} -> developer {developer}")
-
-        repo_owner, app_name = repo_owner_and_app_name(req.repo_url)
-
-        # Clone the repository for this session
-        repo_manager = get_repo_manager()
-        repo_path = repo_manager.clone_repo_for_session(req.repo_url, session_id, req.branch, api_key=designer_api_key)
-
-        branch_info = f" on branch {req.branch}" if req.branch else ""
-        log.info(f"Cloned repository {req.repo_url} to {repo_path} for session {req.session_id}{branch_info}")
-
-        # Validate repo path exists and is an Altinn app
-        repo = Path(repo_path)
-        if not repo.exists():
-            raise HTTPException(status_code=400, detail=f"Failed to clone repository: {repo_path}")
-
-        if not repo.is_dir():
-            raise HTTPException(status_code=400, detail=f"Repository path is not a directory: {repo_path}")
-
-        # Check if it looks like an Altinn app
-        if not (repo / "App").exists():
-            log.warning(f"Repository {repo_path} does not appear to be an Altinn app (missing App/ directory)")
 
         saved_attachments: list[AgentAttachment] = []
         if req.attachments:
@@ -113,16 +100,16 @@ async def start_agent(
                 attachment_dir = get_session_dir(config.ATTACHMENTS_ROOT, req.session_id)
                 for upload in req.attachments:
                     saved_attachments.append(upload.to_agent_attachment(attachment_dir))
-                log.info(f"Stored {len(saved_attachments)} attachments for session {req.session_id}")
             except Exception as e:
-                log.error(f"Failed to process attachments for session {req.session_id}: {e}")
                 raise HTTPException(status_code=400, detail=f"Invalid attachment payload: {e}") from e
+
+        files = [(file.path, file.data) for file in req.files]
+        repo_path, start_commit = await asyncio.to_thread(git_ops.unpack, files, session_id)
 
         # Unified path: chat vs workflow is a permission on the same agentic
         # loop, not a separate pipeline.  allow_app_changes=False runs the
         # loop read-only (write tools denied) — the model can still scan and
         # read the repo, load skills, and fetch docs to answer questions.
-        log.info(f"{'🔧 Write' if req.allow_app_changes else '💬 Read-only'} mode enabled for session {req.session_id}")
 
         from agents.graph.state import ConversationMessage
 
@@ -136,10 +123,11 @@ async def start_agent(
             session_id=req.session_id,
             user_goal=req.goal,
             repo_path=str(repo_path),
-            start_commit=repo_manager.get_session_start_commit(session_id),
-            app_name=app_name,
+            start_commit=start_commit,
+            app_name=req.app,
             developer=developer,
-            repo_owner=repo_owner,
+            repo_owner=req.org,
+            branch=req.branch,
             cost_org=req.cost_org,
             allow_app_changes=req.allow_app_changes,
             attachments=saved_attachments,
@@ -153,8 +141,6 @@ async def start_agent(
         sink.mark_session_started(req.session_id)
         run_in_background(state, sink)
 
-        log.info(f"Started agent session {req.session_id}, goal: {req.goal}")
-
         mode = "chat" if not req.allow_app_changes else "workflow"
 
         return {
@@ -162,9 +148,6 @@ async def start_agent(
             "session_id": req.session_id,
             "mode": mode,
             "message": f"Agent started in {mode} mode",
-            "repo_url": req.repo_url,
-            "branch": req.branch,
-            "repo_path": str(repo_path),
             "attachments": [
                 {
                     "name": att.name,
@@ -178,8 +161,8 @@ async def start_agent(
     except HTTPException:
         raise
     except Exception as e:
-        log.error(f"Failed to start agent workflow: {e}")
-        raise HTTPException(status_code=500, detail=str(e)) from e
+        log.exception("Could not start the run")
+        raise HTTPException(status_code=500, detail="Could not start the run") from e
 
 
 class PermissionResponseReq(BaseModel):
@@ -227,7 +210,6 @@ async def cancel_session(session_id: str, request: Request):
     # Wake a run blocked on a permission prompt — it must observe the
     # cancellation now, not after the prompt timeout.
     permission_broker.cancel_pending(session_id)
-    log.info(f"🛑 Session {session_id} cancelled via API")
     return {"session_id": session_id, "status": "cancelled", "message": "Session cancelled"}
 
 

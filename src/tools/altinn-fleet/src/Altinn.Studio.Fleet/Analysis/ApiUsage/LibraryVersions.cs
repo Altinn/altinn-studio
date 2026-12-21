@@ -78,7 +78,7 @@ internal static class LibraryVersions
         }
         else
         {
-            AltinnAppPackage package =
+            FormsAppLibrary package =
                 Package(item.Input)
                 ?? throw new FleetException($"{item.Input} is not an Altinn.App package and version.");
             api = new LibraryApi(null, await LibraryApiReader.ReadPublished(package, cancellationToken));
@@ -175,9 +175,9 @@ internal static class LibraryVersions
     }
 
     /// <summary>The Altinn.App package and version in an item's <c>package/version</c> input, or <c>null</c>.</summary>
-    private static AltinnAppPackage? Package(string input) =>
+    private static FormsAppLibrary? Package(string input) =>
         input.Split('/') is [string name, string version]
-        && AltinnAppPackage.TryParse(new PackageReference(name, version), out AltinnAppPackage? package)
+        && FormsAppLibrary.TryParse(new PackageReference(name, version), out FormsAppLibrary? package)
             ? package
             : null;
 

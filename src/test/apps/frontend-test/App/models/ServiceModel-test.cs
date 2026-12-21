@@ -117,6 +117,11 @@ namespace Altinn.App.Models
         [JsonPropertyName("neverValidatedInput")]
         public string? neverValidatedInput { get; set; }
 
+        [XmlElement("LanguageFromProcessDataRead")]
+        [JsonProperty("LanguageFromProcessDataRead")]
+        [JsonPropertyName("LanguageFromProcessDataRead")]
+        public string? LanguageFromProcessDataRead { get; set; }
+
         [XmlElement("CustomSimple")]
         [JsonProperty("CustomSimple")]
         [JsonPropertyName("CustomSimple")]

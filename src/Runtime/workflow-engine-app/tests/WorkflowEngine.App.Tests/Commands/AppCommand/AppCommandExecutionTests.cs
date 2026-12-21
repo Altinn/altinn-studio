@@ -57,7 +57,7 @@ public class AppCommandExecutionTests
         var payload = JsonSerializer.Deserialize<AppCallbackPayload>(captured.Body);
         Assert.NotNull(payload);
         Assert.Equal("test-command", payload.CommandKey);
-        Assert.Equal("test-user-123", payload.Actor.OrgId);
+        Assert.Equal("test-user-123", payload.Actor?.OrgId);
         Assert.Equal("test-payload-data", payload.Payload);
         using JsonDocument document = JsonDocument.Parse(captured.Body);
         Assert.False(document.RootElement.TryGetProperty("lockToken", out _));
@@ -532,6 +532,28 @@ public class AppCommandExecutionTests
         Assert.NotNull(payload);
         Assert.Equal(workflow.DatabaseId, payload.WorkflowId);
         Assert.Null(payload.State); // First step with no StateIn → null
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Execute_SendsWhetherAnEarlierAttemptIsUnsettled(bool earlierAttemptUnsettled)
+    {
+        using var fixture = AppCommandTestFixture.Create();
+        var command = GetAppCommand(fixture);
+        var data = CreateCommandData("test-command");
+        var step = AppCommandTestFixture.CreateStep(CreateCommand("test-command"));
+        var workflow = AppCommandTestFixture.CreateWorkflow(step);
+        var context = AppCommandTestFixture.CreateExecutionContext(workflow, step, data) with
+        {
+            EarlierAttemptUnsettled = earlierAttemptUnsettled,
+        };
+
+        await command.Execute(context, TestContext.Current.CancellationToken);
+
+        var payload = JsonSerializer.Deserialize<AppCallbackPayload>(fixture.HttpHandler.Requests[0].Body!);
+        Assert.NotNull(payload);
+        Assert.Equal(earlierAttemptUnsettled, payload.EarlierAttemptUnsettled);
     }
 
     private static ICommand GetAppCommand(AppCommandTestFixture fixture) => fixture.GetAppCommand();

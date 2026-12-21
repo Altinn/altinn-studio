@@ -11,7 +11,12 @@ namespace Altinn.Studio.Common.Domain.App;
 /// upper-case letters and <c>_</c>, but a release from before that rule can have them.
 /// It is a struct, so <c>default</c> is an instance that no parsing produced. Reading its value throws.
 /// </remarks>
-public readonly record struct AppVersion
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+readonly record struct AppVersion
 {
     private const int MaxLength = 128;
 

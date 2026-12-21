@@ -172,6 +172,62 @@ func TestFindActiveKey_EmptyJwks(t *testing.T) {
 	g.Expect(err.Error()).To(ContainSubstring("no keys"))
 }
 
+func TestRotateJwks_ExpiredActiveKey(t *testing.T) {
+	setDeterministicCryptoRandom(t)
+	g := NewWithT(t)
+
+	jwks, service, clock, err := createTestJwks()
+	g.Expect(err).NotTo(HaveOccurred())
+
+	clock.Advance(time.Hour * 24 * 35)
+	newJwks, err := service.RotateJwks(testSubject, getNotAfter(clock), jwks)
+	g.Expect(err).NotTo(HaveOccurred())
+	g.Expect(newJwks.Keys).To(HaveLen(1))
+	g.Expect(newJwks.Keys[0].KeyID()).NotTo(Equal(jwks.Keys[0].KeyID()))
+}
+
+func TestJwksUnexpired(t *testing.T) {
+	setDeterministicCryptoRandom(t)
+	g := NewWithT(t)
+
+	jwks, service, clock, err := createTestJwks()
+	g.Expect(err).NotTo(HaveOccurred())
+	clock.Advance(time.Hour * 24 * 25)
+	rotated, err := service.RotateJwks(testSubject, getNotAfter(clock), jwks)
+	g.Expect(err).NotTo(HaveOccurred())
+	public, err := rotated.ToPublic()
+	g.Expect(err).NotTo(HaveOccurred())
+
+	previousExpiry, ok := public.Keys[1].Expiry()
+	g.Expect(ok).To(BeTrue())
+	g.Expect(public.Unexpired(previousExpiry.Add(-time.Second)).Keys).To(HaveLen(2))
+	unexpired := public.Unexpired(previousExpiry)
+	g.Expect(unexpired.Keys).To(HaveLen(1))
+	g.Expect(unexpired.Keys[0].KeyID()).To(Equal(public.Keys[0].KeyID()))
+	g.Expect((*Jwks)(nil).Unexpired(previousExpiry)).To(BeNil())
+}
+
+func TestPublicJwkExpiryThroughJson(t *testing.T) {
+	setDeterministicCryptoRandom(t)
+	g := NewWithT(t)
+
+	jwks, _, _, err := createTestJwks()
+	g.Expect(err).NotTo(HaveOccurred())
+	public, err := jwks.ToPublic()
+	g.Expect(err).NotTo(HaveOccurred())
+	want, ok := public.Keys[0].Expiry()
+	g.Expect(ok).To(BeTrue())
+
+	data, err := json.Marshal(public)
+	g.Expect(err).NotTo(HaveOccurred())
+	var decoded Jwks
+	g.Expect(json.Unmarshal(data, &decoded)).To(Succeed())
+
+	got, ok := decoded.Keys[0].Expiry()
+	g.Expect(ok).To(BeTrue())
+	g.Expect(got).To(Equal(want))
+}
+
 func TestRotateJwks_NilCurrentJwks(t *testing.T) {
 	g := NewWithT(t)
 

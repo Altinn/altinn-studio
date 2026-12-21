@@ -1,5 +1,5 @@
-import { ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
-import { ComponentBase, PageValidation } from '@app/layout-contract/generated/common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { ComponentBase, PageValidation } from '../../common.generated';
 
 export type CompNavigationButtonsSerialized = {
   type: 'NavigationButtons';
@@ -15,4 +15,4 @@ export type CompNavigationButtonsSerialized = {
   dataModelBindings?: undefined;
 } & ComponentBase;
 
-// Source hash: 98dbeb0e9d18e37b4ee30a28e59a2c2b9243a71cde58da66c0a099bdfec4320e
+// Source hash: d43dbc7cc797f91d50482830461461fbeb93aff554ec74db9f4a96fb62cb4ce8

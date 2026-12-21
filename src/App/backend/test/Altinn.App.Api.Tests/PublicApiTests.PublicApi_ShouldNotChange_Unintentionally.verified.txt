@@ -278,7 +278,7 @@ namespace Altinn.App.Api.Controllers
     [Microsoft.AspNetCore.Mvc.Route("{org}/{app}")]
     public class HomeController : Microsoft.AspNetCore.Mvc.Controller
     {
-        public HomeController(System.IServiceProvider serviceProvider, Microsoft.AspNetCore.Antiforgery.IAntiforgery antiforgery, Microsoft.Extensions.Options.IOptions<Altinn.App.Core.Configuration.PlatformSettings> platformSettings, Microsoft.AspNetCore.Hosting.IWebHostEnvironment env, Microsoft.Extensions.Options.IOptions<Altinn.App.Core.Configuration.AppSettings> appSettings, Altinn.App.Core.Internal.App.IAppResources appResources, Altinn.App.Core.Internal.App.IAppMetadata appMetadata, Altinn.App.Core.Models.AppIdentifier appId, Microsoft.Extensions.Logging.ILogger<Altinn.App.Api.Controllers.HomeController> logger) { }
+        public HomeController(System.IServiceProvider serviceProvider, Microsoft.AspNetCore.Antiforgery.IAntiforgery antiforgery, Microsoft.AspNetCore.Hosting.IWebHostEnvironment env, Microsoft.Extensions.Options.IOptions<Altinn.App.Core.Configuration.AppSettings> appSettings, Altinn.App.Core.Internal.App.IAppResources appResources, Altinn.App.Core.Internal.App.IAppMetadata appMetadata, Altinn.App.Core.Models.AppIdentifier appId, Microsoft.Extensions.Logging.ILogger<Altinn.App.Api.Controllers.HomeController> logger) { }
         [Microsoft.AspNetCore.Mvc.HttpGet]
         [Microsoft.AspNetCore.Mvc.Route("")]
         [Microsoft.AspNetCore.Mvc.Route("instance-selection")]
@@ -326,6 +326,7 @@ namespace Altinn.App.Api.Controllers
                     Microsoft.Extensions.Hosting.IHostEnvironment env,
                     Altinn.App.Core.Helpers.Serialization.ModelSerializationService serializationService,
                     Altinn.App.Core.Internal.Texts.ITranslationService translationService,
+                    Altinn.App.Core.Internal.Auth.IAuthorizationService authorizationService,
                     System.IServiceProvider serviceProvider) { }
         [Microsoft.AspNetCore.Authorization.Authorize(Policy="InstanceComplete")]
         [Microsoft.AspNetCore.Mvc.HttpPost("{instanceOwnerPartyId:int}/{instanceGuid:guid}/complete")]
@@ -510,7 +511,7 @@ namespace Altinn.App.Api.Controllers
     [Microsoft.AspNetCore.Mvc.ApiController]
     public class PdfController : Microsoft.AspNetCore.Mvc.ControllerBase
     {
-        public PdfController(Altinn.App.Core.Internal.Instances.IInstanceClient instanceClient, Altinn.App.Core.Internal.Pdf.IPdfService pdfService, Altinn.App.Core.Internal.Process.IProcessReader processReader, Altinn.App.Core.Features.Auth.IAuthenticationContext authenticationContext, Altinn.App.Core.Internal.App.IAppResources appResources) { }
+        public PdfController(Altinn.App.Core.Internal.Instances.IInstanceClient instanceClient, Altinn.App.Core.Internal.Pdf.IPdfService pdfService, Altinn.App.Core.Internal.Process.IProcessReader processReader, Altinn.App.Core.Features.Auth.IAuthenticationContext authenticationContext, Altinn.App.Core.Internal.App.IAppResources appResources, Altinn.App.Core.Internal.App.IAppMetadata appMetadata, Altinn.App.Core.Internal.Data.IDataElementAccessChecker dataElementAccessChecker) { }
         [Microsoft.AspNetCore.Mvc.HttpGet("{org}/{app}/instances/{instanceOwnerPartyId:int}/{instanceGuid:guid}/pdf/preview")]
         [Microsoft.AspNetCore.Mvc.ProducesResponseType(typeof(Microsoft.AspNetCore.Mvc.FileContentResult), 200, "application/pdf", new string[0])]
         [Microsoft.AspNetCore.Mvc.ProducesResponseType(typeof(Microsoft.AspNetCore.Mvc.ProblemDetails), 409)]
@@ -721,7 +722,6 @@ namespace Altinn.App.Api.Controllers
         public WorkflowEngineCallbackController(System.IServiceProvider serviceProvider, Microsoft.Extensions.Logging.ILogger<Altinn.App.Api.Controllers.WorkflowEngineCallbackController> logger, Altinn.App.Core.Features.Telemetry? telemetry = null) { }
         [Microsoft.AspNetCore.Mvc.HttpPost("{commandKey}")]
         [Microsoft.AspNetCore.Mvc.ProducesResponseType(typeof(Altinn.App.Core.Internal.WorkflowEngine.Models.AppCommand.AppCallbackResponse), 200)]
-        [Microsoft.AspNetCore.Mvc.ProducesResponseType(typeof(Microsoft.AspNetCore.Mvc.ProblemDetails), 404)]
         [Microsoft.AspNetCore.Mvc.ProducesResponseType(typeof(Microsoft.AspNetCore.Mvc.ProblemDetails), 409)]
         [Microsoft.AspNetCore.Mvc.ProducesResponseType(typeof(Microsoft.AspNetCore.Mvc.ProblemDetails), 422)]
         [Microsoft.AspNetCore.Mvc.ProducesResponseType(typeof(Microsoft.AspNetCore.Mvc.ProblemDetails), 500)]
@@ -738,10 +738,6 @@ namespace Altinn.App.Api.Controllers.Conventions
 }
 namespace Altinn.App.Api.Extensions
 {
-    public static class HostBuilderExtensions
-    {
-        public static void AddAzureKeyVaultAsConfigProvider(this Microsoft.Extensions.Hosting.IHostApplicationBuilder builder) { }
-    }
     public static class HttpClientBuilderExtensions
     {
         public static Microsoft.Extensions.DependencyInjection.IHttpClientBuilder UseMaskinportenAltinnAuthorization(this Microsoft.Extensions.DependencyInjection.IHttpClientBuilder builder, Altinn.App.Core.Features.Maskinporten.Models.MaskinportenTokenRequest request) { }
@@ -825,14 +821,6 @@ namespace Altinn.App.Api.Infrastructure.Filters
         protected virtual bool ShouldValidate(Microsoft.AspNetCore.Mvc.Filters.AuthorizationFilterContext context) { }
     }
 }
-namespace Altinn.App.Api.Infrastructure.Health
-{
-    public class HealthCheck : Microsoft.Extensions.Diagnostics.HealthChecks.IHealthCheck
-    {
-        public HealthCheck() { }
-        public System.Threading.Tasks.Task<Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckResult> CheckHealthAsync(Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckContext context, System.Threading.CancellationToken cancellationToken = default) { }
-    }
-}
 namespace Altinn.App.Api.Infrastructure.Middleware
 {
     public class SecurityHeadersMiddleware
@@ -843,21 +831,6 @@ namespace Altinn.App.Api.Infrastructure.Middleware
     public static class TelemetryEnrichingMiddlewareExtensions
     {
         public static Microsoft.AspNetCore.Builder.IApplicationBuilder UseTelemetryEnricher(this Microsoft.AspNetCore.Builder.IApplicationBuilder app) { }
-    }
-}
-namespace Altinn.App.Api.Infrastructure.Telemetry
-{
-    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
-    public class HealthTelemetryFilter : Microsoft.ApplicationInsights.Extensibility.ITelemetryProcessor
-    {
-        public HealthTelemetryFilter(Microsoft.ApplicationInsights.Extensibility.ITelemetryProcessor next) { }
-        public void Process(Microsoft.ApplicationInsights.Channel.ITelemetry item) { }
-    }
-    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
-    public class IdentityTelemetryFilter : Microsoft.ApplicationInsights.Extensibility.ITelemetryProcessor
-    {
-        public IdentityTelemetryFilter(Microsoft.ApplicationInsights.Extensibility.ITelemetryProcessor next, Microsoft.AspNetCore.Http.IHttpContextAccessor httpContextAccessor) { }
-        public void Process(Microsoft.ApplicationInsights.Channel.ITelemetry item) { }
     }
 }
 namespace Altinn.App.Api.Mappers
@@ -1246,68 +1219,5 @@ namespace Altinn.App.Api.Models
         public UserDefinedMetadataDto() { }
         [System.Text.Json.Serialization.JsonPropertyName("userDefinedMetadata")]
         public System.Collections.Generic.List<Altinn.Platform.Storage.Interface.Models.KeyValueEntry> UserDefinedMetadata { get; init; }
-    }
-    public sealed class WorkflowInitializationProblemDetails : Microsoft.AspNetCore.Mvc.ProblemDetails
-    {
-        public WorkflowInitializationProblemDetails() { }
-        [System.Text.Json.Serialization.JsonPropertyName("initializationState")]
-        public required Altinn.App.Api.Models.WorkflowInitializationState InitializationState { get; init; }
-        [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-        [System.Text.Json.Serialization.JsonPropertyName("instanceDeleted")]
-        public bool? InstanceDeleted { get; init; }
-        [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-        [System.Text.Json.Serialization.JsonPropertyName("instanceGuid")]
-        public System.Guid? InstanceGuid { get; init; }
-        [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-        [System.Text.Json.Serialization.JsonPropertyName("instanceId")]
-        public string? InstanceId { get; init; }
-        [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-        [System.Text.Json.Serialization.JsonPropertyName("instanceOwnerPartyId")]
-        public int? InstanceOwnerPartyId { get; init; }
-        [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-        [System.Text.Json.Serialization.JsonPropertyName("processStateChanged")]
-        public bool? ProcessStateChanged { get; init; }
-        [System.Text.Json.Serialization.JsonPropertyName("recommendedAction")]
-        public required Altinn.App.Api.Models.WorkflowRecommendedAction RecommendedAction { get; init; }
-        [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-        [System.Text.Json.Serialization.JsonPropertyName("resumeEndpoint")]
-        public Altinn.App.Api.Models.WorkflowResumeEndpoint? ResumeEndpoint { get; init; }
-        [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-        [System.Text.Json.Serialization.JsonPropertyName("workflowAccepted")]
-        public bool? WorkflowAccepted { get; init; }
-        [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-        [System.Text.Json.Serialization.JsonPropertyName("workflowCollectionKey")]
-        public string? WorkflowCollectionKey { get; init; }
-        [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-        [System.Text.Json.Serialization.JsonPropertyName("workflowFailure")]
-        public Altinn.App.Core.Models.Process.WorkflowFailure? WorkflowFailure { get; init; }
-        [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-        [System.Text.Json.Serialization.JsonPropertyName("workflowSubmissionFailureKind")]
-        public Altinn.App.Core.Models.Process.WorkflowSubmissionFailureKind? WorkflowSubmissionFailureKind { get; init; }
-        [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-        [System.Text.Json.Serialization.JsonPropertyName("workflowSubmissionStatusCode")]
-        public int? WorkflowSubmissionStatusCode { get; init; }
-    }
-    [System.Text.Json.Serialization.JsonConverter(typeof(Altinn.App.Api.Models.JsonCamelCaseEnumConverter))]
-    public enum WorkflowInitializationState
-    {
-        WorkflowNotAccepted = 0,
-        WorkflowAcceptanceUnknown = 1,
-        WorkflowFailed = 2,
-    }
-    [System.Text.Json.Serialization.JsonConverter(typeof(Altinn.App.Api.Models.JsonCamelCaseEnumConverter))]
-    public enum WorkflowRecommendedAction
-    {
-        RetryInstanceCreation = 0,
-        InspectInstance = 1,
-        ResumeCurrentTask = 2,
-    }
-    public sealed class WorkflowResumeEndpoint : System.IEquatable<Altinn.App.Api.Models.WorkflowResumeEndpoint>
-    {
-        public WorkflowResumeEndpoint(string Method, string Path) { }
-        [System.Text.Json.Serialization.JsonPropertyName("method")]
-        public string Method { get; init; }
-        [System.Text.Json.Serialization.JsonPropertyName("path")]
-        public string Path { get; init; }
     }
 }

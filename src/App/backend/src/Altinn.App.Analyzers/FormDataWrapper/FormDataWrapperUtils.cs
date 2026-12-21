@@ -1,6 +1,6 @@
 using Altinn.App.Analyzers.SourceTextGenerator;
 using Altinn.App.Analyzers.Utils;
-using NanoJsonReader;
+using Altinn.Studio.Common.Serialization;
 
 namespace Altinn.App.Analyzers;
 
@@ -21,99 +21,98 @@ public static class FormDataWrapperUtils
     )
     {
         var rootClasses = new List<(string classFullName, Location classLocation)>();
-        try
-        {
-            var textContent = text.GetText(token)?.ToString();
-            if (textContent is null)
-            {
-                diagnostics?.Add(
-                    Diagnostic.Create(
-                        Diagnostics.FormDataWrapperGenerator.AppMetadataError,
-                        FileLocationHelper.GetLocation(text, 0, null),
-                        ["Failed to read"]
-                    )
-                );
-                return rootClasses;
-            }
-
-            var appMetadata = JsonValue.Parse(textContent);
-            if (appMetadata.Type != JsonType.Object)
-            {
-                diagnostics?.Add(
-                    Diagnostic.Create(
-                        Diagnostics.FormDataWrapperGenerator.AppMetadataError,
-                        FileLocationHelper.GetLocation(text, appMetadata.Start, appMetadata.End),
-                        ["not a valid JSON object"]
-                    )
-                );
-                return rootClasses;
-            }
-
-            var dataTypes = appMetadata.GetProperty("dataTypes");
-            if (dataTypes?.Type != JsonType.Array)
-            {
-                diagnostics?.Add(
-                    Diagnostic.Create(
-                        Diagnostics.FormDataWrapperGenerator.AppMetadataError,
-                        FileLocationHelper.GetLocation(text, appMetadata.Start, appMetadata.End),
-                        ["the property dataTypes is not a valid JSON array"]
-                    )
-                );
-                return rootClasses;
-            }
-
-            foreach (var dataType in dataTypes.GetArrayValues())
-            {
-                if (dataType.Type != JsonType.Object)
-                {
-                    diagnostics?.Add(
-                        Diagnostic.Create(
-                            Diagnostics.FormDataWrapperGenerator.AppMetadataError,
-                            FileLocationHelper.GetLocation(text, appMetadata.Start, appMetadata.End),
-                            ["an entry in dataTypes is not a JSON object"]
-                        )
-                    );
-                    continue;
-                }
-
-                var appLogic = dataType.GetProperty("appLogic");
-                if (appLogic == null)
-                {
-                    continue;
-                }
-                if (appLogic.Type != JsonType.Object)
-                {
-                    diagnostics?.Add(
-                        Diagnostic.Create(
-                            Diagnostics.FormDataWrapperGenerator.AppMetadataError,
-                            FileLocationHelper.GetLocation(text, appMetadata.Start, appMetadata.End),
-                            ["dataTypes.appLogic is not a valid JSON object"]
-                        )
-                    );
-                    continue;
-                }
-
-                var classRef = appLogic.GetProperty("classRef");
-                if (classRef?.Type != JsonType.String)
-                {
-                    continue;
-                }
-
-                rootClasses.Add(
-                    new(classRef.GetString(), FileLocationHelper.GetLocation(text, classRef.Start, classRef.End))
-                );
-            }
-        }
-        catch (NanoJsonException e)
+        var textContent = text.GetText(token)?.ToString();
+        if (textContent is null)
         {
             diagnostics?.Add(
                 Diagnostic.Create(
                     Diagnostics.FormDataWrapperGenerator.AppMetadataError,
-                    FileLocationHelper.GetLocation(text, e.StartIndex, e.EndIndex),
-                    [e.Message]
+                    FileLocationHelper.GetLocation(text, 0, null),
+                    ["Failed to read"]
                 )
             );
+            return rootClasses;
         }
+
+        using var reader = AppFileJson.CreateReader();
+        if (!reader.TryRead(textContent, out var appMetadata, out var error))
+        {
+            diagnostics?.Add(
+                Diagnostic.Create(
+                    Diagnostics.FormDataWrapperGenerator.AppMetadataError,
+                    FileLocationHelper.GetLocation(text, error.Index, error.EndIndex),
+                    [error.Describe(textContent)]
+                )
+            );
+            return rootClasses;
+        }
+
+        if (appMetadata.Type != NanoJsonType.Object)
+        {
+            diagnostics?.Add(
+                Diagnostic.Create(
+                    Diagnostics.FormDataWrapperGenerator.AppMetadataError,
+                    FileLocationHelper.GetLocation(text, appMetadata.Start, appMetadata.End),
+                    ["not a valid JSON object"]
+                )
+            );
+            return rootClasses;
+        }
+
+        var dataTypes = appMetadata.GetProperty("dataTypes");
+        if (dataTypes.Type != NanoJsonType.Array)
+        {
+            diagnostics?.Add(
+                Diagnostic.Create(
+                    Diagnostics.FormDataWrapperGenerator.AppMetadataError,
+                    FileLocationHelper.GetLocation(text, appMetadata.Start, appMetadata.End),
+                    ["the property dataTypes is not a valid JSON array"]
+                )
+            );
+            return rootClasses;
+        }
+
+        foreach (var dataType in dataTypes.EnumerateArray())
+        {
+            if (dataType.Type != NanoJsonType.Object)
+            {
+                diagnostics?.Add(
+                    Diagnostic.Create(
+                        Diagnostics.FormDataWrapperGenerator.AppMetadataError,
+                        FileLocationHelper.GetLocation(text, appMetadata.Start, appMetadata.End),
+                        ["an entry in dataTypes is not a JSON object"]
+                    )
+                );
+                continue;
+            }
+
+            var appLogic = dataType.GetProperty("appLogic");
+            if (appLogic.Type == NanoJsonType.Undefined)
+            {
+                continue;
+            }
+
+            if (appLogic.Type != NanoJsonType.Object)
+            {
+                diagnostics?.Add(
+                    Diagnostic.Create(
+                        Diagnostics.FormDataWrapperGenerator.AppMetadataError,
+                        FileLocationHelper.GetLocation(text, appMetadata.Start, appMetadata.End),
+                        ["dataTypes.appLogic is not a valid JSON object"]
+                    )
+                );
+                continue;
+            }
+
+            var classRef = appLogic.GetProperty("classRef");
+            if (!classRef.TryGetString(out var classFullName))
+            {
+                continue;
+            }
+
+            rootClasses.Add(new(classFullName, FileLocationHelper.GetLocation(text, classRef.Start, classRef.End)));
+        }
+
         return rootClasses;
     }
 

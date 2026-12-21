@@ -38,7 +38,7 @@ func newServiceWithHome(t *testing.T) *Service {
 	t.Helper()
 
 	cfg := &config.Config{Home: t.TempDir()}
-	return New(cfg, nil)
+	return New(cfg, nil, nil)
 }
 
 func TestCheckMaskinportenClientState_WithoutAStoredClient_SaysWhatToRun(t *testing.T) {

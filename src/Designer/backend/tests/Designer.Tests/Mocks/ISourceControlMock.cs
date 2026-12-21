@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.RepositoryClient.Model;
@@ -249,8 +250,10 @@ public class ISourceControlMock : ISourceControl
     public CurrentBranchInfo GetCurrentBranch(AltinnRepoEditingContext editingContext) =>
         throw new NotImplementedException();
 
-    public Dictionary<string, FolderHistory> GetTopLevelFolderHistory(AltinnRepoEditingContext editingContext) =>
-        throw new NotImplementedException();
+    public Dictionary<string, FolderHistory> GetTopLevelFolderHistory(
+        AltinnRepoEditingContext editingContext,
+        CancellationToken cancellationToken = default
+    ) => throw new NotImplementedException();
 
     public RepoStatus CheckoutBranchWithValidation(
         AltinnAuthenticatedRepoEditingContext authenticatedContext,

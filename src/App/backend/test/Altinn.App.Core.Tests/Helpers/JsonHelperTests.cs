@@ -1,10 +1,7 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
-using Altinn.App.Core.Features;
 using Altinn.App.Core.Helpers;
-using Altinn.Platform.Storage.Interface.Models;
 using FluentAssertions;
-using Microsoft.Extensions.Logging;
-using Moq;
 
 namespace Altinn.App.Core.Tests.Helpers;
 
@@ -13,44 +10,14 @@ public class JsonHelperTests
     /// <summary>
     /// Helper method to setup and get the dictionary of the diffs
     /// </summary>
-    public async Task<Dictionary<string, object?>?> DoTest<TModel>(
-        TModel model,
-        Func<TModel, bool> processDataWriteImpl
-    )
+    public Task<Dictionary<string, object?>?> DoTest<TModel>(TModel model, Func<TModel, bool> processDataWriteImpl)
         where TModel : class
     {
-        var instance = new Instance();
-        var logger = new Mock<ILogger>().Object;
-        var guid = Guid.Empty;
-        var dataProcessorMock = new Mock<IDataProcessor>();
-        Func<Instance, Guid, object, object?, string?, Task<bool>> dataProcessWrite = (
-            instance,
-            guid,
-            model,
-            previousModel,
-            language
-        ) => Task.FromResult(processDataWriteImpl((TModel)model));
-        dataProcessorMock
-            .Setup(
-                (d) =>
-                    d.ProcessDataWrite(
-                        It.IsAny<Instance>(),
-                        It.IsAny<Guid>(),
-                        It.IsAny<object>(),
-                        It.IsAny<object?>(),
-                        null
-                    )
-            )
-            .Returns(dataProcessWrite);
-
-        return await JsonHelper.ProcessDataWriteWithDiff(
-            instance,
-            guid,
-            model,
-            language: null,
-            new IDataProcessor[] { dataProcessorMock.Object },
-            logger
-        );
+        string before = JsonSerializer.Serialize(model);
+        processDataWriteImpl(model);
+        string after = JsonSerializer.Serialize(model);
+        var changed = JsonHelper.FindChangedFields(before, after);
+        return Task.FromResult<Dictionary<string, object?>?>(changed.Count == 0 ? null : changed);
     }
 
     public class TestModel

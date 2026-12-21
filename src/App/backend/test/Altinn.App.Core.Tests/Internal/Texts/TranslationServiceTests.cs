@@ -120,52 +120,6 @@ public class TranslationServiceTests
     }
 
     [Fact]
-    public async Task TranslateFirstMatchingTextKey_Returns_First_Match()
-    {
-        await using var provider = _services.BuildServiceProvider();
-        var translationService = provider.GetRequiredService<ITranslationService>();
-        var result = await translationService.TranslateFirstMatchingTextKey(
-            LanguageConst.Nb,
-            "missing",
-            "text2",
-            "text"
-        );
-        Assert.Equal("bokmål2", result);
-    }
-
-    [Fact]
-    public async Task TranslateFirstMatchingTextKey_Returns_Null_If_No_Match()
-    {
-        await using var provider = _services.BuildServiceProvider();
-        var translationService = provider.GetRequiredService<ITranslationService>();
-        var result = await translationService.TranslateFirstMatchingTextKey(
-            LanguageConst.Nb,
-            "missing",
-            "missing2",
-            "missing3"
-        );
-        Assert.Null(result);
-    }
-
-    [Fact]
-    public async Task TranslateFirstMatchingTextKey_Default_Nb()
-    {
-        await using var provider = _services.BuildServiceProvider();
-        var translationService = provider.GetRequiredService<ITranslationService>();
-        var result = await translationService.TranslateFirstMatchingTextKey(null, "text");
-        Assert.Equal("bokmål", result);
-    }
-
-    [Fact]
-    public async Task TranslateFirstMatchingTextKey_Fallback_Nb()
-    {
-        await using var provider = _services.BuildServiceProvider();
-        var translationService = provider.GetRequiredService<ITranslationService>();
-        var result = await translationService.TranslateFirstMatchingTextKey(LanguageConst.Nn, "text");
-        Assert.Equal("bokmål", result);
-    }
-
-    [Fact]
     public async Task TranslateTextKey_CustomTextParameters()
     {
         await using var provider = _services.BuildServiceProvider();

@@ -97,6 +97,7 @@ maskinporten_controller.requeue_after=5m
 maskinporten_controller.jwk_rotation_threshold=1m
 maskinporten_controller.jwk_expiry=2m
 keyvault_sync_controller.poll_interval=5m
+app_secret_sync_controller.poll_interval=1m
 org_registry.url=http://localhost:8052/orgs/altinn-orgs.json`
 
 	_, err = file.WriteString(initialConfig)
@@ -123,6 +124,7 @@ maskinporten_controller.requeue_after=10m
 maskinporten_controller.jwk_rotation_threshold=1m
 maskinporten_controller.jwk_expiry=2m
 keyvault_sync_controller.poll_interval=5m
+app_secret_sync_controller.poll_interval=1m
 org_registry.url=http://localhost:8052/orgs/altinn-orgs.json`
 
 	err = os.WriteFile(file.Name(), []byte(updatedConfig), 0644)
@@ -156,6 +158,7 @@ maskinporten_controller.requeue_after=5m
 maskinporten_controller.jwk_rotation_threshold=1m
 maskinporten_controller.jwk_expiry=2m
 keyvault_sync_controller.poll_interval=5m
+app_secret_sync_controller.poll_interval=1m
 org_registry.url=http://localhost:8052/orgs/altinn-orgs.json`
 
 	_, err = file.WriteString(initialConfig)
@@ -180,7 +183,8 @@ maskinporten_api.scope=test:scope
 maskinporten_controller.requeue_after=5m
 maskinporten_controller.jwk_rotation_threshold=1m
 maskinporten_controller.jwk_expiry=2m
-keyvault_sync_controller.poll_interval=5m`
+keyvault_sync_controller.poll_interval=5m
+app_secret_sync_controller.poll_interval=1m`
 
 	err = os.WriteFile(file.Name(), []byte(invalidConfig), 0644)
 	Expect(err).NotTo(HaveOccurred())

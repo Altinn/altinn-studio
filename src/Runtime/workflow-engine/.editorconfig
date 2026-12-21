@@ -134,6 +134,9 @@ resharper_explicit_caller_info_argument_highlighting = none
 [src/WorkflowEngine.Data/Migrations/*.cs]
 # CA1861: Prefer 'static readonly' fields over constant array arguments
 dotnet_diagnostic.CA1861.severity = none
+# CA1707 and S101: EF Core 11 names a migration's class after its id, with an underscore before the timestamp
+dotnet_diagnostic.CA1707.severity = none
+dotnet_diagnostic.S101.severity = none
 
 
 ## Test projects ##

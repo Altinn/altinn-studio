@@ -16,6 +16,7 @@ namespace Altinn.Studio.Gateway.Api.Clients.MetricsClient;
 
 internal sealed class AzureMonitorClient(
     IOptionsMonitor<GatewayContext> _gatewayContext,
+    IOptionsMonitor<MetricsClientSettings> _settings,
     LogsQueryClient _logsQueryClient,
     GatewayMetrics _metrics,
     ILogger<AzureMonitorClient> _logger
@@ -59,8 +60,24 @@ internal sealed class AzureMonitorClient(
 
     internal static IReadOnlyCollection<string> OperationNameKeys { get; } = _operationNames.Keys.ToArray();
 
-    internal static IReadOnlyCollection<string> MetricNames { get; } =
-    ["altinn_app_lib_processes_started", "altinn_app_lib_processes_ended"];
+    // The app libraries' metric names: v8 apps keep the Prometheus-style names, and v9 apps use the dotted names of
+    // docs/observability.md. The API reports both under the v8 name.
+    private static readonly IDictionary<string, string[]> _metricNames = new Dictionary<string, string[]>
+    {
+        {
+            "altinn_app_lib_processes_started",
+            ["altinn_app_lib_processes_started", "altinn.app_lib.processes.started"]
+        },
+        { "altinn_app_lib_processes_ended", ["altinn_app_lib_processes_ended", "altinn.app_lib.processes.ended"] },
+    };
+
+    private static readonly IReadOnlyDictionary<string, string> _metricNameReverseMap = _metricNames
+        .SelectMany(kvp => kvp.Value.Select(v => (Key: kvp.Key, Value: v)))
+        .ToDictionary(t => t.Value, t => t.Key);
+
+    private static string MetricNamesFilter => string.Join("','", _metricNames.Values.SelectMany(value => value));
+
+    internal static IReadOnlyCollection<string> MetricNames { get; } = _metricNames.Keys.ToArray();
 
     internal static int GetBucketSize(int range)
     {
@@ -92,7 +109,6 @@ internal sealed class AzureMonitorClient(
     /// </summary>
     private async Task<Response<LogsQueryResult>> Query(
         string queryKind,
-        ResourceIdentifier workspaceId,
         string query,
         LogsQueryTimeRange timeRange,
         CancellationToken cancellationToken
@@ -105,12 +121,26 @@ internal sealed class AzureMonitorClient(
         string? errorType = null;
         try
         {
-            return await _logsQueryClient.QueryResourceAsync(
-                workspaceId,
-                query,
-                timeRange,
-                cancellationToken: cancellationToken
+            var gatewayContext = _gatewayContext.CurrentValue;
+            var legacyWorkspaceId = OperationalInsightsWorkspaceResource.CreateResourceIdentifier(
+                gatewayContext.AzureSubscriptionId,
+                $"monitor-{gatewayContext.ServiceOwner}-{gatewayContext.Environment}-rg",
+                $"application-{gatewayContext.ServiceOwner}-{gatewayContext.Environment}-law"
             );
+            var workspaceId = legacyWorkspaceId;
+            var options = new LogsQueryOptions();
+            if (_settings.CurrentValue.ProductsApplicationInsights)
+            {
+                workspaceId = OperationalInsightsWorkspaceResource.CreateResourceIdentifier(
+                    gatewayContext.AzureSubscriptionId,
+                    $"{gatewayContext.ServiceOwner}-{gatewayContext.Environment}-monitor-rg",
+                    $"{gatewayContext.ServiceOwner}-{gatewayContext.Environment}-products-law"
+                );
+                // The legacy workspace still holds the telemetry from before the apps moved.
+                options.AdditionalWorkspaces.Add(legacyWorkspaceId.ToString());
+            }
+
+            return await _logsQueryClient.QueryResourceAsync(workspaceId, query, timeRange, options, cancellationToken);
         }
         catch (Exception ex)
         {
@@ -126,22 +156,10 @@ internal sealed class AzureMonitorClient(
         }
     }
 
-    private ResourceIdentifier GetApplicationLogAnalyticsWorkspaceId()
-    {
-        var gatewayContext = _gatewayContext.CurrentValue;
-        return OperationalInsightsWorkspaceResource.CreateResourceIdentifier(
-            gatewayContext.AzureSubscriptionId,
-            $"monitor-{gatewayContext.ServiceOwner}-{gatewayContext.Environment}-rg",
-            $"application-{gatewayContext.ServiceOwner}-{gatewayContext.Environment}-law"
-        );
-    }
-
     public async Task<IEnumerable<FailedRequest>> GetFailedRequests(int range, CancellationToken cancellationToken)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(range);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(range, MaxRange);
-
-        var logAnalyticsWorkspaceId = GetApplicationLogAnalyticsWorkspaceId();
 
         var query =
             $@"
@@ -154,7 +172,6 @@ internal sealed class AzureMonitorClient(
 
         Response<LogsQueryResult> response = await Query(
             "failed_requests",
-            logAnalyticsWorkspaceId,
             query,
             new LogsQueryTimeRange(TimeSpan.FromMinutes(range)),
             cancellationToken
@@ -189,7 +206,6 @@ internal sealed class AzureMonitorClient(
 
         try
         {
-            var logAnalyticsWorkspaceId = GetApplicationLogAnalyticsWorkspaceId();
             var query =
                 $@"
                 AppRequests
@@ -199,7 +215,6 @@ internal sealed class AzureMonitorClient(
 
             Response<LogsQueryResult> response = await Query(
                 "active_apps",
-                logAnalyticsWorkspaceId,
                 query,
                 new LogsQueryTimeRange(TimeSpan.FromDays(windowDays)),
                 cancellationToken
@@ -276,10 +291,8 @@ internal sealed class AzureMonitorClient(
 
         try
         {
-            var logAnalyticsWorkspaceId = GetApplicationLogAnalyticsWorkspaceId();
             Response<LogsQueryResult> response = await Query(
                 "activity_signals",
-                logAnalyticsWorkspaceId,
                 AppActivitySignalQueries.BuildQuery(windowDays),
                 new LogsQueryTimeRange(TimeSpan.FromDays(windowDays)),
                 cancellationToken
@@ -337,8 +350,6 @@ internal sealed class AzureMonitorClient(
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(range);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(range, MaxRange);
 
-        var logAnalyticsWorkspaceId = GetApplicationLogAnalyticsWorkspaceId();
-
         var interval = GetInterval(range);
 
         var query =
@@ -354,7 +365,6 @@ internal sealed class AzureMonitorClient(
 
         Response<LogsQueryResult> response = await Query(
             "app_failed_requests",
-            logAnalyticsWorkspaceId,
             query,
             new LogsQueryTimeRange(TimeSpan.FromMinutes(range)),
             cancellationToken
@@ -392,37 +402,36 @@ internal sealed class AzureMonitorClient(
     {
         ThrowIfInvalidReportPeriod(from, to);
 
-        var names = MetricNames;
-
-        var logAnalyticsWorkspaceId = GetApplicationLogAnalyticsWorkspaceId();
-
         var interval = GetInterval(GetPeriodMinutes(from, to));
 
         var query =
             $@"
                 AppMetrics
-                | where Name in ('{string.Join("','", names)}')
+                | where Name in ('{MetricNamesFilter}')
                 | summarize Count = sum(Sum) by Name, AppRoleName, DateTimeOffset = bin(TimeGenerated, {interval})
                 | order by DateTimeOffset desc";
 
         Response<LogsQueryResult> response = await Query(
             "metrics",
-            logAnalyticsWorkspaceId,
             query,
             new LogsQueryTimeRange(from, to),
             cancellationToken
         );
 
         return response
-            .Value.Table.Rows.GroupBy(row => (AppName: row.GetString("AppRoleName"), Name: row.GetString("Name")))
-            .Select(group => new Metric
+            .Value.Table.Rows.GroupBy(row =>
+                (AppName: row.GetString("AppRoleName"), Name: _metricNameReverseMap[row.GetString("Name")])
+            )
+            .Select(group =>
             {
-                AppName = group.Key.AppName,
-                Name = group.Key.Name,
-                Timestamps = group.Select(row =>
-                    row.GetDateTimeOffset("DateTimeOffset")?.ToUnixTimeMilliseconds() ?? 0
-                ),
-                Counts = group.Select(row => row.GetDouble("Count") ?? 0),
+                var buckets = SumCountsPerBucket(group);
+                return new Metric
+                {
+                    AppName = group.Key.AppName,
+                    Name = group.Key.Name,
+                    Timestamps = buckets.Select(bucket => bucket.Timestamp),
+                    Counts = buckets.Select(bucket => bucket.Count),
+                };
             });
     }
 
@@ -433,8 +442,6 @@ internal sealed class AzureMonitorClient(
     )
     {
         ThrowIfInvalidReportPeriod(from, to);
-
-        var logAnalyticsWorkspaceId = GetApplicationLogAnalyticsWorkspaceId();
 
         var interval = GetInterval(GetPeriodMinutes(from, to));
 
@@ -450,7 +457,6 @@ internal sealed class AzureMonitorClient(
 
         Response<LogsQueryResult> response = await Query(
             "all_apps_failed_requests",
-            logAnalyticsWorkspaceId,
             query,
             new LogsQueryTimeRange(from, to),
             cancellationToken
@@ -495,35 +501,34 @@ internal sealed class AzureMonitorClient(
 
         var names = MetricNames;
 
-        var logAnalyticsWorkspaceId = GetApplicationLogAnalyticsWorkspaceId();
-
         var interval = GetInterval(range);
 
         var query =
             $@"
                 AppMetrics
                 | where AppRoleName == '{app.Replace("'", "''")}'
-                | where Name in ('{string.Join("','", names)}')
+                | where Name in ('{MetricNamesFilter}')
                 | summarize Count = sum(Sum) by Name, DateTimeOffset = bin(TimeGenerated, {interval})
                 | order by DateTimeOffset desc";
 
         Response<LogsQueryResult> response = await Query(
             "app_metrics",
-            logAnalyticsWorkspaceId,
             query,
             new LogsQueryTimeRange(TimeSpan.FromMinutes(range)),
             cancellationToken
         );
 
         var metrics = response
-            .Value.Table.Rows.GroupBy(row => row.GetString("Name"))
-            .Select(group => new AppMetric
+            .Value.Table.Rows.GroupBy(row => _metricNameReverseMap[row.GetString("Name")])
+            .Select(group =>
             {
-                Name = group.Key,
-                Timestamps = group.Select(row =>
-                    row.GetDateTimeOffset("DateTimeOffset")?.ToUnixTimeMilliseconds() ?? 0
-                ),
-                Counts = group.Select(row => row.GetDouble("Count") ?? 0),
+                var buckets = SumCountsPerBucket(group);
+                return new AppMetric
+                {
+                    Name = group.Key,
+                    Timestamps = buckets.Select(bucket => bucket.Timestamp),
+                    Counts = buckets.Select(bucket => bucket.Count),
+                };
             });
 
         return names.Select(name =>
@@ -570,9 +575,10 @@ internal sealed class AzureMonitorClient(
 
         string encodedLogsQuery = Uri.EscapeDataString(minifiedJson);
 
-        string encodedApplicationInsightsId = Uri.EscapeDataString(
-            $"/subscriptions/{subscriptionId}/resourceGroups/monitor-{org}-{env}-rg/providers/Microsoft.Insights/components/{org}-{env}-ai"
-        );
+        string applicationInsightsId = _settings.CurrentValue.ProductsApplicationInsights
+            ? $"/subscriptions/{subscriptionId}/resourceGroups/{org}-{env}-monitor-rg/providers/Microsoft.Insights/components/{org}-{env}-products-ai"
+            : $"/subscriptions/{subscriptionId}/resourceGroups/monitor-{org}-{env}-rg/providers/Microsoft.Insights/components/{org}-{env}-ai";
+        string encodedApplicationInsightsId = Uri.EscapeDataString(applicationInsightsId);
         var url =
             $"https://portal.azure.com/#blade/AppInsightsExtension/BladeRedirect/BladeName/searchV1/ResourceId/{encodedApplicationInsightsId}/BladeInputs/{encodedLogsQuery}";
 

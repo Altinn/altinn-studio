@@ -246,21 +246,6 @@ public sealed class EngineApiClient : IDisposable
     }
 
     /// <summary>
-    /// Requests abandonment of a workflow and returns the raw <see cref="HttpResponseMessage"/>.
-    /// </summary>
-    public Task<HttpResponseMessage> AbandonWorkflowRaw(Guid workflowId, string? ns = null) =>
-        _client.PostAsync($"{GetBasePath(ns)}/{workflowId}/abandon", content: null);
-
-    /// <summary>
-    /// Abandons a workflow and asserts a 2xx response. Throws on failure.
-    /// </summary>
-    public async Task<AbandonWorkflowResponse> AbandonWorkflow(Guid workflowId, string? ns = null)
-    {
-        using var response = await AbandonWorkflowRaw(workflowId, ns);
-        return await AssertSuccessAndDeserialize<AbandonWorkflowResponse>(response);
-    }
-
-    /// <summary>
     /// Requests resume of a workflow and returns the raw <see cref="HttpResponseMessage"/>.
     /// </summary>
     public Task<HttpResponseMessage> ResumeWorkflowRaw(Guid workflowId, bool cascade = false, string? ns = null) =>
@@ -441,6 +426,20 @@ public sealed class EngineApiClient : IDisposable
     /// </summary>
     public Task<HttpResponseMessage> GetCollectionRaw(string key, string? ns = null) =>
         _client.GetAsync($"{GetCollectionsBasePath(ns)}/{Uri.EscapeDataString(key)}", CancellationToken.None);
+
+    /// <summary>
+    /// Opens a collection's event stream, returning once the headers have arrived so the body can be read as it
+    /// streams.
+    /// </summary>
+    public async Task<HttpResponseMessage> StreamCollectionEvents(string key, string? until = null, string? ns = null)
+    {
+        var query = until is null ? "" : $"?until={Uri.EscapeDataString(until)}";
+        using var request = new HttpRequestMessage(
+            HttpMethod.Get,
+            $"{GetCollectionsBasePath(ns)}/{Uri.EscapeDataString(key)}/events{query}"
+        );
+        return await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, CancellationToken.None);
+    }
 
     /// <summary>
     /// Gets a single workflow collection by key, including head statuses. Returns <see langword="null"/> on 404.

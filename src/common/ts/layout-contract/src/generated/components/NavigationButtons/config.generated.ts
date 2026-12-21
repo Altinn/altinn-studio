@@ -1,5 +1,6 @@
-import { CompCategory, ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
-import { ComponentBase, PageValidation } from '@app/layout-contract/generated/common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { ComponentBase, PageValidation } from '../../common.generated';
+import { CompCategory } from '../../../types';
 
 export interface CompNavigationButtonsExternal extends ComponentBase {
   type: 'NavigationButtons';
@@ -43,4 +44,4 @@ export type TypeConfig = {
   summaryOverridesWithRef: undefined;
 };
 
-// Source hash: 8e3923799e9e1a95aad8976c4be4d328236712c17907945bd7f2ade061f4fc57
+// Source hash: b285d7e174f2b48145f24fd717f484b2b45081e84aac4084fb040a522a3b2544

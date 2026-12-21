@@ -1,4 +1,4 @@
-"""One command: run what is pinned, against the working tree, and say what moved."""
+"""One command: run what is tested, against the working tree, and say what moved."""
 
 from __future__ import annotations
 
@@ -94,13 +94,9 @@ def task_for(
         from .planner import ITEM_EVALUATORS as PLANNER_EVALUATORS
         from .planner import PlannerTask
 
-        model = args.model or role_model("planner")
+        model = role_model("planner")
         entry = registry.by_name(dataset.name)
-        task = PlannerTask(
-            prompt_name=entry.prompt_name,
-            model=model,
-            user_template=entry.user_template,
-        )
+        task = PlannerTask(prompt_name=entry.prompt_name, user_template=entry.user_template)
         return (
             task,
             PLANNER_EVALUATORS,
@@ -110,36 +106,25 @@ def task_for(
 
     if dataset.kind == "decision":
         from .decisions import ITEM_EVALUATORS as DECISION_EVALUATORS
+        from .decisions import SCORE_NAMES as DECISION_SCORE_NAMES
         from .decisions import DecisionTask
 
-        # --model does not apply, see DECISION_MODEL.
         model = role_model("decision")
-        return DecisionTask(model=model), DECISION_EVALUATORS, ["gate_verdict"], model
+        return DecisionTask(model=model), DECISION_EVALUATORS, list(DECISION_SCORE_NAMES), model
 
     if dataset.kind == "prompt":
-        from .gates import ITEM_EVALUATORS as GATE_EVALUATORS
-        from .gates import GateTask
+        raise SystemExit(f"{dataset.name}: nothing runs a prompt eval")
 
-        model = args.model or role_model("default")
-        task = GateTask(prompt_name=dataset.prompt_name, model=model)
-        return task, GATE_EVALUATORS, ["gate_verdict", "gate_required_keys"], model
-
-    task = GenerationTask(role=args.role, max_tokens=args.max_tokens, model=args.model)
-    model = args.model or role_model(args.role)
+    task = GenerationTask(role=args.role, max_tokens=args.max_tokens)
+    model = role_model(args.role)
     return task, ITEM_EVALUATORS, list(GENERATION_SCORE_NAMES), model
 
 
 def role_model(role: str) -> str:
-    """The model the role resolves to, so a run is attributable without a stack."""
+    """The model that the role uses, so that a run can name its model without a running stack."""
     from shared.config.base_config import resolved_role_models
 
-    resolved = resolved_role_models()
-    if role in resolved:
-        return resolved[role]
-
-    from agents.core.llm_adapter import build_adapter
-
-    return build_adapter(role).model
+    return resolved_role_models()[role]
 
 
 def _item_id(item: object, index: int) -> str:
@@ -251,12 +236,12 @@ def _kept_metadata(metadata: dict) -> dict[str, str]:
     return kept
 
 
-def _scored_set_digest(outcomes: dict[str, EvalOutcome]) -> str:
-    return item_set_digest({name: outcome.per_item for name, outcome in outcomes.items()})
+def _scored_set_hash(outcomes: dict[str, EvalOutcome]) -> str:
+    return item_set_hash({name: outcome.per_item for name, outcome in outcomes.items()})
 
 
-def item_set_digest(items_by_eval: Mapping[str, Iterable[str]]) -> str:
-    """What was measured, as one value a comparison can refuse on.
+def item_set_hash(items_by_eval: Mapping[str, Iterable[str]]) -> str:
+    """What was measured, as one value that can block a comparison.
 
     `remote.fetch` builds it again from the items in Langfuse. The run metadata cannot hold it, because Langfuse
     writes the metadata when the first eval starts, and the items are known only when the last eval ends.
@@ -266,8 +251,8 @@ def item_set_digest(items_by_eval: Mapping[str, Iterable[str]]) -> str:
     pairs = sorted(f"{name}:{item_id}" for name, item_ids in items_by_eval.items() for item_id in item_ids)
     if not pairs:
         return "nothing scored"
-    digest = hashlib.sha256("\n".join(pairs).encode()).hexdigest()[:12]
-    return f"{len(pairs)} items {digest}"
+    value = hashlib.sha256("\n".join(pairs).encode()).hexdigest()[:12]
+    return f"{len(pairs)} items {value}"
 
 
 def _as_text(value: object) -> str:
@@ -287,19 +272,19 @@ def _mean(values: list[float]) -> float | None:
 def _behavior_results(outcomes: dict[str, EvalOutcome]) -> tuple[BehaviorResult, ...]:
     results = []
     for behavior in manifest.BEHAVIORS:
-        pin = behavior.pin
-        if pin is None:
+        tested_by = behavior.tested_by
+        if tested_by is None:
             results.append(
                 BehaviorResult(
                     behavior=behavior.id,
                     evaluator="none",
                     score=None,
                     items=(),
-                    skipped="nothing pins this behavior",
+                    skipped="no eval tests this behavior",
                 )
             )
             continue
-        eval_name, evaluator = pin
+        eval_name, evaluator = tested_by
         outcome = outcomes.get(eval_name)
         if outcome is None:
             results.append(
@@ -345,7 +330,7 @@ def _behavior_results(outcomes: dict[str, EvalOutcome]) -> tuple[BehaviorResult,
 
 def evals_to_run(*, include_slow: bool, only: tuple[str, ...] = ()) -> tuple[registry.Eval, ...]:
     """Live evals some behavior claims, minus the slow ones unless asked for."""
-    claimed = {b.eval for b in manifest.pinned()}
+    claimed = {b.eval for b in manifest.tested()}
     chosen = []
     for entry in registry.live():
         if entry.name not in claimed:
@@ -361,14 +346,14 @@ def evals_to_run(*, include_slow: bool, only: tuple[str, ...] = ()) -> tuple[reg
 def run(
     *,
     label: str,
-    under_test: tuple[str, ...] = (),
+    changed_axes: tuple[str, ...] = (),
     include_slow: bool = False,
     only: tuple[str, ...] = (),
     run_eval,
     agent_models: dict[str, str] | None = None,
     name: str | None = None,
 ) -> Run:
-    """Execute the pinned behaviors and return a saved-shaped run."""
+    """Execute the tested behaviors and return a saved-shaped run."""
     started = time.monotonic()
     name = name or runstore.new_name(label)
     outcomes: dict[str, EvalOutcome] = {}
@@ -391,7 +376,7 @@ def run(
 
     state = provenance.collect(
         prompts=prompt_versions,
-        dataset=dataset_version or _scored_set_digest(outcomes),
+        dataset=dataset_version or _scored_set_hash(outcomes),
         evaluators=evaluator_versions,
         judge=_judge_model(),
         agent_models=agent_models,
@@ -401,7 +386,7 @@ def run(
         label=label,
         provenance=state,
         behaviors=_behavior_results(outcomes),
-        under_test=under_test,
+        changed_axes=changed_axes,
         duration_seconds=round(time.monotonic() - started, 1),
     )
 
@@ -437,7 +422,7 @@ def _warn_if_stale(entry: registry.Eval, remote_count: int) -> None:
     )
 
 
-def langfuse_runner(args, *, check_id: str = "", label: str = "", agent_models=None):
+def langfuse_runner(args, *, run_id: str = "", label: str = "", agent_models=None):
     """The real `run_eval`: one Langfuse experiment per dataset."""
     client = get_client()
 
@@ -463,8 +448,8 @@ def langfuse_runner(args, *, check_id: str = "", label: str = "", agent_models=N
             max_concurrency=concurrency,
             metadata={
                 **state.as_langfuse_metadata(),
-                "check_id": check_id,
-                "check_label": label,
+                "run_id": run_id,
+                "run_label": label,
                 "eval": entry.name,
             },
         )

@@ -1,8 +1,6 @@
-import { CompCategory, ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
-import {
-  ComponentBase,
-  ISummaryOverridesCommon,
-} from '@app/layout-contract/generated/common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { ComponentBase, ISummaryOverridesCommon } from '../../common.generated';
+import { CompCategory } from '../../../types';
 
 export interface CompHeadingExternal extends ComponentBase {
   type: 'Heading';
@@ -46,4 +44,4 @@ export type TypeConfig = {
   summaryOverridesWithRef: HeadingSummaryOverridesWithRef;
 };
 
-// Source hash: a338264a40f3e24b1c3a4114f823a294ea68db26abf360d9a806173b1a9012a0
+// Source hash: baca536fb32f2b2251e6bdbf8a1b3fe16efd53ad40d75ec017bc0e04c0feaeac

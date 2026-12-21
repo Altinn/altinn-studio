@@ -33,13 +33,13 @@ public class WorkflowEngineCallbackControllerDenialTests : ApiTestBase
     /// Stands in for any command whose platform call is refused. The status code is all the app has to
     /// go on, which is why the diagnosis is broad and its message states its own precondition.
     /// </summary>
-    private sealed class ForbiddenCommand : IWorkflowEngineCommand
+    private sealed class ForbiddenCommand : IUnitOfWorkCommand
     {
         internal const string Key = "test-forbidden-command";
 
         public string GetKey() => Key;
 
-        public Task<WorkflowEngineCommandResult> Execute(WorkflowEngineCommandContext context) =>
+        public Task<WorkflowEngineCommandResult> Execute(UnitOfWorkCommandContext context) =>
             Task.FromResult<WorkflowEngineCommandResult>(
                 FailedWorkflowEngineCommandResult.Retryable(
                     new PlatformHttpException(HttpStatusCode.Forbidden, "Storage refused the request")
@@ -78,7 +78,6 @@ public class WorkflowEngineCallbackControllerDenialTests : ApiTestBase
         var payload = new AppCallbackPayload
         {
             CommandKey = ForbiddenCommand.Key,
-            Actor = new Actor { Language = "nb" },
             ExecutionReferenceTime = DateTimeOffset.UnixEpoch,
             WorkflowId = Guid.NewGuid(),
             StepId = Guid.NewGuid(),
@@ -110,7 +109,7 @@ public class WorkflowEngineCallbackControllerDenialTests : ApiTestBase
 
         var snapshot = await GetTelemetrySnapshot(numberOfActivities: 1, numberOfMetrics: 0);
         Assert.NotNull(snapshot.Activities);
-        var callback = Assert.Single(snapshot.Activities, a => a.Name.EndsWith(".Callback", StringComparison.Ordinal));
+        var callback = Assert.Single(snapshot.Activities, a => a.Name == "process.callback");
         Assert.Contains(
             callback.Tags,
             tag =>

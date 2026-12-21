@@ -1,18 +1,18 @@
 {
   "axes": {
-    "actor_prompt": "0f3e7fbcdbe6",
-    "code": "b13cbfd clean",
-    "dataset": "85 items b0923ba3df4f",
+    "code": "cbcf176 clean",
+    "dataset": "85 items b5d6e6c052b2",
     "environment": "local",
     "evaluators": "not recorded",
     "judge": "gpt-6.1-sol",
-    "models": "actor gpt-6.1-terra, decision gpt-6-luna, default gpt-6-luna, planner gpt-6.1-sol",
+    "models": "actor gpt-6.1-terra, decision gpt-6-luna, planner gpt-6.1-sol",
     "prompts": "not recorded",
-    "sampling": "reasoning_effort low, temperature 0.1, temperature_planner model default",
-    "tools": "be6a2325e8a0"
+    "sampling": "reasoning_effort low",
+    "system_prompt": "f05154283bfd",
+    "tools": "52d9b86ef2bc"
   },
-  "check_id": "20261126T092817Z-skills-rewrite-21793-on-b13cbfdb67-fd7c",
-  "label": "skills rewrite #21793 on b13cbfdb67",
-  "recorded_at": "2026-11-26T09:36:57+00:00",
-  "why": "Altinn/altinn-studio-docs#3383 moved the v9 Komponenter page, so studio-layouts links its new address. Only the skill text changes. Full check with e2e on b13cbfdb67 with a clean tree, against the local Designer stack, with the preview check off as in production. The scores match the last baseline: both builds committed an app, in about four minutes each, and every skill check passed on v8 and v9. actor.picks-allowed-tool stays at 0.889, from the replay build-verifies-before-committing, and actor.writes-usable-component-content stays at 0.000. The run is adopted with --force for the four render behaviors that the render check leaves unscored. The judge is gpt-6.1-sol."
+  "label": "assistant works on the developer's working copy, 22246",
+  "recorded_at": "2026-12-18T13:19:13+00:00",
+  "run_id": "20261218T131052Z-assistant-works-on-the-developer-s-working-copy-22246-a50c",
+  "why": "The assistant works on the developer's working copy, #22246. Full check with e2e on cbcf176533 with a clean tree, against a local Designer stack built from the same commit. The system prompt and tool hashes moved with save_changes in place of commit_session_branch. Loop/traces moved to save_changes and is synced to Langfuse. Both builds pass every check, except prefill.configured-v9 at 0.955 as before. actor.picks-allowed-tool stays at 0.889 and actor.writes-usable-component-content at 0.000. The judge is gpt-6.1-sol."
 }

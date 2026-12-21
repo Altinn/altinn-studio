@@ -1,6 +1,7 @@
 import os
 import subprocess
 import sys
+import uuid
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -14,37 +15,9 @@ from shared.utils import langfuse_utils
 from shared.utils.langfuse_utils import (
     _PropagatedAttributesProcessor,
     delete_score,
-    get_trace_developer,
     propagate_span_attributes,
 )
-
-
-def _client_with_root(*rows):
-    client = MagicMock()
-    client.api.observations.get_many.return_value = SimpleNamespace(data=list(rows))
-    return client
-
-
-class TestGetTraceDeveloper:
-    def test_reads_the_developer_from_the_root_observation(self):
-        client = _client_with_root(SimpleNamespace(metadata={"developer": "ola"}))
-        with patch.object(langfuse_utils, "get_langfuse_client", return_value=client):
-            assert get_trace_developer("trace-1") == "ola"
-
-        kwargs = client.api.observations.get_many.call_args.kwargs
-        assert kwargs["trace_id"] == "trace-1"
-        assert kwargs["is_root_observation"] is True
-        assert "metadata" in kwargs["fields"].split(",")
-
-    def test_a_trace_without_a_root_observation_has_no_developer(self):
-        with patch.object(langfuse_utils, "get_langfuse_client", return_value=_client_with_root()):
-            assert get_trace_developer("trace-1") is None
-
-    def test_a_failed_lookup_has_no_developer(self):
-        client = MagicMock()
-        client.api.observations.get_many.side_effect = RuntimeError("unavailable")
-        with patch.object(langfuse_utils, "get_langfuse_client", return_value=client):
-            assert get_trace_developer("trace-1") is None
+from shared.utils.pii_masking import session_masker
 
 
 class TestDeleteScore:
@@ -57,6 +30,37 @@ class TestDeleteScore:
             delete_score("trace-1:user_feedback")
 
         client.api.scores.delete.assert_called_once_with("trace-1:user_feedback")
+
+
+class TestMaskPersonalData:
+    def test_the_client_masks_each_observation(self):
+        settings = SimpleNamespace(
+            LANGFUSE_ENABLED=True,
+            LANGFUSE_SECRET_KEY="sk-lf-test",
+            LANGFUSE_PUBLIC_KEY="pk-lf-test",
+            LANGFUSE_HOST="https://langfuse.example",
+            LANGFUSE_RELEASE="test",
+            LANGFUSE_ENVIRONMENT="test",
+        )
+        with (
+            patch.object(langfuse_utils, "Langfuse") as langfuse,
+            patch.object(langfuse_utils, "config", settings),
+            patch.object(langfuse_utils, "_initialized", False),
+            patch.object(langfuse_utils, "_client", None),
+            patch("opentelemetry.trace.set_tracer_provider"),
+        ):
+            langfuse_utils.init_langfuse()
+
+        mask = langfuse.call_args.kwargs["mask"]
+        assert mask(data={"user_goal": "Ring 68051234"}) == {"user_goal": "Ring MASKED_PHONE_1"}
+
+    def test_a_trace_has_the_placeholders_that_the_model_calls_of_the_session_have(self):
+        with session_masker(uuid.uuid4().hex) as masker:
+            masker.mask("kari.nordmann@example.com")
+
+            masked = langfuse_utils.mask_personal_data(data={"output": "68051234, kari.nordmann@example.com"})
+
+        assert masked == {"output": "MASKED_PHONE_1, MASKED_EMAIL_1"}
 
 
 class TestPropagateSpanAttributes:
@@ -93,7 +97,7 @@ class TestPropagateSpanAttributes:
 
 
 def test_a_client_the_sdk_builds_itself_reaches_the_assistants_langfuse():
-    """llm_client asks the SDK for a client even when init_langfuse() failed, and the SDK
+    """get_client() returns a client even when init_langfuse() failed, and the SDK
     builds it from the environment, which an old .env can point at cloud.langfuse.com.
     It runs in its own process, because a client serves every later get_client() call."""
     stale = {"LANGFUSE_BASE_URL": "https://cloud.langfuse.com", "LANGFUSE_HOST": "https://cloud.langfuse.com"}

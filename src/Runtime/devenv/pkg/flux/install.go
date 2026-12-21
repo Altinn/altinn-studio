@@ -20,11 +20,8 @@ import (
 )
 
 const (
-	// renovate: datasource=github-releases depName=fluxcd/flux2
-	fluxVersion                  = "v2.8.8"
-	fluxManifestsURL             = "https://github.com/fluxcd/flux2/releases/download/" + fluxVersion + "/manifests.tar.gz"
 	fluxManifestsDownloadTimeout = time.Minute
-	fluxManifestsMaxSize         = 10 << 20 // The v2.8.8 archive expands to less than 500 KiB.
+	fluxManifestsMaxSize         = 10 << 20 // A release's archive expands to less than 500 KiB.
 	fluxNotificationController   = "notification-controller"
 	fluxEventsAddr               = "http://notification-controller.$(RUNTIME_NAMESPACE).svc.cluster.local./"
 )
@@ -35,9 +32,10 @@ var (
 )
 
 // These files reproduce what `flux install` generates around a release's manifests with its default options
-// (flux2's pkg/manifestgen/install), for the controllers devenv installs. When fluxVersion changes, compare the
-// result with `flux install --export`. Log level and source storage address already match the release defaults;
-// the watch flag is made explicit to match upstream's output. Labels include pod templates but not selectors.
+// (flux2's pkg/manifestgen/install), for the controllers devenv installs. When the version a fixture installs changes,
+// compare the result with `flux install --export`. Log level and source storage address already match the release
+// defaults; the watch flag is made explicit to match upstream's output. Labels include pod templates but not
+// selectors.
 var fluxGeneratedFiles = map[string]string{
 	"namespace.yaml": `apiVersion: v1
 kind: Namespace
@@ -73,7 +71,7 @@ namespace: flux-system
 labels:
   - pairs:
       app.kubernetes.io/instance: flux-system
-      app.kubernetes.io/version: "` + fluxVersion + `"
+      app.kubernetes.io/version: "{{ .Version }}"
       app.kubernetes.io/part-of: flux
     includeTemplates: true
 resources:
@@ -114,18 +112,20 @@ images:
 {{- end }}
 `))
 
-// generateFluxManifest builds the install manifest for components from the pinned Flux release.
-func generateFluxManifest(ctx context.Context, components []string) (string, error) {
-	files, err := downloadFluxManifests(ctx)
+// generateFluxManifest builds the install manifest for components from the Flux release version, as v2.8.8.
+func generateFluxManifest(ctx context.Context, version string, components []string) (string, error) {
+	files, err := downloadFluxManifests(ctx, version)
 	if err != nil {
 		return "", err
 	}
-	return buildFluxManifest(files, components)
+	return buildFluxManifest(files, version, components)
 }
 
-func downloadFluxManifests(ctx context.Context) (map[string][]byte, error) {
+func downloadFluxManifests(ctx context.Context, version string) (map[string][]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, fluxManifestsDownloadTimeout)
 	defer cancel()
+
+	fluxManifestsURL := "https://github.com/fluxcd/flux2/releases/download/" + version + "/manifests.tar.gz"
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fluxManifestsURL, nil)
 	if err != nil {
@@ -187,7 +187,7 @@ func readTarGz(archive io.Reader) (map[string][]byte, error) {
 	}
 }
 
-func buildFluxManifest(files map[string][]byte, components []string) (string, error) {
+func buildFluxManifest(files map[string][]byte, version string, components []string) (string, error) {
 	fs := filesys.MakeFsInMemory()
 	for name, content := range files {
 		if err := fs.WriteFile(name, content); err != nil {
@@ -215,6 +215,7 @@ func buildFluxManifest(files map[string][]byte, components []string) (string, er
 	if err := fluxKustomizationTemplate.Execute(&kustomization, map[string]any{
 		"Components": components,
 		"EventsAddr": eventsAddr,
+		"Version":    version,
 	}); err != nil {
 		return "", fmt.Errorf("render Flux kustomization: %w", err)
 	}

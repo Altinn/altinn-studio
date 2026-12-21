@@ -5,9 +5,9 @@ import {
   TRBFormComp,
   TRBLabel,
   TRBSummarizable,
-} from '@app/layout-contract/generated/common.generated';
-import { ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
-import { IDataModelBindingsSimple } from '@app/layout-contract/generated/serialized-common.generated';
+} from '../../common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { IDataModelBindingsSimple } from '../../serialized-common.generated';
 
 export type CropConfig = CropConfigCircle | CropConfigRect;
 
@@ -35,4 +35,4 @@ export type CompImageUploadSerialized = {
   FormComponentProps &
   LabeledComponentProps;
 
-// Source hash: 65b54a944fb3f7999913bc1a221daf81c965943e78a270687047f3042930d9d8
+// Source hash: 1b3588962ec5d1a5c0be08f36018deea410233bd5fca759f639cc33a4aa8ed21

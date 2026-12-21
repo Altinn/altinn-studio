@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 using System.Reflection;
-using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Helpers.DataModel;
 using Altinn.App.Core.Internal.Expressions;
 using Altinn.Platform.Storage.Interface.Models;
@@ -83,9 +82,9 @@ public interface IFormDataWrapper
 
     /// <summary>
     /// Remove the field at the given path
-    /// If the path points to a row (last segment is a list with an explicit [index]), the row will be removed or set to null based on rowRemovalOption
+    /// If the path points to a row (last segment is a list with an explicit [index]), the row is deleted from the list
     /// </summary>
-    void RemoveField(ReadOnlySpan<char> path, RowRemovalOption rowRemovalOption);
+    void RemoveField(ReadOnlySpan<char> path);
 
     /// <summary>
     /// Typically you'd never call this low-level method, but rather use one of the extension methods

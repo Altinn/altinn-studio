@@ -75,7 +75,8 @@ public class AppSettings
     /// If overriding for testing purposes, ensure to only update appsettings.Development.
     /// Integration will not work if value is overridden in staging or production.
     /// </remarks>
-    public string EFormidlingSender { get; set; } = "910075918";
+    // ! Runtime configuration supplies it to an app that uses eFormidling, and the libraries refuse to start without it.
+    public string EFormidlingSender { get; set; } = null!;
 
     /// <summary>
     /// Gets or sets the version of the application.
@@ -90,6 +91,17 @@ public class AppSettings
     /// Enabled by default.
     /// </summary>
     public bool RemoveHiddenData { get; set; } = true;
+
+    /// <summary>
+    /// Run the built-in data annotation and XSD validation on a copy of the data where data from hidden components
+    /// is removed, without removing the hidden data from the stored data model.
+    /// </summary>
+    /// <remarks>
+    /// This is always done when <see cref="RemoveHiddenData"/> is enabled. Enable this setting when it is disabled,
+    /// to avoid errors on hidden fields that the user can't see or fix. Custom validators choose for themselves
+    /// with <see cref="Features.IValidator.ShouldRunAfterRemovingHiddenData"/>.
+    /// </remarks>
+    public bool ValidateWithoutHiddenData { get; set; }
 
     /// <summary>
     /// Enable the functionality to load layout in backend and validate required fields as defined in the layout.
@@ -109,13 +121,23 @@ public class AppSettings
     public bool XsdValidation { get; set; }
 
     /// <summary>
-    /// Enables OpenTelemetry as a substitute for Application Insights SDK
-    /// Improves instrumentation throughout the Altinn app libraries.
+    /// Whether the state the app hands the workflow engine carries the instance's data models. When off, each
+    /// workflow callback reads them from Storage instead, at the blob versions the instance metadata in the state
+    /// lists. Off keeps the data models out of the engine's database at the cost of Storage reads per callback.
+    /// When not set, it is on only in development, where the workflow engine's dashboard can show what each step did to
+    /// the data models. Staging environments such as TT02 and production leave them out, as does any environment name
+    /// the app does not recognize.
     /// </summary>
-    public bool UseOpenTelemetry { get; set; }
+    public bool? CacheFormDataInWorkflowState { get; set; }
 
     /// <summary>
-    /// Use OpenTelemetry collector via OTLP exporter instead of Azure Monitor exporters.
+    /// Whether the app encrypts the callback state, command payloads and forwarded mailbox messages it hands the
+    /// workflow engine, so the engine's database does not hold them in readable form. The request context, including
+    /// the acting user, stays readable. The key is derived from the app's <c>WorkflowEngineCallback</c> codes: the
+    /// newest one issued at least an hour ago, so every pod has loaded it. Only writing follows this setting: the app
+    /// reads both encrypted and plain values, so changing it does not break running workflows. When not set, it is off
+    /// in development, such as localtest, and on in every other environment, TT02 included, and in one whose name the
+    /// app does not recognize.
     /// </summary>
-    public bool UseOpenTelemetryCollector { get; set; }
+    public bool? EncryptWorkflowEngineData { get; set; }
 }

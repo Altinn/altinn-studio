@@ -15,11 +15,16 @@ public sealed class CommitShaTests
     [InlineData("99762623050c7f285f63a62600e71a24f9c8c7044", null)]
     [InlineData("g9762623050c7f285f63a62600e71a24f9c8c704", null)]
     [InlineData("../../../../../../../../../../../etc/pas", null)]
-    [InlineData("1234567890123456789012345678901234567890123456789012345678901234", null)]
+    [InlineData(
+        "1234567890ABCDEF1234567890abcdef1234567890abcdef1234567890abcdef",
+        "1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef"
+    )]
+    [InlineData("1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcde", null)]
+    [InlineData("1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef0", null)]
     [InlineData("main", null)]
     [InlineData("", null)]
     [InlineData(null, null)]
-    public void TryParse_IsFortyHexDigitsInLowerCase(string? value, string? expected)
+    public void TryParse_IsFortyOrSixtyFourHexDigitsInLowerCase(string? value, string? expected)
     {
         Assert.Equal(expected is not null, CommitSha.TryParse(value, out CommitSha commit));
         Assert.Equal(expected ?? string.Empty, commit.ToString());

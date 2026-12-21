@@ -1,28 +1,4 @@
-"""The agentic turn loop.
-
-A single async function `run_loop` drives a conversation to termination.
-It is the *only* place that decides what happens next — every other
-piece of the core (tool registry, adapter, compaction) is a passive
-service it composes.
-
-Control flow:
-
-    1.  Append user goal.
-    2.  Optionally compact the message list for size.
-    3.  Send to LLM, append the assistant response.
-    4.  If response has no tool_use blocks → COMPLETED.
-    5.  Otherwise validate + dispatch the tools:
-            - concurrency-safe tools run in a parallel batch;
-            - the first unsafe tool in the response acts as a barrier
-              (runs after safe ones, blocks the rest of that batch).
-    6.  Append a synthetic user message holding all tool_result blocks.
-    7.  Goto 2.  Bail on max_turns / cancellation / unrecoverable error.
-
-The loop never raises on tool failures: validation errors, permission
-denials, and even unhandled exceptions in `tool.run` become
-`ToolResultBlock(is_error=True)` so the model sees and can adapt to
-them.  Only adapter-level failures (network, auth) propagate.
-"""
+"""The agentic turn loop: `run_loop` calls the model and runs its tools until the turn ends."""
 
 from __future__ import annotations
 
@@ -37,6 +13,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any
 
+from shared.telemetry import GEN_AI_TOOL_NAME
 from shared.utils.langfuse_utils import trace_span
 from shared.utils.logging_utils import get_logger
 
@@ -55,6 +32,8 @@ from .registry import ToolArgsInvalidError, ToolNotFoundError, ToolRegistry
 from .tool import LoopContext, ToolResult
 
 log = get_logger(__name__)
+
+_LISTENER_RAISED = "A loop event listener raised an exception"
 
 
 # ---------------------------------------------------------------------------
@@ -100,15 +79,15 @@ _TRUNCATION_PARTIAL_NOTICE = (
 
 # When this many turns remain, the loop tells the model to save its work.
 # A run that stops at max_turns has no final message.  Its edits that are
-# not saved do not go to the app, because only the model commits.
+# not saved do not go to the app, because only the model saves.
 _WRAPUP_WARNING_TURNS = 4
 
 _WRAPUP_NOTICE = (
     "NOTE: only {turns_remaining} turns remain in this session's budget.  "
     "Stop exploring and reading documentation.  Next turn: batch ALL "
     "remaining `write_file`/`edit_file` calls at once.  Then "
-    "`verify_changes`, then `commit_session_branch`, then the final "
-    "message.  An unfinished-but-committed subset beats running out of "
+    "`verify_changes`, then `save_changes`, then the final "
+    "message.  An unfinished-but-saved subset beats running out of "
     "turns with nothing landed."
 )
 
@@ -132,19 +111,8 @@ def _max_tool_use_concurrency() -> int:
     try:
         value = int(raw)
     except ValueError:
-        log.warning(
-            "ALTINITY_MAX_TOOL_USE_CONCURRENCY=%r is not an integer — falling back to %d",
-            raw,
-            _DEFAULT_MAX_TOOL_USE_CONCURRENCY,
-        )
         return _DEFAULT_MAX_TOOL_USE_CONCURRENCY
-    if value < 1:
-        log.warning(
-            "ALTINITY_MAX_TOOL_USE_CONCURRENCY=%d is below 1 — clamping to 1",
-            value,
-        )
-        return 1
-    return value
+    return max(value, 1)
 
 
 @dataclass
@@ -174,7 +142,7 @@ EventCallback = Callable[[str, dict[str, Any]], Awaitable[None] | None]
 """Signature `(event_type, payload) -> None|Awaitable[None]`.
 
 Event types: `turn_start`, `assistant_message`, `tool_call`, `tool_result`,
-`compacted`, `terminated`.  The node bridges these to the WebSocket event
+`terminated`.  The node bridges these to the WebSocket event
 sink without coupling the core to it.
 """
 
@@ -188,7 +156,7 @@ async def _emit(callback: EventCallback | None, event: str, payload: dict[str, A
             await result
     except Exception:
         # Never let a misbehaving listener break the loop.
-        log.exception("event callback raised for %s", event)
+        log.warning(_LISTENER_RAISED, exc_info=True)
 
 
 # ---------------------------------------------------------------------------
@@ -246,12 +214,6 @@ async def run_loop(
         await _emit(on_event, "turn_start", {"turn": turn, "messages": len(messages)})
 
         messages_for_call = compact_if_needed(messages, compaction)
-        if messages_for_call is not messages:
-            await _emit(
-                on_event,
-                "compacted",
-                {"turn": turn, "from": len(messages), "to": len(messages_for_call)},
-            )
 
         # Bridge streaming text deltas + tool_use block starts into the
         # loop's event sink so the UI can render the model's response as
@@ -261,24 +223,20 @@ async def run_loop(
         def _on_text_delta(delta: str, accumulated: str) -> None:
             if on_event is None or not delta:
                 return
-            try:
+            with contextlib.suppress(Exception):
                 on_event(
                     "text_delta",
                     {"turn": turn, "delta": delta, "accumulated": accumulated},  # noqa: B023 - called only in this turn
                 )
-            except Exception:
-                log.debug("text_delta sink raised", exc_info=True)
 
         def _on_tool_use_start(name: str, tool_use_id: str) -> None:
             if on_event is None or not name:
                 return
-            try:
+            with contextlib.suppress(Exception):
                 on_event(
                     "tool_use_pending",
                     {"turn": turn, "name": name, "tool_use_id": tool_use_id},  # noqa: B023 - called only in this turn
                 )
-            except Exception:
-                log.debug("tool_use_pending sink raised", exc_info=True)
 
         try:
             response = await adapter.chat(
@@ -289,7 +247,7 @@ async def run_loop(
                 on_tool_use_start=_on_tool_use_start,
             )
         except Exception as exc:  # adapter failure — propagate as ERROR
-            log.exception("LLM adapter call failed on turn %d", turn)
+            log.exception("The model call failed, so the loop stops")
             await _emit(on_event, "terminated", {"reason": "error", "turn": turn, "error": str(exc)})
             return LoopResult(
                 reason=TerminationReason.ERROR,
@@ -325,6 +283,7 @@ async def run_loop(
         if truncated:
             consecutive_truncations += 1
             if consecutive_truncations > _MAX_CONSECUTIVE_TRUNCATIONS:
+                log.error("The reply stopped at the max_tokens budget too many turns in a row, so the loop stops")
                 await _emit(
                     on_event,
                     "terminated",
@@ -349,10 +308,6 @@ async def run_loop(
             if truncated:
                 # No usable tool calls survived the cut.  Tell the model
                 # what happened and let it retry in smaller pieces.
-                log.warning(
-                    "Turn %d truncated at max_tokens with no usable tool calls — prompting recovery",
-                    turn,
-                )
                 messages.append(UserMessage(content=_TRUNCATION_RECOVERY_PROMPT))
                 continue
             final = extract_text(response)
@@ -372,11 +327,6 @@ async def run_loop(
         recent_tool_signatures.append([_tool_signature(tu) for tu in tool_uses])
         stuck_sig = _detect_stuck(recent_tool_signatures)
         if stuck_sig is not None:
-            log.warning(
-                "Loop stuck on signature %s — terminating early (turn %d)",
-                stuck_sig,
-                turn,
-            )
             await _emit(
                 on_event,
                 "terminated",
@@ -606,7 +556,9 @@ async def _execute_tool(
     try:
         permission = await prepared.tool.check_permission(prepared.args, ctx)
     except Exception as exc:
-        log.exception("permission check raised for %s", tool_use.name)
+        log.warning(
+            "A tool's permission check raised an exception", exc_info=True, extra={GEN_AI_TOOL_NAME: tool_use.name}
+        )
         return _error_block(tool_use.id, f"Permission check failed: {exc}", on_event)
 
     if not permission.allowed and permission.escalatable and ctx.permission_requester:
@@ -625,7 +577,7 @@ async def _execute_tool(
         try:
             granted = await ctx.permission_requester(f"{tool_use.name}: {_describe_tool_use(tool_use)}")
         except Exception:
-            log.exception("permission escalation failed for %s", tool_use.name)
+            log.warning("Asking the user for permission failed", exc_info=True, extra={GEN_AI_TOOL_NAME: tool_use.name})
             granted = False
         if granted:
             ctx.allow_app_changes = True
@@ -650,7 +602,7 @@ async def _execute_tool(
     try:
         result: ToolResult = await prepared.tool.run(prepared.args, ctx)
     except Exception as exc:
-        log.exception("tool %s raised", tool_use.name)
+        log.warning("A tool raised an exception", exc_info=True, extra={GEN_AI_TOOL_NAME: tool_use.name})
         return _error_block(tool_use.id, f"Tool execution error: {exc}", on_event)
 
     if not result.is_error:
@@ -715,5 +667,5 @@ def _error_block(tool_use_id: str, message: str, on_event: EventCallback | None)
                 _background_tasks.add(task)
                 task.add_done_callback(_background_tasks.discard)
         except Exception:
-            log.exception("event callback raised in _error_block")
+            log.warning(_LISTENER_RAISED, exc_info=True)
     return block

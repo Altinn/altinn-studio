@@ -10,34 +10,40 @@ from typing import Any
 
 from benchmarks import manifest
 from benchmarks.diff import NOISE_FLOOR, Comparison, compare
+from benchmarks.provenance import axis_text
 from benchmarks.runstore import BehaviorResult, ItemResult, Run, load, series
 
 VERDICT_WORDS = {
-    "holding": "holding",
+    "no-change": "no change",
     "improved": "improved",
     "regressed": "regressed",
     "failing": "failing",
-    "confirmed": "known defect, still held in place",
+    "confirmed": "known defect",
     "output-changed": "output changed, score did not",
-    "unpinned": "not pinned",
+    "untested": "not tested",
     "not-run": "not run",
-    "no-score": "ran but scored nothing",
-    "new": "recorded, nothing to compare",
-    "variance": "moved by one item on an unchanged model",
+    "no-score": "no score",
+    "new": "no earlier score",
+    "variance": "noise",
 }
 VERDICT_CLASS = {
-    "holding": "hold",
+    "no-change": "hold",
     "improved": "hold",
     "regressed": "broken",
     "failing": "broken",
     "confirmed": "known",
     "output-changed": "moved",
     "variance": "moved",
-    "unpinned": "unpinned",
+    "untested": "untested",
     "not-run": "unknown",
     "no-score": "unknown",
     "new": "unknown",
 }
+MOVED = ("improved", "regressed", "output-changed")
+TALLY = tuple(
+    (key, "moved", "changed") if key == "moved" else (key, VERDICT_CLASS[key], VERDICT_WORDS[key])
+    for key in ("no-change", "moved", "variance", "failing", "confirmed", "no-score", "not-run", "new", "untested")
+)
 
 PROMPT_PATH = Path(__file__).parent / "prompts" / "eval_report_judge.md"
 
@@ -177,7 +183,7 @@ class BehaviorView:
             )
             if not self.floor_applies:
                 absorbed = (
-                    " A single item moving on a model that did not change is treated as variance rather than a finding."
+                    " A single item that changes on a model that did not change counts as noise, not as a finding."
                     if step <= NOISE_FLOOR * COARSE_MULTIPLE
                     else " Every single item answering differently is reported as a change."
                 )
@@ -272,7 +278,7 @@ class BehaviorView:
 
     @property
     def attributable(self) -> bool:
-        """Whether movement here can be laid at the change under test."""
+        """Whether the change that you declared can be the cause of a score change here."""
         return self.model_changed
 
     def scored_in(self, slot: str) -> int:
@@ -287,8 +293,8 @@ class BehaviorView:
     def reading(self, value: float | None, item_count: int, *, slot: str = "") -> str:
         """The plain reading of a score, because a bare number says nothing."""
         if value is None:
-            if not self.behavior.is_pinned:
-                return "nothing pins this"
+            if not self.behavior.is_tested:
+                return "no eval tests this"
             if slot == "previous":
                 return "no earlier run"
             if slot == "baseline":
@@ -315,9 +321,10 @@ class Reference:
     label: str
     recorded: str
     kind: str
-    adopted: bool
     axes: dict[str, str]
-    refused: tuple[str, ...]
+    blocking: tuple[str, ...]
+    unrecorded: tuple[str, ...]
+    remedy: tuple[str, ...]
     counts: dict[str, int]
     behaviors: dict[str, dict]
     components: dict[str, str]
@@ -332,42 +339,22 @@ class Report:
     comparison: Comparison | None
     behaviors: tuple[BehaviorView, ...]
     generated_at: str
-    adopted: bool = True
+    uses_baseline_file: bool = True
     references: tuple[Reference, ...] = ()
 
     @property
-    def is_refused(self) -> bool:
-        return bool(self.comparison and self.comparison.is_refused)
+    def is_blocked(self) -> bool:
+        return bool(self.comparison and self.comparison.is_blocked)
 
     def of_component(self, component_id: str) -> tuple[BehaviorView, ...]:
         return tuple(v for v in self.behaviors if v.behavior.component == component_id)
 
     def counts(self) -> dict[str, int]:
-        counts = {
-            "holding": 0,
-            "moved": 0,
-            "failing": 0,
-            "recorded": 0,
-            "variance": 0,
-            "confirmed": 0,
-            "unpinned": 0,
-            "not_run": 0,
-            "no_score": 0,
-        }
+        counts = dict.fromkeys((key for key, _style, _word in TALLY), 0)
         for view in self.behaviors:
-            if view.verdict == "variance":
-                counts["variance"] += 1
-            elif view.verdict in ("improved", "regressed", "output-changed"):
-                counts["moved"] += 1
-            elif view.verdict == "not-run":
-                counts["not_run"] += 1
-            elif view.verdict == "no-score":
-                counts["no_score"] += 1
-            elif view.verdict == "new":
-                # Counting these as holding read a first run as all-clear.
-                counts["recorded"] += 1
-            elif view.verdict in counts:
-                counts[view.verdict] += 1
+            key = "moved" if view.verdict in MOVED else view.verdict
+            if key in counts:
+                counts[key] += 1
         return counts
 
     def moved_in_this_run(self) -> frozenset[str]:
@@ -375,7 +362,7 @@ class Report:
         return frozenset(v.behavior.id for v in self.behaviors if v.verdict in ("regressed", "improved"))
 
     def short_of_full_marks(self) -> tuple[BehaviorView, ...]:
-        """Pinned behaviors not at 1.0, worst first."""
+        """Tested behaviors not at 1.0, worst first."""
         scored = [v for v in self.behaviors if v.current is not None and v.current < 1.0]
         return tuple(sorted(scored, key=lambda v: (v.current, v.behavior.id)))
 
@@ -388,14 +375,14 @@ class Report:
             "confirmed": 3,
             "improved": 2,
             "variance": 2,
-            "unpinned": 1,
+            "untested": 1,
             "not-run": 1,
             "new": 0,
-            "holding": 0,
+            "no-change": 0,
         }
         views = self.of_component(component_id)
         if not views:
-            return "holding"
+            return "no-change"
         return max((v.verdict for v in views), key=lambda verdict: rank.get(verdict, 0))
 
     def open_work(self) -> tuple[BehaviorView, ...]:
@@ -406,7 +393,7 @@ class Report:
             "regressed": 2,
             "output-changed": 3,
             "confirmed": 4,
-            "unpinned": 5,
+            "untested": 5,
         }
         return tuple(
             sorted(
@@ -416,9 +403,8 @@ class Report:
         )
 
     def unattributable(self) -> tuple[BehaviorView, ...]:
-        """Moved, but not by the change under test."""
-        moved = ("regressed", "improved", "output-changed")
-        return tuple(v for v in self.behaviors if v.verdict in moved and not v.attributable)
+        """Changed, but the model did not change, so the cause is noise or a code change."""
+        return tuple(v for v in self.behaviors if v.verdict in MOVED and not v.attributable)
 
 
 def _model_changed(behavior, baseline: Run | None, current: Run) -> bool:
@@ -433,8 +419,8 @@ def _model_changed(behavior, baseline: Run | None, current: Run) -> bool:
 
 def _verdict_for(behavior, result, change) -> str:
     """Three things that all look like a missing score, kept apart on purpose."""
-    if not behavior.is_pinned:
-        return "unpinned"
+    if not behavior.is_tested:
+        return "untested"
     if result is None or (result.score is None and result.skipped):
         return "not-run"
     if result.score is None:
@@ -605,19 +591,19 @@ def _variance_or_not(verdict: str, result, base_result) -> str:
 
 def _references(
     current: Run,
-    adopted: Run | None,
+    baseline: Run | None,
     previous: Run | None,
     *,
     directory: Path | None,
-    pointer: Path | None,
+    baseline_path: Path | None,
 ) -> tuple[Reference, ...]:
     """Every run the page can be read against, newest first."""
     from benchmarks.runstore import all_runs
 
     others = [r for r in all_runs(directory=directory) if r.name != current.name]
     kinds = {}
-    if adopted:
-        kinds[adopted.name] = "baseline"
+    if baseline:
+        kinds[baseline.name] = "baseline"
     prior = previous or next((r for r in others if r.name not in kinds), None)
     if prior and prior.name not in kinds:
         kinds[prior.name] = "previous"
@@ -629,17 +615,11 @@ def _references(
         one = build(
             current=current,
             directory=directory,
-            pointer=pointer,
+            baseline_path=baseline_path,
             baseline_run=run.name,
             with_references=False,
         )
-        built.append(
-            _as_reference(
-                one,
-                kinds.get(run.name, "other"),
-                adopted=adopted is not None and run.name == adopted.name,
-            )
-        )
+        built.append(_as_reference(one, kinds.get(run.name, "other")))
     return tuple(built)
 
 
@@ -663,7 +643,7 @@ def shape_of(item) -> dict | None:
     }
 
 
-def _as_reference(built: Report, kind: str, *, adopted: bool) -> Reference:
+def _as_reference(built: Report, kind: str) -> Reference:
     """A built comparison, reduced to what switching reference has to change."""
     reference = built.baseline
     assert reference is not None
@@ -675,7 +655,7 @@ def _as_reference(built: Report, kind: str, *, adopted: bool) -> Reference:
             "delta": view.delta,
             "verdict": view.verdict,
             "verdict_word": VERDICT_WORDS.get(view.verdict, view.verdict),
-            "verdict_class": VERDICT_CLASS.get(view.verdict, "unpinned"),
+            "verdict_class": VERDICT_CLASS.get(view.verdict, "untested"),
             "attributable": view.attributable,
             "evidence": list(view.evidence),
             "prompt": view.prompt,
@@ -693,9 +673,10 @@ def _as_reference(built: Report, kind: str, *, adopted: bool) -> Reference:
         label=reference.label,
         recorded=reference.provenance.recorded_at,
         kind=kind,
-        adopted=adopted,
-        axes={k: _flat_axis(v) for k, v in reference.provenance.axes().items()},
-        refused=tuple(built.comparison.refused) if built.comparison else (),
+        axes={k: axis_text(v) for k, v in reference.provenance.axes().items()},
+        blocking=built.comparison.blocking if built.comparison else (),
+        unrecorded=built.comparison.unrecorded if built.comparison else (),
+        remedy=built.comparison.remedy if built.comparison else (),
         counts=built.counts(),
         behaviors=behaviors,
         components={c.id: built.worst_verdict(c.id) for c in manifest.COMPONENTS},
@@ -703,22 +684,16 @@ def _as_reference(built: Report, kind: str, *, adopted: bool) -> Reference:
     )
 
 
-def _flat_axis(value: object) -> str:
-    if isinstance(value, dict):
-        return ", ".join(f"{k} {v}" for k, v in value.items()) if value else "not recorded"
-    return str(value) if value not in (None, "") else "not recorded"
-
-
 def build(
     *,
     current: Run | None = None,
     directory: Path | None = None,
-    pointer: Path | None = None,
+    baseline_path: Path | None = None,
     baseline_run: str | None = None,
     with_references: bool = True,
 ) -> Report:
-    """`baseline_run` compares against a named run, leaving the pointer alone."""
-    baseline, previous, latest = series(directory=directory, pointer=pointer)
+    """`baseline_run` compares with a named run, and BASELINE.json does not change."""
+    baseline, previous, latest = series(directory=directory, baseline_path=baseline_path)
     current = current or latest
     assert current is not None, "no runs on disk, so there is nothing to report"
     if baseline_run:
@@ -739,7 +714,7 @@ def build(
         verdict = _verdict_for(behavior, result, change)
         model_changed = _model_changed(behavior, baseline, current)
         if verdict == "output-changed" and model_changed:
-            verdict = "holding"
+            verdict = "no-change"
         if verdict in ("regressed", "improved") and not model_changed:
             verdict = _variance_or_not(verdict, result, base_result)
         views.append(
@@ -759,7 +734,7 @@ def build(
                     if model_changed
                     else (
                         f"the {manifest.component(behavior.component).role} model did not "
-                        "change between these runs, so movement here is variance or a code "
+                        "change between these runs, so a change here is noise or a code "
                         "change, not evidence about a model",
                     )
                 ),
@@ -768,11 +743,11 @@ def build(
         )
     references: tuple[Reference, ...] = ()
     if with_references:
-        references = _references(current, baseline, previous, directory=directory, pointer=pointer)
+        references = _references(current, baseline, previous, directory=directory, baseline_path=baseline_path)
 
     return Report(
         references=references,
-        adopted=not baseline_run,
+        uses_baseline_file=not baseline_run,
         baseline=baseline,
         previous=previous,
         current=current,
@@ -783,7 +758,7 @@ def build(
 
 
 def judge_payload(report: Report) -> dict[str, Any]:
-    """What the reviewing model is shown, blind spots included."""
+    """The data that the judge model reviews, with what each eval cannot see."""
     return {
         "noise_floor": NOISE_FLOOR,
         "runs": {
@@ -791,19 +766,19 @@ def judge_payload(report: Report) -> dict[str, Any]:
             "previous": report.previous.label if report.previous else None,
             "current": report.current.label,
         },
-        "under_test": list(report.current.under_test),
-        "provenance": {
+        "changed_axes": list(report.current.changed_axes),
+        "axes": {
             "current": report.current.provenance.axes(),
             "baseline": report.baseline.provenance.axes() if report.baseline else None,
         },
-        "refused_axes": list(report.comparison.refused) if report.comparison else [],
+        "blocked_by": list(report.comparison.blocking) if report.comparison else [],
         "behaviors": [
             {
                 "id": view.behavior.id,
                 "text": view.behavior.text,
                 "checks": view.behavior.checks,
                 "cannot_see": view.behavior.blind,
-                "measured_by": view.behavior.measured_by if view.behavior.is_pinned else None,
+                "measured_by": view.behavior.measured_by if view.behavior.is_tested else None,
                 "verdict": view.verdict,
                 "baseline": view.baseline,
                 "previous": view.previous,
@@ -817,17 +792,14 @@ def judge_payload(report: Report) -> dict[str, Any]:
 
 async def review(payload: dict[str, Any], model: str | None = None) -> str:
     """The reviewing model's write-up of the evidence above it."""
-    from agents.core.messages import UserMessage
-
-    from .generation import adapter_for
+    from agents.core.llm_adapter import Generation, adapter_for
 
     adapter = adapter_for(model or judge_model(), max_tokens=4000)
-    reply = await adapter.chat(
-        messages=[UserMessage(content=json.dumps(payload, ensure_ascii=False, indent=2))],
-        system_prompt=PROMPT_PATH.read_text(encoding="utf-8"),
-        tool_schemas=[],
+    return await adapter.complete(
+        PROMPT_PATH.read_text(encoding="utf-8"),
+        json.dumps(payload, ensure_ascii=False, indent=2),
+        generation=Generation(name="benchmark_report_review", role="judge"),
     )
-    return "".join(block.text for block in reply.content if getattr(block, "text", None)).strip()
 
 
 def timestamp() -> str:

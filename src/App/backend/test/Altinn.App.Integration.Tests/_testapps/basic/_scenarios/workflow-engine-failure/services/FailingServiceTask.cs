@@ -18,7 +18,7 @@ public sealed class FailingServiceTask : IServiceTask
 {
     public string Type => "failing-service";
 
-    public ServiceTaskPipeline DefineExecute(PipelineBuilder pipeline) => pipeline.Finally(Execute);
+    public void DefineExecute(PipelineBuilder.ServiceTask pipeline) => pipeline.Stage(Execute);
 
     public Task<ServiceTaskResult> Execute(StageContext context)
     {
@@ -29,7 +29,7 @@ public sealed class FailingServiceTask : IServiceTask
             );
         }
 
-        return Task.FromResult<ServiceTaskResult>(ServiceTaskResult.Success());
+        return Task.FromResult(ServiceTaskResult.Completed());
     }
 }
 
@@ -52,7 +52,7 @@ public sealed class WorkflowEngineFailureEndpoints : IEndpointConfigurator
             "/test/workflow-engine-failure/park-in-service-task-as-v8/{instanceOwnerPartyId:int}/{instanceGuid:guid}",
             async (int instanceOwnerPartyId, Guid instanceGuid, IAppMetadata appMetadata, IInstanceClient instances) =>
             {
-                string[] appId = (await appMetadata.GetApplicationMetadata()).Id.Split('/');
+                string[] appId = appMetadata.ApplicationMetadata.Id.Split('/');
                 Instance instance = await instances.GetInstance(
                     appId[1],
                     appId[0],

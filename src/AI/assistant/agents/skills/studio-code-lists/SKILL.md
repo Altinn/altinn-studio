@@ -76,14 +76,14 @@ no registration:
 ```
 
 - The parts are the organization, the code list ID and the version. The version is a number, or `_latest` for the
-  newest one. Write `_latest`. The app also accepts `latest`, as the v8 docs write it, but Studio's editor reads only
-  a number or `_latest` and shows any other value as an ordinary `optionsId`.
+  newest one. Write `_latest`. The app also accepts `latest`, but Studio's editor reads only a number or `_latest`
+  and shows any other value as an ordinary `optionsId`.
 - The organization is letters and digits. The code list ID is letters, digits, `-` and `_`. Any other character
   makes the app treat the whole value as an ordinary `optionsId`, which then fails with 404.
 - A pinned version never changes. `_latest` follows each new publication without a new deploy of the app.
 - The labels come from the library in each language it has. The app needs no text resources for them.
-- `AddAltinn3CodeList(...)` registers the same list under an ID of your own. It is obsolete. Write the `lib**`
-  reference instead.
+- `AddAltinn3CodeList(...)` registers the same list under an ID of your own. It is obsolete, and v9 removed it.
+  Write the `lib**` reference instead.
 
 ## Options from a repeating group
 

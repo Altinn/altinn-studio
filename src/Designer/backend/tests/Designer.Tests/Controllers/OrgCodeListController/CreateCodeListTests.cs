@@ -228,4 +228,17 @@ public class CreateCodeListTests
     }
 
     private static string ApiUrl(string targetOrg) => $"designer/api/{targetOrg}/code-lists/{CodeListId}";
+
+    [Fact]
+    public async Task Post_WithoutAnAntiforgeryToken_IsRefused()
+    {
+        using HttpClient clientWithoutXsrf = CreateTestClientWithAuthHandler<TestAuthHandler>();
+
+        using HttpRequestMessage request = new(HttpMethod.Post, ApiUrl(Org));
+        request.Content = new StringContent("[]", Encoding.UTF8, "application/json");
+        using HttpResponseMessage response = await clientWithoutXsrf.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        _contentClientMock.VerifyNoOtherCalls();
+    }
 }

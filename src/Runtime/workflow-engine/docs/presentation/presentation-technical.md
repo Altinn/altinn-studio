@@ -150,7 +150,7 @@ Every failure path ends in either **successful retry** or **explicit, visible fa
 
 | Component        | Technology                                                                               |
 | ---------------- | ---------------------------------------------------------------------------------------- |
-| Runtime          | .NET 10, C# 14                                                                           |
+| Runtime          | .NET 11, C# 15                                                                           |
 | Database         | PostgreSQL (EF Core + raw SQL for hot paths)                                             |
 | Telemetry        | OpenTelemetry &rarr; OTLP &rarr; Grafana (VictoriaMetrics, VictoriaTraces, VictoriaLogs) |
 | Testing          | xUnit v3, Testcontainers (PostgreSQL), WireMock, Verify.Net                              |

@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Security.Claims;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Studio.Designer.Clients.Interfaces;
 using Altinn.Studio.Designer.Configuration;
@@ -11,6 +12,7 @@ using Altinn.Studio.Designer.Constants;
 using Altinn.Studio.Designer.Exceptions.SourceControl;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Services.Implementation;
+using Altinn.Studio.Designer.Services.Implementation.Assistant;
 using Altinn.Studio.Designer.Services.Interfaces;
 using Designer.Tests.Utils;
 using LibGit2Sharp;
@@ -158,6 +160,75 @@ public class SourceControlServiceTest : IDisposable
         Assert.NotEmpty(finalRepoState.Commits);
         Assert.Equal(2, finalRepoState.Commits.Count()); // Initial commit + new commit
         Assert.Equal(commitMessage, finalRepoState.Head.Tip.MessageShort);
+    }
+
+    [Fact]
+    public void CommitToLocalRepo_AfterAssistantChanges_NamesTheAssistantAsCoAuthorOnce()
+    {
+        AltinnRepoEditingContext context = CreateTestRepository(TestDataHelper.GenerateTestRepoName());
+        AddFileToRepo();
+        AssistantAttribution.Mark(Path.Join(_repoDir, ".git"));
+
+        _sourceControlService.CommitToLocalRepo(context, "Legg til engelske tekster");
+        AddFileToRepo("second-file.txt");
+        _sourceControlService.CommitToLocalRepo(context, "Neste endring");
+
+        using Repository repo = new(_repoDir);
+        Assert.Equal("Neste endring", repo.Head.Tip.Message.TrimEnd());
+        Assert.Equal(
+            $"Legg til engelske tekster\n\n{AssistantAttribution.Trailer}",
+            repo.Head.Tip.Parents.Single().Message.TrimEnd()
+        );
+    }
+
+    [Fact]
+    public void Commit_AfterAssistantChanges_NamesTheAssistantAsCoAuthorOnce()
+    {
+        string repoName = TestDataHelper.GenerateTestRepoName();
+        CreateTrackedRepositoryForPull(repoName, out string localRepoPath, out _);
+        AltinnRepoEditingContext context = AltinnRepoEditingContext.FromOrgRepoDeveloper(_org, repoName, _developer);
+        WriteFile(localRepoPath, "App/config/texts/resource.en.json", "{}");
+        AssistantAttribution.Mark(Path.Join(localRepoPath, ".git"));
+
+        _sourceControlService.Commit(new CommitInfo { Message = "Tekster" }, context);
+        WriteFile(localRepoPath, "App/config/texts/resource.nn.json", "{}");
+        _sourceControlService.Commit(new CommitInfo { Message = "Neste endring" }, context);
+
+        using Repository repo = new(localRepoPath);
+        Assert.Equal("Neste endring", repo.Head.Tip.Message.TrimEnd());
+        Assert.Equal($"Tekster\n\n{AssistantAttribution.Trailer}", repo.Head.Tip.Parents.Single().Message.TrimEnd());
+    }
+
+    [Fact]
+    public void PushChangesForRepository_AfterAssistantChanges_NamesTheAssistantAsCoAuthorOnce()
+    {
+        AltinnAuthenticatedRepoEditingContext authenticatedContext = CreateTrackedRepositoryForPull(
+            TestDataHelper.GenerateTestRepoName(),
+            out string localRepoPath,
+            out _
+        );
+        WriteFile(localRepoPath, "App/config/texts/resource.en.json", "{}");
+        AssistantAttribution.Mark(Path.Join(localRepoPath, ".git"));
+
+        _sourceControlService.PushChangesForRepository(authenticatedContext, new CommitInfo { Message = "Del" });
+        WriteFile(localRepoPath, "App/config/texts/resource.nn.json", "{}");
+        _sourceControlService.PushChangesForRepository(authenticatedContext, new CommitInfo { Message = "Del igjen" });
+
+        using Repository repo = new(localRepoPath);
+        Assert.Equal("Del igjen", repo.Head.Tip.Message.TrimEnd());
+        Assert.Equal($"Del\n\n{AssistantAttribution.Trailer}", repo.Head.Tip.Parents.Single().Message.TrimEnd());
+    }
+
+    [Fact]
+    public void DiscardLocalChanges_ForgetsTheAssistantChanges()
+    {
+        AltinnRepoEditingContext context = CreateTestRepository(TestDataHelper.GenerateTestRepoName());
+        AddFileToRepo();
+        AssistantAttribution.Mark(Path.Join(_repoDir, ".git"));
+
+        _sourceControlService.DiscardLocalChanges(context);
+
+        Assert.False(AssistantAttribution.IsMarked(Path.Join(_repoDir, ".git")));
     }
 
     [Fact]
@@ -1505,6 +1576,23 @@ public class SourceControlServiceTest : IDisposable
         Assert.Equal(new FolderHistory("alice", HistoryTime(1)), history["first"]);
         Assert.Equal(new FolderHistory("alice", HistoryTime(4)), history["second"]);
         Assert.Equal(new FolderHistory("carol", HistoryTime(3)), history["third"]);
+    }
+
+    [Fact]
+    public void GetTopLevelFolderHistory_CancelledToken_ThrowsOperationCanceledException()
+    {
+        // Arrange
+        AltinnRepoEditingContext context = CreateEmptyTestRepository();
+        using (Repository repo = new(_repoDir))
+        {
+            CommitFiles(repo, "alice", HistoryTime(1), "first/first_resource.json");
+            SetRemoteDefaultBranch(repo, repo.Head.Tip);
+        }
+
+        // Act and assert
+        Assert.Throws<OperationCanceledException>(() =>
+            _sourceControlService.GetTopLevelFolderHistory(context, new CancellationToken(canceled: true))
+        );
     }
 
     [Fact]

@@ -46,6 +46,7 @@ public class WorkflowEngineHooksTests(ITestOutputHelper output, AppFixtureClassF
         AssertInOrder(
             logs,
             "WorkflowEngineHooks.OnTaskStarting.Task_1",
+            "WorkflowEngineHooks.OnTaskEnding.Task_1.First",
             "WorkflowEngineHooks.OnTaskEnding.Task_1.Success",
             "WorkflowEngineHooks.OnTaskStarting.Task_Service",
             "WorkflowEngineHooks.IServiceTask.Execute.Success",
@@ -55,7 +56,7 @@ public class WorkflowEngineHooksTests(ITestOutputHelper output, AppFixtureClassF
     }
 
     [Fact]
-    public async Task ResumeCurrentTask_AfterTaskEndingHookFailure_ResumesWorkflowAndCompletesDependents()
+    public async Task ResumeCurrentTask_AfterTaskEndingHookFailure_RunsEveryHandlerAgainAndCompletesDependents()
     {
         await using var fixtureScope = await classFixture.Get(
             output,
@@ -113,13 +114,22 @@ public class WorkflowEngineHooksTests(ITestOutputHelper output, AppFixtureClassF
         AssertInOrder(
             logs,
             "WorkflowEngineHooks.OnTaskStarting.Task_1",
+            "WorkflowEngineHooks.OnTaskEnding.Task_1.First",
             "WorkflowEngineHooks.OnTaskEnding.Task_1.Failed",
+            "WorkflowEngineHooks.OnTaskEnding.Task_1.First",
             "WorkflowEngineHooks.OnTaskEnding.Task_1.Success",
             "WorkflowEngineHooks.OnTaskStarting.Task_Service",
             "WorkflowEngineHooks.IServiceTask.Execute.Success",
             "WorkflowEngineHooks.OnTaskEnding.Task_Service",
             "WorkflowEngineHooks.OnProcessEnded"
         );
+
+        Guid[] stepIds = logs.Split('\n')
+            .Where(line => line.Contains("WorkflowEngineHooks.OnTaskEnding.Task_1.", StringComparison.Ordinal))
+            .Select(line => Guid.Parse(line.Split(' ')[^1]))
+            .ToArray();
+        Assert.Equal(4, stepIds.Length);
+        Assert.Single(stepIds.Distinct());
     }
 
     [Fact]

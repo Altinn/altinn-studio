@@ -1,0 +1,6 @@
+# expect: / 6:12-6:12 NotYaml reason=UnterminatedCollection
+apiVersion: altinn.studio/v1
+kind: App
+spec:
+  secrets:
+    names: [Shared-ApiKey, Shared-Other

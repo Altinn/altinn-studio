@@ -9,7 +9,9 @@ The engine queues workflows in PostgreSQL and runs each workflow's steps in orde
 that fails is retried, and a workflow that cannot finish is left in an explicit error state, never lost.
 
 - **The database is the only queue.** The processor claims work with `FOR UPDATE SKIP LOCKED`, so several engine
-  instances can run against one database without processing a workflow twice.
+  instances can run against one database without two of them claiming the same workflow. A claim lasts only while
+  heartbeats keep landing, so a paused worker can lose a workflow it is still running. [Correctness](correctness.md)
+  says what that costs and what it rests on.
 - **Commands are pluggable.** The engine knows nothing about what a step does. A host registers commands, and the
   engine looks them up by type string.
 
@@ -54,9 +56,8 @@ The other states:
 - **Waiting**: a step [deferred](#deferral-durable-yield), and the workflow waits for its next check.
 - **Held**: a mailbox [receive workflow](#held-and-what-releases-it) waits for its message.
 - **DependencyFailed**: a workflow it depends on failed.
-- **Abandoned**: a caller [wrote off](#abandon) its failure.
 
-Failed, Canceled, DependencyFailed and Abandoned are terminal, and a caller can [resume](#resume) any of them.
+Failed, Canceled and DependencyFailed are terminal, and a caller can [resume](#resume) any of them.
 
 The `WorkflowProcessor` claims as many workflows as it has free worker slots and hands each to `WorkflowHandler`,
 which runs the steps in order through `WorkflowExecutor`. A crashed worker's workflows are
@@ -95,6 +96,46 @@ clock. Both reset when the step defers or is resumed.
 
 When a step exhausts its retries, the engine records the error in the step's `ErrorHistory`, marks the step and the
 workflow `Failed`, and marks the workflows that depend on it `DependencyFailed`.
+
+### An earlier attempt the engine did not settle
+
+A step can run again after an attempt whose outcome the engine never learned: the attempt timed out, the engine shut
+down mid-step, the workflow was cancelled mid-step and then resumed, or its worker died and the workflow was
+[reclaimed](#heartbeat--stale-recovery). That attempt may still have done its work.
+`CommandExecutionContext.EarlierAttemptUnsettled` (`earlierAttemptUnsettled` on the app callback) tells the command, so
+that it can check what the earlier attempt did before it does the work again. `RequeueCount` cannot say this: a
+shutdown, a cancellation and a reclaim record no failure, and a deferral resets it.
+
+The flag is a property of the step, `true` when the step carries one of these marks:
+
+- an entry in its `ErrorHistory`: an attempt failed or timed out, also one that failed the step before a
+  [resume](#resume);
+- an `InterruptedAt`: a shutdown or a cancellation cut off an attempt while it ran, or the reclaim sweep took the
+  workflow from a worker that stopped heartbeating. The sweep marks the workflow's first unfinished step, the one that
+  was in flight, since each step's result is written back, fenced by the lease, before the next one starts. It reads the
+  steps in a second statement, after it has locked the workflow, so it sees every write-back that committed before, and
+  a later one fails its lease check. It does not go by the step's `Processing` status, which is written on a best-effort
+  basis. The sweep marks the step the same way when it fails a workflow that reached the reclaim limit.
+
+A deferral clears neither, so a re-check after a deferral keeps the flag until the step completes. A resume, a
+dependency recovery or a reclaim marks nothing else: a workflow condemned by a failed dependency before its step ran
+gets `false` on that step's first attempt.
+
+Each `true` that turns out wrong costs a careful command one check:
+
+- an attempt that failed before it reached the command, such as one the engine could not send;
+- a resumed step whose error entries the engine wrote itself, such as an operator's `fail` of a parked step or an
+  expired wait budget;
+- a reclaim of a host that stalled after its claim but before it loaded the workflow, or that sat between two steps,
+  so that the marked step never started there;
+- a step that failed once and then defers, which is flagged on every re-check until it completes.
+
+The happy path is never flagged: a step that runs once, or defers and is checked again without a failure, gets `false`.
+
+No flag can fix one overlap. A host that lost its lease cancels its call only when a
+[heartbeat](#heartbeat--stale-recovery) finds that out, and the app may still finish the work after that. So the old
+attempt can still be running when the flagged one checks and finds nothing yet, and both do the work. Only a command
+whose external effects are keyed on the step, or that can stop the old attempt, avoids doing them twice.
 
 ## Deferral (durable yield)
 
@@ -199,16 +240,26 @@ three [mailbox write buffers](#the-three-write-paths-are-batched). Each holds on
 their flush concurrencies bound them instead of `MaxDbOperations`, and the `slot.db.*` gauges do not count them. The
 write-back buffer flushes one batch at a time. The Npgsql pool is sized to `MaxDbOperations`, so the flushes draw from
 the same pool as the slot holders. Everything else takes a slot, mailbox work included: the deadline sweep's scan and
-closes, and every mailbox read.
+closes, and every mailbox read. [Collection events](#collection-events) read in one loop per replica, one batch at a
+time, so every event stream on a replica together holds at most one slot. The replica's `LISTEN` connection is one
+more pooled connection without a slot.
 
 ## Heartbeat & stale recovery
 
 A worker updates `HeartbeatAt` on its in-flight workflows at every `HeartbeatInterval`. When a heartbeat is older than
-`StaleWorkflowThreshold`, the processor reclaims the workflow: it resets it to `Enqueued` and runs it again. After
-`MaxReclaimCount` reclaims the workflow fails. If one engine instance crashes, another reclaims its work.
+`StaleWorkflowThreshold`, the maintenance sweep reclaims the workflow: it resets it to `Enqueued` and runs it again.
+After `MaxReclaimCount` reclaims the workflow fails. If one engine instance crashes, another reclaims its work. The
+sweep cannot tell a crashed worker from a paused one, so the threshold must cover pauses and clock skew as well as
+the heartbeat interval (see [Clocks and pauses](correctness.md#clocks-and-pauses)). A heartbeat that finds a
+workflow's lease gone cancels that workflow's command, and the worker lets go of it without writing.
 
 The engine recovers a workflow whose write-back the database refused in the same way. Its worker lets go of it
 without changing its status, so the row stays `Processing` until the reclaim takes it.
+
+A claim stamps a new lease token on each row, and the processor loads the rows in a second statement. If an instance
+stalls between the two for longer than `StaleWorkflowThreshold`, the sweep may have reclaimed a row in between, and
+another instance may have claimed it. The instance then runs only the rows that still hold the token its own claim
+stamped, and counts the others as lease lost.
 
 ## Cancellation
 
@@ -218,8 +269,9 @@ and `WorkflowHandler` marks them `Canceled`. Cancellation is idempotent: a repea
 
 ### Immediate vs. distributed cancellation
 
-The flag guarantees that the workflow will be canceled. When it stops depends on where it runs, and
-`canceledImmediately` in the response says which path the call took:
+The flag guarantees that the workflow stops, as `Canceled` unless it finishes first or fails at `MaxReclaimCount`
+because its worker died. When it stops depends on where it runs, and `canceledImmediately` in the response says which
+path the call took:
 
 - **`true`**: the pod that received the request runs the workflow. It cancels the token before it answers, which
   aborts the running step's in-flight work, such as its HTTP call, as fast as the command honors the token.
@@ -234,41 +286,22 @@ The flag guarantees that the workflow will be canceled. When it stops depends on
 
 ## Resume
 
-A caller resumes a terminal workflow (Failed, Canceled, DependencyFailed or Abandoned) to process it again. The engine
-resets the workflow and its unfinished steps to `Enqueued`, and clears the cancellation flag, the backoff, the
-heartbeat, the reclaim count and `throttled_until`. An explicit resume wins over the
+A caller resumes a terminal workflow (Failed, Canceled or DependencyFailed) to process it again. The engine resets
+the workflow and its unfinished steps to `Enqueued`, and clears the cancellation flag, the backoff, the heartbeat, the
+reclaim count and `throttled_until`. An explicit resume wins over the
 [namespace circuit breaker](#failure-storm-throttling). The processor picks the workflow up on its next cycle.
+
+A step's retry allowance is measured from no earlier than the resume, so a step that had used up its `MaxDuration`
+before it failed gets the whole allowance again.
 
 With `cascade=true`, the engine also resumes every workflow that transitively depends on it and is in
 `DependencyFailed`, so resuming the failed parent fixes the whole chain.
 
+The processor can claim a dependent of a failed parent just before the resume, and the cascade then misses it. The
+dependent does not run while the parent runs again: it settles as `DependencyFailed`, and the dependency-recovery sweep
+re-enqueues it once all its dependencies have completed.
+
 `409 Conflict` means the workflow is not in a resumable state, such as `Completed` or `Processing`.
-
-## Abandon
-
-A caller abandons an unsuccessful terminal workflow (Failed, Canceled or DependencyFailed) to write off its failure.
-
-A dependency edge carries two things: sequencing (a dependent waits until its dependencies are terminal) and outcome
-gating (a failed dependency condemns its dependents to `DependencyFailed`). Abandoning removes only the gating, and
-only from now on:
-
-- **New work can build past it.** A workflow enqueued later with a dependency on the abandoned one runs normally.
-  `Abandoned` is terminal, but not a failure for dependency evaluation.
-- **Existing consequences stand.** Dependents already in `DependencyFailed` stay as a record. They required success,
-  and the dependency-recovery sweep releases them only when every dependency is `Completed`. To build past one of
-  them as well, abandon it too.
-- **It is not a tombstone.** A caller can still resume an abandoned workflow. If it then completes, the sweep
-  recovers its `DependencyFailed` dependents as usual.
-- **It releases the enqueue fingerprint.** Abandoning means the action may be retried, so the engine deletes the
-  idempotency key of the request that created the workflow in the same transaction. Replaying that request, even with
-  an identical body, creates and runs a fresh workflow (`201 Created`). A batch enqueue has one key for the whole
-  batch, so abandoning any member releases it for all of them. The other members are untouched.
-
-The canonical use is to supersede a failed predecessor: abandon it, then enqueue its replacement with an ordinary
-dependency on it. The graph stays connected, and the write-off lives in the node's state, not in the edges.
-
-The transition is a compare-and-set from the three source states, so `409 Conflict` also catches a concurrent resume
-that revived the workflow first. Abandoning an abandoned workflow answers `200 OK` with the original `abandonedAt`.
 
 ## Nudge
 
@@ -300,9 +333,9 @@ workflow. Failing it rules on the step's outcome, and the step reads as failed e
 known to be bad and people should see a failure. Cancel when the work is no longer wanted.
 
 `409 Conflict` means the workflow is not parked, including when it is already `Failed`. A manual failure looks the
-same as one the engine produced, so unlike [abandon](#abandon) there is no idempotent replay, and a client that must
-retry the call reads the workflow's status first. `400 Bad Request` means the reason is blank or too long. The engine
-counts the failure with the reason `manual`, which stays out of the default ops alert.
+same as one the engine produced, so there is no idempotent replay, and a client that must retry the call reads the
+workflow's status first. `400 Bad Request` means the reason is blank or too long. The engine counts the failure with
+the reason `manual`, which stays out of the default ops alert.
 
 ## Failure-storm throttling
 
@@ -433,8 +466,9 @@ makes that state impossible. The tests check it by transaction id (`xmin`), beca
 rows stays green when someone splits the transaction.
 
 Both releases lock workflow rows while they hold the mailbox row. **Mailbox row, then workflow row** is the feature's
-only compound lock order. The releasing transaction issues one `NOTIFY status_changed`, which PostgreSQL sends only on
-commit. **It only speeds things up**: a release that commits without it is claimed on the next fetch cycle.
+only compound lock order. The releasing transaction issues one statement that notifies `status_changed` and, for the
+receivers' collections, `collection_changed` (see [collection events](#collection-events)). PostgreSQL sends both only
+on commit. **They only speed things up**: a release that commits without them is claimed on the next fetch cycle.
 
 ### The receiver's meaning is frozen before it can run
 
@@ -497,14 +531,15 @@ claims open mailboxes past their `deadline` and runs **exactly the routine a clo
 two half-closures.
 
 **`MailboxSweepInterval` is a term in the callback-token lifetime bound** derived on `MaxMailboxTimeout`. A receiver
-parks until its deadline plus at most one interval, so raising the interval raises the worst case, and
-`CallbackTokenLifetimeInvariantTests` fails rather than letting a receiver park past its token's validity.
+parks until its deadline plus one interval, or longer if its mailbox's row is locked when the sweep runs. Raising the
+interval raises the worst case, and `CallbackTokenLifetimeInvariantTests` fails rather than letting a receiver park past
+its token's validity.
 
 - **The claim is the lock.** `FOR UPDATE SKIP LOCKED` takes the row lock the close needs, and leaves a mailbox someone
   else holds for the next tick.
 - **One transaction per mailbox.** A close that throws leaves only that mailbox open. Otherwise one failure would wedge
   the sweep, since it orders candidates by deadline and that mailbox would lead every batch.
-- **A tick drains.** Passes repeat until nothing is overdue, so "at most one interval" holds during a mass timeout. A
+- **A tick drains.** Passes repeat until nothing is overdue, so a mass timeout does not spill into later ticks. A
   pass that closes nothing ends the tick, so failing mailboxes wait for the next tick instead of spinning.
 - **Nothing is enqueued.** The workflow that concludes the exchange already exists, and closing releases it.
 
@@ -619,6 +654,91 @@ will depend on now. A primary workflow leaves the frontier once a later workflow
 Do not call the concept visible or invisible, side effect, side chain, non-critical or fire-and-forget. Keep "head"
 for the frontier and the `isHead` directive.
 
+## Collection events
+
+`GET /api/v1/{namespace}/collections/{key}/events` streams a collection as Server-Sent Events, for a caller that waits
+for its work to settle. Each event's data is the body [get collection](#get-collection) returns: the collection with
+its heads. An event shows the frontier the collection has now. It does not say that anything changed, since the sweep
+sends the snapshot again. A caller that needs more, such as the failure of a workflow behind the heads, lists the
+collection's workflows when an event arrives. Polling get collection costs a database slot per call, so its cost grows
+with waiters times time. The streams read a collection when it changes and once per sweep, in batches: all event
+streams on a replica share one read loop, and so at most one database slot.
+
+A write sends a `collection_changed` notification naming the collection when it changes something a waiter acts on:
+the status write-back when it takes a workflow out of `Processing`, so when the workflow settles, parks, is requeued
+or is canceled, and resume, fail and the mailbox releases. That holds for every workflow in the collection, head or
+not, primary or auxiliary. The same statement sends the dashboard's `status_changed`, inside the write's
+transaction. The payload is the JSON array `[namespace, key]`. PostgreSQL delivers it on commit to the `LISTEN`
+connection of every replica. A replica where no stream follows the collection drops it after one lookup. Otherwise
+it marks the collection dirty, and the read loop reads the dirty collections in batches of up to
+`CollectionEvents.MaxBatchSize` and sends each stream its snapshot.
+
+The rest of what get collection returns reaches a stream with the next notification for the collection or with the
+sweep:
+
+- **A running workflow's progress.** The write-backs that keep a workflow in `Processing`, such as a step starting or
+  completing, send no `collection_changed`: a transition has about ten steps, and a read per step would cost more than
+  the polling the stream replaces. So `stepsCompleted` and the move from `Enqueued` to `Processing` show only with the
+  workflow's next status change or the sweep.
+- **An enqueue.** A `NOTIFY` makes its transaction's commit take a database-wide lock, so commits that notify run one
+  at a time. The enqueue flushes commit in parallel, and notifying would make the engine's ingress take turns on that
+  lock. A caller subscribes after its own enqueue has committed, so its first snapshot already holds the new
+  workflows.
+- **The engine's own housekeeping:** a fetch claiming a workflow, the stale reclaim with its poisoned failures,
+  dependency recovery and retention.
+
+Three rules make the stream correct across replicas:
+
+1. **An event is a snapshot, never a delta.** There are no event ids and no `Last-Event-ID`. A client that reconnects,
+   to the same replica or another, starts from a fresh snapshot, so nothing a replica holds in memory has to
+   outlive it.
+2. **PostgreSQL is the only fan-out between replicas.** A write on one replica reaches a stream on another through
+   its notification, never through process memory.
+3. **A notification is a hint.** Losing one costs latency, not correctness. Notifications sent while the `LISTEN`
+   connection is down are gone, so on every connect and reconnect the replica marks every subscribed collection
+   dirty, and the sweep covers the rest.
+
+The `altinn.workflow_engine.notification.received` counter counts the notifications each replica's `LISTEN`
+connection receives, by channel. When it stays flat while `altinn.workflow_engine.workflow.execution.success` rises,
+the listener hears nothing, as behind a connection pooler in transaction mode, and the streams learn of changes only
+from the sweep.
+
+The sweep marks every subscribed collection dirty every `CollectionEvents.SweepInterval`. It covers lost notifications,
+the writes that send none, and replicas of an older version that send none during a rolling deploy. Every read is
+delivered, also when nothing changed, so the sweep is also the stream's keepalive: a stream that stays silent for
+several intervals is broken, and the engine sends no heartbeat besides. The loop reads the collections that a
+notification or a new subscription marked ahead of the ones only the sweep marked, so that a change does not queue
+behind a large sweep. A quarter of each batch, and at least one collection, stays the sweep's all the same, so that
+the sweep goes on when changes alone would fill every batch.
+
+A subscription marks its collection dirty, and its first snapshot comes from a read the loop takes after that, never
+from one already in flight. So the first event never predates the subscription. It normally follows at once, but it
+waits its turn when more collections are marked than a batch holds, and for the backoff while reads are failing. The
+loop clears a collection's mark before it reads it, so a notification that arrives during the read causes another.
+Like get collection, it reads the heads and their statuses from one database snapshot, so a head that a continuation
+replaces and that then completes never shows as a completed head. Each stream holds at most one pending snapshot, and
+a newer one replaces it: a slow client misses the snapshots in between and never holds up the loop or another client.
+A failed read keeps its collections dirty and is retried after a backoff that doubles from 1 second up to 5, while the
+streams stay open. The streams are silent while reads fail, and a client gives up a silent stream, so a longer backoff
+would keep clients reconnecting after the database is back.
+
+The stream ends:
+
+- When the client closes it.
+- With `?until=Settled`, after the first snapshot in which the collection is settled: it has a head, and every head is
+  terminal. `Waiting` and `Held` heads are not, since a deferred step or a receive workflow still owns the process. A
+  collection that is settled when the client subscribes gives one event. A response the engine ends leaves the
+  client's connection open for its next request, where a client that hangs up closes it.
+- When the collection is deleted, and when the replica stops, so that the stream does not hold up a shutdown. A
+  client sees a stream that ends before a settled snapshot as the replica going away, and opens it again.
+
+The engine answers `400 Bad Request` for any other `until` value and `404 Not Found` when the namespace has no
+collection with that key, both before any event. A replica serves at most `CollectionEvents.MaxStreams` streams, and
+refuses another with `429`. The limit counts the streams of all namespaces together, as the replica's workers and
+database slots serve all of them: the namespaces on an engine are the apps of one service owner
+([where it runs](../../workflow-engine-app/README.md#where-it-runs)). A refusal costs no database work, so a client
+waits a moment and opens the stream again. The app backend never polls instead.
+
 ## Telemetry & observability
 
 The engine reports traces, metrics and logs through OpenTelemetry over OTLP, and exports them only when the deployment
@@ -675,7 +795,8 @@ The one exception is `altinn.workflow_engine.namespace`, which is unbounded acro
 counters, as the [failure-throttling ADR](../../../../docs/adr/2026-08-13-workflow-engine-failure-throttling.md)
 records, on the errors counter's `workflow_handling` errors, and on the step and workflow failure counters, so the
 dashboard shows which app fails. All of them count rare events: an app gets a series only once it has failed in the
-process's lifetime. Its value is the namespace as the engine stores it, `{org}/{app}` for the Altinn apps.
+process's lifetime. The [workflow count gauge](#workflow-counts) carries it too, with a cap on the namespaces it names.
+Its value is the namespace as the engine stores it, `{org}/{app}` for the Altinn apps.
 
 ### Alerting on terminal failures
 
@@ -703,6 +824,31 @@ sum by ("altinn.workflow_engine.workflow.is_head") (
   increase_pure({"altinn.workflow_engine.workflow.execution.failed", "altinn.workflow_engine.reason"=~"execution|poisoned"}[5m])
 ) > 0
 ```
+
+### Workflow counts
+
+Every `MetricsCollectionInterval` (5 seconds) the engine counts all its retained workflows by status, for the
+database-wide gauges: `workflow.active` is every non-terminal status, `workflow.scheduled` the enqueued workflows
+with a future start, `workflow.waiting`, `workflow.failed` (`Failed`, `Canceled` and `DependencyFailed`),
+`workflow.successful` and `workflow.finished`. The same count feeds backpressure and health.
+
+Every `WorkflowCountCollectionInterval` (15 seconds, how often deployments export) a separate read counts the
+incomplete and failed workflows per namespace, through partial indexes over those statuses, so its cost grows with
+them and not with the table. `workflow.count` reports it with `altinn.workflow_engine.namespace` and
+`altinn.workflow_engine.workflow.status`: `scheduled`, `enqueued`, `processing`, `requeued`, `waiting`, `held`,
+`failed`, `canceled` and `dependency_failed`, the status names in snake_case. `scheduled` holds the enqueued workflows
+with a future start and `enqueued` the rest, so no workflow is in two statuses and any of them can be summed.
+Completed workflows are only in the database-wide gauges. The two reads run at different times, so the
+per-namespace counts can differ from the database-wide ones for a moment.
+
+- **A namespace keeps every status's series until the process stops,** at 0 where it has no workflows in that status.
+  A count that drops to zero reads as zero, not as the last value of a series that went away.
+- **Every count gauge keeps the last values read until a read succeeds,** through a database outage too, whether the
+  reads fail or hang.
+- **The series are namespaces × statuses per process,** 9 statuses for each of up to 1,000 namespaces. The caller
+  chooses the namespace, so once 1,000 are named, the workflows of any other namespace are counted under `_OTHER`.
+  Every replica reports the same counts, so take the `max` over replicas per series before summing. Past the cap,
+  replicas that started at different times name different namespaces, so take totals from the database-wide gauges.
 
 ### Mailbox metrics
 
@@ -793,9 +939,8 @@ happened. `404 Not Found` means the namespace has no such resource. Refusals car
 atomically. The `idempotencyKey` query parameter identifies the request, and the optional `collectionKey` chains it
 onto a [collection](workflow-collections.md). `201 Created` means the engine stored them. `200 OK` means the key has
 already enqueued this request, and returns the original workflows. That guarantee lasts until retention purges the
-key, or until a workflow it created is [abandoned](#abandon). `409 Conflict` means the key was used for a different
-request, `400 Bad Request` that validation failed, and `429 Too Many Requests` that the engine is at
-`BackpressureThreshold`.
+key. `409 Conflict` means the key was used for a different request, `400 Bad Request` that validation failed, and
+`429 Too Many Requests` that the engine is at `BackpressureThreshold`.
 
 The engine compares a fingerprint of the request, not the body itself. The fingerprint covers the work: the
 collection key, the steps with their commands and options, the dependencies and the schedule. It leaves out the data
@@ -814,8 +959,7 @@ label, collection and `role` filters combine; `role` is `Primary` or `Auxiliary`
 as `cursor`, and a null `nextCursor` marks the last page. `includeState=false` works as on the single read.
 `204 No Content` means nothing matched, and `400 Bad Request` that a status or role value is unknown.
 
-A collection's failed auxiliary workflows are one call, drained to zero by `resume` and `abandon`. `Abandoned` is left
-out of the status set on purpose: it marks a failure that has been written off.
+A collection's failed auxiliary workflows are one call, and resuming them drains it to zero.
 
 ```http
 GET /api/v1/ttd%2Fmy-app/workflows?collectionKey={key}&role=Auxiliary&status=Failed&status=Canceled&status=DependencyFailed
@@ -850,7 +994,8 @@ and lists the requested keys with no collection in `unmatchedKeys`, since retent
 `failedAttempts`, `firstFailedAt` and `waitingReason` as [retry](#retry--error-handling) and
 [deferral](#deferral-durable-yield) describe. `404 Not Found` means the namespace has no collection with that key.
 A slash in the key is percent-encoded like the namespace's, and the engine decodes it. A key that holds a literal `%2F`
-cannot be read here: ASP.NET Core turns `%252F` into `%2F` before the engine sees it.
+cannot be read here: ASP.NET Core turns `%252F` into `%2F` before the engine sees it. To wait for a collection to
+change rather than poll it, use [collection events](#collection-events).
 
 It is a frontier view by contract: auxiliary workflows never appear in it, and it carries no `workflowCounts` rollup,
 since it sits on the app's hot path. Read health from [list collections](#list-collections), and a collection's
@@ -952,6 +1097,10 @@ Some settings constrain each other:
 - **Mailbox flush concurrency.** The close buffer flushes one batch at a time, because a close locks mailbox rows and
   their receivers' workflow rows. The delivery buffer's concurrency is low on purpose, since a storm aimed at one
   mailbox queues on that mailbox's row lock anyway.
+- **The collection events sweep.** The sweep is the event stream's keepalive (see
+  [collection events](#collection-events)), and a client opens a stream again when it stays silent for longer than its
+  own limit. Keep `CollectionEvents.SweepInterval` well below that limit, so that it leaves room for missed sweeps.
+  Raising the interval towards the limit makes quiet streams reconnect for nothing.
 - **Throttling** ships off. The App host turns it on (see
   [its README](../../workflow-engine-app/README.md#namespace-circuit-breaker)).
 
@@ -997,6 +1146,9 @@ runs a step by calling back to the app.
 - **Validation**: the engine validates every context field at enqueue, so an invalid request never enters the queue.
 - **Mailbox**: on a receive workflow's first step, the callback carries the block that
   [what the app is handed](#what-the-app-is-handed) describes. It is `null` on every other callback.
+- **Unsettled attempts**: the callback carries `earlierAttemptUnsettled`, `true` when an earlier attempt of the step
+  may have done its work without the engine knowing. See
+  [an earlier attempt the engine did not settle](#an-earlier-attempt-the-engine-did-not-settle).
 - **Telemetry**: the command names the app instance on the step's span and the workflow's entry span through
   [`GetTelemetryAttributes`](#domain-attributes-on-spans), so `{span.altinn.instance.guid="<guid>"}` in TraceQL finds
   the engine's work on an instance. Its `AppCommand.Execute` client span carries the command key. These keys are the

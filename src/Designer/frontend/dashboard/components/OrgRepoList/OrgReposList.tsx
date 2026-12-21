@@ -15,9 +15,14 @@ import { TableSortStorageKey } from '../../types/TableSortStorageKey';
 type OrgReposListProps = {
   user: User;
   organizations: Organization[];
+  includeArchived?: boolean;
 };
 
-export const OrgReposList = ({ user, organizations }: OrgReposListProps) => {
+export const OrgReposList = ({
+  user,
+  organizations,
+  includeArchived = false,
+}: OrgReposListProps) => {
   const { t } = useTranslation();
   const selectedContext = useSelectedContext();
   const uid = getUidFilter({ selectedContext, userId: user.id, organizations });
@@ -35,6 +40,7 @@ export const OrgReposList = ({ user, organizations }: OrgReposListProps) => {
   } = useReposSearch({
     uid: uid as number,
     excludeNonAppRepos: true,
+    includeArchived,
     defaultPageSize: DATAGRID_DEFAULT_PAGE_SIZE,
     storageKey: TableSortStorageKey.OrgRepos,
   });

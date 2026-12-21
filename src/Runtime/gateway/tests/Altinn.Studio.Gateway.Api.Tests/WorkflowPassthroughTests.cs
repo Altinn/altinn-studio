@@ -530,7 +530,6 @@ public sealed class WorkflowPassthroughTests
     [Theory]
     // Engine routes deliberately NOT whitelisted must not be reachable through the gateway.
     [InlineData("POST", "/workflows/00000000-0000-0000-0000-000000000001/cancel", HttpStatusCode.NotFound)]
-    [InlineData("POST", "/workflows/00000000-0000-0000-0000-000000000001/abandon", HttpStatusCode.NotFound)]
     [InlineData("GET", "/workflows/00000000-0000-0000-0000-000000000001/dependency-graph", HttpStatusCode.NotFound)]
     [InlineData("GET", "/namespaces", HttpStatusCode.NotFound)]
     [InlineData("POST", "/workflows", HttpStatusCode.MethodNotAllowed)] // enqueue

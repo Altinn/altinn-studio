@@ -68,15 +68,13 @@ internal sealed class PaymentProcessTask : IProcessTask
     }
 
     /// <inheritdoc/>
-    public ProcessTaskPipeline DefineStart(PipelineBuilder pipeline) =>
-        pipeline.Stage(CleanupAnyExistingPayment).Build();
+    public void DefineStart(PipelineBuilder.Lifecycle pipeline) => pipeline.Stage(CleanupAnyExistingPayment);
 
     /// <inheritdoc/>
-    public ProcessTaskPipeline DefineEnd(PipelineBuilder pipeline) => pipeline.Stage(StoreReceipt).Build();
+    public void DefineEnd(PipelineBuilder.Lifecycle pipeline) => pipeline.Stage(StoreReceipt);
 
     /// <inheritdoc/>
-    public ProcessTaskPipeline DefineAbandon(PipelineBuilder pipeline) =>
-        pipeline.Stage(CleanupAnyExistingPayment).Build();
+    public void DefineAbandon(PipelineBuilder.Lifecycle pipeline) => pipeline.Stage(CleanupAnyExistingPayment);
 
     /// <summary>
     /// Stores the receipt of a completed payment. One stage: whether a receipt is due is read from the stored
@@ -94,7 +92,6 @@ internal sealed class PaymentProcessTask : IProcessTask
             .SingleOrDefault();
         if (paymentDataElement is null)
         {
-            // The user may still start and complete the payment while the engine retries, within its budget.
             return StageResult.FailedRetryable("Payment information not found.");
         }
 
@@ -191,9 +188,12 @@ internal sealed class PaymentProcessTask : IProcessTask
     )
     {
         ReadOnlyMemory<byte> paymentData = await dataAccessor.GetBinaryData(paymentDataElement);
-        return JsonSerializer.Deserialize<PaymentInformation>(paymentData.Span, _jsonSerializerOptions)
-            ?? throw new InvalidOperationException("Unable to deserialize stored payment information.");
+        return DeserializePaymentInformation(paymentData.Span);
     }
+
+    internal static PaymentInformation DeserializePaymentInformation(ReadOnlySpan<byte> paymentData) =>
+        JsonSerializer.Deserialize<PaymentInformation>(paymentData, _jsonSerializerOptions)
+        ?? throw new InvalidOperationException("Unable to deserialize stored payment information.");
 
     /// <summary>
     /// Whether the instance already holds a receipt this task generated. Receipts from earlier visits to the task

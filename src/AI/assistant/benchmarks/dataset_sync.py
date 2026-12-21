@@ -69,8 +69,6 @@ def validate(dataset: Dataset) -> list[str]:
             problems.append(f"{dataset.path.name}: item is missing {sorted(missing)}")
             continue
         shaped.append(item)
-    if dataset.kind == "prompt" and not all(item["input"].get("user_message") for item in shaped):
-        problems.append(f"{dataset.path.name}: not every item carries a user_message")
     if dataset.kind == "generation":
         problems.extend(_generation_problems(dataset))
     problems.extend(missing_assets(dataset._replace(items=shaped)))

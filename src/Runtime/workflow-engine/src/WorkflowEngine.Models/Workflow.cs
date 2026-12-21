@@ -142,11 +142,24 @@ public sealed record Workflow : PersistentItem
     public DateTimeOffset? ExecutionStartedAt { get; set; }
 
     /// <summary>
+    /// When the workflow was last resumed, directly or by a cascade. Null until the first resume.
+    /// A resumed step's retry allowance is measured from no earlier than this.
+    /// </summary>
+    public DateTimeOffset? ResumedAt { get; init; }
+
+    /// <summary>
     /// Failure classification for the current in-memory attempt, used to tag the
     /// workflow-failure metric (e.g. <c>wait_expired</c> vs the default <c>execution</c>).
     /// Not persisted.
     /// </summary>
     internal string? FailureReason { get; set; }
+
+    /// <summary>
+    /// Set when this host's heartbeat finds that the row no longer carries the lease this attempt holds, just before
+    /// the attempt's cancellation fires. The handler then stops without writing, as it would on a refused write-back.
+    /// Not persisted.
+    /// </summary>
+    internal bool LeaseLost { get; set; }
 
     /// <inheritdoc/>
     public override string ToString() => $"[{GetType().Name}] {OperationId} ({Status})";

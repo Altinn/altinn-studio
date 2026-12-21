@@ -2,6 +2,7 @@ package studioctlserver
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -23,6 +24,26 @@ func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
 	return f(req)
 }
 
+func TestAppUpgradeMessagePreservesLocationsInJSON(t *testing.T) {
+	t.Parallel()
+
+	const withSites = `{"text":"Found at:","status":"TODO","evidence":[{"path":"App/Program.cs","symbol":"Configure","line":12},{"path":"App/App.csproj"}]}`
+	const withoutSites = `{"text":"No changes","status":"SKIP"}`
+	for _, input := range []string{withSites, withoutSites} {
+		var message AppUpgradeMessage
+		if err := json.Unmarshal([]byte(input), &message); err != nil {
+			t.Fatal(err)
+		}
+		got, err := json.Marshal(message)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != input {
+			t.Errorf("round trip = %s, want %s", got, input)
+		}
+	}
+}
+
 func TestUpgradeAppUsesUpgradeTimeoutOnly(t *testing.T) {
 	t.Parallel()
 
@@ -42,7 +63,10 @@ func TestUpgradeAppUsesUpgradeTimeoutOnly(t *testing.T) {
 
 				body := `{}`
 				if req.URL.Path == upgradePath {
-					body = `{"message":"upgrade completed","output":"ok","error":"","exitCode":0}`
+					if got := req.Header.Get("Accept"); got != "" {
+						t.Errorf("buffered request unexpectedly set Accept = %q", got)
+					}
+					body = `{"message":"upgrade completed","error":"","exitCode":0}`
 				}
 				return &http.Response{
 					StatusCode: http.StatusOK,
@@ -67,8 +91,8 @@ func TestUpgradeAppUsesUpgradeTimeoutOnly(t *testing.T) {
 	if err != nil {
 		t.Fatalf("UpgradeApp() error = %v", err)
 	}
-	if result.Output != "ok" {
-		t.Fatalf("Output = %q, want ok", result.Output)
+	if result.Message != "upgrade completed" {
+		t.Fatalf("Message = %q, want upgrade completed", result.Message)
 	}
 
 	if _, err := client.Status(t.Context()); err != nil {
@@ -80,6 +104,66 @@ func TestUpgradeAppUsesUpgradeTimeoutOnly(t *testing.T) {
 	}
 	if deadlines[statusPath] > 3*time.Second {
 		t.Fatalf("status deadline = %s, want short studioctl-server request timeout", deadlines[statusPath])
+	}
+}
+
+func TestAcceptLocalRunSendsTheRuntimeVersionTheDeveloperNames(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		want string
+		run  LocalRun
+	}{
+		{
+			name: "named",
+			run:  LocalRun{AppRoot: "/app", RuntimeVersion: 9},
+			want: `{"appRoot":"/app","runtimeVersion":9}`,
+		},
+		{
+			name: "none",
+			run:  LocalRun{AppRoot: "/app", RuntimeVersion: 0},
+			want: `{"appRoot":"/app"}`,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			var sent string
+			client := &Client{
+				cfg: testConfig(t),
+				http: &http.Client{
+					Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+						body, err := io.ReadAll(req.Body)
+						if err != nil {
+							t.Fatalf("read request body: %v", err)
+						}
+						sent = string(body)
+						return &http.Response{
+							StatusCode: http.StatusOK,
+							Status:     "200 OK",
+							Body: io.NopCloser(strings.NewReader(
+								`{"setup":"onRuntimeVersion","runtimeVersion":9,"release":null}`,
+							)),
+							Header:  make(http.Header),
+							Request: req,
+						}, nil
+					}),
+				},
+			}
+
+			acceptance, err := client.AcceptLocalRun(t.Context(), tc.run)
+			if err != nil {
+				t.Fatalf("AcceptLocalRun() error = %v", err)
+			}
+			if sent != tc.want {
+				t.Errorf("request = %s, want %s", sent, tc.want)
+			}
+			if acceptance.Setup != LocalRunOnRuntimeVersion || acceptance.RuntimeVersion != 9 {
+				t.Errorf("acceptance = %+v, want runtime version 9", acceptance)
+			}
+		})
 	}
 }
 
@@ -403,5 +487,95 @@ func setModTime(t *testing.T, path string, modTime time.Time) {
 
 	if err := os.Chtimes(path, modTime, modTime); err != nil {
 		t.Fatalf("set modtime %q: %v", path, err)
+	}
+}
+
+// Checks that the preceding progress event was delivered before the client reads the final result.
+type progressCheck func()
+
+func (check progressCheck) Read([]byte) (int, error) {
+	check()
+	return 0, io.EOF
+}
+
+func TestUpgradeAppStreamsProgressBeforeReadingTheResult(t *testing.T) {
+	t.Parallel()
+
+	const progress = `{"progress":{"id":"project","name":"Project file","state":"Completed",` +
+		`"step":{"name":"Project file","messages":[{"status":"OK","text":"Updated project"}]}}}`
+	const result = `{"result":{"message":"Check the project","exitCode":3,"steps":[{"name":"Project file"}]}}`
+	var delivered bool
+	client := &Client{
+		cfg: testConfig(t),
+		http: &http.Client{
+			Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				if got := req.Header.Get("Accept"); got != "application/x-ndjson" {
+					t.Errorf("Accept = %q", got)
+				}
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     http.Header{"Content-Type": {"application/x-ndjson; charset=utf-8"}},
+					Body: io.NopCloser(io.MultiReader(
+						strings.NewReader(progress+"\n"),
+						progressCheck(func() {
+							if !delivered {
+								t.Fatal("client read the result before delivering progress")
+							}
+						}),
+						strings.NewReader(result),
+					)),
+				}, nil
+			}),
+		},
+	}
+	got, err := client.UpgradeApp(t.Context(), AppUpgrade{
+		ProjectFolder: "/tmp/app",
+		OnProgress: func(event AppUpgradeProgress) {
+			delivered = true
+			if event.ID != "project" || event.State != "Completed" || event.Step == nil ||
+				len(event.Step.Messages) != 1 || event.Step.Messages[0].Text != "Updated project" {
+				t.Errorf("unexpected progress: %+v", event)
+			}
+		},
+	})
+	if err != nil || !delivered || got.ExitCode != AppUpgradeExitManualRequired || len(got.Steps) != 1 {
+		t.Errorf("UpgradeApp() = %+v, %v, delivered = %v", got, err, delivered)
+	}
+}
+
+func TestUpgradeStreamRequiresFinalResult(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct{ body, want string }{
+		{`{"progress":{"state":"Started"}}`, "EOF"},
+		{`{"result":`, "EOF"},
+		{`{"error":"The repository has local changes"}`, "local changes"},
+	} {
+		_, err := readUpgradeStream(strings.NewReader(test.body), nil)
+		if err == nil || !strings.Contains(err.Error(), test.want) {
+			t.Errorf("readUpgradeStream(%q) error = %v, want %q", test.body, err, test.want)
+		}
+	}
+}
+
+func TestUpgradePreviewNeverFallsBackToApply(t *testing.T) {
+	t.Parallel()
+	client := &Client{
+		cfg: testConfig(t),
+		http: &http.Client{
+			Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				if req.URL.Path != upgradePath+"/preview" {
+					t.Fatalf("unsafe preview URL %q", req.URL.Path)
+				}
+				return &http.Response{
+					StatusCode: http.StatusNotFound, Status: "404 Not Found",
+					Body: http.NoBody, Header: make(http.Header), Request: req,
+				}, nil
+			}),
+		},
+	}
+	_, err := client.UpgradeApp(t.Context(), AppUpgrade{DryRun: true, IncludeReport: true})
+	if !errors.Is(err, errUnexpectedUpgradeStatus) {
+		t.Errorf("preview against older server returned %v", err)
 	}
 }

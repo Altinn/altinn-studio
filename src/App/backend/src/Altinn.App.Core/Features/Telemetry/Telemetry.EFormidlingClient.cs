@@ -1,23 +1,18 @@
 using System.Diagnostics;
-using static Altinn.App.Core.Features.Telemetry.EFormidlingClient;
 
 namespace Altinn.App.Core.Features;
 
 partial class Telemetry
 {
     internal Activity? StartEFormidlingCreateMessageActivity() =>
-        ActivitySource.StartActivity($"{Prefix}.CreateMessage");
+        LibraryActivitySource.StartActivity("eformidling.create_message");
 
     internal Activity? StartEFormidlingUploadAttachmentActivity() =>
-        ActivitySource.StartActivity($"{Prefix}.UploadAttachment");
+        LibraryActivitySource.StartActivity("eformidling.upload_attachment");
 
-    internal Activity? StartEFormidlingSendMessageActivity() => ActivitySource.StartActivity($"{Prefix}.SendMessage");
+    internal Activity? StartEFormidlingSendMessageActivity() =>
+        LibraryActivitySource.StartActivity("eformidling.send_message");
 
     internal Activity? StartEFormidlingGetMessageStatusActivity() =>
-        ActivitySource.StartActivity($"{Prefix}.GetMessageStatusById");
-
-    internal static class EFormidlingClient
-    {
-        internal const string Prefix = "EFormidlingClient";
-    }
+        LibraryActivitySource.StartActivity("eformidling.get_message_status");
 }

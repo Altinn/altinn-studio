@@ -7,9 +7,6 @@ namespace Altinn.App.Core.Internal.WorkflowEngine.Models.AppCommand;
 /// </summary>
 internal sealed record AppWorkflowContext
 {
-    [JsonPropertyName("actor")]
-    public required Actor Actor { get; init; }
-
     [JsonPropertyName("org")]
     public required string Org { get; init; }
 

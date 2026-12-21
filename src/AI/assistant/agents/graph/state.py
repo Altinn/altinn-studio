@@ -120,7 +120,7 @@ class FormSpec(BaseModel):
                 opts = (
                     (
                         " ["
-                        + ", ".join(f"{self._sanitize(o.label)} ({self._sanitize(o.value)})" for o in f.options[:20])
+                        + ", ".join(f"{self._sanitize(o.label)} ({self._sanitize(o.value)})" for o in f.options)
                         + "]"
                     )
                     if f.options
@@ -140,8 +140,9 @@ class AgentState(BaseModel):
     experiment: ExperimentContext | None = None
     repo_owner: str  # An organization, or the developer for the developer's own repository
     cost_org: str  # The organization that the LLM usage is recorded on. This is the Langfuse user_id.
-    designer_api_key: str | None = None  # Designer API key for git operations through Gitea proxy
-    start_commit: str | None = None  # The commit that the session started from
+    designer_api_key: str | None = None  # For the Designer endpoints that the tools call
+    start_commit: str | None = None  # The commit with the files that Designer sent
+    branch: str | None = None  # The branch of the working copy, which the change set goes back with
     trace_id: str | None = None  # Langfuse trace id, captured once at the root span
     # Hard permission gate: when False the loop runs read-only (write tools
     # denied) — the "chat mode" of the unified path. Fail closed: write
@@ -151,8 +152,8 @@ class AgentState(BaseModel):
     conversation_history: list[ConversationMessage] = Field(default_factory=list)  # Previous Q&A pairs
     form_spec: FormSpec | None = None  # Structured spec extracted from attachments by spec agent
     assistant_response: dict[str, Any] | None = None  # Response from assistant node (chat mode)
-    step_plan: list[str] = []  # Legacy field, kept for compatibility
     changed_files: list[str] = []
     verify_notes: list[str] = []
     tests_passed: bool | None = None
-    next_action: Literal["plan", "scan", "spec", "act", "verify", "review", "stop"] = "plan"
+    # Nothing routes on it. The runner records the final value in the trace output.
+    next_action: Literal["continue", "stop"] = "continue"

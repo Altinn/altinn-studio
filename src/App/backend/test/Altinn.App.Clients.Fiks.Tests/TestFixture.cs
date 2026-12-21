@@ -28,6 +28,7 @@ using Altinn.App.Core.Internal.Process.ProcessTasks.ServiceTasks;
 using Altinn.App.Core.Internal.Registers;
 using Altinn.App.Core.Internal.Texts;
 using Altinn.App.Core.Models;
+using Altinn.App.Tests.Common;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -62,7 +63,6 @@ internal sealed record TestFixture(
     Mock<IAuthenticationContext> AuthenticationContextMock,
     Mock<IAltinnPartyClient> PartyClientMock,
     Mock<ILayoutEvaluatorStateInitializer> LayoutStateInitializerMock,
-    Mock<IEmailNotificationClient> EmailNotificationClientMock,
     Mock<IProcessReader> ProcessReaderMock,
     Mock<IHttpClientFactory> HttpClientFactoryMock,
     Mock<HttpMessageHandler> HttpMessageHandlerMock,
@@ -89,7 +89,7 @@ internal sealed record TestFixture(
         AppImplementationFactory.GetServiceTasks().First(x => x.Type == AltinnTaskTypes.FiksArkiv);
 
     /// <summary>
-    /// The Fiks Arkiv task's composed pipeline — the send stage plus its reply handler.
+    /// The Fiks Arkiv task's composed pipeline: one external stage, the send with its reply and timeout handlers.
     /// </summary>
     public ServiceTaskPipeline FiksArkivPipeline => FiksArkivServiceTask.ResolvePipeline();
     public IFiksIOClientFactory FiksIOClientFactory => App.Services.GetRequiredService<IFiksIOClientFactory>();
@@ -146,7 +146,6 @@ internal sealed record TestFixture(
         var authenticationContextMock = new Mock<IAuthenticationContext>();
         var partyClientMock = new Mock<IAltinnPartyClient>();
         var layoutStateInitializerMock = new Mock<ILayoutEvaluatorStateInitializer>();
-        var emailNotificationClientMock = new Mock<IEmailNotificationClient>();
         var processReaderMock = new Mock<IProcessReader>();
         var httpClientFactoryMock = new Mock<IHttpClientFactory>();
         var httpMessageHandlerMock = new Mock<HttpMessageHandler>();
@@ -191,7 +190,6 @@ internal sealed record TestFixture(
         builder.Services.AddSingleton(authenticationContextMock.Object);
         builder.Services.AddSingleton(partyClientMock.Object);
         builder.Services.AddSingleton(layoutStateInitializerMock.Object);
-        builder.Services.AddSingleton(emailNotificationClientMock.Object);
         builder.Services.AddSingleton(appResourcesMock.Object);
         builder.Services.AddSingleton<IInstanceClient>(instanceClientMock.Object);
         builder.Services.AddSingleton<IInstanceClientWithStorageMetadata>(instanceClientWithStorageMetadataMock.Object);
@@ -207,6 +205,7 @@ internal sealed record TestFixture(
         builder.Services.AddSingleton<ModelSerializationService>();
         builder.Services.AddAppImplementationFactory();
         builder.Services.AddRuntimeEnvironment();
+        builder.Services.AddTestRuntimeConfiguration();
 
         return new TestFixture(
             builder.Build(),
@@ -224,7 +223,6 @@ internal sealed record TestFixture(
             authenticationContextMock,
             partyClientMock,
             layoutStateInitializerMock,
-            emailNotificationClientMock,
             processReaderMock,
             httpClientFactoryMock,
             httpMessageHandlerMock,

@@ -58,13 +58,13 @@ public sealed record LibrarySource(string Root, IReadOnlyList<string> Projects)
             // The first of the library's packages is Altinn.App.Api, which every version has.
             List<string> projects =
             [
-                .. AltinnAppPackage
+                .. FormsAppLibrary
                     .LibraryPackageNames.Select(package => Path.Join(root, folder, package, $"{package}.csproj"))
                     .Where(File.Exists),
             ];
             if (
                 projects.Count > 0
-                && projects[0].EndsWith($"{AltinnAppPackage.LibraryPackageNames[0]}.csproj", StringComparison.Ordinal)
+                && projects[0].EndsWith($"{FormsAppLibrary.LibraryPackageNames[0]}.csproj", StringComparison.Ordinal)
             )
             {
                 return new LibrarySource(root, projects);
@@ -241,7 +241,7 @@ internal static class LibraryApiReader
     /// before v7, are left out rather than taken from a later version.
     /// </summary>
     public static async Task<List<LibraryApiEntry>> ReadPublished(
-        AltinnAppPackage package,
+        FormsAppLibrary package,
         CancellationToken cancellationToken
     )
     {

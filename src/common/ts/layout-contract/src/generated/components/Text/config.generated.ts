@@ -1,10 +1,11 @@
-import { CompCategory, ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
 import {
   ComponentBase,
   ISummaryOverridesCommon,
   TRBLabel,
   TRBSummarizable,
-} from '@app/layout-contract/generated/common.generated';
+} from '../../common.generated';
+import { CompCategory } from '../../../types';
 
 export interface CompTextExternal extends ComponentBase {
   type: 'Text';
@@ -48,4 +49,4 @@ export type TypeConfig = {
   summaryOverridesWithRef: TextSummaryOverridesWithRef;
 };
 
-// Source hash: d0594df03a9111b0217485d0a85504c19750b9b5f9eb685e3142d301a79697d4
+// Source hash: 0600f77de28274deb6f08c05a31908ab64d956605c2c93d1396b916220632b7c

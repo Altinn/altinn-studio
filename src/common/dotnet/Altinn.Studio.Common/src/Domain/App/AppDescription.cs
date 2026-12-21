@@ -5,14 +5,19 @@ using System.Diagnostics.CodeAnalysis;
 namespace Altinn.Studio.Common.Domain.App;
 
 /// <summary>
-/// What an app's source files say about it: which kind of app it is, and for a form app which contract it is on for
-/// the files that make it up. A case says only what the files prove.
+/// What an app's source files say about it: which kind of app it is, for a forms app which generation of the forms app
+/// library it is written for, and what it has at <c>deployment/app.yaml</c>. A case says only what the files prove.
 /// </summary>
 /// <remarks>
 /// Only <see cref="AppDescriptionReader"/> creates one, so a case holds what the reader found and nothing that
 /// contradicts it.
 /// </remarks>
-public abstract record AppDescription
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+abstract record AppDescription
 {
     private AppDescription(ProjectDescription? appProject, ValueList<ProjectDescription> projects)
     {
@@ -38,21 +43,75 @@ public abstract record AppDescription
     /// </summary>
     public ValueList<ProjectDescription> Projects { get; }
 
-    /// <summary>The first target framework of <see cref="AppProject"/>, such as <c>net8.0</c>.</summary>
-    public string? TargetFramework =>
-        AppProject is ProjectDescription.WellFormed { TargetFrameworks.Count: > 0 } project
-            ? project.TargetFrameworks[0]
-            : null;
+    /// <summary>
+    /// Each export attribute a <c>.gitattributes</c> names, in the order of the files' paths. A release is read from an
+    /// archive that these change, so any of them refuses it.
+    /// </summary>
+    public ValueList<ExportAttributeUse> ExportAttributes { get; internal init; } = [];
 
     /// <summary>
-    /// A form app: an app built on the Altinn.App libraries, with or without a user interface. It is the kind of app
+    /// The Dockerfile the build builds the app with: <c>Dockerfile</c>, or else <c>App/Dockerfile</c>, as the names are
+    /// written. It is <c>null</c> for an app with neither, which a release on a runtime version may be.
+    /// </summary>
+    public AppPath? Dockerfile { get; internal init; }
+
+    /// <summary>The first target framework of <see cref="AppProject"/>, such as <c>net8.0</c>.</summary>
+    public string? TargetFramework => (AppProject as ProjectDescription.WellFormed)?.TargetFramework.First;
+
+    /// <summary>
+    /// Accepts a release of the app, or refuses it. Only an export attribute in <c>.gitattributes</c>, an invalid
+    /// <c>deployment/app.yaml</c>, a route path there under the path of the owner's apps, a runtime version that is not
+    /// clear and no Dockerfile where Studio's default does not fit refuse a release, in that order.
+    /// </summary>
+    /// <param name="contract">The contract, with the runtime versions this build knows.</param>
+    /// <param name="owner">
+    /// The service owner the release is for, or <c>null</c> for an owner that is not a service owner, which has no host
+    /// where its apps answer under <c>/&lt;org&gt;/</c>.
+    /// </param>
+    public ReleaseDecision AcceptRelease(AppContract contract, ServiceOwnerCode? owner) =>
+        ReleaseDecision.Accept(this, contract, owner);
+
+    /// <summary>
+    /// Decides the runtime version of the app, and with it the setup the runtime gives it, whether or not a release of
+    /// it would be accepted. <see cref="AcceptRelease"/> refuses a release whose runtime version this refuses.
+    /// </summary>
+    /// <param name="contract">The contract, with the runtime versions this build knows.</param>
+    /// <param name="declared">
+    /// The runtime version of the forms app library that a developer declares for a local run, for an app whose files
+    /// do not show it, or <c>null</c> to decide from the files alone, as a release is decided.
+    /// </param>
+    public RuntimeVersionDecision DecideRuntimeVersion(AppContract contract, RuntimeVersion? declared = null) =>
+        RuntimeVersionDecision.Decide(this, contract, declared);
+
+    // What the app has at deployment/app.yaml, or null for an app that cannot have the file.
+    internal AppSpecFile? SpecFileOfApp =>
+        this switch
+        {
+            FormsApp formsApp => formsApp.SpecFile,
+            CustomApp customApp => customApp.SpecFile,
+            _ => null,
+        };
+
+    // The Altinn.App package of a forms app whose files show one. A v8 app that gets the libraries through a package of
+    // its own has none, and neither has a forms app whose generation the files do not show.
+    internal FormsAppLibrary? LibraryOfApp =>
+        this switch
+        {
+            FormsApp.LibraryV8OrEarlier v8 => v8.Library,
+            FormsApp.LibraryV9OrLater v9 => v9.Library,
+            FormsApp.Inconsistent inconsistent => inconsistent.Library,
+            _ => null,
+        };
+
+    /// <summary>
+    /// A forms app: an app built on the forms app library, with or without a user interface. It is the kind of app
     /// that Altinn Studio has. The files show one by a project that references an Altinn.App package, or by an index
     /// page that loads the app frontend.
     /// </summary>
     /// <remarks>
     /// It has what the files say, and each case adds what that proves.
     /// </remarks>
-    public abstract record FormApp : AppDescription
+    public abstract record FormsApp : AppDescription
     {
         /// <summary>
         /// The last major version of the app frontend that an app loads from the CDN, which goes with Altinn.App v8.
@@ -60,133 +119,204 @@ public abstract record AppDescription
         /// </summary>
         public const int LastV8FrontendMajor = 4;
 
-        private FormApp(
+        private FormsApp(
             ProjectDescription? appProject,
             ValueList<ProjectDescription> projects,
-            PackageReference? altinnAppReference,
-            AppFrontendVersion? frontendVersion
+            AppSpecFile specFile,
+            FormsAppLibrary? library
         )
             : base(appProject, projects)
         {
-            AltinnAppReference = altinnAppReference;
-            FrontendVersion = frontendVersion;
+            SpecFile = specFile;
+            BaseImageLine =
+                appProject
+                    is ProjectDescription.WellFormed { TargetFramework: ProjectTargetFramework.Dotnet dotnet } project
+                && project.Path.Equals(AppPaths.Project, StringComparison.Ordinal)
+                && library?.SemanticVersion is { } version
+                    ? new BaseImageLine(version.Major, dotnet.Framework)
+                    : null;
         }
 
         /// <summary>
         /// The reference to an Altinn.App package that <see cref="AppDescription.AppProject"/> has, itself or
         /// through a project it references, or <c>null</c> when it has none. Its version is <c>null</c> when it
-        /// cannot be resolved.
+        /// cannot be resolved. A case that always has one says so in its type.
         /// </summary>
-        public PackageReference? AltinnAppReference { get; }
+        public abstract PackageReference? LibraryReference { get; }
 
         /// <summary>
         /// The app frontend version that the index page loads, or <c>null</c> when the app has no such page or the
-        /// page names none.
+        /// page names none. A case that always has one says so in its type.
         /// </summary>
-        public AppFrontendVersion? FrontendVersion { get; }
+        public abstract AppFrontendVersion? FrontendVersion { get; }
+
+        /// <summary>What the app has at <c>deployment/app.yaml</c>.</summary>
+        public AppSpecFile SpecFile { get; }
 
         /// <summary>
-        /// A form app on the contract of Altinn.App v8 and earlier. The package proves it. When no project in the
+        /// The line of forms app base images the build gives: the major of the Altinn.App package and the .NET version
+        /// <see cref="AppPaths.Project"/> builds for. It is <c>null</c> when the app's project is another, does not
+        /// build for one <see cref="DotnetTargetFramework"/>, or references no package of one version. The index page
+        /// has no part in it. Studio has images, and a default Dockerfile, only for some lines, and none of v8.
+        /// </summary>
+        public BaseImageLine? BaseImageLine { get; }
+
+        /// <summary>
+        /// A forms app written for v8 or earlier of the library. The package proves it. When no project in the
         /// repository references an Altinn.App package, the index page does, by loading an app frontend of version
         /// <see cref="LastV8FrontendMajor"/> or lower.
         /// </summary>
-        public sealed record V8OrEarlier : FormApp
+        public sealed record LibraryV8OrEarlier : FormsApp
         {
-            internal V8OrEarlier(
+            internal LibraryV8OrEarlier(
                 ProjectDescription? appProject,
                 ValueList<ProjectDescription> projects,
-                PackageReference? altinnAppReference,
+                PackageReference? libraryReference,
                 AppFrontendVersion? frontendVersion,
-                AltinnAppPackage? altinnApp
+                AppSpecFile specFile,
+                FormsAppLibrary? library
             )
-                : base(appProject, projects, altinnAppReference, frontendVersion)
+                : base(appProject, projects, specFile, library)
             {
-                AltinnApp = altinnApp;
+                LibraryReference = libraryReference;
+                FrontendVersion = frontendVersion;
+                Library = library;
             }
+
+            /// <inheritdoc />
+            public override PackageReference? LibraryReference { get; }
+
+            /// <inheritdoc />
+            public override AppFrontendVersion? FrontendVersion { get; }
 
             /// <summary>
             /// The Altinn.App package, or <c>null</c> when the index page is the proof: the app then gets
             /// Altinn.App through a package of its own.
             /// </summary>
-            public AltinnAppPackage? AltinnApp { get; }
+            public FormsAppLibrary? Library { get; }
         }
 
         /// <summary>
-        /// A form app on the contract of Altinn.App v9 and later, which the package proves and no index page
-        /// contradicts.
+        /// A forms app written for v9 or later of the library, which the package proves and no index page contradicts.
         /// </summary>
-        public sealed record V9OrLater : FormApp
+        public sealed record LibraryV9OrLater : FormsApp
         {
-            internal V9OrLater(
+            internal LibraryV9OrLater(
                 ProjectDescription? appProject,
                 ValueList<ProjectDescription> projects,
-                PackageReference altinnAppReference,
+                PackageReference libraryReference,
                 AppFrontendVersion? frontendVersion,
-                AltinnAppPackage altinnApp,
+                AppSpecFile specFile,
+                FormsAppLibrary library,
                 V9Description v9
             )
-                : base(appProject, projects, altinnAppReference, frontendVersion)
+                : base(appProject, projects, specFile, library)
             {
-                AltinnApp = altinnApp;
+                LibraryReference = libraryReference;
+                FrontendVersion = frontendVersion;
+                Library = library;
                 V9 = v9;
             }
 
-            /// <summary>The Altinn.App package.</summary>
-            public AltinnAppPackage AltinnApp { get; }
+            /// <summary>The reference to the Altinn.App package.</summary>
+            public override PackageReference LibraryReference { get; }
 
-            /// <summary>What only this contract has.</summary>
+            /// <inheritdoc />
+            public override AppFrontendVersion? FrontendVersion { get; }
+
+            /// <summary>The Altinn.App package.</summary>
+            public FormsAppLibrary Library { get; }
+
+            /// <summary>What only this generation has.</summary>
             public V9Description V9 { get; }
         }
 
         /// <summary>
-        /// A form app whose files contradict each other, so that it is on no contract: the package is of v9 or
+        /// A forms app whose files contradict each other, so that it is of no generation: the package is of v9 or
         /// later, and the index page loads an app frontend that goes with v8. An upgrade to v9 that kept a
-        /// customized index page leaves an app like this. It always has an <see cref="FormApp.AltinnAppReference"/>
-        /// and a <see cref="FormApp.FrontendVersion"/>, which are what contradict each other.
+        /// customized index page leaves an app like this.
         /// </summary>
-        public sealed record Inconsistent : FormApp
+        public sealed record Inconsistent : FormsApp
         {
             internal Inconsistent(
                 ProjectDescription? appProject,
                 ValueList<ProjectDescription> projects,
-                PackageReference altinnAppReference,
+                PackageReference libraryReference,
                 AppFrontendVersion frontendVersion,
-                AltinnAppPackage altinnApp
+                AppSpecFile specFile,
+                FormsAppLibrary library
             )
-                : base(appProject, projects, altinnAppReference, frontendVersion)
+                : base(appProject, projects, specFile, library)
             {
-                AltinnApp = altinnApp;
+                LibraryReference = libraryReference;
+                FrontendVersion = frontendVersion;
+                Library = library;
             }
 
+            /// <summary>The reference to the Altinn.App package, of v9 or later.</summary>
+            public override PackageReference LibraryReference { get; }
+
+            /// <summary>The app frontend the index page loads, which goes with v8.</summary>
+            public override AppFrontendVersion FrontendVersion { get; }
+
             /// <summary>The Altinn.App package, of v9 or later.</summary>
-            public AltinnAppPackage AltinnApp { get; }
+            public FormsAppLibrary Library { get; }
         }
 
         /// <summary>
-        /// A form app whose contract the files do not show. <see cref="Reason"/> says why.
+        /// A forms app whose generation the files do not show. <see cref="Reason"/> says why.
         /// </summary>
-        public sealed record UnknownContract : FormApp
+        public sealed record UnknownGeneration : FormsApp
         {
-            internal UnknownContract(
+            internal UnknownGeneration(
                 ProjectDescription? appProject,
                 ValueList<ProjectDescription> projects,
-                PackageReference? altinnAppReference,
+                PackageReference? libraryReference,
                 AppFrontendVersion? frontendVersion,
-                UnknownContractReason reason
+                AppSpecFile specFile,
+                UnknownGenerationReason reason
             )
-                : base(appProject, projects, altinnAppReference, frontendVersion)
+                : base(appProject, projects, specFile, library: null)
             {
+                LibraryReference = libraryReference;
+                FrontendVersion = frontendVersion;
                 Reason = reason;
             }
 
-            /// <summary>Why the files do not show the contract.</summary>
-            public UnknownContractReason Reason { get; }
+            /// <inheritdoc />
+            public override PackageReference? LibraryReference { get; }
+
+            /// <inheritdoc />
+            public override AppFrontendVersion? FrontendVersion { get; }
+
+            /// <summary>Why the files do not show the generation.</summary>
+            public UnknownGenerationReason Reason { get; }
         }
     }
 
     /// <summary>
+    /// An app that is not a forms app and has <c>deployment/app.yaml</c>, which sets its runtime version. No project
+    /// references an Altinn.App package, and no index page loads the app frontend.
+    /// </summary>
+    public sealed record CustomApp : AppDescription
+    {
+        internal CustomApp(
+            ProjectDescription? appProject,
+            ValueList<ProjectDescription> projects,
+            AppSpecFile.Present specFile
+        )
+            : base(appProject, projects)
+        {
+            SpecFile = specFile;
+        }
+
+        /// <summary>The app's <c>deployment/app.yaml</c>.</summary>
+        public AppSpecFile.Present SpecFile { get; }
+    }
+
+    /// <summary>
     /// An app that the files do not show to be of a kind this model knows: no project that could be read references
-    /// an Altinn.App package, and no index page loads the app frontend.
+    /// an Altinn.App package, no index page loads the app frontend, and there is no <c>deployment/app.yaml</c>.
     /// </summary>
     public sealed record Unrecognized : AppDescription
     {
@@ -195,14 +325,28 @@ public abstract record AppDescription
     }
 }
 
-/// <summary>Why an app's files do not show which contract a form app is on.</summary>
-public enum UnknownContractReason
+/// <summary>Why an app's files do not show which generation of the library a forms app is written for.</summary>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+enum UnknownGenerationReason
 {
     /// <summary>The version of the Altinn.App reference cannot be resolved.</summary>
     VersionNotResolved,
 
-    /// <summary>The version of the Altinn.App reference names no major version, as a range does not.</summary>
-    NoMajorVersion,
+    /// <summary>
+    /// The version of the Altinn.App reference is not one NuGet reads, or is a range with a floating bound, which this
+    /// does not read.
+    /// </summary>
+    VersionNotReadable,
+
+    /// <summary>
+    /// The app's project references no Altinn.App package itself, and the nearest projects it references that do
+    /// reference different versions. NuGet decides which one the app gets.
+    /// </summary>
+    ProjectsDisagree,
 
     /// <summary>
     /// A project references an Altinn.App package, but not the app's project or one that it references, or nothing
@@ -212,40 +356,63 @@ public enum UnknownContractReason
 
     /// <summary>
     /// No project references an Altinn.App package, and the index page loads an app frontend later than
-    /// <see cref="AppDescription.FormApp.LastV8FrontendMajor"/>.
+    /// <see cref="AppDescription.FormsApp.LastV8FrontendMajor"/>.
     /// </summary>
     FrontendNotOfV8,
 }
 
 /// <summary>A project file of an app.</summary>
-public abstract record ProjectDescription
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+abstract record ProjectDescription
 {
-    private ProjectDescription(AppFilePath path)
+    private ProjectDescription(AppPath path)
     {
         Path = path;
     }
 
     /// <summary>The project file.</summary>
-    public AppFilePath Path { get; }
+    public AppPath Path { get; }
 
     /// <summary>A project file that is well-formed XML.</summary>
     public sealed record WellFormed : ProjectDescription
     {
         internal WellFormed(
-            AppFilePath path,
-            ValueList<string> targetFrameworks,
+            AppPath path,
+            ProjectTargetFramework targetFramework,
+            string assemblyName,
             ValueList<PackageReference> packageReferences,
-            ValueList<AppFilePath> projectReferences
+            ValueList<AppPath> projectReferences,
+            ProjectReferenceItems declarations,
+            ProjectReferenceItems? buildPropsReferences
         )
             : base(path)
         {
-            TargetFrameworks = targetFrameworks;
+            TargetFramework = targetFramework;
+            AssemblyName = assemblyName;
             PackageReferences = packageReferences;
             ProjectReferences = projectReferences;
+            Declarations = declarations;
+            BuildPropsReferences = buildPropsReferences;
         }
 
-        /// <summary>From <c>TargetFramework</c> or <c>TargetFrameworks</c>.</summary>
-        public ValueList<string> TargetFrameworks { get; }
+        /// <summary>Reference declarations in the project, before expansion or evaluation.</summary>
+        public ProjectReferenceItems Declarations { get; }
+
+        /// <summary>Reference declarations in the nearest <c>Directory.Build.props</c>, if it exists and parses.</summary>
+        public ProjectReferenceItems? BuildPropsReferences { get; }
+
+        /// <summary>What the project builds for.</summary>
+        public ProjectTargetFramework TargetFramework { get; }
+
+        /// <summary>
+        /// The name of the assembly the project builds, as MSBuild gives it: <c>AssemblyName</c>, or else the project
+        /// file's name without <c>.csproj</c>.
+        /// </summary>
+        public string AssemblyName { get; }
 
         /// <summary>The packages the project references, in the order they are first included.</summary>
         public ValueList<PackageReference> PackageReferences { get; }
@@ -254,13 +421,13 @@ public abstract record ProjectDescription
         /// The projects in the repository that the project references without a condition, in the order they are
         /// declared.
         /// </summary>
-        public ValueList<AppFilePath> ProjectReferences { get; }
+        public ValueList<AppPath> ProjectReferences { get; }
     }
 
     /// <summary>A project file that is not well-formed XML, so nothing can be read from it.</summary>
     public sealed record Malformed : ProjectDescription
     {
-        internal Malformed(AppFilePath path)
+        internal Malformed(AppPath path)
             : base(path) { }
     }
 
@@ -270,7 +437,7 @@ public abstract record ProjectDescription
     /// </summary>
     public sealed record NotRead : ProjectDescription
     {
-        internal NotRead(AppFilePath path)
+        internal NotRead(AppPath path)
             : base(path) { }
     }
 }
@@ -278,27 +445,44 @@ public abstract record ProjectDescription
 /// <summary>A NuGet package that a project references.</summary>
 /// <param name="Name">The package ID, as written in the project.</param>
 /// <param name="Version">
-/// The version asked for, with properties and central package management resolved and an exact pin such as
-/// <c>[8.0.0]</c> reduced to <c>8.0.0</c>, or <c>null</c> when it cannot be resolved. It is known only for a package
-/// that one element includes, without a condition. What an update, a removal, a second include or a condition
-/// leaves is for MSBuild and NuGet to say, so it is <c>null</c> here.
+/// The version asked for, as written, with properties and central package management resolved, or <c>null</c> when
+/// it cannot be resolved. It is known only for a package that one element includes, without a condition, and from a
+/// property or a central version only when no file it is read from imports another. What an update, a removal, a
+/// second include, a condition or an import leaves is for MSBuild and NuGet to say, so it is <c>null</c> here.
 /// </param>
-public sealed record PackageReference(string Name, string? Version);
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record PackageReference(string Name, string? Version);
 
-/// <summary>An Altinn.App package that a project references, with a version whose major is known.</summary>
-public sealed record AltinnAppPackage
+/// <summary>An Altinn.App package that a project references, with a version NuGet reads.</summary>
+#if ALTINN_STUDIO_COMMON_PUBLIC
+public
+#else
+internal
+#endif
+sealed record FormsAppLibrary
 {
-    private AltinnAppPackage(string name, string version, int major, SemanticVersion? semanticVersion)
+    private FormsAppLibrary(string name, string version, PackageVersionRange versions)
     {
         Name = name;
         Version = version;
-        Major = major;
-        SemanticVersion = semanticVersion;
+        Versions = versions;
+        SemanticVersion = versions.Exact;
+        Major = (versions.Exact ?? versions.Lowest)?.Major ?? 0;
     }
+
+    /// <summary>The primary API package name.</summary>
+    public const string ApiPackageName = "Altinn.App.Api";
+
+    /// <summary>The core library package name.</summary>
+    public const string CorePackageName = "Altinn.App.Core";
 
     /// <summary>The Altinn.App packages, in the order an app's package is chosen from.</summary>
     public static IReadOnlyList<string> PackageNames { get; } =
-    ["Altinn.App.Api", "Altinn.App.Api.Experimental", "Altinn.App.Core", "Altinn.App.Core.Experimental"];
+    [ApiPackageName, ApiPackageName + ExperimentalSuffix, CorePackageName, CorePackageName + ExperimentalSuffix];
 
     /// <summary>
     /// The packages that a version of the Altinn.App libraries is published as, <c>Altinn.App.Api</c> first, which
@@ -317,7 +501,8 @@ public sealed record AltinnAppPackage
 
     /// <summary>
     /// What a build of a pull request adds to the name of each package it publishes, as in
-    /// <c>Altinn.App.Api.Experimental</c>. Its versions name the pull request, such as <c>8.7.0-pr.1973.name.hash</c>.
+    /// <c>Altinn.App.Api.Experimental</c>. Its versions name the pull request, such as <c>8.7.0-pr.1973.name.hash</c>
+    /// or <c>9.0.0-preview.17.pr.22471.g4918d52e</c>. See <see cref="RuntimeVersionSupport.ExperimentalFrom"/>.
     /// </summary>
     public const string ExperimentalSuffix = ".Experimental";
 
@@ -353,37 +538,40 @@ public sealed record AltinnAppPackage
     /// <summary>The version, as <see cref="PackageReference.Version"/> gives it.</summary>
     public string Version { get; }
 
-    /// <summary>The major version, such as 8 for <c>8.5.0</c>.</summary>
+    /// <summary>
+    /// The major of the lowest version the reference can give, such as 8 for <c>8.5.0</c>, <c>8.*</c> or
+    /// <c>[8.0.0,10.0.0)</c>, and 0 for a range without a lowest version.
+    /// </summary>
     public int Major { get; }
 
     /// <summary>
-    /// <see cref="Version"/> as a semantic version, or <c>null</c> when it names no single version, as a floating
-    /// version such as <c>8.*</c> does.
+    /// The one version the reference gives, as NuGet writes it, such as <c>8.11.0</c> for <c>8.11</c> or
+    /// <c>[08.11.0.0]</c>, or <c>null</c> when it can give more, as <c>8.*</c> or <c>[8.0.0,9.0.0)</c> can.
     /// </summary>
     public SemanticVersion? SemanticVersion { get; }
 
+    /// <summary>The versions the reference can give.</summary>
+    internal PackageVersionRange Versions { get; }
+
     /// <summary>
-    /// Reads a reference to one of <see cref="PackageNames"/> whose version names a major version, also a floating
-    /// one, such as 8 from <c>8.5.0</c>, <c>8.0.0-preview.3</c> or <c>8.*</c>. A reference to any other package is
-    /// not an Altinn.App package, whatever its version.
+    /// Whether the reference targets a single conventional major version (including ranges ending just before the next
+    /// stable major, such as <c>[8.0,9.0)</c>, or floating <c>8.*</c>).
     /// </summary>
-    public static bool TryParse(PackageReference reference, [NotNullWhen(true)] out AltinnAppPackage? package)
+    public bool TargetsMajor(int major) => Versions.TargetMajor == major;
+
+    /// <summary>
+    /// Reads a reference to one of <see cref="PackageNames"/> whose version NuGet reads: an exact version, a range in
+    /// brackets or a floating version. A reference to any other package is not an Altinn.App package, whatever its
+    /// version.
+    /// </summary>
+    public static bool TryParse(PackageReference reference, [NotNullWhen(true)] out FormsAppLibrary? package)
     {
-        package = null;
-        if (FindName(reference.Name) is not { } name || reference.Version is not { } version)
-        {
-            return false;
-        }
-
-        if (SemanticVersion.TryParse(version, out SemanticVersion? semanticVersion))
-        {
-            package = new AltinnAppPackage(name, version, semanticVersion.Major, semanticVersion);
-        }
-        else if (ReadMajor(version) is int major)
-        {
-            package = new AltinnAppPackage(name, version, major, null);
-        }
-
+        package =
+            FindName(reference.Name) is { } name
+            && reference.Version is { } version
+            && PackageVersionRange.Read(version) is { } versions
+                ? new FormsAppLibrary(name, version, versions)
+                : null;
         return package is not null;
     }
 
@@ -404,11 +592,20 @@ public sealed record AltinnAppPackage
         return false;
     }
 
+    /// <summary>The regular package ID for an Altinn.App package, including a pull request build.</summary>
+    public static string? FindBaseName(string? packageId) =>
+        FindName(packageId) switch
+        {
+            ApiPackageName + ExperimentalSuffix => ApiPackageName,
+            CorePackageName + ExperimentalSuffix => CorePackageName,
+            var name => name,
+        };
+
     /// <summary>
     /// Returns the name in <see cref="PackageNames"/> that a package ID is, in that casing, or <c>null</c> when the ID
     /// is not an Altinn.App package. NuGet compares package IDs without regard to case.
     /// </summary>
-    internal static string? FindName(string packageId)
+    public static string? FindName(string? packageId)
     {
         foreach (string name in PackageNames)
         {
@@ -419,81 +616,5 @@ public sealed record AltinnAppPackage
         }
 
         return null;
-    }
-
-    // The major of a version that is not a semantic version but still names one: a NuGet version of one to four
-    // numbers, such as 8 or 8.5, or a floating one, such as 8.* or 8.5.0-*. As in NuGet, a floating version has no
-    // build metadata, and one whose numbers float has no pre-release or the pre-release *.
-    private static int? ReadMajor(string version)
-    {
-        int plus = version.AsSpan().IndexOf('+');
-        string withoutBuild = plus < 0 ? version : version.Substring(0, plus);
-        int hyphen = withoutBuild.AsSpan().IndexOf('-');
-        string[] numbers = (hyphen < 0 ? withoutBuild : withoutBuild.Substring(0, hyphen)).Split('.');
-        string? preRelease = hyphen < 0 ? null : withoutBuild.Substring(hyphen + 1);
-        bool numbersFloat = numbers[numbers.Length - 1] == "*";
-        bool floats = withoutBuild.AsSpan().IndexOf('*') >= 0;
-        bool valid =
-            numbers.Length <= 4
-            && (plus < 0 || (!floats && AreIdentifiers(version.Substring(plus + 1), floating: false)))
-            && (preRelease is null || AreIdentifiers(preRelease, floating: true))
-            && (!numbersFloat || preRelease is null or "*");
-        for (int i = 0; valid && i < numbers.Length; i++)
-        {
-            valid = (numbersFloat && i > 0 && i == numbers.Length - 1) || IsNumber(numbers[i]);
-        }
-
-        return valid ? int.Parse(numbers[0], System.Globalization.CultureInfo.InvariantCulture) : null;
-    }
-
-    // At most six digits, which is more than any version has.
-    private static bool IsNumber(string text)
-    {
-        foreach (char c in text)
-        {
-            if (!AsciiText.IsDigit(c))
-            {
-                return false;
-            }
-        }
-
-        return text.Length is > 0 and <= 6;
-    }
-
-    // Identifiers of letters, digits and hyphens with dots between them. A floating version can end with *, alone
-    // or after identifiers, as in -*, -rc.* and -rc*.
-    private static bool AreIdentifiers(string identifiers, bool floating)
-    {
-        if (floating && identifiers.Length > 0 && identifiers[identifiers.Length - 1] == '*')
-        {
-            identifiers = identifiers.Substring(0, identifiers.Length - 1);
-            if (identifiers.Length == 0)
-            {
-                return true;
-            }
-
-            if (identifiers[identifiers.Length - 1] == '.')
-            {
-                identifiers = identifiers.Substring(0, identifiers.Length - 1);
-            }
-        }
-
-        foreach (string identifier in identifiers.Split('.'))
-        {
-            if (identifier.Length == 0)
-            {
-                return false;
-            }
-
-            foreach (char c in identifier)
-            {
-                if (!AsciiText.IsLetterOrDigit(c) && c != '-')
-                {
-                    return false;
-                }
-            }
-        }
-
-        return true;
     }
 }

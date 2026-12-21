@@ -74,8 +74,41 @@ Altinn Studio platform developers may use `dev` or `staging`.
 
 ## Upgrading an app from v8 to v9
 
-`studioctl app upgrade v9` migrates the app and reports what it will not change for you. Read its output before
-changing anything yourself; it names every file and configuration path it found.
+`studioctl app upgrade` selects one upgrade from the app directory. It moves v7 to v8 first, then frontend 3 to 4
+if needed, then v8 to v9. Both backend upgrades replace experimental API and Core packages with the regular
+packages for the new major version.
+
+Preview with `studioctl app upgrade --dry-run --json --summary`. Even a preview can run project code during restore
+and compilation. Sandbox untrusted apps. Omit `--dry-run` to apply the upgrade. Check `report.outcome` after each
+run. A process exit of 0 includes `Manual` (JSON `exitCode` 3). Review `report.changes` for the files actually
+applied and staged. Use `report.findings` for the codes, paths, lines and symbols behind each action or warning.
+Address findings whose `stepId` appears in `report.blockedBy` first. If `report.retry` is true, fix the blockers
+and repeat the explicit upgrade from `report.kind`, for example `studioctl app upgrade v9`. Omit `--summary`
+for the full migration log.
+
+Check that each converted handler is registered once per hook, in the original order. Verify that
+`ShouldRunForTask` selects the intended tasks for each handler.
+
+A retry runs the entire hook again. All handlers in the step share a `StepId`. Build each outbound call's
+idempotency key from `StepId` and a stable name unique across handlers.
+
+To reject a request before the workflow starts, put access checks in an authorization policy or
+`IUserActionAuthorizer` and business validation in `ITaskValidator`. Throwing from a hook fails the workflow step.
+
+The mutator saves after the hook returns. A failed step discards pending corrections. Persist them in a
+successful write before submission. Consider removing a `try/catch` that only handled Storage save failures.
+
+A PDF renders stored data. Verify that any masking is in effect when the PDF is rendered and that archiving
+uses the resulting document. A change staged and reversed in one step never reaches the renderer.
+
+A process-ended handler runs after the process has ended. Validate user input before the final transition is
+accepted. A permanent workflow failure does not let the user correct a submission.
+
+When replacing a form with `ReplaceFormData`, check whether the app used the `DataElement` returned by
+the v8 write. The mutator cannot provide updated metadata such as the new size before the step saves.
+
+The upgrade leaves `IDataClient.UpdateBinaryData` calls in process hooks and service tasks for manual review.
+Use `IInstanceDataMutator.UpdateBinaryDataElement` only when the filename and content type stay the same.
 
 For navigation validation TODOs, keep the reported settings until you have reviewed the intended behavior. In v9,
 explicit component settings take priority over page, task and app validation. Keep a component setting if its
@@ -85,7 +118,42 @@ For `CustomButton`, the reported setting is `actions[index].validation`, for bot
 in the layout. Removing it restores inherited validation, except for a `previousPage` client action, which then runs
 without validation. The upgrade does not inspect actions returned by backend code.
 An empty `show` list still checks errors configured to appear immediately. See the
-[navigation validation upgrade guidance](https://docs.altinn.studio/nb/altinn-studio/v9/new-in-v9/upgrade/#navigasjonskomponenter-bruker-egne-valideringsinnstillinger).
+[navigation validation upgrade guidance](https://docs.altinn.studio/nb/altinn-studio/v9/new-in-v9/changes/#navigasjonskomponenter-bruker-egne-valideringsinnstillinger).
+
+Where it can do so safely, the upgrade makes a signing task that lists the `sign` action require a signature where
+nothing in its configuration did. It sets `minCount` to 1 on the signature data type, and `taskIds` to the task when
+the data type has none. Its output names each task it changed, and gives a TODO for each task it left as it was, so
+read the output to tell them apart. Keep a change, unless the developer says an instance is meant to leave the task
+unsigned. When it set `taskIds`, the data type's `maxCount` applies in the task too, and a TODO asks you to check it:
+raise `maxCount` if more people sign in the task than it allows. For a task with a signee provider the upgrade also
+adds `runDefaultValidator`, which requires every signee to sign, and leaves a TODO to check the task. Ask the
+developer whether a validator of the app's own lets the task end with fewer signatures; if so, set
+`runDefaultValidator` to `false`, and do what the TODO says about `taskIds`: without the validator, `minCount` requires
+a signature in the task only when the signature data type's `taskIds` list the task. The count applies in every task
+that `taskIds` list, so list another task only when signatures are made in it and the same count is right there. If
+the count is not right there, give the task a signature data type of its own.
+
+A signing task that does not list `sign` gets a TODO and no `minCount`, since no one could then complete it. Ask the
+developer whether anyone signs in the task. If not, a task type other than `signing` fits it. The upgrade may have
+given such a task a signature data type of its own; keep it. Any other signing task TODO means the upgrade left
+something as it was, and says why and what to change. Ask the developer whether a validator of the app's own requires
+the signatures before you make the reported change.
+
+Keep what the upgrade set on the data types of the signing task and in `policy.xml`: the v9 build requires it. These
+settings keep the signatures and signee states to the app only together with a policy that grants their action to the
+service owner and to no one else. That is the default, and always right for `actionRequiredToWrite`: the app reads and
+writes that data as the service owner, and users still see who has signed through the signing components. The stored
+data holds national identity numbers. An app that hands the stored data itself to users on purpose, such as an
+`AttachmentList` that names the signature data type or code of the app's own that reads it for the user, needs a
+separate action in `actionRequiredToRead`, granted to those users and the service owner. That choice is the
+developer's, so ask instead of picking. If a TODO says a rule can grant an action of those data types to others than
+the app owner, it also says whether the data types require the action to read, to write or both. For an action they
+require to write, give the data types an action of their own in `actionRequiredToWrite`, and grant that action in
+`policy.xml` to the service owner only, since the upgrade has not checked an action you choose. For an action they
+require to read, ask the developer first whether those users are to read the stored data: if so, the read action stays
+separate from the write action and granted to those users and the service owner only, and if not, it gets an action of
+its own in the same way. If a TODO says the upgrade could not grant the action to the service owner, grant it in
+`policy.xml`.
 
 Maskinporten needs deliberate handling. A v9 app has **one** Maskinporten identity and never configures its own
 credentials: it reads whatever the platform provisions for it. Deployed, that is the client Studio provisions. On a
@@ -135,6 +203,10 @@ For investigating failures, use `studioctl app logs` and `studioctl env logs`.
 
 If local hostnames do not resolve, inspect `studioctl env hosts status`. `studioctl env hosts add` changes the system
 hosts file, so explain that effect before running it with the host's normal privilege mechanism.
+
+To see the app's traces, metrics and logs, start the environment with `studioctl env up --monitoring`. While it runs,
+`studioctl run` and `studioctl app env` send the app's telemetry there, and Grafana at
+`http://local.altinn.cloud:8000/grafana/` shows it.
 
 Open the `url` from the `run` result; `logPath` identifies its log file. `app ps` reports status in `running` and
 `apps[]`, but does not return the app URL. Localtest's root page, the `url` in `studioctl env status --json`

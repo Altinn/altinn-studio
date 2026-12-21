@@ -6,10 +6,10 @@ partial class Telemetry
 {
     internal Activity? StartGetPartyActivity(int? partyId)
     {
-        var activity = ActivitySource.StartActivity("PartyClient.GetParty");
+        var activity = LibraryActivitySource.StartActivity("register.get_party");
         activity?.SetInstanceOwnerPartyId(partyId);
         return activity;
     }
 
-    internal Activity? StartLookupPartyActivity() => ActivitySource.StartActivity("PartyClient.LookupParty");
+    internal Activity? StartLookupPartyActivity() => LibraryActivitySource.StartActivity("register.lookup_party");
 }

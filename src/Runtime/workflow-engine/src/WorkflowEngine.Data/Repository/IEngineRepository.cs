@@ -113,20 +113,17 @@ internal interface IEngineRepository
     Task<WorkflowStatusCounts> CountWorkflowsByStatus(CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Gets the status of a workflow by its database ID and namespace, or null if not found.
+    /// Gets the number of incomplete and failed workflows per namespace and status, with the enqueued workflows that
+    /// have a future <c>StartAt</c> counted apart as scheduled. Every count comes from one statement.
     /// </summary>
-    Task<PersistentItemStatus?> GetWorkflowStatus(
-        Guid workflowId,
-        string ns,
+    Task<IReadOnlyList<NamespaceStatusCount>> CountIncompleteAndFailedWorkflowsByNamespace(
         CancellationToken cancellationToken = default
     );
 
     /// <summary>
-    /// Gets the status of a workflow together with the timestamp of the transition that produced
-    /// it (<c>UpdatedAt</c>), or null if not found. Used by the abandon endpoint's idempotent
-    /// replay path to report the original abandonment time rather than the replay time.
+    /// Gets the status of a workflow by its database ID and namespace, or null if not found.
     /// </summary>
-    Task<WorkflowStatusInfo?> GetWorkflowStatusInfo(
+    Task<PersistentItemStatus?> GetWorkflowStatus(
         Guid workflowId,
         string ns,
         CancellationToken cancellationToken = default
@@ -172,9 +169,10 @@ internal interface IEngineRepository
     );
 
     /// <summary>
-    /// Atomically fetches and locks available workflows for processing using FOR UPDATE SKIP LOCKED.
+    /// Claims available workflows for processing using FOR UPDATE SKIP LOCKED, then loads them.
     /// Stale workflow reclaim and poisoned finalization run as separate sweeps in
     /// <c>DbMaintenanceService</c>; reclaimed rows re-enter this fetch as <c>Enqueued</c>.
+    /// A claimed row whose lease token changed before the load is left out, so this can return fewer rows than it claimed.
     /// </summary>
     Task<List<Workflow>> FetchAndLockWorkflows(int count, CancellationToken cancellationToken);
 
@@ -210,15 +208,20 @@ internal interface IEngineRepository
     );
 
     /// <summary>
-    /// Batch-updates HeartbeatAt for all specified workflow leases in a single statement.
+    /// Batch-updates HeartbeatAt for all specified workflow leases, then reads which of them are lost.
     /// Used by the processor to prove liveness of in-flight workers.
-    /// Skips workflows whose <c>UpdatedAt</c> is newer than <paramref name="staleThreshold"/> —
-    /// a recent status write already proves liveness.
+    /// Skips workflows whose <c>UpdatedAt</c> and <c>HeartbeatAt</c> are both newer than
+    /// <paramref name="staleThreshold"/> — a recent claim or write-back stamped both and already proves liveness.
     /// Rows are only updated when the caller's <c>LeaseToken</c> matches the current value on the row;
     /// stale-token heartbeats silently no-op so a reclaimed row goes back to <c>HeartbeatAt</c> aging
     /// and remains stale-recoverable.
     /// </summary>
-    Task BatchUpdateHeartbeats(
+    /// <returns>
+    /// The workflows whose row no longer carries the caller's lease, or is no longer <c>Processing</c>: another
+    /// worker may be running them. This includes a workflow the caller itself has just written out of
+    /// <c>Processing</c>, so the caller tells those apart.
+    /// </returns>
+    Task<IReadOnlyList<Guid>> BatchUpdateHeartbeats(
         IReadOnlyList<(Guid WorkflowId, Guid LeaseToken)> leases,
         TimeSpan staleThreshold,
         CancellationToken cancellationToken
@@ -237,7 +240,7 @@ internal interface IEngineRepository
     );
 
     /// <summary>
-    /// Resumes a terminal workflow (Failed, Canceled, DependencyFailed, Abandoned) or a Requeued workflow
+    /// Resumes a terminal workflow (Failed, Canceled, DependencyFailed) or a parked one (Requeued, Waiting)
     /// by resetting it and its non-completed steps back to Enqueued. Clears CancellationRequestedAt,
     /// BackoffUntil, ThrottledUntil (an operator's explicit resume wins over the namespace circuit
     /// breaker), HeartbeatAt, and ReclaimCount. When <paramref name="cascade"/> is true, also resumes
@@ -250,24 +253,6 @@ internal interface IEngineRepository
         string ns,
         DateTimeOffset resumedAt,
         bool cascade = false,
-        CancellationToken cancellationToken = default
-    );
-
-    /// <summary>
-    /// Marks an unsuccessful terminal workflow (Failed, Canceled, DependencyFailed) as Abandoned —
-    /// its failure is written off and it no longer condemns dependents evaluated after the marking.
-    /// Compare-and-set: returns <c>true</c> only when the workflow was in one of the three source
-    /// states; any other status (including non-terminal after a concurrent resume) is a no-op
-    /// returning <c>false</c>.
-    /// Atomically with the transition, releases the idempotency key that created the workflow:
-    /// re-enqueuing with the same fingerprint creates a fresh workflow instead of deduplicating
-    /// onto the write-off. For batch enqueues the key covers the whole batch, so abandoning any
-    /// member releases the fingerprint for all of them.
-    /// </summary>
-    Task<bool> AbandonWorkflow(
-        Guid workflowId,
-        string ns,
-        DateTimeOffset abandonedAt,
         CancellationToken cancellationToken = default
     );
 
@@ -337,6 +322,15 @@ internal interface IEngineRepository
     Task<WorkflowCollectionDetailResponse?> GetCollection(
         string key,
         string ns,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>
+    /// Gets what <see cref="GetCollection"/> returns for each of <paramref name="collections"/>, in one round of
+    /// queries on one database slot and from one database snapshot. A collection that does not exist has no entry.
+    /// </summary>
+    Task<IReadOnlyDictionary<CollectionId, WorkflowCollectionDetailResponse>> GetCollectionDetails(
+        IReadOnlyCollection<CollectionId> collections,
         CancellationToken cancellationToken = default
     );
 

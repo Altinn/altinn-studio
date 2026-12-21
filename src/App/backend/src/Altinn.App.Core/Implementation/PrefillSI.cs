@@ -122,16 +122,12 @@ internal sealed class PrefillSI : IPrefill
 
             if (userProfileDict.Count > 0)
             {
-                UserProfile? userProfile = null;
-                switch (currentAuth)
+                UserProfile? userProfile = currentAuth switch
                 {
-                    case Authenticated.User user:
-                    {
-                        var details = await user.LoadDetails(validateSelectedParty: false);
-                        userProfile = details.Profile;
-                        break;
-                    }
-                }
+                    Authenticated.User user => (await user.LoadDetails(validateSelectedParty: false)).Profile,
+                    Authenticated.App { OnBehalfOf: InitiatingClient.User user } => await user.LookupProfile(),
+                    _ => null,
+                };
 
                 if (userProfile != null)
                 {

@@ -60,6 +60,13 @@ public sealed record EngineSettings
     public required TimeSpan MetricsCollectionInterval { get; set; }
 
     /// <summary>
+    /// Interval at which the engine reads the per-namespace workflow counts. Slower than
+    /// <see cref="MetricsCollectionInterval"/>: the counts only feed a gauge, which deployments export every 15 seconds.
+    /// </summary>
+    [JsonPropertyName("workflowCountCollectionInterval")]
+    public TimeSpan WorkflowCountCollectionInterval { get; set; }
+
+    /// <summary>
     /// The default timeout for command execution. Max allowed time to wait for a command to complete.
     /// </summary>
     [JsonPropertyName("defaultStepCommandTimeout")]
@@ -97,9 +104,10 @@ public sealed record EngineSettings
     /// keep its instance pinned. Raising it also erodes a cross-component invariant: AppCommand
     /// callback tokens are minted once at enqueue and never refresh, valid until their signing
     /// app-code expires. Under the operator's rotation policy (<c>appcodesync</c>: 365d acceptance,
-    /// 24d rotation) a token has ≥341d of validity left at enqueue, and the worst-case workflow
-    /// lifetime — a full wait, a resume at the retention edge (90d), and a second full wait, each
-    /// resume replaying the original token — must stay below that floor.
+    /// 24d rotation) and the app's one-hour signing grace period, a token has at least 341d less an
+    /// hour of validity left at enqueue, and the worst-case workflow lifetime — a full wait, a resume
+    /// at the retention edge (90d), and a second full wait, each resume replaying the original token —
+    /// must stay below that floor.
     /// </remarks>
     [JsonPropertyName("maxStepWaitBudget")]
     public TimeSpan MaxStepWaitBudget { get; set; } = TimeSpan.FromDays(14);
@@ -240,6 +248,12 @@ public sealed record EngineSettings
     public MailboxBufferSettings MailboxBuffers { get; set; } = new();
 
     /// <summary>
+    /// Settings for the collection event streams.
+    /// </summary>
+    [JsonPropertyName("collectionEvents")]
+    public CollectionEventSettings CollectionEvents { get; set; } = new();
+
+    /// <summary>
     /// Data retention settings.
     /// </summary>
     [JsonPropertyName("retention")]
@@ -350,6 +364,31 @@ public sealed record MailboxBufferSettings
     /// <summary>Buffer for delivering messages into mailboxes.</summary>
     [JsonPropertyName("delivery")]
     public BatchBufferSettings Delivery { get; set; } = new();
+}
+
+/// <summary>
+/// Settings for the collection event streams, which one replica serves from one batched read loop.
+/// </summary>
+public sealed record CollectionEventSettings
+{
+    /// <summary>
+    /// The most collections one batched read covers.
+    /// </summary>
+    [JsonPropertyName("maxBatchSize")]
+    public int MaxBatchSize { get; set; }
+
+    /// <summary>
+    /// How often every subscribed collection is read again and its snapshot sent, changed or not. Covers lost
+    /// notifications and is the streams' keepalive, so clients that guard against silence depend on it.
+    /// </summary>
+    [JsonPropertyName("sweepInterval")]
+    public TimeSpan SweepInterval { get; set; }
+
+    /// <summary>
+    /// The most event streams one replica serves at once. Another is refused with <c>429</c>.
+    /// </summary>
+    [JsonPropertyName("maxStreams")]
+    public int MaxStreams { get; set; }
 }
 
 /// <summary>

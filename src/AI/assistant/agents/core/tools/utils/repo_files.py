@@ -1,9 +1,4 @@
-"""Path safety and read/change tracking shared by the file tools.
-
-Read-before-write is enforced: the model cannot edit or overwrite an
-existing file it hasn't read.  This forces a "stabilize state, then
-modify" rhythm to prevent blind retries.
-"""
+"""Path safety and read/change tracking shared by the file tools."""
 
 from __future__ import annotations
 
@@ -19,12 +14,7 @@ class PathError(Exception):
 
 
 def resolve_repo_path(repo_path: str, rel_path: str) -> Path:
-    """Resolve `rel_path` under `repo_path`, refusing escapes.
-
-    The model only ever names repo-relative paths.  We reject absolute
-    paths and any `..` segments outright so a confused or adversarial
-    model can't reach the host filesystem.
-    """
+    """Resolve `rel_path` under `repo_path`, and refuse a path outside the repo or in its git folder."""
     if not rel_path:
         raise PathError("path is required.")
     candidate = Path(rel_path)
@@ -35,9 +25,11 @@ def resolve_repo_path(repo_path: str, rel_path: str) -> Path:
     full = (Path(repo_path) / candidate).resolve()
     repo_root = Path(repo_path).resolve()
     try:
-        full.relative_to(repo_root)
+        relative = full.relative_to(repo_root)
     except ValueError as exc:
         raise PathError(f"Path escapes the repo: {rel_path!r}.") from exc
+    if any(part.lower() == ".git" for part in relative.parts):
+        raise PathError(f"Paths in the git folder are not allowed: {rel_path!r}.")
     return full
 
 
@@ -61,8 +53,8 @@ def mark_unread(ctx: LoopContext, rel_path: str) -> None:
 def mark_changed(ctx: LoopContext, rel_path: str) -> None:
     changed: set[str] = ctx.extras.setdefault("changed_files", set())
     changed.add(rel_path)
-    # A re-edited file needs to be re-verified before commit.  Drop any
-    # prior verification badge so commit_session_branch's gate triggers
+    # A re-edited file needs to be re-verified before a save.  Drop any
+    # prior verification badge so save_changes' gate triggers
     # again after this write.
     (ctx.extras.get("verified_files") or set()).discard(rel_path)
 

@@ -9,6 +9,12 @@ namespace Altinn.App.logic.DataProcessing
     {
         public Task ProcessDataRead(Instance instance, Guid? dataId, object data, string? language)
         {
+            // Lets the language tests check that the form is read again in the selected language.
+            if (data is Skjema skjema)
+            {
+                skjema.LanguageFromProcessDataRead = language;
+            }
+
             return Task.CompletedTask;
         }
 

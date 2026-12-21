@@ -602,10 +602,10 @@ mod tests {
         assert_eq!(
             lines,
             [
-                "starting: Resolve Sandbox Image",
+                "starting: Resolve sandbox image",
                 "  starting: Pull image",
                 "  completed: Pull image; outcome=Completed; elapsed_ms=40",
-                "completed: Resolve Sandbox Image; outcome=Completed; elapsed_ms=50",
+                "completed: Resolve sandbox image; outcome=Completed; elapsed_ms=50",
             ]
         );
     }

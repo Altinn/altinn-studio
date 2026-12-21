@@ -1,4 +1,4 @@
-import { CompCategory, ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
 import {
   ComponentBase,
   FormComponentProps,
@@ -8,7 +8,8 @@ import {
   TRBFormComp,
   TRBLabel,
   TRBSummarizable,
-} from '@app/layout-contract/generated/common.generated';
+} from '../../common.generated';
+import { CompCategory } from '../../../types';
 
 export interface BrokerFileTransferSummaryOverrides extends ISummaryOverridesCommon {
   showNextButton?: boolean;
@@ -76,4 +77,4 @@ export type TypeConfig = {
   summaryOverridesWithRef: BrokerFileTransferSummaryOverridesWithRef;
 };
 
-// Source hash: c192be682ee98c47ec9d3269b44ebb320a4184ed28d2fd5fd91030871f1bc6de
+// Source hash: f94db4c58346fb4fe6a067f7bcfbe298c79a1dba37c530dfac737f90926d8f85

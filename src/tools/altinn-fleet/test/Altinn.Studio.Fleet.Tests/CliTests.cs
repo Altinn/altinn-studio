@@ -33,7 +33,7 @@ public sealed class CliTests
         using var context = new FleetTestContext();
         context.Altinn.Deploy("prod", "ttd", "app-one", "1.0.0");
         await context.SyncProd();
-        const string Sql = "SELECT app, altinn_app_major AS major, NULL AS missing FROM apps";
+        const string Sql = "SELECT app, library_major AS major, NULL AS missing FROM apps";
 
         (_, string table, string error) = await Run(context, "query", Sql, "--store", context.Root);
         Assert.Equal("", error);

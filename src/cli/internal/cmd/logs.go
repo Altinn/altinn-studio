@@ -13,10 +13,10 @@ import (
 	"strings"
 	"time"
 
-	containerruntime "altinn.studio/devenv/pkg/container"
 	appsvc "altinn.studio/studioctl/internal/cmd/app"
 	appsupport "altinn.studio/studioctl/internal/cmd/apps"
 	"altinn.studio/studioctl/internal/config"
+	"altinn.studio/studioctl/internal/containerclient"
 	repocontext "altinn.studio/studioctl/internal/context"
 	"altinn.studio/studioctl/internal/logstream"
 	"altinn.studio/studioctl/internal/osutil"
@@ -36,7 +36,7 @@ type appLogsCommand struct {
 	server          studioctlServerAccess
 	service         *appsvc.Service
 	cfg             *config.Config
-	containerClient containerClientFactory
+	containerClient containerclient.Connect
 }
 
 type appLogsFlags struct {
@@ -64,13 +64,18 @@ type appLogLine struct {
 	JSON    bool   `json:"-"`
 }
 
-func newAppLogsCommand(cfg *config.Config, out *ui.Output, service *appsvc.Service) *appLogsCommand {
+func newAppLogsCommand(
+	cfg *config.Config,
+	out *ui.Output,
+	service *appsvc.Service,
+	containerClient containerclient.Connect,
+) *appLogsCommand {
 	return &appLogsCommand{
 		out:             out,
 		cfg:             cfg,
 		server:          newStudioctlServerAccess(cfg),
 		service:         service,
-		containerClient: containerruntime.Detect,
+		containerClient: containerClient,
 	}
 }
 
@@ -344,19 +349,10 @@ func (c *appLogsCommand) streamContainerLogs(
 	app studioctlserver.DiscoveredApp,
 	flags appLogsFlags,
 ) error {
-	clientFactory := c.containerClient
-	if clientFactory == nil {
-		clientFactory = containerruntime.Detect
-	}
-	client, err := clientFactory(ctx)
+	client, err := c.containerClient(ctx)
 	if err != nil {
 		return fmt.Errorf("connect to container runtime: %w", err)
 	}
-	defer func() {
-		if closeErr := client.Close(); closeErr != nil {
-			c.out.Verbosef("failed to close container client: %v", closeErr)
-		}
-	}()
 
 	nameOrID := app.ContainerID
 	if nameOrID == "" {

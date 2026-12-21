@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Studio.Designer.Clients.Interfaces;
 using Altinn.Studio.Designer.Configuration;
@@ -13,6 +14,7 @@ using Altinn.Studio.Designer.Helpers;
 using Altinn.Studio.Designer.Helpers.Extensions;
 using Altinn.Studio.Designer.Infrastructure.GitRepository;
 using Altinn.Studio.Designer.Models;
+using Altinn.Studio.Designer.Services.Implementation.Assistant;
 using Altinn.Studio.Designer.Services.Interfaces;
 using Altinn.Studio.Designer.Telemetry;
 using LibGit2Sharp;
@@ -480,7 +482,26 @@ public class SourceControlService(
         Commands.Stage(repo, "*");
 
         LibGit2Sharp.Signature signature = GetDeveloperSignature(developer);
-        repo.Commit(message, signature, signature);
+        CommitWithAttribution(repo, message, signature);
+    }
+
+    /// <summary>
+    /// Commits what is staged. If the working copy has changes from the assistant, the message names the assistant
+    /// as co-author.
+    /// </summary>
+    private static LibGit2Sharp.Commit CommitWithAttribution(
+        LibGit2Sharp.Repository repo,
+        string message,
+        LibGit2Sharp.Signature signature
+    )
+    {
+        LibGit2Sharp.Commit commit = repo.Commit(
+            AssistantAttribution.WithTrailer(repo.Info.Path, message),
+            signature,
+            signature
+        );
+        AssistantAttribution.Clear(repo.Info.Path);
+        return commit;
     }
 
     /// <inheritdoc/>
@@ -767,7 +788,7 @@ public class SourceControlService(
                 Commands.Stage(repo, "*");
 
                 LibGit2Sharp.Signature signature = GetDeveloperSignature(authenticatedContext.Developer);
-                LibGit2Sharp.Commit commit = repo.Commit(message, signature, signature);
+                LibGit2Sharp.Commit commit = CommitWithAttribution(repo, message, signature);
                 commitCreated = true;
                 createdCommitSha = commit.Sha;
             }
@@ -833,7 +854,7 @@ public class SourceControlService(
                     LibGit2Sharp.Signature signature = self.GetDeveloperSignature(developer);
 
                     CommandsExtensions.StageAllChanges(repo);
-                    repo.Commit(commitMessage, signature, signature);
+                    CommitWithAttribution(repo, commitMessage, signature);
                 }
             }
         );
@@ -1185,24 +1206,31 @@ public class SourceControlService(
     }
 
     /// <inheritdoc/>
-    public Dictionary<string, FolderHistory> GetTopLevelFolderHistory(AltinnRepoEditingContext editingContext)
+    public Dictionary<string, FolderHistory> GetTopLevelFolderHistory(
+        AltinnRepoEditingContext editingContext,
+        CancellationToken cancellationToken = default
+    )
     {
         using var activity = StartActivity(editingContext);
         return ExecuteWithTelemetry(
             activity,
-            editingContext,
-            static (self, editingContext) =>
+            (editingContext, cancellationToken),
+            static (self, ctx) =>
                 ReadTopLevelFolderHistory(
                     self._repositorySettings.GetServicePath(
-                        editingContext.Org,
-                        editingContext.Repo,
-                        editingContext.Developer
-                    )
+                        ctx.editingContext.Org,
+                        ctx.editingContext.Repo,
+                        ctx.editingContext.Developer
+                    ),
+                    ctx.cancellationToken
                 )
         );
     }
 
-    private static Dictionary<string, FolderHistory> ReadTopLevelFolderHistory(string localPath)
+    private static Dictionary<string, FolderHistory> ReadTopLevelFolderHistory(
+        string localPath,
+        CancellationToken cancellationToken
+    )
     {
         if (!LibGit2Sharp.Repository.IsValid(localPath))
         {
@@ -1228,7 +1256,11 @@ public class SourceControlService(
             .ToList();
         Dictionary<ObjectId, HashSet<string>[]> changedFoldersByCommit = commits.ToDictionary(
             commit => commit.Id,
-            commit => GetTopLevelFoldersChangedFromEachParent(repo, commit)
+            commit =>
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                return GetTopLevelFoldersChangedFromEachParent(repo, commit);
+            }
         );
 
         // Follows the history of each folder like `git log -- <folder>` does by default: a merge that left the
@@ -1244,6 +1276,7 @@ public class SourceControlService(
         Dictionary<string, DateTimeOffset> firstCommitTimes = [];
         foreach (LibGit2Sharp.Commit commit in commits)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (!foldersToFollow.Remove(commit.Id, out HashSet<string>? folders))
             {
                 continue;
@@ -1414,6 +1447,7 @@ public class SourceControlService(
                     Infrastructure.GitRepository.LibGit2Configuration.AssertSymbolicLinksDisabled(repo.Config);
                     repo.Reset(ResetMode.Hard, repo.Head.Tip);
                     repo.RemoveUntrackedFiles();
+                    AssistantAttribution.Clear(repo.Info.Path);
                 }
 
                 RepoStatus repoStatus = self.RepositoryStatus(ctx.editingContext);
@@ -1914,7 +1948,7 @@ public class SourceControlService(
             TReturn result = action(this, context);
             return result;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             RecordException(activity, ex);
             throw;

@@ -1,6 +1,7 @@
 package az_test
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -8,6 +9,24 @@ import (
 
 	"altinn.studio/runtime-health/internal/az"
 )
+
+func TestClusterPublicFQDNEnabled(t *testing.T) {
+	for input, want := range map[string]bool{
+		`{"publicFqdnEnabled":1}`:     true,
+		`{"publicFqdnEnabled":0}`:     false,
+		`{"publicFqdnEnabled":true}`:  true,
+		`{"publicFqdnEnabled":false}`: false,
+		`{"publicFqdnEnabled":null}`:  false,
+		`{}`:                          false,
+	} {
+		var cluster az.Cluster
+		if err := json.Unmarshal([]byte(input), &cluster); err != nil {
+			t.Errorf("decode %s: %v", input, err)
+		} else if bool(cluster.PublicFQDNEnabled) != want {
+			t.Errorf("decode %s: PublicFQDNEnabled = %v, want %v", input, cluster.PublicFQDNEnabled, want)
+		}
+	}
+}
 
 func TestEnsureCredentialsUsesCustomKubeconfig(t *testing.T) {
 	argumentsFile := installFakeAzureCLI(t)

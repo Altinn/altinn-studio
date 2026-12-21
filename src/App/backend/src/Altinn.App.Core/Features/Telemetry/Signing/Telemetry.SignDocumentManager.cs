@@ -4,18 +4,15 @@ namespace Altinn.App.Core.Features;
 
 partial class Telemetry
 {
-    internal Activity? StartGetSignDocumentsActivity() =>
-        ActivitySource.StartActivity("SignDocumentManager.GetSignDocuments");
+    internal Activity? StartGetSignDocumentsActivity() => LibraryActivitySource.StartActivity("signing.get_documents");
 
     internal Activity? StartSynchronizeSigneeContextsWithSignDocumentsActivity(string taskId)
     {
-        Activity? activity = ActivitySource.StartActivity(
-            "SignDocumentManager.SynchronizeSigneeContextsWithSignDocuments"
-        );
+        Activity? activity = LibraryActivitySource.StartActivity("signing.sync_signee_contexts_with_documents");
         activity?.SetTag(Labels.TaskId, taskId);
         return activity;
     }
 
     internal Activity? StartDownloadSignDocumentActivity() =>
-        ActivitySource.StartActivity("SignDocumentManager.DownloadSignDocument");
+        LibraryActivitySource.StartActivity("signing.download_document");
 }

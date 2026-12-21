@@ -1,0 +1,8 @@
+# An amount of CPU can be a number of cores.
+apiVersion: altinn.studio/v1
+kind: App
+spec:
+  scaling:
+    vertical:
+      fixed:
+        cpu: 0.5

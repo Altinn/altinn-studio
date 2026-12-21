@@ -12,7 +12,6 @@ using Altinn.Studio.Designer.Infrastructure.GitRepository;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Models.App;
 using Altinn.Studio.Designer.Services.Interfaces;
-using NuGet.Versioning;
 
 namespace Altinn.Studio.Designer.Services.Implementation.ProcessModeling;
 
@@ -33,16 +32,6 @@ public class ProcessModelingService : IProcessModelingService
         _appDevelopmentService = appDevelopmentService;
         _appVersionService = appVersionService;
     }
-
-    private string TemplatesFolderIdentifier(SemanticVersion version) =>
-        string.Join(
-            ".",
-            nameof(Services),
-            nameof(Implementation),
-            nameof(ProcessModeling),
-            "Templates",
-            $"v{version.Major}"
-        );
 
     /// <inheritdoc/>
     public async Task SaveProcessDefinitionAsync(
@@ -264,30 +253,5 @@ public class ProcessModelingService : IProcessModelingService
             string? taskId = layoutSet.Tasks?.FirstOrDefault();
             return taskId is null ? string.Empty : definitions?.Process.TaskTypeOf(taskId) ?? string.Empty;
         }
-    }
-
-    private IEnumerable<string> EnumerateTemplateResources(SemanticVersion version)
-    {
-        return typeof(ProcessModelingService)
-            .Assembly.GetManifestResourceNames()
-            .Where(resourceName => resourceName.Contains(TemplatesFolderIdentifier(version)));
-    }
-
-    private Stream GetTemplateStream(SemanticVersion version, string templateName)
-    {
-        var templates = EnumerateTemplateResources(version).ToList();
-        if (!templates.Exists(template => template.EndsWith(templateName)))
-        {
-            throw new FileNotFoundException("Unknown template.");
-        }
-
-        string template = templates.Single(template => template.EndsWith(templateName));
-        Stream? templateStream = typeof(ProcessModelingService).Assembly.GetManifestResourceStream(template);
-        if (templateStream == null)
-        {
-            throw new FileNotFoundException($"Template resource '{template}' not found in the assembly.");
-        }
-
-        return templateStream;
     }
 }

@@ -1,45 +1,45 @@
 ﻿{
   Activities: [
     {
-      Name: Process.End,
+      Name: process.end,
       IdFormat: W3C,
       Tags: [
         {
-          instance.guid: Guid_1
+          altinn.instance.guid: Guid_1
         }
       ],
       HasParent: true
     },
     {
-      Name: Process.GenerateChangeEvent,
+      Name: process.generate_change_event,
       IdFormat: W3C,
       Tags: [
         {
-          instance.guid: Guid_1
+          altinn.instance.guid: Guid_1
         },
         {
-          process.event.type: process_EndTask
+          altinn.process.event.type: process_EndTask
         }
       ],
       HasParent: true
     },
     {
-      Name: Process.MoveToNext,
+      Name: process.move_to_next,
       IdFormat: W3C,
       Tags: [
         {
-          instance.guid: Guid_1
+          altinn.instance.guid: Guid_1
         }
       ],
       HasParent: true
     },
     {
-      Name: Process.Next,
+      Name: process.next,
       IdFormat: W3C,
       Status: Ok,
       Tags: [
         {
-          instance.guid: Guid_1
+          altinn.instance.guid: Guid_1
         }
       ],
       Events: [
@@ -58,12 +58,12 @@
       HasParent: false
     },
     {
-      Name: Process.Next,
+      Name: process.next,
       IdFormat: W3C,
       Status: Ok,
       Tags: [
         {
-          instance.guid: Guid_1
+          altinn.instance.guid: Guid_1
         }
       ],
       Events: [

@@ -342,15 +342,14 @@ every entry carries a `workflowCounts` rollup across
 
 - `active` = the engine's non-terminal (`Incomplete`) status set: `Enqueued | Processing | Requeued | Waiting | Held`.
   A `Held` mailbox receiver is active — parked, but consuming admission budget and gating its dependents
-- `failed` = `Failed | Canceled | DependencyFailed`. `Abandoned` is excluded — it is the engine's
-  adjudication marker for a written-off failure
+- `failed` = `Failed | Canceled | DependencyFailed`
 - `requeued`, `waiting`, `held` = the workflows in `Requeued`, `Waiting` and `Held`. Subsets of `active`,
   not buckets of their own: they let a reader say why an instance is not moving — retrying, waiting on
   an outcome, or waiting on a message — instead of only that work is in flight
 
 `total` counts every workflow in the collection. There is deliberately no named "settled" bucket —
-successful, abandoned, and any future status appear as the remainder of `total` after both roles'
-`active` and `failed`, so a new status can never be silently misfiled.
+successful and any future status appear as the remainder of `total` after both roles' `active` and
+`failed`, so a new status can never be silently misfiled.
 
 Three mutually exclusive modes:
 
@@ -376,6 +375,11 @@ workflows, so auxiliary workflows never appear in it, and it carries no
 use the list endpoint's rollup; to enumerate a collection's failures, use
 `GET /workflows?collectionKey={key}&role=Auxiliary&status=Failed&status=Canceled&status=DependencyFailed`
 (drop the `role` filter for all of them).
+
+**`GET /api/v1/{namespace}/collections/{key}/events`** — the frontier view as a stream.
+Server-Sent Events whose data is the body the detail endpoint returns, sent when the collection changes and at a fixed
+interval. [Collection events](technical-guide.md#collection-events) says which changes send an event, how the stream
+ends and what the endpoint answers when it opens none.
 
 ---
 

@@ -1,28 +1,4 @@
-"""`verify_changes` — validate files modified this session.
-
-Dispatches each changed file to the appropriate in-process validator
-(from `agents.altinn`) based on its path:
-
-  * `App/ui/**/layouts/*.json` → layout schema validation
-  * `App/config/texts/resource.*.json` → text-resource validation
-  * any other `.json` → JSON parseability only
-  * anything else (`.cs`, `.xml`, …) → noted, no automated check
-
-Successful verification records the file in `ctx.extras["verified_files"]`
-so `commit_session_branch` can refuse to commit any changed file that
-hasn't been verified since its last edit (the set is reset whenever a
-file is edited or written — see `utils.repo_files.mark_changed`).
-
-Only the errors that the session caused stop the commit.  A check that
-returns findings goes through `_compare_with_start`, which does the check
-on disk and at the start commit of the session.  An error that the start
-commit also has is old: the result shows it in `old_errors` and does not
-fail.  Only the text resource check and the text key check return
-findings.  The other checks fail for each error.
-
-Validation runs in-process — no network round-trip except the (cached)
-v8 schema fetches from altinncdn.no.  v9 schemas are read from disk.
-"""
+"""`verify_changes`: validate the files that the turn changed."""
 
 from __future__ import annotations
 
@@ -73,15 +49,15 @@ class VerifyChangesTool(WriteTool[VerifyChangesArgs]):
         "validator based on its path: layout JSON, text resource JSON, "
         "or basic JSON parse for everything else.  Returns "
         "`{passed, checked_files, notes, old_errors}` where notes list "
-        "per-file outcomes and the errors to fix.\n\n"
+        "per-file outcomes, warnings and the errors to fix.\n\n"
         "`old_errors` lists errors in text resources and text keys that the "
-        "app already had when this session started.  They don't block the "
-        "commit, and you don't fix them unless the user asks: name them in "
+        "app already had before this request.  They don't block the "
+        "save, and you don't fix them unless the user asks: name them in "
         "your final message instead.  The other checks have no `old_errors`: "
         "they fail on every error in the files you changed, including ones "
         "that were there before, so fix what the notes report.\n\n"
-        "WHEN to call: between your last edit and `commit_session_branch`.  "
-        "Always.  `commit_session_branch` refuses to run if any changed "
+        "WHEN to call: between your last edit and `save_changes`.  "
+        "Always.  `save_changes` refuses to run if any changed "
         "file has not been verified since its last edit.\n\n"
         "ON FAILURE: the notes point at specific files and rules.  Do a "
         "targeted `edit_file` to address each issue, then call "
@@ -106,7 +82,7 @@ class VerifyChangesTool(WriteTool[VerifyChangesArgs]):
         passed = all(result.passed for result in results)
 
         # Only mark files verified-passed on the assertion that *this whole
-        # run* passed.  A partial-pass would let the model commit some
+        # run* passed.  A partial-pass would let the model save some
         # files while others still fail — refuse the easy short-circuit.
         if passed:
             verified_set: set[str] = ctx.extras.setdefault("verified_files", set())
@@ -158,14 +134,7 @@ def _verify_files(ctx: LoopContext, changed: list[str]) -> list[_Result]:
 def _compare_with_start(
     ctx: LoopContext, check: Callable[[AppFiles], list[Finding]], file_path: str | None = None
 ) -> _Result:
-    """Do the check on the app on disk, and on the app at the start commit of the session.
-
-    A finding that the start commit also has is old.  All other findings are
-    new, and only new findings make the check fail.  If the start commit is
-    unknown, each finding is new.  The check must read the app only through
-    its `AppFiles`.  `file_path` goes before each finding, for a check whose
-    locations are in that file.
-    """
+    """Do the check on disk and at the start commit, and fail only for findings that the start commit does not have."""
     repo = Path(ctx.repo_path)
     findings = check(WorkingTreeFiles(repo))
     at_start = check(CommitFiles(repo, ctx.start_commit)) if findings and ctx.start_commit else []
@@ -208,7 +177,7 @@ def _verify_one(ctx: LoopContext, file_path: str) -> _Result:
     if file_path.endswith(".json"):
         return _Result(*_basic_json_check(file_path, full_path))
     # Non-JSON file (.cs, .xml, .razor, …): no automated validator wired
-    # in.  Don't fail commit on these — flag for the model's awareness.
+    # in.  Don't fail the save on these — flag for the model's awareness.
     return _Result(True, [f"{file_path}: no automated validator for this file type"])
 
 
@@ -243,37 +212,28 @@ def _is_text_resource(file_path: str) -> bool:
 
 
 def _check_page_navigation(ctx: LoopContext, changed: list[str]) -> _Result:
-    """In a multi-page layout set, every changed page must carry a
-    navigation component.
-
-    `pages.order` in Settings.json controls the page sequence, but without
-    a `NavigationButtons` (or `NavigationBar`) component on the page the
-    user has nothing to click to move between pages — a schema-valid
-    layout that is unusable in the runtime.  Only pages the session
-    actually touched are checked, so pre-existing pages with bespoke
-    navigation never block a commit.
-    """
+    """Give a warning for each page of a multi-page task that the session added and that has no navigation."""
     repo = Path(ctx.repo_path)
-    candidates = (_describe_missing_navigation(repo, f) for f in changed if _is_layout_file(f))
-    notes = [note for note in candidates if note]
-    return _Result(not notes, notes)
+    start = CommitFiles(repo, ctx.start_commit) if ctx.start_commit else None
+    candidates = (_describe_missing_navigation(repo, start, f) for f in changed if _is_layout_file(f))
+    return _Result(True, [note for note in candidates if note])
 
 
-def _describe_missing_navigation(repo: Path, file_path: str) -> str | None:
+def _describe_missing_navigation(repo: Path, start: AppFiles | None, file_path: str) -> str | None:
     layouts_dir = Path(file_path).parent
     order = _read_page_order(repo / layouts_dir.parent / "Settings.json")
     if order is None or len(order) < 2:
         return None  # single-page set (or unreadable settings) — nothing to navigate
     if Path(file_path).stem not in order:
         return None  # not part of the ordered page flow
-    if _has_navigation_component(repo, file_path):
+    if _page_navigates(repo, file_path):
+        return None
+    if start is not None and start.read_text(file_path) is not None:
         return None
     return (
-        f"{file_path}: page is in a multi-page flow ({len(order)} pages in "
-        "`pages.order`) but has no `NavigationButtons` component — users "
-        "cannot move between pages.  Add a `NavigationButtons` component "
-        "to the layout (check `altinn_layout_props(component_type="
-        "'NavigationButtons')` for its schema)."
+        f"{file_path}: warning: the page is one of {len(order)} pages in `pages.order` but has no component that "
+        "goes to another page.  Unless the user asked for other navigation or for none, name the page in your "
+        "answer and offer to add `NavigationButtons`."
     )
 
 
@@ -372,8 +332,8 @@ def _read_page_order(settings_path: Path) -> list[str] | None:
     return None
 
 
-def _has_navigation_component(repo: Path, file_path: str) -> bool:
-    """Does the layout contain a NavigationButtons/NavigationBar component?"""
+def _page_navigates(repo: Path, file_path: str) -> bool:
+    """Does the page have a component that goes to another page?"""
     components = layout_components(_parse_json(WorkingTreeFiles(repo).read_text(file_path)))
     if components is None:
         return True  # unreadable/invalid JSON is the schema validator's problem
@@ -405,7 +365,7 @@ def _check_forbidden_new_files(ctx: LoopContext, changed: list[str]) -> _Result:
         f"{file_path}: {replacement}"
         for file_path in changed
         if (replacement := ctx.app_version_profile.forbidden_file(file_path))
-        and not git_ops.exists_in_head(ctx.repo_path, file_path)
+        and not git_ops.exists_at(ctx.repo_path, ctx.start_commit_or_head, file_path)
     ]
     return _Result(not notes, notes)
 

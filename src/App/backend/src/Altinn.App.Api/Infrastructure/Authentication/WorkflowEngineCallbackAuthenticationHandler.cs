@@ -18,7 +18,7 @@ namespace Altinn.App.Api.Infrastructure.Authentication;
 /// The callback token shares the <c>Authorization</c> header with platform tokens, so the engine and the
 /// default cookie/bearer scheme would otherwise conflict. A selector policy scheme
 /// (<see cref="WorkflowEngineCallbackDefaults.SelectorScheme"/>) forwards callback requests to this scheme
-/// and all other requests to the JwtCookie scheme, based on <see cref="IsCallbackRequest"/>.
+/// and all other requests to the runtime scheme (<see cref="RuntimeAuthenticationHandler"/>), based on <see cref="IsCallbackRequest"/>.
 /// </remarks>
 internal sealed class WorkflowEngineCallbackAuthenticationHandler : AuthenticationHandler<AuthenticationSchemeOptions>
 {
@@ -64,7 +64,7 @@ internal sealed class WorkflowEngineCallbackAuthenticationHandler : Authenticati
         string token = header.Parameter;
 
         // The token is bound to the instance via its jti claim and to the commands it may call; verify both
-        // against the route. The actor it binds is checked against the body by the controller.
+        // against the route.
         if (
             Request.RouteValues.TryGetValue("instanceGuid", out object? routeValue) is false
             || Guid.TryParse(routeValue?.ToString(), out Guid instanceGuid) is false
@@ -89,7 +89,7 @@ internal sealed class WorkflowEngineCallbackAuthenticationHandler : Authenticati
         var claims = new[]
         {
             new Claim(JwtClaimTypes.JwtId, instanceGuid.ToString()),
-            new Claim(JwtClaimTypes.WorkflowCallback.ActorHash, validated.ActorHash),
+            new Claim(JwtClaimTypes.WorkflowCallback.Actor, WorkflowCallbackActorClaim.Serialize(validated.Actor)),
         };
         var identity = new ClaimsIdentity(claims, WorkflowEngineCallbackDefaults.AuthenticationScheme);
         var ticket = new AuthenticationTicket(

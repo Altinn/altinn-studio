@@ -1,6 +1,9 @@
 # Build context: src/
 # Keep the src/ build context limited to the Designer backend and its shared dependencies.
 **
+!common/app-contract/app-contract.json
+!common/app-contract/app-contract.props
+!common/app-contract/runtime-versions/**
 !common/dotnet/Altinn.Studio.Common/**
 !common/dotnet/Altinn.Studio.Common.Telemetry/**
 !cli/.editorconfig

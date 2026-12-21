@@ -26,6 +26,7 @@ using Altinn.App.Tests.Common.Utils;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Moq;
@@ -42,9 +43,9 @@ public sealed class MockedServiceCollection
     public const string Org = "ttd";
     public const string App = "mocked-app";
 
-    public PlatformSettings PlatformSettings { get; } = new PlatformSettings();
-    public AppSettings AppSettings { get; } = new AppSettings();
-    public GeneralSettings GeneralSettings { get; } = new GeneralSettings();
+    public PlatformSettings PlatformSettings { get; } = TestRuntimeConfiguration.PlatformSettings();
+    public AppSettings AppSettings { get; } = TestRuntimeConfiguration.AppSettings();
+    public GeneralSettings GeneralSettings { get; } = TestRuntimeConfiguration.GeneralSettings();
 
     public ApplicationMetadata AppMetadata => Storage.AppMetadata;
 
@@ -80,10 +81,14 @@ public sealed class MockedServiceCollection
 
         // Adding options
         Services.TryAddSingleton(Options.Create(PlatformSettings));
+        Services.TryAddSingleton<IOptionsMonitor<PlatformSettings>>(
+            new TestOptionsMonitor<PlatformSettings>(PlatformSettings)
+        );
         Services.TryAddSingleton(Options.Create(AppSettings));
         Services.TryAddSingleton(Options.Create(GeneralSettings));
 
         Services.TryAddSingleton(new AppIdentifier(Org, App));
+        Services.TryAddSingleton(Moq.Mock.Of<IHostEnvironment>(e => e.EnvironmentName == Environments.Development));
 
         // Adding Validation infrastructure
         Services.TryAddSingleton<IValidationService, ValidationService>();
@@ -315,11 +320,13 @@ public sealed class WrappedServiceProvider : IKeyedServiceProvider, IDisposable,
         var telemetry = _serviceProvider.GetRequiredService<Telemetry>();
         _tracerProvider = Sdk.CreateTracerProviderBuilder()
             .AddSource(telemetry.ActivitySource.Name)
+            .AddSource(telemetry.LibraryActivitySource.Name)
             .AddSource(FakeHttpMessageHandler.ActivitySource.Name)
             .AddInMemoryExporter(Traces)
             .Build();
         _meterProvider = Sdk.CreateMeterProviderBuilder()
-            .AddMeter(telemetry.ActivitySource.Name)
+            .AddMeter(telemetry.Meter.Name)
+            .AddMeter(telemetry.LibraryMeter.Name)
             .AddInMemoryExporter(Metrics)
             .Build();
         _loggerProvider = _serviceProvider.GetRequiredService<LoggerProvider>();

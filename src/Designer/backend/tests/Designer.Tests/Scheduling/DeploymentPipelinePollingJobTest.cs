@@ -2,9 +2,12 @@
 using System;
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Net.Http;
 using System.Reflection;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
+using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Studio.Designer.Events;
 using Altinn.Studio.Designer.Hubs.EntityUpdate;
 using Altinn.Studio.Designer.Models;
@@ -12,6 +15,7 @@ using Altinn.Studio.Designer.Models.App;
 using Altinn.Studio.Designer.Repository;
 using Altinn.Studio.Designer.Repository.Models;
 using Altinn.Studio.Designer.Scheduling;
+using Altinn.Studio.Designer.Services.Interfaces;
 using Altinn.Studio.Designer.Telemetry;
 using Altinn.Studio.Designer.TypedHttpClients.AltinnStorage;
 using Altinn.Studio.Designer.TypedHttpClients.AzureDevOps;
@@ -19,7 +23,7 @@ using Altinn.Studio.Designer.TypedHttpClients.AzureDevOps.Enums;
 using Designer.Tests.Telemetry;
 using MediatR;
 using Microsoft.AspNetCore.SignalR;
-using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Newtonsoft.Json;
@@ -88,6 +92,216 @@ public class DeploymentPipelinePollingJobTest : IDisposable
         var capturedAppMetadata = JsonConvert.DeserializeObject<ApplicationMetadata>(capturedAppMetadataJson);
         Assert.NotNull(capturedAppMetadata);
         Assert.False(capturedAppMetadata.CopyInstanceSettings.Enabled);
+        Assert.Equal(
+            nameof(AppStatus.Withdrawn),
+            JsonNode.Parse(capturedAppMetadataJson)?["status"]?.GetValue<string>()
+        );
+    }
+
+    [Fact]
+    public async Task Execute_UndeploySucceeded_SetsWithdrawnStatusInResourceRegistry()
+    {
+        // Arrange
+        var fixture = Fixture.Create(_metrics.Metrics, _timeProvider);
+        var jobExecutionContext = JobExecutionContextFactory(PipelineType.Undeploy);
+        SetupCompletedBuild(fixture, BuildResult.Succeeded);
+
+        // Act
+        await fixture.Service.Execute(jobExecutionContext);
+
+        // Assert
+        fixture.MockApplicationInformationService.Verify(
+            x => x.UpdateResourceRegistryStatusAsync("testorg", "testapp", "tt02", AppStatus.Withdrawn),
+            Times.Once
+        );
+    }
+
+    [Fact]
+    public async Task Execute_UndeploySucceeded_ResourceRegistryUpdateFails_StillPublishesCompletedEvent()
+    {
+        // Arrange
+        var fixture = Fixture.Create(_metrics.Metrics, _timeProvider);
+        var jobExecutionContext = JobExecutionContextFactory(PipelineType.Undeploy);
+        SetupCompletedBuild(fixture, BuildResult.Succeeded);
+        fixture
+            .MockApplicationInformationService.Setup(x =>
+                x.UpdateResourceRegistryStatusAsync(
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.IsAny<AppStatus>()
+                )
+            )
+            .ReturnsAsync(new ResourceRegistryPublishResult(false, "Resource not found"));
+
+        // Act
+        await fixture.Service.Execute(jobExecutionContext);
+
+        // Assert
+        fixture.MockPublisher.Verify(
+            x =>
+                x.Publish(
+                    It.Is<DeploymentPipelineCompleted>(e => e.PipelineType == PipelineType.Undeploy && e.Succeeded),
+                    It.IsAny<CancellationToken>()
+                ),
+            Times.Once
+        );
+    }
+
+    [Theory]
+    [InlineData(PipelineType.Deploy, BuildResult.Succeeded)]
+    [InlineData(PipelineType.Undeploy, BuildResult.Failed)]
+    public async Task Execute_NotSucceededUndeploy_DoesNotUpdateResourceRegistryStatus(
+        PipelineType pipelineType,
+        BuildResult buildResult
+    )
+    {
+        // Arrange
+        var fixture = Fixture.Create(_metrics.Metrics, _timeProvider);
+        var jobExecutionContext = JobExecutionContextFactory(pipelineType);
+        SetupCompletedBuild(fixture, buildResult);
+
+        // Act
+        await fixture.Service.Execute(jobExecutionContext);
+
+        // Assert
+        fixture.MockApplicationInformationService.Verify(
+            x =>
+                x.UpdateResourceRegistryStatusAsync(
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.IsAny<AppStatus>()
+                ),
+            Times.Never
+        );
+    }
+
+    [Fact]
+    public async Task Execute_UndeploySucceeded_AppDeployedAgainAfterUndeploy_SkipsWithdrawal()
+    {
+        // Arrange
+        var fixture = Fixture.Create(_metrics.Metrics, _timeProvider);
+        var jobExecutionContext = JobExecutionContextFactory(PipelineType.Undeploy);
+        DateTime undeployRequested = DateTime.UtcNow.AddMinutes(-10);
+        SetupCompletedBuild(fixture, BuildResult.Succeeded, decommissionCreated: undeployRequested);
+        fixture
+            .MockDeploymentRepository.Setup(x => x.GetLatestDeploy("testorg", "testapp", "tt02"))
+            .ReturnsAsync(new DeploymentEntity { Created = undeployRequested.AddMinutes(5) });
+
+        // Act
+        await fixture.Service.Execute(jobExecutionContext);
+
+        // Assert
+        fixture.MockStorageAppMetadataClient.Verify(
+            x =>
+                x.UpsertApplicationMetadata(
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.IsAny<string>()
+                ),
+            Times.Never
+        );
+        fixture.MockApplicationInformationService.Verify(
+            x =>
+                x.UpdateResourceRegistryStatusAsync(
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.IsAny<AppStatus>()
+                ),
+            Times.Never
+        );
+        fixture.MockPublisher.Verify(
+            x =>
+                x.Publish(
+                    It.Is<DeploymentPipelineCompleted>(e => e.PipelineType == PipelineType.Undeploy && e.Succeeded),
+                    It.IsAny<CancellationToken>()
+                ),
+            Times.Once
+        );
+    }
+
+    [Fact]
+    public async Task Execute_UndeploySucceeded_LatestDeployBeforeUndeploy_SetsWithdrawnStatus()
+    {
+        // Arrange
+        var fixture = Fixture.Create(_metrics.Metrics, _timeProvider);
+        var jobExecutionContext = JobExecutionContextFactory(PipelineType.Undeploy);
+        DateTime undeployRequested = DateTime.UtcNow.AddMinutes(-10);
+        SetupCompletedBuild(fixture, BuildResult.Succeeded, decommissionCreated: undeployRequested);
+        fixture
+            .MockDeploymentRepository.Setup(x => x.GetLatestDeploy("testorg", "testapp", "tt02"))
+            .ReturnsAsync(new DeploymentEntity { Created = undeployRequested.AddDays(-1) });
+
+        // Act
+        await fixture.Service.Execute(jobExecutionContext);
+
+        // Assert
+        fixture.MockApplicationInformationService.Verify(
+            x => x.UpdateResourceRegistryStatusAsync("testorg", "testapp", "tt02", AppStatus.Withdrawn),
+            Times.Once
+        );
+    }
+
+    [Fact]
+    public async Task Execute_UndeploySucceeded_StorageUpdateFails_StillSetsWithdrawnStatusInResourceRegistry()
+    {
+        // Arrange
+        var fixture = Fixture.Create(_metrics.Metrics, _timeProvider);
+        var jobExecutionContext = JobExecutionContextFactory(PipelineType.Undeploy);
+        SetupCompletedBuild(fixture, BuildResult.Succeeded);
+        fixture
+            .MockStorageAppMetadataClient.Setup(x =>
+                x.UpsertApplicationMetadata(
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.IsAny<string>()
+                )
+            )
+            .ThrowsAsync(new HttpRequestException("Storage unavailable"));
+
+        // Act
+        await Assert.ThrowsAsync<HttpRequestException>(() => fixture.Service.Execute(jobExecutionContext));
+
+        // Assert
+        fixture.MockApplicationInformationService.Verify(
+            x => x.UpdateResourceRegistryStatusAsync("testorg", "testapp", "tt02", AppStatus.Withdrawn),
+            Times.Once
+        );
+    }
+
+    private static void SetupCompletedBuild(
+        Fixture fixture,
+        BuildResult buildResult,
+        DateTime? decommissionCreated = null
+    )
+    {
+        fixture
+            .MockStorageAppMetadataClient.Setup(x =>
+                x.GetApplicationMetadataJsonAsync(
+                    It.IsAny<AltinnRepoEditingContext>(),
+                    It.IsAny<string>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(JsonConvert.SerializeObject(new ApplicationMetadata("testorg/testapp")));
+
+        fixture
+            .MockAzureDevOpsBuildClient.Setup(x => x.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new BuildEntity { Status = BuildStatus.Completed, Result = buildResult });
+
+        fixture
+            .MockDeploymentRepository.Setup(x => x.Get(It.IsAny<string>(), It.IsAny<string>()))
+            .ReturnsAsync(
+                new DeploymentEntity
+                {
+                    Build = new BuildEntity { Status = BuildStatus.None },
+                    Created = decommissionCreated ?? DateTime.UtcNow,
+                }
+            );
     }
 
     [Fact]
@@ -411,6 +625,90 @@ public class DeploymentPipelinePollingJobTest : IDisposable
     }
 
     [Fact]
+    public async Task Execute_WhenThePipelineEnds_WaitsForTheJobToBeDeleted()
+    {
+        // Arrange
+        var fixture = Fixture.Create(_metrics.Metrics, _timeProvider);
+        SetupPoll(fixture, BuildResult.Succeeded, requestedAgo: TimeSpan.FromMinutes(2));
+        var deleted = new TaskCompletionSource<bool>();
+        var scheduler = new Mock<IScheduler>();
+        scheduler.Setup(x => x.DeleteJob(It.IsAny<JobKey>(), It.IsAny<CancellationToken>())).Returns(deleted.Task);
+
+        // Act
+        Task poll = fixture.Service.Execute(
+            JobExecutionContextFactory(PipelineType.Deploy, scheduler: scheduler.Object)
+        );
+
+        // Assert
+        scheduler.Verify(x => x.DeleteJob(JobKey.Create("testjob"), It.IsAny<CancellationToken>()), Times.Once);
+        Assert.False(poll.IsCompleted);
+        deleted.SetResult(true);
+        await poll;
+        VerifyWarning(fixture, "", Times.Never());
+    }
+
+    [Fact]
+    public async Task Execute_WhenTheJobCannotBeDeleted_LogsAWarning()
+    {
+        // Arrange
+        var fixture = Fixture.Create(_metrics.Metrics, _timeProvider);
+        SetupPoll(fixture, BuildResult.Succeeded, requestedAgo: TimeSpan.FromMinutes(2));
+        var scheduler = new Mock<IScheduler>();
+        scheduler
+            .Setup(x => x.DeleteJob(It.IsAny<JobKey>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new JobPersistenceException("Couldn't remove job"));
+
+        // Act
+        await fixture.Service.Execute(JobExecutionContextFactory(PipelineType.Deploy, scheduler: scheduler.Object));
+
+        // Assert
+        VerifyWarning(fixture, "Could not delete the polling job DEFAULT.testjob for the pipeline 12345", Times.Once());
+    }
+
+    [Fact]
+    public async Task Execute_WhenTheJobIsNotFound_LogsAWarning()
+    {
+        // Arrange
+        var fixture = Fixture.Create(_metrics.Metrics, _timeProvider);
+        SetupPoll(fixture, BuildResult.Succeeded, requestedAgo: TimeSpan.FromMinutes(2));
+        var scheduler = new Mock<IScheduler>();
+        scheduler.Setup(x => x.DeleteJob(It.IsAny<JobKey>(), It.IsAny<CancellationToken>())).ReturnsAsync(false);
+
+        // Act
+        await fixture.Service.Execute(JobExecutionContextFactory(PipelineType.Deploy, scheduler: scheduler.Object));
+
+        // Assert
+        VerifyWarning(fixture, "was not found when deleting it", Times.Once());
+    }
+
+    [Fact]
+    public async Task Execute_AfterThePipelineEnded_LogsAWarningAndDeletesTheJobAgain()
+    {
+        // Arrange
+        var fixture = Fixture.Create(_metrics.Metrics, _timeProvider);
+        fixture
+            .MockAzureDevOpsBuildClient.Setup(x => x.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new BuildEntity { Status = BuildStatus.Completed, Result = BuildResult.Succeeded });
+        fixture
+            .MockDeploymentRepository.Setup(x => x.Get(It.IsAny<string>(), It.IsAny<string>()))
+            .ReturnsAsync(new DeploymentEntity { Build = new BuildEntity { Status = BuildStatus.Completed } });
+        var scheduler = DeletingScheduler();
+
+        // Act
+        await fixture.Service.Execute(JobExecutionContextFactory(PipelineType.Deploy, scheduler: scheduler.Object));
+
+        // Assert
+        VerifyWarning(
+            fixture,
+            "Polled the pipeline 12345 for testorg/testapp in tt02 after it had ended, so its polling job was not deleted",
+            Times.Once()
+        );
+        scheduler.Verify(x => x.DeleteJob(JobKey.Create("testjob"), It.IsAny<CancellationToken>()), Times.Once);
+        fixture.MockDeploymentRepository.Verify(x => x.Update(It.IsAny<DeploymentEntity>()), Times.Never);
+        Assert.Empty(_metrics.Measurements(AppDeployMetrics.PipelineDurationMetricName));
+    }
+
+    [Fact]
     public void PollsOfOneBuild_DoNotOverlap()
     {
         // Quartz runs one job key at a time, and each build has its own key, so only polls of the same build wait.
@@ -487,7 +785,10 @@ public class DeploymentPipelinePollingJobTest : IDisposable
         DeploymentPipelinePollingJob DeploymentPipelinePollingJob,
         Mock<IAltinnStorageAppMetadataClient> MockStorageAppMetadataClient,
         Mock<IDeploymentRepository> MockDeploymentRepository,
-        Mock<IAzureDevOpsBuildClient> MockAzureDevOpsBuildClient
+        Mock<IAzureDevOpsBuildClient> MockAzureDevOpsBuildClient,
+        Mock<IApplicationInformationService> MockApplicationInformationService,
+        Mock<IPublisher> MockPublisher,
+        Mock<ILogger<DeploymentPipelinePollingJob>> MockLogger
     )
     {
         public DeploymentPipelinePollingJob Service => DeploymentPipelinePollingJob;
@@ -499,15 +800,29 @@ public class DeploymentPipelinePollingJobTest : IDisposable
             var mockDeployEventRepository = new Mock<IDeployEventRepository>();
             var mockAzureDevOpsBuildClient = new Mock<IAzureDevOpsBuildClient>();
             var mockHubContext = MockHubContextFactory<EntityUpdatedHub, IEntityUpdateClient>();
+            var mockLogger = new Mock<ILogger<DeploymentPipelinePollingJob>>();
+            var mockPublisher = new Mock<IPublisher>();
+            var mockApplicationInformationService = new Mock<IApplicationInformationService>();
+            mockApplicationInformationService
+                .Setup(x =>
+                    x.UpdateResourceRegistryStatusAsync(
+                        It.IsAny<string>(),
+                        It.IsAny<string>(),
+                        It.IsAny<string>(),
+                        It.IsAny<AppStatus>()
+                    )
+                )
+                .ReturnsAsync(new ResourceRegistryPublishResult(true));
 
             var service = new DeploymentPipelinePollingJob(
                 mockAzureDevOpsBuildClient.Object,
                 mockDeploymentRepository.Object,
                 mockDeployEventRepository.Object,
                 mockStorageAppMetadataClient.Object,
+                mockApplicationInformationService.Object,
                 mockHubContext.Object,
-                Mock.Of<IPublisher>(),
-                NullLogger<DeploymentPipelinePollingJob>.Instance,
+                mockPublisher.Object,
+                mockLogger.Object,
                 timeProvider,
                 metrics
             );
@@ -516,7 +831,10 @@ public class DeploymentPipelinePollingJobTest : IDisposable
                 service,
                 mockStorageAppMetadataClient,
                 mockDeploymentRepository,
-                mockAzureDevOpsBuildClient
+                mockAzureDevOpsBuildClient,
+                mockApplicationInformationService,
+                mockPublisher,
+                mockLogger
             );
         }
     }
@@ -525,7 +843,8 @@ public class DeploymentPipelinePollingJobTest : IDisposable
         PipelineType pipelineType,
         string? traceParent = null,
         string? traceState = null,
-        string environment = "tt02"
+        string environment = "tt02",
+        IScheduler? scheduler = null
     )
     {
         var mockJobExecutionContext = new Mock<IJobExecutionContext>();
@@ -554,9 +873,31 @@ public class DeploymentPipelinePollingJobTest : IDisposable
         mockJobDetail.Setup(x => x.JobDataMap).Returns(jobDataMap);
 
         mockJobExecutionContext.Setup(x => x.JobDetail).Returns(mockJobDetail.Object);
-        mockJobExecutionContext.Setup(x => x.Scheduler).Returns(Mock.Of<IScheduler>());
+        mockJobExecutionContext.Setup(x => x.Scheduler).Returns(scheduler ?? DeletingScheduler().Object);
 
         return mockJobExecutionContext.Object;
+    }
+
+    private static Mock<IScheduler> DeletingScheduler()
+    {
+        var scheduler = new Mock<IScheduler>();
+        scheduler.Setup(x => x.DeleteJob(It.IsAny<JobKey>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        return scheduler;
+    }
+
+    private static void VerifyWarning(Fixture fixture, string message, Times times)
+    {
+        fixture.MockLogger.Verify(
+            x =>
+                x.Log(
+                    LogLevel.Warning,
+                    It.IsAny<EventId>(),
+                    It.Is<It.IsAnyType>((v, _) => v.ToString()!.Contains(message)),
+                    It.IsAny<Exception?>(),
+                    It.IsAny<Func<It.IsAnyType, Exception?, string>>()
+                ),
+            times
+        );
     }
 
     private static Mock<IHubContext<THub, T>> MockHubContextFactory<THub, T>()

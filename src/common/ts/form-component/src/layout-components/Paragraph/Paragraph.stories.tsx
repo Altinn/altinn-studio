@@ -1,6 +1,6 @@
-import { withComponentGrid } from '@app/form-component/layout-components/common/storybook';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
+import { withComponentGrid } from '../common/storybook';
 import { Paragraph } from './Paragraph';
 
 const meta = {

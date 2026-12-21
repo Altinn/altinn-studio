@@ -98,8 +98,9 @@ public class ReleaseLookupController(IReleaseRepository releaseRepository, ILogg
             // A release can also target a branch, a tag or an abbreviated ID, which could point at another commit than
             // the one it was built from. Git and Gitea resolve 40 hexadecimal digits as an object ID before any ref of
             // that name, so only such a target is certain to be the commit. App repositories are SHA-1, where the 64
-            // digits of a SHA-256 ID would be a ref name.
-            if (CommitSha.TryParse(release.TargetCommitish, out CommitSha commit))
+            // digits of a SHA-256 ID would be a ref name, and releases from before Designer resolved targets store
+            // them as written.
+            if (CommitSha.TryParse(release.TargetCommitish, out CommitSha commit) && commit.Value.Length == 40)
             {
                 releases.Add(
                     new ReleaseLookupResult(release.Org, release.App, release.TagName, commit.Value, release.Created)

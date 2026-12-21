@@ -14,7 +14,6 @@ import type { WorkflowStatus } from 'admin/features/apps/types/workflows/Workflo
 import {
   FAILED_WORKFLOW_STATUSES,
   PARKED_WORKFLOW_STATUSES,
-  RESUMABLE_WORKFLOW_STATUSES,
 } from 'admin/features/apps/types/workflows/WorkflowStatus';
 import { latestErrorOf } from 'admin/features/apps/utils/workflowTriage';
 
@@ -31,11 +30,9 @@ export type WorkflowActionsProps = {
 /**
  * The ops verbs on a workflow, and the outcome of the last one used.
  *
- * On a failure: retry it. Retry is offered for an already written-off workflow too — the engine
- * allows resuming an `Abandoned` workflow. Writing a failure off is deliberately not offered here
- * for now. On a workflow parked on a timer: run it now instead of waiting the backoff out, or give
- * up on it instead of waiting the retries out. Running it now asks no confirmation: it only brings
- * the next attempt forward. Retrying and giving up ask first.
+ * On a failure: retry it. On a workflow parked on a timer: run it now instead of waiting the
+ * backoff out, or give up on it instead of waiting the retries out. Running it now asks no
+ * confirmation: it only brings the next attempt forward. Retrying and giving up ask first.
  *
  * A verb that succeeded takes the buttons with it and leaves a one-line confirmation in their
  * place for a few seconds: the row's own status shows the result within the next read, so the
@@ -53,7 +50,7 @@ export const WorkflowActions = ({
   const fail = useFailWorkflowMutation(context);
   const verbs = [resume, nudge, fail];
 
-  const canRetry = RESUMABLE_WORKFLOW_STATUSES.includes(workflow.overallStatus);
+  const canRetry = FAILED_WORKFLOW_STATUSES.includes(workflow.overallStatus);
   const isParked = PARKED_WORKFLOW_STATUSES.includes(workflow.overallStatus);
   const hasOutcome = verbs.some((verb) => verb.isSuccess || verb.isError);
   // One verb at a time: while one runs, the others cannot start, or the engine would refuse the
