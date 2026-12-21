@@ -260,7 +260,17 @@ public class TelemetryConfigurationTests
 
         var started = Assert.Single(instruments, i => i.Name == "altinn.app_lib.processes.started");
         Assert.Equal("{process}", started.Unit);
-        Assert.All(instruments, i => Assert.StartsWith("altinn.app_lib.", i.Name, StringComparison.Ordinal));
+        // Metrics that the semantic conventions define keep their names. The rest are the library's own.
+        string[] semanticConventions =
+        [
+            "messaging.client.sent.messages",
+            "messaging.client.consumed.messages",
+            "messaging.process.duration",
+        ];
+        Assert.All(
+            instruments.Where(i => !semanticConventions.Contains(i.Name)),
+            i => Assert.StartsWith("altinn.app_lib.", i.Name, StringComparison.Ordinal)
+        );
     }
 
     [Fact]
