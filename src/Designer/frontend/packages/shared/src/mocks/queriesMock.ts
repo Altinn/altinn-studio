@@ -249,11 +249,6 @@ export const queriesMock: ServicesContextProps = {
   getResourceEnvironments: vi
     .fn()
     .mockImplementation(() => Promise.resolve<string[]>(['tt02', 'prod'])),
-  getAltinn2ResourcePolicies: vi
-    .fn()
-    .mockImplementation(() =>
-      Promise.resolve<{ identifier?: string; policy?: Policy; resourceType: string }[]>([]),
-    ),
   getPolicy: vi.fn().mockImplementation(() => Promise.resolve<Policy>(policy)),
   getPolicySubjects: vi.fn().mockImplementation(() => Promise.resolve<PolicySubject[]>([])),
   getAccessPackages: vi.fn().mockImplementation(() => Promise.resolve([])),
@@ -402,7 +397,6 @@ export const queriesMock: ServicesContextProps = {
   convertToPageOrder: vi.fn().mockImplementation(() => Promise.resolve()),
 
   // Mutations - Resourceadm
-  publishResourcePolicy: vi.fn().mockImplementation(() => Promise.resolve()),
   createResource: vi.fn().mockImplementation(() => Promise.resolve()),
   importResourceFromAltinn3: vi.fn().mockImplementation(() => Promise.resolve({})),
   publishResource: vi.fn().mockImplementation(() => Promise.resolve()),
