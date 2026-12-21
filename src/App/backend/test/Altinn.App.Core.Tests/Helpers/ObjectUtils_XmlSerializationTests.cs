@@ -653,4 +653,62 @@ public class ObjectUtils_XmlSerializationTests(ITestOutputHelper _output)
         contentType.Should().Be(expectedContentType);
         model.Status.Should().Be(expectedContentType == "application/xml" ? "new" : "draft");
     }
+
+    public class OmittedStringWithSideEffect
+    {
+        [XmlIgnore]
+        public int SetterCalls { get; private set; }
+
+        private string? _status = "new";
+
+        public string? Status
+        {
+            get => _status;
+            set
+            {
+                SetterCalls++;
+                _status = value;
+            }
+        }
+
+        public bool ShouldSerializeStatus() => false;
+    }
+
+    [Fact]
+    public void PrepareForStorage_OmittedStringWithMatchingValue_DoesNotRunSetter()
+    {
+        var model = new OmittedStringWithSideEffect();
+
+        ObjectUtils.PrepareModelForXmlStorage(model);
+
+        model.Status.Should().Be("new");
+        model.SetterCalls.Should().Be(0);
+    }
+
+    public struct Counter
+    {
+        public Counter() => Number = 42;
+
+        public int Number { get; set; }
+    }
+
+    public class WithoutParameterlessConstructorAndStruct(string note)
+    {
+        public string Note { get; set; } = note;
+
+        public Counter Counter { get; set; } = new();
+
+        public bool ShouldSerializeCounter() => false;
+    }
+
+    [Fact]
+    public void PrepareForStorage_ShouldSerializeFalse_WithoutParameterlessConstructor_UsesZeroedStruct()
+    {
+        var model = new WithoutParameterlessConstructorAndStruct("note");
+        model.Counter.Number.Should().Be(42);
+
+        ObjectUtils.PrepareModelForXmlStorage(model);
+
+        model.Counter.Number.Should().Be(0);
+    }
 }

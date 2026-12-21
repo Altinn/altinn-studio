@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using System.Xml.Serialization;
 
@@ -152,7 +153,11 @@ public static partial class ObjectUtils
                     ResetIfLeftOutOfXml(model, prop, methodInfos, GetNewInstance);
                     continue;
                 }
-                ResetIfLeftOutOfXml(model, prop, methodInfos, GetNewInstance);
+                if (ResetIfLeftOutOfXml(model, prop, methodInfos, GetNewInstance))
+                {
+                    // Reading the XML back leaves the property as it is in a new object, so it needs no more steps
+                    continue;
+                }
 
                 // Set string properties with [XmlText] attribute to null if they are empty or whitespace
                 if (value is string s)
@@ -197,7 +202,8 @@ public static partial class ObjectUtils
     /// It writes only when the value differs, so a setter with side effects does not run for a property that already
     /// has that value.
     /// </summary>
-    private static void ResetIfLeftOutOfXml(
+    /// <returns>Whether the property is left out of the XML</returns>
+    private static bool ResetIfLeftOutOfXml(
         object model,
         PropertyInfo prop,
         MethodInfo[] methodInfos,
@@ -212,7 +218,7 @@ public static partial class ObjectUtils
 
         if (!prop.CanWrite)
         {
-            return;
+            return false;
         }
 
         var leftOut =
@@ -220,19 +226,23 @@ public static partial class ObjectUtils
             || (prop.GetValue(model) is null && !KeepsNullThroughXml(prop));
         if (!leftOut)
         {
-            return;
+            return false;
         }
 
         var newInstance = getNewInstance();
         var newValue =
             newInstance is not null ? prop.GetValue(newInstance)
-            : prop.PropertyType.IsValueType ? Activator.CreateInstance(prop.PropertyType)
+            : prop.PropertyType.IsValueType && Nullable.GetUnderlyingType(prop.PropertyType) is null
+                // default(T), without running a parameterless constructor that a struct can declare
+                ? RuntimeHelpers.GetUninitializedObject(prop.PropertyType)
             : null;
 
         if (!Equals(prop.GetValue(model), newValue))
         {
             prop.SetValue(model, newValue);
         }
+
+        return true;
     }
 
     /// <summary>
