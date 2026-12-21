@@ -721,7 +721,10 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - Correspondence notifications support multiple custom recipients ([#19652](https://github.com/Altinn/altinn-studio/issues/19652))
   - chain `WithRecipientOverride` or pass a list to `WithRecipientOverrides`
   - set `OverrideRegisteredContactInformation` to `true` to notify only custom recipients and skip registered contacts
-- When retrying a single-recipient request, reuse the same nonempty key via `CorrespondenceRequest.IdempotentKey` or `WithIdempotentKey(Guid)`. For a duplicate, catch `CorrespondenceRequestException` with `409 Conflict` and treat the correspondence as already sent. ([#19652](https://github.com/Altinn/altinn-studio/issues/19652))
+- When retrying a single-recipient correspondence request ([#19652](https://github.com/Altinn/altinn-studio/issues/19652))
+  - reuse the same nonempty key via `CorrespondenceRequest.IdempotentKey` or `WithIdempotentKey(Guid)`
+  - rebuild each attachment with a fresh stream
+  - for duplicates, catch `CorrespondenceRequestException` with `409 Conflict` and treat the correspondence as already sent
 - `MaskinportenTokenRequest` lets you specify `consumer_org`, `resource` and system user `authorization_details` when requesting tokens or configuring Maskinporten authorization for an HTTP client. ([#19603](https://github.com/Altinn/altinn-studio/issues/19603))
 
 ### Changed
