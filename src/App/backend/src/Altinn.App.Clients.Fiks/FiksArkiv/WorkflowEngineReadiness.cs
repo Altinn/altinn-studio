@@ -1,9 +1,21 @@
 using System.Net;
 using Altinn.App.Core.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Altinn.App.Clients.Fiks.FiksArkiv;
+
+internal static class WorkflowEngineReadinessDI
+{
+    internal static void AddWorkflowEngineReadiness(this IServiceCollection services)
+    {
+        services
+            .AddHttpClient(nameof(WorkflowEngineReadiness), client => client.Timeout = TimeSpan.FromSeconds(5))
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+        services.AddSingleton<WorkflowEngineReadiness>();
+    }
+}
 
 internal sealed class WorkflowEngineReadiness(
     IHttpClientFactory clients,
@@ -11,8 +23,6 @@ internal sealed class WorkflowEngineReadiness(
     ILogger<WorkflowEngineReadiness> logger
 )
 {
-    internal static readonly TimeSpan Timeout = TimeSpan.FromSeconds(5);
-
     public async Task<string?> GetUnavailableReason(CancellationToken cancellationToken)
     {
         try
