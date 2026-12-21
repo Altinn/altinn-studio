@@ -73,7 +73,7 @@ internal static class StringExtensions
 
     internal static void ValidatePackageFilenames(this IEnumerable<string> filenames)
     {
-        // KS keeps only the platform's file name. Root entries may differ by case.
+        // KS uses Path.GetFileName and allows filenames that differ only by case.
         var names = new HashSet<string>(StringComparer.Ordinal);
         // File names can contain personal data. Only the payload position belongs in logs and workflow failures.
         int index = 0;
