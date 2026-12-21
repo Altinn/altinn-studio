@@ -225,6 +225,23 @@ public class FiksArkivSubscriptionTest : IAsyncLifetime
     }
 
     [Fact]
+    public async Task SubscriptionFailureOnAnOpenClient_RetiresItsWatcherBeforeRetrying()
+    {
+        await _fixture.FiksIOClient.InitializeFiksIOClient();
+        _failSubscription = true;
+        await Subscriber.StartAsync(CancellationToken.None);
+        await _time.ExpectDelay(5);
+
+        Assert.True(Watcher.Retiring.IsCancellationRequested);
+        _failSubscription = false;
+        _time.Advance(TimeSpan.FromSeconds(5));
+        await _time.ExpectDelay(15);
+
+        Assert.Single(_subscriptions);
+        Assert.Equal(2, _fixture.FiksIOClientFactoryMock.Invocations.Count);
+    }
+
+    [Fact]
     public async Task ReadinessFailuresAfterStartup_LeaveTheReplyOnTheSameConnection()
     {
         await StartDelivery(ServiceTaskReplyForwardOutcome.EngineUnavailable);

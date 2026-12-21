@@ -7,7 +7,7 @@ namespace Altinn.App.Clients.Fiks.Tests.FiksArkiv;
 public class FiksArkivRetryPolicyTest
 {
     [Fact]
-    public void FinalWait_ExpiresEvenWhenTheTimerRoundsDownToWholeMilliseconds()
+    public void FinalWait_ExhaustsTheRemainingFractionOfAMillisecond()
     {
         var clock = new FakeTimeProvider();
         var policy = new FiksArkivRetryPolicy(clock);

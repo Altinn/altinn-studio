@@ -27,7 +27,7 @@ public interface IFiksIOClient : IAsyncDisposable
     /// If the listener throws first, the default client requeues the message after five seconds.
     /// Each requeue counts toward the delivery limit.
     /// The default client waits for the listener to finish before changing the connection.
-    /// Calling Reconnect, OnMessageReceived or DisposeAsync from the listener throws InvalidOperationException.
+    /// It throws InvalidOperationException if the listener calls Reconnect, OnMessageReceived or DisposeAsync.
     /// </summary>
     /// <param name="listener">The event handler to register.</param>
     Task OnMessageReceived(Func<FiksIOReceivedMessage, Task> listener);

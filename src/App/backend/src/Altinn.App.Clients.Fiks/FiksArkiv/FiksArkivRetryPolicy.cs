@@ -37,8 +37,8 @@ internal sealed class FiksArkivRetryPolicy(TimeProvider timeProvider)
         return new(since, heldFor, limit, remaining < backoff ? remaining : backoff);
     }
 
-    // An intentional return spends one delivery attempt. Give the next attempt its own
-    // budget so one expired deadline cannot exhaust the remaining attempts immediately.
+    // Clear the deadline after a successful ack or requeue. A failed settlement or lost
+    // connection may redeliver the same attempt, which keeps its original deadline.
     public void Settled(Guid messageId)
     {
         lock (_lock)
