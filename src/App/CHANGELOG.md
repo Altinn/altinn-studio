@@ -84,12 +84,12 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 - Breaking: Replace `SimpleTable` and `AddToList` with `RepeatingGroup` for model rows or `List` with `secure` and an `IInstanceDataListProvider` for external rows. Remove `SimpleTableEnabled`. ([#22046](https://github.com/Altinn/altinn-studio/issues/22046))
 - Breaking: Replace the Application Insights SDK with `ILogger`, `ActivitySource` or `Meter` and port processors to OpenTelemetry. `studioctl app upgrade v9` removes `ApplicationInsights`, `UseOpenTelemetry` and `UseOpenTelemetryCollector` settings and flags code using `IdentityTelemetryFilter` or `HealthTelemetryFilter`. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
-- Breaking: `studioctl app upgrade v9` removes `LoadAppConfig()`. Use the runtime's app configuration in place of `RUNTIME_APP_SECRETS_DIR` and its JSON files. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
+- Breaking: Apps now read configuration from the runtime in place of the JSON files in `RUNTIME_APP_SECRETS_DIR`. `studioctl app upgrade v9` removes calls to `LoadAppConfig()`. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 - Breaking: Replace `ISecretsClient` and `AddAzureKeyVaultAsConfigProvider()` with configuration reads such as `configuration["Section:Key"]` for `Section--Key`. `studioctl app upgrade v9` rewrites supported calls and lists the rest. ([#22655](https://github.com/Altinn/altinn-studio/pull/22655))
 - Breaking: The platform proxy now supplies the subscription key and platform access token ([#21765](https://github.com/Altinn/altinn-studio/issues/21765))
   - remove `PlatformSettings.SubscriptionKey`, `IAccessTokenGenerator`, `platformAccessToken` arguments and the `PlatformAccessToken` header
   - `studioctl app upgrade v9` removes obsolete settings and reports remaining uses
-- Breaking: Replace `JWTCookieAuthentication` with `IAuthenticationContext` to read the caller and token. `studioctl app upgrade v9` flags references to the removed package. ([#22656](https://github.com/Altinn/altinn-studio/pull/22656))
+- Breaking: Replace `JWTCookieAuthentication` with `IAuthenticationContext` to read the caller and token. ([#22656](https://github.com/Altinn/altinn-studio/pull/22656))
 - Breaking: Remove registrations for `Altinn.App.Api.Infrastructure.Health.HealthCheck` and references to `default_health_check`. Use `/health` without the default check. ([#22655](https://github.com/Altinn/altinn-studio/pull/22655))
 
 ### Security
@@ -126,9 +126,11 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - Breaking: Give successive payment tasks separate `paymentDataType` values. Each payment must belong to the current task. ([#22563](https://github.com/Altinn/altinn-studio/pull/22563))
 - Breaking: Older v9 previews cannot read encrypted workflow state during rollout. Deploy with no active workflows or set `EncryptWorkflowEngineData` to `false` for the first deployment and remove the override in the next. ([#22187](https://github.com/Altinn/altinn-studio/issues/22187))
 - Breaking: `ALTINNAPP1016` changed from a warning to a build error. Set `allowedContributors` to `["app:owned"]` for payment and signee state data types and the signature data type of any task with `signatureConfig`. ([#22200](https://github.com/Altinn/altinn-studio/pull/22200))
-- Breaking: To fix build error `ALTINNAPP1032`, set `actionRequiredToRead` and `actionRequiredToWrite` to an action granted only to the service owner for signee state data types and the signature data type of every task with `signatureConfig`. ([#22200](https://github.com/Altinn/altinn-studio/pull/22200))
-- Breaking: Build error `ALTINNAPP1031` requires each signing task to enforce a positive `minCount` on a signature data type no earlier task uses. Suppress it only if your own validator requires signatures. ([#22200](https://github.com/Altinn/altinn-studio/pull/22200))
-- Starting with studioctl `0.1.0-preview.37`, `studioctl app upgrade v9` sets ownership and access requirements for signature and signee state data types and fixes or flags missing signature counts. ([#22207](https://github.com/Altinn/altinn-studio/pull/22207))
+- Breaking: For `ALTINNAPP1032`, set `actionRequiredToRead` and `actionRequiredToWrite` to an action granted only to the service owner for signee states and signatures from any `signatureConfig`. `studioctl app upgrade v9` (since `0.1.0-preview.37`) sets both and makes these data types app-owned. ([#22200](https://github.com/Altinn/altinn-studio/pull/22200), [#22207](https://github.com/Altinn/altinn-studio/pull/22207))
+- Breaking: Signing tasks require signatures (`ALTINNAPP1031`) ([#22200](https://github.com/Altinn/altinn-studio/pull/22200))
+  - set a positive `minCount` on a signature data type no earlier task uses
+  - `studioctl app upgrade v9` fixes or flags missing counts
+  - suppress only if a custom validator requires signatures
 - Breaking: Build error `ALTINNAPP1033` flags shadow fields on form data signed by the task it belongs to. Move temporary values to an unsigned model and remove `appLogic.shadowFields` from the signed one. ([#22095](https://github.com/Altinn/altinn-studio/issues/22095))
 - Breaking: Workflow callbacks that read users from the HTTP context or assume a user caller now fail the build (`ALTINNAPP0805`, `ALTINNAPP0806`). Use `IAuthenticationContext.Current` and handle `Authenticated.App`. ([ALTINNAPP0805](https://docs.altinn.studio/nb/altinn-studio/v9/develop-a-service/reference/analysis/rules/altinnapp0805/), [ALTINNAPP0806](https://docs.altinn.studio/nb/altinn-studio/v9/develop-a-service/reference/analysis/rules/altinnapp0806/), [#22435](https://github.com/Altinn/altinn-studio/issues/22435))
 - Breaking: When a task signs its own form data, replace the `SigningActions` sign button with an `ActionButton` using `sign`. Calling `sign` through `POST .../actions` returns `409` with `SignBySubmitting`. ([#22095](https://github.com/Altinn/altinn-studio/issues/22095))
@@ -163,7 +165,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - Checkboxes that create rows in a repeating group stay checked while another field in a row has a value the data model cannot store, such as a half-typed number. ([Altinn/app-frontend-react#4428](https://github.com/Altinn/app-frontend-react/issues/4428))
 - Comments in `config/applicationmetadata.json` or a UI folder's `Settings.json` no longer trigger `ALTINNAPP0002` or prevent other build checks. ([#22392](https://github.com/Altinn/altinn-studio/pull/22392))
 - Workflow callbacks, notification condition checks and Nets payment webhooks no longer fail immediately after callback code rotation in apps with multiple replicas. ([#21872](https://github.com/Altinn/altinn-studio/issues/21872))
-- Local service owner calls now use the app owner's organization number. Update localtest with `studioctl env down` followed by `studioctl env up`. ([#22366](https://github.com/Altinn/altinn-studio/pull/22366))
+- Local service tasks, hooks and PDFs now use the app owner's organization number. Update localtest for this change to take effect. ([#22366](https://github.com/Altinn/altinn-studio/pull/22366))
 - Signing no longer fails in a task with `uniqueFromSignaturesInDataTypes` when a signature data type it names has `actionRequiredToRead`. ([#22200](https://github.com/Altinn/altinn-studio/pull/22200))
 - Archived form data now matches its signature when a task signs data bound to itself. Signing removes hidden data and row IDs even if validation then prevents submission. ([#22095](https://github.com/Altinn/altinn-studio/issues/22095))
 - After a lost response, retrying a workflow step skips the handler while Storage retains its save. The retry cannot start the next step twice while the engine retains the step ID. ([#22177](https://github.com/Altinn/altinn-studio/pull/22177), [#22336](https://github.com/Altinn/altinn-studio/pull/22336))
@@ -178,7 +180,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
   - use `IFrontendFeatures.GetDictionary()` for `GetFrontendFeatures()`
   - replace `AddAltinn3CodeList` with an options request using `lib**{creatorOrg}**{codeListId}**{version}`
   - remove `MetricsSettings` and `IgnorePropertiesWithPrefix`
-- Breaking: v9 never called `IAppEvents.OnEndAppEvent`. Move uses flagged by `studioctl app upgrade v9` to `IOnProcessEndedHandler` and put checks that can block completion in validation or the last task's ending or abandoning hook. ([#21877](https://github.com/Altinn/altinn-studio/pull/21877))
+- Breaking: v9 never called `IAppEvents.OnEndAppEvent`. Move its logic to `IOnProcessEndedHandler` and put checks that can block completion in validation or the last task's ending or abandoning hook. ([#21877](https://github.com/Altinn/altinn-studio/pull/21877))
 - Breaking: Replace `IEmailNotificationClient`, `ISmsNotificationClient` and their models with `INotificationOrderClient`. `studioctl app upgrade v9` rewrites most uses and flags the rest. ([notifications documentation](https://docs.altinn.studio/nb/altinn-studio/v9/develop-a-service/integration/notifications/), [Altinn/altinn-notifications#1483](https://github.com/Altinn/altinn-notifications/issues/1483))
 - Breaking: Hidden rows are always deleted from clean data. `studioctl app upgrade v9` removes `RowRemovalOption` from calls such as `LayoutEvaluator.RemoveHiddenData` and `GetCleanAccessor`. ([#22458](https://github.com/Altinn/altinn-studio/pull/22458))
 
@@ -195,7 +197,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - Errors on a repeating group row's data object now appear on the row and in the error summary. Resolve them before saving the row or choosing **Next**. ([#19853](https://github.com/Altinn/altinn-studio/issues/19853))
 - Breaking: The app will not start if a custom task uses a reserved type such as `signing` or `pdf`. Give the task a unique type and use it in `process.bpmn`. ([#20919](https://github.com/Altinn/altinn-studio/issues/20919))
 - Breaking: Finish workflows queued by an earlier v9 preview before upgrading. If they fail after the upgrade, resume them on the previous version. ([#22251](https://github.com/Altinn/altinn-studio/pull/22251))
-- Breaking: Local runs require an updated localtest. Run `studioctl env down` followed by `studioctl env up`. ([#22251](https://github.com/Altinn/altinn-studio/pull/22251))
+- Breaking: Update localtest before running the app locally. Older workflow engines reject workflows started by this version. ([#22251](https://github.com/Altinn/altinn-studio/pull/22251))
 - Breaking: An organization's Maskinporten token alone cannot create instances or advance the process. Use a system user if the token lacks the service owner scope. ([#22251](https://github.com/Altinn/altinn-studio/pull/22251))
 
 ### Fixed
@@ -276,7 +278,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Removed
 
-- Breaking: Remove `IProcessTaskDataLocker` references flagged by `studioctl app upgrade v9`. Use the data type's `taskIds` to control which tasks can change its data. ([#22100](https://github.com/Altinn/altinn-studio/pull/22100))
+- Breaking: `IProcessTaskDataLocker` is removed. Use the data type's `taskIds` to control which tasks can change its data. ([#22100](https://github.com/Altinn/altinn-studio/pull/22100))
 
 ## [9.0.0-preview.14] - 2026-11-20
 
@@ -319,7 +321,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Removed
 
-- Breaking: Replace `IAppResources.GetCalculationConfiguration` calls flagged by `studioctl app upgrade v9` with `GetCalculationConfig`. It returns parsed calculations or `null` if there are none. ([#21928](https://github.com/Altinn/altinn-studio/pull/21928))
+- Breaking: Replace `IAppResources.GetCalculationConfiguration` calls with `GetCalculationConfig`. It returns parsed calculations or `null` if there are none. ([#21928](https://github.com/Altinn/altinn-studio/pull/21928))
 
 ## [9.0.0-preview.12] - 2026-11-17
 
@@ -426,7 +428,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - Breaking: Pass a language to `IPdfService.GeneratePdf` and name the `isPreview` and cancellation token arguments. Custom implementations must also implement `GenerateSubformPdf`. ([Altinn/app-lib-dotnet#1659](https://github.com/Altinn/app-lib-dotnet/issues/1659))
 - Breaking: `IPdfGeneratorClient.GeneratePdf` now returns `byte[]`. Use the bytes directly or wrap them in a `MemoryStream`. ([Altinn/app-lib-dotnet#1659](https://github.com/Altinn/app-lib-dotnet/issues/1659))
 - For `subformPdf` tasks to start, set `subformUiFolder` in `<altinn:subformPdfConfig>` to a subform's UI folder with a declared `defaultDataType`. ([#17467](https://github.com/Altinn/altinn-studio/issues/17467))
-- Breaking: `studioctl app upgrade v9` replaces `subformComponentId` and `subformDataTypeId` with `subformUiFolder` in `subformPdf` tasks. Read `subformUiFolder` from PDF metadata. ([v9 migration guide](https://docs.altinn.studio/nb/altinn-studio/v9/new-in-v9/changes/#pdf-av-underskjema-bruker-ui-mappen-til-underskjemaet), [#17467](https://github.com/Altinn/altinn-studio/issues/17467))
+- Breaking: `subformPdf` tasks and PDF metadata now identify the subform by `subformUiFolder`. `studioctl app upgrade v9` replaces `subformComponentId` and `subformDataTypeId` in the task configuration. ([v9 migration guide](https://docs.altinn.studio/nb/altinn-studio/v9/new-in-v9/changes/#pdf-av-underskjema-bruker-ui-mappen-til-underskjemaet), [#17467](https://github.com/Altinn/altinn-studio/issues/17467))
 - Breaking: Pass `IAppResources` to the `PdfController` constructor if your code creates or extends the controller. ([#17467](https://github.com/Altinn/altinn-studio/issues/17467))
 - Breaking: Replace `SubformPdfContext.ComponentId` with `UiFolder`. Custom `IPdfService` implementations must render subforms at the task URL with `subformUiFolder` and `subformDataElementId` query parameters. ([#17467](https://github.com/Altinn/altinn-studio/issues/17467))
 - Users with `write` permission can retry custom service tasks. You can remove grants named after the task type from your policy. ([#20943](https://github.com/Altinn/altinn-studio/issues/20943))
@@ -483,7 +485,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - Breaking: Replace `IProcessTask.Start`, `End` and `Abandon` with `DefineStart`, `DefineEnd` and `DefineAbandon`. Use stages that accept `StageContext` and return `StageResult` in place of `ProcessTaskContext`. ([#21582](https://github.com/Altinn/altinn-studio/pull/21582))
 - Breaking: Replace `IPdfService.GenerateAndStorePdf` with `GeneratePdf` and `IInstanceDataMutator.AddBinaryDataElement`. Use `ref-data-as-pdf` and `generatedFromTask` to preserve cleanup when the task restarts. ([Altinn/app-lib-dotnet#1659](https://github.com/Altinn/app-lib-dotnet/issues/1659))
 - Breaking: Update queries, dashboards and alerts to use the `PdfService.GeneratePdf` span in place of `PdfService.GenerateAndStorePdf`. ([Altinn/app-lib-dotnet#1659](https://github.com/Altinn/app-lib-dotnet/issues/1659))
-- Breaking: Move `IOnProcessEndingHandler` and `IProcessEnd` logic to `IOnProcessEndedHandler` and put checks that can block completion in the last task's ending or abandoning hook. `studioctl app upgrade v9` flags `IProcessEnd` uses. ([v9 migration guide](https://docs.altinn.studio/nb/altinn-studio/v9/new-in-v9/changes/#iprocessend-er-erstattet-av-ionprocessendedhandler), [#21014](https://github.com/Altinn/altinn-studio/issues/21014))
+- Breaking: Move `IOnProcessEndingHandler` and `IProcessEnd` logic to `IOnProcessEndedHandler`, keeping blocking checks in the last task's ending or abandoning hook. When upgrading to v9 preview.18 or later, `studioctl app upgrade v9` converts supported `IProcessEnd` implementations. ([v9 migration guide](https://docs.altinn.studio/nb/altinn-studio/v9/new-in-v9/changes/#iprocessend-er-erstattet-av-ionprocessendedhandler), [#21014](https://github.com/Altinn/altinn-studio/issues/21014))
 - Breaking: Replace checks for `WorkflowFailureKind.AcquireConflict` or `acquireConflict` with `processNextState: "instanceChanged"` in `PUT .../process/next` responses. ([#21043](https://github.com/Altinn/altinn-studio/pull/21043))
 - Breaking: Replace `Altinn.App.Api.Models.AppProcessState` with `Altinn.App.Core.Internal.Process.Elements.AppProcessState`. ([#21553](https://github.com/Altinn/altinn-studio/pull/21553))
 - Breaking: Replace `PUT .../process/completeProcess` with `PUT .../process/next`, for example when ending a feedback task. ([v9 migration guide](https://docs.altinn.studio/nb/altinn-studio/v9/new-in-v9/changes/#vi-har-fjernet-processcompleteprocess), [#21562](https://github.com/Altinn/altinn-studio/pull/21562))
@@ -502,7 +504,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Removed
 
-- Breaking: Replace `IPdfFormatter` and `pdf/format` with `excludeFromPdf` in the task's `Settings.json` or a custom PDF layout for conditional exclusions. `studioctl app upgrade v9` flags implementations. ([#19785](https://github.com/Altinn/altinn-studio/issues/19785))
+- Breaking: Replace `IPdfFormatter` and `pdf/format` with `excludeFromPdf` in the task's `Settings.json` or a custom PDF layout for conditional exclusions. `studioctl app upgrade v9` removes unused formatters and flags the rest. ([#19785](https://github.com/Altinn/altinn-studio/issues/19785))
 - Breaking: Replace the two-parameter `LayoutEvaluator.RemoveHiddenDataAsync` and synchronous `RemoveHiddenData` with `await LayoutEvaluator.RemoveHiddenData(state, rowRemovalOption, evaluateRemoveWhenHidden: false)`. `studioctl app upgrade v9` rewrites asynchronous calls. ([#19774](https://github.com/Altinn/altinn-studio/issues/19774))
 - Breaking: Replace the three-parameter `IProcessExclusiveGateway.FilterAsync` with `Filter(outgoingFlows, instance, dataAccessor, processGatewayInformation)`. `studioctl app upgrade v9` adds `dataAccessor`. ([#19782](https://github.com/Altinn/altinn-studio/issues/19782))
 
@@ -530,7 +532,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - Breaking: Feature flags under `FeatureManagement` must be `true` or `false` for the app to start. Replace `EnabledFor` filters and use `IFrontendFeatures.IsEnabled` or register `Microsoft.FeatureManagement` yourself. ([#20744](https://github.com/Altinn/altinn-studio/pull/20744))
 - Breaking: Implement `IFrontendFeatures.GetDictionary()` in custom providers and use it in place of the obsolete `GetFrontendFeatures()`. ([#20744](https://github.com/Altinn/altinn-studio/pull/20744))
 - Breaking: Only named arguments to `IAppResources.GetModelJsonSchema`, `GetPrefillJson` and `GetXsdSchema` need updating. `studioctl app upgrade v9` renames `modelId:` and `dataModelName:` to `dataTypeId:` without changing the value. ([#20745](https://github.com/Altinn/altinn-studio/pull/20745))
-- Breaking: App library service classes such as `DataClient` and `ApplicationLanguage` are now internal. Inject the corresponding interface, such as `IDataClient` or `IApplicationLanguage`, identified by `studioctl app upgrade v9`. ([#20746](https://github.com/Altinn/altinn-studio/pull/20746), [#20645](https://github.com/Altinn/altinn-studio/pull/20645))
+- Breaking: Service classes such as `DataClient` and `ApplicationLanguage` are now internal. Inject `IDataClient` or `IApplicationLanguage` instead, and use `studioctl app upgrade v9` to replace supported class references. ([#20746](https://github.com/Altinn/altinn-studio/pull/20746), [#20645](https://github.com/Altinn/altinn-studio/pull/20645))
 - Breaking: Implement or mock the new `IAppMetadata` properties `ApplicationMetadata`, `XacmlPolicy` and `ProcessDefinition`, treating shared metadata as read-only. `studioctl app upgrade v9` rewrites awaited calls to the obsolete getters. ([#20645](https://github.com/Altinn/altinn-studio/pull/20645))
 - Breaking: Remove `ApplicationMetadata.Client.*` and `ApplicationMetadata.Service.*` span filters from dashboards and queries. The app no longer traces these reads. ([#20645](https://github.com/Altinn/altinn-studio/pull/20645))
 - Breaking: `RequiredValidation`, `ExpressionValidation` and `RemoveHiddenData` now default to `true`. To opt out, set the corresponding keys to `false` under `AppSettings`. ([v9 migration guide](https://docs.altinn.studio/nb/altinn-studio/v9/new-in-v9/changes/#v9-sletter-data-i-skjulte-felt-som-standard), [#18684](https://github.com/Altinn/altinn-studio/issues/18684))
@@ -575,7 +577,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - Fiks Arkiv now declares `arkivmelding.xml` and XML attachments as `text/xml`. Check that the receiving archive accepts this media type. ([#20443](https://github.com/Altinn/altinn-studio/pull/20443))
 - Process transitions now appear as two workflows, one to claim the instance and one to move it to the next task. ([#20407](https://github.com/Altinn/altinn-studio/pull/20407))
 - Breaking: Deployed apps require the Maskinporten client provisioned by Studio at startup. Remove `MaskinportenSettings` and custom credential paths flagged by `studioctl app upgrade v9`. ([#20048](https://github.com/Altinn/altinn-studio/issues/20048))
-- Use `studioctl app maskinporten set` to supply a client for local testing. Local apps can start without a client and pick up new credentials without a restart. ([#20048](https://github.com/Altinn/altinn-studio/issues/20048))
+- Local apps can start without a Maskinporten client and pick up credentials without a restart. Use `studioctl app maskinporten set` to supply a client for local testing. ([#20048](https://github.com/Altinn/altinn-studio/issues/20048))
 - Breaking: Apps use platform-provided callback codes. Remove `AppCodes` settings and update studioctl before running locally so the app has a development code at startup. ([#20048](https://github.com/Altinn/altinn-studio/issues/20048))
 - Breaking: Maskinporten traces no longer include `maskinporten.variant`. Remove filters and groupings that use this attribute. ([#20048](https://github.com/Altinn/altinn-studio/issues/20048))
 - Breaking: After a workflow failure, `process/next` returns `409 Conflict` with `resumeRequired` for every action, including `reject`. Call `POST .../process/resume` to retry. ([#20326](https://github.com/Altinn/altinn-studio/pull/20326))
@@ -598,10 +600,10 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 ### Removed
 
 - Breaking: Successful service tasks always advance the process. Replace `ServiceTaskResult.SuccessWithoutAutoAdvance()` and `ServiceTaskSuccessResult.AutoAdvanceProcess` with `Defer` or a mailbox reply handler when waiting for an external result. ([#20493](https://github.com/Altinn/altinn-studio/issues/20493))
-- Breaking: Remove `ConfigureMaskinportenClient` and `WithMaskinportenConfig` calls flagged by `studioctl app upgrade v9`. Add scopes to the provisioned client or use `Altinn.ApiClients.Maskinporten` for a separate identity. ([#20048](https://github.com/Altinn/altinn-studio/issues/20048))
+- Breaking: Remove `ConfigureMaskinportenClient` and `WithMaskinportenConfig` calls. Add scopes to the provisioned client or use `Altinn.ApiClients.Maskinporten` for a separate identity. ([#20048](https://github.com/Altinn/altinn-studio/issues/20048))
 - Breaking: `MaskinportenSettings` and `JwkWrapper` are now internal. Use `IMaskinportenClient` to request tokens without accessing credentials. ([#20048](https://github.com/Altinn/altinn-studio/issues/20048))
 - The failed service task page now offers only “Try again”. Remove any `service_task.back_button` overrides for the former “Go back” button. ([#20326](https://github.com/Altinn/altinn-studio/pull/20326))
-- Breaking: Run `studioctl app upgrade` to replace removed interfaces in `Altinn.App.Core.Interface`, such as `IProfile` and `IRegister`, with their `Altinn.App.Core.Internal` equivalents. ([#20178](https://github.com/Altinn/altinn-studio/pull/20178))
+- Breaking: Replace removed `Altinn.App.Core.Interface` types with their `Altinn.App.Core.Internal` equivalents, such as `IProfileClient` for `IProfile` and `IAltinnPartyClient` for `IRegister`. `studioctl app upgrade` rewrites these references when upgrading from v7. ([#20178](https://github.com/Altinn/altinn-studio/pull/20178))
 - Breaking: Replace `IText` and `TextClient` with `IAppResources.GetTexts()`. ([#20178](https://github.com/Altinn/altinn-studio/pull/20178))
 - Breaking: Update `IDataClient` calls ([#20178](https://github.com/Altinn/altinn-studio/pull/20178))
   - use `DeleteData` with `delay: false` for `DeleteBinaryData`
@@ -630,8 +632,8 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - eFormidling now sends shipments as the service owner, including when no user is signed in. ([#19955](https://github.com/Altinn/altinn-studio/pull/19955))
 - Breaking: Catch `PlatformHttpException` for failed eFormidling requests. Read `StatusCode` and `Response.Content` instead of parsing `WebException` messages. ([#19955](https://github.com/Altinn/altinn-studio/pull/19955))
 - Breaking: When building an eFormidling Standard Business Document, use `ArkivmeldingMetadata` and `Dpf` for the former `Arkivmelding` and `DPF` types. The Noark 5 `Arkivmelding` type keeps its name. ([#19955](https://github.com/Altinn/altinn-studio/pull/19955))
-- Breaking: An arkivmelding can now contain multiple registrations, documents, correspondence parties and document objects. Wrap single values in collections where `studioctl app upgrade v9` flags initializers. ([#19955](https://github.com/Altinn/altinn-studio/pull/19955))
-- Breaking: Update eFormidling status types where `studioctl app upgrade v9` flags them ([#19955](https://github.com/Altinn/altinn-studio/pull/19955))
+- Breaking: An arkivmelding can now contain multiple registrations, documents, correspondence parties and document objects. Wrap single values in collections when initializing these properties. ([#19955](https://github.com/Altinn/altinn-studio/pull/19955))
+- Breaking: eFormidling status types now belong to `Statuses` ([#19955](https://github.com/Altinn/altinn-studio/pull/19955))
   - replace `Content` with `Statuses.Entry`
   - replace `Sort` with `Statuses.SortInfo`
   - replace `Pageable` with `Statuses.PageInfo`
@@ -661,7 +663,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Removed
 
-- Breaking: `IEFormidlingClient` no longer supports operations such as listing conversations, checking capabilities or managing subscriptions. Call the integration point's REST API directly for removed operations flagged by `studioctl app upgrade v9`. ([#19955](https://github.com/Altinn/altinn-studio/pull/19955))
+- Breaking: `IEFormidlingClient` no longer supports operations such as listing conversations, checking capabilities or managing subscriptions. Call the integration point's REST API directly for removed operations. ([#19955](https://github.com/Altinn/altinn-studio/pull/19955))
 - Breaking: Replace calls to `Altinn.EFormidlingClient.Extensions.HttpClientExtension` with `HttpClient.SendAsync` and set headers on the `HttpRequestMessage`. ([#19955](https://github.com/Altinn/altinn-studio/pull/19955))
 - Breaking: Remove `WithResiliencePipeline` and `FiksIOConstants.UserDefinedResiliencePipelineId` from Fiks IO configuration and supply your own retry policy for direct `IFiksIOClient.SendMessage` calls, which make one attempt. The workflow engine retries transient Fiks Arkiv send failures. ([#17970](https://github.com/Altinn/altinn-studio/issues/17970))
 - Breaking: Replace `Altinn.App.Core.Interface.IData` with `Altinn.App.Core.Internal.Data.IDataClient`. ([#19922](https://github.com/Altinn/altinn-studio/issues/19922))
@@ -680,7 +682,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Changed
 
-- Breaking: `studioctl app upgrade v9` replaces `AddEFormidlingServices` and `AddEFormidlingServices2` with `AddEFormidling().WithMetadata<T>()`. Use `WithReceivers<T>()` for custom receivers and `WithConfig(...)` for custom settings. ([#19858](https://github.com/Altinn/altinn-studio/pull/19858))
+- Breaking: Register eFormidling with `AddEFormidling().WithMetadata<T>()`, adding `WithReceivers<T>()` for custom receivers and `WithConfig(...)` for custom settings. `studioctl app upgrade v9` converts `AddEFormidlingServices` and `AddEFormidlingServices2` calls. ([#19858](https://github.com/Altinn/altinn-studio/pull/19858))
 - Breaking: The eFormidling task now waits for delivery confirmation. Let waiting instances finish before upgrading, then remove feedback tasks flagged by `studioctl app upgrade v9` if they only wait for receipts. ([v9 migration guide](https://docs.altinn.studio/nb/altinn-studio/v9/new-in-v9/changes/#eformidling-og-fiks-arkiv-trenger-ikke-lenger-et-tilbakemeldingssteg), [#19621](https://github.com/Altinn/altinn-studio/issues/19621))
 - The eFormidling task fails if delivery is rejected or the shipment expires after about two hours. ([v9 migration guide](https://docs.altinn.studio/nb/altinn-studio/v9/new-in-v9/changes/#eformidling-og-fiks-arkiv-trenger-ikke-lenger-et-tilbakemeldingssteg), [#19621](https://github.com/Altinn/altinn-studio/issues/19621))
 - Breaking: Custom `IEFormidlingService` implementations must add `GetEFormidlingShipmentStatus` and accept a `CancellationToken` on both methods. Return `Pending` while awaiting delivery, `Delivered` on success or `Failed` for permanent failure. ([#19621](https://github.com/Altinn/altinn-studio/issues/19621))
@@ -696,7 +698,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - Breaking: Update `IFiksArkivHost.GenerateAndSendMessage` to take the message type, sender reference, execution reference time and active `IInstanceDataMutator`. ([#19762](https://github.com/Altinn/altinn-studio/pull/19762))
 - Fiks Arkiv retries now keep the original archive dates. ([#19762](https://github.com/Altinn/altinn-studio/pull/19762))
 - Maskinporten token requests can use issuer information from startup without waiting for a new lookup. ([#19653](https://github.com/Altinn/altinn-studio/issues/19653))
-- Breaking: Leave `MaskinportenSettings` and the default `IMaskinportenClient` for the deployed app. Move custom clients to separate settings and HTTP client registrations where `studioctl app upgrade v9` flags conflicts. ([#19781](https://github.com/Altinn/altinn-studio/issues/19781))
+- Breaking: Leave `MaskinportenSettings` and the default `IMaskinportenClient` for the deployed app. Move custom clients to separate settings and HTTP client registrations. ([#19781](https://github.com/Altinn/altinn-studio/issues/19781))
 
 ### Fixed
 
@@ -708,9 +710,9 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 - Breaking: `DefaultEFormidlingService` is now internal. Register your own `IEFormidlingService` to customize delivery. ([#19621](https://github.com/Altinn/altinn-studio/issues/19621))
 - Breaking: Remove eFormidling reminder subscriptions and registrations for `EformidlingStatusCheckEventHandler` and `EformidlingStatusCheckEventHandler2`. The service task now checks delivery itself. ([#19621](https://github.com/Altinn/altinn-studio/issues/19621))
-- Breaking: Apps no longer expose `POST /api/v1/eventsreceiver`. For `IEventHandler`, `IEventsSubscription` and `IEventSecretCodeProvider` uses flagged by `studioctl app upgrade v9`, move timers to service tasks or provide an endpoint for incoming events. ([#19621](https://github.com/Altinn/altinn-studio/issues/19621))
+- Breaking: Apps no longer expose `POST /api/v1/eventsreceiver` or support `IEventHandler`, `IEventsSubscription` and `IEventSecretCodeProvider`. Move timers to service tasks or provide an endpoint for incoming events. ([#19621](https://github.com/Altinn/altinn-studio/issues/19621))
 - Breaking: `Altinn.App.Core` no longer includes `Altinn.ApiClients.Maskinporten`. Reference the package directly if you still need it or use the built-in `IMaskinportenClient`. ([#19781](https://github.com/Altinn/altinn-studio/issues/19781))
-- Breaking: Replace `IMaskinportenTokenProvider`, `MaskinportenJwkTokenProvider` and `IX509CertificateProvider` flagged by `studioctl app upgrade v9` with `IMaskinportenClient` or `UseMaskinportenAuthorization`. Register a JWK in Maskinporten if you used a certificate. ([#19781](https://github.com/Altinn/altinn-studio/issues/19781))
+- Breaking: Replace `IMaskinportenTokenProvider`, `MaskinportenJwkTokenProvider` and `IX509CertificateProvider` with `IMaskinportenClient` or `UseMaskinportenAuthorization`. Register a JWK in Maskinporten if you used a certificate. ([#19781](https://github.com/Altinn/altinn-studio/issues/19781))
 
 ## [9.0.0-preview.3] - 2026-07-29
 
@@ -740,11 +742,13 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Removed
 
-- Breaking: `studioctl app upgrade v9` replaces `CorrespondenceAuthorisation` and token factories in payload constructors with `CorrespondenceAuthenticationMethod.Default()` or `.Custom(factory)`. Grant the default client `altinn:serviceowner/instances.read` and `altinn:serviceowner/instances.write`. ([#19652](https://github.com/Altinn/altinn-studio/issues/19652))
-- Breaking: Remove `Sender`, `AllowSystemDeleteAfter` and `RequestedSendTime` from correspondence requests and responses. `studioctl app upgrade v9` removes recognized builder calls and deletes the properties from request and notification initializers. ([#19652](https://github.com/Altinn/altinn-studio/issues/19652))
+- Breaking: Correspondence payloads now take `CorrespondenceAuthenticationMethod.Default()` or `.Custom(factory)` in place of `CorrespondenceAuthorisation` and token factories ([#19652](https://github.com/Altinn/altinn-studio/issues/19652))
+  - `studioctl app upgrade v9` updates supported constructor calls
+  - grant the default client `altinn:serviceowner/instances.read` and `altinn:serviceowner/instances.write`
+- Breaking: Correspondence requests and responses no longer include `Sender`, `AllowSystemDeleteAfter` or `RequestedSendTime`. `studioctl app upgrade v9` removes the properties from object initializers and deletes the corresponding builder calls it recognizes. ([#19652](https://github.com/Altinn/altinn-studio/issues/19652))
 - Breaking: Replace `WithRecipientToOverride` and `WithCorrespondenceNotificationRecipients` with `WithRecipientOverride` and `WithRecipientOverrides`. Use `CustomRecipients` and `IgnoreReservation` for recipient settings. ([#19652](https://github.com/Altinn/altinn-studio/issues/19652))
 - Breaking: `ICorrespondenceAttachmentBuilder.WithData` now requires a stream. `studioctl app upgrade v9` wraps byte payloads in a `MemoryStream` and flags calls it cannot convert. ([#19652](https://github.com/Altinn/altinn-studio/issues/19652))
-- Breaking: Remove `CorrespondenceAttachment.DataLocationType` and `WithDataLocationType`. `studioctl app upgrade v9` removes these settings automatically. ([#19652](https://github.com/Altinn/altinn-studio/issues/19652))
+- Breaking: Remove `CorrespondenceAttachment.DataLocationType` and `WithDataLocationType`. `studioctl app upgrade v9` updates object initializers and builder calls. ([#19652](https://github.com/Altinn/altinn-studio/issues/19652))
 - Breaking: Replace `UseMaskinportenAuthorisation` and `UseMaskinportenAltinnAuthorisation` with `UseMaskinportenAuthorization` and `UseMaskinportenAltinnAuthorization`. ([#19603](https://github.com/Altinn/altinn-studio/issues/19603))
 
 ## [9.0.0-preview.2] - 2026-07-01
