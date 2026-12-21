@@ -18,7 +18,6 @@ bankid
 buypass
 commfides
 dialogporten
-dibk
 digdir
 dll # the file extension of a .NET assembly
 eformidling
@@ -27,8 +26,6 @@ figma
 gitea
 github
 grafana
-helfo
-luftfartstilsynet
 maskinporten
 minid
 servicedesk # "Altinn servicedesk", the official name of Altinn's support desk
@@ -171,12 +168,10 @@ anyof
 oneof
 
 # Abbreviations and literals
-arvl        # arveloven in legal citations
 dd          # yyyy-mm-dd
 orgnr
 param
 personnr
-vgml        # vergemålsloven in legal citations
 yyyy
 æøå         # quoted as literal letters in a validation message
 
