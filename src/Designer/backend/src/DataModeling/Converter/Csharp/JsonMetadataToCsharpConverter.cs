@@ -487,11 +487,14 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
 
     /// <summary>
     /// XmlSerializer can't write a nullable value type as an attribute, so the nullable property that JSON and
-    /// validation use is hidden from XML, and a property of the value type carries the attribute. The Specified
-    /// property leaves the attribute out when the value is null. ShouldSerialize would work for XmlSerializer too,
-    /// but ObjectUtils.PrepareModelForXmlStorage in the app sets a property whose ShouldSerialize method returns false
-    /// to its default, which would turn a missing value into 0.
+    /// validation use is hidden from XML, and a property of the value type carries the attribute. Its ShouldSerialize
+    /// method leaves the attribute out when the value is null.
     /// </summary>
+    /// <remarks>
+    /// Until https://github.com/Altinn/altinn-studio/issues/22722 is fixed, the app's
+    /// ObjectUtils.PrepareModelForXmlStorage sets the XML property to its default, which makes a missing value 0, as
+    /// it was before this workaround.
+    /// </remarks>
     private void WriteNullableValueTypeAttribute(StringBuilder classBuilder, ElementMetadata element, string dataType)
     {
         string xmlProperty = element.Name + "XmlValue";
@@ -505,12 +508,7 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
             $"{Indent(2)}public {dataType} {xmlProperty} {{ get => {element.Name} ?? default; set => {element.Name} = value; }}"
         );
         classBuilder.AppendLine();
-        classBuilder.AppendLine(Indent(2) + "[XmlIgnore]");
-        classBuilder.AppendLine(Indent(2) + "[System.Text.Json.Serialization.JsonIgnore]");
-        classBuilder.AppendLine(Indent(2) + "[Newtonsoft.Json.JsonIgnore]");
-        classBuilder.AppendLine(
-            $"{Indent(2)}public bool {xmlProperty}Specified {{ get => {element.Name}.HasValue; set {{ }} }}"
-        );
+        classBuilder.AppendLine($"{Indent(2)}public bool ShouldSerialize{xmlProperty}() => {element.Name}.HasValue;");
         classBuilder.AppendLine();
     }
 
