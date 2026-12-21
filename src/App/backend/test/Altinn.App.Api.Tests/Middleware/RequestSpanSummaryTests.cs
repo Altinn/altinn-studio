@@ -71,8 +71,8 @@ public sealed class RequestSpanSummaryTests
         Assert.Equal(20, request.GetTagItem("altinn.validation.total_issue_count"));
         Assert.Equal(10, request.GetTagItem("altinn.instance.changed_data_elements.count"));
         Assert.Equal(10, request.GetTagItem("altinn.app_lib.http.client.request.count"));
-        Assert.True(Assert.IsType<double>(request.GetTagItem("altinn.app_lib.validation.duration_ms")) > 0);
-        Assert.True(Assert.IsType<double>(request.GetTagItem("altinn.app_lib.save.duration_ms")) > 0);
+        Assert.True(Assert.IsType<double>(request.GetTagItem("altinn.app_lib.validation.duration")) > 0);
+        Assert.True(Assert.IsType<double>(request.GetTagItem("altinn.app_lib.save.duration")) > 0);
         Assert.Equal("parked", request.GetTagItem("altinn.process.outcome"));
         Assert.Equal("first", request.GetTagItem("altinn.process.from.task.id"));
         Assert.Equal("second", request.GetTagItem("altinn.process.to.task.id"));

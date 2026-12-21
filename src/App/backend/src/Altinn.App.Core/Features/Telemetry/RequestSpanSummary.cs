@@ -14,8 +14,8 @@ internal sealed class RequestSpanSummary
     private readonly Lock _gate = new();
     private int? _validationIssues;
     private int? _changedElements;
-    private double? _validationMs;
-    private double? _saveMs;
+    private double? _validationSeconds;
+    private double? _saveSeconds;
     private int _httpRequests;
     private string? _processOutcome;
     private string? _fromTaskId;
@@ -70,13 +70,13 @@ internal sealed class RequestSpanSummary
 
         public void Dispose()
         {
-            var elapsed = Stopwatch.GetElapsedTime(_start).TotalMilliseconds;
+            var elapsed = Stopwatch.GetElapsedTime(_start).TotalSeconds;
             lock (summary._gate)
             {
                 if (validation)
-                    summary._validationMs = (summary._validationMs ?? 0) + elapsed;
+                    summary._validationSeconds = (summary._validationSeconds ?? 0) + elapsed;
                 else
-                    summary._saveMs = (summary._saveMs ?? 0) + elapsed;
+                    summary._saveSeconds = (summary._saveSeconds ?? 0) + elapsed;
             }
         }
     }
@@ -106,10 +106,10 @@ internal sealed class RequestSpanSummary
                 entry.SetTag(Labels.ValidationTotalIssueCount, issues);
             if (_changedElements is { } changes)
                 entry.SetTag(Labels.ChangedDataElementsCount, changes);
-            if (_validationMs is { } validationMs)
-                entry.SetTag(Labels.ValidationDurationMs, validationMs);
-            if (_saveMs is { } saveMs)
-                entry.SetTag(Labels.SaveDurationMs, saveMs);
+            if (_validationSeconds is { } validationSeconds)
+                entry.SetTag(Labels.ValidationDuration, validationSeconds);
+            if (_saveSeconds is { } saveSeconds)
+                entry.SetTag(Labels.SaveDuration, saveSeconds);
             if (_httpRequests > 0)
                 entry.SetTag(Labels.HttpClientRequestCount, _httpRequests);
             if (_processOutcome is not null)

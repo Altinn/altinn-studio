@@ -374,7 +374,7 @@ public class TelemetrySnapshot(
             a.Status,
             a.TagObjects.OrderBy(t => t.Key)
                 .Select(t =>
-                    t.Key is Telemetry.InternalLabels.ValidationDurationMs or Telemetry.InternalLabels.SaveDurationMs
+                    t.Key is Telemetry.InternalLabels.ValidationDuration or Telemetry.InternalLabels.SaveDuration
                     && t.Value is double and >= 0
                         ? new KeyValuePair<string, object?>(t.Key, "<duration>")
                         : t

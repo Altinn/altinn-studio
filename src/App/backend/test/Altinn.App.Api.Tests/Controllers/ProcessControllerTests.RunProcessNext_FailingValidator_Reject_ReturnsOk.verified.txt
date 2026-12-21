@@ -25,7 +25,7 @@
       IdFormat: W3C,
       Tags: [
         {
-          altinn.app_lib.save.duration_ms: <duration>
+          altinn.app_lib.save.duration: <duration>
         },
         {
           altinn.instance.changed_data_elements.count: 0

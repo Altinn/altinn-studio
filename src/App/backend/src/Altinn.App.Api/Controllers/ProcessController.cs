@@ -485,7 +485,7 @@ public class ProcessController : ControllerBase
             if (exception is PlatformHttpException)
             {
                 _logger.LogError(
-                    "Platform request failed with status {StatusCode}. {StackTrace}",
+                    "Platform request failed with status {StatusCode}. {exception.stacktrace}",
                     statusCode,
                     new System.Diagnostics.StackTrace(exception, fNeedFileInfo: false).ToString()
                 );

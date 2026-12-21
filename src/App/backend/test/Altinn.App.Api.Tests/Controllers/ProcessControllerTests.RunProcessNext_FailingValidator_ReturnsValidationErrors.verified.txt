@@ -30,7 +30,7 @@
       IdFormat: W3C,
       Tags: [
         {
-          altinn.app_lib.validation.duration_ms: <duration>
+          altinn.app_lib.validation.duration: <duration>
         },
         {
           altinn.instance.guid: Guid_1

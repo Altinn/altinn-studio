@@ -120,7 +120,7 @@ internal sealed class CorrespondenceClient : ICorrespondenceClient
             _ => null,
         };
         _logger.LogError(
-            "Correspondence {Operation} failed. Status: {StatusCode}, ExceptionType: {ExceptionType}, StackTrace: {StackTrace}",
+            "Correspondence {Operation} failed. Status: {StatusCode}, ExceptionType: {exception.type}, StackTrace: {exception.stacktrace}",
             operation,
             (int?)status,
             exception.GetType().FullName,
