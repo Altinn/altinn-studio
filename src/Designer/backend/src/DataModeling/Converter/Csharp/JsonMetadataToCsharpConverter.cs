@@ -215,9 +215,16 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
         else if (element.IsTagContent)
         {
             classBuilder.AppendLine(Indent(2) + "[XmlText()]");
-            // Empty text reaches validation as null, since XmlSerializer and ObjectUtils.PrepareModelForXmlStorage read
-            // it that way. So text gets [Required] only where empty text is invalid: in a value type, or in a string
-            // with a minLength. The XSD has no required text otherwise.
+            // The text of an element is never missing from the XML, only empty: null text is written as an empty
+            // element, which the XSD accepts unless the text is a value type or a string with a minLength. Empty text
+            // is null in the model (XmlSerializer reads it so, and ObjectUtils.PrepareModelForXmlStorage sets "" to
+            // null before a patch is validated), so [Required] here means "not empty", and is only added where the XSD
+            // says so. Whether the element is there is up to the parent property, which has [Required] when the
+            // element is required:
+            // - Without a ShouldSerialize method, the parent is created with its own parent, and the element is
+            //   always written, so empty text passes as in the XSD.
+            // - With one (text and exactly one fixed attribute, such as a SERES orid), empty text leaves the element
+            //   out, and the app sets the parent to null, so the parent's [Required] rejects empty text.
             if ((required && isValueType) || (options.EnforceRequiredReferenceTypes && HasPositiveMinLength(element)))
             {
                 classBuilder.AppendLine(Indent(2) + "[Required]");
