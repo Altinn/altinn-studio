@@ -202,6 +202,7 @@ function normalizeRunJobsForService(service, jobs) {
       env,
       status: job.status,
       conclusion: job.conclusion ?? null,
+      completedAt: job.completed_at ?? null,
     });
   }
   return normalized;
@@ -249,6 +250,7 @@ function storeRunJobs(run, jobs, workflowOverride = null) {
       job.conclusion,
       run.created_at,
       run.updated_at,
+      job.completedAt,
       prNumber,
     );
   }
@@ -655,6 +657,7 @@ function buildStatus() {
       status: row.job_status,
       conclusion: row.job_conclusion,
       updatedAt: row.updated_at,
+      completedAt: row.completed_at ?? null,
       prNumber: row.pr_number ?? null,
       prUrl: row.pr_number ? `https://github.com/${REPO}/pull/${row.pr_number}` : null,
     };
@@ -669,12 +672,15 @@ function buildStatus() {
       const envs = {};
       for (const env of plane.envs) {
         const current = stmts.getCurrent.get(service.workflow, env.name) || null;
+        const newest = stmts.getNewestDeployed.get(service.workflow, env.name) || null;
         const next =
           stmts.getNext.get(service.workflow, env.name, service.workflow, env.name) || null;
         envs[env.name] = {
           name: env.name,
           displayName: env.displayName,
           current: mapDeployment(current),
+          // The newer run's deployment that the current one replaced, when the environment moved back.
+          movedBackFrom: mapDeployment(newest && newest.run_id > current.run_id ? newest : null),
           next: mapDeployment(next, true),
         };
       }
