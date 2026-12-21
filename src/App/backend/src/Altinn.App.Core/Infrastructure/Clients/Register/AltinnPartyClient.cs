@@ -78,9 +78,9 @@ internal sealed class AltinnPartyClient : IAltinnPartyClient
         if (party is null)
         {
             _logger.LogWarning(
-                "Register has no party {PartyId} for this caller, answered {StatusCode}",
+                "Register has no party {altinn.party.id} for this caller, answered {http.response.status_code}",
                 partyId,
-                response.StatusCode
+                (int)response.StatusCode
             );
         }
 
@@ -109,12 +109,6 @@ internal sealed class AltinnPartyClient : IAltinnPartyClient
             return await JsonSerializerPermissive.Deserialize<Party>(response.Content, cancellationToken);
         }
 
-        _logger.LogError(
-            "Looking up a party by {LookupKey} failed with status code {StatusCode}",
-            partyLookup.Ssn is null ? "organization number" : "national identity number",
-            response.StatusCode
-        );
-
         throw await PlatformHttpException.Create(response, cancellationToken);
     }
 
@@ -132,11 +126,6 @@ internal sealed class AltinnPartyClient : IAltinnPartyClient
         using HttpResponseMessage response = await _client.PostAsync(token, endpointUrl, content, cancellationToken);
         if (response.StatusCode != HttpStatusCode.OK)
         {
-            _logger.LogError(
-                "Getting the party ID by a URN of type {UrnType} failed with status code {StatusCode}",
-                UrnType(urn),
-                response.StatusCode
-            );
             throw await PlatformHttpException.Create(response, cancellationToken);
         }
 
@@ -169,11 +158,6 @@ internal sealed class AltinnPartyClient : IAltinnPartyClient
         using HttpResponseMessage response = await _client.PostAsync(token, endpointUrl, content, cancellationToken);
         if (response.StatusCode != HttpStatusCode.OK)
         {
-            _logger.LogError(
-                "Getting the party UUID by a URN of type {UrnType} failed with status code {StatusCode}",
-                UrnType(urn),
-                response.StatusCode
-            );
             throw await PlatformHttpException.Create(response, cancellationToken);
         }
 

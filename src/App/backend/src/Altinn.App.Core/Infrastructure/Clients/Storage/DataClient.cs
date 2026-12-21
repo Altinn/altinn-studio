@@ -317,8 +317,6 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
             return attachmentList;
         }
 
-        _logger.Log(LogLevel.Error, "Unable to fetch attachment list {StatusCode}", response.StatusCode);
-
         throw await PlatformHttpException.Create(response, cts.Token);
     }
 
@@ -412,9 +410,6 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
             return new DeleteDataWithStorageMetadata(true, StorageResponseMetadata.ReadVersionMetadata(response));
         }
 
-        _logger.LogError(
-            $"Deleting data element {dataGuid} for instance {instanceIdentifier} failed with status code {response.StatusCode}"
-        );
         throw await PlatformHttpException.Create(response, cts.Token);
     }
 
@@ -630,11 +625,6 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
                 );
         }
 
-        _logger.LogError(
-            "Storing attachment for instance {InstanceId} failed with status code {StatusCode}",
-            instanceId,
-            response.StatusCode
-        );
         throw await PlatformHttpException.Create(response, cts.Token);
     }
 
@@ -701,7 +691,7 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
             preconditions,
             cts.Token
         );
-        _logger.LogInformation("Update binary data result: {ResultCode}", response.StatusCode);
+        _logger.LogInformation("Update binary data result: {http.response.status_code}", (int)response.StatusCode);
         if (response.IsSuccessStatusCode)
         {
             string instancedata = await response.Content.ReadAsStringAsync(cts.Token);
@@ -791,10 +781,10 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
         );
 
         _logger.LogDebug(
-            "Locking data element {DataGuid} for instance {InstanceIdentifier} URL: {Url}",
+            "Locking data element {altinn.data.guid} of instance {altinn.instance.owner.party.id}/{altinn.instance.guid}",
             dataGuid,
-            instanceIdentifier,
-            apiUrl
+            instanceIdentifier.InstanceOwnerPartyId,
+            instanceIdentifier.InstanceGuid
         );
         using HttpResponseMessage response = await _client.PutAsync(token, apiUrl, content: null, cts.Token);
         if (response.IsSuccessStatusCode)
@@ -805,12 +795,6 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
             )!;
             return result;
         }
-        _logger.LogError(
-            "Locking data element {DataGuid} for instance {InstanceIdentifier} failed with status code {StatusCode}",
-            dataGuid,
-            instanceIdentifier,
-            response.StatusCode
-        );
         throw await PlatformHttpException.Create(response, cts.Token);
     }
 
@@ -832,10 +816,10 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
         );
 
         _logger.LogDebug(
-            "Unlocking data element {DataGuid} for instance {InstanceIdentifier} URL: {Url}",
+            "Unlocking data element {altinn.data.guid} of instance {altinn.instance.owner.party.id}/{altinn.instance.guid}",
             dataGuid,
-            instanceIdentifier,
-            apiUrl
+            instanceIdentifier.InstanceOwnerPartyId,
+            instanceIdentifier.InstanceGuid
         );
         using HttpResponseMessage response = await _client.DeleteAsync(token, apiUrl, cancellationToken: cts.Token);
         if (response.IsSuccessStatusCode)
@@ -846,12 +830,6 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
             )!;
             return result;
         }
-        _logger.LogError(
-            "Unlocking data element {DataGuid} for instance {InstanceIdentifier} failed with status code {StatusCode}",
-            dataGuid,
-            instanceIdentifier,
-            response.StatusCode
-        );
         throw await PlatformHttpException.Create(response, cts.Token);
     }
 
