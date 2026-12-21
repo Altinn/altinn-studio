@@ -67,7 +67,11 @@ const STUDIO_ENVS = Object.freeze([
   createEnv('prod', ['preapproved-prod']),
 ]);
 // Admin workflows name their tag jobs after the matrix tag, e.g. "Tag syncroot (test)".
-const ADMIN_ENVS = Object.freeze([createEnv('adminservices_test', ['test'], true)]);
+// test needs no approval; prod needs a reviewer.
+const ADMIN_ENVS = Object.freeze([
+  createEnv('adminservices_test', ['test'], true),
+  createEnv('adminservices_prod', ['prod']),
+]);
 // DIS Core workflows name their tag jobs after the Core environment, e.g. "Tag syncroot (at22)".
 // The at environments need no approval; yt01, tt02 and prod need a reviewer.
 const DIS_CORE_ENVS = Object.freeze(
