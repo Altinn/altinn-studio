@@ -59,21 +59,6 @@ public static class TelemetryActivityExtensions
     }
 
     /// <summary>
-    /// Sets the username as a tag/attribute on the activity/span
-    /// </summary>
-    /// <param name="activity">Activity</param>
-    /// <param name="username">Username</param>
-    /// <returns>Activity</returns>
-    public static Activity SetUsername(this Activity activity, string? username)
-    {
-        if (!string.IsNullOrWhiteSpace(username))
-        {
-            activity.SetTag(Labels.UserName, username);
-        }
-        return activity;
-    }
-
-    /// <summary>
     /// Sets the user authentication method as a tag/attribute on the activity/span
     /// </summary>
     /// <param name="activity">Activity</param>

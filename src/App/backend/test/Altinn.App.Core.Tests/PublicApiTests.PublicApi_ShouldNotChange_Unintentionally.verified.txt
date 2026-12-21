@@ -1045,7 +1045,6 @@ namespace Altinn.App.Core.Features
             public const string UserAuthenticationTokenIssuer = "altinn.user.authentication.token.issuer";
             public const string UserAuthenticationType = "altinn.user.authentication.type";
             public const string UserId = "enduser.id";
-            public const string UserName = "altinn.user.name";
             public const string UserPartyId = "altinn.user.party.id";
             public static readonly string DataGuid;
             public static readonly string DataType;
@@ -1077,7 +1076,6 @@ namespace Altinn.App.Core.Features
         public static System.Diagnostics.Activity SetTaskId(this System.Diagnostics.Activity activity, string? taskId) { }
         public static System.Diagnostics.Activity SetUserId(this System.Diagnostics.Activity activity, int? userId) { }
         public static System.Diagnostics.Activity SetUserPartyId(this System.Diagnostics.Activity activity, int? userPartyId) { }
-        public static System.Diagnostics.Activity SetUsername(this System.Diagnostics.Activity activity, string? username) { }
     }
 }
 namespace Altinn.App.Core.Features.Correspondence.Builder

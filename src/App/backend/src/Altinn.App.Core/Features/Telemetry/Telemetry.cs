@@ -161,11 +161,6 @@ public sealed partial class Telemetry : IDisposable
         public static readonly string TaskId = "altinn.process.task.id";
 
         /// <summary>
-        /// Label for the name of the user.
-        /// </summary>
-        public const string UserName = "altinn.user.name";
-
-        /// <summary>
         /// Label for the ID of the user.
         /// </summary>
         public const string UserId = "enduser.id";
@@ -346,7 +341,6 @@ public sealed partial class Telemetry : IDisposable
         internal const string ProblemType = "altinn.problem.type";
         internal const string ProblemTitle = "altinn.problem.title";
         internal const string ProblemStatus = "altinn.problem.status";
-        internal const string ProblemDetail = "altinn.problem.detail";
     }
 
     /// <summary>
