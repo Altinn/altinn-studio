@@ -2537,7 +2537,7 @@ public class InstancesController : ControllerBase
             CustomTextParameters = validationResult.CustomTextParameters,
             ValidParties = validationResult.ValidParties is null
                 ? null
-                : PartySsnMasking.MaskParties(validationResult.ValidParties),
+                : NationalIdentityNumberMasking.Mask(validationResult.ValidParties),
         };
         await TranslateValidationResult(response, language);
         return response;
