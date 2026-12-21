@@ -254,20 +254,23 @@ public class OpenTelemetryTests
         Assert.Contains(_logs, record => record.Body == "Error record");
     }
 
-    [Fact]
-    public async Task HealthChecks_AreLeftOutOfTracesAndRequestMetrics()
+    [Theory]
+    [InlineData("/health/live")]
+    [InlineData("/health/ready")]
+    [InlineData("/health")]
+    public async Task HealthChecks_AreLeftOutOfTracesAndRequestMetrics(string path)
     {
         await StartAsync();
 
-        using HttpResponseMessage healthResponse = await HttpClient.GetAsync("/health");
+        using HttpResponseMessage healthResponse = await HttpClient.GetAsync(path);
         healthResponse.EnsureSuccessStatusCode();
         using HttpResponseMessage otherResponse = await HttpClient.GetAsync("/designer/api/does-not-exist");
         await FlushRequestMetricsAsync();
 
         List<MetricPoint> requestPoints = MetricPoints("http.server.request.duration");
         Assert.NotEmpty(requestPoints);
-        Assert.DoesNotContain(requestPoints, point => Tag(point, "http.route") == "/health");
-        Assert.DoesNotContain(_spans, span => span.GetTagItem("url.path") as string == "/health");
+        Assert.DoesNotContain(requestPoints, point => Tag(point, "http.route") == path);
+        Assert.DoesNotContain(_spans, span => span.GetTagItem("url.path") as string == path);
     }
 
     [Fact]

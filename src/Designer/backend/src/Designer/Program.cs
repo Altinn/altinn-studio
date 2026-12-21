@@ -30,6 +30,7 @@ using Altinn.Studio.Designer.TypedHttpClients;
 using Azure.Identity;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Diagnostics;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Headers;
@@ -315,7 +316,13 @@ void Configure(IConfiguration configuration)
 
     app.MapControllers().WithTelemetryRoute();
 
-    // The shared telemetry setup keeps health checks out of traces and request metrics.
+    // The probes, as every service answers them: liveness runs no checks, readiness the checks tagged ready, and
+    // /health every check. The shared telemetry setup keeps them out of traces and request metrics.
+    app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
+    app.MapHealthChecks(
+        "/health/ready",
+        new HealthCheckOptions { Predicate = check => check.Tags.Contains(HealthCheck.ReadyTag) }
+    );
     app.MapHealthChecks("/health");
     app.MapHubs();
 
