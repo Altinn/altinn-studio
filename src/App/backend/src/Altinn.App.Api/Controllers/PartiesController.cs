@@ -51,22 +51,22 @@ public class PartiesController : ControllerBase
             {
                 var details = await user.LoadDetails(validateSelectedParty: false);
                 var parties = allowedToInstantiateFilter ? details.PartiesAllowedToInstantiate : details.Parties;
-                return Ok(PartyNationalIdentityNumberMasking.MaskParties(parties));
+                return Ok(NationalIdentityNumberMasking.Mask(parties));
             }
             case Authenticated.Org orgInfo:
             {
                 var details = await orgInfo.LoadDetails();
-                return Ok(PartyNationalIdentityNumberMasking.MaskParties([details.Party]));
+                return Ok(NationalIdentityNumberMasking.Mask([details.Party]));
             }
             case Authenticated.ServiceOwner serviceOwner:
             {
                 var details = await serviceOwner.LoadDetails();
-                return Ok(PartyNationalIdentityNumberMasking.MaskParties([details.Party]));
+                return Ok(NationalIdentityNumberMasking.Mask([details.Party]));
             }
             case Authenticated.SystemUser su:
             {
                 var details = await su.LoadDetails();
-                return Ok(PartyNationalIdentityNumberMasking.MaskParties([details.Party]));
+                return Ok(NationalIdentityNumberMasking.Mask([details.Party]));
             }
             default:
                 throw new Exception($"Unexpected authentication context: {context.GetType().Name}");
@@ -101,9 +101,7 @@ public class PartiesController : ControllerBase
                         {
                             Valid = false,
                             Message = "The user does not represent the supplied party",
-                            ValidParties = PartyNationalIdentityNumberMasking.MaskParties(
-                                details.PartiesAllowedToInstantiate
-                            ),
+                            ValidParties = NationalIdentityNumberMasking.Mask(details.PartiesAllowedToInstantiate),
                         }
                     );
                 }
@@ -115,9 +113,7 @@ public class PartiesController : ControllerBase
                         {
                             Valid = false,
                             Message = "The supplied party is not allowed to instantiate the application",
-                            ValidParties = PartyNationalIdentityNumberMasking.MaskParties(
-                                details.PartiesAllowedToInstantiate
-                            ),
+                            ValidParties = NationalIdentityNumberMasking.Mask(details.PartiesAllowedToInstantiate),
                         }
                     );
                 }
@@ -134,7 +130,7 @@ public class PartiesController : ControllerBase
                         {
                             Valid = false,
                             Message = "The user does not represent the supplied party",
-                            ValidParties = PartyNationalIdentityNumberMasking.MaskParties([details.Party]),
+                            ValidParties = NationalIdentityNumberMasking.Mask([details.Party]),
                         }
                     );
                 }
@@ -145,7 +141,7 @@ public class PartiesController : ControllerBase
                         {
                             Valid = false,
                             Message = "The supplied party is not allowed to instantiate the application",
-                            ValidParties = PartyNationalIdentityNumberMasking.MaskParties([details.Party]),
+                            ValidParties = NationalIdentityNumberMasking.Mask([details.Party]),
                         }
                     );
                 }
@@ -166,7 +162,7 @@ public class PartiesController : ControllerBase
                         {
                             Valid = false,
                             Message = "The user does not represent the supplied party",
-                            ValidParties = PartyNationalIdentityNumberMasking.MaskParties([details.Party]),
+                            ValidParties = NationalIdentityNumberMasking.Mask([details.Party]),
                         }
                     );
                 }
@@ -177,7 +173,7 @@ public class PartiesController : ControllerBase
                         {
                             Valid = false,
                             Message = "The supplied party is not allowed to instantiate the application",
-                            ValidParties = PartyNationalIdentityNumberMasking.MaskParties([details.Party]),
+                            ValidParties = NationalIdentityNumberMasking.Mask([details.Party]),
                         }
                     );
                 }

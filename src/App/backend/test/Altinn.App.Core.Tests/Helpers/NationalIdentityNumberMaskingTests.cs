@@ -6,10 +6,10 @@ using Altinn.Platform.Register.Models;
 
 namespace Altinn.App.Core.Tests.Helpers;
 
-public class PartyNationalIdentityNumberMaskingTests
+public class NationalIdentityNumberMaskingTests
 {
     [Fact]
-    public void MaskParty_MasksSsnOnParty_Person_AndChildParties()
+    public void Mask_Party_MasksTheNumbersOnParty_Person_AndChildParties()
     {
         var party = new Party
         {
@@ -29,7 +29,7 @@ public class PartyNationalIdentityNumberMaskingTests
             },
         };
 
-        Party masked = PartyNationalIdentityNumberMasking.MaskParty(party);
+        Party masked = NationalIdentityNumberMasking.Mask(party);
 
         Assert.Equal("123456*****", masked.SSN);
         Assert.Equal("123456*****", masked.Person.SSN);
@@ -43,7 +43,7 @@ public class PartyNationalIdentityNumberMaskingTests
     }
 
     [Fact]
-    public void MaskParty_DoesNotMutateTheSourceParty()
+    public void Mask_Party_DoesNotMutateTheSourceParty()
     {
         var party = new Party
         {
@@ -51,7 +51,7 @@ public class PartyNationalIdentityNumberMaskingTests
             Person = new Person { SSN = "12345678901" },
         };
 
-        Party masked = PartyNationalIdentityNumberMasking.MaskParty(party);
+        Party masked = NationalIdentityNumberMasking.Mask(party);
 
         // The masking returns a copy; the original object keeps its full number.
         Assert.Equal("12345678901", party.SSN);
@@ -61,7 +61,7 @@ public class PartyNationalIdentityNumberMaskingTests
     }
 
     [Fact]
-    public void MaskParty_LeavesOrganizationFieldsIntact()
+    public void Mask_Party_LeavesOrganizationFieldsIntact()
     {
         var party = new Party
         {
@@ -71,7 +71,7 @@ public class PartyNationalIdentityNumberMaskingTests
             SSN = null,
         };
 
-        Party masked = PartyNationalIdentityNumberMasking.MaskParty(party);
+        Party masked = NationalIdentityNumberMasking.Mask(party);
 
         Assert.Null(masked.SSN);
         Assert.Equal("987654321", masked.OrgNumber);
@@ -79,7 +79,7 @@ public class PartyNationalIdentityNumberMaskingTests
     }
 
     [Fact]
-    public void MaskParties_MasksEveryPartyInTheList()
+    public void Mask_Parties_MasksEveryPartyInTheList()
     {
         var parties = new List<Party>
         {
@@ -87,14 +87,14 @@ public class PartyNationalIdentityNumberMaskingTests
             new() { PartyId = 2, SSN = "10987654321" },
         };
 
-        List<Party> masked = PartyNationalIdentityNumberMasking.MaskParties(parties);
+        List<Party> masked = NationalIdentityNumberMasking.Mask(parties);
 
         Assert.Equal("123456*****", masked[0].SSN);
         Assert.Equal("109876*****", masked[1].SSN);
     }
 
     [Fact]
-    public void MaskUserProfile_MasksSsnOnTheNestedParty_AndKeepsOtherFields()
+    public void Mask_UserProfile_MasksTheNumberOnTheNestedParty_AndKeepsOtherFields()
     {
         var profile = new UserProfile
         {
@@ -111,7 +111,7 @@ public class PartyNationalIdentityNumberMaskingTests
             },
         };
 
-        UserProfile masked = PartyNationalIdentityNumberMasking.MaskUserProfile(profile);
+        UserProfile masked = NationalIdentityNumberMasking.Mask(profile);
 
         Assert.Equal("269176*****", masked.Party.SSN);
         Assert.Equal("269176*****", masked.Party.Person.SSN);
@@ -129,7 +129,7 @@ public class PartyNationalIdentityNumberMaskingTests
     }
 
     [Fact]
-    public void MaskUserProfile_CopiesEveryPropertyButTheNumbers()
+    public void Mask_UserProfile_CopiesEveryPropertyButTheNumbers()
     {
         var party = Filled<Party>();
         party.SSN = "12345678901";
@@ -143,7 +143,7 @@ public class PartyNationalIdentityNumberMaskingTests
         profile.Party = party;
         profile.ProfileSettingPreference = Filled<ProfileSettingPreference>();
 
-        UserProfile masked = PartyNationalIdentityNumberMasking.MaskUserProfile(profile);
+        UserProfile masked = NationalIdentityNumberMasking.Mask(profile);
 
         AssertCopiedButTheNumbers(profile, masked, nameof(UserProfile));
     }

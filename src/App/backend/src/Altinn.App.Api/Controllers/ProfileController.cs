@@ -39,7 +39,7 @@ public class ProfileController : Controller
             case Authenticated.User user:
             {
                 var details = await user.LoadDetails(validateSelectedParty: false);
-                return Ok(PartyNationalIdentityNumberMasking.MaskUserProfile(details.Profile));
+                return Ok(NationalIdentityNumberMasking.Mask(details.Profile));
             }
             default:
                 return BadRequest($"Unknown authentication context: {context.GetType().Name}");

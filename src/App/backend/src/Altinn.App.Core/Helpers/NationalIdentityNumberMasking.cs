@@ -13,7 +13,7 @@ namespace Altinn.App.Core.Helpers;
 /// applies it across the party graph. The original objects (which may be cached and used server-side)
 /// are never modified.
 /// </summary>
-internal static class PartyNationalIdentityNumberMasking
+internal static class NationalIdentityNumberMasking
 {
     // The properties we copy when cloning. Cached once per type so we don't reflect on every call.
     private static readonly PropertyInfo[] _partyProperties = CopyableProperties(typeof(Party));
@@ -26,7 +26,7 @@ internal static class PartyNationalIdentityNumberMasking
     /// <see cref="Party.ChildParties"/>). Returns <c>null</c> if <paramref name="profile"/> is <c>null</c>.
     /// </summary>
     [return: NotNullIfNotNull(nameof(profile))]
-    public static UserProfile? MaskUserProfile(UserProfile? profile)
+    public static UserProfile? Mask(UserProfile? profile)
     {
         if (profile is null)
         {
@@ -36,7 +36,7 @@ internal static class PartyNationalIdentityNumberMasking
         UserProfile clone = new UserProfile();
         CopyProperties(_userProfileProperties, profile, clone);
 
-        clone.Party = MaskParty(profile.Party);
+        clone.Party = Mask(profile.Party);
 
         return clone;
     }
@@ -44,12 +44,12 @@ internal static class PartyNationalIdentityNumberMasking
     /// <summary>
     /// Returns a new list where every party is a masked copy of the corresponding input party.
     /// </summary>
-    public static List<Party> MaskParties(IEnumerable<Party> parties)
+    public static List<Party> Mask(IEnumerable<Party> parties)
     {
         List<Party> maskedParties = new List<Party>();
         foreach (Party party in parties)
         {
-            maskedParties.Add(MaskParty(party));
+            maskedParties.Add(Mask(party));
         }
 
         return maskedParties;
@@ -61,7 +61,7 @@ internal static class PartyNationalIdentityNumberMasking
     /// <paramref name="party"/> is <c>null</c>.
     /// </summary>
     [return: NotNullIfNotNull(nameof(party))]
-    public static Party? MaskParty(Party? party)
+    public static Party? Mask(Party? party)
     {
         if (party is null)
         {
@@ -86,7 +86,7 @@ internal static class PartyNationalIdentityNumberMasking
             return null;
         }
 
-        return MaskParties(childParties);
+        return Mask(childParties);
     }
 
     /// <summary>
