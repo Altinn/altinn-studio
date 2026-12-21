@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Encodings.Web;
@@ -1312,6 +1313,37 @@ public class ProcessControllerTests : ApiTestBase
         );
 
         await ProcessStatusProblemAssertions.AssertResponse(response, processStatus);
+    }
+
+    [Fact]
+    public async Task NextElement_WhenTheActionHandlerRejectsTheRequest_ReturnsBadRequest()
+    {
+        var processEngineMock = new Mock<Altinn.App.Core.Internal.Process.IProcessEngine>(MockBehavior.Strict);
+        processEngineMock
+            .Setup(engine =>
+                engine.Next(
+                    It.IsAny<Altinn.App.Core.Models.Process.ProcessNextRequest>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(
+                new Altinn.App.Core.Models.Process.ProcessChangeResult
+                {
+                    Success = false,
+                    ErrorType = Altinn.App.Core.Models.Process.ProcessErrorType.BadRequest,
+                    ErrorMessage = "The action needs a reason.",
+                }
+            );
+        using HttpClient client = GetClientWithProcessEngine(processEngineMock);
+
+        using HttpResponseMessage response = await client.PutAsync(
+            $"{Org}/{App}/instances/{_instanceId}/process/next",
+            null
+        );
+
+        response.Should().HaveStatusCode(HttpStatusCode.BadRequest);
+        var problem = await response.Content.ReadFromJsonAsync<Microsoft.AspNetCore.Mvc.ProblemDetails>();
+        Assert.Equal("The action needs a reason.", problem?.Detail);
     }
 
     [Fact]

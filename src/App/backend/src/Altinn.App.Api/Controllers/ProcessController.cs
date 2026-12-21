@@ -436,6 +436,15 @@ public class ProcessController : ControllerBase
                         Title = result.ErrorTitle ?? "Unauthorized",
                     }
                 );
+            case ProcessErrorType.BadRequest:
+                return BadRequest(
+                    new ProblemDetails()
+                    {
+                        Detail = result.ErrorMessage,
+                        Status = StatusCodes.Status400BadRequest,
+                        Title = result.ErrorTitle ?? "Bad request",
+                    }
+                );
             default:
                 return StatusCode(
                     500,

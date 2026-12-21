@@ -606,7 +606,7 @@ public sealed partial class ProcessEngineTest
     [InlineData(ProcessErrorType.Unauthorized, false)]
     [InlineData(ProcessErrorType.Conflict, false)]
     [InlineData(ProcessErrorType.Internal, true)]
-    [InlineData(ProcessErrorType.BadRequest, true)]
+    [InlineData(ProcessErrorType.BadRequest, false)]
     public async Task Next_ReportsActionFailureOnlyWhenTheProcessRequestFails(
         ProcessErrorType errorType,
         bool serverError
