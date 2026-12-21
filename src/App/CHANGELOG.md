@@ -78,9 +78,9 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Fixed
 
-- `altinn.app_lib.processes.ended` counts every process end, while `altinn.app_lib.processes.duration` requires a start time. `altinn.app_lib.processes.started` excludes failed instantiations. ([#20672](https://github.com/Altinn/altinn-studio/issues/20672))
+- `altinn.app_lib.processes.ended` and `altinn.app_lib.processes.duration` record process completions and durations again. `altinn.app_lib.processes.started` now counts a process only after its start is saved successfully. ([#20672](https://github.com/Altinn/altinn-studio/issues/20672))
 - `altinn.app_lib.data.patched` counts each form data patch request once and records `error.type` for failures. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
-- Searching traces by `altinn.instance.guid` now finds requests for that instance. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
+- Request spans now include `altinn.instance.guid`, so searching traces by instance also finds requests for that instance. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 
 ### Removed
 
