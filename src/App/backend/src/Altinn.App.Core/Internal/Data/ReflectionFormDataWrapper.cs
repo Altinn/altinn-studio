@@ -164,12 +164,6 @@ internal class ReflectionFormDataWrapper : IFormDataWrapper
         ObjectUtils.InitializeAltinnRowId(_dataModel);
     }
 
-    /// <inheritdoc />
-    public void PrepareModelForXmlStorage()
-    {
-        ObjectUtils.PrepareModelForXmlStorage(_dataModel);
-    }
-
     private static object? GetModelDataRecursive(string[] keys, int index, object currentModel)
     {
         if (index == keys.Length)

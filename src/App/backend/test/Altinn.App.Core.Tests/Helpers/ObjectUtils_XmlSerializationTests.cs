@@ -4,6 +4,8 @@ using System.Text.Json.Serialization;
 using System.Xml.Serialization;
 using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Helpers.Serialization;
+using Altinn.App.Core.Internal.AppModel;
+using Altinn.Platform.Storage.Interface.Models;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.Extensions.Logging;
@@ -616,5 +618,39 @@ public class ObjectUtils_XmlSerializationTests(ITestOutputHelper _output)
 
         model.Element.Should().Be("edited");
         model.Should().BeEquivalentTo(roundTripped);
+    }
+
+    [Theory]
+    [InlineData("application/xml", null, "application/xml")]
+    [InlineData("application/json", null, "application/json")]
+    [InlineData("application/xml", "application/json", "application/json")]
+    [InlineData("application/json", "application/xml", "application/xml")]
+    public void SerializeToStorage_PreparesModelOnlyWhenStoredAsXml(
+        string allowedContentType,
+        string? dataElementContentType,
+        string expectedContentType
+    )
+    {
+        var appModel = new Mock<IAppModel>();
+        appModel.Setup(a => a.GetModelType(typeof(WithInitializer).FullName!)).Returns(typeof(WithInitializer));
+        var dataType = new DataType
+        {
+            Id = "model",
+            AllowedContentTypes = [allowedContentType],
+            AppLogic = new ApplicationLogic { ClassRef = typeof(WithInitializer).FullName },
+        };
+        var dataElement = dataElementContentType is null
+            ? null
+            : new DataElement { Id = Guid.NewGuid().ToString(), ContentType = dataElementContentType };
+        var model = new WithInitializer { Status = "draft" };
+
+        var (_, contentType) = new ModelSerializationService(appModel.Object).SerializeToStorage(
+            model,
+            dataType,
+            dataElement
+        );
+
+        contentType.Should().Be(expectedContentType);
+        model.Status.Should().Be(expectedContentType == "application/xml" ? "new" : "draft");
     }
 }
