@@ -143,4 +143,62 @@ public class TelemetryEventTests
             Assert.Equal("Altinn.App.Diagnostics." + category, log.CategoryName);
         }
     }
+
+    [Fact]
+    public async Task Failure_logs_export_the_exception_and_span_attribute_names()
+    {
+        List<LogRecord> exported = [];
+        await using var app = AppBuilder.Build(registerCustomAppServices: services =>
+            services.ConfigureOpenTelemetryLoggerProvider(builder => builder.AddInMemoryExporter(exported))
+        );
+        var logger = app.Services.GetRequiredService<ILogger<TelemetryEventTests>>();
+        var instanceGuid = Guid.NewGuid();
+        var exception = new InvalidOperationException("outer", new TimeoutException("inner"));
+
+        logger.LogError(exception, "Could not complete instance {altinn.instance.guid}", instanceGuid);
+
+        var log = Assert.Single(exported, r => r.CategoryName == typeof(TelemetryEventTests).FullName);
+        Assert.Same(exception, log.Exception);
+        Assert.Equal(instanceGuid, log.Attributes!.ToDictionary()["altinn.instance.guid"]);
+    }
+
+    [Fact]
+    public async Task Process_change_log_has_task_types_and_iso_timestamps_and_leaves_out_missing_values()
+    {
+        List<LogRecord> exported = [];
+        await using var app = AppBuilder.Build(
+            configData: [new("Logging:LogLevel:Altinn.App.Diagnostics.Process", "Information")],
+            registerCustomAppServices: services =>
+                services.ConfigureOpenTelemetryLoggerProvider(builder => builder.AddInMemoryExporter(exported))
+        );
+        var telemetry = app.Services.GetRequiredService<Telemetry>();
+        var started = new DateTime(2026, 12, 21, 10, 11, 12, DateTimeKind.Utc);
+        telemetry.SetProcessChangeResult(
+            null,
+            new ProcessChangeResult
+            {
+                Success = true,
+                ProcessStateChange = new()
+                {
+                    OldProcessState = new ProcessState
+                    {
+                        Started = started,
+                        CurrentTask = new ProcessElementInfo { ElementId = "Task_1", AltinnTaskType = "data" },
+                    },
+                    NewProcessState = new ProcessState
+                    {
+                        Started = started,
+                        CurrentTask = new ProcessElementInfo { ElementId = "Task_2", AltinnTaskType = "signing" },
+                    },
+                },
+            }
+        );
+
+        var log = Assert.Single(exported, r => r.EventId.Name == "altinn.process.change");
+        var attributes = log.Attributes!.ToDictionary();
+        Assert.Equal("data", attributes["altinn.process.from.task.type"]);
+        Assert.Equal("signing", attributes["altinn.process.to.task.type"]);
+        Assert.Equal("2026-12-21T10:11:12.0000000Z", attributes["altinn.process.from.started"]);
+        Assert.False(attributes.ContainsKey("altinn.process.from.ended"));
+    }
 }
