@@ -21,6 +21,7 @@ on:
       artifact-name:
         required: true
         type: string
+      # key=value pairs for Helm's --set, separated by commas, spaces or line breaks.
       helm-set-arguments:
         required: false
         type: string
@@ -64,10 +65,12 @@ jobs:
           mkdir "${CHART}-rendered"
 
           arguments=()
-          IFS=',' read -ra setargs <<< "${SET_ARGUMENTS}"
-          for setarg in "${setargs[@]}"; do
+          set -f
+          # shellcheck disable=SC2086 # split the list into arguments
+          for setarg in ${SET_ARGUMENTS//,/ }; do
             arguments+=(--set "${setarg}")
           done
+          set +f
 
           helm template "charts/${CHART}" "${arguments[@]}" > "${CHART}-rendered/helm-release.yaml"
 
