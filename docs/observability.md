@@ -276,7 +276,8 @@ limits how many new series it accepts per hour and per day, and everything we st
 
 - Logs are structured and go through the OpenTelemetry log bridge, so each record carries the trace and span ID of the
   work it belongs to.
-- The message is a constant text. Values go in attributes, with the same names as on spans.
+- The message is a constant text. Values go in attributes, with the same names as on spans. In .NET, a log template's
+  placeholders are those names, such as `{altinn.instance.guid}`.
 - ERROR means a unit of work failed, or something needs a person to act. WARN means the service handled something
   that someone should look at, such as a dependency that needed a retry. By default, INFO and DEBUG are for the
   console and local work.
@@ -303,6 +304,8 @@ usernames, may be on spans and logs. Their values grow with use, so they never g
 - Record a URL without its query string, fragment and user info. When a URL's path can carry a secret or a national
   identity number, record its route template instead, or redact it.
 - To describe a payload, record its size, type or count, not its content.
+- A failure is logged with its exception, message included, so our own exception messages follow these rules too.
+  Keep a response body or other payload on a property of the exception, not in its message.
 - The service that emits telemetry is responsible for keeping these out of it.
 
 ## The pipeline's contract
@@ -318,6 +321,8 @@ section.
   where the collectors may not read pods, the deployment sets the pod's metadata in `OTEL_RESOURCE_ATTRIBUTES`
   instead, as pdf3's does.
 - The router drops logs below WARN unless an [exception](#exceptions) applies.
+- On the apps' route, the gateway copies a log record's event name to `altinn.event.name`, since the Azure Monitor
+  exporter drops the event name.
 - The router drops the `http.client.*` data points of a service's own exports to the router.
 - The gateway keeps only the metrics in its allowlist: our own (`altinn.*`), and the semantic conventions'
   namespaces that our dashboards and alerts read, such as `http.*`, `signalr.server.*` and `cicd.*`. It drops the
@@ -420,4 +425,4 @@ The team decides in review.
 | ------------------- | --------------------------------------------- | --------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
 | observability-proxy | Metrics over OTLP, named `altinn.<service>.…` | vmagent scrapes its metrics every 30 s, under Prometheus names, and writes them directly to storage | OTLP from the proxy goes through the proxy itself, so a broken proxy would hide its own metrics |
 | load balancer       | A service emits its own metrics               | The Studio gateway makes its `http.server.request.duration` from its spans                          | nginx's OpenTelemetry module exports traces, not metrics                                        |
-| v9 apps             | Services export only WARN and above           | Apps can opt into INFO logs                                                                         | Service owners can investigate selected events without collecting every INFO log                |
+| v9 apps             | Services export only WARN and above           | Apps can opt into INFO logs from the libraries' `Altinn.App.Diagnostics.*` categories               | Service owners can investigate selected events without collecting every INFO log                |
