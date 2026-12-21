@@ -555,7 +555,7 @@ public class WorkflowEngineCallbackController : ControllerBase
     // A service-owner 403 reads as a platform failure but is usually a policy gap. It is logged and tagged separately so
     // ops can tell a policy change from a redrive. The app's own metadata names the app, because route values are
     // caller-supplied.
-    // The exception, or the reason a failure without one was given, says what went wrong.
+    // The reason code and message say what failed, and the exception, when there is one, why.
     private void LogCommandFailure(
         FailedWorkflowEngineCommandResult failed,
         string commandKey,
@@ -565,20 +565,13 @@ public class WorkflowEngineCallbackController : ControllerBase
     {
         const string Message =
             "Workflow command {altinn.process.callback.command} failed in task {altinn.process.task.id} of instance {altinn.instance.owner.party.id}/{altinn.instance.guid}";
-        if (failed.Exception is { } exception)
+        // The engine runs a retryable failure again, so only a permanent one is an error.
+        LogLevel level = failed.NonRetryable ? LogLevel.Error : LogLevel.Warning;
+        if (failed.ReasonCode is { } reasonCode)
         {
-            _logger.LogError(
-                exception,
-                Message,
-                commandKey,
-                taskId,
-                instanceId.InstanceOwnerPartyId,
-                instanceId.InstanceGuid
-            );
-        }
-        else if (failed.ReasonCode is { } reasonCode)
-        {
-            _logger.LogError(
+            _logger.Log(
+                level,
+                failed.Exception,
                 Message + " with {error.type}: {error.message}",
                 commandKey,
                 taskId,
@@ -590,7 +583,9 @@ public class WorkflowEngineCallbackController : ControllerBase
         }
         else
         {
-            _logger.LogError(
+            _logger.Log(
+                level,
+                failed.Exception,
                 Message + ": {error.message}",
                 commandKey,
                 taskId,

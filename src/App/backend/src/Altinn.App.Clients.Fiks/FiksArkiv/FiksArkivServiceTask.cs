@@ -76,10 +76,6 @@ internal sealed class FiksArkivServiceTask : IServiceTask
         Guid sendersReference = context.StepId;
         if (sendersReference == Guid.Empty)
         {
-            _logger.LogError(
-                "FiksArkivServiceTask cannot send to the archive: the workflow engine did not supply a step id, so "
-                    + "there is no retry-stable Fiks client message ID to send with."
-            );
             return ServiceTaskResult.FailedPermanent(
                 "The workflow engine did not supply a step id, so there is no retry-stable Fiks client message ID to send with."
             );
@@ -123,10 +119,10 @@ internal sealed class FiksArkivServiceTask : IServiceTask
         {
             // Never the end of the task: it is not known whether the shipment left, so the reply address must
             // stay open for the answer a departed shipment would get.
-            _logger.LogWarning(e, "Sending to Fiks Arkiv was cut off before it finished");
             return ServiceTaskResult.FailedRetryable(
                 "Sending the archive record was cut off at this attempt's execution deadline before Fiks IO "
-                    + $"answered, so it is not known whether the shipment left: {e.Message}"
+                    + $"answered, so it is not known whether the shipment left: {e.Message}",
+                e
             );
         }
         catch (Exception e) when (FiksIOSendFailure.IsCredentialsRefused(e))
@@ -135,13 +131,10 @@ internal sealed class FiksArkivServiceTask : IServiceTask
             // failure rather than the end of the task, deliberately: the reply address stays open, so an operator
             // who fixes the credentials and resumes re-runs the send with the same address, and its answers
             // arrive as usual.
-            _logger.LogError(
-                e,
-                "The archive record can not be sent: Fiks IO refused the app's integration credentials"
-            );
             return ServiceTaskResult.FailedPermanent(
                 "The archive record can not be sent: Fiks IO refused the app's integration credentials. "
-                    + $"Retrying cannot succeed; fix the credentials and resume the workflow. {e.Message}"
+                    + $"Retrying cannot succeed; fix the credentials and resume the workflow. {e.Message}",
+                e
             );
         }
         catch (Exception e) when (FiksIOSendFailure.IsRecipientNotFound(e))
@@ -156,9 +149,8 @@ internal sealed class FiksArkivServiceTask : IServiceTask
         catch (Exception e)
         {
             // Transient or unknown: retried, and a retry budget that runs out fails the task — never the
-            // errorHandling path, which is reserved for an archiving that cannot succeed. Retried, so a warning.
-            _logger.LogWarning(e, "Sending to Fiks Arkiv failed and will be retried");
-            return ServiceTaskResult.FailedRetryable(e.Message);
+            // errorHandling path, which is reserved for an archiving that cannot succeed.
+            return ServiceTaskResult.FailedRetryable(e.Message, e);
         }
     }
 
@@ -177,11 +169,12 @@ internal sealed class FiksArkivServiceTask : IServiceTask
 
     private async Task<ServiceTaskReplyResult> HandleArchiveReply(StageContext context, ServiceTaskReply reply)
     {
-        if (ReadForwardedMessage(reply) is not { } message)
+        if (ReadForwardedMessage(reply, out Exception? readError) is not { } message)
         {
             return ServiceTaskResult.FailedPermanent(
                 $"The message delivered under id '{reply.IdempotencyKey}' could not be read as a Fiks Arkiv "
-                    + "message. Delivering it again produces the same result; manual follow-up is required."
+                    + "message. Delivering it again produces the same result; manual follow-up is required.",
+                readError
             );
         }
 
@@ -246,18 +239,10 @@ internal sealed class FiksArkivServiceTask : IServiceTask
         }
         catch (Exception e)
         {
-            // Retried, so a warning.
-            _logger.LogWarning(
-                e,
-                "The app's IFiksArkivMessageHandler failed on Fiks Arkiv message "
-                    + "{altinn.fiks.message.type}:{messaging.message.id} and will be retried",
-                message.MessageType,
-                message.MessageId
-            );
-
             return ServiceTaskResult.FailedRetryable(
                 $"The app's {nameof(IFiksArkivMessageHandler)} failed on Fiks Arkiv message {message.MessageId}, "
-                    + $"so the archive's answer has not been fully handled: {e.Message}"
+                    + $"so the archive's answer has not been fully handled: {e.Message}",
+                e
             );
         }
     }
@@ -291,14 +276,6 @@ internal sealed class FiksArkivServiceTask : IServiceTask
         {
             // A failure rather than warn-and-advance: the confirmation record is the artifact this task exists to
             // produce.
-            _logger.LogError(
-                "No readable receipt payload found in Fiks Arkiv message "
-                    + "{altinn.fiks.message.type}:{messaging.message.id} with {altinn.fiks.message.payloads.count} payload(s)",
-                message.MessageType,
-                message.MessageId,
-                message.Payloads.Count
-            );
-
             return ServiceTaskResult.FailedPermanent(
                 $"The archive sent its receipt (message {message.MessageId}) but it could not be read as an "
                     + "archive receipt, so there is no confirmation record to store. The record is most likely "
@@ -342,8 +319,9 @@ internal sealed class FiksArkivServiceTask : IServiceTask
     }
 
     /// <summary>The body is verified round-tripped but originated outside, so it is read defensively.</summary>
-    private FiksArkivReceivedMessage? ReadForwardedMessage(ServiceTaskReply reply)
+    private FiksArkivReceivedMessage? ReadForwardedMessage(ServiceTaskReply reply, out Exception? error)
     {
+        error = null;
         StoredFiksArkivMessage? stored;
         try
         {
@@ -351,11 +329,7 @@ internal sealed class FiksArkivServiceTask : IServiceTask
         }
         catch (Exception e)
         {
-            _logger.LogError(
-                e,
-                "Error deserializing the Fiks Arkiv message delivered under id {messaging.message.id}",
-                reply.IdempotencyKey
-            );
+            error = e;
             return null;
         }
 

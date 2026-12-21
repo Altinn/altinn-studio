@@ -2156,16 +2156,19 @@ namespace Altinn.App.Core.Features.Process
     public sealed class FailedHandlerResult : Altinn.App.Core.Features.Process.HandlerResult, System.IEquatable<Altinn.App.Core.Features.Process.FailedHandlerResult>
     {
         public string ErrorMessage { get; }
+        public System.Exception? Exception { get; }
         public Altinn.App.Core.Features.Process.FailureKind Kind { get; }
     }
     public sealed class FailedServiceTaskResult : Altinn.App.Core.Features.Process.ServiceTaskResult, System.IEquatable<Altinn.App.Core.Features.Process.FailedServiceTaskResult>
     {
         public string ErrorMessage { get; }
+        public System.Exception? Exception { get; }
         public Altinn.App.Core.Features.Process.FailureKind Kind { get; }
     }
     public sealed class FailedStageResult : Altinn.App.Core.Features.Process.StageResult, System.IEquatable<Altinn.App.Core.Features.Process.FailedStageResult>
     {
         public string ErrorMessage { get; }
+        public System.Exception? Exception { get; }
         public Altinn.App.Core.Features.Process.FailureKind Kind { get; }
     }
     public enum FailureKind
@@ -2175,8 +2178,8 @@ namespace Altinn.App.Core.Features.Process
     }
     public abstract class HandlerResult : System.IEquatable<Altinn.App.Core.Features.Process.HandlerResult>
     {
-        public static Altinn.App.Core.Features.Process.HandlerResult FailedPermanent(string errorMessage) { }
-        public static Altinn.App.Core.Features.Process.HandlerResult FailedRetryable(string errorMessage) { }
+        public static Altinn.App.Core.Features.Process.HandlerResult FailedPermanent(string errorMessage, System.Exception? exception = null) { }
+        public static Altinn.App.Core.Features.Process.HandlerResult FailedRetryable(string errorMessage, System.Exception? exception = null) { }
         public static Altinn.App.Core.Features.Process.HandlerResult Success() { }
     }
     public interface IOnProcessEndedHandler : Altinn.App.Core.Features.Process.IProcessStepConfigurable
@@ -2329,16 +2332,16 @@ namespace Altinn.App.Core.Features.Process
         public static Altinn.App.Core.Features.Process.ServiceTaskReplyResult Completed() { }
         public static Altinn.App.Core.Features.Process.ServiceTaskReplyResult Defer(System.TimeSpan delay, string? reason = null) { }
         public static Altinn.App.Core.Features.Process.ServiceTaskReplyResult EndTask(string? action = null) { }
-        public static Altinn.App.Core.Features.Process.ServiceTaskReplyResult FailedPermanent(string errorMessage) { }
-        public static Altinn.App.Core.Features.Process.ServiceTaskReplyResult FailedRetryable(string errorMessage) { }
+        public static Altinn.App.Core.Features.Process.ServiceTaskReplyResult FailedPermanent(string errorMessage, System.Exception? exception = null) { }
+        public static Altinn.App.Core.Features.Process.ServiceTaskReplyResult FailedRetryable(string errorMessage, System.Exception? exception = null) { }
     }
     public abstract class ServiceTaskResult : Altinn.App.Core.Features.Process.ServiceTaskReplyResult, System.IEquatable<Altinn.App.Core.Features.Process.ServiceTaskResult>
     {
         public new static Altinn.App.Core.Features.Process.ServiceTaskResult Completed() { }
         public new static Altinn.App.Core.Features.Process.ServiceTaskResult Defer(System.TimeSpan delay, string? reason = null) { }
         public new static Altinn.App.Core.Features.Process.ServiceTaskResult EndTask(string? action = null) { }
-        public new static Altinn.App.Core.Features.Process.ServiceTaskResult FailedPermanent(string errorMessage) { }
-        public new static Altinn.App.Core.Features.Process.ServiceTaskResult FailedRetryable(string errorMessage) { }
+        public new static Altinn.App.Core.Features.Process.ServiceTaskResult FailedPermanent(string errorMessage, System.Exception? exception = null) { }
+        public new static Altinn.App.Core.Features.Process.ServiceTaskResult FailedRetryable(string errorMessage, System.Exception? exception = null) { }
     }
     public sealed class StageAttempt : System.IEquatable<Altinn.App.Core.Features.Process.StageAttempt>
     {
@@ -2361,8 +2364,8 @@ namespace Altinn.App.Core.Features.Process
     {
         public static Altinn.App.Core.Features.Process.StageResult Completed() { }
         public static Altinn.App.Core.Features.Process.StageResult Defer(System.TimeSpan delay, string? reason = null) { }
-        public static Altinn.App.Core.Features.Process.StageResult FailedPermanent(string errorMessage) { }
-        public static Altinn.App.Core.Features.Process.StageResult FailedRetryable(string errorMessage) { }
+        public static Altinn.App.Core.Features.Process.StageResult FailedPermanent(string errorMessage, System.Exception? exception = null) { }
+        public static Altinn.App.Core.Features.Process.StageResult FailedRetryable(string errorMessage, System.Exception? exception = null) { }
     }
     public sealed class StageWait : System.IEquatable<Altinn.App.Core.Features.Process.StageWait>
     {

@@ -2121,14 +2121,16 @@ public class WorkflowEngineCallbackControllerTests
         Assert.Empty(storedData);
     }
 
-    [Fact]
-    public async Task ExecuteCommand_WhenDurableServiceTaskFails_LeavesProcessingOwnedAndDoesNotSave()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExecuteCommand_WhenDurableServiceTaskFails_LeavesProcessingOwnedAndDoesNotSave(bool permanent)
     {
         await using ControllerSetup setup = CreateSetup(
             services =>
             {
                 services.Services.AddTelemetrySink();
-                services.Services.AddSingleton<IServiceTask>(new FailingServiceTask());
+                services.Services.AddSingleton<IServiceTask>(new FailingServiceTask(permanent));
                 services.Services.AddSingleton<IWorkflowEngineCommand>(serviceProvider => new ExecuteServiceTask(
                     serviceProvider.GetRequiredService<AppImplementationFactory>(),
                     new MailboxDeliveryEnvelope(
@@ -2154,7 +2156,10 @@ public class WorkflowEngineCallbackControllerTests
         IActionResult result = await setup.Execute(ExecuteServiceTask.Key, Guid.NewGuid(), payload);
 
         var error = Assert.IsType<ObjectResult>(result);
-        Assert.Equal(StatusCodes.Status500InternalServerError, error.StatusCode);
+        Assert.Equal(
+            permanent ? StatusCodes.Status422UnprocessableEntity : StatusCodes.Status500InternalServerError,
+            error.StatusCode
+        );
         Assert.Contains(
             FailingServiceTask.Failure,
             Assert.IsType<ProblemDetails>(error.Value).Detail,
@@ -2165,7 +2170,11 @@ public class WorkflowEngineCallbackControllerTests
         Assert.Equal("workflow_command_failed", callback.GetTagItem("error.type"));
         Assert.Empty(callback.Events);
         Assert.DoesNotContain(FailingServiceTask.Failure, callback.StatusDescription, StringComparison.Ordinal);
-        var failure = Assert.Single(setup.ServiceProvider.Logs, log => log.LogLevel == LogLevel.Error);
+        // Logged once: as an error when no retry can fix it, and as a warning when the engine runs it again. The
+        // task need not log the exception it returns.
+        var failure = Assert.Single(setup.ServiceProvider.Logs, log => log.LogLevel >= LogLevel.Warning);
+        Assert.Equal(permanent ? LogLevel.Error : LogLevel.Warning, failure.LogLevel);
+        Assert.Same(permanent ? FailingServiceTask.Cause : null, failure.Exception);
         Assert.Equal(callback.TraceId, failure.TraceId);
         Assert.Equal(callback.SpanId, failure.SpanId);
         Assert.Contains(FailingServiceTask.Failure, failure.FormattedMessage, StringComparison.Ordinal);
@@ -2603,17 +2612,22 @@ public class WorkflowEngineCallbackControllerTests
         }
     }
 
-    private sealed class FailingServiceTask : IServiceTask
+    private sealed class FailingServiceTask(bool permanent = false) : IServiceTask
     {
         public const string ServiceTaskType = "FailDurableServiceTaskForCallbackTest";
         public const string Failure = "Expected failure";
+        public static readonly InvalidOperationException Cause = new("The cause of the expected failure");
 
         public string Type => ServiceTaskType;
 
         public void DefineExecute(PipelineBuilder.ServiceTask pipeline) => pipeline.Stage(Execute);
 
         public Task<ServiceTaskResult> Execute(StageContext context) =>
-            Task.FromResult(ServiceTaskResult.FailedRetryable(Failure));
+            Task.FromResult(
+                permanent
+                    ? ServiceTaskResult.FailedPermanent(Failure, Cause)
+                    : ServiceTaskResult.FailedRetryable(Failure)
+            );
     }
 
     private sealed class StageEndedProcessCommand(DateTime ended) : IUnitOfWorkCommand
