@@ -19,7 +19,7 @@
 [basic/workflow-engine-failure] [INFO] IProcessTask.End
 [basic/workflow-engine-failure] [INFO] ### Response: Process.NextElement - ObjectResult, StatusCode: 500
 fail: Altinn.App.Api.Controllers.WorkflowEngineCallbackController[0]
-      Workflow command ExecuteServiceTask failed in task Task_Service of instance 501337/<instanceGuid> with ServiceTaskFailedException: Service task 'failing-service' failed: Scenario service task failed permanently.
+      Callback handler failed. CommandKey: ExecuteServiceTask, Instance: 501337/<instanceGuid>, Task: Task_Service, Error: Service task 'failing-service' failed: Scenario service task failed permanently., ExceptionType: ServiceTaskFailedException
 fail: Altinn.App.Core.Internal.Process.ProcessEngine[0]
       Process action failed with a workflow failure (workflow_step_failed).
 [basic/workflow-engine-failure] [INFO] ### Request: Instances.Get - User: User/1337/501337, AuthLevel: 3, AuthMethod: BankID
