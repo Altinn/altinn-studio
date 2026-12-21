@@ -132,15 +132,17 @@ public sealed class TelemetryConfigurationTests
 
     [Theory]
     [InlineData("/api/v1/health/ready", false)]
-    [InlineData("/health", false)]
+    [InlineData("/api/v1/health", false)]
     [InlineData("/dashboard/stream", false)]
     [InlineData("/api/v1/workflows", true)]
-    public void AddTelemetry_HealthChecksAndTheDashboard_AreLeftOutOfTraces(string path, bool traced)
+    [InlineData("/api/v1/healthcare/workflows", true)]
+    [InlineData("/api/v1/ns/workflows/dashboard", true)]
+    public void AddTelemetry_TheDashboardAndOldHealthChecks_AreLeftOutOfTraces(string path, bool traced)
     {
         var context = new DefaultHttpContext();
         context.Request.Path = path;
 
-        Assert.Equal(traced, !ServiceCollectionExtensions.IsHealthCheckOrDashboard(context.Request));
+        Assert.Equal(traced, !ServiceCollectionExtensions.IsDashboardOrOldHealthCheck(context.Request));
     }
 
     [Fact]

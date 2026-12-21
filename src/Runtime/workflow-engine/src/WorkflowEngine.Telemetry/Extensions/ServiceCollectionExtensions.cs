@@ -52,7 +52,7 @@ public static class ServiceCollectionExtensions
                         InstrumentationName = Metrics.ServiceName,
                         ServiceAssembly = Metrics.ServiceAssembly,
                         DefaultServiceName = Metrics.ServiceName,
-                        ExcludeRequestFromTraces = IsHealthCheckOrDashboard,
+                        ExcludeRequestFromTraces = IsDashboardOrOldHealthCheck,
                     }
                 )
                 .WithTracing(builder =>
@@ -209,15 +209,12 @@ public static class ServiceCollectionExtensions
     }
 
     /// <summary>
-    /// Whether a request is a health check, such as <c>/api/v1/health/ready</c>, or comes from the dashboard. Neither is
-    /// the engine's work, so both stay out of traces.
+    /// Whether a request comes from the dashboard, or probes the old health paths under <c>/api/v1/health</c>. Neither
+    /// is the engine's work, so both stay out of traces. The shared setup leaves out the probes under <c>/health</c>.
     /// </summary>
-    internal static bool IsHealthCheckOrDashboard(HttpRequest request)
-    {
-        var path = request.Path.Value ?? "";
-        return path.Contains("/health", StringComparison.OrdinalIgnoreCase)
-            || path.Contains("/dashboard", StringComparison.OrdinalIgnoreCase);
-    }
+    internal static bool IsDashboardOrOldHealthCheck(HttpRequest request) =>
+        request.Path.StartsWithSegments("/dashboard", StringComparison.OrdinalIgnoreCase)
+        || request.Path.StartsWithSegments("/api/v1/health", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Sets one <c>db.query.parameter.&lt;name&gt;</c> attribute per parameter, as the semantic conventions name

@@ -124,7 +124,7 @@ public partial class EngineTests
 
         // Act
         using var client = fixture.CreateEngineClient();
-        using var response = await client.GetAsync("/api/v1/health/ready", TestContext.Current.CancellationToken);
+        using var response = await client.GetAsync("/health/ready", TestContext.Current.CancellationToken);
         var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
 
         // Assert — health check should report degraded (QueueFull flag triggers DegradedMask)
