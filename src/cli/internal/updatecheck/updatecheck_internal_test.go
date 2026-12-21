@@ -186,6 +186,19 @@ func TestRun_FreshCacheDoesNotStartRefresh(t *testing.T) {
 	}
 }
 
+func TestRun_PrereleaseIsToldAboutNewerPrerelease(t *testing.T) {
+	enableEnv(t)
+	now := time.Date(2026, 7, 3, 12, 0, 0, 0, time.UTC)
+	checker, _, errBuf := newTestChecker(t, &fakeResolver{}, "v1.0.0-rc.1", now)
+	writeCache(t, checker.cachePath, cache{LastCheck: now.Add(-time.Hour), LatestVersion: "v1.0.0-rc.2"})
+
+	checker.Run(t.Context())
+
+	if out := errBuf.String(); !strings.Contains(out, "v1.0.0-rc.1 -> v1.0.0-rc.2") {
+		t.Fatalf("expected notice for newer prerelease, got %q", out)
+	}
+}
+
 func TestRun_FreshCacheSameVersionNoNotice(t *testing.T) {
 	enableEnv(t)
 	now := time.Date(2026, 7, 3, 12, 0, 0, 0, time.UTC)
