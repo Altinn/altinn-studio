@@ -48,11 +48,11 @@ internal sealed class ExternalApiService(ILogger<ExternalApiService> logger, ISe
         var externalApiClient = _externalApiFactory.GetExternalApiClient(externalApiId);
         if (externalApiClient is null)
         {
-            _logger.LogWarning("External api with id {ExternalApiId} not found", externalApiId);
+            _logger.LogWarning("External api with id {altinn.external_api.id} not found", externalApiId);
             return new ExternalApiDataResult(null, false);
         }
 
-        _logger.LogInformation("Getting data from external api with id {ExternalApiId}", externalApiId);
+        _logger.LogInformation("Getting data from external api with id {altinn.external_api.id}", externalApiId);
         var result = await externalApiClient.GetExternalApiData(instanceIdentifier, queryParams);
         return new ExternalApiDataResult(result, true);
     }

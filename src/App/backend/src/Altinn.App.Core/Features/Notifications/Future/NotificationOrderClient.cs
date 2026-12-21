@@ -10,7 +10,6 @@ namespace Altinn.App.Core.Features.Notifications.Future;
 
 internal sealed class NotificationOrderClient : INotificationOrderClient
 {
-    private readonly ILogger<NotificationOrderClient> _logger;
     private readonly HttpClient _httpClient;
     private readonly PlatformSettings _platformSettings;
     private readonly Telemetry? _telemetry;
@@ -24,7 +23,6 @@ internal sealed class NotificationOrderClient : INotificationOrderClient
         TimeProvider? timeProvider = null
     )
     {
-        _logger = logger;
         _httpClient = httpClient;
         _platformSettings = platformSettings.CurrentValue;
         _telemetry = telemetry;
@@ -119,7 +117,6 @@ internal sealed class NotificationOrderClient : INotificationOrderClient
             content,
             innerException
         );
-        _logger.LogError(ex, "Error when processing notification order.");
         return ex;
     }
 }

@@ -46,10 +46,10 @@ internal sealed class SigningDelegationService(
             }
 
             logger.LogInformation(
-                "Delegating signee rights to {PartyUuid} from {InstanceOwnerPartyUuid} for {AppResourceIdValue}",
+                "Delegating signee rights to {altinn.party.uuid} from {altinn.instance.owner.party.uuid} for instance {altinn.instance.guid}",
                 partyUuid,
                 instanceOwnerPartyUuid,
-                appResourceId.Value
+                instanceGuid
             );
 
             DelegationRequest delegationRequest = new()
@@ -74,7 +74,7 @@ internal sealed class SigningDelegationService(
             {
                 // Retrying will not change Access Management's answer about this signee, and the others can still
                 // sign. Anything else fails the step, so the workflow engine retries it.
-                logger.LogError(ex, "Failed to delegate signee rights to {PartyUuid}", partyUuid);
+                logger.LogWarning(ex, "Failed to delegate signee rights to {altinn.party.uuid}", partyUuid);
                 state.DelegationFailedReason = "Failed to delegate signee rights: " + ex.Message;
                 telemetry?.RecordDelegation(DelegationResult.Error);
             }
@@ -106,10 +106,10 @@ internal sealed class SigningDelegationService(
             {
                 Guid? partyUuid = signeeContext.Signee.GetParty().PartyUuid;
                 logger.LogInformation(
-                    "Revoking signee rights from {PartyUuid} to {AppResourceId} by {InstanceOwnerPartyUuid}",
+                    "Revoking signee rights from {altinn.party.uuid} by {altinn.instance.owner.party.uuid} for instance {altinn.instance.guid}",
                     partyUuid,
-                    appResourceId.Value,
-                    instanceOwnerPartyUuid
+                    instanceOwnerPartyUuid,
+                    instanceGuid
                 );
                 try
                 {
@@ -132,7 +132,7 @@ internal sealed class SigningDelegationService(
                 }
                 catch (Exception ex)
                 {
-                    logger.LogError(ex, "Failed to revoke signee rights");
+                    logger.LogWarning(ex, "Failed to revoke signee rights from {altinn.party.uuid}", partyUuid);
                     signeeContext.SigneeState.DelegationFailedReason = "Failed to revoke signee rights: " + ex.Message;
                     telemetry?.RecordDelegationRevoke(DelegationResult.Error);
                     success = false;

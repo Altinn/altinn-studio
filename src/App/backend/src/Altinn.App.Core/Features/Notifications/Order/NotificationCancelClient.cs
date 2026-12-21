@@ -9,7 +9,6 @@ namespace Altinn.App.Core.Features.Notifications.Order;
 
 internal sealed class NotificationCancelClient : INotificationCancelClient
 {
-    private readonly ILogger<NotificationCancelClient> _logger;
     private readonly HttpClient _httpClient;
     private readonly PlatformSettings _platformSettings;
     private readonly Telemetry? _telemetry;
@@ -21,7 +20,6 @@ internal sealed class NotificationCancelClient : INotificationCancelClient
         Telemetry? telemetry = null
     )
     {
-        _logger = logger;
         _httpClient = httpClient;
         _platformSettings = platformSettings.CurrentValue;
         _telemetry = telemetry;
@@ -91,7 +89,6 @@ internal sealed class NotificationCancelClient : INotificationCancelClient
             content,
             innerException
         );
-        _logger.LogError(ex, "Error when cancelling notification order");
         return ex;
     }
 }

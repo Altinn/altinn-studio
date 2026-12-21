@@ -32,7 +32,7 @@ internal sealed class NotificationConditionCodeValidator(
 
         if (string.IsNullOrWhiteSpace(code))
         {
-            logger.LogWarning("Notification condition code validation failed: no code provided.");
+            logger.LogWarning("Notification condition code validation failed: no code provided");
             return false;
         }
 
@@ -43,7 +43,7 @@ internal sealed class NotificationConditionCodeValidator(
         }
         catch (NotificationConditionSecretNotFoundException ex)
         {
-            logger.LogError(ex, "Cannot validate notification condition code without validation secrets.");
+            logger.LogError(ex, "Cannot validate notification condition code without validation secrets");
             activity?.Errored(ex);
             return false;
         }
@@ -58,7 +58,7 @@ internal sealed class NotificationConditionCodeValidator(
         }
         catch (Exception)
         {
-            logger.LogWarning("Notification condition code validation failed: could not read token.");
+            logger.LogWarning("Notification condition code validation failed: could not read token");
             return false;
         }
 
@@ -70,7 +70,7 @@ internal sealed class NotificationConditionCodeValidator(
         if (appCode is null)
         {
             logger.LogWarning(
-                "Notification condition code validation failed: unknown secret for instance {InstanceGuid}.",
+                "Notification condition code validation failed: unknown secret for instance {altinn.instance.guid}",
                 instanceGuid
             );
             return false;
@@ -93,7 +93,7 @@ internal sealed class NotificationConditionCodeValidator(
         if (!result.IsValid)
         {
             logger.LogWarning(
-                "Notification condition code validation failed: token is invalid for instance {InstanceGuid}.",
+                "Notification condition code validation failed: token is invalid for instance {altinn.instance.guid}",
                 instanceGuid
             );
             return false;
@@ -106,7 +106,7 @@ internal sealed class NotificationConditionCodeValidator(
         if (!jtiMatches)
         {
             logger.LogWarning(
-                "Notification condition code validation failed: token does not match instance {InstanceGuid}.",
+                "Notification condition code validation failed: token does not match instance {altinn.instance.guid}",
                 instanceGuid
             );
             return false;

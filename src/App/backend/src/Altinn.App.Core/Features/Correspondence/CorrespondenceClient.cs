@@ -86,7 +86,7 @@ internal sealed class CorrespondenceClient : ICorrespondenceClient
         CancellationToken cancellationToken = default
     )
     {
-        _logger.LogDebug("Fetching correspondence status for {CorrespondenceId}", payload.CorrespondenceId);
+        _logger.LogDebug("Fetching correspondence status for {altinn.correspondence.id}", payload.CorrespondenceId);
         using Activity? activity = _telemetry?.StartCorrespondenceStatusActivity(payload.CorrespondenceId);
 
         try
@@ -360,7 +360,7 @@ internal sealed class CorrespondenceClient : ICorrespondenceClient
         _logger.LogDebug("Fetching access token via factory");
         JwtToken accessToken = await _authenticationTokenResolver.GetAccessToken(payload.AuthenticationMethod);
 
-        _logger.LogDebug("Constructing authorized http request for target uri {TargetEndpoint}", uri);
+        _logger.LogDebug("Constructing authorized http request for {url.full}", uri);
         HttpRequestMessage request = new(method, uri) { Content = content };
 
         request.Headers.Authorization = new AuthenticationHeaderValue(AuthorizationSchemes.Bearer, accessToken);

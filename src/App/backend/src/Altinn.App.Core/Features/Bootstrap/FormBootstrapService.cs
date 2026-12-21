@@ -229,7 +229,7 @@ internal sealed class FormBootstrapService
 
             if (dataTypeDef?.AppLogic?.ClassRef is null)
             {
-                _logger.LogWarning("Data type {DataType} missing AppLogic.ClassRef, skipping", dataType);
+                _logger.LogWarning("Data type {altinn.data.type} missing AppLogic.ClassRef, skipping", dataType);
                 return (dataType, null);
             }
 
@@ -261,7 +261,7 @@ internal sealed class FormBootstrapService
 
             if (dataElement is null)
             {
-                _logger.LogDebug("No data element found for type {DataType}", dataType);
+                _logger.LogDebug("No data element found for type {altinn.data.type}", dataType);
                 return (dataType, null);
             }
 
@@ -320,7 +320,7 @@ internal sealed class FormBootstrapService
 
                 if (dataTypeDef?.AppLogic?.ClassRef is null)
                 {
-                    _logger.LogWarning("Data type {DataType} missing AppLogic.ClassRef, skipping", dataType);
+                    _logger.LogWarning("Data type {altinn.data.type} missing AppLogic.ClassRef, skipping", dataType);
                     continue;
                 }
 
@@ -352,15 +352,10 @@ internal sealed class FormBootstrapService
                     CalculationConfig = _appResources.GetCalculationConfig(dataType),
                 };
             }
-            catch (Exception ex)
+            // The default data model is required, so its failure reaches the caller, who logs it.
+            catch (Exception ex) when (!string.Equals(dataType, defaultDataType, StringComparison.OrdinalIgnoreCase))
             {
-                if (string.Equals(dataType, defaultDataType, StringComparison.OrdinalIgnoreCase))
-                {
-                    _logger.LogError(ex, "Failed to load default stateless data model for type {DataType}", dataType);
-                    throw;
-                }
-
-                _logger.LogWarning(ex, "Failed to load stateless data model for type {DataType}", dataType);
+                _logger.LogWarning(ex, "Failed to load stateless data model for type {altinn.data.type}", dataType);
             }
         }
 
@@ -433,7 +428,7 @@ internal sealed class FormBootstrapService
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "Failed to load options {OptionsId}", optionsId);
+                _logger.LogWarning(ex, "Failed to load options {altinn.options.id}", optionsId);
                 return (optionsId, null);
             }
         });
