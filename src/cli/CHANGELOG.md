@@ -21,6 +21,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
     - Shows live progress, groups changes by file and highlights blockers.
     - `--dry-run` previews changes without editing or staging files.
     - `--verbose` includes migration messages. `--json --summary` returns only the report and `exitCode`.
+- `studioctl self update` and the notice that a new version is available now offer release candidates, such as `1.0.0-rc.1`. ([#22695](https://github.com/Altinn/altinn-studio/pull/22695))
 
 ### Fixed
 
