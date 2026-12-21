@@ -286,7 +286,7 @@ public class FiksArkivSubscriberTest
             hostEnvironment: environment
         );
 
-        await fixture.FiksArkivSubscriber.IncomingMessageListener(message);
+        await fixture.FiksArkivSubscriber.IncomingMessageListener(message).WaitAsync(TimeSpan.FromSeconds(5));
 
         svarSenderMock.Verify(x => x.AckAsync(), Times.Once);
         svarSenderMock.Verify(x => x.RejectWithRequeueAsync(), Times.Never);
@@ -314,7 +314,7 @@ public class FiksArkivSubscriberTest
     }
 
     [Fact]
-    public async Task IncomingMessageListener_InProduction_RetriesTheDownloadAfterADayWithoutRequeue()
+    public async Task IncomingMessageListener_InProduction_RetriesAFailedDownloadWithoutATimeLimit()
     {
         var fakeTime = new FakeTimeProvider();
         var forwarder = RecordingForwarder(out var forwarded);

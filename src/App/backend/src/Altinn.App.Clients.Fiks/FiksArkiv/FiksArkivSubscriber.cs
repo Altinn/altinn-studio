@@ -297,7 +297,7 @@ internal sealed class FiksArkivSubscriber : BackgroundService
                 if (cancellation.IsCancellationRequested)
                     return RecordLastFailure(Delivery.Unsettled, e);
 
-                // Requeuing during an outage can exhaust the broker's delivery limit.
+                // Retry locally because each requeue counts toward Fiks IO's delivery limit.
                 TimeSpan delay = TimeSpan.FromSeconds(attempt < 5 ? 1 << attempt : 30);
                 string reason = forwardFailure?.Outcome.ToString() ?? e.GetType().Name;
                 LogRetry(
