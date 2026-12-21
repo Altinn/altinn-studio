@@ -5,9 +5,6 @@ partial class Telemetry
     // Attribute names for logs written in Altinn.App.Core/Internal.
     internal static partial class InternalLabels
     {
-        /// <summary>The .NET type of a data model, as on the serialization spans.</summary>
-        internal const string DataModelTypeName = "altinn.data.model.type";
-
         /// <summary>The code of a validation issue, such as <c>required</c>.</summary>
         internal const string ValidationIssueCode = "altinn.validation.issue.code";
 

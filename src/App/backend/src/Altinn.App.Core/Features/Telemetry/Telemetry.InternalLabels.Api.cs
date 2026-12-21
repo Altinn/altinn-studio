@@ -11,9 +11,6 @@ partial class Telemetry
         /// <summary>The route template of an endpoint, as the semantic conventions name it.</summary>
         internal const string HttpRoute = "http.route";
 
-        /// <summary>A directory on the app's file system, as the semantic conventions name it.</summary>
-        internal const string FileDirectory = "file.directory";
-
         /// <summary>
         /// What a request identified its instance owner by, such as <c>partyId</c>, <c>personNumber</c> or
         /// <c>organisationNumber</c>.
@@ -43,14 +40,5 @@ partial class Telemetry
 
         /// <summary>Whether a workflow callback is its step's final wait check, so that a deferral fails it.</summary>
         internal const string ProcessCallbackIsFinalWaitCheck = "altinn.process.callback.is_final_wait_check";
-
-        /// <summary>The ID of an external API that the app defines.</summary>
-        internal const string ExternalApiId = "altinn.external_api.id";
-
-        /// <summary>The ID of an options list, or the reference to a code list in the Altinn 3 library.</summary>
-        internal const string OptionsId = "altinn.options.id";
-
-        /// <summary>The payment provider's ID of a payment.</summary>
-        internal const string PaymentId = "altinn.payment.id";
     }
 }
