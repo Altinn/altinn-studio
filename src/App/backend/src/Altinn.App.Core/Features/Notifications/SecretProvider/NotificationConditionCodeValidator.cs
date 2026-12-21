@@ -62,7 +62,10 @@ internal sealed class NotificationConditionCodeValidator(
             return false;
         }
 
-        string? secretId = jwt.GetClaim(JwtClaimTypes.AppCode.SecretId)?.Value;
+        // GetClaim throws when the claim is missing. A token without it is signed with the first secret.
+        string? secretId = jwt.TryGetClaim(JwtClaimTypes.AppCode.SecretId, out var secretIdClaim)
+            ? secretIdClaim.Value
+            : null;
         AppCode? appCode = secretId is not null
             ? secrets.FirstOrDefault(s => s.Id == secretId)
             : secrets.FirstOrDefault();

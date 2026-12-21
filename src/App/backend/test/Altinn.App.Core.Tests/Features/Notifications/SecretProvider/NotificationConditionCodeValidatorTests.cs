@@ -18,7 +18,7 @@ public class NotificationConditionCodeValidatorTests
 
     private NotificationConditionCodeValidator CreateSut() => new(_secretProviderMock.Object, _loggerMock.Object);
 
-    private static string GenerateToken(Guid instanceGuid, string secret, string secretId, DateTime? expires = null)
+    private static string GenerateToken(Guid instanceGuid, string secret, string? secretId, DateTime? expires = null)
     {
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(secret));
         var credentials = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
@@ -26,11 +26,13 @@ public class NotificationConditionCodeValidatorTests
         return handler.CreateToken(
             new SecurityTokenDescriptor
             {
-                Claims = new Dictionary<string, object>
-                {
-                    [JwtClaimTypes.JwtId] = instanceGuid.ToString(),
-                    [JwtClaimTypes.AppCode.SecretId] = secretId,
-                },
+                Claims = secretId is null
+                    ? new Dictionary<string, object> { [JwtClaimTypes.JwtId] = instanceGuid.ToString() }
+                    : new Dictionary<string, object>
+                    {
+                        [JwtClaimTypes.JwtId] = instanceGuid.ToString(),
+                        [JwtClaimTypes.AppCode.SecretId] = secretId,
+                    },
                 Expires = expires ?? DateTime.UtcNow.AddDays(31),
                 SigningCredentials = credentials,
             }
@@ -114,6 +116,22 @@ public class NotificationConditionCodeValidatorTests
         var result = await CreateSut().ValidateCode(token, instanceGuid);
 
         Assert.False(result);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ValidateCode_TokenWithoutSecretId_IsCheckedAgainstTheFirstSecret(bool signedWithTheFirstSecret)
+    {
+        const string first = "first-secret-that-is-long-enough-for-hmac";
+        const string second = "second-secret-that-is-long-enough-for-hm";
+        var instanceGuid = Guid.NewGuid();
+        SetupSecrets(("id-1", first), ("id-2", second));
+
+        var token = GenerateToken(instanceGuid, signedWithTheFirstSecret ? first : second, secretId: null);
+        var result = await CreateSut().ValidateCode(token, instanceGuid);
+
+        Assert.Equal(signedWithTheFirstSecret, result);
     }
 
     [Fact]

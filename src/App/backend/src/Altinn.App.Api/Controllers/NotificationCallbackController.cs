@@ -46,11 +46,7 @@ public class NotificationCallbackController(
         bool isValid = await validator.ValidateCode(code, instanceGuid);
         if (isValid is false)
         {
-            logger.LogWarning(
-                "Notification callback rejected: invalid or missing code for instance {altinn.instance.owner.party.id}/{altinn.instance.guid}",
-                instanceOwnerPartyId,
-                instanceGuid
-            );
+            // The validator logs why it rejected the code.
             return Unauthorized();
         }
 
