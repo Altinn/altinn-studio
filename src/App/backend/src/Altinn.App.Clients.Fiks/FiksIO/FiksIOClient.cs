@@ -33,6 +33,7 @@ internal sealed class FiksIOClient : IFiksIOClient
     private readonly SemaphoreSlim _delivery = new(1, 1);
     private readonly SemaphoreSlim _lifecycle = new(1, 1);
     private volatile FiksIOAmqpWatcher? _watcher;
+    private FiksIOSettings? _activeSettings;
     private volatile bool _isDisposed;
 
     // Child tasks can outlive the listener. Clear the shared reference when it returns.
@@ -101,7 +102,7 @@ internal sealed class FiksIOClient : IFiksIOClient
             var client = listenerClient ?? await InitializeFiksIOClient(reuseOpenClient: true, cancellationToken);
 
             var externalResult = await client.Send(
-                request.ToMeldingRequest(listenerClient?.KontoId ?? AccountSettings.AccountId),
+                request.ToMeldingRequest(client.KontoId),
                 request.ToPayload(),
                 cancellationToken
             );
@@ -130,12 +131,13 @@ internal sealed class FiksIOClient : IFiksIOClient
 
     public async Task OnMessageReceived(Func<FiksIOReceivedMessage, Task> listener)
     {
+        ThrowIfInListener();
         await _lifecycle.WaitAsync();
         try
         {
             ObjectDisposedException.ThrowIf(_isDisposed, this);
             bool alreadySubscribed = _messageReceivedHandler is not null;
-            _messageReceivedHandler = listener; // Always update the handler
+            _messageReceivedHandler = listener;
 
             if (alreadySubscribed)
                 return;
@@ -145,34 +147,17 @@ internal sealed class FiksIOClient : IFiksIOClient
             else
                 await SubscribeToEvents(watcher);
         }
-        finally
+        catch
         {
-            _lifecycle.Release();
-        }
-    }
-
-    public async Task PauseSubscription()
-    {
-        // Reconnects only subscribe when a listener is registered. A send can open a new connection on demand
-        // without consuming anything until OnMessageReceived registers the listener again. Cleared before the
-        // lock, so a replacement that is waiting for a held reply does not subscribe once it gets past it.
-        _messageReceivedHandler = null;
-        IExternalFiksIOClient? client;
-        await _lifecycle.WaitAsync();
-        try
-        {
-            _watcher?.Retire("the subscription is pausing");
+            _messageReceivedHandler = null;
+            _watcher?.Retire("the subscription failed");
             _watcher = null;
-            client = _fiksIoClient;
-            _fiksIoClient = null;
+            throw;
         }
         finally
         {
             _lifecycle.Release();
         }
-
-        if (client is not null)
-            await RetireClient(client);
     }
 
     public async Task<bool> IsHealthy()
@@ -185,7 +170,18 @@ internal sealed class FiksIOClient : IFiksIOClient
         return watcher is not null && _fiksIoClient is { } client && await client.IsOpenAsync();
     }
 
-    public Task Reconnect() => InitializeFiksIOClient();
+    public Task Reconnect()
+    {
+        ThrowIfInListener();
+        return InitializeFiksIOClient();
+    }
+
+    // Replacing or disposing the connection waits for the running listener to finish.
+    private void ThrowIfInListener()
+    {
+        if (_listener.Value?.Client is not null)
+            throw new InvalidOperationException("Cannot change the Fiks IO subscription from its own listener.");
+    }
 
     internal async Task ReconnectIfUnhealthy()
     {
@@ -238,7 +234,7 @@ internal sealed class FiksIOClient : IFiksIOClient
     {
         ObjectDisposedException.ThrowIf(_isDisposed, this);
 
-        var fiksIOSettings = _fiksIOSettings.CurrentValue;
+        var fiksIOSettings = _fiksIOSettings.CurrentValue with { };
         var appMeta = _appMetadata.ApplicationMetadata;
 
         var apiHostUri = GetUri(fiksIOSettings.ApiHost);
@@ -293,6 +289,7 @@ internal sealed class FiksIOClient : IFiksIOClient
 
         var retired = _fiksIoClient;
         _fiksIoClient = replacement;
+        _activeSettings = fiksIOSettings;
         _watcher?.Retire(_watcher.RecoveryReason ?? "the client is reconnecting");
         try
         {
@@ -359,7 +356,10 @@ internal sealed class FiksIOClient : IFiksIOClient
         await _lifecycle.WaitAsync();
         try
         {
-            if (!_isDisposed && (failed is null || failed == _watcher))
+            bool replace = failed is null
+                ? _activeSettings is not null && _activeSettings != _fiksIOSettings.CurrentValue
+                : failed == _watcher;
+            if (!_isDisposed && replace)
                 await ReplaceClient();
         }
         catch (Exception e)
@@ -487,6 +487,7 @@ internal sealed class FiksIOClient : IFiksIOClient
 
     public async ValueTask DisposeAsync()
     {
+        ThrowIfInListener();
         await _lifecycle.WaitAsync();
         try
         {

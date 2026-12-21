@@ -26,16 +26,11 @@ public interface IFiksIOClient : IAsyncDisposable
     /// Registers a listener that must acknowledge or reject each message to receive the next.
     /// If the listener throws first, the default client requeues the message after five seconds.
     /// Each requeue counts toward the delivery limit.
+    /// The default client waits for the listener to finish before changing the connection.
+    /// Calling Reconnect, OnMessageReceived or DisposeAsync from the listener throws InvalidOperationException.
     /// </summary>
     /// <param name="listener">The event handler to register.</param>
     Task OnMessageReceived(Func<FiksIOReceivedMessage, Task> listener);
-
-    /// <summary>
-    /// Stops new calls, waits for the current listener call to finish and returns any unsettled delivery to Fiks IO.
-    /// This method must not throw.
-    /// Sending remains available. Call <see cref="OnMessageReceived"/> to subscribe again.
-    /// </summary>
-    Task PauseSubscription();
 
     /// <summary>
     /// Sends a Fiks IO message.

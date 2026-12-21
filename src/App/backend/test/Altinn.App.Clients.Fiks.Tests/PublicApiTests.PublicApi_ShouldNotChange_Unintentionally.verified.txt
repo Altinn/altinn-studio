@@ -268,7 +268,6 @@ namespace Altinn.App.Clients.Fiks.FiksIO
         Altinn.App.Clients.Fiks.FiksIO.Models.IFiksIOAccountSettings AccountSettings { get; }
         System.Threading.Tasks.Task<bool> IsHealthy();
         System.Threading.Tasks.Task OnMessageReceived(System.Func<Altinn.App.Clients.Fiks.FiksIO.Models.FiksIOReceivedMessage, System.Threading.Tasks.Task> listener);
-        System.Threading.Tasks.Task PauseSubscription();
         System.Threading.Tasks.Task Reconnect();
         System.Threading.Tasks.Task<Altinn.App.Clients.Fiks.FiksIO.Models.FiksIOMessageResponse> SendMessage(Altinn.App.Clients.Fiks.FiksIO.Models.FiksIOMessageRequest request, System.Threading.CancellationToken cancellationToken = default);
     }

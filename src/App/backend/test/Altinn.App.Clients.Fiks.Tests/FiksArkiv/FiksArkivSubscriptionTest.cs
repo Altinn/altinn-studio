@@ -195,12 +195,12 @@ public class FiksArkivSubscriptionTest : IAsyncLifetime
         await Subscriber.StartAsync(CancellationToken.None);
         await _time.ExpectDelay(5);
         const string reason =
-            "waiting to subscribe to Fiks Arkiv because signing is unavailable (InvalidOperationException)";
+            "Waiting to subscribe to Fiks Arkiv because signing is unavailable (InvalidOperationException)";
         VerifyLog(LogLevel.Warning, reason, Times.Once());
         _time.Advance(TimeSpan.FromMinutes(10));
         await _time.ExpectDelay(10);
         Assert.Empty(_subscriptions);
-        VerifyLog(LogLevel.Warning, $"Still {reason}", Times.Once());
+        VerifyLog(LogLevel.Warning, reason, Times.Exactly(2));
         _signing.Setup(x => x.GetSigningSecret()).Returns(new AppCode());
         _time.Advance(TimeSpan.FromSeconds(10));
         await _time.ExpectDelay(15);
@@ -208,126 +208,42 @@ public class FiksArkivSubscriptionTest : IAsyncLifetime
     }
 
     [Fact]
-    public async Task IdleSubscription_OnlyConsecutiveFailuresPauseConsumption()
+    public async Task Startup_RetriesBothConnectionAndSubscriptionFailuresWithBackoff()
     {
-        await Subscriber.StartAsync(CancellationToken.None);
-        foreach (
-            var status in new[]
-            {
-                HttpStatusCode.BadGateway,
-                HttpStatusCode.OK,
-                HttpStatusCode.ServiceUnavailable,
-                HttpStatusCode.ServiceUnavailable,
-            }
-        )
-        {
-            await _time.ExpectDelay(15);
-            _engine.Status = status;
-            _time.Advance(TimeSpan.FromSeconds(15));
-        }
-        await _time.ExpectDelay(5);
-        _client.Verify(x => x.DisposeAsync(), Times.Once);
-        VerifyLog(
-            LogLevel.Warning,
-            "Pausing the Fiks Arkiv subscription because workflow engine not ready (HTTP 503)",
-            Times.Once()
-        );
-    }
-
-    [Theory]
-    [InlineData(typeof(WorkflowCallbackSecretNotFoundException))]
-    [InlineData(typeof(FormatException))]
-    [InlineData(typeof(OperationCanceledException))]
-    public async Task IdleSubscription_SigningOutagePausesUntilBothSigningAndEngineRecover(Type failure)
-    {
-        await Subscriber.StartAsync(CancellationToken.None);
-        await _time.ExpectDelay(15);
-        _signing.Setup(x => x.GetSigningSecret()).Throws((Exception)Activator.CreateInstance(failure, "expired")!);
-        _time.Advance(TimeSpan.FromSeconds(15));
-        await _time.AdvanceDelay(15);
-        await _time.AdvanceDelay(5);
-        _client.Verify(x => x.DisposeAsync(), Times.Once);
-        VerifyLog(
-            LogLevel.Warning,
-            $"Pausing the Fiks Arkiv subscription because signing is unavailable ({failure.Name})",
-            Times.Once()
-        );
-        await _time.ExpectDelay(10);
-        _engine.Status = HttpStatusCode.ServiceUnavailable;
-        _signing.Setup(x => x.GetSigningSecret()).Returns(new AppCode());
-        _time.Advance(TimeSpan.FromSeconds(10));
-        await _time.ExpectDelay(20);
-        Assert.Single(_subscriptions);
-        _engine.Status = HttpStatusCode.OK;
-        _time.Advance(TimeSpan.FromSeconds(20));
-        await _time.ExpectDelay(15);
-        Assert.Equal(2, _subscriptions.Count);
-        VerifyLog(LogLevel.Information, "Resumed", Times.Once());
-    }
-
-    [Fact]
-    public async Task PausedSubscription_BacksOffAndLogsTheCurrentCauseAtMostEveryTenMinutes()
-    {
-        await Subscriber.StartAsync(CancellationToken.None);
-        await _time.ExpectDelay(15);
-        _engine.Failure = typeof(HttpRequestException);
-        _time.Advance(TimeSpan.FromSeconds(15));
-        await _time.AdvanceDelay(15);
-        await _time.AdvanceDelay(5);
-        VerifyLog(
-            LogLevel.Warning,
-            "Pausing the Fiks Arkiv subscription because workflow engine unreachable (HttpRequestException)",
-            Times.Once()
-        );
-        _engine.Failure = null;
-        _engine.Status = HttpStatusCode.BadGateway;
-        foreach (int seconds in new[] { 10, 20, 40, 60, 60, 60, 60, 60, 60, 60, 60 })
-            await _time.AdvanceDelay(seconds);
-        await _time.ExpectDelay(60);
-        VerifyLog(LogLevel.Warning, "still paused", Times.Never());
-        _time.Advance(TimeSpan.FromSeconds(60));
-        for (int i = 0; i < 9; i++)
-            await _time.AdvanceDelay(60);
-        await _time.ExpectDelay(60);
-        VerifyLog(LogLevel.Warning, "still paused because workflow engine not ready (HTTP 502)", Times.Once());
-        _time.Advance(TimeSpan.FromSeconds(60));
-        await _time.ExpectDelay(60);
-        VerifyLog(LogLevel.Warning, "still paused", Times.Exactly(2));
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Subscribe_CreationAndSubscriptionFailuresBackOffAndRetry(bool resuming)
-    {
-        if (resuming)
-        {
-            await Subscriber.StartAsync(CancellationToken.None);
-            await _time.ExpectDelay(15);
-            _engine.Status = HttpStatusCode.BadGateway;
-            _time.Advance(TimeSpan.FromSeconds(15));
-            await _time.AdvanceDelay(15);
-            await _time.ExpectDelay(5);
-        }
         _failCreation = true;
-        _engine.Status = HttpStatusCode.OK;
-        if (resuming)
-            _time.Advance(TimeSpan.FromSeconds(5));
-        else
-            await Subscriber.StartAsync(CancellationToken.None);
-        int delay = resuming ? 10 : 5;
-        await _time.ExpectDelay(delay);
+        await Subscriber.StartAsync(CancellationToken.None);
+        await _time.ExpectDelay(5);
         _failCreation = false;
         _failSubscription = true;
-        _time.Advance(TimeSpan.FromSeconds(delay));
-        await _time.ExpectDelay(delay * 2);
-        VerifyLog(LogLevel.Error, "Failed to subscribe", Times.Exactly(2));
-        VerifyLog(LogLevel.Information, "Resumed", Times.Never());
+        _time.Advance(TimeSpan.FromSeconds(5));
+        await _time.ExpectDelay(10);
         _failSubscription = false;
-        _time.Advance(TimeSpan.FromSeconds(delay * 2));
+        _time.Advance(TimeSpan.FromSeconds(10));
         await _time.ExpectDelay(15);
-        Assert.Equal(resuming ? 2 : 1, _subscriptions.Count);
-        VerifyLog(LogLevel.Information, "Resumed", resuming ? Times.Once() : Times.Never());
+
+        Assert.Single(_subscriptions);
+    }
+
+    [Fact]
+    public async Task ReadinessFailuresAfterStartup_LeaveTheReplyOnTheSameConnection()
+    {
+        await StartDelivery(ServiceTaskReplyForwardOutcome.EngineUnavailable);
+        await _time.ExpectDelay(1);
+        _engine.Status = HttpStatusCode.ServiceUnavailable;
+        for (int i = 0; i < 3; i++)
+        {
+            _time.Advance(TimeSpan.FromSeconds(15));
+            await _time.ExpectDelay(15);
+        }
+
+        _forwarder.Reset();
+        _time.Advance(TimeSpan.FromSeconds(30));
+        await WaitForDelivery();
+
+        _responder.Verify(x => x.AckAsync(), Times.Once);
+        _responder.VerifyNoOtherCalls();
+        _client.Verify(x => x.DisposeAsync(), Times.Never);
+        _fixture.HttpClientFactoryMock.Verify(x => x.CreateClient(nameof(WorkflowEngineReadiness)), Times.Once);
     }
 
     [Fact]
@@ -365,220 +281,12 @@ public class FiksArkivSubscriptionTest : IAsyncLifetime
         _time.Advance(TimeSpan.FromSeconds(15));
         await _time.ExpectDelay(5);
         VerifyLog(LogLevel.Error, "Failed to reconnect", Times.Once());
-        _failCreation = false;
         _time.Advance(TimeSpan.FromSeconds(5));
+        await _time.ExpectDelay(10);
+        _failCreation = false;
+        _time.Advance(TimeSpan.FromSeconds(10));
         await _time.ExpectDelay(15);
         Assert.Equal(2, _subscriptions.Count);
-    }
-
-    [Fact]
-    public async Task ResumedSubscription_PausesAgainOnTheNextOutage()
-    {
-        await Subscriber.StartAsync(CancellationToken.None);
-        for (int outage = 1; outage <= 2; outage++)
-        {
-            await _time.ExpectDelay(15);
-            _engine.Status = HttpStatusCode.ServiceUnavailable;
-            _time.Advance(TimeSpan.FromSeconds(15));
-            await _time.AdvanceDelay(15);
-            await _time.ExpectDelay(5);
-            _engine.Status = HttpStatusCode.OK;
-            _time.Advance(TimeSpan.FromSeconds(5));
-        }
-
-        await _time.ExpectDelay(15);
-        Assert.False(Subscriber.ExecuteTask!.IsFaulted, Subscriber.ExecuteTask.Exception?.ToString());
-        Assert.Equal(3, _subscriptions.Count);
-        VerifyLog(LogLevel.Warning, "Pausing the Fiks Arkiv subscription", Times.Exactly(2));
-    }
-
-    [Fact]
-    public async Task ResumedSubscription_RetriesAHeldReplyWithBackoff()
-    {
-        FailForwarding(ServiceTaskReplyForwardOutcome.EngineUnavailable);
-        await Subscriber.StartAsync(CancellationToken.None);
-        await _time.ExpectDelay(15);
-        _engine.Status = HttpStatusCode.ServiceUnavailable;
-        _time.Advance(TimeSpan.FromSeconds(15));
-        await _time.AdvanceDelay(15);
-        await _time.ExpectDelay(5);
-        _engine.Status = HttpStatusCode.OK;
-        _time.Advance(TimeSpan.FromSeconds(5));
-        await _time.ExpectDelay(15);
-
-        await Deliver(_address);
-        await _time.AdvanceDelay(1);
-        await _time.ExpectDelay(2);
-    }
-
-    [Fact]
-    public async Task CustomClient_PausesAndRegistersTheListenerAgainOnRecovery()
-    {
-        var client = new Mock<IFiksIOClient>();
-        client.Setup(x => x.IsHealthy()).ReturnsAsync(true);
-        await using var fixture = CustomClientFixture(client.Object);
-        var subscriber = fixture.FiksArkivSubscriber;
-        await subscriber.StartAsync(CancellationToken.None);
-        await _time.ExpectDelay(15);
-        _engine.Status = HttpStatusCode.ServiceUnavailable;
-        _time.Advance(TimeSpan.FromSeconds(15));
-        await _time.AdvanceDelay(15);
-        await _time.ExpectDelay(5);
-        client.Verify(x => x.PauseSubscription(), Times.Once);
-        _engine.Status = HttpStatusCode.OK;
-        _time.Advance(TimeSpan.FromSeconds(5));
-        await _time.ExpectDelay(15);
-        client.Verify(x => x.OnMessageReceived(It.IsAny<Func<FiksIOReceivedMessage, Task>>()), Times.Exactly(2));
-        client.Verify(x => x.Reconnect(), Times.Never);
-        await subscriber.StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
-    }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task CustomClient_FailedPauseBlocksDeliveriesAndRetriesBeforeSubscribing(bool failedSubscribe)
-    {
-        var client = new Mock<IFiksIOClient>();
-        client.Setup(x => x.IsHealthy()).ReturnsAsync(true);
-        if (failedSubscribe)
-            client
-                .SetupSequence(x => x.OnMessageReceived(It.IsAny<Func<FiksIOReceivedMessage, Task>>()))
-                .ThrowsAsync(new IOException())
-                .Returns(Task.CompletedTask);
-        client
-            .SetupSequence(x => x.PauseSubscription())
-            .ThrowsAsync(new IOException())
-            .ThrowsAsync(new IOException())
-            .Returns(Task.CompletedTask);
-        await using var fixture = CustomClientFixture(client.Object);
-        var subscriber = fixture.FiksArkivSubscriber;
-        await subscriber.StartAsync(CancellationToken.None);
-        if (!failedSubscribe)
-        {
-            await _time.ExpectDelay(15);
-            _engine.Status = HttpStatusCode.ServiceUnavailable;
-            _time.Advance(TimeSpan.FromSeconds(15));
-            await _time.AdvanceDelay(15);
-        }
-
-        await _time.AdvanceDelay(5);
-        await _time.ExpectDelay(10);
-        _engine.Status = HttpStatusCode.OK;
-        await subscriber.IncomingMessageListener(new FiksIOReceivedMessage(Message(_address)));
-        _responder.VerifyNoOtherCalls();
-        Assert.Empty(_forwarder.Invocations);
-        VerifyLog(LogLevel.Error, "Failed to pause", Times.Exactly(2));
-        _time.Advance(TimeSpan.FromSeconds(10));
-        await _time.ExpectDelay(5);
-        await subscriber.IncomingMessageListener(new FiksIOReceivedMessage(Message(_address)));
-        _responder.VerifyNoOtherCalls();
-        _time.Advance(TimeSpan.FromSeconds(5));
-        await _time.ExpectDelay(15);
-        client.Verify(x => x.PauseSubscription(), Times.Exactly(3));
-        client.Verify(x => x.OnMessageReceived(It.IsAny<Func<FiksIOReceivedMessage, Task>>()), Times.Exactly(2));
-        await subscriber.StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
-    }
-
-    [Fact]
-    public async Task CustomClient_FailedFinalAttemptKeepsDeliveriesBlockedWhilePauseRetries()
-    {
-        FailForwarding(ServiceTaskReplyForwardOutcome.EngineUnavailable);
-        var client = new Mock<IFiksIOClient>();
-        client.Setup(x => x.IsHealthy()).ReturnsAsync(true);
-        client.Setup(x => x.PauseSubscription()).ThrowsAsync(new IOException());
-        await using var fixture = CustomClientFixture(client.Object);
-        var subscriber = fixture.FiksArkivSubscriber;
-        await subscriber.StartAsync(CancellationToken.None);
-        await _time.ExpectDelay(15);
-        var held = subscriber.IncomingMessageListener(new FiksIOReceivedMessage(Message(_address)));
-        _engine.Status = HttpStatusCode.ServiceUnavailable;
-        await _time.AdvanceDelay(1);
-        await _time.AdvanceDelay(2);
-        await _time.AdvanceDelay(4);
-        await _time.AdvanceDelay(8);
-        await _time.ExpectDelay(16);
-        await _time.AdvanceDelay(15);
-        await _time.ExpectDelay(20);
-        _time.Advance(TimeSpan.FromSeconds(20));
-        await held.WaitAsync(TimeSpan.FromSeconds(5));
-        await _time.ExpectDelay(5);
-        int forwards = _forwarder.Invocations.Count;
-
-        await subscriber.IncomingMessageListener(new FiksIOReceivedMessage(Message(Guid.NewGuid())));
-
-        Assert.Equal(forwards, _forwarder.Invocations.Count);
-        _responder.Verify(x => x.AckAsync(), Times.Never);
-        await subscriber.StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
-    }
-
-    [Fact]
-    public async Task CustomClient_SettlingAnEarlierHoldDoesNotResumeAFailedSubscription()
-    {
-        FailForwarding(ServiceTaskReplyForwardOutcome.EngineUnavailable);
-        Task delivery = Task.CompletedTask;
-        var client = new Mock<IFiksIOClient>();
-        client
-            .Setup(x => x.OnMessageReceived(It.IsAny<Func<FiksIOReceivedMessage, Task>>()))
-            .Callback(
-                (Func<FiksIOReceivedMessage, Task> listener) =>
-                    delivery = listener(new FiksIOReceivedMessage(Message(_address)))
-            )
-            .ThrowsAsync(new IOException());
-        client.Setup(x => x.PauseSubscription()).ThrowsAsync(new IOException());
-        await using var fixture = CustomClientFixture(client.Object);
-        var subscriber = fixture.FiksArkivSubscriber;
-        await subscriber.StartAsync(CancellationToken.None);
-        await _time.ExpectDelay(1);
-        await _time.ExpectDelay(5);
-
-        _forwarder.Reset();
-        _time.Advance(TimeSpan.FromSeconds(1));
-        await delivery.WaitAsync(TimeSpan.FromSeconds(5));
-        await subscriber.IncomingMessageListener(new FiksIOReceivedMessage(Message(Guid.NewGuid())));
-
-        Assert.Single(_forwarder.Invocations);
-        _responder.Verify(x => x.AckAsync(), Times.Once);
-        await subscriber.StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
-    }
-
-    [Fact]
-    public async Task Pause_DoesNotStartAHoldWhenTheFirstForwardFailsWhileTheClientWaitsForIt()
-    {
-        var pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        FailForwarding(ServiceTaskReplyForwardOutcome.EngineUnavailable, pending.Task);
-        var client = new Mock<IFiksIOClient>();
-        client.Setup(x => x.IsHealthy()).ReturnsAsync(true);
-        await using var fixture = CustomClientFixture(client.Object);
-        var subscriber = fixture.FiksArkivSubscriber;
-        await subscriber.StartAsync(CancellationToken.None);
-        await _time.ExpectDelay(15);
-        var delivery = subscriber.IncomingMessageListener(new FiksIOReceivedMessage(Message(_address)));
-        client.Setup(x => x.PauseSubscription()).Callback(() => pending.SetResult()).Returns(delivery);
-
-        _engine.Status = HttpStatusCode.ServiceUnavailable;
-        _time.Advance(TimeSpan.FromSeconds(15));
-        await _time.AdvanceDelay(15);
-        await _time.ExpectDelay(5);
-        _responder.VerifyNoOtherCalls();
-        Assert.Single(_forwarder.Invocations);
-        await subscriber.StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
-    }
-
-    private TestFixture CustomClientFixture(IFiksIOClient client)
-    {
-        var fixture = TestFixture.Create(services =>
-        {
-            services.AddFiksArkiv();
-            services.AddSingleton(client);
-            services.AddSingleton(_forwarder.Object);
-            services.AddSingleton<TimeProvider>(_time);
-            services.AddSingleton(_signing.Object);
-            services.AddSingleton(_logger.Object);
-        });
-        fixture
-            .HttpClientFactoryMock.Setup(x => x.CreateClient(nameof(WorkflowEngineReadiness)))
-            .Returns(() => new HttpClient(_engine, disposeHandler: false));
-        return fixture;
     }
 
     [Theory]
@@ -682,22 +390,6 @@ public class FiksArkivSubscriptionTest : IAsyncLifetime
         _responder.VerifyNoOtherCalls();
     }
 
-    [Theory]
-    [InlineData(9, true)]
-    [InlineData(25, false)]
-    public async Task Outage_OnlyRemembersFailuresOfTheSameMessageWithinADay(int hours, bool differentMessage)
-    {
-        await StartDelivery(ServiceTaskReplyForwardOutcome.EngineUnavailable);
-        await _time.ExpectDelay(1);
-        await SignalShutdown(channel: true);
-        await WaitForDelivery();
-        _time.Advance(TimeSpan.FromHours(hours));
-
-        await AssertDeliveryRetries(differentMessage ? Guid.NewGuid() : _messageId);
-        _responder.Verify(x => x.AckAsync(), Times.Once);
-        _responder.VerifyNoOtherCalls();
-    }
-
     private async Task AssertDeliveryRetries(Guid messageId)
     {
         await Deliver(_address, messageId: messageId);
@@ -708,63 +400,41 @@ public class FiksArkivSubscriptionTest : IAsyncLifetime
     }
 
     [Fact]
-    public async Task RedeliveredReply_AfterItsEightHoursRequeue_RequeuesOnTheFirstFailure()
+    public async Task FailedRequeue_PreservesTheExpiredDeadlineAcrossRecovery()
     {
-        await ExhaustOutageHold();
-        _forwarder.Invocations.Clear();
+        _responder
+            .SetupSequence(x => x.RejectWithRequeueAsync())
+            .ThrowsAsync(new IOException())
+            .Returns(Task.CompletedTask);
+        await StartDelivery(ServiceTaskReplyForwardOutcome.EngineUnavailable);
+        await _time.ExpectDelay(1);
+        _time.Advance(TimeSpan.FromHours(8));
+        await WaitForDelivery();
+        await Watcher.Recovery!.WaitAsync(TimeSpan.FromSeconds(10));
 
         await Deliver(_address);
         await WaitForDelivery();
 
-        Assert.Single(_forwarder.Invocations);
-        _responder.Verify(x => x.RejectWithRequeueAsync(), Times.Once);
+        _responder.Verify(x => x.RejectWithRequeueAsync(), Times.Exactly(2));
         _responder.VerifyNoOtherCalls();
+        Assert.Equal(2, _forwarder.Invocations.Count);
     }
 
     [Fact]
-    public async Task Outage_EachReplyGetsItsOwnEightHours()
-    {
-        await ExhaustOutageHold();
-
-        await Deliver(_address, messageId: Guid.NewGuid());
-        await AssertRequeuedAfter(TimeSpan.FromHours(8));
-    }
-
-    [Fact]
-    public async Task RedeliveredReply_AfterLongPause_GetsEightHoursAgainForTheSameMessage()
-    {
-        await ExhaustOutageHold();
-        await _time.ExpectDelay(15);
-        _engine.Status = HttpStatusCode.ServiceUnavailable;
-        _time.Advance(TimeSpan.FromSeconds(15));
-        await _time.AdvanceDelay(15);
-        await _time.ExpectDelay(5);
-        _time.Advance(TimeSpan.FromHours(9));
-        await _time.ExpectDelay(10);
-        _engine.Status = HttpStatusCode.OK;
-        _time.Advance(TimeSpan.FromSeconds(10));
-        await _time.ExpectDelay(15);
-
-        await Deliver(_address);
-        await AssertRequeuedAfter(TimeSpan.FromHours(8));
-    }
-
-    private async Task ExhaustOutageHold()
+    public async Task AfterAnIntentionalReturn_TheSameReplyGetsAnotherEightHours()
     {
         await StartDelivery(ServiceTaskReplyForwardOutcome.EngineUnavailable);
         await _time.ExpectDelay(1);
         _time.Advance(TimeSpan.FromHours(8));
         await WaitForDelivery();
-        _responder.Invocations.Clear();
-    }
+        _responder.Verify(x => x.RejectWithRequeueAsync(), Times.Once);
 
-    private async Task AssertRequeuedAfter(TimeSpan limit)
-    {
+        await Deliver(_address);
         await _time.ExpectDelay(1);
-        _time.Advance(limit - TimeSpan.FromSeconds(1));
+        _time.Advance(TimeSpan.FromHours(8) - TimeSpan.FromSeconds(1));
         await _time.AdvanceDelay(1);
         await WaitForDelivery();
-        _responder.Verify(x => x.RejectWithRequeueAsync(), Times.Once);
+        _responder.Verify(x => x.RejectWithRequeueAsync(), Times.Exactly(2));
     }
 
     [Fact]
@@ -874,34 +544,11 @@ public class FiksArkivSubscriptionTest : IAsyncLifetime
         return listener;
     }
 
-    [Fact]
-    public async Task Outage_AfterTenMinutesStillGetsAFinalAttemptBeforePausing()
-    {
-        await StartDelivery(ServiceTaskReplyForwardOutcome.EngineUnavailable);
-        foreach (int seconds in new[] { 1, 2, 4 })
-            await _time.AdvanceDelay(seconds);
-        _engine.Status = HttpStatusCode.ServiceUnavailable;
-        await _time.ExpectDelay(8);
-        _time.Advance(TimeSpan.FromMinutes(10));
-        await _time.ExpectDelay(16);
-        await _time.ExpectDelay(15);
-        _time.Advance(TimeSpan.FromSeconds(15));
-        await _time.ExpectDelay(20);
-        _forwarder.Reset();
-        _time.Advance(TimeSpan.FromSeconds(20));
-        await WaitForDelivery();
-
-        Assert.Single(_forwarder.Invocations);
-        _responder.Verify(x => x.AckAsync(), Times.Once);
-        _responder.VerifyNoOtherCalls();
-        _client.Verify(x => x.DisposeAsync(), Times.Never);
-    }
-
     [Theory]
     [InlineData(ServiceTaskReplyForwardOutcome.EngineUnavailable, 480)]
     [InlineData(ServiceTaskReplyForwardOutcome.SigningUnavailable, 480)]
     [InlineData(null, 2)]
-    public async Task ExhaustedHold_RequeuesOnceWithoutPausingWhenReadinessIsHealthy(
+    public async Task ExhaustedHold_RequeuesOnceAndKeepsTheSubscriptionOpen(
         ServiceTaskReplyForwardOutcome? outcome,
         int minutes
     )
@@ -927,7 +574,6 @@ public class FiksArkivSubscriptionTest : IAsyncLifetime
         _time.Advance(TimeSpan.FromSeconds(15));
         Assert.True(await _fixture.FiksIOClient.IsHealthy());
         _client.Verify(x => x.DisposeAsync(), Times.Never);
-        VerifyLog(LogLevel.Warning, "Pausing", Times.Never());
     }
 
     [Theory]
@@ -965,120 +611,14 @@ public class FiksArkivSubscriptionTest : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Pause_WhenTheHoldExpiresDuringAForward_WaitsForTheFinalAttemptInsteadOfRequeueing()
-    {
-        _fixture.HostEnvironmentMock.Setup(x => x.EnvironmentName).Returns("Production");
-        await StartDelivery(null);
-        foreach (int seconds in new[] { 1, 2, 4, 8, 16, 30 })
-            await _time.AdvanceDelay(seconds);
-        await _time.ExpectDelay(30);
-        var pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        FailForwarding(null, pending.Task);
-        _engine.Status = HttpStatusCode.ServiceUnavailable;
-        _time.Advance(TimeSpan.FromSeconds(30));
-        _time.Advance(TimeSpan.FromSeconds(29));
-        pending.SetResult();
-
-        await _time.ExpectDelay(20);
-        _forwarder.Reset();
-        _time.Advance(TimeSpan.FromSeconds(20));
-        await WaitForDelivery();
-        _responder.Verify(x => x.AckAsync(), Times.Once);
-        _responder.VerifyNoOtherCalls();
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Pause_FailedFinalForwardLeavesTheReplyUnsettledAndClosesTheClient(bool reconnectFails)
-    {
-        Activity? receive = null;
-        using var listener = ListenForReceive(activity => receive = activity);
-        await StartGracePeriod(reconnectFails);
-        FailForwarding(ServiceTaskReplyForwardOutcome.SigningUnavailable);
-        int attempts = _forwarder.Invocations.Count;
-        _time.Advance(TimeSpan.FromSeconds(20));
-        await _time.ExpectDelay(5);
-
-        Assert.Equal(attempts + 1, _forwarder.Invocations.Count);
-        AssertReceiveFailures(receive, "EngineUnavailable", "SigningUnavailable");
-        _responder.VerifyNoOtherCalls();
-        _client.Verify(x => x.DisposeAsync(), Times.Once);
-        if (reconnectFails)
-            VerifyLog(
-                LogLevel.Warning,
-                "Pausing the Fiks Arkiv subscription because Fiks IO reconnect failed (IOException)",
-                Times.Once()
-            );
-    }
-
-    [Fact]
-    public async Task Pause_SuccessfulFinalForwardKeepsTheListenerAndResetsTheFailureCount()
-    {
-        await StartGracePeriod();
-        _forwarder.Reset();
-        _time.Advance(TimeSpan.FromSeconds(20));
-        await WaitForDelivery();
-        _responder.Verify(x => x.AckAsync(), Times.Once);
-        FailForwarding(ServiceTaskReplyForwardOutcome.EngineUnavailable);
-        await Deliver(_address);
-        await _time.ExpectDelay(1);
-        _forwarder.Reset();
-        _time.Advance(TimeSpan.FromSeconds(1));
-        await WaitForDelivery();
-        await _time.AdvanceDelay(15);
-        await _time.ExpectDelay(15);
-
-        _responder.Verify(x => x.AckAsync(), Times.Exactly(2));
-        _responder.VerifyNoOtherCalls();
-        _client.Verify(x => x.DisposeAsync(), Times.Never);
-        Assert.Single(_fixture.FiksIOClientFactoryMock.Invocations);
-        VerifyLog(LogLevel.Warning, "Pausing", Times.Never());
-        _time.Advance(TimeSpan.FromSeconds(15));
-        await _time.ExpectDelay(5);
-        _client.Verify(x => x.DisposeAsync(), Times.Once);
-    }
-
-    [Theory]
-    [InlineData(ServiceTaskReplyForwardOutcome.Late)]
-    [InlineData(ServiceTaskReplyForwardOutcome.Unroutable)]
-    [InlineData(ServiceTaskReplyForwardOutcome.Rejected)]
-    [InlineData(ServiceTaskReplyForwardOutcome.TooManyReplies)]
-    [InlineData(ServiceTaskReplyForwardOutcome.PayloadTooLarge)]
-    public async Task Pause_PermanentFinalVerdictIsLoggedAcknowledgedAndCancelsThePause(
-        ServiceTaskReplyForwardOutcome outcome
-    )
-    {
-        await StartGracePeriod();
-        FailForwarding(outcome);
-        _time.Advance(TimeSpan.FromSeconds(20));
-        await WaitForDelivery();
-
-        _responder.Verify(x => x.AckAsync(), Times.Once);
-        _responder.VerifyNoOtherCalls();
-        VerifyLog(LogLevel.Error, $"({outcome}) and will not be retried", Times.Once());
-        VerifyLog(LogLevel.Information, "forwarded successfully", Times.Never());
-        await _time.ExpectDelay(15);
-        _client.Verify(x => x.DisposeAsync(), Times.Never);
-    }
-
-    [Fact]
-    public async Task ShutdownDuringGrace_StopsWithoutAnnouncingAPause()
-    {
-        await StartGracePeriod();
-        await Subscriber.StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
-        _responder.VerifyNoOtherCalls();
-        VerifyLog(LogLevel.Warning, "Pausing the Fiks Arkiv subscription", Times.Never());
-    }
-
-    [Fact]
     public async Task Dispose_WaitsForTheFinalAcknowledgementBeforeClosingTheConnection()
     {
-        await StartGracePeriod();
+        await StartDelivery(ServiceTaskReplyForwardOutcome.EngineUnavailable);
+        await _time.ExpectDelay(1);
         _forwarder.Reset();
         var ack = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _responder.Setup(x => x.AckAsync()).Returns(ack.Task);
-        _time.Advance(TimeSpan.FromSeconds(20));
+        _time.Advance(TimeSpan.FromSeconds(1));
         var stopping = _fixture.FiksIOClient.DisposeAsync().AsTask();
         try
         {
@@ -1091,26 +631,6 @@ public class FiksArkivSubscriptionTest : IAsyncLifetime
         }
         await stopping.WaitAsync(TimeSpan.FromSeconds(5));
         _client.Verify(x => x.DisposeAsync(), Times.Once);
-    }
-
-    private async Task StartGracePeriod(bool reconnectFails = false)
-    {
-        await StartDelivery(ServiceTaskReplyForwardOutcome.EngineUnavailable);
-        if (!reconnectFails)
-            _engine.Status = HttpStatusCode.ServiceUnavailable;
-        await _time.AdvanceDelay(1);
-        await _time.AdvanceDelay(2);
-        await _time.AdvanceDelay(4);
-        await _time.AdvanceDelay(8);
-        await _time.ExpectDelay(16);
-        if (reconnectFails)
-        {
-            _client.Setup(x => x.IsOpenAsync()).ReturnsAsync(false);
-            _failCreation = true;
-        }
-        await _time.AdvanceDelay(15);
-        await _time.ExpectDelay(20);
-        _client.Verify(x => x.DisposeAsync(), Times.Never);
     }
 
     [Theory]
@@ -1148,7 +668,6 @@ public class FiksArkivSubscriptionTest : IAsyncLifetime
 
     [Theory]
     [InlineData("reconnect")]
-    [InlineData("pause")]
     [InlineData("dispose")]
     public async Task RetiringClient_LetsAnInFlightForwardFinishAndAcknowledgesBeforeClosing(string trigger)
     {
@@ -1174,7 +693,6 @@ public class FiksArkivSubscriptionTest : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData("pause", "the subscription is pausing")]
     [InlineData("dispose", "the client is shutting down")]
     [InlineData("cancel", "the broker cancelled the subscription")]
     public async Task RetiringClient_InterruptsTheRetryWaitAndLeavesTheReplyUnsettled(string trigger, string reason)
@@ -1189,7 +707,6 @@ public class FiksArkivSubscriptionTest : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData("pause")]
     [InlineData("reconnect")]
     [InlineData("dispose")]
     public async Task Retirement_DuringAnInFlightForwardAcknowledgesThePermanentVerdict(string trigger)
@@ -1256,7 +773,6 @@ public class FiksArkivSubscriptionTest : IAsyncLifetime
         trigger switch
         {
             "reconnect" => _fixture.FiksIOClient.Reconnect(),
-            "pause" => _fixture.FiksIOClient.PauseSubscription(),
             "dispose" => _fixture.FiksIOClient.DisposeAsync().AsTask(),
             "cancel" => CancelSubscription(),
             _ => throw new ArgumentOutOfRangeException(nameof(trigger)),
@@ -1287,20 +803,6 @@ public class FiksArkivSubscriptionTest : IAsyncLifetime
             )
             .Returns((Guid _, string _, string _, string _, CancellationToken token) => pending.Task.WaitAsync(token));
         return pending;
-    }
-
-    [Fact]
-    public async Task ConnectionLostDuringGrace_SkipsTheFinalForwardAndCompletesThePause()
-    {
-        await StartGracePeriod();
-        int attempts = _forwarder.Invocations.Count;
-        await SignalShutdown(channel: false);
-        await _time.ExpectDelay(5);
-
-        Assert.Equal(attempts, _forwarder.Invocations.Count);
-        _responder.VerifyNoOtherCalls();
-        _client.Verify(x => x.DisposeAsync(), Times.Once);
-        VerifyLog(LogLevel.Information, "the channel or connection closed", Times.Once());
     }
 
     [Fact]
