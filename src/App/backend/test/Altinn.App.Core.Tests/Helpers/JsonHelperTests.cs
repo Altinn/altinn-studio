@@ -1,7 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Altinn.App.Core.Helpers;
-using FluentAssertions;
 
 namespace Altinn.App.Core.Tests.Helpers;
 
@@ -58,7 +57,7 @@ public class JsonHelperTests
     {
         var data = new TestModel();
         var diff = await DoTest(data, (model) => false);
-        diff.Should().BeNull();
+        Assert.Null(diff);
     }
 
     [Fact]
@@ -76,7 +75,7 @@ public class JsonHelperTests
             }
         );
 
-        diff.Should().BeNull();
+        Assert.Null(diff);
     }
 
     [Fact]
@@ -93,15 +92,16 @@ public class JsonHelperTests
         );
 
         // Not sure if RecursiveTest should be null here, but apparently it does not hurt
-        diff.Should()
-            .Equal(
-                new Dictionary<string, object?>()
-                {
-                    { "RecursiveTest.IntegerTest", 0 },
-                    { "RecursiveTest.DecimalTest", 0M },
-                    { "RecursiveTest", null },
-                }
-            );
+        // Json.NET reads whole numbers as long, also for decimal properties
+        Assert.Equal(
+            new Dictionary<string, object?>()
+            {
+                { "RecursiveTest.IntegerTest", 0L },
+                { "RecursiveTest.DecimalTest", 0L },
+                { "RecursiveTest", null },
+            },
+            diff
+        );
     }
 
     [Fact]
@@ -117,8 +117,8 @@ public class JsonHelperTests
             }
         );
 
-        diff.Should().Contain("NullableIntTest", 0);
-        diff.Should().HaveCount(1);
+        Assert.Equal(0L, Assert.Contains("NullableIntTest", diff!));
+        Assert.Single(diff!);
     }
 
     [Fact]
@@ -134,8 +134,8 @@ public class JsonHelperTests
             }
         );
 
-        diff.Should().Contain("NullableIntTest", null);
-        diff.Should().HaveCount(1);
+        Assert.Null(Assert.Contains("NullableIntTest", diff!));
+        Assert.Single(diff!);
     }
 
     [Fact]
@@ -151,7 +151,7 @@ public class JsonHelperTests
             }
         );
 
-        diff.Should().Equal(new Dictionary<string, object?> { { "jsonPropertyName", "New Value" } });
+        Assert.Equal(new Dictionary<string, object?> { { "jsonPropertyName", "New Value" } }, diff);
     }
 
     [Theory]
@@ -178,16 +178,17 @@ public class JsonHelperTests
             }
         );
 
-        diff.Should()
-            .BeEquivalentTo(
-                new Dictionary<string, object?>()
-                {
-                    { "IntegerTest", value },
-                    { "NullableIntTest", value },
-                    { "RecursiveTest.IntegerTest", value },
-                    { "PrimitiveList[0]", value },
-                }
-            );
+        Assert.Equivalent(
+            new Dictionary<string, object?>()
+            {
+                { "IntegerTest", value },
+                { "NullableIntTest", value },
+                { "RecursiveTest.IntegerTest", value },
+                { "PrimitiveList[0]", value },
+            },
+            diff,
+            strict: true
+        );
     }
 
     [Theory]
@@ -235,11 +236,12 @@ public class JsonHelperTests
         // casting is weird (the current implementation of diff returns System.Numerics.BigInteger for large numbers)
         Func<object, bool> isMatch = x => (decimal?)(dynamic?)x == value;
 
-        diff.Should().ContainKey("DecimalTest").WhoseValue.Should().Match(x => isMatch(x));
-        diff.Should().ContainKey("NullableDecimalTest").WhoseValue.Should().Match(x => isMatch(x));
-        diff.Should().ContainKey("RecursiveTest.DecimalTest").WhoseValue.Should().Match(x => isMatch(x));
-        diff.Should().ContainKey("NullableListTest[0].DecimalTest").WhoseValue.Should().Match(x => isMatch(x));
-        diff.Should().ContainKey("ListTest[0].DecimalTest").WhoseValue.Should().Match(x => isMatch(x));
-        diff.Should().HaveCount(5);
+        Assert.NotNull(diff);
+        Assert.True(isMatch(Assert.Contains("DecimalTest", diff)!));
+        Assert.True(isMatch(Assert.Contains("NullableDecimalTest", diff)!));
+        Assert.True(isMatch(Assert.Contains("RecursiveTest.DecimalTest", diff)!));
+        Assert.True(isMatch(Assert.Contains("NullableListTest[0].DecimalTest", diff)!));
+        Assert.True(isMatch(Assert.Contains("ListTest[0].DecimalTest", diff)!));
+        Assert.Equal(5, diff.Count);
     }
 }

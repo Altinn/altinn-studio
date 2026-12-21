@@ -2,7 +2,6 @@ using System.Text.Json;
 using Altinn.App.Core.Constants;
 using Altinn.App.Core.Features.Maskinporten.Models;
 using Altinn.App.Core.Models;
-using FluentAssertions;
 
 namespace Altinn.App.Core.Tests.Features.Maskinporten.Models;
 
@@ -27,10 +26,10 @@ public class MaskinportenTokenResponseTest
 
         // Assert
         Assert.NotNull(tokenResponse);
-        tokenResponse.AccessToken.Should().Be(JwtToken.Parse(encodedToken.AccessToken));
-        tokenResponse.TokenType.Should().Be(AuthorizationSchemes.Bearer);
-        tokenResponse.Scope.Should().Be("anything");
-        tokenResponse.ExpiresIn.Should().Be(120);
+        Assert.Equal(JwtToken.Parse(encodedToken.AccessToken), tokenResponse.AccessToken);
+        Assert.Equal(AuthorizationSchemes.Bearer, tokenResponse.TokenType);
+        Assert.Equal("anything", tokenResponse.Scope);
+        Assert.Equal(120, tokenResponse.ExpiresIn);
     }
 
     [Fact]
@@ -49,8 +48,8 @@ public class MaskinportenTokenResponseTest
         };
 
         // Assert
-        tokenResponse.AccessToken.ToStringUnmasked().Should().Be(encodedToken.AccessToken);
-        tokenResponse.ToString().Should().NotContain(encodedToken.Components.Signature);
-        $"{tokenResponse}".Should().NotContain(encodedToken.Components.Signature);
+        Assert.Equal(encodedToken.AccessToken, tokenResponse.AccessToken.ToStringUnmasked());
+        Assert.DoesNotContain(encodedToken.Components.Signature, tokenResponse.ToString());
+        Assert.DoesNotContain(encodedToken.Components.Signature, $"{tokenResponse}");
     }
 }

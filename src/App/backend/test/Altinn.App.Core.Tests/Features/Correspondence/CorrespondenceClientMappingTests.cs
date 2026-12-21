@@ -10,7 +10,6 @@ using Altinn.App.Core.Features.Correspondence.Models;
 using Altinn.App.Core.Features.Maskinporten;
 using Altinn.App.Core.Features.Maskinporten.Models;
 using Altinn.App.Core.Models;
-using FluentAssertions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
@@ -141,81 +140,80 @@ public class CorrespondenceClientMappingTests
         var root = doc.RootElement;
         var corr = root.GetProperty("correspondence");
 
-        corr.GetProperty("resourceId").GetString().Should().Be("resource-id");
+        Assert.Equal("resource-id", corr.GetProperty("resourceId").GetString());
         // `sender` was removed in v9: the API derives it from the Resource Registry via resourceId.
-        corr.TryGetProperty("sender", out _).Should().BeFalse();
-        corr.GetProperty("sendersReference").GetString().Should().Be("senders-ref");
-        corr.GetProperty("messageSender").GetString().Should().Be("message-sender");
-        corr.GetProperty("ignoreReservation").GetBoolean().Should().BeTrue();
-        corr.GetProperty("isConfirmationNeeded").GetBoolean().Should().BeTrue();
-        corr.GetProperty("isConfidential").GetBoolean().Should().BeTrue();
-        corr.GetProperty("allowForwarding").GetBoolean().Should().BeTrue();
+        Assert.False(corr.TryGetProperty("sender", out _));
+        Assert.Equal("senders-ref", corr.GetProperty("sendersReference").GetString());
+        Assert.Equal("message-sender", corr.GetProperty("messageSender").GetString());
+        Assert.True(corr.GetProperty("ignoreReservation").GetBoolean());
+        Assert.True(corr.GetProperty("isConfirmationNeeded").GetBoolean());
+        Assert.True(corr.GetProperty("isConfidential").GetBoolean());
+        Assert.True(corr.GetProperty("allowForwarding").GetBoolean());
 
         var content = corr.GetProperty("content");
-        content.GetProperty("language").GetString().Should().Be("nb");
-        content.GetProperty("messageTitle").GetString().Should().Be("message-title");
-        content.GetProperty("messageSummary").GetString().Should().Be("message-summary");
-        content.GetProperty("messageBody").GetString().Should().Be("message-body");
+        Assert.Equal("nb", content.GetProperty("language").GetString());
+        Assert.Equal("message-title", content.GetProperty("messageTitle").GetString());
+        Assert.Equal("message-summary", content.GetProperty("messageSummary").GetString());
+        Assert.Equal("message-body", content.GetProperty("messageBody").GetString());
 
         var recipients = root.GetProperty("recipients");
-        recipients.GetArrayLength().Should().Be(2);
-        recipients[0].GetString().Should().Be(orgRecipient.ToUrnFormattedString());
-        recipients[1].GetString().Should().Be(ninRecipient.ToUrnFormattedString());
+        Assert.Equal(2, recipients.GetArrayLength());
+        Assert.Equal(orgRecipient.ToUrnFormattedString(), recipients[0].GetString());
+        Assert.Equal(ninRecipient.ToUrnFormattedString(), recipients[1].GetString());
 
-        root.GetProperty("existingAttachments")[0].GetGuid().Should().Be(existingAttachmentId);
+        Assert.Equal(existingAttachmentId, root.GetProperty("existingAttachments")[0].GetGuid());
 
         // No key configured - omitted rather than sent as null. (This request has two recipients, which
         // the API does not allow an idempotent key with.)
-        root.TryGetProperty("idempotentKey", out _).Should().BeFalse();
+        Assert.False(root.TryGetProperty("idempotentKey", out _));
 
         var propList = corr.GetProperty("propertyList");
-        propList.GetProperty("prop-key-1").GetString().Should().Be("prop-value-1");
-        propList.GetProperty("prop-key-2").GetString().Should().Be("prop-value-2");
+        Assert.Equal("prop-value-1", propList.GetProperty("prop-key-1").GetString());
+        Assert.Equal("prop-value-2", propList.GetProperty("prop-key-2").GetString());
 
         var externalRefs = corr.GetProperty("externalReferences");
-        externalRefs.GetArrayLength().Should().Be(2);
-        externalRefs[0].GetProperty("referenceType").GetString().Should().Be("AltinnAppInstance");
-        externalRefs[0].GetProperty("referenceValue").GetString().Should().Be("ref-value-1");
-        externalRefs[1].GetProperty("referenceType").GetString().Should().Be("Generic");
-        externalRefs[1].GetProperty("referenceValue").GetString().Should().Be("ref-value-2");
+        Assert.Equal(2, externalRefs.GetArrayLength());
+        Assert.Equal("AltinnAppInstance", externalRefs[0].GetProperty("referenceType").GetString());
+        Assert.Equal("ref-value-1", externalRefs[0].GetProperty("referenceValue").GetString());
+        Assert.Equal("Generic", externalRefs[1].GetProperty("referenceType").GetString());
+        Assert.Equal("ref-value-2", externalRefs[1].GetProperty("referenceValue").GetString());
 
         var replyOptions = corr.GetProperty("replyOptions");
-        replyOptions.GetArrayLength().Should().Be(2);
-        replyOptions[0].GetProperty("linkURL").GetString().Should().Be("https://example.com/1");
-        replyOptions[0].GetProperty("linkText").GetString().Should().Be("Link text 1");
-        replyOptions[1].GetProperty("linkURL").GetString().Should().Be("https://example.com/2");
-        replyOptions[1].GetProperty("linkText").GetString().Should().Be("Link text 2");
+        Assert.Equal(2, replyOptions.GetArrayLength());
+        Assert.Equal("https://example.com/1", replyOptions[0].GetProperty("linkURL").GetString());
+        Assert.Equal("Link text 1", replyOptions[0].GetProperty("linkText").GetString());
+        Assert.Equal("https://example.com/2", replyOptions[1].GetProperty("linkURL").GetString());
+        Assert.Equal("Link text 2", replyOptions[1].GetProperty("linkText").GetString());
 
         var notification = corr.GetProperty("notification");
-        notification.GetProperty("notificationTemplate").GetString().Should().Be("CustomMessage");
-        notification.GetProperty("emailSubject").GetString().Should().Be("email-subject");
-        notification.GetProperty("emailBody").GetString().Should().Be("email-body");
-        notification.GetProperty("smsBody").GetString().Should().Be("sms-body");
-        notification.GetProperty("sendReminder").GetBoolean().Should().BeTrue();
-        notification.GetProperty("reminderEmailSubject").GetString().Should().Be("reminder-email-subject");
-        notification.GetProperty("reminderEmailBody").GetString().Should().Be("reminder-email-body");
-        notification.GetProperty("reminderSmsBody").GetString().Should().Be("reminder-sms-body");
-        notification.GetProperty("notificationChannel").GetString().Should().Be("EmailPreferred");
-        notification.GetProperty("reminderNotificationChannel").GetString().Should().Be("SmsPreferred");
-        notification.GetProperty("sendersReference").GetString().Should().Be("notification-senders-ref");
+        Assert.Equal("CustomMessage", notification.GetProperty("notificationTemplate").GetString());
+        Assert.Equal("email-subject", notification.GetProperty("emailSubject").GetString());
+        Assert.Equal("email-body", notification.GetProperty("emailBody").GetString());
+        Assert.Equal("sms-body", notification.GetProperty("smsBody").GetString());
+        Assert.True(notification.GetProperty("sendReminder").GetBoolean());
+        Assert.Equal("reminder-email-subject", notification.GetProperty("reminderEmailSubject").GetString());
+        Assert.Equal("reminder-email-body", notification.GetProperty("reminderEmailBody").GetString());
+        Assert.Equal("reminder-sms-body", notification.GetProperty("reminderSmsBody").GetString());
+        Assert.Equal("EmailPreferred", notification.GetProperty("notificationChannel").GetString());
+        Assert.Equal("SmsPreferred", notification.GetProperty("reminderNotificationChannel").GetString());
+        Assert.Equal("notification-senders-ref", notification.GetProperty("sendersReference").GetString());
 
         // Every recipient must reach the wire, in order - not just the first.
         var customRecipients = notification.GetProperty("customRecipients");
-        customRecipients.GetArrayLength().Should().Be(2);
-        customRecipients[0].GetProperty("emailAddress").GetString().Should().Be("override@example.com");
-        customRecipients[0].GetProperty("mobileNumber").GetString().Should().Be("+4799999999");
-        customRecipients[1]
-            .GetProperty("organizationNumber")
-            .GetString()
-            .Should()
-            .Be(TestHelpers.GetOrganizationNumber(2).ToUrnFormattedString());
+        Assert.Equal(2, customRecipients.GetArrayLength());
+        Assert.Equal("override@example.com", customRecipients[0].GetProperty("emailAddress").GetString());
+        Assert.Equal("+4799999999", customRecipients[0].GetProperty("mobileNumber").GetString());
+        Assert.Equal(
+            TestHelpers.GetOrganizationNumber(2).ToUrnFormattedString(),
+            customRecipients[1].GetProperty("organizationNumber").GetString()
+        );
 
         // The API deprecated both of these in favor of `customRecipients`, which we now emit directly.
         // It honored only the first entry of `customNotificationRecipients`, so nothing is lost.
-        notification.TryGetProperty("customRecipient", out _).Should().BeFalse();
-        notification.TryGetProperty("customNotificationRecipients", out _).Should().BeFalse();
+        Assert.False(notification.TryGetProperty("customRecipient", out _));
+        Assert.False(notification.TryGetProperty("customNotificationRecipients", out _));
 
-        notification.GetProperty("overrideRegisteredContactInformation").GetBoolean().Should().BeTrue();
+        Assert.True(notification.GetProperty("overrideRegisteredContactInformation").GetBoolean());
     }
 
     [Fact]
@@ -257,12 +255,12 @@ public class CorrespondenceClientMappingTests
         Assert.NotNull(capturedJson);
         using var doc = JsonDocument.Parse(capturedJson);
         var notification = doc.RootElement.GetProperty("correspondence").GetProperty("notification");
-        notification.GetProperty("overrideRegisteredContactInformation").GetBoolean().Should().BeFalse();
-        notification.GetProperty("customRecipients").GetArrayLength().Should().Be(1);
+        Assert.False(notification.GetProperty("overrideRegisteredContactInformation").GetBoolean());
+        Assert.Equal(1, notification.GetProperty("customRecipients").GetArrayLength());
 
         // `idempotentKey` is a sibling of `correspondence`, not one of its properties.
-        doc.RootElement.GetProperty("idempotentKey").GetGuid().Should().Be(idempotentKey);
-        doc.RootElement.GetProperty("correspondence").TryGetProperty("idempotentKey", out _).Should().BeFalse();
+        Assert.Equal(idempotentKey, doc.RootElement.GetProperty("idempotentKey").GetGuid());
+        Assert.False(doc.RootElement.GetProperty("correspondence").TryGetProperty("idempotentKey", out _));
     }
 
     [Fact]
@@ -334,10 +332,10 @@ public class CorrespondenceClientMappingTests
         using var doc = JsonDocument.Parse(capturedInitAttachmentJson);
         var root = doc.RootElement;
 
-        root.GetProperty("resourceId").GetString().Should().Be("resource-id");
-        root.GetProperty("fileName").GetString().Should().Be("test-file.pdf");
-        root.GetProperty("sendersReference").GetString().Should().Be("my-attachment-ref");
-        root.GetProperty("isEncrypted").GetBoolean().Should().BeTrue();
+        Assert.Equal("resource-id", root.GetProperty("resourceId").GetString());
+        Assert.Equal("test-file.pdf", root.GetProperty("fileName").GetString());
+        Assert.Equal("my-attachment-ref", root.GetProperty("sendersReference").GetString());
+        Assert.True(root.GetProperty("isEncrypted").GetBoolean());
     }
 
     [Fact]
@@ -409,7 +407,7 @@ public class CorrespondenceClientMappingTests
         using var doc = JsonDocument.Parse(capturedCorrespondenceJson);
         var root = doc.RootElement;
 
-        root.GetProperty("existingAttachments")[0].GetGuid().Should().Be(returnedAttachmentId);
+        Assert.Equal(returnedAttachmentId, root.GetProperty("existingAttachments")[0].GetGuid());
     }
 
     [Fact]
@@ -463,12 +461,12 @@ public class CorrespondenceClientMappingTests
         using var doc = JsonDocument.Parse(capturedCorrespondenceJson);
 
         var existingAttachments = doc.RootElement.GetProperty("existingAttachments");
-        existingAttachments.GetArrayLength().Should().Be(2);
-        existingAttachments
-            .EnumerateArray()
-            .Select(e => e.GetGuid())
-            .Should()
-            .BeEquivalentTo([preExistingId1, preExistingId2]);
+        Assert.Equal(2, existingAttachments.GetArrayLength());
+        Assert.Equivalent(
+            new Guid[] { preExistingId1, preExistingId2 },
+            existingAttachments.EnumerateArray().Select(e => e.GetGuid()),
+            strict: true
+        );
     }
 
     [Fact]
@@ -542,12 +540,12 @@ public class CorrespondenceClientMappingTests
         using var doc = JsonDocument.Parse(capturedCorrespondenceJson);
 
         var existingAttachments = doc.RootElement.GetProperty("existingAttachments");
-        existingAttachments.GetArrayLength().Should().Be(2);
-        existingAttachments
-            .EnumerateArray()
-            .Select(e => e.GetGuid())
-            .Should()
-            .BeEquivalentTo([uploadedId, preExistingId]);
+        Assert.Equal(2, existingAttachments.GetArrayLength());
+        Assert.Equivalent(
+            new Guid[] { uploadedId, preExistingId },
+            existingAttachments.EnumerateArray().Select(e => e.GetGuid()),
+            strict: true
+        );
     }
 
     private sealed record Fixture(WebApplication App) : IAsyncDisposable

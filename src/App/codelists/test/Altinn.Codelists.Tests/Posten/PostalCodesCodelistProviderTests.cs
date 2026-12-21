@@ -10,16 +10,9 @@ public class PostalCodesCodelistProviderTests
     [Fact]
     public async Task Get()
     {
-        await using var fixture = await PostenFixture.Create(proxy: false);
-        var server = fixture.Server;
-        var baseUrl = server.Url;
-        Assert.NotNull(baseUrl);
-        var baseUri = new Uri(baseUrl);
-        var uri = new Uri(baseUri, PostenSettings.DefaultPath);
-
         var services = new ServiceCollection();
         services.AddPosten();
-        services.Configure<PostenSettings>(s => s.Url = uri.ToString());
+        services.AnswerWithRecordedRegister();
         await using var serviceProvider = services.BuildServiceProvider(
             new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true }
         );

@@ -3,7 +3,6 @@ using Altinn.App.Api.Models;
 using Altinn.App.Api.Tests.Data;
 using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Platform.Storage.Interface.Models;
-using FluentAssertions;
 using Xunit.Abstractions;
 
 namespace Altinn.App.Api.Tests.Controllers;
@@ -34,7 +33,7 @@ public sealed class DataControllerProcessStatusGuardTests : ApiTestBase
             System.Net.HttpStatusCode.Created
         );
         Guid instanceGuid = Guid.Parse(createdInstance.Id.Split('/')[1]);
-        Guid dataGuid = Guid.Parse(createdInstance.Data.Should().ContainSingle().Which.Id);
+        Guid dataGuid = Guid.Parse(Assert.Single(createdInstance.Data).Id);
         await TestData.SetProcessStatus(Org, App, InstanceOwnerPartyId, instanceGuid, ProcessStatus.Processing);
         try
         {
@@ -44,7 +43,7 @@ public sealed class DataControllerProcessStatusGuardTests : ApiTestBase
 
             await ProcessStatusProblemAssertions.AssertResponse(response, ProcessStatus.Processing);
             var storedInstance = await TestData.GetInstance(Org, App, InstanceOwnerPartyId, instanceGuid);
-            storedInstance.Data.Should().ContainSingle(element => element.Id == dataGuid.ToString());
+            Assert.Single(storedInstance.Data, element => element.Id == dataGuid.ToString());
         }
         finally
         {

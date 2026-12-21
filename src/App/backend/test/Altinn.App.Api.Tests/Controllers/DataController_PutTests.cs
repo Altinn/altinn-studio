@@ -7,7 +7,6 @@ using Altinn.App.Core.Constants;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Models;
 using Altinn.Platform.Storage.Interface.Models;
-using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
@@ -97,14 +96,12 @@ public class DataController_PutTests : ApiTestBase
         );
         // default.calculation.json sets melding.calculated-fixed-value, so the response lists the changed fields
         var changes = await VerifyStatusAndDeserialize<CalculationResult>(response, HttpStatusCode.OK);
-        changes
-            .ChangedFields.Should()
-            .ContainKey("melding.calculated-fixed-value")
-            .WhoseValue.Should()
-            .BeOfType<JsonElement>()
-            .Which.GetString()
-            .Should()
-            .Be("Hello Ola Olsen");
+        Assert.Equal(
+            "Hello Ola Olsen",
+            Assert
+                .IsType<JsonElement>(Assert.Contains("melding.calculated-fixed-value", changes.ChangedFields!))
+                .GetString()
+        );
 
         // Verify stored data
         var readDataElementResponse = await client.GetAsync($"/{org}/{app}/instances/{instanceId}/data/{dataGuid}");
@@ -112,8 +109,8 @@ public class DataController_PutTests : ApiTestBase
             readDataElementResponse,
             HttpStatusCode.OK
         );
-        readDataElementResponseParsed.Melding!.Name.Should().Be("Ola Olsen");
-        readDataElementResponseParsed.Melding.CalculatedFixedValue.Should().Be("Hello Ola Olsen");
+        Assert.Equal("Ola Olsen", readDataElementResponseParsed.Melding!.Name);
+        Assert.Equal("Hello Ola Olsen", readDataElementResponseParsed.Melding.CalculatedFixedValue);
 
         TestData.DeleteInstanceAndData(org, app, instanceId);
 
@@ -218,10 +215,10 @@ public class DataController_PutTests : ApiTestBase
             HttpStatusCode.OK
         );
         // Task start calculated the element it created, and the custom data processors have not run yet
-        firstReadDataElementResponseParsed.Melding.Should().NotBeNull();
-        firstReadDataElementResponseParsed.Melding!.CalculatedFixedValue.Should().Be("Hello ");
-        firstReadDataElementResponseParsed.Melding.Name.Should().BeNull();
-        firstReadDataElementResponseParsed.Melding.Toggle.Should().BeFalse();
+        Assert.NotNull(firstReadDataElementResponseParsed.Melding);
+        Assert.Equal("Hello ", firstReadDataElementResponseParsed.Melding!.CalculatedFixedValue);
+        Assert.Null(firstReadDataElementResponseParsed.Melding.Name);
+        Assert.False(firstReadDataElementResponseParsed.Melding.Toggle);
 
         // Update data element
         using var updateDataElementContent = new StringContent(
@@ -233,7 +230,7 @@ public class DataController_PutTests : ApiTestBase
             $"/{org}/{app}/instances/{instanceId}/data/{dataGuid}",
             updateDataElementContent
         );
-        response.Should().HaveStatusCode(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         // Verify stored data
         var readDataElementResponse = await client.GetAsync($"/{org}/{app}/instances/{instanceId}/data/{dataGuid}");
@@ -242,8 +239,8 @@ public class DataController_PutTests : ApiTestBase
             readDataElementResponse,
             HttpStatusCode.OK
         );
-        readDataElementResponseParsed.Melding!.Name.Should().Be("Ola Olsen");
-        readDataElementResponseParsed.Melding.Toggle.Should().BeTrue();
+        Assert.Equal("Ola Olsen", readDataElementResponseParsed.Melding!.Name);
+        Assert.True(readDataElementResponseParsed.Melding.Toggle);
 
         TestData.DeleteInstanceAndData(org, app, instanceId);
 
@@ -294,22 +291,29 @@ public class DataController_PutTests : ApiTestBase
 
         var responseText = await response.Content.ReadAsStringAsync();
         OutputHelper.WriteLine(responseText);
-        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         var telemetrySnapshot = await GetTelemetrySnapshot(numberOfActivities: 1, numberOfMetrics: 0);
         var responseObject = System.Text.Json.JsonSerializer.Deserialize<ProblemDetails>(responseText);
         Assert.Equal("Failed to deserialize JSON", responseObject?.Title);
         Assert.Equal(expectedDescription, responseObject?.Detail);
         Assert.Equal(StatusCodes.Status400BadRequest, responseObject?.Status);
 
-        telemetrySnapshot
-            .Activities.Should()
-            .ContainSingle(a => a.Name == "serialization.deserialize_json")
-            .Which.Events.Should()
-            .ContainSingle(e => e.Name == "exception")
-            .Which.Tags.Should()
-            .ContainSingle(t => t.Key == "exception.type")
-            .Which.Value.Should()
-            .Be("System.Text.Json.JsonException");
+        Assert.Equal(
+            "System.Text.Json.JsonException",
+            Assert
+                .Single(
+                    Assert
+                        .Single(
+                            Assert
+                                .Single(telemetrySnapshot.Activities!, a => a.Name == "serialization.deserialize_json")
+                                .Events,
+                            e => e.Name == "exception"
+                        )
+                        .Tags,
+                    t => t.Key == "exception.type"
+                )
+                .Value
+        );
 
         TestData.DeleteInstanceAndData(org, app, instanceOwnerPartyId, instanceId);
     }

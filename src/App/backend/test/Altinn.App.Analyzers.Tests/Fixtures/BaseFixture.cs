@@ -1,12 +1,8 @@
 using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
-using Buildalyzer;
-using Buildalyzer.Environment;
-using Buildalyzer.Workspaces;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
-using Microsoft.Extensions.Logging;
 using Xunit.Abstractions;
 
 namespace Altinn.App.Analyzers.Tests.Fixtures;
@@ -45,29 +41,11 @@ public abstract class BaseFixture : IDisposable
                 return;
             ProjectDir = Path.GetDirectoryName(projectFilePath);
             Assert.True(Directory.Exists(ProjectDir));
-            StringWriter log = new StringWriter();
-            var manager = new AnalyzerManager(new AnalyzerManagerOptions { LogWriter = log });
-
-            var logger = manager.LoggerFactory?.CreateLogger<AdhocWorkspace>();
             Workspace = new AdhocWorkspace();
             Workspace.WorkspaceChanged += (sender, args) => Output.WriteLine("Workspace changed: {0}", args.Kind);
             Workspace.WorkspaceFailed += (sender, args) => Output.WriteLine("Workspace failed: {0}", args.Diagnostic);
 
-            var analyzer = manager.GetProject(projectFilePath);
-            var options = new EnvironmentOptions();
-            var results = analyzer.Build(options);
-            var result =
-                results
-                    .OrderByDescending(r => !string.IsNullOrWhiteSpace(r.TargetFramework))
-                    .FirstOrDefault(r => r.Succeeded)
-                ?? results.First();
-            Assert.True(result.Succeeded, log.ToString());
-            Project = result.AddToWorkspace(Workspace, addProjectReferences: true);
-            Project = RemoveMetadataReferencesDuplicatedByProjectReferences(Project);
-            var projectId = Project.Id;
-            Assert.True(Workspace.TryApplyChanges(Project.Solution));
-            Project = Workspace.CurrentSolution.GetProject(projectId);
-            Assert.NotNull(Project);
+            Project = await ProjectLoader.Load(Workspace, projectFilePath);
 
             Assert.True(Workspace.CanApplyChange(ApplyChangesKind.AddDocument));
             Assert.True(Workspace.CanApplyChange(ApplyChangesKind.RemoveDocument));
@@ -76,8 +54,6 @@ public abstract class BaseFixture : IDisposable
 
             timer.Stop();
             output.WriteLine($"Initialized fixture - took {timer.Elapsed.TotalSeconds:0.000}s");
-            output.WriteLine("Logs:");
-            output.WriteLine(log.ToString());
         }
         catch (Exception ex)
         {
@@ -89,27 +65,6 @@ public abstract class BaseFixture : IDisposable
         {
             _lck.Release();
         }
-    }
-
-    private static Project RemoveMetadataReferencesDuplicatedByProjectReferences(Project project)
-    {
-        var referencedAssemblyNames = project
-            .ProjectReferences.Select(reference => project.Solution.GetProject(reference.ProjectId)?.AssemblyName)
-            .Where(assemblyName => !string.IsNullOrWhiteSpace(assemblyName))
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
-
-        foreach (var metadataReference in project.MetadataReferences)
-        {
-            if (
-                metadataReference is PortableExecutableReference { FilePath: { } filePath }
-                && referencedAssemblyNames.Contains(Path.GetFileNameWithoutExtension(filePath))
-            )
-            {
-                project = project.RemoveMetadataReference(metadataReference);
-            }
-        }
-
-        return project;
     }
 
     protected async Task<(

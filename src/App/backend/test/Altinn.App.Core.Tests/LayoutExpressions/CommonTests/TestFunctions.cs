@@ -10,7 +10,6 @@ using Altinn.App.Core.Models.Layout.Components;
 using Altinn.App.Core.Tests.LayoutExpressions.TestUtilities;
 using Altinn.App.Core.Tests.TestUtils;
 using Altinn.Platform.Storage.Interface.Models;
-using FluentAssertions;
 using Moq;
 using Xunit.Abstractions;
 
@@ -427,11 +426,12 @@ public class TestFunctions
 
         if (test.ExpectsFailure is not null && test.ParsingException is not null)
         {
-            test.ParsingException.Message.Should().Be(test.ExpectsFailure);
+            Assert.Equal(test.ExpectsFailure, test.ParsingException.Message);
             return;
         }
 
-        test.ParsingException.Should().BeNull("Loading of test failed");
+        // Loading of test failed
+        Assert.Null(test.ParsingException);
 
         if (test.Expression != null)
         {
@@ -480,7 +480,8 @@ public class TestFunctions
                 );
                 _output.WriteLine($"Unexpected result: {evaluationResult}");
             };
-            (await act.Should().ThrowAsync<Exception>()).WithMessage($"*{test.ExpectsFailure}*");
+            var exception = await Assert.ThrowsAnyAsync<Exception>(act);
+            Assert.Contains(test.ExpectsFailure, exception.Message, StringComparison.OrdinalIgnoreCase);
 
             return;
         }
@@ -551,9 +552,7 @@ public class TestFunctions
             .Concat(_frontendOnlyFunctionFolders)
             .OrderBy(d => d)
             .ToArray();
-        testedOrUnsupportedFolders
-            .Should()
-            .Equal(jsonTestFolders, "shared test folders must either have a backend test method or be unsupported");
+        Assert.Equal(jsonTestFolders, testedOrUnsupportedFolders);
     }
 }
 

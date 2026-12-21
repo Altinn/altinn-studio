@@ -1,6 +1,5 @@
 using System.Text.Json;
 using Altinn.App.Api.Models;
-using FluentAssertions;
 
 namespace Altinn.App.Api.Tests.Models;
 
@@ -21,21 +20,21 @@ public class JsonPatchOperationTests
     {
         var operations = JsonPatchOperation.ParseList(AllOperations);
 
-        operations
-            .Select(o => o.Op)
-            .Should()
-            .Equal(
+        Assert.Equal(
+            [
                 JsonPatchOperationType.Add,
                 JsonPatchOperationType.Remove,
                 JsonPatchOperationType.Replace,
                 JsonPatchOperationType.Test,
-                JsonPatchOperationType.Test
-            );
-        operations[0].Value!.ToJsonString().Should().Be("""{"b":1}""");
-        operations[1].Value.Should().BeNull();
-        operations[2].Value.Should().BeNull();
-        operations[3].Path.Should().Be("/f~1g/h~0i");
-        operations[4].Path.Should().BeEmpty();
+                JsonPatchOperationType.Test,
+            ],
+            operations.Select(o => o.Op)
+        );
+        Assert.Equal("""{"b":1}""", operations[0].Value!.ToJsonString());
+        Assert.Null(operations[1].Value);
+        Assert.Null(operations[2].Value);
+        Assert.Equal("/f~1g/h~0i", operations[3].Path);
+        Assert.Empty(operations[4].Path);
     }
 
     [Fact]
@@ -45,10 +44,10 @@ public class JsonPatchOperationTests
 
         var json = JsonSerializer.Serialize(operations);
 
-        json.Should()
-            .Be(
-                """[{"op":"add","path":"/a","value":{"b":1}},{"op":"remove","path":"/b"},{"op":"replace","path":"/c/0","value":null},{"op":"test","path":"/f~1g/h~0i","value":[1,2]},{"op":"test","path":"","value":{}}]"""
-            );
+        Assert.Equal(
+            """[{"op":"add","path":"/a","value":{"b":1}},{"op":"remove","path":"/b"},{"op":"replace","path":"/c/0","value":null},{"op":"test","path":"/f~1g/h~0i","value":[1,2]},{"op":"test","path":"","value":{}}]""",
+            json
+        );
     }
 
     [Fact]
@@ -58,7 +57,7 @@ public class JsonPatchOperationTests
             """[{"op":"remove","path":"/a","value":1,"from":"/b","extra":{"x":1}}]"""
         );
 
-        operations.Single().Value.Should().BeNull();
+        Assert.Null(operations.Single().Value);
     }
 
     [Theory]
@@ -103,7 +102,9 @@ public class JsonPatchOperationTests
     {
         var act = () => JsonPatchOperation.ParseList(json);
 
-        act.Should().Throw<JsonException>().WithMessage($"{expectedMessage}*");
+        var ex = Assert.ThrowsAny<JsonException>(act);
+        // The message may go on after the expected text, which may itself end in the wildcard *
+        Assert.StartsWith(expectedMessage.TrimEnd('*'), ex.Message);
     }
 
     [Fact]
@@ -111,7 +112,8 @@ public class JsonPatchOperationTests
     {
         var act = () => JsonPatchOperation.ParseList("null");
 
-        act.Should().Throw<JsonException>().WithMessage("A JSON Patch document must be an array of operations*");
+        var ex = Assert.ThrowsAny<JsonException>(act);
+        Assert.StartsWith("A JSON Patch document must be an array of operations", ex.Message);
     }
 
     [Fact]
@@ -120,13 +122,14 @@ public class JsonPatchOperationTests
         var schema = JsonPatchOperation.OpenApiSchema();
 
         var byOp = schema.OneOf!.ToDictionary(o => o.Properties!["op"].Enum!.Single()!.GetValue<string>());
-        byOp.Keys.Should().BeEquivalentTo("add", "remove", "replace", "test");
+        Assert.Equivalent(new[] { "add", "remove", "replace", "test" }, byOp.Keys, strict: true);
         foreach (var (op, operationSchema) in byOp)
         {
             var expectsValue = op is "add" or "replace" or "test";
-            operationSchema.Required.Should().Contain("op").And.Contain("path");
-            operationSchema.Required!.Contains("value").Should().Be(expectsValue, op);
-            operationSchema.Properties!.ContainsKey("value").Should().Be(expectsValue, op);
+            Assert.Contains("op", operationSchema.Required!);
+            Assert.Contains("path", operationSchema.Required!);
+            Assert.True(operationSchema.Required!.Contains("value") == expectsValue, op);
+            Assert.True(operationSchema.Properties!.ContainsKey("value") == expectsValue, op);
         }
     }
 }

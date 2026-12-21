@@ -9,7 +9,6 @@ using Altinn.App.Core.Infrastructure.Clients.Secrets;
 using Altinn.App.Core.Internal.Language;
 using Altinn.App.Tests.Common.Fixtures;
 using Altinn.Platform.Storage.Interface.Models;
-using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Moq;
@@ -86,9 +85,9 @@ public class NetsPaymentProcessorTests
         PaymentDetails result = await processor.StartPayment(instance, orderDetails, LanguageConst.Nb);
 
         // Assert
-        result.Should().NotBeNull();
-        result.PaymentId.Should().Be("12345");
-        result.RedirectUrl.Should().Be("https://payment-url.com?language=nb-NO");
+        Assert.NotNull(result);
+        Assert.Equal("12345", result.PaymentId);
+        Assert.Equal("https://payment-url.com?language=nb-NO", result.RedirectUrl);
 
         Assert.Single(_fixture.FakeHttpMessageHandler.RequestResponses);
         var request = _fixture.FakeHttpMessageHandler.RequestResponses.First();
@@ -150,9 +149,9 @@ public class NetsPaymentProcessorTests
         PaymentDetails result = await processor.StartPayment(instance, orderDetails, LanguageConst.Nb);
 
         // Assert
-        result.Should().NotBeNull();
-        result.PaymentId.Should().Be("12345");
-        result.RedirectUrl.Should().Be("https://payment-url.com?language=nb-NO");
+        Assert.NotNull(result);
+        Assert.Equal("12345", result.PaymentId);
+        Assert.Equal("https://payment-url.com?language=nb-NO", result.RedirectUrl);
 
         Assert.Single(_fixture.FakeHttpMessageHandler.RequestResponses);
         var request = _fixture.FakeHttpMessageHandler.RequestResponses.First();
@@ -279,8 +278,8 @@ public class NetsPaymentProcessorTests
         );
 
         // Assert
-        result.Should().Be(PaymentStatus.Paid);
-        paymentDetails.RedirectUrl.Should().Contain("language=nb-NO");
+        Assert.Equal(PaymentStatus.Paid, result);
+        Assert.Contains("language=nb-NO", paymentDetails.RedirectUrl);
         _fixture.VerifyMocks();
     }
 

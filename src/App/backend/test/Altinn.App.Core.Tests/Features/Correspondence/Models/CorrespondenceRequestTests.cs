@@ -1,7 +1,6 @@
 using Altinn.App.Core.Features.Correspondence.Exceptions;
 using Altinn.App.Core.Features.Correspondence.Models;
 using Altinn.App.Core.Models;
-using FluentAssertions;
 
 namespace Altinn.App.Core.Tests.Features.Correspondence.Models;
 
@@ -33,7 +32,8 @@ public class CorrespondenceRequestTests
         var act = () => correspondence.Validate();
 
         // Assert
-        act.Should().Throw<CorrespondenceArgumentException>().WithMessage("Duplicate recipients found *");
+        var ex = Assert.ThrowsAny<CorrespondenceArgumentException>(act);
+        Assert.StartsWith("Duplicate recipients found ", ex.Message);
     }
 
     [Fact]
@@ -59,7 +59,8 @@ public class CorrespondenceRequestTests
         var act = () => correspondence.Validate();
 
         // Assert
-        act.Should().Throw<CorrespondenceArgumentException>().WithMessage("When*set*required");
+        var ex = Assert.ThrowsAny<CorrespondenceArgumentException>(act);
+        Assert.Matches("^When.*set.*required$", ex.Message);
     }
 
     [Fact]
@@ -88,7 +89,8 @@ public class CorrespondenceRequestTests
         };
 
         // Assert
-        act.Should().Throw<CorrespondenceArgumentException>().WithMessage("*not be*in the past");
+        var ex = Assert.ThrowsAny<CorrespondenceArgumentException>(act);
+        Assert.Matches("^.*not\\ be.*in\\ the\\ past$", ex.Message);
     }
 
     [Fact]
@@ -118,7 +120,8 @@ public class CorrespondenceRequestTests
         };
 
         // Assert
-        act.Should().Throw<CorrespondenceArgumentException>().WithMessage("*not be prior to*");
+        var ex = Assert.ThrowsAny<CorrespondenceArgumentException>(act);
+        Assert.Contains("not be prior to", ex.Message);
     }
 
     [Fact]
@@ -153,9 +156,11 @@ public class CorrespondenceRequestTests
             Build([new CorrespondenceNotificationRecipient { EmailAddress = "a@example.com" }]).Validate();
 
         // Assert
-        withNone.Should().Throw<CorrespondenceArgumentException>().WithMessage("*CustomRecipients*");
-        withEmpty.Should().Throw<CorrespondenceArgumentException>().WithMessage("*CustomRecipients*");
-        withOne.Should().NotThrow();
+        var ex = Assert.ThrowsAny<CorrespondenceArgumentException>(withNone);
+        Assert.Contains("CustomRecipients", ex.Message);
+        var ex2 = Assert.ThrowsAny<CorrespondenceArgumentException>(withEmpty);
+        Assert.Contains("CustomRecipients", ex2.Message);
+        withOne();
     }
 
     [Fact]
@@ -188,9 +193,11 @@ public class CorrespondenceRequestTests
         var noKeyManyRecipients = () => Build(null, 2).Validate();
 
         // Assert: the API rejects both of these, so they must fail before the request is sent
-        empty.Should().Throw<CorrespondenceArgumentException>().WithMessage("*empty GUID*");
-        manyRecipients.Should().Throw<CorrespondenceArgumentException>().WithMessage("*more than one recipient*");
-        valid.Should().NotThrow();
-        noKeyManyRecipients.Should().NotThrow();
+        var ex = Assert.ThrowsAny<CorrespondenceArgumentException>(empty);
+        Assert.Contains("empty GUID", ex.Message);
+        var ex2 = Assert.ThrowsAny<CorrespondenceArgumentException>(manyRecipients);
+        Assert.Contains("more than one recipient", ex2.Message);
+        valid();
+        noKeyManyRecipients();
     }
 }

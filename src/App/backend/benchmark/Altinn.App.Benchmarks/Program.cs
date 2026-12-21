@@ -7,7 +7,7 @@ BenchmarkSwitcher.FromAssembly(typeof(Program).Assembly).Run(args);
 
 // {
 //     var benchmark = new HttpContextAccessorUseAnalyzerBenchmarks();
-//     benchmark.Setup();
+//     await benchmark.Setup();
 //     var (diagnostics, telemetry) = await benchmark.Analyze();
 //     Console.WriteLine($"HttpContextAccessorUseAnalyzerBenchmarks diagnostics: {diagnostics.Length}");
 //     Console.WriteLine(
@@ -17,7 +17,7 @@ BenchmarkSwitcher.FromAssembly(typeof(Program).Assembly).Run(args);
 
 // {
 //     var benchmark = new AppImplementationFactoryAnalyzerBenchmarks();
-//     benchmark.Setup();
+//     await benchmark.Setup();
 //     var (diagnostics, telemetry) = await benchmark.Analyze();
 //     Console.WriteLine($"AppImplementationFactoryAnalyzerBenchmarks diagnostics: {diagnostics.Length}");
 //     Console.WriteLine(

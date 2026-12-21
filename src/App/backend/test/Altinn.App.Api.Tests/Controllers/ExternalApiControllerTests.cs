@@ -2,7 +2,6 @@ using System.Net;
 using Altinn.App.Api.Controllers;
 using Altinn.App.Core.Features.ExternalApi;
 using Altinn.App.Core.Models;
-using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
@@ -41,8 +40,8 @@ public class ExternalApiControllerTests
         // Assert
         var okResult = result as OkObjectResult;
         Assert.NotNull(okResult);
-        okResult.StatusCode.Should().Be(StatusCodes.Status200OK);
-        okResult.Value.Should().Be(externalApiData);
+        Assert.Equal(StatusCodes.Status200OK, okResult.StatusCode);
+        Assert.Equal(externalApiData, okResult.Value);
     }
 
     [Fact]
@@ -64,8 +63,8 @@ public class ExternalApiControllerTests
         // Assert
         var objectResult = result as BadRequestObjectResult;
         Assert.NotNull(objectResult);
-        objectResult.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
-        objectResult.Value.Should().Be($"External api with id '{externalApiId}' not found.");
+        Assert.Equal(StatusCodes.Status400BadRequest, objectResult.StatusCode);
+        Assert.Equal($"External api with id '{externalApiId}' not found.", objectResult.Value);
     }
 
     [Fact]
@@ -87,8 +86,8 @@ public class ExternalApiControllerTests
         // Assert
         var objectResult = result as ObjectResult;
         Assert.NotNull(objectResult);
-        objectResult.StatusCode.Should().Be(StatusCodes.Status500InternalServerError);
-        objectResult.Value.Should().Match(x => ((string)x).EndsWith("Error message"));
+        Assert.Equal(StatusCodes.Status500InternalServerError, objectResult.StatusCode);
+        Assert.EndsWith("Error message", (string)objectResult.Value!);
     }
 
     [Theory]
@@ -114,14 +113,11 @@ public class ExternalApiControllerTests
         // Assert
         var objectResult = result as ObjectResult;
         Assert.NotNull(objectResult);
-        objectResult.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
+        Assert.Equal(StatusCodes.Status400BadRequest, objectResult.StatusCode);
 
-        objectResult
-            .Value.Should()
-            .Be(
-                string.IsNullOrWhiteSpace(errorMessage)
-                    ? "An error occurred when calling external api"
-                    : "Error message"
-            );
+        Assert.Equal(
+            string.IsNullOrWhiteSpace(errorMessage) ? "An error occurred when calling external api" : "Error message",
+            objectResult.Value
+        );
     }
 }

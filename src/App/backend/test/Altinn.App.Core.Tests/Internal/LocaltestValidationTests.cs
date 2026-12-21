@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using System.Net;
+using System.Text;
 using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Internal;
 using Microsoft.AspNetCore.Builder;
@@ -6,62 +8,46 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
-using WireMock.RequestBuilders;
-using WireMock.ResponseBuilders;
-using WireMock.Server;
 using static Altinn.App.Core.Internal.LocaltestValidation;
 
 namespace Altinn.App.Core.Tests.Internal;
 
 public class LocaltestValidationTests
 {
-    private sealed record Fixture(WebApplication App) : IAsyncDisposable
+    private sealed record Fixture(WebApplication App, HttpMessageHandler Handler) : IAsyncDisposable
     {
         internal const string ApiPath = "/Home/Localtest/Version";
 
         public Mock<IHttpClientFactory> HttpClientFactoryMock =>
             Mock.Get(App.Services.GetRequiredService<IHttpClientFactory>());
 
-        public WireMockServer Server => App.Services.GetRequiredService<WireMockServer>();
+        public FakeLocaltest Localtest => App.Services.GetRequiredService<FakeLocaltest>();
 
         public FakeTimeProvider TimeProvider => App.Services.GetRequiredService<FakeTimeProvider>();
 
         public LocaltestValidation Validator =>
             App.Services.GetServices<IHostedService>().OfType<LocaltestValidation>().Single();
 
-        private sealed class ReqHandler(Action? onRequest = null) : DelegatingHandler
-        {
-            protected override Task<HttpResponseMessage> SendAsync(
-                HttpRequestMessage request,
-                CancellationToken cancellationToken
-            )
-            {
-                onRequest?.Invoke();
-                return base.SendAsync(request, cancellationToken);
-            }
-        }
-
+        /// <param name="registerCustomAppServices">Registers more services in the app.</param>
+        /// <param name="onRequest">Runs for every request the validator sends.</param>
+        /// <param name="useNetwork">Sends requests over the network instead of to the fake localtest.</param>
         public static Fixture Create(
             Action<IServiceCollection>? registerCustomAppServices = default,
-            Action? onRequest = null
+            Action? onRequest = null,
+            bool useNetwork = false
         )
         {
-            var server = WireMockServer.Start();
+            var localtest = new FakeLocaltest(onRequest);
+            HttpMessageHandler handler = useNetwork ? new NetworkHandler(onRequest) : localtest;
 
             var mockHttpClientFactory = new Mock<IHttpClientFactory>();
             mockHttpClientFactory
                 .Setup(f => f.CreateClient(It.IsAny<string>()))
-                .Returns(() => server.CreateClient(new ReqHandler(onRequest)));
+                .Returns(() => new HttpClient(handler, disposeHandler: false));
 
             var app = AppBuilder.Build(registerCustomAppServices: services =>
             {
-                services.AddSingleton(_ => server);
-
-                services.PostConfigure<PlatformSettings>(settings =>
-                {
-                    var testUrl = server.Url ?? throw new Exception("Missing server URL");
-                    settings.ApiStorageEndpoint = $"{testUrl}{new Uri(settings.ApiStorageEndpoint).PathAndQuery}";
-                });
+                services.AddSingleton(localtest);
 
                 var fakeTimeProvider = new FakeTimeProvider(new DateTimeOffset(2024, 1, 1, 10, 0, 0, TimeSpan.Zero));
                 services.AddSingleton<TimeProvider>(fakeTimeProvider);
@@ -72,10 +58,72 @@ public class LocaltestValidationTests
                 registerCustomAppServices?.Invoke(services);
             });
 
-            return new Fixture(app);
+            return new Fixture(app, handler);
         }
 
-        public async ValueTask DisposeAsync() => await App.DisposeAsync();
+        public async ValueTask DisposeAsync()
+        {
+            await App.DisposeAsync();
+            Handler.Dispose();
+        }
+    }
+
+    /// <summary>Sends requests over the network, and runs <paramref name="onRequest"/> for each.</summary>
+    private sealed class NetworkHandler(Action? onRequest) : DelegatingHandler(new SocketsHttpHandler())
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken
+        )
+        {
+            onRequest?.Invoke();
+            return base.SendAsync(request, cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// Answers the localtest version endpoint the way a test sets it up, and counts the requests to it.
+    /// </summary>
+    private sealed class FakeLocaltest(Action? onRequest) : HttpMessageHandler
+    {
+        private int _versionRequests;
+
+        private Func<CancellationToken, Task<HttpResponseMessage>> _versionResponse = _ =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+
+        public int VersionRequests => _versionRequests;
+
+        public void RespondWith(HttpStatusCode status, string? body = null) =>
+            _versionResponse = _ =>
+                Task.FromResult(
+                    new HttpResponseMessage(status)
+                    {
+                        Content = body is null ? null : new StringContent(body, Encoding.UTF8, "text/plain"),
+                    }
+                );
+
+        /// <summary>Answers only by failing when the request is cancelled, like a localtest that hangs.</summary>
+        public void NeverRespond() =>
+            _versionResponse = async cancellationToken =>
+            {
+                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+                throw new UnreachableException();
+            };
+
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken
+        )
+        {
+            onRequest?.Invoke();
+            if (request.Method != HttpMethod.Get || request.RequestUri?.AbsolutePath != Fixture.ApiPath)
+            {
+                return new HttpResponseMessage(HttpStatusCode.NotFound);
+            }
+
+            Interlocked.Increment(ref _versionRequests);
+            return await _versionResponse(cancellationToken);
+        }
     }
 
     // The version that the LocaltestValidation service expects to see from the API.
@@ -101,16 +149,7 @@ public class LocaltestValidationTests
 
         var expectedVersion = _okExpectedVersion;
 
-        var server = fixture.Server;
-        server
-            .Given(Request.Create().WithPath(Fixture.ApiPath).UsingGet())
-            .RespondWith(
-                Response
-                    .Create()
-                    .WithStatusCode(200)
-                    .WithHeader("Content-Type", "text/plain")
-                    .WithBody($"{expectedVersion}")
-            );
+        fixture.Localtest.RespondWith(HttpStatusCode.OK, $"{expectedVersion}");
 
         var service = fixture.Validator;
         var lifetime = fixture.App.Services.GetRequiredService<IHostApplicationLifetime>();
@@ -121,8 +160,7 @@ public class LocaltestValidationTests
         var ok = Assert.IsType<VersionResult.Ok>(result);
         Assert.Equal(expectedVersion, ok.Version);
 
-        var reqs = server.FindLogEntries(Request.Create().WithPath(Fixture.ApiPath).UsingGet());
-        Assert.Single(reqs);
+        Assert.Equal(1, fixture.Localtest.VersionRequests);
 
         Assert.False(lifetime.ApplicationStopping.IsCancellationRequested);
     }
@@ -134,16 +172,7 @@ public class LocaltestValidationTests
 
         var expectedVersion = _oldExpectedVersion;
 
-        var server = fixture.Server;
-        server
-            .Given(Request.Create().WithPath(Fixture.ApiPath).UsingGet())
-            .RespondWith(
-                Response
-                    .Create()
-                    .WithStatusCode(200)
-                    .WithHeader("Content-Type", "text/plain")
-                    .WithBody($"{expectedVersion}")
-            );
+        fixture.Localtest.RespondWith(HttpStatusCode.OK, $"{expectedVersion}");
 
         var service = fixture.Validator;
         var lifetime = fixture.App.Services.GetRequiredService<IHostApplicationLifetime>();
@@ -154,8 +183,7 @@ public class LocaltestValidationTests
         var ok = Assert.IsType<VersionResult.Ok>(result);
         Assert.Equal(expectedVersion, ok.Version);
 
-        var reqs = server.FindLogEntries(Request.Create().WithPath(Fixture.ApiPath).UsingGet());
-        Assert.Single(reqs);
+        Assert.Equal(1, fixture.Localtest.VersionRequests);
 
         Assert.True(lifetime.ApplicationStopping.IsCancellationRequested);
     }
@@ -165,10 +193,7 @@ public class LocaltestValidationTests
     {
         await using var fixture = Fixture.Create();
 
-        var server = fixture.Server;
-        server
-            .Given(Request.Create().WithPath(Fixture.ApiPath).UsingGet())
-            .RespondWith(Response.Create().WithStatusCode(404));
+        fixture.Localtest.RespondWith(HttpStatusCode.NotFound);
 
         var service = fixture.Validator;
         var lifetime = fixture.App.Services.GetRequiredService<IHostApplicationLifetime>();
@@ -178,8 +203,7 @@ public class LocaltestValidationTests
         Assert.NotNull(result);
         Assert.IsType<VersionResult.ApiNotFound>(result);
 
-        var reqs = server.FindLogEntries(Request.Create().WithPath(Fixture.ApiPath).UsingGet());
-        Assert.Single(reqs);
+        Assert.Equal(1, fixture.Localtest.VersionRequests);
 
         Assert.True(lifetime.ApplicationStopping.IsCancellationRequested);
     }
@@ -189,12 +213,7 @@ public class LocaltestValidationTests
     {
         await using var fixture = Fixture.Create();
 
-        var server = fixture.Server;
-        server
-            .Given(Request.Create().WithPath(Fixture.ApiPath).UsingGet())
-            .RespondWith(
-                Response.Create().WithStatusCode(200).WithHeader("Content-Type", "text/plain").WithBody("blah")
-            );
+        fixture.Localtest.RespondWith(HttpStatusCode.OK, "blah");
 
         var service = fixture.Validator;
         var lifetime = fixture.App.Services.GetRequiredService<IHostApplicationLifetime>();
@@ -213,20 +232,9 @@ public class LocaltestValidationTests
         var requestStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await using var fixture = Fixture.Create(onRequest: () => requestStarted.TrySetResult());
 
-        var expectedVersion = _okExpectedVersion;
         var delay = TimeSpan.FromSeconds(6);
 
-        var server = fixture.Server;
-        server
-            .Given(Request.Create().WithPath(Fixture.ApiPath).UsingGet())
-            .RespondWith(
-                Response
-                    .Create()
-                    .WithStatusCode(200)
-                    .WithHeader("Content-Type", "text/plain")
-                    .WithBody($"{expectedVersion}")
-                    .WithDelay(delay)
-            );
+        fixture.Localtest.NeverRespond();
 
         var service = fixture.Validator;
         var lifetime = fixture.App.Services.GetRequiredService<IHostApplicationLifetime>();
@@ -247,20 +255,9 @@ public class LocaltestValidationTests
         var requestStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await using var fixture = Fixture.Create(onRequest: () => requestStarted.TrySetResult());
 
-        var expectedVersion = _okExpectedVersion;
         var delay = TimeSpan.FromSeconds(6);
 
-        var server = fixture.Server;
-        server
-            .Given(Request.Create().WithPath(Fixture.ApiPath).UsingGet())
-            .RespondWith(
-                Response
-                    .Create()
-                    .WithStatusCode(200)
-                    .WithHeader("Content-Type", "text/plain")
-                    .WithBody($"{expectedVersion}")
-                    .WithDelay(delay)
-            );
+        fixture.Localtest.NeverRespond();
 
         var service = fixture.Validator;
         var lifetime = fixture.App.Services.GetRequiredService<IHostApplicationLifetime>();
@@ -279,27 +276,16 @@ public class LocaltestValidationTests
     [Fact]
     public async Task Test_Dns_Failure()
     {
-        await using var fixture = Fixture.Create(registerCustomAppServices: services =>
-            services.PostConfigure<PlatformSettings>(settings =>
-                settings.ApiStorageEndpoint = ReplaceHost(
-                    settings.ApiStorageEndpoint,
-                    "provoke-dns-fail.local.not-altinn-at-all.cloud"
-                )
-            )
+        await using var fixture = Fixture.Create(
+            registerCustomAppServices: services =>
+                services.PostConfigure<PlatformSettings>(settings =>
+                    settings.ApiStorageEndpoint = ReplaceHost(
+                        settings.ApiStorageEndpoint,
+                        "provoke-dns-fail.local.not-altinn-at-all.cloud"
+                    )
+                ),
+            useNetwork: true
         );
-
-        var expectedVersion = _okExpectedVersion;
-
-        var server = fixture.Server;
-        server
-            .Given(Request.Create().WithPath(Fixture.ApiPath).UsingGet())
-            .RespondWith(
-                Response
-                    .Create()
-                    .WithStatusCode(200)
-                    .WithHeader("Content-Type", "text/plain")
-                    .WithBody($"{expectedVersion}")
-            );
 
         var service = fixture.Validator;
         var lifetime = fixture.App.Services.GetRequiredService<IHostApplicationLifetime>();
@@ -318,10 +304,7 @@ public class LocaltestValidationTests
     {
         await using var fixture = Fixture.Create();
 
-        var server = fixture.Server;
-        server
-            .Given(Request.Create().WithPath(Fixture.ApiPath).UsingGet())
-            .RespondWith(Response.Create().WithStatusCode(201));
+        fixture.Localtest.RespondWith(HttpStatusCode.Created);
 
         var service = fixture.Validator;
         var lifetime = fixture.App.Services.GetRequiredService<IHostApplicationLifetime>();
@@ -344,10 +327,7 @@ public class LocaltestValidationTests
             throw new Exception(errorMessage);
         });
 
-        var server = fixture.Server;
-        server
-            .Given(Request.Create().WithPath(Fixture.ApiPath).UsingGet())
-            .RespondWith(Response.Create().WithStatusCode(200).WithHeader("Content-Type", "text/plain").WithBody($"1"));
+        fixture.Localtest.RespondWith(HttpStatusCode.OK, $"1");
 
         var service = fixture.Validator;
         var lifetime = fixture.App.Services.GetRequiredService<IHostApplicationLifetime>();
@@ -373,16 +353,7 @@ public class LocaltestValidationTests
                 throw new Exception(errorMessage);
         });
 
-        var server = fixture.Server;
-        server
-            .Given(Request.Create().WithPath(Fixture.ApiPath).UsingGet())
-            .RespondWith(
-                Response
-                    .Create()
-                    .WithStatusCode(200)
-                    .WithHeader("Content-Type", "text/plain")
-                    .WithBody($"{expectedVersion}")
-            );
+        fixture.Localtest.RespondWith(HttpStatusCode.OK, $"{expectedVersion}");
 
         var service = fixture.Validator;
         var lifetime = fixture.App.Services.GetRequiredService<IHostApplicationLifetime>();

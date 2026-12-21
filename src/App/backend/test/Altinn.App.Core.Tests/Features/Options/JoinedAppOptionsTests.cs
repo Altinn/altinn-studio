@@ -3,7 +3,6 @@ using Altinn.App.Core.Features.Options;
 using Altinn.App.Core.Features.Options.Altinn3LibraryCodeList;
 using Altinn.App.Core.Internal.Language;
 using Altinn.App.Core.Models;
-using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
 
@@ -70,11 +69,11 @@ public class JoinedAppOptionsTests
         var factory = sp.GetRequiredService<AppOptionsFactory>();
         IAppOptionsProvider optionsProvider = factory.GetOptionsProvider("country");
 
-        optionsProvider.Should().BeOfType<JoinedAppOptionsProvider>();
-        optionsProvider.Id.Should().Be("country");
+        Assert.IsType<JoinedAppOptionsProvider>(optionsProvider);
+        Assert.Equal("country", optionsProvider.Id);
         var appOptions = await optionsProvider.GetAppOptions(_language, new Dictionary<string, string>());
-        appOptions.Options.Should().HaveCount(3);
-        appOptions.Options.Should().BeEquivalentTo(_appOptionsCountries.Concat(_appOptionsSentinel));
+        Assert.Equal(3, appOptions.Options!.Count);
+        Assert.Equivalent(_appOptionsCountries.Concat(_appOptionsSentinel), appOptions.Options, strict: true);
 
         _neverUsedOptionsProviderMock.VerifyAll();
         _countryAppOptionsMock.VerifyAll();
@@ -91,7 +90,7 @@ public class JoinedAppOptionsTests
 
         var options = await appOptionsService.GetOptions("country", _language, new());
 
-        options.Options.Should().BeEquivalentTo(_appOptionsCountries.Concat(_appOptionsSentinel));
+        Assert.Equivalent(_appOptionsCountries.Concat(_appOptionsSentinel), options.Options, strict: true);
 
         _neverUsedOptionsProviderMock.VerifyAll();
         _countryAppOptionsMock.VerifyAll();
@@ -109,11 +108,11 @@ public class JoinedAppOptionsTests
 
         // Fetch the country options (now without sentinel)
         var options = await appOptionsService.GetOptions("country", _language, new());
-        options.Options.Should().BeEquivalentTo(_appOptionsCountries);
+        Assert.Equivalent(_appOptionsCountries, options.Options, strict: true);
 
         // Fetch sentinel options to make verifications work
         var sentinelOptions = await appOptionsService.GetOptions("sentinel", _language, new());
-        sentinelOptions.Options.Should().BeEquivalentTo(_appOptionsSentinel);
+        Assert.Equivalent(_appOptionsSentinel, sentinelOptions.Options, strict: true);
 
         _neverUsedOptionsProviderMock.VerifyAll();
         _countryAppOptionsMock.VerifyAll();
@@ -133,11 +132,11 @@ public class JoinedAppOptionsTests
 
         var options = await appOptionsService.GetOptions("country", _language, parameters);
 
-        options
-            .Parameters.Should()
-            .BeEquivalentTo(
-                new Dictionary<string, string> { { "country-no-sentinel_key", "value" }, { "sentinel_key", "value" } }
-            );
+        Assert.Equivalent(
+            new Dictionary<string, string> { { "country-no-sentinel_key", "value" }, { "sentinel_key", "value" } },
+            options.Parameters,
+            strict: true
+        );
 
         _neverUsedOptionsProviderMock.VerifyAll();
         _countryAppOptionsMock.VerifyAll();
@@ -154,8 +153,8 @@ public class JoinedAppOptionsTests
         var appOptionsService = sp.GetRequiredService<AppOptionsService>();
 
         var action = new Func<Task>(async () => await appOptionsService.GetOptions("country", _language, new()));
-        var exception = await action.Should().ThrowAsync<KeyNotFoundException>();
-        exception.WithMessage("missing is not registered as an app option");
+        var exception = await Assert.ThrowsAnyAsync<KeyNotFoundException>(action);
+        Assert.Equal("missing is not registered as an app option", exception.Message);
 
         _neverUsedOptionsProviderMock.VerifyAll();
         _countryAppOptionsMock.VerifyAll();

@@ -2,7 +2,6 @@ using System.Text.Json.Serialization;
 using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Internal.Expressions;
 using Altinn.App.Core.Models.Layout;
-using FluentAssertions;
 
 namespace Altinn.App.Core.Tests.LayoutExpressions.FullTests.Test3;
 
@@ -14,7 +13,7 @@ public class RunTest3
     // {
     //     var state = await LayoutTestUtils.GetLayoutModelTools(new DataModel(), "Test3");
     //     var errors = state.GetModelErrors();
-    //     errors.Should().BeEmpty();
+    //     Assert.Empty(errors);
     // }
 
     [Fact]
@@ -70,10 +69,9 @@ public class RunTest3
         var hidden = await LayoutEvaluator.GetHiddenFieldsForRemoval(state, evaluateRemoveWhenHidden: false);
 
         // Should try to remove "some.data[0].binding2", because it is not nullable int and the parent object exists
-        hidden
-            .Select(d => d.Field)
-            .Should()
-            .BeEquivalentTo([
+        Assert.Equivalent(
+            new string[]
+            {
                 "some.data[2]",
                 "some.data[2].binding",
                 "some.data[2].binding2",
@@ -82,38 +80,41 @@ public class RunTest3
                 "some.data[4].binding",
                 "some.data[4].binding2",
                 "some.data[4].binding3",
-            ]);
+            },
+            hidden.Select(d => d.Field),
+            strict: true
+        );
 
         // Verify before removing data
-        data.Some.Data.Should().HaveCount(6);
-        data.Some.Data[0].Binding.Should().BeNull();
-        data.Some.Data[0].Binding2.Should().Be(0); // binding is not nullable, but will be reset to zero
-        data.Some.Data[1].Binding.Should().Be("binding");
-        data.Some.Data[1].Binding2.Should().Be(2);
-        data.Some.Data[2].Binding.Should().Be("hideRow");
-        data.Some.Data[2].Binding2.Should().Be(3);
-        data.Some.Data[2].Binding3.Should().Be("text");
-        data.Some.Data[3].Binding.Should().Be("binding");
-        data.Some.Data[3].Binding2.Should().Be(4);
-        data.Some.Data[3].Binding3.Should().Be(null);
-        data.Some.Data[4].Binding.Should().Be("hideRow");
-        data.Some.Data[4].Binding2.Should().Be(5);
-        data.Some.Data[4].Binding3.Should().Be(null);
-        data.Some.Data[5].Binding.Should().Be("binding");
-        data.Some.Data[5].Binding2.Should().Be(6);
-        data.Some.Data[5].Binding3.Should().Be(null);
+        Assert.Equal(6, data.Some.Data.Count);
+        Assert.Null(data.Some.Data[0].Binding);
+        Assert.Equal(0, data.Some.Data[0].Binding2); // binding is not nullable, but will be reset to zero
+        Assert.Equal("binding", data.Some.Data[1].Binding);
+        Assert.Equal(2, data.Some.Data[1].Binding2);
+        Assert.Equal("hideRow", data.Some.Data[2].Binding);
+        Assert.Equal(3, data.Some.Data[2].Binding2);
+        Assert.Equal("text", data.Some.Data[2].Binding3);
+        Assert.Equal("binding", data.Some.Data[3].Binding);
+        Assert.Equal(4, data.Some.Data[3].Binding2);
+        Assert.Null(data.Some.Data[3].Binding3);
+        Assert.Equal("hideRow", data.Some.Data[4].Binding);
+        Assert.Equal(5, data.Some.Data[4].Binding2);
+        Assert.Null(data.Some.Data[4].Binding3);
+        Assert.Equal("binding", data.Some.Data[5].Binding);
+        Assert.Equal(6, data.Some.Data[5].Binding2);
+        Assert.Null(data.Some.Data[5].Binding3);
 
         // Verify rows deleted
         await LayoutEvaluator.RemoveHiddenData(state, evaluateRemoveWhenHidden: false);
-        data.Some.Data.Should().HaveCount(4);
-        data.Some.Data[0].Binding.Should().BeNull();
-        data.Some.Data[0].Binding2.Should().Be(0); // binding is not nullable, but will be reset to zero
-        data.Some.Data[1].Binding.Should().Be("binding");
-        data.Some.Data[1].Binding2.Should().Be(2);
-        data.Some.Data[2].Binding.Should().Be("binding");
-        data.Some.Data[2].Binding2.Should().Be(4);
-        data.Some.Data[3].Binding.Should().Be("binding");
-        data.Some.Data[3].Binding2.Should().Be(6);
+        Assert.Equal(4, data.Some.Data.Count);
+        Assert.Null(data.Some.Data[0].Binding);
+        Assert.Equal(0, data.Some.Data[0].Binding2); // binding is not nullable, but will be reset to zero
+        Assert.Equal("binding", data.Some.Data[1].Binding);
+        Assert.Equal(2, data.Some.Data[1].Binding2);
+        Assert.Equal("binding", data.Some.Data[2].Binding);
+        Assert.Equal(4, data.Some.Data[2].Binding2);
+        Assert.Equal("binding", data.Some.Data[3].Binding);
+        Assert.Equal(6, data.Some.Data[3].Binding2);
     }
 }
 

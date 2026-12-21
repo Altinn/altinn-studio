@@ -1,7 +1,6 @@
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Options;
 using Altinn.App.Core.Internal.Language;
-using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Altinn.App.Core.Tests.Features.Options.Altinn2Provider;
@@ -18,7 +17,7 @@ public class Altinn2OptionsTests
         using (var scope = sp.CreateScope())
         {
             var providers = scope.ServiceProvider.GetRequiredService<IEnumerable<IAppOptionsProvider>>();
-            providers.Should().BeEmpty();
+            Assert.Empty(providers);
         }
     }
 
@@ -37,11 +36,11 @@ public class Altinn2OptionsTests
         using (var scope = sp.CreateScope())
         {
             var providers = scope.ServiceProvider.GetRequiredService<IEnumerable<IAppOptionsProvider>>();
-            providers.Count().Should().Be(1);
+            Assert.Single(providers);
             var optionsProvider = providers.Single(p => p.Id == "ASF_Land1");
             var landOptions = await optionsProvider.GetAppOptions(LanguageConst.Nb, new Dictionary<string, string>());
-            landOptions.Options.Should().HaveCountGreaterThan(4, "ASF_Land needs to have more than 4 countries");
-            landOptions.Options.Should().Match(options => options.Any(o => o.Value == "NORGE"));
+            Assert.True(landOptions.Options!.Count > 4, "ASF_Land needs to have more than 4 countries");
+            Assert.Contains(landOptions.Options!, o => o.Value == "NORGE");
         }
     }
 
@@ -60,11 +59,11 @@ public class Altinn2OptionsTests
         using (var scope = sp.CreateScope())
         {
             var providers = scope.ServiceProvider.GetRequiredService<IEnumerable<IAppOptionsProvider>>();
-            providers.Count().Should().Be(1);
+            Assert.Single(providers);
             var optionsProvider = providers.Single(p => p.Id == "ASF_Land1");
             var landOptions = await optionsProvider.GetAppOptions(LanguageConst.En, new Dictionary<string, string>());
-            landOptions.Options.Should().HaveCountGreaterThan(4, "ASF_Land needs to have more than 4 countries");
-            landOptions.Options.Should().Match(options => options.Any(o => o.Label == "NORWAY"));
+            Assert.True(landOptions.Options!.Count > 4, "ASF_Land needs to have more than 4 countries");
+            Assert.Contains(landOptions.Options!, o => o.Label == "NORWAY");
         }
     }
 
@@ -84,11 +83,12 @@ public class Altinn2OptionsTests
         using (var scope = sp.CreateScope())
         {
             var providers = scope.ServiceProvider.GetRequiredService<IEnumerable<IAppOptionsProvider>>();
-            providers.Count().Should().Be(1);
+            Assert.Single(providers);
             var optionsProvider = providers.Single(p => p.Id == "OnlyNorway");
             var landOptions = await optionsProvider.GetAppOptions(LanguageConst.Nb, new Dictionary<string, string>());
-            landOptions.Options.Should().HaveCount(1, "We filter out only norway");
-            landOptions.Options.Should().Match(options => options.Any(o => o.Value == "NORGE"));
+            // We filter out only norway
+            Assert.Single(landOptions.Options!);
+            Assert.Contains(landOptions.Options!, o => o.Value == "NORGE");
         }
     }
 
@@ -108,11 +108,12 @@ public class Altinn2OptionsTests
         using (var scope = sp.CreateScope())
         {
             var providers = scope.ServiceProvider.GetRequiredService<IEnumerable<IAppOptionsProvider>>();
-            providers.Count().Should().Be(1);
+            Assert.Single(providers);
             var optionsProvider = providers.Single(p => p.Id == "OnlyNorway");
             var landOptions = await optionsProvider.GetAppOptions(LanguageConst.Nb, new Dictionary<string, string>());
-            landOptions.Options.Should().HaveCount(1, "We filter out only norway");
-            landOptions.Options.Should().Match(options => options.Any(o => o.Value == "NORGE"));
+            // We filter out only norway
+            Assert.Single(landOptions.Options!);
+            Assert.Contains(landOptions.Options!, o => o.Value == "NORGE");
         }
     }
 

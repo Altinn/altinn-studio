@@ -10,7 +10,6 @@ using Altinn.App.Core.Models.Process;
 using Altinn.App.Core.Models.UserAction;
 using Altinn.App.Core.Tests.Internal.Process.TestUtils;
 using Altinn.Platform.Storage.Interface.Models;
-using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 
@@ -54,9 +53,11 @@ public class PaymentUserActionTests
         UserActionResult result = await userAction.HandleAction(userActionContext);
 
         // Assert
-        result
-            .Should()
-            .BeEquivalentTo(UserActionResult.RedirectResult(new Uri(paymentInformation.PaymentDetails.RedirectUrl)));
+        Assert.Equivalent(
+            UserActionResult.RedirectResult(new Uri(paymentInformation.PaymentDetails.RedirectUrl)),
+            result,
+            strict: true
+        );
     }
 
     [Fact]
@@ -92,7 +93,7 @@ public class PaymentUserActionTests
         UserActionResult result = await userAction.HandleAction(userActionContext);
 
         // Assert
-        result.Should().BeEquivalentTo(UserActionResult.SuccessResult());
+        Assert.Equivalent(UserActionResult.SuccessResult(), result, strict: true);
     }
 
     [Fact]
@@ -128,14 +129,14 @@ public class PaymentUserActionTests
         UserActionResult result = await userAction.HandleAction(userActionContext);
 
         // Assert
-        result
-            .Should()
-            .BeEquivalentTo(
-                UserActionResult.FailureResult(
-                    error: new ActionError { Code = "PaymentAlreadyCompleted", Message = "Payment already completed." },
-                    errorType: ProcessErrorType.Conflict
-                )
-            );
+        Assert.Equivalent(
+            UserActionResult.FailureResult(
+                error: new ActionError { Code = "PaymentAlreadyCompleted", Message = "Payment already completed." },
+                errorType: ProcessErrorType.Conflict
+            ),
+            result,
+            strict: true
+        );
     }
 
     private static UserActionContext CreateUserActionContext(Instance instance, int userId)

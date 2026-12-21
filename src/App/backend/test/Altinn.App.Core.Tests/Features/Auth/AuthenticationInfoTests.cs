@@ -1,6 +1,5 @@
 using Altinn.App.Core.Internal.Language;
 using Altinn.Platform.Profile.Models;
-using FluentAssertions;
 
 namespace Altinn.App.Core.Tests.Features.Auth;
 
@@ -15,7 +14,7 @@ public class AuthenticationInfoTests
 
         var lang = await user.GetLanguage();
 
-        lang.Should().Be(LanguageConst.En);
+        Assert.Equal(LanguageConst.En, lang);
     }
 
     [Fact]
@@ -25,7 +24,7 @@ public class AuthenticationInfoTests
 
         var lang = await user.GetLanguage();
 
-        lang.Should().Be(LanguageConst.Nb);
+        Assert.Equal(LanguageConst.Nb, lang);
     }
 
     [Fact]
@@ -35,6 +34,6 @@ public class AuthenticationInfoTests
 
         var lang = await user.GetLanguage();
 
-        lang.Should().Be(LanguageConst.Nb);
+        Assert.Equal(LanguageConst.Nb, lang);
     }
 }

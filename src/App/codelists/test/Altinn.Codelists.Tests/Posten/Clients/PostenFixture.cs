@@ -1,78 +1,39 @@
+using System.Net;
+using System.Net.Http.Headers;
 using System.Runtime.CompilerServices;
 using Altinn.Codelists.Posten;
-using WireMock.Server;
-using WireMock.Settings;
+using Microsoft.Extensions.DependencyInjection;
+using RichardSzalay.MockHttp;
 
 namespace Altinn.Codelists.Tests.Posten.Clients;
 
-internal sealed class PostenFixture : IAsyncDisposable
+/// <summary>
+/// Answers requests for Posten's postal code register with a recorded copy of it, postnummerregister-ansi.txt in this
+/// folder. The copy is the start of the real register, in its ISO-8859-1 encoding with CRLF line endings. To update it:
+/// 1. `wget https://www.bring.no/postnummerregister-ansi.txt`
+/// 2. `sed -i '10,5060 d' postnummerregister-ansi.txt`
+/// </summary>
+internal static class PostenFixture
 {
-    public WireMockServer Server { get; }
+    private static readonly string _registerFile = Path.Join(SourceDirectory(), "postnummerregister-ansi.txt");
 
-    private PostenFixture(WireMockServer server) => Server = server;
+    public static IServiceCollection AnswerWithRecordedRegister(this IServiceCollection services) =>
+        services.ConfigureHttpClientDefaults(builder => builder.ConfigurePrimaryHttpMessageHandler(CreateHandler));
 
-    public ValueTask DisposeAsync()
+    private static HttpMessageHandler CreateHandler()
     {
-        Server.Dispose();
-        return default;
-    }
-
-    /// <summary>
-    /// Starts a mock server for bring API
-    /// - Proxy == true: it will just proxy the request through to the actual bring API, and save the request and response as a mapping
-    /// - Proxy == false: serve the static mapping in the mappings folder
-    ///
-    /// To update the test data/mapping, just pass proxy == true
-    /// In addition we can trim down the result set:
-    /// 1. `wget https://www.bring.no/postnummerregister-ansi.txt`
-    /// 2. `sed -i '10,5060 d' postnummerregister-ansi.txt`
-    /// 3. `cat postnummerregister-ansi.txt | base64 -w 0`
-    /// 4. Update the `Response.BodyAsBytes` property of the mapping JSON file
-    /// 5. Update content length response header based on `stat postnummerregister-ansi.txt`
-    /// 6. Remove header matching for hostname and such in the mapping JSON file
-    /// Next time the test is ran with proxy == false, it will use the updated mapping
-    /// </summary>
-    public static Task<PostenFixture> Create(bool proxy)
-    {
-        var server = StartServer(proxy);
-        return Task.FromResult(new PostenFixture(server));
-    }
-
-    private static WireMockServer StartServer(bool proxy, [CallerFilePath] string filePath = "")
-    {
-        WireMockServerSettings settings;
-        if (proxy)
-        {
-            settings = new WireMockServerSettings
+        var handler = new MockHttpMessageHandler();
+        handler
+            .When(HttpMethod.Get, $"{PostenSettings.DefaultBaseUrl}{PostenSettings.DefaultPath}")
+            .Respond(_ =>
             {
-                StartAdminInterface = true,
-                ProxyAndRecordSettings = new ProxyAndRecordSettings
-                {
-                    Url = PostenSettings.DefaultBaseUrl,
-                    SaveMapping = true,
-                    SaveMappingToFile = true,
-                    SaveMappingForStatusCodePattern = "2xx",
-                    PrefixForSavedMappingFile = "wiremock",
-                },
-            };
-        }
-        else
-        {
-            settings = new WireMockServerSettings { };
-        }
-        var server = WireMockServer.Start(settings);
-        var dir = new FileInfo(filePath).Directory?.FullName;
-        Assert.NotNull(dir);
-        dir = Path.Join(dir, "mappings");
-        if (proxy)
-        {
-            server.SaveStaticMappings(dir);
-        }
-        else
-        {
-            server.ReadStaticMappings(dir);
-        }
-
-        return server;
+                var content = new ByteArrayContent(File.ReadAllBytes(_registerFile));
+                content.Headers.ContentType = MediaTypeHeaderValue.Parse("text/plain; charset=iso-8859-1");
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
+            });
+        return handler;
     }
+
+    private static string SourceDirectory([CallerFilePath] string filePath = "") =>
+        Path.GetDirectoryName(filePath) ?? throw new InvalidOperationException("No source directory");
 }

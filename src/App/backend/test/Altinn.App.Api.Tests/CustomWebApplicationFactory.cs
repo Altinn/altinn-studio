@@ -8,7 +8,6 @@ using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Constants;
 using Altinn.App.Core.Internal.WorkflowEngine.Http;
 using App.IntegrationTests.Mocks.Services;
-using FluentAssertions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -300,7 +299,7 @@ public class ApiTestBase : IAsyncLifetime
         );
         OutputHelper.WriteLine(JsonUtils.IndentJson(content));
         // Verify status code
-        response.Should().HaveStatusCode(expectedStatusCode);
+        Assert.Equal(expectedStatusCode, response.StatusCode);
         try
         {
             return JsonSerializer.Deserialize<T>(content, JsonSerializerOptions)

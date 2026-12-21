@@ -1,7 +1,6 @@
 using Altinn.App.Api.Models;
 using Altinn.App.Core.Models;
 using Altinn.Platform.Storage.Interface.Enums;
-using FluentAssertions;
 
 namespace Altinn.App.Api.Tests.Models;
 
@@ -13,7 +12,7 @@ public class InstanceFileScanResultTests
     {
         var instanceFileScanResult = new InstanceFileScanResult(new InstanceIdentifier(12345, Guid.NewGuid()));
 
-        instanceFileScanResult.FileScanResult.Should().Be(FileScanResult.NotApplicable);
+        Assert.Equal(FileScanResult.NotApplicable, instanceFileScanResult.FileScanResult);
     }
 
     [Theory]
@@ -29,7 +28,7 @@ public class InstanceFileScanResultTests
             new DataElementFileScanResult() { Id = Guid.NewGuid().ToString(), FileScanResult = fileScanResult }
         );
 
-        instanceFileScanResult.FileScanResult.Should().Be(fileScanResult);
+        Assert.Equal(fileScanResult, instanceFileScanResult.FileScanResult);
     }
 
     [Theory]
@@ -48,7 +47,7 @@ public class InstanceFileScanResultTests
             new DataElementFileScanResult() { Id = Guid.NewGuid().ToString(), FileScanResult = FileScanResult.Infected }
         );
 
-        instanceFileScanResult.FileScanResult.Should().Be(FileScanResult.Infected);
+        Assert.Equal(FileScanResult.Infected, instanceFileScanResult.FileScanResult);
     }
 
     [Fact]
@@ -63,7 +62,7 @@ public class InstanceFileScanResultTests
             new DataElementFileScanResult() { Id = Guid.NewGuid().ToString(), FileScanResult = FileScanResult.Clean }
         );
 
-        instanceFileScanResult.FileScanResult.Should().Be(FileScanResult.Clean);
+        Assert.Equal(FileScanResult.Clean, instanceFileScanResult.FileScanResult);
     }
 
     [Fact]
@@ -78,7 +77,7 @@ public class InstanceFileScanResultTests
             new DataElementFileScanResult() { Id = Guid.NewGuid().ToString(), FileScanResult = FileScanResult.Pending }
         );
 
-        instanceFileScanResult.FileScanResult.Should().Be(FileScanResult.Pending);
+        Assert.Equal(FileScanResult.Pending, instanceFileScanResult.FileScanResult);
     }
 
     [Fact]
@@ -93,7 +92,7 @@ public class InstanceFileScanResultTests
             new DataElementFileScanResult() { Id = Guid.NewGuid().ToString(), FileScanResult = FileScanResult.Pending }
         );
 
-        instanceFileScanResult.FileScanResult.Should().Be(FileScanResult.Pending);
+        Assert.Equal(FileScanResult.Pending, instanceFileScanResult.FileScanResult);
     }
 
     [Fact]
@@ -118,6 +117,6 @@ public class InstanceFileScanResultTests
             }
         );
 
-        instanceFileScanResult.FileScanResult.Should().Be(FileScanResult.Infected);
+        Assert.Equal(FileScanResult.Infected, instanceFileScanResult.FileScanResult);
     }
 }

@@ -19,7 +19,6 @@ using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Validation;
 using Altinn.Platform.Storage.Interface.Models;
 using App.IntegrationTests.Mocks.Services;
-using FluentAssertions;
 using Json.More;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -106,7 +105,7 @@ public class DataControllerPatchTests : ApiTestBase
         using var responseParsedRaw = JsonDocument.Parse(responseString);
         OutputHelper.WriteLine("\nResponse:");
         OutputHelper.WriteLine(JsonSerializer.Serialize(responseParsedRaw, _jsonSerializerOptions));
-        response.Should().HaveStatusCode(expectedStatus);
+        Assert.Equal(expectedStatus, response.StatusCode);
         var responseObject = JsonSerializer.Deserialize<TResponse>(responseString, _jsonSerializerOptions)!;
         return (response, responseString, responseObject);
     }
@@ -136,7 +135,7 @@ public class DataControllerPatchTests : ApiTestBase
         using var responseParsedRaw = JsonDocument.Parse(responseString);
         OutputHelper.WriteLine("\nResponse:");
         OutputHelper.WriteLine(JsonSerializer.Serialize(responseParsedRaw, _jsonSerializerOptions));
-        response.Should().HaveStatusCode(expectedStatus);
+        Assert.Equal(expectedStatus, response.StatusCode);
         var responseObject = JsonSerializer.Deserialize<TResponse>(responseString, _jsonSerializerOptions)!;
         return (response, responseString, responseObject);
     }
@@ -165,10 +164,10 @@ public class DataControllerPatchTests : ApiTestBase
             HttpStatusCode.Conflict
         );
 
-        problemDetails.Status.Should().Be(StatusCodes.Status409Conflict);
-        problemDetails.Title.Should().Be("Data element content conflict");
-        problemDetails.Detail.Should().Contain("Reload the instance data and retry the request.");
-        problemDetails.Detail.Should().Contain(_dataGuid.ToString());
+        Assert.Equal(StatusCodes.Status409Conflict, problemDetails.Status);
+        Assert.Equal("Data element content conflict", problemDetails.Title);
+        Assert.Contains("Reload the instance data and retry the request.", problemDetails.Detail);
+        Assert.Contains(_dataGuid.ToString(), problemDetails.Detail);
 
         var expectedConflict = new ConflictObjectResult(
             InstanceStateConflictResult.Create(
@@ -189,12 +188,12 @@ public class DataControllerPatchTests : ApiTestBase
         using var expectedBodyReader = new StreamReader(expectedBody);
         string expectedResponseBody = await expectedBodyReader.ReadToEndAsync();
 
-        response.Content.Headers.ContentType?.MediaType.Should().Be("application/problem+json");
-        MediaTypeHeaderValue
-            .Parse(expectedHttpContext.Response.ContentType!)
-            .MediaType.Should()
-            .Be("application/problem+json");
-        JsonNode.DeepEquals(JsonNode.Parse(responseBody), JsonNode.Parse(expectedResponseBody)).Should().BeTrue();
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        Assert.Equal(
+            "application/problem+json",
+            MediaTypeHeaderValue.Parse(expectedHttpContext.Response.ContentType!).MediaType
+        );
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(responseBody), JsonNode.Parse(expectedResponseBody)));
     }
 
     [Fact]
@@ -216,19 +215,19 @@ public class DataControllerPatchTests : ApiTestBase
         };
         string serializedRequest = JsonSerializer.Serialize(request, _jsonSerializerOptions);
         using JsonDocument serializedDocument = JsonDocument.Parse(serializedRequest);
-        serializedDocument.RootElement.GetProperty("expectedProcessStateVersion").GetInt32().Should().Be(0);
+        Assert.Equal(0, serializedDocument.RootElement.GetProperty("expectedProcessStateVersion").GetInt32());
 
         var (response, _, problemDetails) = await CallPatchMultipleApi<ProblemDetails>(
             request,
             HttpStatusCode.PreconditionFailed
         );
 
-        problemDetails.Status.Should().Be(StatusCodes.Status412PreconditionFailed);
-        problemDetails.Title.Should().Be("Process state has changed");
-        ((JsonElement)problemDetails.Extensions["expectedVersion"]!).GetInt32().Should().Be(0);
-        ((JsonElement)problemDetails.Extensions["actualVersion"]!).GetInt32().Should().BeGreaterThan(0);
-        response.Content.Headers.ContentType?.MediaType.Should().Be("application/problem+json");
-        storageMetadata.AggregateMutationRequestCount.Should().Be(0);
+        Assert.Equal(StatusCodes.Status412PreconditionFailed, problemDetails.Status);
+        Assert.Equal("Process state has changed", problemDetails.Title);
+        Assert.Equal(0, ((JsonElement)problemDetails.Extensions["expectedVersion"]!).GetInt32());
+        Assert.True(((JsonElement)problemDetails.Extensions["actualVersion"]!).GetInt32() > 0);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        Assert.Equal(0, storageMetadata.AggregateMutationRequestCount);
         _dataProcessorMock.VerifyNoOtherCalls();
     }
 
@@ -270,12 +269,12 @@ public class DataControllerPatchTests : ApiTestBase
         using HttpResponseMessage firstResponse = await firstResponseTask;
         using HttpResponseMessage secondResponse = await secondResponseTask;
 
-        firstResponse.Should().HaveStatusCode(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, firstResponse.StatusCode);
         var problemDetails = await VerifyStatusAndDeserialize<ProblemDetails>(secondResponse, HttpStatusCode.Conflict);
-        problemDetails.Status.Should().Be(StatusCodes.Status409Conflict);
-        problemDetails.Title.Should().Be("Instance data conflict");
-        problemDetails.Detail.Should().Contain("Reload the instance data and retry the request.");
-        secondResponse.Content.Headers.ContentType?.MediaType.Should().Be("application/problem+json");
+        Assert.Equal(StatusCodes.Status409Conflict, problemDetails.Status);
+        Assert.Equal("Instance data conflict", problemDetails.Title);
+        Assert.Contains("Reload the instance data and retry the request.", problemDetails.Detail);
+        Assert.Equal("application/problem+json", secondResponse.Content.Headers.ContentType?.MediaType);
         _dataProcessorMock.Verify(
             p => p.ProcessDataWrite(It.IsAny<Instance>(), _dataGuid, It.IsAny<object>(), It.IsAny<object?>(), null),
             Times.Exactly(2)
@@ -311,11 +310,11 @@ public class DataControllerPatchTests : ApiTestBase
 
         var (_, _, parsedResponse) = await CallPatchApi<DataPatchResponse>(patch, null, HttpStatusCode.OK);
 
-        parsedResponse.ValidationIssues.Should().ContainKey("Required").WhoseValue.Should().BeEmpty();
+        Assert.Empty(Assert.Contains("Required", parsedResponse.ValidationIssues));
 
-        var newModelElement = parsedResponse.NewDataModel.Should().BeOfType<JsonElement>().Which;
+        var newModelElement = Assert.IsType<JsonElement>(parsedResponse.NewDataModel);
         var newModel = newModelElement.Deserialize<Skjema>()!;
-        newModel.Melding!.Name.Should().Be("Ola Olsen");
+        Assert.Equal("Ola Olsen", newModel.Melding!.Name);
 
         _dataProcessorMock.Verify(
             p =>
@@ -357,10 +356,10 @@ public class DataControllerPatchTests : ApiTestBase
 
         var (_, _, parsedResponse) = await CallPatchApi<DataPatchResponse>(patch, null, HttpStatusCode.OK);
 
-        var newModelElement = parsedResponse.NewDataModel.Should().BeOfType<JsonElement>().Which;
+        var newModelElement = Assert.IsType<JsonElement>(parsedResponse.NewDataModel);
         var newModel = newModelElement.Deserialize<Skjema>()!;
-        newModel.Melding!.Name.Should().Be("Ola");
-        newModel.Melding.CalculatedFixedValue.Should().Be("Hello Ola");
+        Assert.Equal("Ola", newModel.Melding!.Name);
+        Assert.Equal("Hello Ola", newModel.Melding.CalculatedFixedValue);
     }
 
     [Fact]
@@ -462,11 +461,11 @@ public class DataControllerPatchTests : ApiTestBase
             .PostAsync($"{Org}/{App}/instances/{_instanceId}/data?dataType={prefillDataType}", content);
         var createExtraElementResponseString = await createExtraElementResponse.Content.ReadAsStringAsync();
         OutputHelper.WriteLine(createExtraElementResponseString);
-        createExtraElementResponse.Should().HaveStatusCode(HttpStatusCode.Created);
+        Assert.Equal(HttpStatusCode.Created, createExtraElementResponse.StatusCode);
         var extraDataId = JsonSerializer
             .Deserialize<DataElement>(createExtraElementResponseString, _jsonSerializerOptions)
             ?.Id;
-        extraDataId.Should().NotBeNull();
+        Assert.NotNull(extraDataId);
         var extraDataGuid = Guid.Parse(extraDataId!);
 
         // Update data element
@@ -493,31 +492,23 @@ public class DataControllerPatchTests : ApiTestBase
 
         var (_, _, parsedResponse) = await CallPatchMultipleApi<DataPatchResponseMultiple>(request, HttpStatusCode.OK);
 
-        parsedResponse
-            .ValidationIssues.Should()
-            .ContainSingle(p => p.Source == "Required")
-            .Which.Issues.Should()
-            .BeEmpty();
-        parsedResponse.Instance.Data.Should().ContainSingle(d => d.DataType == prefillDataType);
+        Assert.Empty(Assert.Single(parsedResponse.ValidationIssues, p => p.Source == "Required").Issues);
+        Assert.Single(parsedResponse.Instance.Data, d => d.DataType == prefillDataType);
 
-        parsedResponse.NewDataModels.Should().HaveCount(2);
-        var newData = parsedResponse
-            .NewDataModels.Should()
-            .ContainSingle(d => d.DataElementId == _dataGuid)
-            .Which.Data.Should()
-            .BeOfType<JsonElement>()
-            .Which.Deserialize<Skjema>()!;
-        newData.Melding!.Name.Should().Be("Ola Olsen");
+        Assert.Equal(2, parsedResponse.NewDataModels.Count);
+        var newData = Assert
+            .IsType<JsonElement>(Assert.Single(parsedResponse.NewDataModels, d => d.DataElementId == _dataGuid).Data)
+            .Deserialize<Skjema>()!;
+        Assert.Equal("Ola Olsen", newData.Melding!.Name);
 
-        var newExtraData = parsedResponse
-            .NewDataModels.Should()
-            .ContainSingle(d => d.DataElementId == extraDataGuid)
-            .Which.Data.Should()
-            .BeOfType<JsonElement>()
-            .Which.Deserialize<Skjema>()!;
-        newExtraData.Melding!.Name.Should().Be("Kari Olsen");
+        var newExtraData = Assert
+            .IsType<JsonElement>(
+                Assert.Single(parsedResponse.NewDataModels, d => d.DataElementId == extraDataGuid).Data
+            )
+            .Deserialize<Skjema>()!;
+        Assert.Equal("Kari Olsen", newExtraData.Melding!.Name);
 
-        storageMetadata.AggregateMutationRequestCount.Should().Be(mutationRequestCountBeforePatch + 1);
+        Assert.Equal(mutationRequestCountBeforePatch + 1, storageMetadata.AggregateMutationRequestCount);
         _dataProcessorMock.Verify();
     }
 
@@ -550,27 +541,32 @@ public class DataControllerPatchTests : ApiTestBase
 
         var (_, _, parsedResponse) = await CallPatchApi<DataPatchResponse>(patch, null, HttpStatusCode.OK);
 
-        var newModelElement = parsedResponse.NewDataModel.Should().BeOfType<JsonElement>().Which;
+        var newModelElement = Assert.IsType<JsonElement>(parsedResponse.NewDataModel);
         var newModel = newModelElement.Deserialize<Skjema>()!;
-        newModel.Melding!.Name.Should().BeNull();
+        Assert.Null(newModel.Melding!.Name);
 
-        var requiredList = parsedResponse.ValidationIssues.Should().ContainKey("Required").WhoseValue;
-        var requiredName = requiredList.Should().ContainSingle().Which;
-        requiredName.Field.Should().Be("melding.name");
-        requiredName
-            .Description.Should()
-            .Be("melding.name is required in component with id Task_1.page.name for binding simpleBinding");
+        var requiredList = Assert.Contains("Required", parsedResponse.ValidationIssues);
+        var requiredName = Assert.Single(requiredList);
+        Assert.Equal("melding.name", requiredName.Field);
+        Assert.Equal(
+            "melding.name is required in component with id Task_1.page.name for binding simpleBinding",
+            requiredName.Description
+        );
 
         // Run full validation to see that result is the same
         using var client = GetRootedUserClient(Org, App, UserId, InstanceOwnerPartyId);
         var validationResponse = await client.GetAsync($"/{Org}/{App}/instances/{_instanceId}/validate");
-        validationResponse.Should().HaveStatusCode(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, validationResponse.StatusCode);
         var validationResponseString = await validationResponse.Content.ReadAsStringAsync();
         var validationResponseObject = JsonSerializer.Deserialize<List<ValidationIssueWithSource>>(
             validationResponseString,
             _jsonSerializerOptions
         )!;
-        validationResponseObject.Should().BeEquivalentTo(parsedResponse.ValidationIssues.Values.SelectMany(d => d));
+        Assert.Equivalent(
+            parsedResponse.ValidationIssues.Values.SelectMany(d => d),
+            validationResponseObject,
+            strict: true
+        );
 
         _dataProcessorMock.Verify(
             p =>
@@ -610,9 +606,10 @@ public class DataControllerPatchTests : ApiTestBase
 
         var (_, _, parsedResponse) = await CallPatchApi<ProblemDetails>(patch, null, HttpStatusCode.Conflict);
 
-        parsedResponse
-            .Detail.Should()
-            .Be("Test operation 0 failed: the value at `/melding/name` is not equal to the expected value.");
+        Assert.Equal(
+            "Test operation 0 failed: the value at `/melding/name` is not equal to the expected value.",
+            parsedResponse.Detail
+        );
 
         _dataProcessorMock.VerifyNoOtherCalls();
 
@@ -638,9 +635,10 @@ public class DataControllerPatchTests : ApiTestBase
             HttpStatusCode.UnprocessableContent
         );
 
-        parsedResponse
-            .Detail.Should()
-            .Be("Operation 0 (test `/melding/name-error`) failed: Path `/melding/name-error` could not be reached.");
+        Assert.Equal(
+            "Operation 0 (test `/melding/name-error`) failed: Path `/melding/name-error` could not be reached.",
+            parsedResponse.Detail
+        );
 
         _dataProcessorMock.VerifyNoOtherCalls();
     }
@@ -665,9 +663,10 @@ public class DataControllerPatchTests : ApiTestBase
             HttpStatusCode.UnprocessableContent
         );
 
-        parsedResponse
-            .Detail.Should()
-            .Be("Operation 0 (test `/not/a pointer`) failed: Path `/not/a pointer` could not be reached.");
+        Assert.Equal(
+            "Operation 0 (test `/not/a pointer`) failed: Path `/not/a pointer` could not be reached.",
+            parsedResponse.Detail
+        );
 
         _dataProcessorMock.VerifyNoOtherCalls();
     }
@@ -687,9 +686,9 @@ public class DataControllerPatchTests : ApiTestBase
 
         var response = await GetClient().PatchAsync(url, content);
 
-        response.Should().HaveStatusCode(HttpStatusCode.BadRequest);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         var responseString = await response.Content.ReadAsStringAsync();
-        responseString.Should().Contain("is not a valid JSON Pointer");
+        Assert.Contains("is not a valid JSON Pointer", responseString);
         _dataProcessorMock.VerifyNoOtherCalls();
     }
 
@@ -724,15 +723,11 @@ public class DataControllerPatchTests : ApiTestBase
 
         var (_, _, parsedResponse) = await CallPatchApi<DataPatchResponse>(patch, null, HttpStatusCode.OK);
 
-        var newModel = parsedResponse.NewDataModel.Should().BeOfType<JsonElement>().Which.Deserialize<Skjema>()!;
-        var listItem = newModel.Melding!.NestedList.Should().ContainSingle().Which;
-        listItem.Key.Should().Be("newKey");
+        var newModel = Assert.IsType<JsonElement>(parsedResponse.NewDataModel).Deserialize<Skjema>()!;
+        var listItem = Assert.Single(newModel.Melding!.NestedList!);
+        Assert.Equal("newKey", listItem.Key);
 
-        parsedResponse
-            .ValidationIssues.Should()
-            .ContainKey("Required")
-            .WhoseValue.Should()
-            .Contain(i => i.Field == "melding.name");
+        Assert.Contains(Assert.Contains("Required", parsedResponse.ValidationIssues), i => i.Field == "melding.name");
 
         _dataProcessorMock.Verify(
             p =>
@@ -769,7 +764,7 @@ public class DataControllerPatchTests : ApiTestBase
             HttpStatusCode.UnprocessableContent
         );
 
-        parsedResponse.Detail.Should().Contain("/melding/nested_list/0/newKey");
+        Assert.Contains("/melding/nested_list/0/newKey", parsedResponse.Detail);
 
         _dataProcessorMock.VerifyNoOtherCalls();
     }
@@ -793,9 +788,10 @@ public class DataControllerPatchTests : ApiTestBase
             HttpStatusCode.UnprocessableContent
         );
 
-        parsedResponse
-            .Detail.Should()
-            .Contain("The JSON property 'non_existing_field' could not be mapped to any .NET member contained in type");
+        Assert.Contains(
+            "The JSON property 'non_existing_field' could not be mapped to any .NET member contained in type",
+            parsedResponse.Detail
+        );
 
         _dataProcessorMock.VerifyNoOtherCalls();
     }
@@ -834,9 +830,9 @@ public class DataControllerPatchTests : ApiTestBase
             HttpStatusCode.OK
         );
 
-        var firstData = firstResponse.NewDataModel.Should().BeOfType<JsonElement>().Which;
+        var firstData = Assert.IsType<JsonElement>(firstResponse.NewDataModel);
         var emptyValue = firstData.GetProperty("melding").GetProperty("tag-with-attribute");
-        emptyValue.ValueKind.Should().Be(JsonValueKind.Null);
+        Assert.Equal(JsonValueKind.Null, emptyValue.ValueKind);
 
         var addValuePatch = JsonPatchOperation.ParseList(
             $$"""
@@ -847,9 +843,9 @@ public class DataControllerPatchTests : ApiTestBase
             """
         );
         var (_, _, secondResponse) = await CallPatchApi<DataPatchResponse>(addValuePatch, null, HttpStatusCode.OK);
-        var secondData = secondResponse.NewDataModel.Should().BeOfType<JsonElement>().Which;
+        var secondData = Assert.IsType<JsonElement>(secondResponse.NewDataModel);
         var secondValue = secondData.GetProperty("melding").GetProperty("tag-with-attribute").GetProperty("value");
-        secondValue.GetString().Should().Be("mySecondValue");
+        Assert.Equal("mySecondValue", secondValue.GetString());
     }
 
     [Fact]
@@ -886,9 +882,9 @@ public class DataControllerPatchTests : ApiTestBase
             HttpStatusCode.OK
         );
 
-        var firstData = firstResponse.NewDataModel.Should().BeOfType<JsonElement>().Which;
+        var firstData = Assert.IsType<JsonElement>(firstResponse.NewDataModel);
         var firstListItem = firstData.GetProperty("melding").GetProperty("nested_list").EnumerateArray().First();
-        firstListItem.GetProperty("values").GetArrayLength().Should().Be(0);
+        Assert.Equal(0, firstListItem.GetProperty("values").GetArrayLength());
 
         var addValuePatch = JsonPatchOperation.ParseList(
             $$"""
@@ -899,8 +895,8 @@ public class DataControllerPatchTests : ApiTestBase
             """
         );
         var (_, _, secondResponse) = await CallPatchApi<DataPatchResponse>(addValuePatch, null, HttpStatusCode.OK);
-        var secondData = secondResponse.NewDataModel.Should().BeOfType<JsonElement>().Which;
-        secondData.GetProperty("melding").GetProperty("nested_list").GetArrayLength().Should().Be(0);
+        var secondData = Assert.IsType<JsonElement>(secondResponse.NewDataModel);
+        Assert.Equal(0, secondData.GetProperty("melding").GetProperty("nested_list").GetArrayLength());
     }
 
     [Fact]
@@ -938,9 +934,9 @@ public class DataControllerPatchTests : ApiTestBase
             HttpStatusCode.OK
         );
 
-        var firstData = firstResponse.NewDataModel.Should().BeOfType<JsonElement>().Which;
+        var firstData = Assert.IsType<JsonElement>(firstResponse.NewDataModel);
         var firstListItem = firstData.GetProperty("melding").GetProperty("name");
-        firstListItem.ValueKind.Should().Be(JsonValueKind.Null);
+        Assert.Equal(JsonValueKind.Null, firstListItem.ValueKind);
 
         var addValuePatch = JsonPatchOperation.ParseList(
             $$"""
@@ -951,9 +947,9 @@ public class DataControllerPatchTests : ApiTestBase
             """
         );
         var (_, _, secondResponse) = await CallPatchApi<DataPatchResponse>(addValuePatch, null, HttpStatusCode.OK);
-        var secondData = secondResponse.NewDataModel.Should().BeOfType<JsonElement>().Which;
+        var secondData = Assert.IsType<JsonElement>(secondResponse.NewDataModel);
         var secondValue = secondData.GetProperty("melding").GetProperty("name");
-        secondValue.GetString().Should().Be("mySecondValue");
+        Assert.Equal("mySecondValue", secondValue.GetString());
     }
 
     [Fact]
@@ -990,10 +986,10 @@ public class DataControllerPatchTests : ApiTestBase
             HttpStatusCode.OK
         );
 
-        var firstData = firstResponse.NewDataModel.Should().BeOfType<JsonElement>().Which;
+        var firstData = Assert.IsType<JsonElement>(firstResponse.NewDataModel);
         var firstListItem = firstData.GetProperty("melding").GetProperty("name");
-        firstListItem.ValueKind.Should().Be(JsonValueKind.String);
-        firstListItem.GetString().Should().BeEmpty();
+        Assert.Equal(JsonValueKind.String, firstListItem.ValueKind);
+        Assert.Empty(firstListItem.GetString()!);
 
         var addValuePatch = JsonPatchOperation.ParseList(
             $$"""
@@ -1004,9 +1000,9 @@ public class DataControllerPatchTests : ApiTestBase
             """
         );
         var (_, _, secondResponse) = await CallPatchApi<DataPatchResponse>(addValuePatch, null, HttpStatusCode.OK);
-        var secondData = secondResponse.NewDataModel.Should().BeOfType<JsonElement>().Which;
+        var secondData = Assert.IsType<JsonElement>(secondResponse.NewDataModel);
         var secondValue = secondData.GetProperty("melding").GetProperty("name");
-        secondValue.GetString().Should().Be("mySecondValue");
+        Assert.Equal("mySecondValue", secondValue.GetString());
     }
 
     [Fact]
@@ -1043,10 +1039,10 @@ public class DataControllerPatchTests : ApiTestBase
             HttpStatusCode.OK
         );
 
-        var firstData = firstResponse.NewDataModel.Should().BeOfType<JsonElement>().Which;
+        var firstData = Assert.IsType<JsonElement>(firstResponse.NewDataModel);
         var firstListItem = firstData.GetProperty("melding").GetProperty("tag-with-attribute").GetProperty("value");
-        firstListItem.ValueKind.Should().Be(JsonValueKind.String);
-        firstListItem.GetString().Should().Be("test");
+        Assert.Equal(JsonValueKind.String, firstListItem.ValueKind);
+        Assert.Equal("test", firstListItem.GetString());
 
         var addValuePatch = JsonPatchOperation.ParseList(
             $$"""
@@ -1057,9 +1053,9 @@ public class DataControllerPatchTests : ApiTestBase
             """
         );
         var (_, _, secondResponse) = await CallPatchApi<DataPatchResponse>(addValuePatch, null, HttpStatusCode.OK);
-        var secondData = secondResponse.NewDataModel.Should().BeOfType<JsonElement>().Which;
+        var secondData = Assert.IsType<JsonElement>(secondResponse.NewDataModel);
         var secondValue = secondData.GetProperty("melding").GetProperty("tag-with-attribute");
-        secondValue.ValueKind.Should().Be(JsonValueKind.Null);
+        Assert.Equal(JsonValueKind.Null, secondValue.ValueKind);
     }
 
     [Fact]
@@ -1109,39 +1105,39 @@ public class DataControllerPatchTests : ApiTestBase
 
         var (_, _, parsedResponse) = await CallPatchApi<DataPatchResponse>(patch, null, HttpStatusCode.OK);
 
-        var newModelElement = parsedResponse.NewDataModel.Should().BeOfType<JsonElement>().Which;
+        var newModelElement = Assert.IsType<JsonElement>(parsedResponse.NewDataModel);
         var newModel = newModelElement.Deserialize<Skjema>()!;
-        newModel
-            .Melding!.SimpleList!.SimpleKeyvalues.Should()
-            .BeEquivalentTo(
-                new List<SimpleKeyvalues>
+        Assert.Equivalent(
+            new List<SimpleKeyvalues>
+            {
+                new()
                 {
-                    new()
-                    {
-                        Key = "KeyFromClient",
-                        IntValue = 123,
-                        AltinnRowId = rowIdClient,
-                    },
-                    new()
-                    {
-                        Key = "KeyFromClientNoRowId",
-                        IntValue = 1234,
-                        AltinnRowId = newModel.Melding.SimpleList.SimpleKeyvalues![1].AltinnRowId,
-                    },
-                    new()
-                    {
-                        Key = "KeyFromServer",
-                        IntValue = 321,
-                        AltinnRowId = rowIdServer,
-                    },
-                    new()
-                    {
-                        Key = "KeyFromServerWithoutRowId",
-                        IntValue = 3212,
-                        AltinnRowId = newModel.Melding.SimpleList.SimpleKeyvalues![3].AltinnRowId,
-                    },
-                }
-            );
+                    Key = "KeyFromClient",
+                    IntValue = 123,
+                    AltinnRowId = rowIdClient,
+                },
+                new()
+                {
+                    Key = "KeyFromClientNoRowId",
+                    IntValue = 1234,
+                    AltinnRowId = newModel.Melding!.SimpleList!.SimpleKeyvalues![1].AltinnRowId,
+                },
+                new()
+                {
+                    Key = "KeyFromServer",
+                    IntValue = 321,
+                    AltinnRowId = rowIdServer,
+                },
+                new()
+                {
+                    Key = "KeyFromServerWithoutRowId",
+                    IntValue = 3212,
+                    AltinnRowId = newModel.Melding.SimpleList.SimpleKeyvalues![3].AltinnRowId,
+                },
+            },
+            newModel.Melding!.SimpleList!.SimpleKeyvalues,
+            strict: true
+        );
 
         _dataProcessorMock.Verify();
     }
@@ -1189,10 +1185,10 @@ public class DataControllerPatchTests : ApiTestBase
         using var responseParsedRaw = JsonDocument.Parse(responseString);
         OutputHelper.WriteLine("\nResponse:");
         OutputHelper.WriteLine(JsonSerializer.Serialize(responseParsedRaw, _jsonSerializerOptions));
-        response.Should().HaveStatusCode(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var responseObject = JsonSerializer.Deserialize<Skjema>(responseString, _jsonSerializerOptions)!;
 
-        responseObject.Melding!.Random.Should().Be("randomFromDataRead");
+        Assert.Equal("randomFromDataRead", responseObject.Melding!.Random);
 
         // Run a patch operation
         var patch = JsonPatchOperation.ParseList(
@@ -1206,9 +1202,9 @@ public class DataControllerPatchTests : ApiTestBase
         var (_, _, parsedResponsePatch) = await CallPatchApi<DataPatchResponse>(patch, null, HttpStatusCode.OK);
 
         // Verify that the patch operation preserves the changes made by ProcessDataRead
-        var newModelElement = parsedResponsePatch.NewDataModel.Should().BeOfType<JsonElement>().Which;
+        var newModelElement = Assert.IsType<JsonElement>(parsedResponsePatch.NewDataModel);
         var newModel = newModelElement.Deserialize<Skjema>()!;
-        newModel.Melding!.Random.Should().Be("randomFromDataRead");
+        Assert.Equal("randomFromDataRead", newModel.Melding!.Random);
 
         _dataProcessorMock.Verify();
     }
@@ -1277,7 +1273,7 @@ public class DataControllerPatchTests : ApiTestBase
         List<JsonPatchOperation> patch = [];
         var (_, responseString, _) = await CallPatchApi<DataPatchResponse>(patch, null, HttpStatusCode.OK);
 
-        responseString.Should().Contain("\"severity\":1");
+        Assert.Contains("\"severity\":1", responseString);
     }
 
     [Fact]
@@ -1336,7 +1332,7 @@ public class DataControllerPatchTests : ApiTestBase
         var (_, _, parsedResponse1) = await CallPatchApi<DataPatchResponse>(patch, ["ignored"], HttpStatusCode.OK);
 
         // Verify that no issues from the ignored validator are present
-        parsedResponse1.ValidationIssues.Should().NotContainKey("ignored");
+        Assert.DoesNotContain("ignored", parsedResponse1.ValidationIssues);
 
         var patch2 = JsonPatchOperation.ParseList(
             $$"""
@@ -1350,13 +1346,10 @@ public class DataControllerPatchTests : ApiTestBase
         var (_, _, parsedResponse2) = await CallPatchApi<DataPatchResponse>(patch2, null, HttpStatusCode.OK);
 
         // Verify that issues from the ignored validator are present
-        parsedResponse2
-            .ValidationIssues.Should()
-            .ContainKey("ignored")
-            .WhoseValue.Should()
-            .ContainSingle()
-            .Which.Description.Should()
-            .Be("Ignored validator");
+        Assert.Equal(
+            "Ignored validator",
+            Assert.Single(Assert.Contains("ignored", parsedResponse2.ValidationIssues)).Description
+        );
 
         _dataProcessorMock.Verify();
         _formDataValidatorMock.Verify();
@@ -1399,7 +1392,7 @@ public class DataControllerPatchTests : ApiTestBase
 
         var (_, _, parsedResponse) = await CallPatchMultipleApi<DataPatchResponseMultiple>(patch, HttpStatusCode.OK);
 
-        parsedResponse.Instance.Data.Should().BeEmpty();
+        Assert.Empty(parsedResponse.Instance.Data);
     }
 
     [Fact]
@@ -1484,9 +1477,7 @@ public class DataControllerPatchTests : ApiTestBase
             await GetClient().PatchAsync(url, updateDataElementContent);
         };
         // Not sure why the exception propagates out of the api call in WebApplicationFactory.
-        (await action.Should().ThrowAsync<Exception>())
-            .Which.Message.Should()
-            .Contain("changed by validators");
+        Assert.Contains("changed by validators", (await Assert.ThrowsAnyAsync<Exception>(action)).Message);
     }
 
     private sealed class ConcurrentPatchDataWriteProcessor(ApiTestStorageMetadata storageMetadata) : IDataWriteProcessor

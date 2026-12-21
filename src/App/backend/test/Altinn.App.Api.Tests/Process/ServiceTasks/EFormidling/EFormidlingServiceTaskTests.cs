@@ -10,7 +10,6 @@ using Altinn.App.Core.Internal.Process;
 using Altinn.App.Core.Internal.Process.Elements.AltinnExtensionProperties;
 using Altinn.Platform.Storage.Interface.Models;
 using Argon;
-using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Moq;
@@ -79,7 +78,7 @@ public class EFormidlingServiceTaskTests : ApiTestBase
         string nextResponseContent = await nextResponse.Content.ReadAsStringAsync();
         OutputHelper.WriteLine(nextResponseContent);
 
-        nextResponse.Should().HaveStatusCode(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, nextResponse.StatusCode);
     }
 
     [Fact]
@@ -111,11 +110,11 @@ public class EFormidlingServiceTaskTests : ApiTestBase
 
         string nextResponseContent = await processNextResponse.Content.ReadAsStringAsync();
         OutputHelper.WriteLine(nextResponseContent);
-        processNextResponse.Should().HaveStatusCode(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, processNextResponse.StatusCode);
 
         // Check that the process has been moved to end task
         var processState = JsonConvert.DeserializeObject<ProcessState>(nextResponseContent);
-        processState.Ended.Should().NotBeNull();
+        Assert.NotNull(processState.Ended);
     }
 
     // process/next answers with the process the task moved on to. Its workflow annotation must describe that
@@ -147,15 +146,17 @@ public class EFormidlingServiceTaskTests : ApiTestBase
 
         string nextResponseContent = await processNextResponse.Content.ReadAsStringAsync();
         OutputHelper.WriteLine(nextResponseContent);
-        processNextResponse.Should().HaveStatusCode(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, processNextResponse.StatusCode);
         using var document = System.Text.Json.JsonDocument.Parse(nextResponseContent);
-        document.RootElement.GetProperty("ended").ValueKind.Should().NotBe(System.Text.Json.JsonValueKind.Null);
-        document
-            .RootElement.GetProperty("workflow")
-            .GetProperty("status")
-            .ToString()
-            .Should()
-            .NotBeEquivalentTo("failed", "the process ended, and nothing failed");
+        Assert.NotEqual(System.Text.Json.JsonValueKind.Null, document.RootElement.GetProperty("ended").ValueKind);
+        Assert.False(
+            string.Equals(
+                "failed",
+                document.RootElement.GetProperty("workflow").GetProperty("status").ToString(),
+                StringComparison.OrdinalIgnoreCase
+            ),
+            "the process ended, and nothing failed"
+        );
     }
 
     [Fact]
@@ -196,12 +197,12 @@ public class EFormidlingServiceTaskTests : ApiTestBase
             null
         );
 
-        firstNextResponse.Should().HaveStatusCode(HttpStatusCode.InternalServerError);
+        Assert.Equal(HttpStatusCode.InternalServerError, firstNextResponse.StatusCode);
 
         // The target service task is durable before its external side effect executes.
         Instance instance = await TestData.GetInstance(Org, App, InstanceOwnerPartyId, _instanceGuid);
-        instance.Process.CurrentTask.ElementId.Should().Be("Task_3");
-        instance.Process.CurrentTask.AltinnTaskType.Should().Be("eFormidling");
+        Assert.Equal("Task_3", instance.Process.CurrentTask.ElementId);
+        Assert.Equal("eFormidling", instance.Process.CurrentTask.AltinnTaskType);
     }
 
     [Fact]
@@ -247,7 +248,7 @@ public class EFormidlingServiceTaskTests : ApiTestBase
 
         string nextResponseContent = await nextResponse.Content.ReadAsStringAsync();
         OutputHelper.WriteLine(nextResponseContent);
-        nextResponse.Should().HaveStatusCode(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, nextResponse.StatusCode);
 
         // The wait ran to a conclusion, and the process advanced only then.
         _eFormidlingServiceMock.Verify(
@@ -303,11 +304,11 @@ public class EFormidlingServiceTaskTests : ApiTestBase
             null
         );
 
-        nextResponse.Should().HaveStatusCode(HttpStatusCode.InternalServerError);
+        Assert.Equal(HttpStatusCode.InternalServerError, nextResponse.StatusCode);
 
         Instance instance = await TestData.GetInstance(Org, App, InstanceOwnerPartyId, _instanceGuid);
-        instance.Process.CurrentTask.ElementId.Should().Be("Task_3");
-        instance.Process.CurrentTask.AltinnTaskType.Should().Be("eFormidling");
+        Assert.Equal("Task_3", instance.Process.CurrentTask.ElementId);
+        Assert.Equal("eFormidling", instance.Process.CurrentTask.AltinnTaskType);
     }
 
     private void SetupShipmentStatus(EFormidlingDeliveryState state, string? status, string? description = null) =>

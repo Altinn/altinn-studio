@@ -1,7 +1,6 @@
 #nullable disable
 using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Models;
-using FluentAssertions;
 
 namespace Altinn.App.Core.Tests.Helpers;
 
@@ -16,7 +15,7 @@ public class MimeTypeMapTests
         var mimeType = MimeTypeMap.GetMimeType(extension);
 
         // Assert
-        mimeType.ToString().Should().BeEquivalentTo("application/pdf");
+        Assert.Equal("application/pdf", mimeType.ToString(), ignoreCase: true);
     }
 
     [Fact]
@@ -29,7 +28,7 @@ public class MimeTypeMapTests
         var mimeType = MimeTypeMap.GetMimeType(extension);
 
         // Assert
-        mimeType.ToString().Should().BeEquivalentTo("application/pdf");
+        Assert.Equal("application/pdf", mimeType.ToString(), ignoreCase: true);
     }
 
     [Fact]
@@ -42,7 +41,7 @@ public class MimeTypeMapTests
         var mimeType = MimeTypeMap.GetMimeType(extension);
 
         // Assert
-        mimeType.ToString().Should().BeEquivalentTo("application/pdf");
+        Assert.Equal("application/pdf", mimeType.ToString(), ignoreCase: true);
     }
 
     [Fact]
@@ -55,7 +54,7 @@ public class MimeTypeMapTests
         var mimeType = MimeTypeMap.GetMimeType(extension);
 
         // Assert
-        mimeType.ToString().Should().BeEquivalentTo("application/zip");
+        Assert.Equal("application/zip", mimeType.ToString(), ignoreCase: true);
     }
 
     [Fact]
@@ -68,22 +67,22 @@ public class MimeTypeMapTests
         var mimeType = MimeTypeMap.GetMimeType(extension);
 
         // Assert
-        mimeType.IsMatch("application/zip").Should().BeTrue();
-        mimeType.IsMatch("application/x-zip-compressed").Should().BeTrue();
-        mimeType.IsMatch("application/pdf").Should().BeFalse();
+        Assert.True(mimeType.IsMatch("application/zip"));
+        Assert.True(mimeType.IsMatch("application/x-zip-compressed"));
+        Assert.False(mimeType.IsMatch("application/pdf"));
     }
 
     [Fact]
     public void GetMimeType_throws_ArgumentNullException_if_extension_null()
     {
         Action act = () => MimeTypeMap.GetMimeType(null);
-        act.Should().Throw<ArgumentNullException>();
+        Assert.ThrowsAny<ArgumentNullException>(act);
     }
 
     [Fact]
     public void GetMimeType_returns_octetstream_for_unknown_fileextension()
     {
         var mimetype = MimeTypeMap.GetMimeType(".unknown");
-        mimetype.Should().BeEquivalentTo(new MimeType("application/octet-stream"));
+        Assert.Equivalent(new MimeType("application/octet-stream"), mimetype, strict: true);
     }
 }

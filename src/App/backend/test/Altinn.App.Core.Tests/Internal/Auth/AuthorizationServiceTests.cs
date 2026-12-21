@@ -9,7 +9,6 @@ using Altinn.App.Core.Internal.Process.Elements.AltinnExtensionProperties;
 using Altinn.App.Core.Models;
 using Altinn.Platform.Register.Models;
 using Altinn.Platform.Storage.Interface.Models;
-using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -120,7 +119,7 @@ public class AuthorizationServiceTests
         List<Party>? result = await authorizationService.GetPartyList();
 
         // Assert
-        result.Should().BeSameAs(partyList);
+        Assert.Same(partyList, result);
         fixture
             .Mock<IAuthorizationClient>()
             .Verify(
@@ -156,7 +155,7 @@ public class AuthorizationServiceTests
         bool? result = await authorizationService.ValidateSelectedParty(partyId);
 
         // Assert
-        result.Should().BeTrue();
+        Assert.True(result);
         fixture
             .Mock<IAuthorizationClient>()
             .Verify(
@@ -215,7 +214,7 @@ public class AuthorizationServiceTests
         );
 
         // Assert
-        result.Should().BeTrue();
+        Assert.True(result);
         fixture
             .Mock<IAuthorizationClient>()
             .Verify(
@@ -273,7 +272,7 @@ public class AuthorizationServiceTests
         );
 
         // Assert
-        result.Should().BeFalse();
+        Assert.False(result);
         fixture
             .Mock<IAuthorizationClient>()
             .Verify(
@@ -334,7 +333,7 @@ public class AuthorizationServiceTests
         );
 
         // Assert
-        result.Should().BeFalse();
+        Assert.False(result);
         fixture
             .Mock<IAuthorizationClient>()
             .Verify(
@@ -401,7 +400,7 @@ public class AuthorizationServiceTests
         );
 
         // Assert
-        result.Should().BeFalse();
+        Assert.False(result);
         fixture
             .Mock<IAuthorizationClient>()
             .Verify(
@@ -486,7 +485,7 @@ public class AuthorizationServiceTests
         );
 
         // Assert
-        result.Should().BeTrue();
+        Assert.True(result);
         fixture
             .Mock<IAuthorizationClient>()
             .Verify(
@@ -583,7 +582,7 @@ public class AuthorizationServiceTests
         );
 
         // Assert
-        result.Should().BeTrue();
+        Assert.True(result);
         fixture
             .Mock<IAuthorizationClient>()
             .Verify(
@@ -686,7 +685,7 @@ public class AuthorizationServiceTests
         );
 
         // Assert
-        result.Should().BeTrue();
+        Assert.True(result);
         fixture
             .Mock<IAuthorizationClient>()
             .Verify(
@@ -779,7 +778,7 @@ public class AuthorizationServiceTests
         };
 
         // Assert
-        result.Should().BeEquivalentTo(expected);
+        Assert.Equivalent(expected, result, strict: true);
         fixture
             .Mock<IAuthorizationClient>()
             .Verify(a => a.AuthorizeActions(instance, user, actionsStrings, It.IsAny<CancellationToken>()), Times.Once);

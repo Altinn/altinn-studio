@@ -4,7 +4,6 @@ using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Helpers.DataModel;
 using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Tests.LayoutExpressions.TestUtilities;
-using FluentAssertions;
 using Newtonsoft.Json;
 using JsonSerializer = System.Text.Json.JsonSerializer;
 
@@ -17,9 +16,9 @@ public class TestDataModel
     {
         var model = new Model { Name = new() { Value = "myValue" } };
         var modelHelper = new ReflectionFormDataWrapper(model, null!);
-        modelHelper.Get("does.not.exist").Should().BeNull();
-        modelHelper.Get("name.value").Should().Be(model.Name.Value);
-        modelHelper.Get(modelHelper.AddIndexToPath("name.value", [1, 2, 3])).Should().Be(model.Name.Value);
+        Assert.Null(modelHelper.Get("does.not.exist"));
+        Assert.Equal(model.Name.Value, modelHelper.Get("name.value"));
+        Assert.Equal(model.Name.Value, modelHelper.Get(modelHelper.AddIndexToPath("name.value", [1, 2, 3])));
     }
 
     [Fact]
@@ -27,27 +26,30 @@ public class TestDataModel
     {
         var model = new Model { NoAttribute = "asdfsf559" };
         var modelHelper = new ReflectionFormDataWrapper(model, null!);
-        modelHelper.Get("NOATTRIBUTE").Should().BeNull("data model lookup is case sensitive");
-        modelHelper.Get("noAttribute").Should().BeNull();
-        modelHelper.Get("NoAttribute").Should().Be("asdfsf559");
+        // data model lookup is case sensitive
+        Assert.Null(modelHelper.Get("NOATTRIBUTE"));
+        Assert.Null(modelHelper.Get("noAttribute"));
+        Assert.Equal("asdfsf559", modelHelper.Get("NoAttribute"));
     }
 
     [Fact]
     public void NewtonsoftAttributeWorks()
     {
         var modelHelper = new ReflectionFormDataWrapper(new Model { OnlyNewtonsoft = "asdfsf559" }, null!);
-        modelHelper.Get("OnlyNewtonsoft").Should().BeNull("Attribute should win over property when set");
-        modelHelper.Get("ONlyNewtonsoft").Should().BeNull();
-        modelHelper.Get("onlyNewtonsoft").Should().Be("asdfsf559");
+        // Attribute should win over property when set
+        Assert.Null(modelHelper.Get("OnlyNewtonsoft"));
+        Assert.Null(modelHelper.Get("ONlyNewtonsoft"));
+        Assert.Equal("asdfsf559", modelHelper.Get("onlyNewtonsoft"));
     }
 
     [Fact]
     public void SystemTextJsonAttributeWorks()
     {
         var modelHelper = new ReflectionFormDataWrapper(new Model { OnlySystemTextJson = "asdfsf559" }, null!);
-        modelHelper.Get("OnlySystemTextJson").Should().BeNull("Attribute should win over property when set");
-        modelHelper.Get("onlysystemtextjson").Should().BeNull();
-        modelHelper.Get("onlySystemTextJson").Should().Be("asdfsf559");
+        // Attribute should win over property when set
+        Assert.Null(modelHelper.Get("OnlySystemTextJson"));
+        Assert.Null(modelHelper.Get("onlysystemtextjson"));
+        Assert.Equal("asdfsf559", modelHelper.Get("onlySystemTextJson"));
     }
 
     [Fact]
@@ -66,13 +68,13 @@ public class TestDataModel
             },
         };
         var modelHelper = new ReflectionFormDataWrapper(model, null!);
-        modelHelper.Get("friends.name.value").Should().BeNull();
-        modelHelper.Get("friends[0].name.value").Should().Be("Donald Duck");
-        modelHelper.Get("friends.name.value", [0]).Should().Be("Donald Duck");
-        modelHelper.Get("friends[0].age").Should().Be(123);
-        modelHelper.Get("friends.age", [0]).Should().Be(123);
-        modelHelper.Get("friends[1].name.value").Should().Be("Dolly Duck");
-        modelHelper.Get("friends.name.value", [1]).Should().Be("Dolly Duck");
+        Assert.Null(modelHelper.Get("friends.name.value"));
+        Assert.Equal("Donald Duck", modelHelper.Get("friends[0].name.value"));
+        Assert.Equal("Donald Duck", modelHelper.Get("friends.name.value", [0]));
+        Assert.Equal(123M, modelHelper.Get("friends[0].age"));
+        Assert.Equal(123M, modelHelper.Get("friends.age", [0]));
+        Assert.Equal("Dolly Duck", modelHelper.Get("friends[1].name.value"));
+        Assert.Equal("Dolly Duck", modelHelper.Get("friends.name.value", [1]));
 
         // Run the same tests with JsonDataModel
         using var doc = JsonDocument.Parse(JsonSerializer.Serialize(model));
@@ -80,13 +82,13 @@ public class TestDataModel
             DynamicClassBuilder.DataObjectFromJsonDocument(doc.RootElement),
             null!
         );
-        jsonModelHelper.Get("friends.name.value").Should().BeNull();
-        jsonModelHelper.Get("friends[0].name.value").Should().Be("Donald Duck");
-        jsonModelHelper.Get("friends.name.value", [0]).Should().Be("Donald Duck");
-        jsonModelHelper.Get("friends[0].age").Should().Be(123);
-        jsonModelHelper.Get("friends.age", [0]).Should().Be(123);
-        jsonModelHelper.Get("friends[1].name.value").Should().Be("Dolly Duck");
-        jsonModelHelper.Get("friends.name.value", [1]).Should().Be("Dolly Duck");
+        Assert.Null(jsonModelHelper.Get("friends.name.value"));
+        Assert.Equal("Donald Duck", jsonModelHelper.Get("friends[0].name.value"));
+        Assert.Equal("Donald Duck", jsonModelHelper.Get("friends.name.value", [0]));
+        Assert.Equal(123D, jsonModelHelper.Get("friends[0].age"));
+        Assert.Equal(123D, jsonModelHelper.Get("friends.age", [0]));
+        Assert.Equal("Dolly Duck", jsonModelHelper.Get("friends[1].name.value"));
+        Assert.Equal("Dolly Duck", jsonModelHelper.Get("friends.name.value", [1]));
     }
 
     [Fact]
@@ -151,20 +153,18 @@ public class TestDataModel
         };
 
         var modelHelper = new ReflectionFormDataWrapper(model, null!);
-        modelHelper.Get("friends[1].friends[0].name.value").Should().Be("Onkel Skrue");
-        modelHelper.Get("friends[1].friends.name.value", [0, 0]).Should().BeNull();
-        modelHelper
-            .Get("friends[1].friends.name.value", [1, 0])
-            .Should()
-            .BeNull("context indexes should not be used after literal index is used");
-        modelHelper.Get("friends[1].friends.name.value", [1]).Should().BeNull();
-        modelHelper.Get("friends.friends[0].name.value", [1, 4, 5, 7]).Should().Be("Onkel Skrue");
-        modelHelper.GetRowCount("friends[1].friends", Array.Empty<int>()).Should().Be(1);
-        modelHelper.GetRowCount("friends.friends", [1]).Should().Be(1);
-        modelHelper.GetRowCount("friends[1].friends.friends", [1, 0, 0]).Should().BeNull();
-        modelHelper.GetRowCount("friends[1].friends[0].friends", [1, 0, 0]).Should().Be(2);
-        modelHelper.GetRowCount("friends.friends.friends", [1, 0]).Should().Be(2);
-        modelHelper.GetRowCount("friends.friends", [1]).Should().Be(1);
+        Assert.Equal("Onkel Skrue", modelHelper.Get("friends[1].friends[0].name.value"));
+        Assert.Null(modelHelper.Get("friends[1].friends.name.value", [0, 0]));
+        // context indexes should not be used after literal index is used
+        Assert.Null(modelHelper.Get("friends[1].friends.name.value", [1, 0]));
+        Assert.Null(modelHelper.Get("friends[1].friends.name.value", [1]));
+        Assert.Equal("Onkel Skrue", modelHelper.Get("friends.friends[0].name.value", [1, 4, 5, 7]));
+        Assert.Equal(1, modelHelper.GetRowCount("friends[1].friends", Array.Empty<int>()));
+        Assert.Equal(1, modelHelper.GetRowCount("friends.friends", [1]));
+        Assert.Null(modelHelper.GetRowCount("friends[1].friends.friends", [1, 0, 0]));
+        Assert.Equal(2, modelHelper.GetRowCount("friends[1].friends[0].friends", [1, 0, 0]));
+        Assert.Equal(2, modelHelper.GetRowCount("friends.friends.friends", [1, 0]));
+        Assert.Equal(1, modelHelper.GetRowCount("friends.friends", [1]));
 
         // Run the same tests with JsonDataModel
         using var doc = JsonDocument.Parse(JsonSerializer.Serialize(model));
@@ -172,20 +172,18 @@ public class TestDataModel
             DynamicClassBuilder.DataObjectFromJsonDocument(doc.RootElement),
             null!
         );
-        jsonModelHelper.Get("friends[1].friends[0].name.value").Should().Be("Onkel Skrue");
-        jsonModelHelper.Get("friends[1].friends.name.value", [0, 0]).Should().BeNull();
-        jsonModelHelper
-            .Get("friends[1].friends.name.value", [1, 0])
-            .Should()
-            .BeNull("context indexes should not be used after literal index is used");
-        jsonModelHelper.Get("friends[1].friends.name.value", [1]).Should().BeNull();
-        jsonModelHelper.Get("friends.friends[0].name.value", [1, 4, 5, 7]).Should().Be("Onkel Skrue");
-        jsonModelHelper.GetRowCount("friends[1].friends", Array.Empty<int>()).Should().Be(1);
-        jsonModelHelper.GetRowCount("friends.friends", [1]).Should().Be(1);
-        jsonModelHelper.GetRowCount("friends[1].friends.friends", [1, 0, 0]).Should().BeNull();
-        jsonModelHelper.GetRowCount("friends[1].friends[0].friends", [1, 0, 0]).Should().Be(2);
-        jsonModelHelper.GetRowCount("friends.friends.friends", [1, 0]).Should().Be(2);
-        jsonModelHelper.GetRowCount("friends.friends", [1]).Should().Be(1);
+        Assert.Equal("Onkel Skrue", jsonModelHelper.Get("friends[1].friends[0].name.value"));
+        Assert.Null(jsonModelHelper.Get("friends[1].friends.name.value", [0, 0]));
+        // context indexes should not be used after literal index is used
+        Assert.Null(jsonModelHelper.Get("friends[1].friends.name.value", [1, 0]));
+        Assert.Null(jsonModelHelper.Get("friends[1].friends.name.value", [1]));
+        Assert.Equal("Onkel Skrue", jsonModelHelper.Get("friends.friends[0].name.value", [1, 4, 5, 7]));
+        Assert.Equal(1, jsonModelHelper.GetRowCount("friends[1].friends", Array.Empty<int>()));
+        Assert.Equal(1, jsonModelHelper.GetRowCount("friends.friends", [1]));
+        Assert.Null(jsonModelHelper.GetRowCount("friends[1].friends.friends", [1, 0, 0]));
+        Assert.Equal(2, jsonModelHelper.GetRowCount("friends[1].friends[0].friends", [1, 0, 0]));
+        Assert.Equal(2, jsonModelHelper.GetRowCount("friends.friends.friends", [1, 0]));
+        Assert.Equal(1, jsonModelHelper.GetRowCount("friends.friends", [1]));
     }
 
     [Fact]
@@ -213,25 +211,25 @@ public class TestDataModel
             },
         };
         var modelHelper = new ReflectionFormDataWrapper(model, null!);
-        model.Id.Should().Be(2);
+        Assert.Equal(2, model.Id);
         modelHelper.RemoveField("id");
         // A non-nullable value type gets the value it has in a new object, here from its property initializer
-        model.Id.Should().Be(123);
+        Assert.Equal(123, model.Id);
 
-        model.Name.Value.Should().Be("Ivar");
+        Assert.Equal("Ivar", model.Name.Value);
         modelHelper.RemoveField("name");
-        model.Name.Should().BeNull();
+        Assert.Null(model.Name);
 
-        model.Friends.First().Name!.Value.Should().Be("Første venn");
+        Assert.Equal("Første venn", model.Friends.First().Name!.Value);
         modelHelper.RemoveField("friends[0].name.value");
-        model.Friends.First().Name!.Value.Should().BeNull();
+        Assert.Null(model.Friends.First().Name!.Value);
         modelHelper.RemoveField("friends[0].name");
-        model.Friends.First().Name.Should().BeNull();
-        model.Friends.First().Age.Should().Be(1235);
+        Assert.Null(model.Friends.First().Name);
+        Assert.Equal(1235, model.Friends.First().Age);
 
-        model.Friends.First().Friends!.First().Age.Should().Be(233);
+        Assert.Equal(233, model.Friends.First().Friends!.First().Age);
         modelHelper.RemoveField("friends[0].friends");
-        model.Friends.First().Friends.Should().BeNull();
+        Assert.Null(model.Friends.First().Friends);
     }
 
     [Fact]
@@ -300,12 +298,12 @@ public class TestDataModel
         var modelHelper2 = new ReflectionFormDataWrapper(model2, null!);
 
         modelHelper2.RemoveField("friends[0].friends[0]");
-        model2.Friends![0].Friends!.Count.Should().Be(2);
-        model2.Friends[0].Friends![0].Name!.Value.Should().Be("Første venn sin andre venn");
+        Assert.Equal(2, model2.Friends![0].Friends!.Count);
+        Assert.Equal("Første venn sin andre venn", model2.Friends[0].Friends![0].Name!.Value);
 
         modelHelper2.RemoveField("friends[1]");
-        model2.Friends.Count.Should().Be(2);
-        model2.Friends[1].Name!.Value.Should().Be("Tredje venn");
+        Assert.Equal(2, model2.Friends.Count);
+        Assert.Equal("Tredje venn", model2.Friends[1].Name!.Value);
     }
 
     [Fact]
@@ -320,16 +318,13 @@ public class TestDataModel
             null!
         );
         Assert.Null(modelHelper.Get("."));
-        modelHelper.Get("friends[0]").Should().BeOfType<Friend>().Which.Name?.Value.Should().Be("Ole");
-        modelHelper.Get("friends[3]").Should().BeNull();
+        Assert.Equal("Ole", Assert.IsType<Friend>(modelHelper.Get("friends[0]")).Name?.Value);
+        Assert.Null(modelHelper.Get("friends[3]"));
 
         Assert.Null(modelHelper.AddIndexToPath("tull.sd", [2]));
 
-        modelHelper
-            .Invoking(m => m.AddIndexToPath("id[4]", [6]))
-            .Should()
-            .Throw<DataModelException>()
-            .WithMessage("Index on non indexable property");
+        var exception = Assert.ThrowsAny<DataModelException>(() => modelHelper.AddIndexToPath("id[4]", [6]));
+        Assert.Equal("Index on non indexable property", exception.Message);
     }
 
     [Fact]
@@ -345,22 +340,22 @@ public class TestDataModel
         );
 
         // Plain add indexes
-        modelHelper.AddIndexToPath("friends.friends.name", [0, 1]).Should().Be("friends[0].friends[1].name");
+        Assert.Equal("friends[0].friends[1].name", modelHelper.AddIndexToPath("friends.friends.name", [0, 1]));
 
         // Ignore extra indexes
-        modelHelper.AddIndexToPath("friends.friends", [0, 1, 4, 6]).Should().Be("friends[0].friends[1]");
+        Assert.Equal("friends[0].friends[1]", modelHelper.AddIndexToPath("friends.friends", [0, 1, 4, 6]));
 
         // Add empty when too few indexes
         Assert.Null(modelHelper.AddIndexToPath("friends.friends.friends", [0]));
 
         // Don't add indexes if they are specified in input
-        modelHelper.AddIndexToPath("friends[3]", [0]).Should().Be("friends[3]");
+        Assert.Equal("friends[3]", modelHelper.AddIndexToPath("friends[3]", [0]));
 
         // First index (and remaining) is ignored if first is explicit
         Assert.Null(modelHelper.AddIndexToPath("friends[0].friends.friends", [2, 3]));
 
         // After we have used one index from context, we still respect explicit indexes
-        modelHelper.AddIndexToPath("friends.friends[4].name", [10, 10]).Should().Be("friends[10].friends[4].name");
+        Assert.Equal("friends[10].friends[4].name", modelHelper.AddIndexToPath("friends.friends[4].name", [10, 10]));
     }
 
     [Fact]
@@ -369,11 +364,8 @@ public class TestDataModel
         var modelHelper = new ReflectionFormDataWrapper(new Model { Id = 3 }, null!);
 
         // Throws because id is not indexable
-        modelHelper
-            .Invoking(m => m.AddIndexToPath("id[0]", [1, 2, 3]))
-            .Should()
-            .Throw<DataModelException>()
-            .WithMessage("Index on non indexable property");
+        var exception = Assert.ThrowsAny<DataModelException>(() => modelHelper.AddIndexToPath("id[0]", [1, 2, 3]));
+        Assert.Equal("Index on non indexable property", exception.Message);
     }
 
     [Fact]

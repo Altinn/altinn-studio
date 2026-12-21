@@ -5,7 +5,6 @@ using Altinn.App.Core.Internal.Texts;
 using Altinn.App.Core.Internal.Validation;
 using Altinn.App.Core.Models.Validation;
 using Altinn.Platform.Storage.Interface.Models;
-using FluentAssertions;
 using Moq;
 
 namespace Altinn.App.Core.Tests.Internal.Files;
@@ -37,7 +36,7 @@ public class FileServiceTests
         var result = await fileService.RunFileAnalysisAndValidation(dataType, bytes, filename, language: null);
 
         // Assert
-        result.Should().BeNull();
+        Assert.Null(result);
         fileAnalysisService.Verify(
             x => x.Analyze(It.IsAny<DataType>(), It.IsAny<Stream>(), It.IsAny<string>()),
             Times.Never
@@ -77,7 +76,7 @@ public class FileServiceTests
         var result = await fileService.RunFileAnalysisAndValidation(dataType, bytes, filename, language: null);
 
         // Assert
-        result.Should().BeNull();
+        Assert.Null(result);
         fileAnalysisService.Verify(x => x.Analyze(dataType, It.IsAny<Stream>(), filename), Times.Once);
         fileValidationService.Verify(
             x => x.Validate(It.IsAny<DataType>(), It.IsAny<List<FileAnalysisResult>>()),
@@ -114,7 +113,7 @@ public class FileServiceTests
         var result = await fileService.RunFileAnalysisAndValidation(dataType, bytes, filename, language: null);
 
         // Assert
-        result.Should().BeNull();
+        Assert.Null(result);
         fileAnalysisService.Verify(
             x => x.Analyze(It.IsAny<DataType>(), It.IsAny<Stream>(), It.IsAny<string>()),
             Times.Never
@@ -158,7 +157,7 @@ public class FileServiceTests
         var result = await fileService.RunFileAnalysisAndValidation(dataType, bytes, filename, language: null);
 
         // Assert
-        result.Should().BeNull();
+        Assert.Null(result);
         fileAnalysisService.Verify(x => x.Analyze(dataType, It.IsAny<Stream>(), filename), Times.Once);
         fileValidationService.Verify(
             x => x.Validate(dataType, It.Is<List<FileAnalysisResult>>(list => list.Count == 1)),
@@ -213,12 +212,12 @@ public class FileServiceTests
         var result = await fileService.RunFileAnalysisAndValidation(dataType, bytes, filename, language: null);
 
         // Assert
-        result.Should().NotBeNull();
-        result.Should().HaveCount(1);
-        result[0].Code.Should().Be(ValidationIssueCodes.DataElementCodes.InvalidFileNameFormat);
-        result[0].Severity.Should().Be(ValidationIssueSeverity.Error);
-        result[0].Description.Should().Be("Invalid filename extension");
-        result[0].Source.Should().Be(ValidationIssueSources.File);
+        Assert.NotNull(result);
+        Assert.Single(result);
+        Assert.Equal(ValidationIssueCodes.DataElementCodes.InvalidFileNameFormat, result[0].Code);
+        Assert.Equal(ValidationIssueSeverity.Error, result[0].Severity);
+        Assert.Equal("Invalid filename extension", result[0].Description);
+        Assert.Equal(ValidationIssueSources.File, result[0].Source);
     }
 
     [Fact]
@@ -272,10 +271,10 @@ public class FileServiceTests
         var result = await fileService.RunFileAnalysisAndValidation(dataType, bytes, filename, language: null);
 
         // Assert
-        result.Should().NotBeNull();
-        result.Should().HaveCount(2);
-        result[0].Code.Should().Be(ValidationIssueCodes.DataElementCodes.InvalidFileNameFormat);
-        result[1].Code.Should().Be(ValidationIssueCodes.DataElementCodes.ContentTypeNotAllowed);
+        Assert.NotNull(result);
+        Assert.Equal(2, result.Count);
+        Assert.Equal(ValidationIssueCodes.DataElementCodes.InvalidFileNameFormat, result[0].Code);
+        Assert.Equal(ValidationIssueCodes.DataElementCodes.ContentTypeNotAllowed, result[1].Code);
     }
 
     [Fact]
@@ -314,7 +313,7 @@ public class FileServiceTests
         var result = await fileService.RunFileAnalysisAndValidation(dataType, bytes, filename, language: null);
 
         // Assert
-        result.Should().BeNull();
+        Assert.Null(result);
         fileAnalysisService.Verify(x => x.Analyze(dataType, It.IsAny<Stream>(), null), Times.Once);
         fileValidationService.Verify(x => x.Validate(dataType, It.IsAny<List<FileAnalysisResult>>()), Times.Once);
     }
@@ -375,10 +374,10 @@ public class FileServiceTests
         var result = await fileService.RunFileAnalysisAndValidation(dataType, bytes, filename, language: "nn");
 
         // Assert
-        result.Should().NotBeNull();
-        result.Should().HaveCount(2);
-        result[0].Description.Should().Be("Filtypen er ikkje tillaten");
-        result[1].Description.Should().Be("Invalid filename extension");
+        Assert.NotNull(result);
+        Assert.Equal(2, result.Count);
+        Assert.Equal("Filtypen er ikkje tillaten", result[0].Description);
+        Assert.Equal("Invalid filename extension", result[1].Description);
         translationService.Verify(
             x => x.TranslateTextKey("custom.key", It.IsAny<string?>(), It.IsAny<Dictionary<string, string>?>()),
             Times.Never

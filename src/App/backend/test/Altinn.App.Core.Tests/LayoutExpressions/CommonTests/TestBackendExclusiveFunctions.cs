@@ -5,7 +5,6 @@ using Altinn.App.Core.Models.Layout;
 using Altinn.App.Core.Tests.LayoutExpressions.TestUtilities;
 using Altinn.App.Core.Tests.TestUtils;
 using Altinn.Platform.Storage.Interface.Models;
-using FluentAssertions;
 using Moq;
 using Xunit.Abstractions;
 
@@ -85,7 +84,7 @@ public class TestBackendExclusiveFunctions
         {
             if (test.ParsingException is not null)
             {
-                test.ParsingException.Message.Should().Be(test.ExpectsFailure);
+                Assert.Equal(test.ExpectsFailure, test.ParsingException.Message);
             }
             else
             {
@@ -97,13 +96,15 @@ public class TestBackendExclusiveFunctions
                         await test.GetContextOrNull(state)
                     );
                 };
-                (await act.Should().ThrowAsync<Exception>()).WithMessage(test.ExpectsFailure);
+                var exception = await Assert.ThrowsAnyAsync<Exception>(act);
+                Assert.Equal(test.ExpectsFailure, exception.Message);
             }
 
             return;
         }
 
-        test.ParsingException.Should().BeNull("Loading of test failed");
+        // Loading of test failed
+        Assert.Null(test.ParsingException);
 
         var result = await ExpressionEvaluator.EvaluateExpression(
             state,
@@ -114,25 +115,25 @@ public class TestBackendExclusiveFunctions
         switch (test.Expects.ValueKind)
         {
             case JsonValueKind.String:
-                result.Should().Be(test.Expects.GetString());
+                Assert.Equal(test.Expects.GetString(), result);
                 break;
             case JsonValueKind.True:
-                result.Should().Be(true);
+                Assert.Equal(true, result);
                 break;
             case JsonValueKind.False:
-                result.Should().Be(false);
+                Assert.Equal(false, result);
                 break;
             case JsonValueKind.Null:
-                result.Should().Be(null);
+                Assert.Null(result);
                 break;
             case JsonValueKind.Number:
-                result.Should().Be(test.Expects.GetDouble());
+                Assert.Equal(test.Expects.GetDouble(), result);
                 break;
             case JsonValueKind.Undefined:
 
             default:
                 // Compare serialized json result for object and array
-                JsonSerializer.Serialize(result).Should().Be(JsonSerializer.Serialize(test.Expects));
+                Assert.Equal(JsonSerializer.Serialize(test.Expects), JsonSerializer.Serialize(result));
                 break;
         }
     }
@@ -162,9 +163,8 @@ public class TestBackendExclusiveFunctions
             )
             .OfType<string>()
             .ToArray();
-        testMethods
-            .Should()
-            .BeEquivalentTo(jsonTestFolders, "Shared test folders should have a corresponding test method");
+        // Shared test folders should have a corresponding test method
+        Assert.Equivalent(jsonTestFolders, testMethods, strict: true);
     }
 }
 

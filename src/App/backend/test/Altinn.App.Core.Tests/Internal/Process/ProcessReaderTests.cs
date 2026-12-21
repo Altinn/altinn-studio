@@ -4,7 +4,6 @@ using Altinn.App.Core.Internal.Process.Elements;
 using Altinn.App.Core.Internal.Process.Elements.AltinnExtensionProperties;
 using Altinn.App.Core.Internal.Process.Elements.Base;
 using Altinn.App.Core.Tests.Internal.Process.TestUtils;
-using FluentAssertions;
 
 namespace Altinn.App.Core.Tests.Internal.Process;
 
@@ -14,11 +13,11 @@ public class ProcessReaderTests
     public void TestBpmnRead()
     {
         ProcessReader pr = ProcessTestUtils.SetupProcessReader("simple-gateway.bpmn");
-        pr.GetStartEventIds().Should().Equal("StartEvent");
-        pr.GetProcessTaskIds().Should().Equal("Task1", "Task2");
-        pr.GetEndEventIds().Should().Equal("EndEvent");
-        pr.GetSequenceFlowIds().Should().Equal("Flow1", "Flow2", "Flow3", "Flow4", "Flow5");
-        pr.GetExclusiveGatewayIds().Should().Equal("Gateway1");
+        Assert.Equal(["StartEvent"], pr.GetStartEventIds());
+        Assert.Equal(["Task1", "Task2"], pr.GetProcessTaskIds());
+        Assert.Equal(["EndEvent"], pr.GetEndEventIds());
+        Assert.Equal(["Flow1", "Flow2", "Flow3", "Flow4", "Flow5"], pr.GetSequenceFlowIds());
+        Assert.Equal(["Gateway1"], pr.GetExclusiveGatewayIds());
     }
 
     [Fact]
@@ -26,7 +25,7 @@ public class ProcessReaderTests
     {
         TelemetrySink telemetrySink = new();
         IProcessReader pr = ProcessTestUtils.SetupProcessReader("simple-gateway.bpmn", null, telemetrySink);
-        pr.IsStartEvent("StartEvent").Should().BeTrue();
+        Assert.True(pr.IsStartEvent("StartEvent"));
 
         await Verify(telemetrySink.GetSnapshot());
     }
@@ -35,47 +34,47 @@ public class ProcessReaderTests
     public void IsStartEvent_returns_false_when_element_is_not_StartEvent()
     {
         IProcessReader pr = ProcessTestUtils.SetupProcessReader("simple-gateway.bpmn");
-        pr.IsStartEvent("Task1").Should().BeFalse();
-        pr.IsStartEvent("EndEvent").Should().BeFalse();
-        pr.IsStartEvent("Gateway1").Should().BeFalse();
-        pr.IsStartEvent("Foobar").Should().BeFalse();
-        pr.IsStartEvent(null).Should().BeFalse();
+        Assert.False(pr.IsStartEvent("Task1"));
+        Assert.False(pr.IsStartEvent("EndEvent"));
+        Assert.False(pr.IsStartEvent("Gateway1"));
+        Assert.False(pr.IsStartEvent("Foobar"));
+        Assert.False(pr.IsStartEvent(null));
     }
 
     [Fact]
     public void IsProcessTask_returns_true_when_element_is_ProcessTask()
     {
         IProcessReader pr = ProcessTestUtils.SetupProcessReader("simple-gateway.bpmn");
-        pr.IsProcessTask("Task1").Should().BeTrue();
+        Assert.True(pr.IsProcessTask("Task1"));
     }
 
     [Fact]
     public void IsProcessTask_returns_false_when_element_is_not_ProcessTask()
     {
         IProcessReader pr = ProcessTestUtils.SetupProcessReader("simple-gateway.bpmn");
-        pr.IsProcessTask("StartEvent").Should().BeFalse();
-        pr.IsProcessTask("EndEvent").Should().BeFalse();
-        pr.IsProcessTask("Gateway1").Should().BeFalse();
-        pr.IsProcessTask("Foobar").Should().BeFalse();
-        pr.IsProcessTask(null).Should().BeFalse();
+        Assert.False(pr.IsProcessTask("StartEvent"));
+        Assert.False(pr.IsProcessTask("EndEvent"));
+        Assert.False(pr.IsProcessTask("Gateway1"));
+        Assert.False(pr.IsProcessTask("Foobar"));
+        Assert.False(pr.IsProcessTask(null));
     }
 
     [Fact]
     public void IsEndEvent_returns_true_when_element_is_EndEvent()
     {
         IProcessReader pr = ProcessTestUtils.SetupProcessReader("simple-gateway.bpmn");
-        pr.IsEndEvent("EndEvent").Should().BeTrue();
+        Assert.True(pr.IsEndEvent("EndEvent"));
     }
 
     [Fact]
     public void IsEndEvent_returns_false_when_element_is_not_EndEvent()
     {
         IProcessReader pr = ProcessTestUtils.SetupProcessReader("simple-gateway.bpmn");
-        pr.IsEndEvent("StartEvent").Should().BeFalse();
-        pr.IsEndEvent("Task1").Should().BeFalse();
-        pr.IsEndEvent("Gateway1").Should().BeFalse();
-        pr.IsEndEvent("Foobar").Should().BeFalse();
-        pr.IsEndEvent(null).Should().BeFalse();
+        Assert.False(pr.IsEndEvent("StartEvent"));
+        Assert.False(pr.IsEndEvent("Task1"));
+        Assert.False(pr.IsEndEvent("Gateway1"));
+        Assert.False(pr.IsEndEvent("Foobar"));
+        Assert.False(pr.IsEndEvent(null));
     }
 
     [Fact]
@@ -84,9 +83,8 @@ public class ProcessReaderTests
         var currentElement = "Task1";
         ProcessReader pr = ProcessTestUtils.SetupProcessReader("simple-gateway.bpmn");
         List<ProcessElement> nextElements = pr.GetNextElements(currentElement);
-        nextElements
-            .Should()
-            .BeEquivalentTo(
+        Assert.Equivalent(
+            ProcessElementMembers(
                 new List<ProcessElement>()
                 {
                     new ExclusiveGateway()
@@ -96,7 +94,10 @@ public class ProcessReaderTests
                         Outgoing = new List<string>() { "Flow3", "Flow4" },
                     },
                 }
-            );
+            ),
+            ProcessElementMembers(nextElements),
+            strict: true
+        );
     }
 
     [Fact]
@@ -106,9 +107,8 @@ public class ProcessReaderTests
         var currentElement = "Task1";
         ProcessReader pr = ProcessTestUtils.SetupProcessReader(bpmnfile);
         List<ProcessElement> nextElements = pr.GetNextElements(currentElement);
-        nextElements
-            .Should()
-            .BeEquivalentTo(
+        Assert.Equivalent(
+            ProcessElementMembers(
                 new List<ProcessElement>
                 {
                     new ProcessTask()
@@ -119,7 +119,10 @@ public class ProcessReaderTests
                         Name = "Bekreft skjemadata",
                     },
                 }
-            );
+            ),
+            ProcessElementMembers(nextElements),
+            strict: true
+        );
     }
 
     [Fact]
@@ -129,9 +132,8 @@ public class ProcessReaderTests
         var currentElement = "Gateway1";
         ProcessReader pr = ProcessTestUtils.SetupProcessReader(bpmnfile);
         List<ProcessElement> nextElements = pr.GetNextElements(currentElement);
-        nextElements
-            .Should()
-            .BeEquivalentTo(
+        Assert.Equivalent(
+            ProcessElementMembers(
                 new List<ProcessElement>
                 {
                     new ProcessTask()
@@ -147,7 +149,10 @@ public class ProcessReaderTests
                         Outgoing = new List<string>(),
                     },
                 }
-            );
+            ),
+            ProcessElementMembers(nextElements),
+            strict: true
+        );
     }
 
     [Fact]
@@ -157,9 +162,8 @@ public class ProcessReaderTests
         var currentElement = "StartEvent";
         ProcessReader pr = ProcessTestUtils.SetupProcessReader(bpmnfile);
         List<ProcessElement> nextElements = pr.GetNextElements(currentElement);
-        nextElements
-            .Should()
-            .BeEquivalentTo(
+        Assert.Equivalent(
+            ProcessElementMembers(
                 new List<ProcessElement>()
                 {
                     new ProcessTask()
@@ -170,7 +174,10 @@ public class ProcessReaderTests
                         Outgoing = new List<string>() { "Flow2" },
                     },
                 }
-            );
+            ),
+            ProcessElementMembers(nextElements),
+            strict: true
+        );
     }
 
     [Fact]
@@ -180,9 +187,8 @@ public class ProcessReaderTests
         var currentElement = "Task1";
         ProcessReader pr = ProcessTestUtils.SetupProcessReader(bpmnfile);
         List<ProcessElement> nextElements = pr.GetNextElements(currentElement);
-        nextElements
-            .Should()
-            .BeEquivalentTo(
+        Assert.Equivalent(
+            ProcessElementMembers(
                 new List<ProcessElement>()
                 {
                     new ProcessTask()
@@ -193,7 +199,10 @@ public class ProcessReaderTests
                         Outgoing = new List<string>() { "Flow3" },
                     },
                 }
-            );
+            ),
+            ProcessElementMembers(nextElements),
+            strict: true
+        );
     }
 
     [Fact]
@@ -203,9 +212,8 @@ public class ProcessReaderTests
         var currentElement = "Task2";
         ProcessReader pr = ProcessTestUtils.SetupProcessReader(bpmnfile);
         List<ProcessElement> nextElements = pr.GetNextElements(currentElement);
-        nextElements
-            .Should()
-            .BeEquivalentTo(
+        Assert.Equivalent(
+            ProcessElementMembers(
                 new List<ProcessElement>()
                 {
                     new EndEvent()
@@ -215,7 +223,10 @@ public class ProcessReaderTests
                         Outgoing = new List<string>(),
                     },
                 }
-            );
+            ),
+            ProcessElementMembers(nextElements),
+            strict: true
+        );
     }
 
     [Fact]
@@ -225,7 +236,7 @@ public class ProcessReaderTests
         var currentElement = "Task2";
         ProcessReader pr = ProcessTestUtils.SetupProcessReader(bpmnfile);
         List<ProcessElement> nextElements = pr.GetNextElements(currentElement);
-        nextElements.Should().HaveCount(0);
+        Assert.Empty(nextElements);
     }
 
     [Fact]
@@ -233,7 +244,7 @@ public class ProcessReaderTests
     {
         var bpmnfile = "simple-linear.bpmn";
         ProcessReader pr = ProcessTestUtils.SetupProcessReader(bpmnfile);
-        pr.Invoking(p => p.GetNextElements(null!)).Should().Throw<ArgumentNullException>();
+        Assert.ThrowsAny<ArgumentNullException>(() => pr.GetNextElements(null!));
     }
 
     [Fact]
@@ -242,7 +253,7 @@ public class ProcessReaderTests
         var bpmnfile = "simple-linear.bpmn";
         var currentElement = "NoStep";
         ProcessReader pr = ProcessTestUtils.SetupProcessReader(bpmnfile);
-        pr.Invoking(p => p.GetNextElements(currentElement)).Should().Throw<ProcessException>();
+        Assert.ThrowsAny<ProcessException>(() => pr.GetNextElements(currentElement));
     }
 
     [Fact]
@@ -250,7 +261,7 @@ public class ProcessReaderTests
     {
         var bpmnfile = "simple-gateway-default.bpmn";
         ProcessReader pr = ProcessTestUtils.SetupProcessReader(bpmnfile);
-        pr.GetOutgoingSequenceFlows(null).Should().BeEmpty();
+        Assert.Empty(pr.GetOutgoingSequenceFlows(null));
     }
 
     [Fact]
@@ -259,20 +270,20 @@ public class ProcessReaderTests
         var bpmnfile = "simple-gateway-default.bpmn";
         ProcessReader pr = ProcessTestUtils.SetupProcessReader(bpmnfile);
         List<SequenceFlow> outgoingFLows = pr.GetOutgoingSequenceFlows(pr.GetFlowElement("Task1"));
-        outgoingFLows
-            .Should()
-            .BeEquivalentTo(
-                new List<SequenceFlow>
+        Assert.Equivalent(
+            new List<SequenceFlow>
+            {
+                new SequenceFlow()
                 {
-                    new SequenceFlow()
-                    {
-                        Id = "Flow2",
-                        FlowType = null!,
-                        SourceRef = "Task1",
-                        TargetRef = "Gateway1",
-                    },
-                }
-            );
+                    Id = "Flow2",
+                    FlowType = null!,
+                    SourceRef = "Task1",
+                    TargetRef = "Gateway1",
+                },
+            },
+            outgoingFLows,
+            strict: true
+        );
     }
 
     [Fact]
@@ -281,27 +292,27 @@ public class ProcessReaderTests
         var bpmnfile = "simple-gateway-default.bpmn";
         ProcessReader pr = ProcessTestUtils.SetupProcessReader(bpmnfile);
         List<SequenceFlow> outgoingFLows = pr.GetOutgoingSequenceFlows(pr.GetFlowElement("Gateway1"));
-        outgoingFLows
-            .Should()
-            .BeEquivalentTo(
-                new List<SequenceFlow>
+        Assert.Equivalent(
+            new List<SequenceFlow>
+            {
+                new SequenceFlow()
                 {
-                    new SequenceFlow()
-                    {
-                        Id = "Flow3",
-                        FlowType = null!,
-                        SourceRef = "Gateway1",
-                        TargetRef = "Task2",
-                    },
-                    new SequenceFlow()
-                    {
-                        Id = "Flow4",
-                        FlowType = null!,
-                        SourceRef = "Gateway1",
-                        TargetRef = "EndEvent",
-                    },
-                }
-            );
+                    Id = "Flow3",
+                    FlowType = null!,
+                    SourceRef = "Gateway1",
+                    TargetRef = "Task2",
+                },
+                new SequenceFlow()
+                {
+                    Id = "Flow4",
+                    FlowType = null!,
+                    SourceRef = "Gateway1",
+                    TargetRef = "EndEvent",
+                },
+            },
+            outgoingFLows,
+            strict: true
+        );
     }
 
     [Fact]
@@ -310,7 +321,7 @@ public class ProcessReaderTests
         var bpmnfile = "simple-gateway-default.bpmn";
         ProcessReader pr = ProcessTestUtils.SetupProcessReader(bpmnfile);
         List<SequenceFlow> outgoingFLows = pr.GetOutgoingSequenceFlows(pr.GetFlowElement("EndEvent"));
-        outgoingFLows.Should().BeEmpty();
+        Assert.Empty(outgoingFLows);
     }
 
     [Fact]
@@ -324,18 +335,17 @@ public class ProcessReaderTests
     {
         var bpmnfile = "simple-gateway-default.bpmn";
         ProcessReader pr = ProcessTestUtils.SetupProcessReader(bpmnfile);
-        pr.GetFlowElement("StartEvent")
-            .Should()
-            .BeOfType<StartEvent>()
-            .And.BeEquivalentTo(
-                new StartEvent()
-                {
-                    Id = "StartEvent",
-                    Name = null!,
-                    Incoming = new List<string>(),
-                    Outgoing = new List<string> { "Flow1" },
-                }
-            );
+        Assert.Equivalent(
+            new StartEvent()
+            {
+                Id = "StartEvent",
+                Name = null!,
+                Incoming = new List<string>(),
+                Outgoing = new List<string> { "Flow1" },
+            },
+            Assert.IsType<StartEvent>(pr.GetFlowElement("StartEvent")),
+            strict: true
+        );
     }
 
     [Fact]
@@ -343,36 +353,35 @@ public class ProcessReaderTests
     {
         var bpmnfile = "simple-gateway-default.bpmn";
         ProcessReader pr = ProcessTestUtils.SetupProcessReader(bpmnfile);
-        pr.GetFlowElement("Task1")
-            .Should()
-            .BeOfType<ProcessTask>()
-            .And.BeEquivalentTo(
-                new ProcessTask()
+        Assert.Equivalent(
+            new ProcessTask()
+            {
+                Id = "Task1",
+                Name = null!,
+                Incoming = new List<string> { "Flow1" },
+                Outgoing = new List<string> { "Flow2" },
+                ExtensionElements = new ExtensionElements()
                 {
-                    Id = "Task1",
-                    Name = null!,
-                    Incoming = new List<string> { "Flow1" },
-                    Outgoing = new List<string> { "Flow2" },
-                    ExtensionElements = new ExtensionElements()
+                    TaskExtension = new AltinnTaskExtension()
                     {
-                        TaskExtension = new AltinnTaskExtension()
+                        AltinnActions = new List<AltinnAction>()
                         {
-                            AltinnActions = new List<AltinnAction>()
-                            {
-                                new("submit", ActionType.ProcessAction),
-                                new("lookup", ActionType.ServerAction),
-                            },
-                            TaskType = AltinnTaskTypes.Data,
-                            SignatureConfiguration = new()
-                            {
-                                DataTypesToSign = new() { "default", "default2" },
-                                SignatureDataType = "signature",
-                                UniqueFromSignaturesInDataTypes = new() { "signature1" },
-                            },
+                            new("submit", ActionType.ProcessAction),
+                            new("lookup", ActionType.ServerAction),
+                        },
+                        TaskType = AltinnTaskTypes.Data,
+                        SignatureConfiguration = new()
+                        {
+                            DataTypesToSign = new() { "default", "default2" },
+                            SignatureDataType = "signature",
+                            UniqueFromSignaturesInDataTypes = new() { "signature1" },
                         },
                     },
-                }
-            );
+                },
+            },
+            Assert.IsType<ProcessTask>(pr.GetFlowElement("Task1")),
+            strict: true
+        );
     }
 
     [Fact]
@@ -380,18 +389,17 @@ public class ProcessReaderTests
     {
         var bpmnfile = "simple-gateway-default.bpmn";
         ProcessReader pr = ProcessTestUtils.SetupProcessReader(bpmnfile);
-        pr.GetFlowElement("EndEvent")
-            .Should()
-            .BeOfType<EndEvent>()
-            .And.BeEquivalentTo(
-                new EndEvent()
-                {
-                    Id = "EndEvent",
-                    Name = null!,
-                    Incoming = new List<string> { "Flow4", "Flow5" },
-                    Outgoing = new List<string>(),
-                }
-            );
+        Assert.Equivalent(
+            new EndEvent()
+            {
+                Id = "EndEvent",
+                Name = null!,
+                Incoming = new List<string> { "Flow4", "Flow5" },
+                Outgoing = new List<string>(),
+            },
+            Assert.IsType<EndEvent>(pr.GetFlowElement("EndEvent")),
+            strict: true
+        );
     }
 
     [Fact]
@@ -399,7 +407,7 @@ public class ProcessReaderTests
     {
         var bpmnfile = "simple-gateway-default.bpmn";
         ProcessReader pr = ProcessTestUtils.SetupProcessReader(bpmnfile);
-        pr.GetFlowElement("Foobar").Should().BeNull();
+        Assert.Null(pr.GetFlowElement("Foobar"));
     }
 
     [Fact]
@@ -407,19 +415,18 @@ public class ProcessReaderTests
     {
         var bpmnfile = "simple-gateway-default.bpmn";
         ProcessReader pr = ProcessTestUtils.SetupProcessReader(bpmnfile);
-        pr.GetFlowElement("Gateway1")
-            .Should()
-            .BeOfType<ExclusiveGateway>()
-            .And.BeEquivalentTo(
-                new ExclusiveGateway()
-                {
-                    Id = "Gateway1",
-                    Name = null!,
-                    Default = "Flow3",
-                    Incoming = new List<string> { "Flow2" },
-                    Outgoing = new List<string> { "Flow3", "Flow4" },
-                }
-            );
+        Assert.Equivalent(
+            new ExclusiveGateway()
+            {
+                Id = "Gateway1",
+                Name = null!,
+                Default = "Flow3",
+                Incoming = new List<string> { "Flow2" },
+                Outgoing = new List<string> { "Flow3", "Flow4" },
+            },
+            Assert.IsType<ExclusiveGateway>(pr.GetFlowElement("Gateway1")),
+            strict: true
+        );
     }
 
     [Fact]
@@ -429,24 +436,24 @@ public class ProcessReaderTests
         ProcessReader pr = ProcessTestUtils.SetupProcessReader(bpmnfile);
 
         var task1 = (ProcessTask)pr.GetFlowElement("Task1")!;
-        task1
-            .ExtensionElements!.TaskExtension!.SignatureConfiguration.Should()
-            .BeEquivalentTo(
-                new AltinnSignatureConfiguration
-                {
-                    DataTypesToSign = ["signatureDataType1", "signatureDataType2"],
-                    SignatureDataType = "signature",
-                    UniqueFromSignaturesInDataTypes = ["signature1"],
-                    SigneeProviderId = "signeeProviderId",
-                    SigneeStatesDataTypeId = "signeeStatesDataTypeId",
-                    CorrespondenceResources =
-                    [
-                        new AltinnEnvironmentConfig { Environment = null, Value = "correspondenceResource" },
-                        new AltinnEnvironmentConfig { Environment = "tt02", Value = "correspondenceResourceTt02" },
-                        new AltinnEnvironmentConfig { Environment = "prod", Value = "correspondenceResourceProd" },
-                    ],
-                }
-            );
+        Assert.Equivalent(
+            new AltinnSignatureConfiguration
+            {
+                DataTypesToSign = ["signatureDataType1", "signatureDataType2"],
+                SignatureDataType = "signature",
+                UniqueFromSignaturesInDataTypes = ["signature1"],
+                SigneeProviderId = "signeeProviderId",
+                SigneeStatesDataTypeId = "signeeStatesDataTypeId",
+                CorrespondenceResources =
+                [
+                    new AltinnEnvironmentConfig { Environment = null, Value = "correspondenceResource" },
+                    new AltinnEnvironmentConfig { Environment = "tt02", Value = "correspondenceResourceTt02" },
+                    new AltinnEnvironmentConfig { Environment = "prod", Value = "correspondenceResourceProd" },
+                ],
+            },
+            task1.ExtensionElements!.TaskExtension!.SignatureConfiguration,
+            strict: true
+        );
     }
 
     [Fact]
@@ -457,6 +464,21 @@ public class ProcessReaderTests
 
         var taskExtension = pr.GetAltinnTaskExtension("Task_Pdf");
 
-        taskExtension!.PdfConfiguration!.AutoPdfTaskIds.Should().Equal("Task_1", "Task_2");
+        Assert.Equal(["Task_1", "Task_2"], taskExtension!.PdfConfiguration!.AutoPdfTaskIds);
     }
+
+    // The expected elements are declared as ProcessElement, so only its members are compared
+    private static List<object> ProcessElementMembers(IEnumerable<ProcessElement> elements) =>
+        elements
+            .Select(e =>
+                (object)
+                    new
+                    {
+                        e.Id,
+                        e.Name,
+                        e.Incoming,
+                        e.Outgoing,
+                    }
+            )
+            .ToList();
 }

@@ -2,7 +2,6 @@
 using Altinn.App.Core.Features.DataLists;
 using Altinn.App.Core.Internal.Language;
 using Altinn.App.Core.Models;
-using FluentAssertions;
 
 namespace Altinn.App.PlatformServices.Tests.DataLists;
 
@@ -13,12 +12,12 @@ public class NullInstanceDataListProviderTest
     {
         var provider = new NullInstanceDataListProvider();
 
-        provider.Id.Should().Be(string.Empty);
+        Assert.Equal(string.Empty, provider.Id);
         var options = await provider.GetInstanceDataList(
             new InstanceIdentifier(12345, Guid.NewGuid()),
             LanguageConst.Nb,
             new Dictionary<string, string>()
         );
-        options.ListItems.Should().BeNull();
+        Assert.Null(options.ListItems);
     }
 }

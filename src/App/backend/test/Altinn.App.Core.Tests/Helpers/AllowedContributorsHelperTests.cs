@@ -2,7 +2,6 @@ using System.Globalization;
 using Altinn.App.Core.Features.Auth;
 using Altinn.App.Core.Helpers;
 using Altinn.Platform.Storage.Interface.Models;
-using FluentAssertions;
 
 namespace Altinn.App.Core.Tests.Helpers;
 
@@ -56,6 +55,6 @@ public class AllowedContributorsHelperTests
         bool result = AllowedContributorsHelper.IsValidContributor(dataType, auth);
 
         // Assert
-        result.Should().Be(expectedResult);
+        Assert.Equal(expectedResult, result);
     }
 }

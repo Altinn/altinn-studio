@@ -4,7 +4,6 @@ using Altinn.App.Api.Infrastructure.Middleware;
 using Altinn.App.Core.Internal.Process;
 using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Platform.Storage.Interface.Models;
-using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
@@ -39,8 +38,8 @@ public sealed class TelemetryEnrichingResultFilterTests
 
         new TelemetryEnrichingResultFilter().OnResultExecuted(executedContext);
 
-        activity.GetTagItem("altinn.problem.type").Should().Be("instance-processing");
-        activity.GetTagItem("altinn.problem.title").Should().Be("Instance mutation blocked.");
-        activity.GetTagItem("altinn.problem.status").Should().Be(StatusCodes.Status409Conflict);
+        Assert.Equal("instance-processing", activity.GetTagItem("altinn.problem.type"));
+        Assert.Equal("Instance mutation blocked.", activity.GetTagItem("altinn.problem.title"));
+        Assert.Equal(StatusCodes.Status409Conflict, activity.GetTagItem("altinn.problem.status"));
     }
 }

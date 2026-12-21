@@ -14,7 +14,6 @@ using Altinn.Common.PEP.Interfaces;
 using Altinn.Platform.Register.Enums;
 using Altinn.Platform.Register.Models;
 using Altinn.Platform.Storage.Interface.Models;
-using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -70,7 +69,7 @@ public class AuthorizationClientTests
         };
         var actions = new List<string>() { "read", "write", "complete", "lookup" };
         var actual = await client.AuthorizeActions(instance, claimsPrincipal, actions);
-        actual.Should().BeEquivalentTo(expected);
+        Assert.Equivalent(expected, actual, strict: true);
 
         await Verify(telemetrySink.GetSnapshot());
     }
@@ -110,7 +109,7 @@ public class AuthorizationClientTests
         var expected = new Dictionary<string, bool>();
         var actions = new List<string>() { "read", "write", "complete", "lookup" };
         var actual = await client.AuthorizeActions(instance, claimsPrincipal, actions);
-        actual.Should().BeEquivalentTo(expected);
+        Assert.Equivalent(expected, actual, strict: true);
     }
 
     [Fact]

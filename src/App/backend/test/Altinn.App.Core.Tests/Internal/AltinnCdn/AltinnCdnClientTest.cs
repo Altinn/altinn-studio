@@ -3,7 +3,6 @@ using System.Text.Json;
 using Altinn.App.Core.Internal.AltinnCdn;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Models;
-using FluentAssertions;
 using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
@@ -120,7 +119,7 @@ public class AltinnCdnClientTest
         var result = await client.GetOrgDetails();
 
         // Assert
-        result.Should().BeEquivalentTo(expectedDetails);
+        Assert.Equivalent(expectedDetails, result, strict: true);
     }
 
     [Fact]
@@ -153,7 +152,7 @@ public class AltinnCdnClientTest
         var result = await client.GetOrgDetails();
 
         // Assert
-        result.Should().BeNull();
+        Assert.Null(result);
     }
 
     [Fact]
@@ -182,7 +181,8 @@ public class AltinnCdnClientTest
         var act = new Func<Task>(() => client.GetOrgDetails());
 
         // Assert
-        await act.Should().ThrowAsync<JsonException>().WithMessage("Missing 'orgs' property*");
+        var ex = await Assert.ThrowsAnyAsync<JsonException>(act);
+        Assert.StartsWith("Missing 'orgs' property", ex.Message);
     }
 
     [Fact]
@@ -214,7 +214,7 @@ public class AltinnCdnClientTest
         var act = new Func<Task>(() => altinnCdnClient.GetOrgDetails(cancellationTokenSource.Token));
 
         // Assert
-        await act.Should().ThrowAsync<OperationCanceledException>();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(act);
     }
 
     [Fact]
@@ -313,7 +313,7 @@ public class AltinnCdnClientTest
         var act = new Func<Task>(() => client.GetOrgDetails());
 
         // Assert
-        await act.Should().ThrowAsync<JsonException>();
+        await Assert.ThrowsAnyAsync<JsonException>(act);
     }
 
     [Fact]

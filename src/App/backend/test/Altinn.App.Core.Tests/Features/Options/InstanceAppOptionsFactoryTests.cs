@@ -1,7 +1,6 @@
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Options;
 using Altinn.App.Core.Models;
-using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Altinn.App.Core.Tests.Features.Options;
@@ -21,7 +20,7 @@ public class InstanceAppOptionsFactoryTests
 
         IInstanceAppOptionsProvider? optionsProvider = factory.GetOptionsProvider("not-vehicles");
 
-        optionsProvider.Should().Be(null);
+        Assert.Null(optionsProvider);
     }
 
     [Fact]
@@ -36,8 +35,8 @@ public class InstanceAppOptionsFactoryTests
         var factory = serviceProvider.GetRequiredService<InstanceAppOptionsFactory>();
         IInstanceAppOptionsProvider? optionsProvider = factory.GetOptionsProvider("vehicles");
 
-        optionsProvider.Should().BeOfType<VehiclesInstanceAppOptionsProvider>();
-        optionsProvider.Id.Should().Be("vehicles");
+        Assert.IsType<VehiclesInstanceAppOptionsProvider>(optionsProvider);
+        Assert.Equal("vehicles", optionsProvider.Id);
     }
 
     public class VehiclesInstanceAppOptionsProvider : IInstanceAppOptionsProvider

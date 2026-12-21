@@ -8,7 +8,6 @@ using Altinn.App.Core.Internal.Sign;
 using Altinn.App.Core.Models;
 using Altinn.App.PlatformServices.Tests.Mocks;
 using Altinn.Platform.Storage.Interface.Models;
-using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Moq;
@@ -85,17 +84,15 @@ public class SignClientTests
             s => s.GetAccessToken(It.IsAny<AuthenticationMethod>(), It.IsAny<CancellationToken>()),
             Times.Once
         );
-        callCount.Should().Be(1);
-        platformRequest.Should().NotBeNull();
-        platformRequest!.Method.Should().Be(HttpMethod.Post);
-        platformRequest.Headers.Contains("Altinn-Storage-Lock-Token").Should().BeFalse();
-        platformRequest!
-            .RequestUri!.ToString()
-            .Should()
-            .Be(
-                $"{apiStorageEndpoint}instances/{instanceIdentifier.InstanceOwnerPartyId}/{instanceIdentifier.InstanceGuid}/sign"
-            );
-        actualSignRequest.Should().BeEquivalentTo(expectedRequest);
+        Assert.Equal(1, callCount);
+        Assert.NotNull(platformRequest);
+        Assert.Equal(HttpMethod.Post, platformRequest!.Method);
+        Assert.False(platformRequest.Headers.Contains("Altinn-Storage-Lock-Token"));
+        Assert.Equal(
+            $"{apiStorageEndpoint}instances/{instanceIdentifier.InstanceOwnerPartyId}/{instanceIdentifier.InstanceGuid}/sign",
+            platformRequest!.RequestUri!.ToString()
+        );
+        Assert.Equivalent(expectedRequest, actualSignRequest, strict: true);
     }
 
     [Fact]
@@ -127,9 +124,9 @@ public class SignClientTests
         var ex = await Assert.ThrowsAsync<PlatformHttpException>(async () =>
             await signClient.SignDataElements(signatureContext)
         );
-        ex.Should().NotBeNull();
-        ex.Response.Should().NotBeNull();
-        ex.Response.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
+        Assert.NotNull(ex);
+        Assert.NotNull(ex.Response);
+        Assert.Equal(HttpStatusCode.InternalServerError, ex.Response.StatusCode);
     }
 
     private SignClient GetSignClient(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> handlerFunc)

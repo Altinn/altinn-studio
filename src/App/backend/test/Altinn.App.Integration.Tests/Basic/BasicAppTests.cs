@@ -32,12 +32,22 @@ public class BasicAppTests(ITestOutputHelper _output, AppFixtureClassFixture _cl
     private static bool HasPrefill(TestCase testCase) =>
         testCase is TestCase.SimplifiedWithPrefill or TestCase.MultipartJsonPrefill or TestCase.MultipartXmlPrefill;
 
+    public static TheoryData<TestCase, Auth> FullCases()
+    {
+        var cases = new TheoryData<TestCase, Auth>();
+        foreach (var testCase in Enum.GetValues<TestCase>())
+        {
+            foreach (var auth in (Auth[])[Auth.OldUser, Auth.User, Auth.OldServiceOwner, Auth.ServiceOwner])
+            {
+                cases.Add(testCase, auth);
+            }
+        }
+        return cases;
+    }
+
     [Theory]
-    [CombinatorialData]
-    public async Task Full(
-        TestCase testCase,
-        [CombinatorialValues(Auth.OldUser, Auth.User, Auth.OldServiceOwner, Auth.ServiceOwner)] Auth auth
-    )
+    [MemberData(nameof(FullCases))]
+    public async Task Full(TestCase testCase, Auth auth)
     {
         await using var fixtureScope = await _classFixture.Get(_output, TestApps.Basic);
         var fixture = fixtureScope.Fixture;
@@ -117,8 +127,10 @@ public class BasicAppTests(ITestOutputHelper _output, AppFixtureClassFixture _cl
         await verifier.Verify(await fixture.GetSnapshotAppLogs(), snapshotName: "Logs");
     }
 
+    public static TheoryData<Auth> AllAuth() => new(Enum.GetValues<Auth>());
+
     [Theory]
-    [CombinatorialData]
+    [MemberData(nameof(AllAuth))]
     public async Task Authentication(Auth auth)
     {
         await using var fixtureScope = await _classFixture.Get(_output, TestApps.Basic);

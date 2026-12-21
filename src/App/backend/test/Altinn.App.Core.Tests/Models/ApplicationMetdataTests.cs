@@ -1,6 +1,5 @@
 using System.Reflection;
 using Altinn.App.Core.Models;
-using FluentAssertions;
 
 namespace Altinn.App.Core.Tests.Models;
 
@@ -10,33 +9,33 @@ public class ApplicationMetdataTests
     public void ConstructorSetIdAndAppIdentifier()
     {
         ApplicationMetadata metadata = new ApplicationMetadata("ttd/test");
-        metadata.Id.Should().BeEquivalentTo("ttd/test");
+        Assert.Equal("ttd/test", metadata.Id, ignoreCase: true);
         AppIdentifier expected = new AppIdentifier("ttd/test");
-        metadata.AppIdentifier.Should().BeEquivalentTo(expected);
+        Assert.Equivalent(expected, metadata.AppIdentifier, strict: true);
     }
 
     [Fact]
     public void UpdatingIdUpdatesAppIdentifier()
     {
         ApplicationMetadata metadata = new ApplicationMetadata("ttd/test");
-        metadata.Id.Should().BeEquivalentTo("ttd/test");
+        Assert.Equal("ttd/test", metadata.Id, ignoreCase: true);
         AppIdentifier expected = new AppIdentifier("ttd/test");
-        metadata.AppIdentifier.Should().BeEquivalentTo(expected);
+        Assert.Equivalent(expected, metadata.AppIdentifier, strict: true);
         metadata.Id = "ttd/updated";
-        metadata.Id.Should().BeEquivalentTo("ttd/updated");
+        Assert.Equal("ttd/updated", metadata.Id, ignoreCase: true);
         AppIdentifier expectedUpdate = new AppIdentifier("ttd/updated");
-        metadata.AppIdentifier.Should().BeEquivalentTo(expectedUpdate);
+        Assert.Equivalent(expectedUpdate, metadata.AppIdentifier, strict: true);
     }
 
     [Fact]
     public void UpdatingIdFailsIfInvalidApplicationIdFormat()
     {
         ApplicationMetadata metadata = new ApplicationMetadata("ttd/test");
-        metadata.Id.Should().BeEquivalentTo("ttd/test");
+        Assert.Equal("ttd/test", metadata.Id, ignoreCase: true);
         AppIdentifier expected = new AppIdentifier("ttd/test");
-        metadata.AppIdentifier.Should().BeEquivalentTo(expected);
+        Assert.Equivalent(expected, metadata.AppIdentifier, strict: true);
         Assert.Throws<ArgumentOutOfRangeException>(() => metadata.Id = "invalid");
-        metadata.AppIdentifier.Should().BeEquivalentTo(expected);
+        Assert.Equivalent(expected, metadata.AppIdentifier, strict: true);
     }
 
     [Fact]

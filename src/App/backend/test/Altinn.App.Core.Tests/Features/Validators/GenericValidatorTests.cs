@@ -2,7 +2,6 @@ using System.Text.Json.Serialization;
 using Altinn.App.Core.Features.Validation;
 using Altinn.App.Core.Models.Validation;
 using Altinn.Platform.Storage.Interface.Models;
-using FluentAssertions;
 
 namespace Altinn.App.Core.Tests.Features.Validators;
 
@@ -64,20 +63,17 @@ public class GenericValidatorTests
         var data = new MyModel();
 
         var validationIssues = await testValidator.ValidateFormData(instance, dataElement, data, null);
-        validationIssues.Should().HaveCount(3);
+        Assert.Equal(3, validationIssues.Count);
 
-        var info = validationIssues
-            .Should()
-            .ContainSingle(c => c.Severity == ValidationIssueSeverity.Informational)
-            .Which;
-        info.Description.Should().Be("Test info");
+        var info = Assert.Single(validationIssues, c => c.Severity == ValidationIssueSeverity.Informational);
+        Assert.Equal("Test info", info.Description);
 
-        var warning = validationIssues.Should().ContainSingle(c => c.Severity == ValidationIssueSeverity.Warning).Which;
-        warning.CustomTextKey.Should().Be("Test warning");
-        warning.Field.Should().Be("name");
+        var warning = Assert.Single(validationIssues, c => c.Severity == ValidationIssueSeverity.Warning);
+        Assert.Equal("Test warning", warning.CustomTextKey);
+        Assert.Equal("name", warning.Field);
 
-        var error = validationIssues.Should().ContainSingle(c => c.Severity == ValidationIssueSeverity.Error).Which;
-        error.CustomTextKey.Should().Be("childrenError");
-        error.Field.Should().Be("children[4].children[0].name");
+        var error = Assert.Single(validationIssues, c => c.Severity == ValidationIssueSeverity.Error);
+        Assert.Equal("childrenError", error.CustomTextKey);
+        Assert.Equal("children[4].children[0].name", error.Field);
     }
 }

@@ -34,7 +34,6 @@ using Altinn.App.Tests.Common.Auth;
 using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Platform.Storage.Interface.Models;
 using App.IntegrationTests.Mocks.Services;
-using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -370,7 +369,7 @@ public class ProcessControllerTests : ApiTestBase
         HttpResponseMessage response = await client.GetAsync(url);
         TestData.DeleteInstanceAndData(org, app, partyId, instanceId);
 
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var content = await response.Content.ReadAsStringAsync();
         var expectedString = """
             {
@@ -481,7 +480,7 @@ public class ProcessControllerTests : ApiTestBase
         var nextResponse = await client.PutAsync($"{Org}/{App}/instances/{_instanceId}/process/next", null);
         var nextResponseContent = await nextResponse.Content.ReadAsStringAsync();
         OutputHelper.WriteLine(nextResponseContent);
-        nextResponse.Should().HaveStatusCode(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, nextResponse.StatusCode);
 
         // Post assert that after process next the instance contains presentation texts and data values
         var instance = await TestData.GetInstance(Org, App, InstanceOwnerPartyId, _instanceGuid);
@@ -522,7 +521,7 @@ public class ProcessControllerTests : ApiTestBase
             null
         );
 
-        response.Should().HaveStatusCode(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         using JsonDocument body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         JsonElement process = body.RootElement.GetProperty("process");
         Assert.Equal("EndEvent_1", process.GetProperty("endEvent").GetString());
@@ -564,7 +563,7 @@ public class ProcessControllerTests : ApiTestBase
             null
         );
 
-        response.Should().HaveStatusCode(expected);
+        Assert.Equal(expected, response.StatusCode);
         using JsonDocument body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         JsonElement process = returnInstance ? body.RootElement.GetProperty("process") : body.RootElement;
         Assert.Equal(
@@ -597,7 +596,7 @@ public class ProcessControllerTests : ApiTestBase
 
         using var response = await client.PostAsync($"{Org}/{App}/instances/{_instanceId}/process/resume", null);
 
-        response.Should().HaveStatusCode(expected);
+        Assert.Equal(expected, response.StatusCode);
     }
 
     [Fact]
@@ -641,20 +640,20 @@ public class ProcessControllerTests : ApiTestBase
         var nextResponse = await client.PutAsync($"{Org}/{App}/instances/{_instanceId}/process/next", null);
         var nextResponseContent = await nextResponse.Content.ReadAsStringAsync();
         OutputHelper.WriteLine(nextResponseContent);
-        nextResponse.Should().HaveStatusCode(HttpStatusCode.Conflict);
+        Assert.Equal(HttpStatusCode.Conflict, nextResponse.StatusCode);
         using var document = JsonDocument.Parse(nextResponseContent);
         var issues = document.RootElement.GetProperty("validationIssues").EnumerateArray().ToList();
-        issues
-            .Should()
-            .ContainSingle(p =>
+        Assert.Single(
+            issues,
+            p =>
                 p.GetProperty("source").GetString() == "test-source"
                 && p.GetProperty("description").GetString() == "test-description"
-            );
+        );
 
         // Verify that the instance is not updated
         var instance = await TestData.GetInstance(Org, App, InstanceOwnerPartyId, _instanceGuid);
-        instance.Process.CurrentTask.Should().NotBeNull();
-        instance.Process.CurrentTask!.ElementId.Should().Be("Task_1");
+        Assert.NotNull(instance.Process.CurrentTask);
+        Assert.Equal("Task_1", instance.Process.CurrentTask!.ElementId);
 
         await Verify(await GetTelemetrySnapshot(numberOfActivities: 1, numberOfMetrics: 1));
     }
@@ -717,15 +716,15 @@ public class ProcessControllerTests : ApiTestBase
 
         var nextResponseContent = await nextResponse.Content.ReadAsStringAsync();
         OutputHelper.WriteLine(nextResponseContent);
-        nextResponse.Should().HaveStatusCode(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, nextResponse.StatusCode);
         using var document = JsonDocument.Parse(nextResponseContent);
-        document.RootElement.EnumerateObject().Should().NotContain(p => p.Name == "validationIssues");
+        Assert.DoesNotContain(document.RootElement.EnumerateObject(), p => p.Name == "validationIssues");
 
         var telemetry = this.Services.GetRequiredService<TelemetrySink>();
         // Verify that the instance is updated to the ended state
         var instance = await TestData.GetInstance(Org, App, InstanceOwnerPartyId, _instanceGuid);
-        instance.Process.CurrentTask.Should().BeNull();
-        instance.Process.EndEvent.Should().Be("EndEvent_1");
+        Assert.Null(instance.Process.CurrentTask);
+        Assert.Equal("EndEvent_1", instance.Process.EndEvent);
 
         await telemetry.WaitForServerTelemetry();
         await Verify(telemetry.GetSnapshot());
@@ -785,31 +784,31 @@ public class ProcessControllerTests : ApiTestBase
             $"{Org}/{App}/instances/{InstanceOwnerPartyId}/{_instanceGuid}/data/{_dataGuid}",
             updateDataElementContent
         );
-        response.Should().HaveStatusCode(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         // Verify that hidden is stored
         var dataString = await File.ReadAllTextAsync(dataPath);
         OutputHelper.WriteLine("Data before process next:");
         OutputHelper.WriteLine(dataString);
-        dataString.Should().Contain("<hidden>value that is hidden</hidden>");
-        dataString.Should().Contain("<hiddenNotRemove>value that is not removed</hiddenNotRemove>");
-        dataString.Should().Contain("<hiddenPage>HiddenPage to be removed</hiddenPage>");
-        dataString.Should().Contain("<hiddenPageNotRemove>HiddenPageNotRemove to not be removed</hiddenPageNotRemove>");
+        Assert.Contains("<hidden>value that is hidden</hidden>", dataString);
+        Assert.Contains("<hiddenNotRemove>value that is not removed</hiddenNotRemove>", dataString);
+        Assert.Contains("<hiddenPage>HiddenPage to be removed</hiddenPage>", dataString);
+        Assert.Contains("<hiddenPageNotRemove>HiddenPageNotRemove to not be removed</hiddenPageNotRemove>", dataString);
 
         // Run process next
         var nextResponse = await client.PutAsync($"{Org}/{App}/instances/{_instanceId}/process/next", null);
         var nextResponseContent = await nextResponse.Content.ReadAsStringAsync();
         OutputHelper.WriteLine(nextResponseContent);
-        nextResponse.Should().HaveStatusCode(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, nextResponse.StatusCode);
 
         // Verify that the instance is updated to the ended state
         dataString = await File.ReadAllTextAsync(dataPath);
         OutputHelper.WriteLine("Data after process next:");
         OutputHelper.WriteLine(dataString);
-        dataString.Should().NotContain("<hidden>value that is hidden</hidden>");
-        dataString.Should().Contain("<hiddenNotRemove>value that is not removed</hiddenNotRemove>");
-        dataString.Should().NotContain("<hiddenPage>HiddenPage to be removed</hiddenPage>");
-        dataString.Should().Contain("<hiddenPageNotRemove>HiddenPageNotRemove to not be removed</hiddenPageNotRemove>");
+        Assert.DoesNotContain("<hidden>value that is hidden</hidden>", dataString);
+        Assert.Contains("<hiddenNotRemove>value that is not removed</hiddenNotRemove>", dataString);
+        Assert.DoesNotContain("<hiddenPage>HiddenPage to be removed</hiddenPage>", dataString);
+        Assert.Contains("<hiddenPageNotRemove>HiddenPageNotRemove to not be removed</hiddenPageNotRemove>", dataString);
 
         _dataProcessorMock.Verify();
     }
@@ -880,7 +879,7 @@ public class ProcessControllerTests : ApiTestBase
         );
         var patchResponseContent = await patchResponse.Content.ReadAsStringAsync();
         OutputHelper.WriteLine(patchResponseContent);
-        patchResponse.Should().HaveStatusCode(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, patchResponse.StatusCode);
 
         // Incremental validation reports the hidden field only when hidden data is not removed before validation
         var patchResponseModel = JsonSerializer.Deserialize<DataPatchResponse>(
@@ -905,12 +904,12 @@ public class ProcessControllerTests : ApiTestBase
         var dataString = await File.ReadAllTextAsync(dataPath);
         OutputHelper.WriteLine("Data before process next:");
         OutputHelper.WriteLine(dataString);
-        dataString.Should().Contain("<hiddenRange>999</hiddenRange>");
+        Assert.Contains("<hiddenRange>999</hiddenRange>", dataString);
 
         using var nextResponse = await client.PutAsync($"{Org}/{App}/instances/{_instanceId}/process/next", null);
         var nextResponseContent = await nextResponse.Content.ReadAsStringAsync();
         OutputHelper.WriteLine(nextResponseContent);
-        nextResponse.Should().HaveStatusCode(expectedStatus);
+        Assert.Equal(expectedStatus, nextResponse.StatusCode);
 
         var instance = await TestData.GetInstance(Org, App, InstanceOwnerPartyId, _instanceGuid);
         dataString = await File.ReadAllTextAsync(dataPath);
@@ -918,32 +917,32 @@ public class ProcessControllerTests : ApiTestBase
         OutputHelper.WriteLine(dataString);
         if (validatesCleanData)
         {
-            instance.Process.CurrentTask.Should().BeNull();
-            instance.Process.EndEvent.Should().Be("EndEvent_1");
+            Assert.Null(instance.Process.CurrentTask);
+            Assert.Equal("EndEvent_1", instance.Process.EndEvent);
             if (removeHiddenData)
             {
                 // The hidden value was removed by the finalizer
-                dataString.Should().NotContain("<hiddenRange>");
+                Assert.DoesNotContain("<hiddenRange>", dataString);
             }
             else
             {
                 // Only validation ignored the hidden value, so it is kept
-                dataString.Should().Contain("<hiddenRange>999</hiddenRange>");
+                Assert.Contains("<hiddenRange>999</hiddenRange>", dataString);
             }
         }
         else
         {
             using var document = JsonDocument.Parse(nextResponseContent);
             var issues = document.RootElement.GetProperty("validationIssues").EnumerateArray().ToList();
-            issues
-                .Should()
-                .ContainSingle(p =>
+            Assert.Single(
+                issues,
+                p =>
                     p.GetProperty("source").GetString() == ValidationIssueSources.DataAnnotations
                     && p.GetProperty("field").GetString() == "melding.hiddenRange"
-                );
-            instance.Process.CurrentTask.Should().NotBeNull();
-            instance.Process.CurrentTask!.ElementId.Should().Be("Task_1");
-            dataString.Should().Contain("<hiddenRange>999</hiddenRange>");
+            );
+            Assert.NotNull(instance.Process.CurrentTask);
+            Assert.Equal("Task_1", instance.Process.CurrentTask!.ElementId);
+            Assert.Contains("<hiddenRange>999</hiddenRange>", dataString);
         }
 
         _dataProcessorMock.Verify();
@@ -1018,20 +1017,20 @@ public class ProcessControllerTests : ApiTestBase
             $"{Org}/{App}/instances/{InstanceOwnerPartyId}/{_instanceGuid}/data/{_dataGuid}",
             updateDataElementContent
         );
-        response.Should().HaveStatusCode(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         // Verify that hidden is stored
         var dataPath = TestData.GetDataBlobPath(Org, App, InstanceOwnerPartyId, _instanceGuid, _dataGuid);
         var dataString = await File.ReadAllTextAsync(dataPath);
         OutputHelper.WriteLine("Data before process next:");
         OutputHelper.WriteLine(dataString);
-        dataString.Should().Contain("<SF_test>value that is in shadow field</SF_test>");
+        Assert.Contains("<SF_test>value that is in shadow field</SF_test>", dataString);
 
         // Run process next
         using var nextResponse = await client.PutAsync($"{Org}/{App}/instances/{_instanceId}/process/next", null);
         var nextResponseContent = await nextResponse.Content.ReadAsStringAsync();
         OutputHelper.WriteLine(nextResponseContent);
-        nextResponse.Should().HaveStatusCode(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, nextResponse.StatusCode);
 
         // Get data path if the data element with shadow fields removed is saved to another data type
         if (saveToDataType is not null)
@@ -1052,8 +1051,8 @@ public class ProcessControllerTests : ApiTestBase
         dataString = await File.ReadAllTextAsync(dataPath);
         OutputHelper.WriteLine("Data after process next:");
         OutputHelper.WriteLine(dataString);
-        dataString.Should().NotContain("<SF_test>value that is in shadow field</SF_test>");
-        dataString.Should().Contain("<name>Per Olsen</name>");
+        Assert.DoesNotContain("<SF_test>value that is in shadow field</SF_test>", dataString);
+        Assert.Contains("<name>Per Olsen</name>", dataString);
 
         _dataProcessorMock.Verify();
     }
@@ -1114,14 +1113,14 @@ public class ProcessControllerTests : ApiTestBase
         var nextResponse = await client.PutAsync($"{Org}/{App}/instances/{_instanceId}/process/next", null);
         var nextResponseContent = await nextResponse.Content.ReadAsStringAsync();
         OutputHelper.WriteLine(nextResponseContent);
-        nextResponse.Should().HaveStatusCode(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, nextResponse.StatusCode);
         using var document = JsonDocument.Parse(nextResponseContent);
-        document.RootElement.EnumerateObject().Should().NotContain(p => p.Name == "validationIssues");
+        Assert.DoesNotContain(document.RootElement.EnumerateObject(), p => p.Name == "validationIssues");
 
         // Verify that the instance is updated to the ended state
         var instance = await TestData.GetInstance(Org, App, InstanceOwnerPartyId, _instanceGuid);
-        instance.Process.CurrentTask.Should().BeNull();
-        instance.Process.EndEvent.Should().Be("EndEvent_1");
+        Assert.Null(instance.Process.CurrentTask);
+        Assert.Equal("EndEvent_1", instance.Process.EndEvent);
     }
 
     [Fact]
@@ -1147,12 +1146,16 @@ public class ProcessControllerTests : ApiTestBase
         listener.Start();
 
         var nextResponse = await client.PutAsync($"{Org}/{App}/instances/{_instanceId}/process/next", null);
-        nextResponse.Should().HaveStatusCode(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, nextResponse.StatusCode);
 
         var instance = await TestData.GetInstance(Org, App, InstanceOwnerPartyId, _instanceGuid);
-        instance.Process.EndEvent.Should().Be("EndEvent_1");
+        Assert.Equal("EndEvent_1", instance.Process.EndEvent);
         // Counted in the callback that committed the end, once, and not as a start.
-        measurements.Should().BeEquivalentTo(["altinn.app_lib.processes.ended", "altinn.app_lib.processes.duration"]);
+        Assert.Equivalent(
+            new string[] { "altinn.app_lib.processes.ended", "altinn.app_lib.processes.duration" },
+            measurements,
+            strict: true
+        );
     }
 
     [Fact]
@@ -1172,12 +1175,12 @@ public class ProcessControllerTests : ApiTestBase
         var nextResponse = await client.PutAsync($"{Org}/{App}/instances/{_instanceId}/process/next", content);
         var nextResponseContent = await nextResponse.Content.ReadAsStringAsync();
         OutputHelper.WriteLine(nextResponseContent);
-        nextResponse.Should().HaveStatusCode(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, nextResponse.StatusCode);
 
         // Verify that the instance is updated to the ended state
         var instance = await TestData.GetInstance(Org, App, InstanceOwnerPartyId, _instanceGuid);
-        instance.Process.CurrentTask.Should().BeNull();
-        instance.Process.EndEvent.Should().Be("EndEvent_1");
+        Assert.Null(instance.Process.CurrentTask);
+        Assert.Equal("EndEvent_1", instance.Process.EndEvent);
     }
 
     [Fact]
@@ -1214,7 +1217,7 @@ public class ProcessControllerTests : ApiTestBase
         var nextResponse = await client.PutAsync($"{Org}/{App}/instances/{_instanceId}/process/next", content);
         var nextResponseContent = await nextResponse.Content.ReadAsStringAsync();
         OutputHelper.WriteLine(nextResponseContent);
-        nextResponse.Should().HaveStatusCode(HttpStatusCode.Forbidden);
+        Assert.Equal(HttpStatusCode.Forbidden, nextResponse.StatusCode);
     }
 
     [Fact]
@@ -1228,9 +1231,10 @@ public class ProcessControllerTests : ApiTestBase
         SendAsync = message =>
         {
             ArgumentNullException.ThrowIfNull(message.RequestUri);
-            message
-                .RequestUri.PathAndQuery.Should()
-                .Be($"/storage/api/v1/instances/{InstanceOwnerPartyId}/{_instanceGuid}/process/history");
+            Assert.Equal(
+                $"/storage/api/v1/instances/{InstanceOwnerPartyId}/{_instanceGuid}/process/history",
+                message.RequestUri.PathAndQuery
+            );
             return Task.FromResult(
                 new HttpResponseMessage(HttpStatusCode.OK)
                 {
@@ -1245,12 +1249,11 @@ public class ProcessControllerTests : ApiTestBase
 
         var content = await response.Content.ReadAsStringAsync();
 
-        response.Should().HaveStatusCode(HttpStatusCode.OK);
-        content
-            .Should()
-            .Be(
-                $$"""{"processHistory":[{"eventType":null,"elementId":"Task_1","occured":null,"started":"{{start}}","ended":null,"performedBy":null}]}"""
-            );
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(
+            $$"""{"processHistory":[{"eventType":null,"elementId":"Task_1","occured":null,"started":"{{start}}","ended":null,"performedBy":null}]}""",
+            content
+        );
     }
 
     [Theory]
@@ -1337,10 +1340,10 @@ public class ProcessControllerTests : ApiTestBase
             null
         );
 
-        response.Should().HaveStatusCode(HttpStatusCode.Conflict);
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         using JsonDocument document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        document.RootElement.GetProperty("processNextState").GetString().Should().Be("resumeRequired");
-        document.RootElement.TryGetProperty("workflowFailure", out _).Should().BeFalse();
+        Assert.Equal("resumeRequired", document.RootElement.GetProperty("processNextState").GetString());
+        Assert.False(document.RootElement.TryGetProperty("workflowFailure", out _));
         workflowEngineService.VerifyAll();
         workflowEngineService.VerifyNoOtherCalls();
     }
@@ -1384,10 +1387,10 @@ public class ProcessControllerTests : ApiTestBase
             null
         );
 
-        response.Should().HaveStatusCode(HttpStatusCode.Conflict);
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         using JsonDocument document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        document.RootElement.GetProperty("processNextState").GetString().Should().Be("instanceChanged");
-        document.RootElement.TryGetProperty("workflowFailure", out _).Should().BeFalse();
+        Assert.Equal("instanceChanged", document.RootElement.GetProperty("processNextState").GetString());
+        Assert.False(document.RootElement.TryGetProperty("workflowFailure", out _));
         workflowEngineService.VerifyAll();
     }
 
@@ -1417,11 +1420,11 @@ public class ProcessControllerTests : ApiTestBase
         );
         string responseContent = await response.Content.ReadAsStringAsync();
 
-        response.Should().HaveStatusCode(HttpStatusCode.Conflict);
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         using JsonDocument document = JsonDocument.Parse(responseContent);
-        document.RootElement.GetProperty("title").GetString().Should().Be("Concurrent process transition attempt.");
-        document.RootElement.GetProperty("detail").GetString().Should().Contain("Refresh");
-        document.RootElement.GetProperty("processNextState").GetString().Should().Be("concurrentTransition");
+        Assert.Equal("Concurrent process transition attempt.", document.RootElement.GetProperty("title").GetString());
+        Assert.Contains("Refresh", document.RootElement.GetProperty("detail").GetString());
+        Assert.Equal("concurrentTransition", document.RootElement.GetProperty("processNextState").GetString());
     }
 
     // process/resume now enqueues a workflow keyed like process/next on the instance version, so it meets the same
@@ -1452,9 +1455,9 @@ public class ProcessControllerTests : ApiTestBase
         );
         string responseContent = await response.Content.ReadAsStringAsync();
 
-        response.Should().HaveStatusCode(HttpStatusCode.Conflict);
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         using JsonDocument document = JsonDocument.Parse(responseContent);
-        document.RootElement.GetProperty("processNextState").GetString().Should().Be("concurrentTransition");
+        Assert.Equal("concurrentTransition", document.RootElement.GetProperty("processNextState").GetString());
     }
 
     private HttpClient GetClientWithProcessEngine(
@@ -1488,11 +1491,12 @@ public class ProcessControllerTests : ApiTestBase
         return pdfMock;
     }
 
-    //TODO: replace this assertion with a proper one once fluentassertions has a json compare feature scheduled for v7 https://github.com/fluentassertions/fluentassertions/issues/2205
+    // Deserializes and serializes both, so that formatting does not matter. Assert.Equivalent cannot compare
+    // AppProcessState, since it hides CurrentTask of ProcessState with `new`.
     private static void CompareResult<T>(string expectedString, string actualString)
     {
         T? expected = JsonSerializer.Deserialize<T>(expectedString);
         T? actual = JsonSerializer.Deserialize<T>(actualString);
-        actual.Should().BeEquivalentTo(expected);
+        Assert.Equal(JsonSerializer.Serialize(expected), JsonSerializer.Serialize(actual));
     }
 }

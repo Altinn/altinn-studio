@@ -8,7 +8,6 @@ using Altinn.App.Api.Tests.Data;
 using Altinn.App.Core.Constants;
 using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Platform.Storage.Interface.Models;
-using FluentAssertions;
 using Microsoft.AspNetCore.Mvc;
 using Xunit.Abstractions;
 
@@ -40,7 +39,7 @@ public class DataTagsControllerTests(ITestOutputHelper outputHelper) : ApiTestBa
         );
 
         // Assert
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         var responseContent = await response.Content.ReadAsStringAsync();
         var tagsList = JsonSerializer.Deserialize<TagsList>(
@@ -48,10 +47,10 @@ public class DataTagsControllerTests(ITestOutputHelper outputHelper) : ApiTestBa
             new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase }
         );
 
-        tagsList.Should().NotBeNull();
-        tagsList.Tags.Should().NotBeNull();
-        tagsList.Tags.Count.Should().Be(1);
-        tagsList.Tags.Should().Contain("Tag1");
+        Assert.NotNull(tagsList);
+        Assert.NotNull(tagsList.Tags);
+        Assert.Single(tagsList.Tags);
+        Assert.Contains("Tag1", tagsList.Tags);
     }
 
     [Fact]
@@ -72,10 +71,10 @@ public class DataTagsControllerTests(ITestOutputHelper outputHelper) : ApiTestBa
         );
 
         // Assert
-        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
 
         var responseContent = await response.Content.ReadAsStringAsync();
-        responseContent.Should().Contain("Unable to find data element");
+        Assert.Contains("Unable to find data element", responseContent);
     }
 
     #endregion
@@ -103,7 +102,7 @@ public class DataTagsControllerTests(ITestOutputHelper outputHelper) : ApiTestBa
         );
 
         // Assert
-        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
 
         var responseContent = await response.Content.ReadAsStringAsync();
         var tagsList = JsonSerializer.Deserialize<TagsList>(
@@ -111,13 +110,13 @@ public class DataTagsControllerTests(ITestOutputHelper outputHelper) : ApiTestBa
             new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase }
         );
 
-        tagsList.Should().NotBeNull();
-        tagsList.Tags.Count.Should().Be(2);
-        tagsList.Tags.Should().Contain("Tag1"); // pre-existing tag
-        tagsList.Tags.Should().Contain(newTag); // new tag
+        Assert.NotNull(tagsList);
+        Assert.Equal(2, tagsList.Tags.Count);
+        Assert.Contains("Tag1", tagsList.Tags); // pre-existing tag
+        Assert.Contains(newTag, tagsList.Tags); // new tag
 
         // Verify Location header is set
-        response.Headers.Location.Should().NotBeNull();
+        Assert.NotNull(response.Headers.Location);
     }
 
     [Theory]
@@ -146,7 +145,7 @@ public class DataTagsControllerTests(ITestOutputHelper outputHelper) : ApiTestBa
         );
 
         // Assert
-        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
 
         var responseContent = await response.Content.ReadAsStringAsync();
         var problemDetails = JsonSerializer.Deserialize<ProblemDetails>(
@@ -154,8 +153,8 @@ public class DataTagsControllerTests(ITestOutputHelper outputHelper) : ApiTestBa
             new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase }
         );
 
-        problemDetails.Should().NotBeNull();
-        problemDetails.Status.Should().Be(400);
+        Assert.NotNull(problemDetails);
+        Assert.Equal(400, problemDetails.Status);
     }
 
     [Fact]
@@ -188,7 +187,7 @@ public class DataTagsControllerTests(ITestOutputHelper outputHelper) : ApiTestBa
         );
 
         // Assert
-        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
 
         var responseContent = await response.Content.ReadAsStringAsync();
         var tagsList = JsonSerializer.Deserialize<TagsList>(
@@ -196,10 +195,11 @@ public class DataTagsControllerTests(ITestOutputHelper outputHelper) : ApiTestBa
             new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase }
         );
 
-        tagsList.Should().NotBeNull();
-        tagsList.Tags.Count.Should().Be(2);
-        tagsList.Tags.Should().Contain("Tag1"); // pre-existing tag
-        tagsList.Tags.Count(t => t == duplicateTag).Should().Be(1, "duplicate tags should not be added");
+        Assert.NotNull(tagsList);
+        Assert.Equal(2, tagsList.Tags.Count);
+        Assert.Contains("Tag1", tagsList.Tags); // pre-existing tag
+        // duplicate tags should not be added
+        Assert.Equal(1, tagsList.Tags.Count(t => t == duplicateTag));
     }
 
     [Fact]
@@ -225,14 +225,13 @@ public class DataTagsControllerTests(ITestOutputHelper outputHelper) : ApiTestBa
         );
 
         // Assert
-        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
 
         var responseContent = await response.Content.ReadAsStringAsync();
-        responseContent
-            .Should()
-            .Contain(
-                "The instance 500600/fad57e80-ec2f-4dee-90ac-400fa6d7720f doesn't have a data element with id '99999999-9999-9999-9999-999999999999"
-            );
+        Assert.Contains(
+            "The instance 500600/fad57e80-ec2f-4dee-90ac-400fa6d7720f doesn't have a data element with id '99999999-9999-9999-9999-999999999999",
+            responseContent
+        );
     }
 
     #endregion
@@ -261,7 +260,7 @@ public class DataTagsControllerTests(ITestOutputHelper outputHelper) : ApiTestBa
                 $"/{_org}/{_app}/instances/{_instanceOwnerPartyId}/{_instanceGuid}/data/{_dataGuid}/tags"
             );
             TagsList storedTags = await VerifyStatusAndDeserialize<TagsList>(getResponse, HttpStatusCode.OK);
-            storedTags.Tags.Should().Equal("Tag1");
+            Assert.Equal(["Tag1"], storedTags.Tags);
         }
         finally
         {
@@ -287,7 +286,7 @@ public class DataTagsControllerTests(ITestOutputHelper outputHelper) : ApiTestBa
         );
 
         // Assert
-        response.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
 
         // Verify the tag was actually removed by checking the tags list
         var getResponse = await client.GetAsync(
@@ -299,8 +298,8 @@ public class DataTagsControllerTests(ITestOutputHelper outputHelper) : ApiTestBa
             new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase }
         );
 
-        tagsList.Should().NotBeNull();
-        tagsList.Tags.Count.Should().Be(0);
+        Assert.NotNull(tagsList);
+        Assert.Empty(tagsList.Tags);
     }
 
     [Fact]
@@ -321,7 +320,7 @@ public class DataTagsControllerTests(ITestOutputHelper outputHelper) : ApiTestBa
         );
 
         // Assert
-        response.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
     }
 
     [Fact]
@@ -344,14 +343,13 @@ public class DataTagsControllerTests(ITestOutputHelper outputHelper) : ApiTestBa
         );
 
         // Assert
-        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
 
         var responseContent = await response.Content.ReadAsStringAsync();
-        responseContent
-            .Should()
-            .Contain(
-                "The instance 500600/fad57e80-ec2f-4dee-90ac-400fa6d7720f doesn't have a data element with id '99999999-9999-9999-9999-999999999999"
-            );
+        Assert.Contains(
+            "The instance 500600/fad57e80-ec2f-4dee-90ac-400fa6d7720f doesn't have a data element with id '99999999-9999-9999-9999-999999999999",
+            responseContent
+        );
     }
 
     #endregion
@@ -380,7 +378,7 @@ public class DataTagsControllerTests(ITestOutputHelper outputHelper) : ApiTestBa
         );
 
         // Assert
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         var responseContent = await response.Content.ReadAsStringAsync();
         var setTagsResponse = JsonSerializer.Deserialize<SetTagsResponse>(
@@ -388,9 +386,9 @@ public class DataTagsControllerTests(ITestOutputHelper outputHelper) : ApiTestBa
             new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase }
         );
 
-        setTagsResponse.Should().NotBeNull();
-        setTagsResponse.Tags.Should().BeEquivalentTo(["tagA", "tagB", "tagC"]);
-        setTagsResponse.ValidationIssues.Should().BeNull();
+        Assert.NotNull(setTagsResponse);
+        Assert.Equivalent(new string[] { "tagA", "tagB", "tagC" }, setTagsResponse.Tags, strict: true);
+        Assert.Null(setTagsResponse.ValidationIssues);
     }
 
     [Fact]
@@ -415,7 +413,7 @@ public class DataTagsControllerTests(ITestOutputHelper outputHelper) : ApiTestBa
         );
 
         // Assert
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         var responseContent = await response.Content.ReadAsStringAsync();
         var setTagsResponse = JsonSerializer.Deserialize<SetTagsResponse>(
@@ -423,8 +421,8 @@ public class DataTagsControllerTests(ITestOutputHelper outputHelper) : ApiTestBa
             new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase }
         );
 
-        setTagsResponse.Should().NotBeNull();
-        setTagsResponse.Tags.Should().BeEmpty();
+        Assert.NotNull(setTagsResponse);
+        Assert.Empty(setTagsResponse.Tags);
     }
 
     [Theory]
@@ -453,7 +451,7 @@ public class DataTagsControllerTests(ITestOutputHelper outputHelper) : ApiTestBa
         );
 
         // Assert
-        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
 
         var responseContent = await response.Content.ReadAsStringAsync();
         var problemDetails = JsonSerializer.Deserialize<ProblemDetails>(
@@ -461,10 +459,10 @@ public class DataTagsControllerTests(ITestOutputHelper outputHelper) : ApiTestBa
             new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase }
         );
 
-        problemDetails.Should().NotBeNull();
-        problemDetails.Title.Should().Be("Invalid tag name");
-        problemDetails.Detail.Should().Contain("letters");
-        problemDetails.Status.Should().Be(400);
+        Assert.NotNull(problemDetails);
+        Assert.Equal("Invalid tag name", problemDetails.Title);
+        Assert.Contains("letters", problemDetails.Detail);
+        Assert.Equal(400, problemDetails.Status);
     }
 
     [Fact]
@@ -491,14 +489,13 @@ public class DataTagsControllerTests(ITestOutputHelper outputHelper) : ApiTestBa
         );
 
         // Assert
-        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
 
         var responseContent = await response.Content.ReadAsStringAsync();
-        responseContent
-            .Should()
-            .Contain(
-                "The instance 500600/fad57e80-ec2f-4dee-90ac-400fa6d7720f doesn't have a data element with id '99999999-9999-9999-9999-999999999999"
-            );
+        Assert.Contains(
+            "The instance 500600/fad57e80-ec2f-4dee-90ac-400fa6d7720f doesn't have a data element with id '99999999-9999-9999-9999-999999999999",
+            responseContent
+        );
     }
 
     [Fact]
@@ -523,7 +520,7 @@ public class DataTagsControllerTests(ITestOutputHelper outputHelper) : ApiTestBa
         );
 
         // Assert
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         var responseContent = await response.Content.ReadAsStringAsync();
         var setTagsResponse = JsonSerializer.Deserialize<SetTagsResponse>(
@@ -531,16 +528,18 @@ public class DataTagsControllerTests(ITestOutputHelper outputHelper) : ApiTestBa
             new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase }
         );
 
-        setTagsResponse.Should().NotBeNull();
-        setTagsResponse.Tags.Should().BeEquivalentTo(["tagA", "tagB"]);
-        setTagsResponse.ValidationIssues.Should().NotBeNull();
-        setTagsResponse.ValidationIssues.Should().HaveCount(2);
-        setTagsResponse
-            .ValidationIssues.Should()
-            .Contain(validationSourcePair => validationSourcePair.Source == "Expression");
-        setTagsResponse
-            .ValidationIssues.Should()
-            .Contain(validationSourcePair => validationSourcePair.Source == "Required");
+        Assert.NotNull(setTagsResponse);
+        Assert.Equivalent(new string[] { "tagA", "tagB" }, setTagsResponse.Tags, strict: true);
+        Assert.NotNull(setTagsResponse.ValidationIssues);
+        Assert.Equal(2, setTagsResponse.ValidationIssues.Count);
+        Assert.Contains(
+            setTagsResponse.ValidationIssues,
+            validationSourcePair => validationSourcePair.Source == "Expression"
+        );
+        Assert.Contains(
+            setTagsResponse.ValidationIssues,
+            validationSourcePair => validationSourcePair.Source == "Required"
+        );
     }
 
     [Fact]
@@ -565,7 +564,7 @@ public class DataTagsControllerTests(ITestOutputHelper outputHelper) : ApiTestBa
         );
 
         // Assert
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         var responseContent = await response.Content.ReadAsStringAsync();
         var setTagsResponse = JsonSerializer.Deserialize<SetTagsResponse>(
@@ -573,9 +572,9 @@ public class DataTagsControllerTests(ITestOutputHelper outputHelper) : ApiTestBa
             new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase }
         );
 
-        setTagsResponse.Should().NotBeNull();
-        setTagsResponse.Tags.Should().BeEquivalentTo(["tagA", "tagB"]);
-        setTagsResponse.ValidationIssues.Should().BeNull();
+        Assert.NotNull(setTagsResponse);
+        Assert.Equivalent(new string[] { "tagA", "tagB" }, setTagsResponse.Tags, strict: true);
+        Assert.Null(setTagsResponse.ValidationIssues);
     }
 
     [Theory]
@@ -605,7 +604,7 @@ public class DataTagsControllerTests(ITestOutputHelper outputHelper) : ApiTestBa
         );
 
         // Assert
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         var responseContent = await response.Content.ReadAsStringAsync();
         var setTagsResponse = JsonSerializer.Deserialize<SetTagsResponse>(
@@ -613,8 +612,8 @@ public class DataTagsControllerTests(ITestOutputHelper outputHelper) : ApiTestBa
             new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase }
         );
 
-        setTagsResponse.Should().NotBeNull();
-        setTagsResponse.Tags.Should().Contain(validTag);
+        Assert.NotNull(setTagsResponse);
+        Assert.Contains(validTag, setTagsResponse.Tags);
     }
 
     #endregion

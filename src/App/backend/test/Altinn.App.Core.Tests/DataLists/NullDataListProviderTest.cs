@@ -1,7 +1,6 @@
 #nullable disable
 using Altinn.App.Core.Features.DataLists;
 using Altinn.App.Core.Internal.Language;
-using FluentAssertions;
 
 namespace Altinn.App.PlatformServices.Tests.DataLists;
 
@@ -12,8 +11,8 @@ public class NullDataListProviderTest
     {
         var provider = new NullDataListProvider();
 
-        provider.Id.Should().Be(string.Empty);
+        Assert.Equal(string.Empty, provider.Id);
         var list = await provider.GetDataList(LanguageConst.Nb, new Dictionary<string, string>());
-        list.ListItems.Should().BeNull();
+        Assert.Null(list.ListItems);
     }
 }

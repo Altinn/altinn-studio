@@ -1,6 +1,5 @@
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Process.Elements.AltinnExtensionProperties;
-using FluentAssertions;
 
 namespace Altinn.App.Core.Tests.Features.Payment;
 
@@ -16,7 +15,7 @@ public class AltinnPaymentConfigurationTests
 
         var action = () => paymentConfiguration.Validate();
 
-        action.Should().Throw<ApplicationConfigException>();
+        Assert.ThrowsAny<ApplicationConfigException>(() => action());
     }
 
     [Theory]
@@ -33,7 +32,7 @@ public class AltinnPaymentConfigurationTests
 
         var action = () => paymentConfiguration.Validate();
 
-        action.Should().Throw<ApplicationConfigException>();
+        Assert.ThrowsAny<ApplicationConfigException>(() => action());
     }
 
     [Fact]
@@ -47,11 +46,11 @@ public class AltinnPaymentConfigurationTests
             PaymentReceiptPdfDataType = paymentReceiptPdfDataType,
         };
 
-        paymentConfiguration.PaymentDataType.Should().Be(paymentDataType);
-        paymentConfiguration.PaymentReceiptPdfDataType.Should().Be(paymentReceiptPdfDataType);
+        Assert.Equal(paymentDataType, paymentConfiguration.PaymentDataType);
+        Assert.Equal(paymentReceiptPdfDataType, paymentConfiguration.PaymentReceiptPdfDataType);
 
         var validPaymentConfiguration = paymentConfiguration.Validate();
-        validPaymentConfiguration.PaymentDataType.Should().Be(paymentDataType);
-        validPaymentConfiguration.PaymentReceiptPdfDataType.Should().Be(paymentReceiptPdfDataType);
+        Assert.Equal(paymentDataType, validPaymentConfiguration.PaymentDataType);
+        Assert.Equal(paymentReceiptPdfDataType, validPaymentConfiguration.PaymentReceiptPdfDataType);
     }
 }

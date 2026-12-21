@@ -24,7 +24,10 @@
     <ItemGroup>
         <PackageReference Include="BenchmarkDotNet"/>
         <PackageReference Include="BenchmarkDotNet.Diagnostics.dotTrace"/>
-        <PackageReference Include="Buildalyzer.Workspaces"/>
+        <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces"/>
+    </ItemGroup>
+    <ItemGroup>
+        <Compile Include="../../test/Altinn.App.Analyzers.Tests/Fixtures/ProjectLoader.cs" Link="Analyzers/ProjectLoader.cs" />
     </ItemGroup>
     <ItemGroup>
         <ProjectReference Include="../../src/Altinn.App.Analyzers/Altinn.App.Analyzers.csproj" />
