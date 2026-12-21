@@ -16,7 +16,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Fixed
 
-- A data model property whose `ShouldSerialize{Name}()` method returns false keeps its initial value when the app saves the data, as it does when the data is read back, instead of becoming empty or zero. ([#22722](https://github.com/Altinn/altinn-studio/issues/22722))
+- A data model property that is left out of the saved XML, because it is empty or its `ShouldSerialize{Name}()` method returns false, keeps its initial value when the app saves the data, as it does when the data is read back, instead of becoming empty or zero. ([#22722](https://github.com/Altinn/altinn-studio/issues/22722))
 
 ### Removed
 

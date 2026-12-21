@@ -80,8 +80,9 @@ public static partial class ObjectUtils
     /// * Recursively initialize all <see cref="List{T}"/> properties on the object that are currently null
     /// * Ensure that all string properties with `[XmlTextAttribute]` that are empty or whitespace are set to null
     /// * If a class has `[XmlTextAttribute]` and no value, set the parent property to null (if the other properties has [BindNever] attribute)
-    /// * If a property has a `ShouldSerialize{PropertyName}` method that returns false, set the property to the value it
-    ///   has in a new object, because deserialization leaves out the element and never calls the setter
+    /// * If a property is left out of the XML, set it to the value it has in a new object, because deserialization never
+    ///   calls its setter. That is when its `ShouldSerialize{PropertyName}` method returns false, or when it is null and
+    ///   not written as `xsi:nil`, as nullable value types and `[XmlElement(IsNullable = true)]` properties are
     /// </remarks>
     /// <param name="model">The object to mutate</param>
     /// <param name="depth">Remaining recursion depth. To prevent infinite recursion we stop prepeation after this depth. (default matches json serialization)</param>
@@ -148,10 +149,10 @@ public static partial class ObjectUtils
                 var value = prop.GetValue(model);
                 if (value is null)
                 {
-                    ResetIfShouldSerializeFalse(model, prop, methodInfos, GetNewInstance);
+                    ResetIfLeftOutOfXml(model, prop, methodInfos, GetNewInstance);
                     continue;
                 }
-                ResetIfShouldSerializeFalse(model, prop, methodInfos, GetNewInstance);
+                ResetIfLeftOutOfXml(model, prop, methodInfos, GetNewInstance);
 
                 // Set string properties with [XmlText] attribute to null if they are empty or whitespace
                 if (value is string s)
@@ -178,7 +179,8 @@ public static partial class ObjectUtils
                 // continue recursion over all properties that are NOT null or value types
                 PrepareModelForXmlStorage(value, depth - 1);
 
-                ResetIfShouldSerializeFalse(model, prop, methodInfos, GetNewInstance);
+                // The steps above can set the property to null or make ShouldSerialize return false
+                ResetIfLeftOutOfXml(model, prop, methodInfos, GetNewInstance);
             }
         }
     }
@@ -191,11 +193,11 @@ public static partial class ObjectUtils
     private static partial Regex XmlInvalidCharsRegex();
 
     /// <summary>
-    /// Gives the property the value it has in a new object when its <c>ShouldSerialize{Name}</c> method returns false,
-    /// as reading the XML back would. It writes only when the value differs, so a setter with side effects does not run
-    /// for a property that already has that value.
+    /// Gives a property that is left out of the XML the value it has in a new object, as reading the XML back would.
+    /// It writes only when the value differs, so a setter with side effects does not run for a property that already
+    /// has that value.
     /// </summary>
-    private static void ResetIfShouldSerializeFalse(
+    private static void ResetIfLeftOutOfXml(
         object model,
         PropertyInfo prop,
         MethodInfo[] methodInfos,
@@ -208,7 +210,15 @@ public static partial class ObjectUtils
             .Where(m => m.Name == methodName && m.GetParameters().Length == 0 && m.ReturnType == typeof(bool))
             .SingleElement();
 
-        if (shouldSerializeMethod?.Invoke(model, null) is not false || !prop.CanWrite)
+        if (!prop.CanWrite)
+        {
+            return;
+        }
+
+        var leftOut =
+            shouldSerializeMethod?.Invoke(model, null) is false
+            || (prop.GetValue(model) is null && !KeepsNullThroughXml(prop));
+        if (!leftOut)
         {
             return;
         }
@@ -224,6 +234,16 @@ public static partial class ObjectUtils
             prop.SetValue(model, newValue);
         }
     }
+
+    /// <summary>
+    /// Whether XmlSerializer keeps a null value of the property through a round trip: it writes nullable value types
+    /// and elements with <c>IsNullable = true</c> as <c>xsi:nil</c>. Properties with <c>[XmlIgnore]</c> are counted
+    /// here too, since this method does not try to say what their value is after reading the XML back.
+    /// </summary>
+    private static bool KeepsNullThroughXml(PropertyInfo prop) =>
+        Nullable.GetUnderlyingType(prop.PropertyType) is not null
+        || prop.IsDefined(typeof(XmlIgnoreAttribute))
+        || prop.GetCustomAttributes<XmlElementAttribute>().Any(a => a.IsNullable);
 
     /// <summary>
     /// Creates an instance of the type with its public parameterless constructor, when it has one and no required

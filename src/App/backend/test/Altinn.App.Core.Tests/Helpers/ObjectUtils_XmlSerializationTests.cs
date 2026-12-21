@@ -529,4 +529,92 @@ public class ObjectUtils_XmlSerializationTests(ITestOutputHelper _output)
         model.Status.Should().BeNull();
         model.Note.Should().Be("note");
     }
+
+    public class NullWithInitializers
+    {
+        public string? Element { get; set; } = "new";
+
+        [XmlAttribute("attribute")]
+        public string? Attribute { get; set; } = "new";
+
+        public Child? Child { get; set; } = new() { Value = "new" };
+
+        public TextWithInitializer? Text { get; set; } = new();
+
+        public int? NullableInt { get; set; } = 5;
+
+        [XmlElement(IsNullable = true)]
+        public string? Nillable { get; set; } = "new";
+
+        [XmlIgnore]
+        public string? Ignored { get; set; } = "new";
+    }
+
+    public class TextWithInitializer
+    {
+        [XmlText]
+        public string? Value { get; set; } = "new";
+
+        [XmlAttribute("orid")]
+        [BindNever]
+        public string Orid => "30321";
+    }
+
+    [Fact]
+    public void PrepareForStorage_NullLeftOutOfXml_KeepsValueOfNewObject()
+    {
+        var model = new NullWithInitializers
+        {
+            Element = null,
+            Attribute = null,
+            Child = null,
+            Text = new() { Value = null },
+            NullableInt = null,
+            Nillable = null,
+            Ignored = null,
+        };
+        var roundTripped = XmlRoundTrip(model);
+
+        ObjectUtils.PrepareModelForXmlStorage(model);
+
+        roundTripped.Element.Should().Be("new");
+        roundTripped.NullableInt.Should().BeNull();
+        roundTripped.Nillable.Should().BeNull();
+        model.Should().BeEquivalentTo(roundTripped, options => options.Excluding(m => m.Ignored));
+        model.Ignored.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("  ")]
+    public void PrepareForStorage_EmptyXmlText_KeepsValueOfNewObject(string text)
+    {
+        var model = new NullWithInitializers { Text = new() { Value = text } };
+        var roundTripped = XmlRoundTrip(model);
+
+        ObjectUtils.PrepareModelForXmlStorage(model);
+
+        roundTripped.Text!.Value.Should().Be("new");
+        model.Should().BeEquivalentTo(roundTripped, options => options.Excluding(m => m.Ignored));
+    }
+
+    [Fact]
+    public void PrepareForStorage_ValuesInXml_AreKept()
+    {
+        var model = new NullWithInitializers
+        {
+            Element = "edited",
+            Attribute = "edited",
+            Child = new() { Value = "edited" },
+            Text = new() { Value = "edited" },
+            NullableInt = 7,
+            Nillable = "edited",
+        };
+        var roundTripped = XmlRoundTrip(model);
+
+        ObjectUtils.PrepareModelForXmlStorage(model);
+
+        model.Element.Should().Be("edited");
+        model.Should().BeEquivalentTo(roundTripped);
+    }
 }
