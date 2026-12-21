@@ -42,6 +42,9 @@
         },
         {
           altinn.process.from.task.id: Task_2
+        },
+        {
+          altinn.process.from.task.type: confirmation
         }
       ],
       HasParent: false

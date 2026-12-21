@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Globalization;
 using Labels = Altinn.App.Core.Features.Telemetry.InternalLabels;
 
 namespace Altinn.App.Core.Features;
@@ -20,6 +19,8 @@ internal sealed class RequestSpanSummary
     private string? _processOutcome;
     private string? _fromTaskId;
     private string? _toTaskId;
+    private string? _fromTaskType;
+    private string? _toTaskType;
     private string? _failedPhase;
 
     internal static RequestSpanSummary? Current
@@ -81,20 +82,30 @@ internal sealed class RequestSpanSummary
         }
     }
 
-    internal void RecordProcessChange(string outcome, string? fromTaskId = null, string? toTaskId = null)
+    internal void RecordProcessChange(
+        string outcome,
+        string? fromTaskId = null,
+        string? toTaskId = null,
+        string? fromTaskType = null,
+        string? toTaskType = null
+    )
     {
         lock (_gate)
         {
             _processOutcome = outcome;
             _fromTaskId = fromTaskId;
             _toTaskId = toTaskId;
+            _fromTaskType = fromTaskType;
+            _toTaskType = toTaskType;
         }
     }
 
+    // A failure marks each span it passes through on its way out, innermost first, and the innermost one
+    // is the phase that failed.
     internal void RecordFailure(string phase)
     {
         lock (_gate)
-            _failedPhase = phase;
+            _failedPhase ??= phase;
     }
 
     internal void Complete(Activity entry, int statusCode, Exception? exception)
@@ -117,19 +128,13 @@ internal sealed class RequestSpanSummary
                 entry.SetTag(Labels.ProcessOutcome, _processOutcome);
                 entry.SetTag(Labels.ProcessFromTaskId, _fromTaskId);
                 entry.SetTag(Labels.ProcessToTaskId, _toTaskId);
+                entry.SetTag(Labels.ProcessFromTaskType, _fromTaskType);
+                entry.SetTag(Labels.ProcessToTaskType, _toTaskType);
             }
 
-            if (statusCode >= 500 || exception is not null)
-            {
-                entry.SetStatus(ActivityStatusCode.Error, "Request failed");
-                if (entry.GetTagItem(Labels.ErrorType) is null)
-                    entry.SetTag(
-                        Labels.ErrorType,
-                        exception?.GetType().FullName ?? statusCode.ToString(CultureInfo.InvariantCulture)
-                    );
-                if (_failedPhase is not null)
-                    entry.SetTag(Labels.FailedPhase, _failedPhase);
-            }
+            // ASP.NET Core sets the status and error.type of a failed request's span when the request ends.
+            if ((statusCode >= 500 || exception is not null) && _failedPhase is not null)
+                entry.SetTag(Labels.FailedPhase, _failedPhase);
         }
     }
 }

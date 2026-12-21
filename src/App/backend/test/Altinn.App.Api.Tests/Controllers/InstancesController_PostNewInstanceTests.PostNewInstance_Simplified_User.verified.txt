@@ -18,6 +18,9 @@
           altinn.process.to.task.id: Task_1
         },
         {
+          altinn.process.to.task.type: data
+        },
+        {
           altinn.user.authentication.in_altinn_portal: true
         },
         {
@@ -259,6 +262,9 @@
         },
         {
           altinn.process.to.task.id: Task_1
+        },
+        {
+          altinn.process.to.task.type: data
         }
       ],
       HasParent: true

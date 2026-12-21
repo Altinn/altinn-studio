@@ -40,6 +40,9 @@
           altinn.process.from.task.id: Task_1
         },
         {
+          altinn.process.from.task.type: data
+        },
+        {
           altinn.process.outcome: success
         },
         {
@@ -212,6 +215,9 @@
         },
         {
           altinn.process.from.task.id: Task_1
+        },
+        {
+          altinn.process.from.task.type: data
         }
       ],
       HasParent: true

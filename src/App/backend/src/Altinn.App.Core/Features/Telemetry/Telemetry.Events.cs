@@ -32,7 +32,13 @@ partial class Telemetry
         List<KeyValuePair<string, object?>> fields
     )
     {
+        // An attribute without a value is left out rather than exported empty.
+        fields.RemoveAll(field => field.Value is null);
         fields.Add(new("{OriginalFormat}", message));
         logger.Log(LogLevel.Information, new EventId(id, name), fields, null, (_, _) => message);
     }
+
+    // Timestamps go out in ISO 8601, in UTC, rather than in the current culture's format.
+    private static string? FormatTimestamp(DateTime? timestamp) =>
+        timestamp?.ToUniversalTime().ToString("O", System.Globalization.CultureInfo.InvariantCulture);
 }

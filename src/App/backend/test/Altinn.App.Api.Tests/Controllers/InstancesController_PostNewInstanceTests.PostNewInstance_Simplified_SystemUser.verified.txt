@@ -21,6 +21,9 @@
           altinn.process.to.task.id: Task_1
         },
         {
+          altinn.process.to.task.type: data
+        },
+        {
           altinn.user.authentication.level: 3
         },
         {
@@ -239,6 +242,9 @@
         },
         {
           altinn.process.to.task.id: Task_1
+        },
+        {
+          altinn.process.to.task.type: data
         }
       ],
       HasParent: true

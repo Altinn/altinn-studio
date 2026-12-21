@@ -306,6 +306,13 @@ public sealed partial class Telemetry : IDisposable
         internal const string MaskinportenTokenCached = "altinn.maskinporten.token.cached";
         internal const string ProcessFromTaskId = "altinn.process.from.task.id";
         internal const string ProcessToTaskId = "altinn.process.to.task.id";
+        internal const string ProcessFromTaskType = "altinn.process.from.task.type";
+        internal const string ProcessToTaskType = "altinn.process.to.task.type";
+        internal const string ProcessFromStarted = "altinn.process.from.started";
+        internal const string ProcessFromEnded = "altinn.process.from.ended";
+        internal const string ProcessToStarted = "altinn.process.to.started";
+        internal const string ProcessEventTypes = "altinn.process.event.types";
+        internal const string ProcessEventDataIds = "altinn.process.event.data_ids";
         internal const string ChangedDataElementsCount = "altinn.instance.changed_data_elements.count";
         internal const string CorrespondenceCount = "altinn.correspondence.count";
         internal const string AttachmentCount = "altinn.correspondence.attachments.count";

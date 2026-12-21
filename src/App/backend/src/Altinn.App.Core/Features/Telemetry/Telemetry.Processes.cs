@@ -115,8 +115,7 @@ partial class Telemetry
     )
     {
         var from = committed is null ? null : sourceTaskId;
-        var to = committed?.CurrentTask?.ElementId;
-        RecordProcessOutcome(activity, "failed", from, to);
+        RecordProcessOutcome(activity, "failed", from, committed?.CurrentTask, fromTaskType: null);
         activity?.SetTag(InternalLabels.ProcessErrorType, nameof(ProcessErrorType.Internal));
         var errorType = failure.Kind switch
         {
@@ -129,11 +128,21 @@ partial class Telemetry
         activity?.Errored(errorType, "Process change failed");
     }
 
-    private static void RecordProcessOutcome(Activity? activity, string outcome, string? from, string? to)
+    private static void RecordProcessOutcome(
+        Activity? activity,
+        string outcome,
+        string? from,
+        ProcessElementInfo? toTask,
+        string? fromTaskType
+    )
     {
-        RequestSpanSummary.Current?.RecordProcessChange(outcome, from, to);
+        var to = toTask?.ElementId;
+        var toTaskType = toTask?.AltinnTaskType;
+        RequestSpanSummary.Current?.RecordProcessChange(outcome, from, to, fromTaskType, toTaskType);
         activity?.SetTag(InternalLabels.ProcessFromTaskId, from);
         activity?.SetTag(InternalLabels.ProcessToTaskId, to);
+        activity?.SetTag(InternalLabels.ProcessFromTaskType, fromTaskType);
+        activity?.SetTag(InternalLabels.ProcessToTaskType, toTaskType);
     }
 
     internal void RecordProcessChange(
@@ -145,24 +154,28 @@ partial class Telemetry
     )
     {
         var from = previous?.CurrentTask?.ElementId;
+        var fromTaskType = previous?.CurrentTask?.AltinnTaskType;
         var to = current?.CurrentTask?.ElementId;
-        RecordProcessOutcome(activity, parked ? "parked" : "success", from, to);
+        var toTaskType = current?.CurrentTask?.AltinnTaskType;
+        RecordProcessOutcome(activity, parked ? "parked" : "success", from, current?.CurrentTask, fromTaskType);
         if (_processEvents.IsEnabled(LogLevel.Information))
         {
             List<KeyValuePair<string, object?>> fields =
             [
                 new(InternalLabels.ProcessFromTaskId, from),
                 new(InternalLabels.ProcessToTaskId, to),
-                new("altinn.process.from.started", previous?.Started),
-                new("altinn.process.from.ended", previous?.Ended),
-                new("altinn.process.to.started", current?.Started),
+                new(InternalLabels.ProcessFromTaskType, fromTaskType),
+                new(InternalLabels.ProcessToTaskType, toTaskType),
+                new(InternalLabels.ProcessFromStarted, FormatTimestamp(previous?.Started)),
+                new(InternalLabels.ProcessFromEnded, FormatTimestamp(previous?.Ended)),
+                new(InternalLabels.ProcessToStarted, FormatTimestamp(current?.Started)),
             ];
             if (events is not null)
             {
                 fields.Add(new(Labels.InstanceEventsCount, events.Count));
-                fields.Add(new("altinn.process.event.types", events.Select(e => e.EventType).ToArray()));
+                fields.Add(new(InternalLabels.ProcessEventTypes, events.Select(e => e.EventType).ToArray()));
                 fields.Add(
-                    new("altinn.process.event.data_ids", events.Select(e => e.DataId ?? string.Empty).ToArray())
+                    new(InternalLabels.ProcessEventDataIds, events.Select(e => e.DataId ?? string.Empty).ToArray())
                 );
             }
             LogEvent(_processEvents, 1, "altinn.process.change", "Process state changed", fields);

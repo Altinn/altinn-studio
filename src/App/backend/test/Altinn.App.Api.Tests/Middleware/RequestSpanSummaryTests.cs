@@ -99,9 +99,34 @@ public sealed class RequestSpanSummaryTests
             }
         );
 
-        Assert.Equal(failed ? ActivityStatusCode.Error : ActivityStatusCode.Unset, request.Status);
-        Assert.Equal(failed ? "500" : null, request.GetTagItem("error.type"));
+        // ASP.NET Core sets the request's status and error.type when the request ends.
+        Assert.Equal(ActivityStatusCode.Unset, request.Status);
         Assert.Equal(failed ? "validation.run_validator" : null, request.GetTagItem("altinn.app_lib.failed_phase"));
+    }
+
+    [Fact]
+    public async Task Failed_phase_is_the_innermost_span_the_failure_passed_through()
+    {
+        using var sink = new TelemetrySink();
+        using var request = sink.Object.ActivitySource.StartActivity("request", ActivityKind.Server);
+        Assert.NotNull(request);
+
+        await Invoke(
+            request,
+            context =>
+            {
+                using (var parent = sink.Object.LibraryActivitySource.StartActivity("process.next"))
+                {
+                    using (var child = sink.Object.LibraryActivitySource.StartActivity("validation.run_validator"))
+                        child?.Errored("validator_failure", "Validator failed");
+                    parent?.Errored("validator_failure", "Validator failed");
+                }
+                context.Response.StatusCode = 500;
+                return Task.CompletedTask;
+            }
+        );
+
+        Assert.Equal("validation.run_validator", request.GetTagItem("altinn.app_lib.failed_phase"));
     }
 
     [Fact]
@@ -132,7 +157,7 @@ public sealed class RequestSpanSummaryTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task Only_caller_cancellation_leaves_request_status_unset(bool callerCancelled)
+    public async Task Only_an_internal_cancellation_records_the_failed_phase(bool callerCancelled)
     {
         using var sink = new TelemetrySink();
         using var request = sink.Object.ActivitySource.StartActivity("request", ActivityKind.Server);
@@ -144,33 +169,40 @@ public sealed class RequestSpanSummaryTests
                 context =>
                 {
                     context.RequestAborted = new CancellationToken(canceled: callerCancelled);
+                    using (var child = sink.Object.LibraryActivitySource.StartActivity("data.save_changes"))
+                        child?.Errored(new OperationCanceledException());
                     throw new OperationCanceledException();
                 }
             )
         );
 
-        Assert.Equal(callerCancelled ? ActivityStatusCode.Unset : ActivityStatusCode.Error, request.Status);
-        Assert.Equal(
-            callerCancelled ? null : typeof(OperationCanceledException).FullName,
-            request.GetTagItem("error.type")
-        );
+        Assert.Equal(callerCancelled ? null : "data.save_changes", request.GetTagItem("altinn.app_lib.failed_phase"));
+        Assert.Equal(ActivityStatusCode.Unset, request.Status);
         Assert.Null(RequestSpanSummary.Current);
     }
 
     [Fact]
-    public async Task Unhandled_exception_records_the_type_and_reaches_the_caller()
+    public async Task Unhandled_exception_records_the_failed_phase_and_reaches_the_caller()
     {
         using var sink = new TelemetrySink();
         using var request = sink.Object.ActivitySource.StartActivity("request", ActivityKind.Server);
         Assert.NotNull(request);
         var exception = new InvalidOperationException("not for telemetry");
 
-        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(() => Invoke(request, _ => throw exception));
+        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Invoke(
+                request,
+                _ =>
+                {
+                    using (var child = sink.Object.LibraryActivitySource.StartActivity("process.next"))
+                        child?.Errored(exception);
+                    throw exception;
+                }
+            )
+        );
 
         Assert.Same(exception, thrown);
-        Assert.Equal(ActivityStatusCode.Error, request.Status);
-        Assert.Equal(typeof(InvalidOperationException).FullName, request.GetTagItem("error.type"));
-        Assert.Equal("Request failed", request.StatusDescription);
+        Assert.Equal("process.next", request.GetTagItem("altinn.app_lib.failed_phase"));
         Assert.Null(RequestSpanSummary.Current);
     }
 
