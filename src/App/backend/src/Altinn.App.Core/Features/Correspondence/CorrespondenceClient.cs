@@ -72,11 +72,11 @@ internal sealed class CorrespondenceClient : ICorrespondenceClient
         }
         catch (Exception e)
         {
-            ReportFailure(activity, nameof(Send), e);
+            ReportFailure(activity, e);
             _telemetry?.RecordCorrespondenceOrder(CorrespondenceResult.Error);
             if (e is CorrespondenceException)
                 throw;
-            throw new CorrespondenceRequestException($"Failed to send correspondence: {e}", e);
+            throw new CorrespondenceRequestException("Failed to send correspondence", e);
         }
     }
 
@@ -102,31 +102,15 @@ internal sealed class CorrespondenceClient : ICorrespondenceClient
         }
         catch (Exception e)
         {
-            ReportFailure(activity, nameof(GetStatus), e);
+            ReportFailure(activity, e);
             if (e is CorrespondenceException)
                 throw;
-            throw new CorrespondenceRequestException($"Failed to fetch correspondence status: {e}", e);
+            throw new CorrespondenceRequestException("Failed to fetch correspondence status", e);
         }
     }
 
-    private void ReportFailure(Activity? activity, string operation, Exception exception)
-    {
-        activity?.Errored(exception);
-        // The exception message can include the entire response body.
-        var status = exception switch
-        {
-            CorrespondenceRequestException request => request.HttpStatusCode,
-            HttpRequestException http => http.StatusCode,
-            _ => null,
-        };
-        _logger.LogError(
-            "Correspondence {Operation} failed. Status: {StatusCode}, ExceptionType: {exception.type}, StackTrace: {exception.stacktrace}",
-            operation,
-            (int?)status,
-            exception.GetType().FullName,
-            new StackTrace(exception, fNeedFileInfo: false).ToString()
-        );
-    }
+    // The caller handles the exception and logs it, with the response on the exception, not in its message.
+    private static void ReportFailure(Activity? activity, Exception exception) => activity?.Errored(exception);
 
     /// <summary>
     /// Initializes, uploads, and polls each attachment to Published status in parallel.
@@ -241,7 +225,7 @@ internal sealed class CorrespondenceClient : ICorrespondenceClient
                 case CorrespondenceAttachmentStatusResponse.Failed:
                 case CorrespondenceAttachmentStatusResponse.Purged:
                     throw new CorrespondenceRequestException(
-                        $"Attachment upload failed for {attachmentId}: {overview.Status} — {overview.StatusText}"
+                        $"Attachment upload failed for {attachmentId}: {overview.Status}"
                     );
             }
         }
@@ -433,7 +417,7 @@ internal sealed class CorrespondenceClient : ICorrespondenceClient
         {
             var problemDetails = GetProblemDetails(responseBody);
             throw new CorrespondenceRequestException(
-                $"Correspondence request failed with status {response.StatusCode}: {problemDetails?.Detail}",
+                $"Correspondence request failed with status {(int)response.StatusCode}",
                 problemDetails,
                 response.StatusCode,
                 responseBody
@@ -450,7 +434,7 @@ internal sealed class CorrespondenceClient : ICorrespondenceClient
         catch (Exception e)
         {
             throw new CorrespondenceRequestException(
-                $"Invalid response from Correspondence API server: {responseBody}",
+                "Invalid response from Correspondence API server",
                 null,
                 response.StatusCode,
                 responseBody,

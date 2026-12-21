@@ -99,7 +99,7 @@ public class LookupPersonController : ControllerBase
             return new ProblemDetails
             {
                 Title = "Error when calling register",
-                Detail = e.Message,
+                Detail = e.ClientDetail,
                 Status = StatusCodes.Status500InternalServerError,
             };
         }

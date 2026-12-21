@@ -1768,7 +1768,7 @@ public class InstancesController : ControllerBase
                 HttpStatusCode.Forbidden => Forbid(),
                 HttpStatusCode.NotFound => NotFound(),
                 HttpStatusCode.Conflict => Conflict(),
-                _ => StatusCode((int)platformHttpException.Response.StatusCode, platformHttpException.Message),
+                _ => StatusCode((int)platformHttpException.Response.StatusCode, platformHttpException.ClientDetail),
             };
         }
 

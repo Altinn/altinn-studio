@@ -408,7 +408,7 @@ public class DataController : ControllerBase
             return new ProblemDetails()
             {
                 Title = "Platform error",
-                Detail = e.Message,
+                Detail = e.ClientDetail,
                 Status = (int)e.Response.StatusCode,
             };
         }
@@ -850,7 +850,7 @@ public class DataController : ControllerBase
 
         if (exception is PlatformHttpException phe)
         {
-            return StatusCode((int)phe.Response.StatusCode, phe.Message);
+            return StatusCode((int)phe.Response.StatusCode, phe.ClientDetail);
         }
 
         if (exception is ServiceException se)
@@ -1285,7 +1285,7 @@ public class DataController : ControllerBase
             return new ProblemDetails()
             {
                 Title = "Instance Not Found",
-                Detail = e.Message,
+                Detail = e.ClientDetail,
                 Status = (int)e.Response.StatusCode,
             };
         }
@@ -1367,7 +1367,7 @@ public class DataController : ControllerBase
             return new ProblemDetails()
             {
                 Title = "Instance Not Found",
-                Detail = e.Message,
+                Detail = e.ClientDetail,
                 Status = (int)e.Response.StatusCode,
             };
         }
@@ -1426,7 +1426,7 @@ public class DataController : ControllerBase
             return new ProblemDetails()
             {
                 Title = "Instance Not Found",
-                Detail = e.Message,
+                Detail = e.ClientDetail,
                 Status = (int)e.Response.StatusCode,
             };
         }

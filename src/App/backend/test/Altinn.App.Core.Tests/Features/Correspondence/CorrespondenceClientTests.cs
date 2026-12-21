@@ -174,7 +174,7 @@ public class CorrespondenceClientTests
     [Theory]
     [InlineData("{\"detail\":\"sensitive response\"}")]
     [InlineData("sensitive response")]
-    public async Task FailedRequest_LogsStatusAndTypeOnceWithoutResponseBody(string body)
+    public async Task FailedRequest_KeepsTheResponseBodyOutOfTheMessageAndLeavesLoggingToTheCaller(string body)
     {
         var logger = new FakeLogger<CorrespondenceClient>();
         await using var fixture = Fixture.Create(logger);
@@ -189,11 +189,9 @@ public class CorrespondenceClientTests
         );
 
         Assert.Equal(body, exception.ResponseBody);
-        var failure = Assert.Single(logger.Collector.GetSnapshot(), record => record.Level == LogLevel.Error);
-        Assert.Null(failure.Exception);
-        Assert.Contains("502", failure.Message, StringComparison.Ordinal);
-        Assert.Contains(nameof(CorrespondenceRequestException), failure.Message, StringComparison.Ordinal);
-        Assert.DoesNotContain("sensitive response", failure.Message, StringComparison.Ordinal);
+        Assert.Contains("502", exception.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("sensitive response", exception.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain(logger.Collector.GetSnapshot(), record => record.Level >= LogLevel.Warning);
     }
 
     [Fact]

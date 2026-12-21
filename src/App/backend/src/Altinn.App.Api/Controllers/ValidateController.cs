@@ -107,7 +107,7 @@ public class ValidateController : ControllerBase
             return Problem(
                 statusCode: (int)exception.Response.StatusCode,
                 title: "Something went wrong.",
-                detail: exception.Message
+                detail: exception.ClientDetail
             );
         }
     }

@@ -481,26 +481,16 @@ public class ProcessController : ControllerBase
         };
         if (statusCode >= StatusCodes.Status500InternalServerError)
         {
-            // PlatformHttpException.Message can include the upstream response body.
-            if (exception is PlatformHttpException)
-            {
-                _logger.LogError(
-                    "Platform request failed with status {StatusCode}. {exception.stacktrace}",
-                    statusCode,
-                    new System.Diagnostics.StackTrace(exception, fNeedFileInfo: false).ToString()
-                );
-            }
-            else
-            {
-                _logger.LogError(exception, "Process request failed with status {StatusCode}.", statusCode);
-            }
+            _logger.LogError(exception, "Process request failed with status {StatusCode}.", statusCode);
         }
 
         return StatusCode(
             statusCode,
             new ProblemDetails
             {
-                Detail = exception.Message,
+                Detail = exception is PlatformHttpException platformException
+                    ? platformException.ClientDetail
+                    : exception.Message,
                 Status = statusCode,
                 Title = message,
             }
