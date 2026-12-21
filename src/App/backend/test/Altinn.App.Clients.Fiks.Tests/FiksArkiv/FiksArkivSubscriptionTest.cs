@@ -309,8 +309,11 @@ public class FiksArkivSubscriptionTest : IAsyncLifetime
     [Theory]
     [InlineData(ServiceTaskReplyForwardOutcome.EngineUnavailable)]
     [InlineData(ServiceTaskReplyForwardOutcome.SigningUnavailable)]
-    public async Task Outage_RetriesAndWarnsEveryTenMinutes(ServiceTaskReplyForwardOutcome outcome)
+    [InlineData(null)]
+    public async Task InProduction_RetriesAndWarnsEveryTenMinutes(ServiceTaskReplyForwardOutcome? outcome)
     {
+        _fixture.HostEnvironmentMock.Setup(x => x.EnvironmentName).Returns("Production");
+        string reason = outcome?.ToString() ?? nameof(IOException);
         await StartDelivery(outcome);
         foreach (int seconds in new[] { 1, 2, 4, 8, 16 })
             await _time.AdvanceDelay(seconds);
@@ -326,10 +329,10 @@ public class FiksArkivSubscriptionTest : IAsyncLifetime
         VerifyLog(LogLevel.Warning, $"Still holding Fiks Arkiv message {_messageId} after 00:10:00", Times.Once());
         _time.Advance(TimeSpan.FromSeconds(30));
         await _time.ExpectDelay(30);
-        VerifyLog(LogLevel.Warning, outcome.ToString(), Times.Once());
+        VerifyLog(LogLevel.Warning, reason, Times.Once());
         _time.Advance(TimeSpan.FromMinutes(9.5));
         await _time.ExpectDelay(30);
-        VerifyLog(LogLevel.Warning, outcome.ToString(), Times.Exactly(2));
+        VerifyLog(LogLevel.Warning, reason, Times.Exactly(2));
         VerifyLog(LogLevel.Warning, "Retrying in", Times.Never());
 
         _forwarder.Reset();
@@ -438,42 +441,6 @@ public class FiksArkivSubscriptionTest : IAsyncLifetime
         };
         ActivitySource.AddActivityListener(listener);
         return listener;
-    }
-
-    [Fact]
-    public async Task UnexpectedFailure_RequeuesOnceAfterTwoMinutesAndKeepsTheSubscriptionOpen()
-    {
-        _fixture.HostEnvironmentMock.Setup(x => x.EnvironmentName).Returns("Production");
-        await StartDelivery(null);
-        foreach (int seconds in new[] { 1, 2, 4, 8, 16, 30, 30 })
-            await _time.AdvanceDelay(seconds);
-        await _time.AdvanceDelay(29);
-        await WaitForDelivery();
-        _responder.Verify(x => x.RejectWithRequeueAsync(), Times.Once);
-        _responder.VerifyNoOtherCalls();
-        VerifyLog(LogLevel.Warning, "within 00:02:00. Requesting redelivery", Times.Once());
-        _time.Advance(TimeSpan.FromSeconds(15));
-        Assert.True(await _fixture.FiksIOClient.IsHealthy());
-        _client.Verify(x => x.DisposeAsync(), Times.Never);
-    }
-
-    [Theory]
-    [InlineData(-TimeSpan.TicksPerSecond)]
-    [InlineData(-1L)]
-    [InlineData(5 * TimeSpan.TicksPerSecond)]
-    public async Task UnexpectedFailure_IncludesTimeSpentForwardingAndRoundsDownTheFinalWait(long ticksPastLimit)
-    {
-        _fixture.HostEnvironmentMock.Setup(x => x.EnvironmentName).Returns("Production");
-        var pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        await StartDelivery(null, pending.Task);
-        _time.Advance(TimeSpan.FromMinutes(2) + TimeSpan.FromTicks(ticksPastLimit));
-        pending.SetResult();
-        if (ticksPastLimit == -TimeSpan.TicksPerSecond)
-            await _time.AdvanceDelay(1);
-        await WaitForDelivery();
-
-        Assert.Single(_forwarder.Invocations);
-        _responder.Verify(x => x.RejectWithRequeueAsync(), Times.Once);
     }
 
     [Fact]

@@ -27,7 +27,6 @@ internal sealed class FiksArkivSubscriber : BackgroundService
     private readonly WorkflowEngineReadiness _readiness;
     private CancellationToken _stoppingToken;
 
-    private static readonly TimeSpan _unexpectedFailureLimit = TimeSpan.FromMinutes(2);
     private static readonly TimeSpan _warningInterval = TimeSpan.FromMinutes(10);
 
     public FiksArkivSubscriber(
@@ -194,7 +193,7 @@ internal sealed class FiksArkivSubscriber : BackgroundService
                 return;
             }
 
-            // An ack or reject frees the prefetch slot. RabbitMQ can then deliver the next reply
+            // An ack frees the prefetch slot. RabbitMQ can then deliver the next reply
             // before the channel closes, counting a return for that reply instead.
             if (result == Delivery.Unsettled)
             {
@@ -204,12 +203,6 @@ internal sealed class FiksArkivSubscriber : BackgroundService
                         message.Message.MessageId,
                         reason
                     );
-                return;
-            }
-
-            if (result == Delivery.RequiresRedelivery)
-            {
-                await message.Responder.RejectWithRequeue();
                 return;
             }
 
@@ -243,7 +236,6 @@ internal sealed class FiksArkivSubscriber : BackgroundService
     {
         Forwarded,
         Undeliverable,
-        RequiresRedelivery,
         Unsettled,
     }
 
@@ -305,46 +297,29 @@ internal sealed class FiksArkivSubscriber : BackgroundService
                 if (cancellation.IsCancellationRequested)
                     return RecordLastFailure(Delivery.Unsettled, e);
 
-                // The engine decides when the mailbox is closed. Unexpected failures, such as an
-                // unreadable payload, may never reach the engine and must eventually yield the queue.
-                TimeSpan elapsed = _timeProvider.GetElapsedTime(started);
+                // Requeuing during an outage can exhaust the broker's delivery limit.
                 TimeSpan delay = TimeSpan.FromSeconds(attempt < 5 ? 1 << attempt : 30);
-                bool lastWait = forwardFailure is null && elapsed + delay >= _unexpectedFailureLimit;
                 string reason = forwardFailure?.Outcome.ToString() ?? e.GetType().Name;
-                if (lastWait)
-                    delay = _unexpectedFailureLimit - elapsed;
-                else
-                    LogRetry(message.Message.MessageId, reason, e, elapsed, delay, ref nextWarning);
+                LogRetry(
+                    message.Message.MessageId,
+                    reason,
+                    e,
+                    _timeProvider.GetElapsedTime(started),
+                    delay,
+                    ref nextWarning
+                );
 
-                if (delay > TimeSpan.Zero)
+                try
                 {
-                    try
-                    {
-                        await Task.Delay(delay, _timeProvider, cancellation.Token);
-                    }
-                    catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
-                    {
-                        return RecordLastFailure(Delivery.Unsettled, e);
-                    }
+                    await Task.Delay(delay, _timeProvider, cancellation.Token);
+                }
+                catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+                {
+                    return RecordLastFailure(Delivery.Unsettled, e);
                 }
 
                 if (cancellation.IsCancellationRequested)
                     return RecordLastFailure(Delivery.Unsettled, e);
-                // Timers can run late or round the final wait down to whole milliseconds.
-                if (
-                    lastWait
-                    || (forwardFailure is null && _timeProvider.GetElapsedTime(started) >= _unexpectedFailureLimit)
-                )
-                {
-                    _logger.LogWarning(
-                        e,
-                        "Could not forward Fiks Arkiv message {MessageId} ({Reason}) within {RetryLimit}. Requesting redelivery.",
-                        message.Message.MessageId,
-                        reason,
-                        _unexpectedFailureLimit
-                    );
-                    return RecordLastFailure(Delivery.RequiresRedelivery, e);
-                }
 
                 attempt++;
             }

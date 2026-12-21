@@ -313,34 +313,21 @@ public class FiksArkivSubscriberTest
         responder.VerifyNoOtherCalls();
     }
 
-    /// <summary>
-    /// In production a message that cannot be read, such as a Dokumentlager download that fails for a moment,
-    /// is retried for up to two minutes before it goes back to Fiks IO.
-    /// </summary>
-    [Theory]
-    [InlineData(2, false)]
-    [InlineData(int.MaxValue, true)]
-    public async Task IncomingMessageListener_InProduction_HoldsAMessageThatFailsUnexpectedlyBeforeRedelivery(
-        int readFailures,
-        bool expectRedelivery
-    )
+    [Fact]
+    public async Task IncomingMessageListener_InProduction_RetriesTheDownloadAfterADayWithoutRequeue()
     {
         var fakeTime = new FakeTimeProvider();
         var forwarder = RecordingForwarder(out var forwarded);
         var svarSenderMock = new Mock<ISvarSender>();
-        int reads = 0;
         var mottattMeldingMock = new Mock<IMottattMelding>();
         mottattMeldingMock.Setup(x => x.MeldingType).Returns(FiksArkivMeldingtype.ArkivmeldingOpprettKvittering);
         mottattMeldingMock.Setup(x => x.MeldingId).Returns(Guid.NewGuid());
         mottattMeldingMock.Setup(x => x.KlientKorrelasjonsId).Returns(_replyAddressId.ToString().ToUrlSafeBase64());
         mottattMeldingMock.Setup(x => x.HasPayload).Returns(true);
         mottattMeldingMock
-            .Setup(x => x.DecryptedPayloads)
-            .Returns(() =>
-                ++reads <= readFailures
-                    ? Task.FromException<IEnumerable<IPayload>>(new IOException("Dokumentlager download failed"))
-                    : Task.FromResult<IEnumerable<IPayload>>([new StreamPayload(Stream.Null, "dummy.txt")])
-            );
+            .SetupSequence(x => x.DecryptedPayloads)
+            .ThrowsAsync(new IOException("Dokumentlager download failed"))
+            .ReturnsAsync([new StreamPayload(Stream.Null, "dummy.txt")]);
         var message = new FiksIOReceivedMessage(
             new MottattMeldingArgs(mottattMeldingMock.Object, svarSenderMock.Object)
         );
@@ -356,13 +343,13 @@ public class FiksArkivSubscriberTest
         );
 
         Task listening = fixture.FiksArkivSubscriber.IncomingMessageListener(message);
-        await AdvanceTimeUntil(fakeTime, listening, TimeSpan.FromMinutes(2));
+        fakeTime.Advance(TimeSpan.FromDays(1));
+        await listening.WaitAsync(TimeSpan.FromSeconds(5));
 
-        if (expectRedelivery)
-            Assert.Equal(TimeSpan.FromMinutes(2), fakeTime.GetUtcNow() - fakeTime.Start);
-        Assert.Equal(expectRedelivery ? 0 : 1, forwarded.Count);
-        svarSenderMock.Verify(x => x.RejectWithRequeueAsync(), expectRedelivery ? Times.Once : Times.Never);
-        svarSenderMock.Verify(x => x.AckAsync(), expectRedelivery ? Times.Never : Times.Once);
+        mottattMeldingMock.VerifyGet(x => x.DecryptedPayloads, Times.Exactly(2));
+        Assert.Single(forwarded);
+        svarSenderMock.Verify(x => x.AckAsync(), Times.Once);
+        svarSenderMock.VerifyNoOtherCalls();
     }
 
     private static readonly Guid _replyAddressId = Guid.Parse("c0ffee11-1111-4a1a-9c3d-4d5e6f708192");
