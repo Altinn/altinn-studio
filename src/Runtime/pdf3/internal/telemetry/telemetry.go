@@ -2,11 +2,8 @@ package telemetry
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"time"
 
-	"go.opentelemetry.io/contrib/instrumentation/runtime"
 	"go.opentelemetry.io/otel"
 	otelmetric "go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/sdk/metric"
@@ -31,32 +28,20 @@ func Meter() otelmetric.Meter {
 	return otel.Meter(scopeName)
 }
 
-// ConfigureOTel bootstraps the OpenTelemetry pipeline for the runtime environment pdf3 runs in,
-// exporting the given signals. The others stay no-ops.
+// ConfigureOTel exports traces, metrics and logs when the deployment names a collector in
+// OTEL_EXPORTER_OTLP_ENDPOINT, and none otherwise.
 // pdf3 reports its environment itself, since in the DIS core cluster no router sets it.
 // If it does not return an error, make sure to call shutdown for proper cleanup.
-func ConfigureOTel(
-	ctx context.Context,
-	environment string,
-	signals commontelemetry.Signals,
-) (func(context.Context) error, error) {
+func ConfigureOTel(ctx context.Context, environment string) (func(context.Context) error, error) {
 	shutdown, err := commontelemetry.Setup(ctx, commontelemetry.Config{
-		ServiceVersion: serviceVersion,
-		Environment:    environment,
-		MetricViews:    []metric.View{httpDurationView},
-		Signals:        signals,
+		InstrumentationName: scopeName,
+		ServiceVersion:      serviceVersion,
+		Environment:         environment,
+		MetricViews:         []metric.View{httpDurationView},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("configure OpenTelemetry: %w", err)
 	}
-
-	if signals.Metrics {
-		if err := runtime.Start(runtime.WithMinimumReadMemStatsInterval(15 * time.Second)); err != nil {
-			err = fmt.Errorf("start runtime metrics instrumentation: %w", err)
-			return nil, errors.Join(err, shutdown(ctx))
-		}
-	}
-
 	return shutdown, nil
 }
 

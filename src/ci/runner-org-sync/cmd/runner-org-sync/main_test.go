@@ -22,7 +22,9 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"altinn.studio/runner-org-sync/internal/config"
+	"altinn.studio/runner-org-sync/internal/k8sclient"
 	"altinn.studio/runner-org-sync/internal/reconcile"
+	"altinn.studio/runner-org-sync/internal/telemetry"
 )
 
 func TestRunReconciliationOutcomes(t *testing.T) {
@@ -62,7 +64,7 @@ func TestRunReconciliationOutcomes(t *testing.T) {
 						"apiVersion": "v1", "kind": "Secret",
 						"metadata": map[string]any{
 							"name":   "keda-pat",
-							"labels": map[string]string{"app.kubernetes.io/managed-by": serviceName},
+							"labels": map[string]string{k8sclient.LabelManagedBy: k8sclient.ManagedBy},
 						},
 						"data": map[string][]byte{"token": []byte("test-keda-pat")},
 					})
@@ -98,19 +100,29 @@ func assertReconcileSpan(t *testing.T, spans *tracetest.SpanRecorder, outcome re
 	if len(ended) != 1 {
 		t.Fatalf("expected one ended reconcile span, got %d", len(ended))
 	}
-	wantCode := codes.Ok
-	if outcome == reconcile.OutcomeFailure {
-		wantCode = codes.Error
-		foundException := false
-		for _, event := range ended[0].Events() {
-			foundException = foundException || event.Name == "exception"
-		}
-		if !foundException {
-			t.Error("failed reconciliation must record an exception event")
-		}
+	span := ended[0]
+	if events := span.Events(); len(events) != 0 {
+		t.Errorf("the run's span has events %v, want none", events)
 	}
-	if got := ended[0].Status().Code; got != wantCode {
-		t.Errorf("span status = %v, want %v", got, wantCode)
+	attributes := attribute.NewSet(span.Attributes()...)
+	if got, _ := attributes.Value(telemetry.Outcome); got.AsString() != string(outcome) {
+		t.Errorf("%s = %q, want %q", telemetry.Outcome, got.AsString(), outcome)
+	}
+	errorType, hasErrorType := attributes.Value(telemetry.ErrorType)
+	if outcome != reconcile.OutcomeFailure {
+		if got := span.Status().Code; got != codes.Unset {
+			t.Errorf("span status = %v, want unset", got)
+		}
+		if hasErrorType {
+			t.Errorf("%s = %q on a run that didn't fail", telemetry.ErrorType, errorType.AsString())
+		}
+		return
+	}
+	if got := span.Status().Code; got != codes.Error {
+		t.Errorf("span status = %v, want error", got)
+	}
+	if errorType.AsString() != reconcileErrorType {
+		t.Errorf("%s = %q, want %q", telemetry.ErrorType, errorType.AsString(), reconcileErrorType)
 	}
 }
 
@@ -155,8 +167,7 @@ func configureTestRun(t *testing.T, serverURL string) {
 		config.EnvGiteaPATOverride: "test-admin-pat", config.EnvKedaPATOverride: "test-keda-pat",
 		config.EnvKedaPATSecretName: "keda-pat", config.EnvKedaPATSecretKey: "token",
 		"KUBERNETES_SERVICE_HOST": "", "KUBERNETES_SERVICE_PORT": "",
-		"OTEL_EXPORTER_OTLP_ENDPOINT": "", "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT": "",
-		"OTEL_EXPORTER_OTLP_METRICS_ENDPOINT": "", "OTEL_RESOURCE_ATTRIBUTES": "",
+		"OTEL_EXPORTER_OTLP_ENDPOINT": "", "OTEL_RESOURCE_ATTRIBUTES": "",
 	} {
 		t.Setenv(key, value)
 	}
@@ -187,7 +198,7 @@ func assertOutcomeMetric(t *testing.T, reader *sdkmetric.ManualReader, outcome r
 	}
 	for _, scope := range data.ScopeMetrics {
 		for _, m := range scope.Metrics {
-			if m.Name != "runner_org_sync.reconcile.runs" {
+			if m.Name != "altinn.runner_org_sync.reconcile.runs" {
 				continue
 			}
 			sum, ok := m.Data.(metricdata.Sum[int64])
@@ -195,7 +206,7 @@ func assertOutcomeMetric(t *testing.T, reader *sdkmetric.ManualReader, outcome r
 				t.Fatalf("unexpected reconcile counter: %#v", m.Data)
 			}
 			point := sum.DataPoints[0]
-			value, found := point.Attributes.Value(attribute.Key("outcome"))
+			value, found := point.Attributes.Value(telemetry.Outcome)
 			if point.Value != 1 || !found || value.AsString() != string(outcome) {
 				t.Fatalf("expected one %s run, got %#v", outcome, point)
 			}
