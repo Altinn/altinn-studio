@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
 using Altinn.App.Core.Configuration;
@@ -53,6 +54,8 @@ internal sealed class NotificationCancelClient : INotificationCancelClient
             catch (Exception e)
             {
                 throw CancelFailed(
+                    activity,
+                    cancellationToken.IsCancellationRequested,
                     notificationOrderId,
                     e,
                     httpResponseMessage.StatusCode,
@@ -68,11 +71,21 @@ internal sealed class NotificationCancelClient : INotificationCancelClient
         }
         catch (Exception e) when (e is not NotificationCancelException)
         {
-            throw CancelFailed(notificationOrderId, e, statusCode: null, reasonPhrase: null, content: null);
+            throw CancelFailed(
+                activity,
+                cancellationToken.IsCancellationRequested,
+                notificationOrderId,
+                e,
+                statusCode: null,
+                reasonPhrase: null,
+                content: null
+            );
         }
     }
 
     private NotificationCancelException CancelFailed(
+        Activity? activity,
+        bool callerCancelled,
         Guid notificationOrderId,
         Exception innerException,
         HttpStatusCode? statusCode,
@@ -89,6 +102,9 @@ internal sealed class NotificationCancelClient : INotificationCancelClient
             content,
             innerException
         );
+        // A caller that cancels has not seen the operation fail.
+        if (!(innerException is OperationCanceledException && callerCancelled))
+            activity?.Errored(ex);
         return ex;
     }
 }

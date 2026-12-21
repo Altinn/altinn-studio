@@ -791,15 +791,23 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
     internal async Task SaveChanges(DataElementChanges changes)
     {
         using var activity = _telemetry?.StartSaveChanges(changes);
-        await SaveAggregate(
-            changes,
-            workflowOwned: false,
-            _defaultAuthenticationMethod,
-            GetTaskBoundWritePreconditions(),
-            expectedProcessStatus: null,
-            callerResult: null,
-            CancellationToken.None
-        );
+        try
+        {
+            await SaveAggregate(
+                changes,
+                workflowOwned: false,
+                _defaultAuthenticationMethod,
+                GetTaskBoundWritePreconditions(),
+                expectedProcessStatus: null,
+                callerResult: null,
+                CancellationToken.None
+            );
+        }
+        catch (Exception e)
+        {
+            activity?.Errored(e);
+            throw;
+        }
     }
 
     // A verdict alone must reach Storage even when the handler changed no data.

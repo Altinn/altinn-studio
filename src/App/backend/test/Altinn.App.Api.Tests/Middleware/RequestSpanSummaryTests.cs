@@ -130,6 +130,37 @@ public sealed class RequestSpanSummaryTests
     }
 
     [Fact]
+    public async Task Failed_phase_is_not_a_failure_the_request_handled()
+    {
+        using var sink = new TelemetrySink();
+        using var request = sink.Object.ActivitySource.StartActivity("request", ActivityKind.Server);
+        Assert.NotNull(request);
+
+        await Invoke(
+            request,
+            context =>
+            {
+                using (var parent = sink.Object.LibraryActivitySource.StartActivity("signing.send_receipt"))
+                {
+                    // The caller treats this failure as success.
+                    using (var handled = sink.Object.LibraryActivitySource.StartActivity("correspondence.send"))
+                        handled?.Errored("already_sent", "Already sent");
+                }
+                using (var parent = sink.Object.LibraryActivitySource.StartActivity("process.next"))
+                {
+                    using (var failed = sink.Object.LibraryActivitySource.StartActivity("data.save"))
+                        failed?.Errored("save_failed", "Save failed");
+                    parent?.Errored("save_failed", "Save failed");
+                }
+                context.Response.StatusCode = 500;
+                return Task.CompletedTask;
+            }
+        );
+
+        Assert.Equal("data.save", request.GetTagItem("altinn.app_lib.failed_phase"));
+    }
+
+    [Fact]
     public async Task Rejected_process_keeps_its_outcome_without_flagging_the_request_as_failed()
     {
         using var sink = new TelemetrySink();

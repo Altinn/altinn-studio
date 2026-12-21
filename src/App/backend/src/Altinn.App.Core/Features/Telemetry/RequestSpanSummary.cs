@@ -21,7 +21,7 @@ internal sealed class RequestSpanSummary
     private string? _toTaskId;
     private string? _fromTaskType;
     private string? _toTaskType;
-    private string? _failedPhase;
+    private Activity? _failedActivity;
 
     internal static RequestSpanSummary? Current
     {
@@ -101,11 +101,26 @@ internal sealed class RequestSpanSummary
     }
 
     // A failure marks each span it passes through on its way out, innermost first, and the innermost one
-    // is the phase that failed.
-    internal void RecordFailure(string phase)
+    // is the phase that failed. A span that is not an ancestor of the recorded one failed on its own, after a
+    // failure that was handled, so it takes the recorded one's place.
+    internal void RecordFailure(Activity activity)
     {
         lock (_gate)
-            _failedPhase ??= phase;
+        {
+            if (_failedActivity is null || !IsAncestor(activity, _failedActivity))
+                _failedActivity = activity;
+        }
+    }
+
+    private static bool IsAncestor(Activity candidate, Activity activity)
+    {
+        for (var parent = activity.Parent; parent is not null; parent = parent.Parent)
+        {
+            if (ReferenceEquals(parent, candidate))
+                return true;
+        }
+
+        return false;
     }
 
     internal void Complete(Activity entry, int statusCode, Exception? exception)
@@ -133,8 +148,9 @@ internal sealed class RequestSpanSummary
             }
 
             // ASP.NET Core sets the status and error.type of a failed request's span when the request ends.
-            if ((statusCode >= 500 || exception is not null) && _failedPhase is not null)
-                entry.SetTag(Labels.FailedPhase, _failedPhase);
+            if ((statusCode >= 500 || exception is not null) && _failedActivity is not null)
+                entry.SetTag(Labels.FailedPhase, _failedActivity.OperationName);
+            _failedActivity = null;
         }
     }
 }

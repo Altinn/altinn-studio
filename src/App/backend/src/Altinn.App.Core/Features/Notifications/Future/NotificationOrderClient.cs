@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
@@ -71,12 +72,26 @@ internal sealed class NotificationOrderClient : INotificationOrderClient
             }
             catch (Exception e)
             {
-                throw OrderFailed(e, httpResponseMessage.StatusCode, httpResponseMessage.ReasonPhrase, httpContent);
+                throw OrderFailed(
+                    activity,
+                    cancellationToken.IsCancellationRequested,
+                    e,
+                    httpResponseMessage.StatusCode,
+                    httpResponseMessage.ReasonPhrase,
+                    httpContent
+                );
             }
         }
         catch (Exception e) when (e is not NotificationOrderException)
         {
-            throw OrderFailed(e, statusCode: null, reasonPhrase: null, content: null);
+            throw OrderFailed(
+                activity,
+                cancellationToken.IsCancellationRequested,
+                e,
+                statusCode: null,
+                reasonPhrase: null,
+                content: null
+            );
         }
     }
 
@@ -99,6 +114,8 @@ internal sealed class NotificationOrderClient : INotificationOrderClient
     }
 
     private NotificationOrderException OrderFailed(
+        Activity? activity,
+        bool callerCancelled,
         Exception innerException,
         HttpStatusCode? statusCode,
         string? reasonPhrase,
@@ -117,6 +134,9 @@ internal sealed class NotificationOrderClient : INotificationOrderClient
             content,
             innerException
         );
+        // A caller that cancels has not seen the operation fail.
+        if (!(innerException is OperationCanceledException && callerCancelled))
+            activity?.Errored(ex);
         return ex;
     }
 }
