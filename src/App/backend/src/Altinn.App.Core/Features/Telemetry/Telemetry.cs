@@ -272,7 +272,7 @@ public sealed partial class Telemetry : IDisposable
         public const string NotificationSendersReference = "altinn.notification.senders_reference";
     }
 
-    internal static class InternalLabels
+    internal static partial class InternalLabels
     {
         /// <summary>
         /// Resource attribute: the app's service owner, its <c>org</c>, such as <c>ttd</c>.
