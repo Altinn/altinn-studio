@@ -10,6 +10,10 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ## [Unreleased]
 
+### Added
+
+- HTTP request spans show the process outcome, the task IDs and task types it moved between, time spent validating and saving, and counts of validation issues, saved data changes and outbound HTTP calls. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
+
 ### Changed
 
 - Breaking: The app libraries use OpenTelemetry 1.22 and no longer include the OpenTelemetry instrumentation packages for ASP.NET Core, HttpClient and the runtime, whose telemetry .NET now emits itself. An app that calls them, such as `AddAspNetCoreInstrumentation`, references the package or removes the call. ([#22715](https://github.com/Altinn/altinn-studio/pull/22715))
@@ -22,7 +26,16 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - Fiks IO uses KS.Fiks.IO.Client 8: ([#22694](https://github.com/Altinn/altinn-studio/pull/22694))
   - a reply from the archive that the app cannot handle yet, such as while signing is unavailable, is retried a limited number of times and then reported to the sender as an error
   - at startup, the app logs an error if the account's private key does not match its public key in the Fiks catalog
-- Breaking: The v9 app libraries now name spans by area and operation, such as `process.get_next_elements`. Update queries, dashboards and alerts to match the new names and keep the old names for v8 apps. ([Span name mapping](https://github.com/Altinn/altinn-studio/pull/22686), [#19775](https://github.com/Altinn/altinn-studio/issues/19775))
+- Breaking: V9 app spans use area and operation names. Update queries and alerts, keeping the old names for v8. For process lookups, use `process.get_next_task` and the task IDs on the request span. ([Span name mapping](https://github.com/Altinn/altinn-studio/pull/22686), [#19775](https://github.com/Altinn/altinn-studio/issues/19775))
+- Breaking: For process changes, actions, validation, party lookups and correspondence, query span attributes or correlated logs instead of span events. Under `Logging:LogLevel` in `appsettings.json`, set `Altinn.App.Diagnostics` to `Information` for all five or `Altinn.App.Diagnostics.Process` for process changes only. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
+- Breaking: Fiks IO telemetry follows the OpenTelemetry messaging conventions: ([Messaging conventions](https://opentelemetry.io/docs/specs/semconv/messaging/), [#22691](https://github.com/Altinn/altinn-studio/pull/22691))
+  - spans `fiks.send` and `fiks.receive` are `send` (CLIENT) and `process` (CONSUMER)
+  - `altinn.fiks.message.id`, `.correlation_id` and `.recipient` are `messaging.message.id`, `messaging.message.conversation_id` and `messaging.destination.name`, and the `Telemetry.Labels` constants for them are removed
+  - metrics `altinn.app_lib.fiks.messages.sent` and `.received` are `messaging.client.sent.messages` and `messaging.client.consumed.messages`, and `messaging.process.duration` is new
+- Breaking: `PlatformHttpException.Message` is the status and reason phrase, without the response body, since failures are logged with their message. Read the body from `Response.Content`. ([#22691](https://github.com/Altinn/altinn-studio/pull/22691))
+- Breaking: `Telemetry.Metrics.CreateName` names the app's own metrics `altinn.app_custom.<name>` instead of `altinn_app_<name>`. Update queries and alerts on those metrics in Application Insights. ([#22691](https://github.com/Altinn/altinn-studio/pull/22691))
+- Breaking: App library logs use constant messages and name their values after the span attributes, such as `altinn.instance.guid`, `altinn.process.task.id` and `http.response.status_code`, instead of names like `InstanceGuid` or `statusCode`. A failure is logged once, at error level and with its exception. Update queries and alerts on log properties. ([Telemetry guide](https://github.com/Altinn/altinn-studio/blob/main/docs/observability.md), [#22691](https://github.com/Altinn/altinn-studio/pull/22691))
+- Expected process and save conflicts and validation failures leave span status unset. Use `error.type` and the correlated error log to investigate failures. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 - When users can read stored PDFs (`ref-data-as-pdf`), the app renders `pdf` and `subformPdf` previews with the service owner’s permissions. Other previews use the user’s permissions, and `authContext` still reflects the current task. ([v9 migration guide](https://docs.altinn.studio/nb/altinn-studio/v9/new-in-v9/changes/#pdf-en-viser-det-tjenesteeieren-kan-se), [#22259](https://github.com/Altinn/altinn-studio/issues/22259))
 - Breaking: the `PdfController` constructor takes an `IAppMetadata` and an `IDataElementAccessChecker`. Pass both if your code creates or extends the controller. ([#22259](https://github.com/Altinn/altinn-studio/issues/22259))
 
@@ -30,6 +43,8 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 - Rendering a PDF no longer saves what `ProcessDataRead` changed in a subform entry. ([#22259](https://github.com/Altinn/altinn-studio/issues/22259))
 - The app no longer skips calculations at task start or data cleanup at task end for data types with `actionRequiredToRead`. ([#22257](https://github.com/Altinn/altinn-studio/issues/22257))
+- Spans that create or check a notification condition token name the instance with `altinn.instance.guid`, not `altinn.notification.order.id`. ([#22691](https://github.com/Altinn/altinn-studio/pull/22691))
+- `PUT process/next` answers 400 instead of 500 when an action handler fails the action as a bad request, as the actions endpoint does. ([#22691](https://github.com/Altinn/altinn-studio/pull/22691))
 
 ### Removed
 
@@ -40,6 +55,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
   - inject `IAuthenticationContext` instead of `UserHelper`
   - replace `ValidationIssue.CustomTextParams` with `CustomTextParameters` keyed by variable name
 - Breaking: Remove the `user` argument when constructing `UserActionAuthorizerContext` and read `Authentication` instead of `User`. ([#22124](https://github.com/Altinn/altinn-studio/issues/22124))
+- Breaking: `Activity.SetUsername` and `Telemetry.Labels.UserName` are removed, since usernames don't belong in telemetry. Identify the user with `enduser.id` instead. ([#22691](https://github.com/Altinn/altinn-studio/pull/22691))
 
 ## [9.0.0-preview.19] - 2026-12-18
 
