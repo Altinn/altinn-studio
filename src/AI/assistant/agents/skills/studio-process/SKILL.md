@@ -12,6 +12,7 @@ The studio-app-development skill lists the files to change with a task ID.
 - A task has exactly one outgoing flow. Only an `<bpmn:exclusiveGateway>` branches. The app does not support other BPMN
   elements, such as `parallelGateway` and `userTask`.
 - A gateway lists all its outgoing flows in `<bpmn:outgoing>`. The app never follows a flow that is not listed.
+- Keep `<bpmndi:BPMNDiagram>`, and give each new element a shape or an edge there. Studio draws the process from them.
 
 ## Gateways
 
@@ -61,6 +62,8 @@ A button works only when the task lists its action and the policy permits it. Pu
 - `autoPdfTaskIds` prints the pages of the tasks it lists. v8 ignores `excludeFromPdf` there. For a PDF of a page of
   your own, remove `autoPdfTaskIds` and give the PDF task a UI folder with the form's data type, the page, and
   `"pages": { "order": [], "pdfLayoutName": "<page>" }` in `Settings.json`.
+- In v8, `order` lists a page with a retry button, as on the docs page about PDF. If `order` is empty and the PDF fails,
+  the user sees only a loader.
 - Put the PDF task before a confirmation task that has no UI folder. Its standard page shows the PDF, but not the
   answers.
 - When a PDF task starts again, such as after a rejection, Altinn deletes its old PDF. Write no code for this.

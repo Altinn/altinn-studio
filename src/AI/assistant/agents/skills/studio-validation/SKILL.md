@@ -27,10 +27,12 @@ They are on by default in v9. Do not add them, and do not remove a `RemoveHidden
 
 - `condition` is `true` when the value is wrong.
 - `["argv", 0]` is the path of the field, with the row index. The backend does not have `["value"]`.
+- Make the condition `false` for an empty field. `required` handles empty fields.
 - The outer function gives `true` or `false`, such as a comparison, `and`, `or` or `not`.
 
 ## Messages
 
+- `errorMessage` in the data model goes in the schema object with the limit. With a `$ref`, that is the definition.
 - A hidden component is never required, so do not repeat the `hidden` condition in `required`.
 - In C#, set `Field` on the issue. An `ITaskValidator` or `IValidator` must also set `DataElementId`. Otherwise the
   message does not show at the component.

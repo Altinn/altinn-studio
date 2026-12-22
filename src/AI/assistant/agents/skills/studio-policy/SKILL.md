@@ -49,6 +49,7 @@ To move on from a task, the user needs one of these actions in that task:
 - v8: rules that name tasks must also give the user `read` and `write` in the service tasks that follow, such as the PDF
   task. In v9, the user needs `write` there only to start a failed task again.
 - `instantiate` must be in a rule without a task.
+- To read an instance after the process ends, the user needs `read` in a rule without a task or with the end event.
 - Keep the service owner's rule. v9 needs `read` and `write` for the service owner in a rule without a task, `complete`
   when the app confirms the instance, and `delete` with `autoDeleteOnProcessEnd`. In v8, the user who ends the process
   needs that `delete`.
