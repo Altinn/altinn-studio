@@ -42,10 +42,17 @@ internal static class NationalIdentityNumberMasking
     }
 
     /// <summary>
-    /// Returns a new list where every party is a masked copy of the corresponding input party.
+    /// Returns a new list where every party is a masked copy of the corresponding input party. Returns <c>null</c> if
+    /// <paramref name="parties"/> is <c>null</c>.
     /// </summary>
-    public static List<Party> Mask(IEnumerable<Party> parties)
+    [return: NotNullIfNotNull(nameof(parties))]
+    public static List<Party>? Mask(IEnumerable<Party>? parties)
     {
+        if (parties is null)
+        {
+            return null;
+        }
+
         List<Party> maskedParties = new List<Party>();
         foreach (Party party in parties)
         {
@@ -74,19 +81,9 @@ internal static class NationalIdentityNumberMasking
 
         clone.SSN = NationalIdentityNumberExtensions.Mask(party.SSN);
         clone.Person = MaskPerson(party.Person);
-        clone.ChildParties = MaskChildParties(party.ChildParties);
+        clone.ChildParties = Mask(party.ChildParties);
 
         return clone;
-    }
-
-    private static List<Party>? MaskChildParties(List<Party>? childParties)
-    {
-        if (childParties is null)
-        {
-            return null;
-        }
-
-        return Mask(childParties);
     }
 
     /// <summary>

@@ -477,8 +477,7 @@ internal class InstancesController : ControllerBase
         InstantiationValidationResult? validationResult = await instantiationValidator.Validate(instanceTemplate);
         if (validationResult != null && !validationResult.Valid)
         {
-            await TranslateValidationResult(validationResult, language);
-            return StatusCode(StatusCodes.Status403Forbidden, validationResult);
+            return StatusCode(StatusCodes.Status403Forbidden, await RejectionResponse(validationResult, language));
         }
 
         instanceTemplate.Org = application.Org;
@@ -825,12 +824,8 @@ internal class InstancesController : ControllerBase
 
         if (validationResult != null && !validationResult.Valid)
         {
-            _logger.LogInformation(
-                "InstantiationValidator rejected instantiation for instance owner {altinn.instance.owner.party.id}",
-                party.PartyId
-            );
-            await TranslateValidationResult(validationResult, language);
-            return StatusCode(StatusCodes.Status403Forbidden, validationResult);
+            LogRejection(instantiationValidator, party.PartyId, validationResult);
+            return StatusCode(StatusCodes.Status403Forbidden, await RejectionResponse(validationResult, language));
         }
 
         Instance? instance = null;
@@ -853,12 +848,11 @@ internal class InstancesController : ControllerBase
                     validationResult = await copyInstanceValidator.Validate(sourceInstanceDataUnitOfWork);
                     if (validationResult != null && !validationResult.Valid)
                     {
-                        _logger.LogInformation(
-                            "CopyInstanceValidator rejected instantiation for instance owner {altinn.instance.owner.party.id}",
-                            party.PartyId
+                        LogRejection(copyInstanceValidator, party.PartyId, validationResult);
+                        return StatusCode(
+                            StatusCodes.Status403Forbidden,
+                            await RejectionResponse(validationResult, language)
                         );
-                        await TranslateValidationResult(validationResult, language);
-                        return StatusCode(StatusCodes.Status403Forbidden, validationResult);
                     }
                 }
             }
@@ -1065,12 +1059,8 @@ internal class InstancesController : ControllerBase
         InstantiationValidationResult? validationResult = await instantiationValidator.Validate(targetInstance);
         if (validationResult != null && !validationResult.Valid)
         {
-            _logger.LogInformation(
-                "InstantiationValidator rejected instantiation for instance owner {altinn.instance.owner.party.id}",
-                instanceOwnerPartyId
-            );
-            await TranslateValidationResult(validationResult, language);
-            return ValidationFailedResult(validationResult, application, language);
+            LogRejection(instantiationValidator, instanceOwnerPartyId, validationResult);
+            return ValidationFailedResult(await RejectionResponse(validationResult, language), application, language);
         }
 
         var copyInstanceValidator = _appImplementationFactory.Get<ICopyInstanceValidator>();
@@ -1085,12 +1075,12 @@ internal class InstancesController : ControllerBase
             validationResult = await copyInstanceValidator.Validate(sourceInstanceDataUnitOfWork);
             if (validationResult != null && !validationResult.Valid)
             {
-                _logger.LogInformation(
-                    "CopyInstanceValidator rejected instantiation for instance owner {altinn.instance.owner.party.id}",
-                    instanceOwnerPartyId
+                LogRejection(copyInstanceValidator, instanceOwnerPartyId, validationResult);
+                return ValidationFailedResult(
+                    await RejectionResponse(validationResult, language),
+                    application,
+                    language
                 );
-                await TranslateValidationResult(validationResult, language);
-                return ValidationFailedResult(validationResult, application, language);
             }
         }
 
@@ -2505,6 +2495,38 @@ internal class InstancesController : ControllerBase
         }
 
         return quality;
+    }
+
+    /// <summary>
+    /// Logs a validator's rejection with the validator's class, its message and its text key, so the log says why and
+    /// points at the code that rejected. The text parameters and the valid parties stay out: they can carry names and
+    /// national identity numbers (docs/observability.md).
+    /// </summary>
+    private void LogRejection(object validator, int partyId, InstantiationValidationResult validationResult) =>
+        _logger.LogInformation(
+            "Validator {altinn.instantiation.validator} rejected instantiation for instance owner "
+                + "{altinn.instance.owner.party.id}: {altinn.failure.reason} (text key {altinn.text_resource.id})",
+            validator.GetType().FullName,
+            partyId,
+            validationResult.Message,
+            validationResult.CustomTextKey
+        );
+
+    /// <summary>
+    /// Builds the body of the 403 for a validator's rejection: a copy, so the validator's object stays as it was, with
+    /// the valid parties' national identity numbers masked as in party selection, and the message translated.
+    /// </summary>
+    private async Task<InstantiationValidationResult> RejectionResponse(
+        InstantiationValidationResult validationResult,
+        string? language
+    )
+    {
+        var response = validationResult with
+        {
+            ValidParties = NationalIdentityNumberMasking.Mask(validationResult.ValidParties),
+        };
+        await TranslateValidationResult(response, language);
+        return response;
     }
 
     private async Task TranslateValidationResult(InstantiationValidationResult validationResult, string? language)

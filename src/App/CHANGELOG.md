@@ -41,6 +41,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - Breaking: The controllers of `Altinn.App.Api`, such as `InstancesController`, and their models and helpers, such as `DataPatchRequest`, are internal. The endpoints stay the same. `studioctl app upgrade v9` lists the code to change and what to write instead. ([#22740](https://github.com/Altinn/altinn-studio/pull/22740))
 - Breaking: Remove `app.UseDefaultSecurityHeaders()`, which is no longer public. `app.UseAltinnAppCommonConfiguration()` sets the headers. An app that sets up its own request pipeline calls that instead, or sets the headers itself. `studioctl app upgrade v9` reports the call. ([#22740](https://github.com/Altinn/altinn-studio/pull/22740))
 - Breaking: `GET` on an instance's `signing`, `signing/organizations` and `signing/data-elements` no longer returns the result as XML. Send `Accept: application/json` if your system asks for XML. ([#22740](https://github.com/Altinn/altinn-studio/pull/22740))
+- Breaking: `InstantiationValidationResult` is a sealed record, so a validator can no longer subclass it; pass extra details as `CustomTextParameters` instead. Two results compare by value, and `ToString()` lists the result's properties. ([#22736](https://github.com/Altinn/altinn-studio/pull/22736))
 
 ### Fixed
 

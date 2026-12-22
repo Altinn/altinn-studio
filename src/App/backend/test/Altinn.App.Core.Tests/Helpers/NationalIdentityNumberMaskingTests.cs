@@ -94,6 +94,12 @@ public class NationalIdentityNumberMaskingTests
     }
 
     [Fact]
+    public void Mask_Parties_ReturnsNullForNull()
+    {
+        Assert.Null(NationalIdentityNumberMasking.Mask((IEnumerable<Party>?)null));
+    }
+
+    [Fact]
     public void Mask_UserProfile_MasksTheNumberOnTheNestedParty_AndKeepsOtherFields()
     {
         var profile = new UserProfile

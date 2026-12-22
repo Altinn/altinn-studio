@@ -367,6 +367,8 @@ The stack can't do these, so don't design telemetry that needs them:
 - Panels use the shared datasources' UIDs, not a datasource variable.
 - Variables use the shared names: `deployment.environment.name` for the environment, and `altinn.service_owner` and
   `altinn.app` where they apply.
+- The environment variable defaults to the environments our [SLAs](#alerts) cover: `prod` for Core, and `tt02` and `prod`
+  for Runtime and Platform. A dashboard that covers both defaults to `tt02` and `prod`, or has a variable for each.
 - Panels set no minimum interval. The datasource's `timeInterval` is enough.
 - A service's dashboard shows:
   - its processes, restarts and deploys, from `altinn.workload.start_time`
@@ -394,7 +396,8 @@ The stack can't do these, so don't design telemetry that needs them:
 - One rule covers every environment it applies to, rather than a copy per environment, so a change is made once. It
   takes `Env` from `deployment.environment.name` and groups its notifications by `Env`, so each message is about one
   environment.
-- We don't define SLOs yet.
+- We don't define SLOs yet. Our service level agreements (SLAs) cover `prod` for Core, and `tt02` and `prod` for
+  Runtime and Platform.
 
 ## Working on telemetry
 
