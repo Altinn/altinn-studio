@@ -13,7 +13,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 ### Added
 
 - HTTP request spans show the process outcome, the task IDs and task types it moved between, time spent validating and saving, and counts of validation issues, saved data changes and outbound HTTP calls. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
-- The `FailedRetryable` and `FailedPermanent` results of service tasks, stages and process handlers take the exception behind the failure. The app libraries log the failure once with it, as an error when it is permanent and as a warning when the workflow engine retries it, so a handler doesn't need to log it. ([#22691](https://github.com/Altinn/altinn-studio/pull/22691))
+- The `FailedRetryable` and `FailedPermanent` results of service tasks, stages and process handlers take the exception behind the failure. The app libraries log the failure once with it, as an error when it is permanent and as a warning when the workflow engine retries it, so a handler doesn't need to log it. ([#22731](https://github.com/Altinn/altinn-studio/pull/22731))
 
 ### Changed
 
