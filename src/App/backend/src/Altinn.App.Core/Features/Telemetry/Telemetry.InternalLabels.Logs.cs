@@ -25,6 +25,9 @@ partial class Telemetry
         /// <summary>Why something failed, in free text.</summary>
         internal const string FailureReason = "altinn.failure.reason";
 
+        /// <summary>The class of the app's validator that rejected an instantiation.</summary>
+        internal const string InstantiationValidator = "altinn.instantiation.validator";
+
         /// <summary>The URL of an outbound request, without its query string.</summary>
         internal const string UrlFull = "url.full";
 
