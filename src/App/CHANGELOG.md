@@ -17,6 +17,13 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Changed
 
+- Breaking: A v9 app gets its platform settings from Altinn Studio or `studioctl` and does not start without them. Run it locally with `studioctl app run`, or have `studioctl` on `PATH` when you use `dotnet run` or start it from an IDE. ([#22365](https://github.com/Altinn/altinn-studio/pull/22365), [#22373](https://github.com/Altinn/altinn-studio/pull/22373))
+- Breaking: `PlatformSettings`, `GeneralSettings` and `AppSettings` have no default values for platform addresses, `HostName` and `EFormidlingSender`. Tests that create these classes must set the values they use. ([#22373](https://github.com/Altinn/altinn-studio/pull/22373))
+- Breaking: New v9 apps have no Dockerfile, since Studio supplies one. A deployed v9 app does not run as root and can write files only to `/tmp`. `studioctl app upgrade v9` updates your app's Dockerfile, or removes it if the app doesn't need its own. ([#19786](https://github.com/Altinn/altinn-studio/issues/19786), [#22377](https://github.com/Altinn/altinn-studio/pull/22377))
+- Breaking: The app libraries' C# names use US spelling, such as `IFileAnalyzer`, `LookUpOrganization` and `InstantiationInstance`. Routes and JSON keep their names. `studioctl app upgrade v9` renames them in your code. ([#19797](https://github.com/Altinn/altinn-studio/issues/19797), [#19784](https://github.com/Altinn/altinn-studio/issues/19784))
+- Breaking: `IPersonClient.GetPerson` takes an optional `authenticationMethod` before its cancellation token. Pass the token by name (`cancellationToken:`), and add the parameter to your own implementation. ([#18735](https://github.com/Altinn/altinn-studio/pull/18735))
+- Breaking: The methods of `IOrderDetailsCalculator` and most of `IPaymentProcessor`'s take a `CancellationToken`. `studioctl app upgrade v9` adds it to your implementations. ([#20334](https://github.com/Altinn/altinn-studio/issues/20334))
+- Breaking: The `IAppResources` methods for layout sets, such as `GetLayouts` and `GetLayoutSets`, are removed. Use `GetLayoutsInFolder`, `GetLayoutSettingsForFolder` or `GetLayoutModelForFolder` with the name of the UI folder, which for a task is its ID. ([#17699](https://github.com/Altinn/altinn-studio/issues/17699))
 - Breaking: The app libraries use OpenTelemetry 1.22 and no longer include the OpenTelemetry instrumentation packages for ASP.NET Core, HttpClient and the runtime, whose telemetry .NET now emits itself. An app that calls them, such as `AddAspNetCoreInstrumentation`, references the package or removes the call. ([#22715](https://github.com/Altinn/altinn-studio/pull/22715))
 - Breaking: HTTP requests the app sends carry the baggage of `Activity.Current` instead of OpenTelemetry's `Baggage.Current`. An app that passes baggage on to the services it calls sets it with `Activity.AddBaggage`. ([#22715](https://github.com/Altinn/altinn-studio/pull/22715))
 - Request spans no longer carry exception events. A failed request still has `error.type`, and its exception is logged at ERROR. ([#22715](https://github.com/Altinn/altinn-studio/pull/22715))
@@ -65,6 +72,8 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Removed
 
+- Breaking: `IProcessEngine` is no longer public. Move an instance's process with `PUT .../process/next`, or wait for an external system in a service task's `ExternalStage`. ([#18735](https://github.com/Altinn/altinn-studio/pull/18735))
+- Breaking: If you call an app's API directly, use `GET .../api/layouts/{folder}` and `GET .../api/layoutsettings/{folder}`. The endpoints for layout sets and for layouts without a folder no longer work, and `POST .../pages/order` is removed. ([#17699](https://github.com/Altinn/altinn-studio/issues/17699))
 - Breaking: Replace obsolete APIs ([#22124](https://github.com/Altinn/altinn-studio/issues/22124))
   - `studioctl app upgrade v9` replaces awaited `IAppMetadata` getters with properties
   - use `IDataClient.GetFormData(instance, dataElement)` and `GetBinaryData(instanceOwnerPartyId, instanceGuid, dataId)`
