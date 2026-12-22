@@ -10,6 +10,10 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ## [Unreleased]
 
+### Added
+
+- The notification sent to the instance owner on instantiation is now followed up until Altinn Notifications reports it delivered. One that bounces or is never delivered fails its workflow in Studio's admin panel, unless the process ended before every channel was tried. One scheduled more than a day ahead is not followed up. ([#21262](https://github.com/Altinn/altinn-studio/issues/21262))
+
 ### Changed
 
 - Breaking: The app libraries use OpenTelemetry 1.22 and no longer include the OpenTelemetry instrumentation packages for ASP.NET Core, HttpClient and the runtime, whose telemetry .NET now emits itself. An app that calls them, such as `AddAspNetCoreInstrumentation`, references the package or removes the call. ([#22715](https://github.com/Altinn/altinn-studio/pull/22715))

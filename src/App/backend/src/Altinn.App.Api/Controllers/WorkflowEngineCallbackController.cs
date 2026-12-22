@@ -253,7 +253,13 @@ public class WorkflowEngineCallbackController : ControllerBase
         {
             case SuccessfulWorkflowEngineCommandResult { ProcessNextContinuation: null, ServiceTaskContinuation: null }:
                 string? signedState = context.StateCarry.HasChanges
-                    ? _workflowCallbackStateService.SealState(state with { Mailboxes = context.StateCarry.Mailboxes })
+                    ? _workflowCallbackStateService.SealState(
+                        state with
+                        {
+                            Mailboxes = context.StateCarry.Mailboxes,
+                            NotificationShipment = context.StateCarry.NotificationShipment,
+                        }
+                    )
                     : context.Payload.State;
                 activity?.SetStatus(ActivityStatusCode.Ok);
                 return Ok(new AppCallbackResponse { State = signedState });
@@ -265,6 +271,16 @@ public class WorkflowEngineCallbackController : ControllerBase
                     command.GetKey(),
                     context.InstanceId,
                     activity
+                );
+            case DeferredWorkflowEngineCommandResult deferred:
+                // A snapshot command saves nothing, so a deferral only has to echo the incoming state.
+                activity?.SetStatus(ActivityStatusCode.Ok);
+                return Ok(
+                    new AppCallbackResponse
+                    {
+                        State = context.Payload.State,
+                        Defer = new AppCallbackDeferral { Delay = deferred.Delay, Reason = deferred.Reason },
+                    }
                 );
             case FailedWorkflowEngineCommandResult failed:
                 return CommandFailure(

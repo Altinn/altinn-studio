@@ -536,6 +536,62 @@ public class WorkflowEngineCallbackControllerTests
     }
 
     /// <summary>
+    /// The published state is the only way a value reaches the next step of an auxiliary workflow, as the
+    /// instantiation notification's shipment reaches its delivery check. Without it the check finds nothing to read.
+    /// </summary>
+    [Fact]
+    public async Task ExecuteCommand_SnapshotCommandThatRecordsANotificationShipment_PublishesIt()
+    {
+        var shipmentId = Guid.NewGuid();
+        var sendTime = new DateTimeOffset(2026, 12, 18, 12, 0, 0, TimeSpan.Zero);
+        await using ControllerSetup setup = CreateSetup(new RecordsANotificationShipment(shipmentId, sendTime));
+
+        IActionResult result = await setup.Execute(RecordsANotificationShipment.Key, Guid.NewGuid());
+
+        var response = Assert.IsType<AppCallbackResponse>(Assert.IsType<OkObjectResult>(result).Value);
+        Assert.Null(response.Defer);
+        CarriedNotificationShipment? shipment = setup.DeserializeState(response.State!).NotificationShipment;
+        Assert.NotNull(shipment);
+        Assert.Equal(shipmentId, shipment.ShipmentId);
+        Assert.Equal(sendTime, shipment.RequestedSendTime);
+    }
+
+    [Fact]
+    public async Task ExecuteCommand_SnapshotCommandThatDefers_DefersWithTheStateAsItCame()
+    {
+        await using ControllerSetup setup = CreateSetup(new DefersForFiveMinutes());
+
+        IActionResult result = await setup.Execute(DefersForFiveMinutes.Key, Guid.NewGuid());
+
+        Assert.Equal(TimeSpan.FromMinutes(5), AssertDeferredWithTheStateAsItCame(result, setup.State).Delay);
+    }
+
+    private sealed class RecordsANotificationShipment(Guid shipmentId, DateTimeOffset sendTime) : ISnapshotCommand
+    {
+        public static string Key => "RecordsANotificationShipment";
+
+        public string GetKey() => Key;
+
+        public Task<WorkflowEngineCommandResult> Execute(SnapshotCommandContext context)
+        {
+            context.StateCarry.RecordNotificationShipment(shipmentId, sendTime);
+            return Task.FromResult<WorkflowEngineCommandResult>(new SuccessfulWorkflowEngineCommandResult());
+        }
+    }
+
+    private sealed class DefersForFiveMinutes : ISnapshotCommand
+    {
+        public static string Key => "DefersForFiveMinutes";
+
+        public string GetKey() => Key;
+
+        public Task<WorkflowEngineCommandResult> Execute(SnapshotCommandContext context) =>
+            Task.FromResult<WorkflowEngineCommandResult>(
+                new DeferredWorkflowEngineCommandResult { Delay = TimeSpan.FromMinutes(5), Reason = "Waiting" }
+            );
+    }
+
+    /// <summary>
     /// On the final wait check the pod still defers, so the engine fails the step once its wait budget runs out.
     /// </summary>
     [Fact]

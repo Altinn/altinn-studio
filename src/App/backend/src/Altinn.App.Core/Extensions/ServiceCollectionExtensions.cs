@@ -254,6 +254,7 @@ public static class ServiceCollectionExtensions
     private static void AddNotificationServices(IServiceCollection services)
     {
         services.AddHttpClient<INotificationOrderClient, NotificationOrderClient>();
+        services.AddHttpClient<INotificationShipmentClient, NotificationShipmentClient>();
         services.TryAddTransient<INotificationService, NotificationService>();
         services.TryAddTransient<ICancelInstantiationNotification, SendOnProcessNotEnded>();
         services.TryAddSingleton<INotificationConditionSecretProvider, NotificationConditionSecretProvider>();

@@ -20,6 +20,8 @@ internal sealed class WorkflowCallbackStateCarry
     private readonly int _originalStageIndex;
     private readonly CarriedMailbox? _originalMailbox;
 
+    private readonly CarriedNotificationShipment? _originalNotificationShipment;
+
     /// <summary>The shape of every workflow that has opened no mailbox.</summary>
     public WorkflowCallbackStateCarry() { }
 
@@ -29,6 +31,9 @@ internal sealed class WorkflowCallbackStateCarry
     /// </summary>
     public WorkflowCallbackStateCarry(WorkflowCallbackState state)
     {
+        NotificationShipment = state.NotificationShipment;
+        _originalNotificationShipment = state.NotificationShipment;
+
         if (state.Mailboxes is not { } carried || carried.Count == 0)
         {
             return;
@@ -63,7 +68,9 @@ internal sealed class WorkflowCallbackStateCarry
     }
 
     public bool HasChanges =>
-        _mailbox != _originalMailbox || (_mailbox is not null && _stageIndex != _originalStageIndex);
+        _mailbox != _originalMailbox
+        || (_mailbox is not null && _stageIndex != _originalStageIndex)
+        || NotificationShipment != _originalNotificationShipment;
 
     /// <summary>
     /// The open mailbox in its blob shape: keyed by its stage's item index as a string, or <c>null</c> when none
@@ -113,4 +120,23 @@ internal sealed class WorkflowCallbackStateCarry
     /// external stage, or the next transition's, can open its own.
     /// </summary>
     public void RecordMailboxClosed() => _mailbox = null;
+
+    /// <summary>
+    /// The notification order this workflow placed, or <c>null</c> when it has placed none.
+    /// </summary>
+    public CarriedNotificationShipment? NotificationShipment { get; private set; }
+
+    /// <summary>
+    /// Records a notification order for the steps after the one that placed it, such as
+    /// <see cref="Commands.AwaitNotificationDelivery"/>.
+    /// </summary>
+    public void RecordNotificationShipment(Guid shipmentId, DateTimeOffset requestedSendTime)
+    {
+        ArgumentOutOfRangeException.ThrowIfEqual(shipmentId, Guid.Empty, nameof(shipmentId));
+        NotificationShipment = new CarriedNotificationShipment
+        {
+            ShipmentId = shipmentId,
+            RequestedSendTime = requestedSendTime,
+        };
+    }
 }
