@@ -171,7 +171,7 @@ internal sealed class EFormidlingServiceTask : IServiceTask
         }
         catch (EformidlingDeliveryException e)
         {
-            return ServiceTaskResult.FailedPermanent(e.Message);
+            return ServiceTaskResult.FailedPermanent(e.Message, e);
         }
         catch (PlatformHttpException e) when (IsRejection(e))
         {
@@ -180,7 +180,8 @@ internal sealed class EFormidlingServiceTask : IServiceTask
                     e,
                     "Repeating the request would get the same answer, so the shipment was not retried. "
                         + "Manual follow-up is required."
-                )
+                ),
+                e
             );
         }
         _logger.LogDebug(
@@ -232,7 +233,8 @@ internal sealed class EFormidlingServiceTask : IServiceTask
                     e,
                     "Repeating the request would get the same answer, so the delivery wait was ended. The "
                         + "shipment may still be delivered; manual follow-up is required."
-                )
+                ),
+                e
             );
         }
 
