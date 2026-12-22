@@ -13,7 +13,7 @@ public interface IFiksIOClient : IAsyncDisposable
     IFiksIOAccountSettings AccountSettings { get; }
 
     /// <summary>
-    /// Indicates whether the client is healthy or not.
+    /// Indicates whether the AMQP connection is healthy. An HTTP send does not open a connection to RabbitMQ.
     /// </summary>
     Task<bool> IsHealthy();
 
@@ -35,7 +35,7 @@ public interface IFiksIOClient : IAsyncDisposable
     Task OnMessageReceived(Func<FiksIOReceivedMessage, Task> listener);
 
     /// <summary>
-    /// Sends a Fiks IO message.
+    /// Sends a Fiks IO message over HTTP, independently of the subscription.
     /// </summary>
     /// <param name="request">The message request.</param>
     /// <param name="cancellationToken">Optional cancellation token.</param>

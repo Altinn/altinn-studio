@@ -4,11 +4,13 @@ using System.Security.Cryptography.X509Certificates;
 using Altinn.App.Clients.Fiks.Exceptions;
 using Altinn.App.Clients.Fiks.FiksIO.Models;
 using Altinn.App.Core.Features;
+using Altinn.App.Core.Features.Maskinporten;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Models;
 using KS.Fiks.IO.Client.Configuration;
 using KS.Fiks.IO.Client.Models;
 using KS.Fiks.IO.Crypto.Configuration;
+using KS.Fiks.IO.Send.Client;
 using KS.Fiks.IO.Send.Client.Configuration;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -27,6 +29,9 @@ internal sealed class FiksIOClient : IFiksIOClient
     private readonly Telemetry? _telemetry;
     private readonly IFiksIOClientFactory _fiksIOClientFactory;
     private volatile Func<FiksIOReceivedMessage, Task>? _messageReceivedHandler;
+    private readonly IHttpMessageHandlerFactory _handlers;
+    private readonly FiksIOMaskinportenClient _maskinporten;
+    private readonly Lazy<X509Certificate2> _certificate = new(GenerateAsiceCertificate);
     private readonly TimeProvider _timeProvider;
     private readonly AsyncLocal<ListenerScope?> _listener = new();
     private readonly SemaphoreSlim _delivery = new(1, 1);
@@ -34,16 +39,15 @@ internal sealed class FiksIOClient : IFiksIOClient
     private volatile FiksIOAmqpWatcher? _watcher;
     private volatile bool _isDisposed;
 
-    // Sends can run during replacement. Publish the client and its credentials together.
     private sealed record ActiveClient(IExternalFiksIOClient Client, FiksIOSettings Settings);
 
     private IExternalFiksIOClient? _clientWithCurrentSettings =>
         _active is { } active && active.Settings == _fiksIOSettings.CurrentValue ? active.Client : null;
 
     // Child tasks can outlive the listener. Clear the shared reference when it returns.
-    private sealed class ListenerScope(IExternalFiksIOClient client)
+    private sealed class ListenerScope(FiksIOSettings settings)
     {
-        public volatile IExternalFiksIOClient? Client = client;
+        public volatile FiksIOSettings? Settings = settings;
     }
 
     private string _defaultApiHost => _env.IsProduction() ? ApiConfiguration.ProdHost : ApiConfiguration.TestHost;
@@ -57,6 +61,8 @@ internal sealed class FiksIOClient : IFiksIOClient
         IAppMetadata appMetadata,
         ILogger<FiksIOClient> logger,
         IFiksIOClientFactory fiksIOClientFactory,
+        IHttpMessageHandlerFactory handlers,
+        IMaskinportenClient maskinporten,
         Telemetry? telemetry = null,
         TimeProvider? timeProvider = null
     )
@@ -66,6 +72,8 @@ internal sealed class FiksIOClient : IFiksIOClient
         _env = env;
         _logger = logger;
         _fiksIOClientFactory = fiksIOClientFactory;
+        _handlers = handlers;
+        _maskinporten = new FiksIOMaskinportenClient(maskinporten);
         _telemetry = telemetry;
         _timeProvider = timeProvider ?? TimeProvider.System;
 
@@ -95,20 +103,33 @@ internal sealed class FiksIOClient : IFiksIOClient
             request.SendersReference
         );
 
-        // One attempt per call, bounded by the caller's token: retries belong to the caller — the workflow
-        // engine's step ladder for the Fiks Arkiv task, or whatever policy a standalone consumer wraps
-        // this client in. A failure is not logged here: the caller handles it, and logs it there.
+        // The caller owns retries and logs the failure once.
         try
         {
+            cancellationToken.ThrowIfCancellationRequested();
             // A listener finishes on the account that received its message, even during a settings reload.
-            var client = _listener.Value?.Client ?? await GetClientForSend(cancellationToken);
-
-            var externalResult = await client.Send(
-                request.ToMeldingRequest(client.KontoId),
+            var settings = _listener.Value?.Settings;
+            ObjectDisposedException.ThrowIf(_isDisposed && settings is null, this);
+            settings ??= _fiksIOSettings.CurrentValue;
+            var api = GetApiConfiguration(settings);
+            var configuration = new FiksIOSenderConfiguration(
+                scheme: api.Scheme,
+                host: api.Host,
+                port: api.Port,
+                asiceSigningConfiguration: new AsiceSigningConfiguration(_certificate.Value),
+                integrasjonConfiguration: new IntegrasjonConfiguration(
+                    settings.IntegrationId,
+                    settings.IntegrationPassword
+                )
+            );
+            using var http = new HttpClient(new CatalogHandler(api, _handlers.CreateHandler(nameof(FiksIOSender))));
+            var sender = new FiksIOSender(configuration, _maskinporten, http);
+            var sent = await sender.SendWithEncryptedData(
+                request.ToMeldingRequest(settings.AccountId).ToApiModel(),
                 request.ToPayload(),
                 cancellationToken
             );
-            var result = new FiksIOMessageResponse(externalResult);
+            var result = new FiksIOMessageResponse(SendtMelding.FromSentMessageApiModel(sent));
             _logger.LogInformation(
                 "Sent Fiks IO message {altinn.fiks.message.type}:{altinn.fiks.message.senders_reference} as {messaging.message.id}",
                 result.MessageType,
@@ -183,7 +204,7 @@ internal sealed class FiksIOClient : IFiksIOClient
     // Replacing or disposing the connection waits for the running listener to finish.
     private void ThrowIfInListener()
     {
-        if (_listener.Value?.Client is not null)
+        if (_listener.Value?.Settings is not null)
             throw new InvalidOperationException("Cannot change the Fiks IO subscription from its own listener.");
     }
 
@@ -202,45 +223,35 @@ internal sealed class FiksIOClient : IFiksIOClient
         }
     }
 
-    private Task<IExternalFiksIOClient> GetClientForSend(CancellationToken cancellationToken)
+    // KS.Fiks.IO.Send.Client 2.4.1 copies only the host for catalog lookups, defaulting to HTTPS on port 443.
+    private sealed class CatalogHandler(ApiConfiguration api, HttpMessageHandler inner) : DelegatingHandler(inner)
     {
-        ObjectDisposedException.ThrowIf(_isDisposed, this);
-        // KS sends over HTTP. Retry a failed settings reload, but leave AMQP recovery to the subscriber.
-        if (_clientWithCurrentSettings is { } client)
-            return Task.FromResult(client);
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            if (request.Method == HttpMethod.Get && request.RequestUri is { } uri)
+                request.RequestUri = new UriBuilder(uri) { Scheme = api.Scheme, Port = api.Port }.Uri;
 
-        // KS cannot cancel creation. The client owns it until completion, even if the sender stops waiting.
-        return InitializeFiksIOClient(cancellationToken).WaitAsync(cancellationToken);
-    }
-
-    internal async Task<IExternalFiksIOClient> InitializeFiksIOClient(CancellationToken cancellationToken = default)
-    {
-        await _lifecycle.WaitAsync(cancellationToken);
-        try
-        {
-            ObjectDisposedException.ThrowIf(_isDisposed, this);
-            return _clientWithCurrentSettings ?? await ReplaceClient();
-        }
-        catch (Exception e) when (cancellationToken.IsCancellationRequested)
-        {
-            _logger.LogWarning(e, "Fiks IO initialization failed after the sender cancelled.");
-            // WaitAsync may have detached. A faulted task would leave the exception unobserved.
-            throw new OperationCanceledException(cancellationToken);
-        }
-        finally
-        {
-            _lifecycle.Release();
+            return base.SendAsync(request, token);
         }
     }
 
-    private async Task<IExternalFiksIOClient> ReplaceClient()
+    private ApiConfiguration GetApiConfiguration(FiksIOSettings settings)
+    {
+        var uri = GetUri(settings.ApiHost);
+        return new ApiConfiguration(
+            uri?.Scheme ?? "https",
+            uri?.Host ?? _defaultApiHost,
+            uri?.Port > -1 ? uri.Port : 443
+        );
+    }
+
+    private async Task ReplaceClient()
     {
         ObjectDisposedException.ThrowIf(_isDisposed, this);
 
         var fiksIOSettings = _fiksIOSettings.CurrentValue with { };
         var appMeta = _appMetadata.ApplicationMetadata;
 
-        var apiHostUri = GetUri(fiksIOSettings.ApiHost);
         var amqpHostUri = GetUri(fiksIOSettings.AmqpHost);
 
         var fiksConfiguration = new FiksIOConfiguration(
@@ -252,12 +263,8 @@ internal sealed class FiksIOClient : IFiksIOClient
                 // the connection closes counts toward Fiks's delivery limit, so fetch no more than the one in hand.
                 prefetchCount: 1
             ),
-            apiConfiguration: new ApiConfiguration(
-                apiHostUri?.Scheme ?? "https",
-                apiHostUri?.Host ?? _defaultApiHost,
-                apiHostUri?.Port > -1 ? apiHostUri.Port : 443
-            ),
-            asiceSigningConfiguration: new AsiceSigningConfiguration(GenerateAsiceCertificate()),
+            apiConfiguration: GetApiConfiguration(fiksIOSettings),
+            asiceSigningConfiguration: new AsiceSigningConfiguration(_certificate.Value),
             integrasjonConfiguration: new IntegrasjonConfiguration(
                 fiksIOSettings.IntegrationId,
                 fiksIOSettings.IntegrationPassword
@@ -302,7 +309,6 @@ internal sealed class FiksIOClient : IFiksIOClient
             _watcher = null;
             throw;
         }
-        return replacement;
     }
 
     internal async Task WaitForDelivery()
@@ -370,8 +376,10 @@ internal sealed class FiksIOClient : IFiksIOClient
         await _delivery.WaitAsync();
         try
         {
+            var active = _active;
             if (
-                client != _active?.Client
+                active is null
+                || client != active.Client
                 || deliveryLost.IsCancellationRequested
                 || _messageReceivedHandler is not { } handler
             )
@@ -382,7 +390,7 @@ internal sealed class FiksIOClient : IFiksIOClient
                 DeliveryLost = deliveryLost,
                 ClientRetiring = watcher.Retiring,
             };
-            var scope = new ListenerScope(client);
+            var scope = new ListenerScope(active.Settings);
             _listener.Value = scope;
             try
             {
@@ -395,7 +403,7 @@ internal sealed class FiksIOClient : IFiksIOClient
             }
             finally
             {
-                scope.Client = null;
+                scope.Settings = null;
             }
 
             if (!message.Responder.SettlementAttempted)
@@ -475,6 +483,8 @@ internal sealed class FiksIOClient : IFiksIOClient
                 await WaitForDelivery();
                 await active.Client.DisposeAsync();
             }
+            if (_certificate.IsValueCreated)
+                _certificate.Value.Dispose();
         }
         finally
         {

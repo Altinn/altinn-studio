@@ -2,24 +2,20 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
+using System.Text.Json.Nodes;
 using Altinn.App.Clients.Fiks.Extensions;
 using Altinn.App.Clients.Fiks.FiksIO.Models;
+using Altinn.App.Core.Models;
+using Altinn.App.Tests.Common.Auth;
 using KS.Fiks.Crypto;
-using KS.Fiks.IO.Client.Amqp;
 using KS.Fiks.IO.Crypto.Asic;
-using Ks.Fiks.Maskinporten.Client;
-using Microsoft.Extensions.Logging.Abstractions;
+using KS.Fiks.IO.Send.Client;
+using Microsoft.Extensions.DependencyInjection;
 using Moq;
-using ExternalFiksIOClient = KS.Fiks.IO.Client.FiksIOClient;
-using ExternalFiksIOConfiguration = KS.Fiks.IO.Client.Configuration.FiksIOConfiguration;
-using IExternalFiksIOClient = KS.Fiks.IO.Client.IFiksIOClient;
 
 namespace Altinn.App.Clients.Fiks.Tests.FiksIO;
 
-/// <summary>
-/// The KS Fiks IO client as shipped, in front of fake Fiks IO catalog and send APIs and without an AMQP
-/// connection, so tests see the exceptions and packages the real package produces.
-/// </summary>
+/// <summary>The shipped KS sender with a fake HTTP catalog and send API.</summary>
 public sealed class RealFiksIO
 {
     public enum CatalogAnswer
@@ -55,42 +51,34 @@ public sealed class RealFiksIO
     /// <summary>The encrypted package of the last accepted send.</summary>
     public byte[]? SentPackage { get; private set; }
 
-    public Task<IExternalFiksIOClient> CreateClient(ExternalFiksIOConfiguration configuration)
-    {
-        var ownAccountId = configuration.KontoConfiguration.KontoId;
-        var maskinporten = new Mock<IMaskinportenClient>();
-        maskinporten.Setup(x => x.GetAccessToken(It.IsAny<string>())).ReturnsAsync(new MaskinportenToken("token", 120));
-        var amqp = new Mock<IAmqpHandler>();
-        amqp.Setup(x => x.IsOpenAsync()).ReturnsAsync(true);
+    public Action? OnPost { get; init; }
+    public List<Uri> Requests { get; } = [];
+    public string? IntegrationPassword { get; private set; }
 
-        return CreateAsync();
-
-        async Task<IExternalFiksIOClient> CreateAsync() =>
-            await ExternalFiksIOClient.CreateAsync(
-                configuration,
-                NullLoggerFactory.Instance,
-                new HttpClient(new FakeFiksApi(this, ownAccountId)),
-                maskinportenClient: maskinporten.Object,
-                amqpHandler: amqp.Object
-            );
-    }
-
-    /// <summary>Sends through the app's Fiks IO client, which builds its KS client with <see cref="CreateClient"/>.</summary>
     public async Task<FiksIOMessageResponse> Send(FiksIOMessageRequest request)
     {
         await using var fixture = CreateFixture();
         return await fixture.FiksIOClient.SendMessage(request);
     }
 
-    internal TestFixture CreateFixture()
+    internal TestFixture CreateFixture(Action<IServiceCollection>? configure = null)
     {
-        var fixture = TestFixture.Create(services => services.AddFiksIOClient());
+        var fixture = TestFixture.Create(services =>
+        {
+            services.AddFiksIOClient();
+            services
+                .AddHttpClient(nameof(FiksIOSender))
+                .ConfigurePrimaryHttpMessageHandler(() => new FakeFiksApi(this));
+            configure?.Invoke(services);
+        });
         fixture
-            .FiksIOClientFactoryMock.Setup(x =>
-                x.CreateClient(It.IsAny<ExternalFiksIOConfiguration>(), It.IsAny<IAmqpWatcher>())
+            .MaskinportenClientMock.Setup(x =>
+                x.GetAccessToken(
+                    It.Is<IEnumerable<string>>(s => s.Single() == "ks:fiks"),
+                    It.IsAny<CancellationToken>()
+                )
             )
-            .Returns((ExternalFiksIOConfiguration configuration, IAmqpWatcher _) => CreateClient(configuration));
-
+            .ReturnsAsync(JwtToken.Parse(TestAuthentication.GetServiceOwnerToken()));
         return fixture;
     }
 
@@ -129,19 +117,15 @@ public sealed class RealFiksIO
         return new StreamReader(stream).ReadToEnd();
     }
 
-    private sealed class FakeFiksApi(RealFiksIO owner, Guid ownAccountId) : HttpMessageHandler
+    private sealed class FakeFiksApi(RealFiksIO owner) : HttpMessageHandler
     {
         protected override async Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
             CancellationToken cancellationToken
         )
         {
+            owner.Requests.Add(request.RequestUri!);
             string path = request.RequestUri!.AbsolutePath;
-
-            // At startup the client reads the app's own public key; none is registered here.
-            if (path.Contains($"/kontoer/{ownAccountId}/", StringComparison.Ordinal))
-                return new HttpResponseMessage(HttpStatusCode.NotFound);
-
             if (path.Contains("/katalog/", StringComparison.Ordinal))
             {
                 return owner.RecipientKey switch
@@ -154,26 +138,20 @@ public sealed class RealFiksIO
                 };
             }
 
+            owner.OnPost?.Invoke();
+            cancellationToken.ThrowIfCancellationRequested();
             if (owner.SendStatus != HttpStatusCode.Accepted)
                 return new HttpResponseMessage(owner.SendStatus);
 
             var multipart = Assert.IsType<MultipartFormDataContent>(request.Content);
-            var data = multipart.Single(x => x.Headers.ContentDisposition?.Name?.Trim('"') == "data");
-            owner.SentPackage = await data.ReadAsByteArrayAsync(cancellationToken);
-
-            return new HttpResponseMessage(HttpStatusCode.Accepted)
-            {
-                Content = Json(
-                    new
-                    {
-                        meldingId = Guid.NewGuid(),
-                        meldingType = "sent",
-                        avsenderKontoId = ownAccountId,
-                        mottakerKontoId = Guid.NewGuid(),
-                        ttl = 1000,
-                    }
-                ).Content,
-            };
+            owner.IntegrationPassword = request.Headers.GetValues("IntegrasjonPassord").Single();
+            var data = multipart.SingleOrDefault(x => x.Headers.ContentDisposition?.Name?.Trim('"') == "data");
+            if (data is not null)
+                owner.SentPackage = await data.ReadAsByteArrayAsync(cancellationToken);
+            var metadata = multipart.Single(x => x.Headers.ContentDisposition?.Name?.Trim('"') == "metadata");
+            var sent = JsonNode.Parse(await metadata.ReadAsStringAsync(cancellationToken))!;
+            sent["meldingId"] = Guid.NewGuid();
+            return new HttpResponseMessage(HttpStatusCode.Accepted) { Content = Json(sent).Content };
         }
 
         private static HttpResponseMessage Json(object body) =>

@@ -25,6 +25,7 @@ public static class ServiceCollectionExtensions
         if (services.IsConfigured<FiksIOSettings>() is false)
             services.ConfigureFiksIOClient("FiksIOSettings");
 
+        services.AddHttpClient(nameof(KS.Fiks.IO.Send.Client.FiksIOSender));
         services.AddSingleton<IFiksIOClientFactory, FiksIOClientFactory>();
         services.AddSingleton<IFiksIOClient, FiksIOClient>();
 

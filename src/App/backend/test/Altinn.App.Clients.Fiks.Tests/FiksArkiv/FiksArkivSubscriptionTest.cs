@@ -227,7 +227,7 @@ public class FiksArkivSubscriptionTest : IAsyncLifetime
     [Fact]
     public async Task SubscriptionFailureOnAnOpenClient_RetiresItsWatcherBeforeRetrying()
     {
-        await _fixture.FiksIOClient.InitializeFiksIOClient();
+        await _fixture.FiksIOClient.Reconnect();
         _failSubscription = true;
         await Subscriber.StartAsync(CancellationToken.None);
         await _time.ExpectDelay(5);
