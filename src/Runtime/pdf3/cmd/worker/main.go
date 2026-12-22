@@ -42,33 +42,21 @@ var (
 
 var errNoNonLoopbackIPv4 = errors.New("no non-loopback IPv4 address found")
 
-//nolint:funlen,gocognit,gocyclo,nestif // The worker entrypoint still owns startup, probes, generator wiring, and shutdown.
+//nolint:funlen,gocognit // The worker entrypoint still owns startup, probes, generator wiring, and shutdown.
 func main() {
 	baseLogger := log.NewComponent("worker")
 
 	baseLogger.Info("Starting", attr.GoMaxProcs, runtime.GOMAXPROCS(0), attr.NumCPU, runtime.NumCPU())
 
 	cfg := config.ReadConfig()
-	otelSignals := config.ResolveOTelSignals(cfg.Environment)
-	telemetryEnabled := otelSignals.Any()
-	otelShutdown := func(context.Context) error { return nil }
-	if telemetryEnabled {
-		configuredShutdown, err := telemetry.ConfigureOTel(context.Background(), cfg.Environment, otelSignals)
-		if err != nil {
-			baseLogger.Error("Failed to initialize telemetry", attr.Error, err)
-			os.Exit(1)
-		}
-		otelShutdown = configuredShutdown
-	} else {
-		baseLogger.Info(
-			"Telemetry exporter disabled for localtest",
-			attr.DeploymentEnvironmentName, cfg.Environment,
-			attr.ConfigEnableWith, "OTEL_EXPORTER_OTLP_ENDPOINT or OTEL_EXPORTER_OTLP_{TRACES,METRICS,LOGS}_ENDPOINT",
-		)
+	otelShutdown, err := telemetry.ConfigureOTel(context.Background(), cfg.Environment)
+	if err != nil {
+		baseLogger.Error("Failed to initialize telemetry", attr.Error, err)
+		os.Exit(1)
 	}
 
 	if cfg.Environment == config.EnvironmentLocaltest && cfg.LocaltestPublicBaseURL != "" {
-		if _, err := parseCanonicalLocaltestBaseURL(cfg.LocaltestPublicBaseURL); err != nil {
+		if _, err = parseCanonicalLocaltestBaseURL(cfg.LocaltestPublicBaseURL); err != nil {
 			baseLogger.Error(
 				"Invalid localtest public base URL",
 				attr.Error, err,
@@ -162,17 +150,15 @@ func main() {
 		logger.Info("Gracefully shut down HTTP server")
 	}
 
-	if telemetryEnabled {
-		logger.Info("Shutting down telemetry")
-		telemetryShutdownTimeout := config.ResolveTelemetryShutdownTimeoutForEnvironment(cfg.Environment)
-		if telemetryShutdownTimeout == 0 {
-			logger.Info("Skipping graceful telemetry flush", attr.DeploymentEnvironmentName, cfg.Environment)
-		} else {
-			shutdownCtx, cancel := context.WithTimeout(context.Background(), telemetryShutdownTimeout)
-			defer cancel()
-			if err := otelShutdown(shutdownCtx); err != nil {
-				logger.Warn("Failed to gracefully shut down telemetry", attr.Error, err)
-			}
+	logger.Info("Shutting down telemetry")
+	telemetryShutdownTimeout := config.ResolveTelemetryShutdownTimeoutForEnvironment(cfg.Environment)
+	if telemetryShutdownTimeout == 0 {
+		logger.Info("Skipping graceful telemetry flush", attr.DeploymentEnvironmentName, cfg.Environment)
+	} else {
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), telemetryShutdownTimeout)
+		defer cancel()
+		if err := otelShutdown(shutdownCtx); err != nil {
+			logger.Warn("Failed to gracefully shut down telemetry", attr.Error, err)
 		}
 	}
 

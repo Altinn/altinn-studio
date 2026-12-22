@@ -190,11 +190,13 @@ internal sealed class ServiceTaskRelay
             FailedServiceTaskResult { Kind: FailureKind.Permanent } failed =>
                 FailedWorkflowEngineCommandResult.Permanent(
                     ExecuteServiceTask.FailedMessage(serviceTaskType, failed.ErrorMessage),
-                    ExecuteServiceTask.FailedReasonCode
+                    ExecuteServiceTask.FailedReasonCode,
+                    failed.Exception
                 ),
             FailedServiceTaskResult failed => FailedWorkflowEngineCommandResult.Retryable(
                 ExecuteServiceTask.FailedMessage(serviceTaskType, failed.ErrorMessage),
-                ExecuteServiceTask.FailedReasonCode
+                ExecuteServiceTask.FailedReasonCode,
+                failed.Exception
             ),
             // Reachable from app code: the result roots declare no callable constructor, but they are records,
             // and C# forbids narrowing a record's synthesized copy constructor, so chaining it still compiles.

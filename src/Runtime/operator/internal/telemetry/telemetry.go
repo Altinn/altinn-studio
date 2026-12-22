@@ -40,13 +40,14 @@ func WithoutSpan(ctx context.Context) context.Context {
 	return oteltrace.ContextWithSpanContext(ctx, oteltrace.SpanContext{})
 }
 
-// ConfigureOTel exports traces, metrics and logs, as the standards for Studio services describe
-// (src/common/go/telemetry). The router in the cluster sets deployment.environment.name.
+// ConfigureOTel exports traces, metrics and logs when the deployment names a collector in
+// OTEL_EXPORTER_OTLP_ENDPOINT, as the shared setup in src/common/go/telemetry does for every Go
+// service. The router in the cluster sets deployment.environment.name.
 // If it does not return an error, make sure to call shutdown for proper cleanup.
 func ConfigureOTel(ctx context.Context) (shutdown func(context.Context) error, err error) {
 	shutdown, err = commontelemetry.Setup(ctx, commontelemetry.Config{
-		ServiceVersion: serviceVersion,
-		Signals:        commontelemetry.AllSignals(),
+		InstrumentationName: scopeName,
+		ServiceVersion:      serviceVersion,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("configure OpenTelemetry: %w", err)

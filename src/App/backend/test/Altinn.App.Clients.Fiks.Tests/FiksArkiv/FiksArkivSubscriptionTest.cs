@@ -117,7 +117,7 @@ public class FiksArkivSubscriptionTest : IAsyncLifetime
         await _time.ExpectDelay(15);
         Assert.Single(_subscriptions);
         _readinessLogger.Verify(
-            TestHelpers.MatchLogEntry(LogLevel.Debug, status.ToString(), _readinessLogger.Object),
+            TestHelpers.MatchLogEntry(LogLevel.Debug, $"readiness returned {(int)status}", _readinessLogger.Object),
             Times.Once
         );
     }
@@ -313,7 +313,7 @@ public class FiksArkivSubscriptionTest : IAsyncLifetime
     public async Task InProduction_RetriesAndWarnsEveryTenMinutes(ServiceTaskReplyForwardOutcome? outcome)
     {
         _fixture.HostEnvironmentMock.Setup(x => x.EnvironmentName).Returns("Production");
-        string reason = outcome?.ToString() ?? nameof(IOException);
+        string reason = outcome is null ? "System.IO.IOException" : Telemetry.Fiks.ErrorType(outcome.Value);
         await StartDelivery(outcome);
         foreach (int seconds in new[] { 1, 2, 4, 8, 16 })
             await _time.AdvanceDelay(seconds);
@@ -357,44 +357,34 @@ public class FiksArkivSubscriptionTest : IAsyncLifetime
         _time.Advance(TimeSpan.FromSeconds(2));
         await WaitForDelivery();
 
-        VerifyLog(LogLevel.Error, "Late", Times.Once());
+        VerifyLog(
+            LogLevel.Error,
+            $"Fiks Arkiv message {_messageId} could not be delivered to a waiting service task (late)",
+            Times.Once()
+        );
         _responder.Verify(x => x.AckAsync(), Times.Once);
         _responder.VerifyNoOtherCalls();
     }
 
     [Theory]
-    [InlineData(ServiceTaskReplyForwardOutcome.Rejected)]
-    [InlineData(null)]
-    public async Task ReceiveSpan_RecordsOnlyTheFirstAndLastFailures(ServiceTaskReplyForwardOutcome? lastFailure)
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ProcessSpan_ReportsTheFinalResultAfterRetries(bool recovered)
     {
         Activity? receive = null;
         using var listener = ListenForReceive(activity => receive = activity);
-        var pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        await StartDelivery(ServiceTaskReplyForwardOutcome.EngineUnavailable, pending.Task);
-        _time.Advance(TimeSpan.FromMinutes(10));
-        pending.SetResult();
-        await _time.AdvanceDelay(1);
-        await _time.ExpectDelay(2);
+        await StartDelivery(ServiceTaskReplyForwardOutcome.EngineUnavailable);
+        await _time.ExpectDelay(1);
+        if (recovered)
+            _forwarder.Reset();
+        else
+            FailForwarding(ServiceTaskReplyForwardOutcome.Rejected);
+        _time.Advance(TimeSpan.FromSeconds(1));
+        await WaitForDelivery();
+
         Assert.NotNull(receive);
-        Assert.Equal(ActivityStatusCode.Error, receive.Status);
-        Assert.Single(receive.Events, e => e.Name == "exception");
-
-        FailForwarding(lastFailure);
-        _time.Advance(TimeSpan.FromSeconds(2));
-        await WaitForDelivery();
-
-        AssertReceiveFailures(receive, "EngineUnavailable", lastFailure?.ToString() ?? new IOException().Message);
-    }
-
-    [Fact]
-    public async Task ReceiveSpan_RecordsAPermanentVerdictOnTheFirstAttemptOnlyOnce()
-    {
-        Activity? receive = null;
-        using var listener = ListenForReceive(activity => receive = activity);
-        await StartDelivery(ServiceTaskReplyForwardOutcome.Rejected);
-        await WaitForDelivery();
-
-        AssertReceiveFailures(receive, "Rejected");
+        Assert.Equal(recovered ? ActivityStatusCode.Unset : ActivityStatusCode.Error, receive.Status);
+        Assert.Equal(recovered ? null : "rejected", receive.GetTagItem("error.type"));
     }
 
     [Fact]
@@ -411,19 +401,9 @@ public class FiksArkivSubscriptionTest : IAsyncLifetime
         await SignalShutdown(channel: true);
         await WaitForDelivery();
 
-        AssertReceiveFailures(receive, "EngineUnavailable", "SigningUnavailable");
-    }
-
-    private static void AssertReceiveFailures(Activity? receive, params string[] messages)
-    {
         Assert.NotNull(receive);
         Assert.Equal(ActivityStatusCode.Error, receive.Status);
-        Assert.Equal(
-            messages,
-            receive
-                .Events.Where(e => e.Name == "exception")
-                .Select(e => e.Tags.Single(t => t.Key == "exception.message").Value)
-        );
+        Assert.Equal("signing_unavailable", receive.GetTagItem("error.type"));
     }
 
     private ActivityListener ListenForReceive(Action<Activity> onReceive)
@@ -435,7 +415,7 @@ public class FiksArkivSubscriptionTest : IAsyncLifetime
             Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
             ActivityStarted = activity =>
             {
-                if (activity.OperationName == "fiks.receive")
+                if (activity.OperationName == "process")
                     onReceive(activity);
             },
         };

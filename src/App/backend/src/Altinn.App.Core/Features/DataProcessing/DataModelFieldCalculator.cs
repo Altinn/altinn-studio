@@ -170,7 +170,11 @@ internal sealed class DataModelFieldCalculator
         {
             // Data in the data model can make an expression fail, as when a text that is not a number is added.
             // The field keeps its value and the other calculations run, as on the frontend.
-            _logger.LogError(e, "Error while evaluating calculation for field {Field}", resolvedField.Field);
+            _logger.LogError(
+                e,
+                "Error while evaluating calculation for field {altinn.calculation.field}",
+                resolvedField.Field
+            );
             return;
         }
 
@@ -241,7 +245,7 @@ internal sealed class DataModelFieldCalculator
             {
                 // The frontend cannot show a row that is not an object, so the list is left as it is
                 _logger.LogError(
-                    "The calculation for {Field} gives a list where row {Index} in {Path} is {ValueKind}, not an object",
+                    "The calculation for {altinn.calculation.field} gives a list where row {altinn.data.row.index} in {altinn.data.field} is {altinn.calculation.value_kind}, not an object",
                     field.Field,
                     index,
                     path,
@@ -257,7 +261,7 @@ internal sealed class DataModelFieldCalculator
             {
                 // Rows are matched by id, so a list that cannot be told apart is left as it is
                 _logger.LogError(
-                    "The calculation for {Field} gives more than one row in {Path} the altinnRowId {RowId}",
+                    "The calculation for {altinn.calculation.field} gives more than one row in {altinn.data.field} the altinnRowId {altinn.data.row.id}",
                     field.Field,
                     path,
                     id
@@ -269,8 +273,8 @@ internal sealed class DataModelFieldCalculator
         if (seenRowIds.Count > 0 && seenRowIds.Count < resultRows.Count)
         {
             _logger.LogError(
-                "The calculation for {Field} gives a list where some rows in {Path} have an altinnRowId and some do not. "
-                    + "Rows are merged by id when all of them have one, and by position when none has.",
+                "The calculation for {altinn.calculation.field} gives a list where some rows in {altinn.data.field} have an altinnRowId and some do not. "
+                    + "Rows are merged by id when all of them have one, and by position when none has",
                 field.Field,
                 path
             );
@@ -411,16 +415,15 @@ internal sealed class DataModelFieldCalculator
             return;
         }
 
-        if (value.ValueKind is JsonValueKind.Null && formDataWrapper.Get(path) is { } defaultValue)
+        if (value.ValueKind is JsonValueKind.Null && formDataWrapper.Get(path) is not null)
         {
             // A non-nullable value type cannot hold null, so Set gives it the value it has in a new object. The
             // frontend keeps the value it has until it gets this one.
             _logger.LogWarning(
-                "Could not calculate null into the non-nullable field {Field} in data element {DataElementId}. "
-                    + "The field is set to its default value {DefaultValue}.",
+                "Could not calculate null into the non-nullable field {altinn.data.field} in data element {altinn.data.guid}. "
+                    + "The field is set to the default value of its type",
                 path,
-                field.DataElementIdentifier.Id,
-                defaultValue
+                field.DataElementIdentifier.Id
             );
         }
     }
@@ -428,8 +431,8 @@ internal sealed class DataModelFieldCalculator
     private void LogSetFailed(DataReference field, string path)
     {
         _logger.LogWarning(
-            "Could not set calculated value for field {Field} in data element {DataElementId}. "
-                + "The field does not exist in the data model, or the value could not be converted to its type.",
+            "Could not set calculated value for field {altinn.data.field} in data element {altinn.data.guid}. "
+                + "The field does not exist in the data model, or the value could not be converted to its type",
             path,
             field.DataElementIdentifier.Id
         );
@@ -438,8 +441,8 @@ internal sealed class DataModelFieldCalculator
     private void LogRowsNotWritten(DataReference field, string path)
     {
         _logger.LogWarning(
-            "Could not set calculated value for field {Field} in data element {DataElementId}. "
-                + "The result is a list of objects, and the rows of the field cannot be set to objects.",
+            "Could not set calculated value for field {altinn.data.field} in data element {altinn.data.guid}. "
+                + "The result is a list of objects, and the rows of the field cannot be set to objects",
             path,
             field.DataElementIdentifier.Id
         );

@@ -25,11 +25,13 @@ namespace Altinn.App.Core.Features.Maskinporten;
 /// </summary>
 /// <param name="options">The monitor the provisioned credentials are bound through.</param>
 /// <param name="wait">Whether the app waits for the platform to provision the credentials.</param>
+/// <param name="secrets">The directory the platform provisions the credentials into.</param>
 /// <param name="runtimeEnvironment">The platform the app is running on.</param>
 /// <param name="logger">Logger interface.</param>
 internal sealed class MaskinportenSettingsStartupCheck(
     IOptionsMonitor<MaskinportenSettings> options,
     ProvisionedSecretsWait wait,
+    ProvisionedSecrets secrets,
     RuntimeEnvironment runtimeEnvironment,
     ILogger<MaskinportenSettingsStartupCheck> logger
 ) : IHostedService
@@ -38,7 +40,12 @@ internal sealed class MaskinportenSettingsStartupCheck(
     {
         if (wait.WaitsFor(ProvisionedSecretFiles.Maskinporten))
         {
-            logger.LogInformation("{Wait}", wait.Describe([ProvisionedSecretFiles.Maskinporten]));
+            logger.LogInformation(
+                "The app waits for the platform to provision {file.name} into {file.directory}, and is not ready "
+                    + "until it has",
+                ProvisionedSecretFiles.Maskinporten.FileName,
+                secrets.Directory
+            );
             return Task.CompletedTask;
         }
 

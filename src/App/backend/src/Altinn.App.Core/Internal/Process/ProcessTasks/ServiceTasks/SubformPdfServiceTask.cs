@@ -133,7 +133,7 @@ internal sealed class SubformPdfServiceTask(
         string taskId = dataMutator.Instance.Process.CurrentTask.ElementId;
         Instance instance = dataMutator.Instance;
 
-        logger.LogDebug("Calling PdfService for Subform PDF Service Task {TaskId}.", taskId);
+        logger.LogDebug("Calling PdfService for Subform PDF Service Task {altinn.process.task.id}.", taskId);
 
         ValidAltinnSubformPdfConfiguration config = GetValidAltinnSubformPdfConfiguration(taskId);
 
@@ -148,7 +148,7 @@ internal sealed class SubformPdfServiceTask(
         foreach (DataElement dataElement in subformDataElements)
         {
             logger.LogDebug(
-                "Starting PDF generation for subform data element {DataElementId} in task {TaskId}",
+                "Starting PDF generation for subform data element {altinn.data.guid} in task {altinn.process.task.id}",
                 dataElement.Id,
                 taskId
             );
@@ -186,13 +186,16 @@ internal sealed class SubformPdfServiceTask(
             );
 
             logger.LogDebug(
-                "Completed PDF generation for subform data element {DataElementId} in task {TaskId}",
+                "Completed PDF generation for subform data element {altinn.data.guid} in task {altinn.process.task.id}",
                 dataElement.Id,
                 taskId
             );
         }
 
-        logger.LogDebug("Successfully called PdfService for Subform PDF Service Task {TaskId}.", taskId);
+        logger.LogDebug(
+            "Successfully called PdfService for Subform PDF Service Task {altinn.process.task.id}.",
+            taskId
+        );
 
         return ServiceTaskResult.Completed();
     }

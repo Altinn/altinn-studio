@@ -102,7 +102,7 @@ public class FiksArkivSubscriberTest
         fiksIOClientMock.Verify(x => x.IsHealthy(), Times.Once);
         fiksIOClientMock.Verify(x => x.Reconnect(), Times.Once);
         loggerMock.Verify(
-            TestHelpers.MatchLogEntry(LogLevel.Error, "FiksIO Client is unhealthy, reconnecting.", loggerMock.Object),
+            TestHelpers.MatchLogEntry(LogLevel.Warning, "FiksIO Client is unhealthy, reconnecting.", loggerMock.Object),
             Times.Once
         );
     }
@@ -202,7 +202,7 @@ public class FiksArkivSubscriberTest
         svarSenderMock.Verify(x => x.AckAsync(), Times.Once);
         svarSenderMock.Verify(x => x.RejectWithRequeueAsync(), Times.Never);
         loggerMock.Verify(
-            TestHelpers.MatchLogEntry(LogLevel.Error, "no usable correlation id", loggerMock.Object),
+            TestHelpers.MatchLogEntry(LogLevel.Error, "no usable correlation ID", loggerMock.Object),
             Times.Once
         );
     }

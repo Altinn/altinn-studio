@@ -564,9 +564,13 @@ public partial class WorkflowEngineServiceTests
         Assert.Equal(level, record.Level);
         Assert.Equal(
             refused.ToString(CultureInfo.InvariantCulture),
-            record.StructuredState!.Single(pair => pair.Key == "FailedAttempts").Value
+            record
+                .StructuredState!.Single(pair =>
+                    pair.Key == "altinn.workflow_engine.event_stream.failed_attempts.count"
+                )
+                .Value
         );
-        Assert.Equal("Too many requests", record.StructuredState!.Single(pair => pair.Key == "LastFailure").Value);
+        Assert.Equal("Too many requests", record.Exception?.Message);
     }
 
     [Fact]

@@ -60,9 +60,14 @@ internal class PaymentService : IPaymentService
     )
     {
         using var activity = _telemetry?.StartPaymentServiceActivity();
+        var (instanceOwnerPartyId, instanceGuid) = InstanceLogIds.Of(instance);
         try
         {
-            _logger.LogInformation("Starting payment for instance {InstanceId}.", instance.Id);
+            _logger.LogInformation(
+                "Starting payment for instance {altinn.instance.owner.party.id}/{altinn.instance.guid}",
+                instanceOwnerPartyId,
+                instanceGuid
+            );
 
             var orderDetailsCalculator = _appImplementationFactory.Get<IOrderDetailsCalculator>();
             if (orderDetailsCalculator == null)
@@ -86,18 +91,20 @@ internal class PaymentService : IPaymentService
                 if (existingPaymentInformation.Status == PaymentStatus.Paid)
                 {
                     _logger.LogWarning(
-                        "Payment with payment id {PaymentId} already paid for instance {InstanceId}. Cannot start new payment.",
+                        "Payment with payment id {altinn.payment.id} already paid for instance {altinn.instance.owner.party.id}/{altinn.instance.guid}. Cannot start new payment",
                         existingPaymentInformation.PaymentDetails.PaymentId,
-                        instance.Id
+                        instanceOwnerPartyId,
+                        instanceGuid
                     );
 
                     return (existingPaymentInformation, true);
                 }
 
                 _logger.LogWarning(
-                    "Payment with payment id {PaymentId} already started for instance {InstanceId}. Trying to cancel before creating new payment.",
+                    "Payment with payment id {altinn.payment.id} already started for instance {altinn.instance.owner.party.id}/{altinn.instance.guid}. Trying to cancel before creating new payment",
                     existingPaymentInformation.PaymentDetails.PaymentId,
-                    instance.Id
+                    instanceOwnerPartyId,
+                    instanceGuid
                 );
 
                 await CancelAndDelete(instance, dataElementId, existingPaymentInformation, cancellationToken);
@@ -135,10 +142,11 @@ internal class PaymentService : IPaymentService
 
             _logger.LogInformation(
                 startedPayment != null
-                    ? "Payment started successfully using {PaymentProcessorId} for instance {InstanceId}."
-                    : "Skipping starting payment using {PaymentProcessorId} since order sum is zero for instance {InstanceId}.",
+                    ? "Payment started successfully using {altinn.payment.processor.id} for instance {altinn.instance.owner.party.id}/{altinn.instance.guid}"
+                    : "Skipping starting payment using {altinn.payment.processor.id} since order sum is zero for instance {altinn.instance.owner.party.id}/{altinn.instance.guid}",
                 paymentProcessor.PaymentProcessorId,
-                instance.Id
+                instanceOwnerPartyId,
+                instanceGuid
             );
 
             PaymentInformation paymentInformation = new()
@@ -214,7 +222,12 @@ internal class PaymentService : IPaymentService
         CancellationToken cancellationToken
     )
     {
-        _logger.LogInformation("Checking payment status for instance {InstanceId}.", instance.Id);
+        var (instanceOwnerPartyId, instanceGuid) = InstanceLogIds.Of(instance);
+        _logger.LogInformation(
+            "Checking payment status for instance {altinn.instance.owner.party.id}/{altinn.instance.guid}",
+            instanceOwnerPartyId,
+            instanceGuid
+        );
 
         var orderDetailsCalculator = _appImplementationFactory.Get<IOrderDetailsCalculator>();
         if (orderDetailsCalculator == null)
@@ -234,8 +247,9 @@ internal class PaymentService : IPaymentService
         if (paymentInformation == null)
         {
             _logger.LogInformation(
-                "No payment information stored yet for instance {InstanceId}. Returning uninitialized result.",
-                instance.Id
+                "No payment information stored yet for instance {altinn.instance.owner.party.id}/{altinn.instance.guid}. Returning uninitialized result",
+                instanceOwnerPartyId,
+                instanceGuid
             );
 
             return new PaymentInformation
@@ -253,9 +267,10 @@ internal class PaymentService : IPaymentService
         if (paymentInformation.Status == PaymentStatus.Skipped)
         {
             _logger.LogInformation(
-                "Payment status is '{Skipped}' for instance {InstanceId}. Won't ask payment processor for status.",
+                "Payment status is {altinn.payment.status} for instance {altinn.instance.owner.party.id}/{altinn.instance.guid}. Won't ask payment processor for status",
                 PaymentStatus.Skipped.ToString(),
-                instance.Id
+                instanceOwnerPartyId,
+                instanceGuid
             );
 
             return paymentInformation;
@@ -285,9 +300,10 @@ internal class PaymentService : IPaymentService
         paymentInformation.PaymentDetails = updatedPaymentDetails;
 
         _logger.LogInformation(
-            "Updated payment status is {Status} for instance {InstanceId}.",
+            "Updated payment status is {altinn.payment.status} for instance {altinn.instance.owner.party.id}/{altinn.instance.guid}",
             paymentInformation.Status.ToString(),
-            instance.Id
+            instanceOwnerPartyId,
+            instanceGuid
         );
 
         if (persistUpdates)
@@ -312,7 +328,12 @@ internal class PaymentService : IPaymentService
         CancellationToken cancellationToken = default
     )
     {
-        _logger.LogInformation("Checking payment status for instance {InstanceId}.", instance.Id);
+        var (instanceOwnerPartyId, instanceGuid) = InstanceLogIds.Of(instance);
+        _logger.LogInformation(
+            "Checking payment status for instance {altinn.instance.owner.party.id}/{altinn.instance.guid}",
+            instanceOwnerPartyId,
+            instanceGuid
+        );
 
         string dataTypeId = paymentConfiguration.PaymentDataType;
         (Guid dataElementId, PaymentInformation? paymentInformation) = await _dataService.GetByType<PaymentInformation>(
@@ -325,8 +346,9 @@ internal class PaymentService : IPaymentService
         if (paymentInformation == null)
         {
             _logger.LogWarning(
-                "No payment information stored yet for instance {InstanceId}. Returning uninitialized result.",
-                instance.Id
+                "No payment information stored yet for instance {altinn.instance.owner.party.id}/{altinn.instance.guid}. Returning uninitialized result",
+                instanceOwnerPartyId,
+                instanceGuid
             );
 
             return $"No payment information stored yet for instance {instance.Id}. Returning uninitialized result.";
@@ -338,8 +360,9 @@ internal class PaymentService : IPaymentService
         if (paymentInformation.Status == PaymentStatus.Skipped)
         {
             _logger.LogWarning(
-                "Payment status is 'Skipped' for instance {InstanceId}. Won't ask payment processor for status.",
-                instance.Id
+                "Payment status is 'Skipped' for instance {altinn.instance.owner.party.id}/{altinn.instance.guid}. Won't ask payment processor for status",
+                instanceOwnerPartyId,
+                instanceGuid
             );
 
             return $"Payment status is 'Skipped' for instance {instance.Id}. Won't ask payment processor for status.";
@@ -366,9 +389,10 @@ internal class PaymentService : IPaymentService
         paymentInformation.PaymentDetails = updatedPaymentDetails;
 
         _logger.LogInformation(
-            "Updated payment status is {Status} for instance {InstanceId}.",
+            "Updated payment status is {altinn.payment.status} for instance {altinn.instance.owner.party.id}/{altinn.instance.guid}",
             paymentInformation.Status.ToString(),
-            instance.Id
+            instanceOwnerPartyId,
+            instanceGuid
         );
 
         await _dataService.UpdateJsonObject(
@@ -417,13 +441,8 @@ internal class PaymentService : IPaymentService
         using var response = await client.PutAsync($"instances/{instance.Id}/process/next", content, cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
-            _logger.LogError(
-                "Failed to advance process for instance {InstanceId} after payment completed webhook. Status code: {StatusCode}",
-                instance.Id,
-                response.StatusCode
-            );
             throw new PaymentException(
-                $"Failed to advance process for instance {instance.Id} after payment completed webhook."
+                $"Failed to advance process for instance {instance.Id} after payment completed webhook. Status code: {(int)response.StatusCode}"
             );
         }
     }
@@ -457,9 +476,14 @@ internal class PaymentService : IPaymentService
         CancellationToken cancellationToken
     )
     {
+        var (instanceOwnerPartyId, instanceGuid) = InstanceLogIds.Of(instance);
         if (paymentInformation.Status == PaymentStatus.Paid)
         {
-            _logger.LogDebug("Payment already paid for instance {InstanceId}. Aborting cancellation.", instance.Id);
+            _logger.LogDebug(
+                "Payment already paid for instance {altinn.instance.owner.party.id}/{altinn.instance.guid}. Aborting cancellation",
+                instanceOwnerPartyId,
+                instanceGuid
+            );
             return;
         }
 
@@ -481,7 +505,12 @@ internal class PaymentService : IPaymentService
                 );
             }
 
-            _logger.LogDebug("Payment {PaymentId} cancelled for instance {InstanceId}.", paymentId, instance.Id);
+            _logger.LogDebug(
+                "Payment {altinn.payment.id} cancelled for instance {altinn.instance.owner.party.id}/{altinn.instance.guid}",
+                paymentId,
+                instanceOwnerPartyId,
+                instanceGuid
+            );
         }
 
         // Once the processor has terminated the payment, the stale record must go regardless of the request's
@@ -491,6 +520,10 @@ internal class PaymentService : IPaymentService
             dataElementId,
             cancellationToken: CancellationToken.None
         );
-        _logger.LogDebug("Payment information for deleted for instance {InstanceId}.", instance.Id);
+        _logger.LogDebug(
+            "Payment information deleted for instance {altinn.instance.owner.party.id}/{altinn.instance.guid}",
+            instanceOwnerPartyId,
+            instanceGuid
+        );
     }
 }

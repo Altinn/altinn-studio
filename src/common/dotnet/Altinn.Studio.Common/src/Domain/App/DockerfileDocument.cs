@@ -29,7 +29,7 @@ sealed class DockerfileDocument : IAppDocument
         while (position <= text.Length)
         {
             int lineStart = position;
-            int lineBreak = text.IndexOf('\n', position);
+            int lineBreak = text.IndexOf('\n', position, StringComparison.Ordinal);
             int lineEnd = lineBreak < 0 ? text.Length : lineBreak;
             int contentEnd = lineEnd > lineStart && text[lineEnd - 1] == '\r' ? lineEnd - 1 : lineEnd;
             lineNumber++;
@@ -139,12 +139,14 @@ sealed class DockerfileDocument : IAppDocument
 
         // The tag separator ':' appears after the last '/' (so a registry port like host:5000/repo is not a tag)
         // and before any '@digest' when no tag precedes the digest.
-        int lastSlash = text.LastIndexOf('/', imageEnd - 1, imageEnd - imageStart);
+        int lastSlash = text.LastIndexOf('/', imageEnd - 1, imageEnd - imageStart, StringComparison.Ordinal);
         int tagSearchStart = lastSlash >= imageStart ? lastSlash + 1 : imageStart;
-        int atIndex = text.IndexOf('@', imageStart, imageEnd - imageStart);
+        int atIndex = text.IndexOf('@', imageStart, imageEnd - imageStart, StringComparison.Ordinal);
         int tagSearchEnd = atIndex >= imageStart ? atIndex : imageEnd;
         int colonIndex =
-            tagSearchEnd > tagSearchStart ? text.IndexOf(':', tagSearchStart, tagSearchEnd - tagSearchStart) : -1;
+            tagSearchEnd > tagSearchStart
+                ? text.IndexOf(':', tagSearchStart, tagSearchEnd - tagSearchStart, StringComparison.Ordinal)
+                : -1;
 
         string repository;
         string? tag;

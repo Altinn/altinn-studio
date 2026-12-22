@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Text;
 using Altinn.App.Core.Configuration;
@@ -147,13 +148,19 @@ public class NotificationCancelClientTests
 
         using var httpClient = new HttpClient(handlerMock.Object);
         using var fixture = CreateFixture(httpClient);
-        var (_, client, _) = fixture;
+        var (_, client, telemetrySink) = fixture;
 
         // Act
         Func<Task> act = async () => await client.Cancel(notificationOrderId, default);
 
         // Assert
         await act.Should().ThrowAsync<NotificationCancelException>();
+        var span = Assert.Single(
+            telemetrySink!.CapturedActivities,
+            a => a.OperationName == "notification.cancel_order"
+        );
+        Assert.Equal(ActivityStatusCode.Error, span.Status);
+        Assert.Equal(typeof(NotificationCancelException).FullName, span.GetTagItem("error.type"));
     }
 
     [Fact]

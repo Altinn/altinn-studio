@@ -329,7 +329,7 @@ internal sealed class V8RouteReader(AppIdentifier? identifier)
             {
                 if (Take(kind + "(`"))
                 {
-                    int end = rule.IndexOf('`', _at);
+                    int end = rule.IndexOf('`', _at, StringComparison.Ordinal);
                     if (end < 0)
                     {
                         return null;

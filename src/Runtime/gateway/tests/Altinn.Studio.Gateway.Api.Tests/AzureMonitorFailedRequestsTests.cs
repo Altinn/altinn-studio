@@ -109,6 +109,9 @@ public sealed class AzureMonitorFailedRequestsTests
                     Environment = "tt02",
                 }
             ),
+            new StaticOptionsMonitor<MetricsClientSettings>(
+                new MetricsClientSettings { Provider = MetricsClientSettings.MetricsClientProvider.AzureMonitor }
+            ),
             logsQueryClient,
             new GatewayMetrics(TestMeterFactory.Shared),
             NullLogger<AzureMonitorClient>.Instance

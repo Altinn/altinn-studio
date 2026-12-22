@@ -13,7 +13,6 @@ using KS.Fiks.IO.Send.Client.Configuration;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using FiksResult = Altinn.App.Core.Features.Telemetry.Fiks.FiksResult;
 using IExternalFiksIOClient = KS.Fiks.IO.Client.IFiksIOClient;
 
 namespace Altinn.App.Clients.Fiks.FiksIO;
@@ -91,14 +90,14 @@ internal sealed class FiksIOClient : IFiksIOClient
         );
 
         _logger.LogInformation(
-            "Sending Fiks IO message {MessageType}:{ClientMessageId}",
+            "Sending Fiks IO message {altinn.fiks.message.type}:{altinn.fiks.message.senders_reference}",
             request.MessageType,
             request.SendersReference
         );
 
         // One attempt per call, bounded by the caller's token: retries belong to the caller — the workflow
         // engine's step ladder for the Fiks Arkiv task, or whatever policy a standalone consumer wraps
-        // this client in.
+        // this client in. A failure is not logged here: the caller handles it, and logs it there.
         try
         {
             // A listener finishes on the account that received its message, even during a settings reload.
@@ -110,23 +109,21 @@ internal sealed class FiksIOClient : IFiksIOClient
                 cancellationToken
             );
             var result = new FiksIOMessageResponse(externalResult);
-            _logger.LogInformation("FiksIO message sent successfully: {MessageDetails}", result);
+            _logger.LogInformation(
+                "Sent Fiks IO message {altinn.fiks.message.type}:{altinn.fiks.message.senders_reference} as {messaging.message.id}",
+                result.MessageType,
+                result.SendersReference,
+                result.MessageId
+            );
 
-            activity?.AddTag(Telemetry.Labels.FiksMessageId, result.MessageId);
-            _telemetry?.RecordFiksMessageSent(FiksResult.Success);
+            Telemetry.SetFiksMessageId(activity, result.MessageId);
+            _telemetry?.RecordFiksMessageSent(errorType: null);
 
             return result;
         }
         catch (Exception e)
         {
-            _logger.LogError(
-                e,
-                "Failed to send message {MessageType}:{ClientMessageId}: {Exception}",
-                request.MessageType,
-                request.SendersReference,
-                e.Message
-            );
-            _telemetry?.RecordFiksMessageSent(FiksResult.Error);
+            _telemetry?.RecordFiksMessageSent(Telemetry.Fiks.ErrorType(e));
             activity?.Errored(e);
             throw;
         }
@@ -324,7 +321,7 @@ internal sealed class FiksIOClient : IFiksIOClient
         }
         catch (Exception e)
         {
-            _logger.LogWarning(e, "Failed to dispose the previous Fiks IO client: {ErrorMessage}", e.Message);
+            _logger.LogWarning(e, "Failed to dispose the previous Fiks IO client");
         }
     }
 
@@ -341,7 +338,7 @@ internal sealed class FiksIOClient : IFiksIOClient
         }
         catch (Exception e)
         {
-            _logger.LogError(e, "Failed to initialize Fiks IO client: {ErrorMessage}", e.Message);
+            _logger.LogError(e, "Failed to initialize Fiks IO client");
         }
         finally
         {

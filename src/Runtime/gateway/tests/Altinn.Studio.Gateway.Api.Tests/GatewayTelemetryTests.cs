@@ -186,6 +186,9 @@ public sealed class GatewayTelemetryTests : IDisposable
                     Environment = "tt02",
                 }
             ),
+            new StaticOptionsMonitor<MetricsClientSettings>(
+                new MetricsClientSettings { Provider = MetricsClientSettings.MetricsClientProvider.AzureMonitor }
+            ),
             logsQueryClient,
             new GatewayMetrics(_metrics.MeterFactory),
             NullLogger<AzureMonitorClient>.Instance

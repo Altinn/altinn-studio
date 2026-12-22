@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 
 namespace WorkflowEngine.Core.Endpoints;
@@ -9,16 +10,26 @@ internal static class HealthEndpoints
 {
     public static WebApplication MapHealthEndpoints(this WebApplication app)
     {
-        // Probes are not traffic: kept out of the HTTP request metrics here, and out of traces by the tracing filter
-        var group = app.MapGroup("/api/v1/health")
-            .WithTags("Health checks")
-            .ExcludeFromDescription()
-            .DisableHttpMetrics();
+        // The probes, on the paths every service answers them on. The shared telemetry setup keeps them out of traces
+        // and request metrics.
+        MapHealthChecks(app.MapGroup("/health"));
 
-        // Liveness probe - always returns 200 if the process is running
+        // The same checks on the paths that studioctl 0.1.0-preview.37 and earlier probe: studioctl runs the engine build
+        // deployed to tt02, whatever its own version. Remove them once those versions are unsupported. The telemetry
+        // setup leaves them out of traces.
+        MapHealthChecks(app.MapGroup("/api/v1/health").DisableHttpMetrics());
+
+        return app;
+    }
+
+    private static void MapHealthChecks(RouteGroupBuilder group)
+    {
+        group.ExcludeFromDescription();
+
+        // Liveness: answers while the process runs, and runs no checks
         group.MapGet("/live", () => Results.Ok(new { status = "alive" }));
 
-        // Readiness probe - checks if the engine is ready to accept work
+        // Readiness: whether the engine can take work, from the checks tagged ready
         group.MapHealthChecks(
             "/ready",
             new HealthCheckOptions
@@ -28,21 +39,8 @@ internal static class HealthEndpoints
             }
         );
 
-        // Aggregate health endpoint - runs all registered health checks
+        // Every check
         group.MapHealthChecks("", new HealthCheckOptions { ResponseWriter = HealthResponseJsonWriter });
-
-        // Forward /health to /api/v1/health for convenience
-        RedirectVersionlessEndpoints(app);
-
-        return app;
-    }
-
-    private static void RedirectVersionlessEndpoints(WebApplication app)
-    {
-        var group = app.MapGroup("/health").ExcludeFromDescription().DisableHttpMetrics();
-        group.MapGet("", () => Results.Redirect("/api/v1/health", permanent: true));
-        group.MapGet("/live", () => Results.Redirect("/api/v1/health", permanent: true));
-        group.MapGet("/ready", () => Results.Redirect("/api/v1/health", permanent: true));
     }
 
     private static async Task HealthResponseJsonWriter(HttpContext context, HealthReport report)

@@ -79,12 +79,12 @@ internal static class ObservabilityProxyExtensions
         handler.PooledConnectionLifetime = PooledConnectionLifetime;
     }
 
-    public static WebApplication UseObservabilityProxy(this WebApplication app)
+    public static async Task UseObservabilityProxyAsync(this WebApplication app)
     {
         ArgumentNullException.ThrowIfNull(app);
 
         // First, so that nothing else is served on the metrics port.
-        app.UseObservabilityProxyMetrics();
+        await app.UseObservabilityProxyMetricsAsync();
 
         // Plain text, not JSON: the image is published ahead of time, where serializing an
         // anonymous type throws and the liveness probe then fails the container. Probes are not
@@ -186,8 +186,6 @@ internal static class ObservabilityProxyExtensions
             );
             proxyPipeline.UseLoadBalancing();
         });
-
-        return app;
     }
 
     private static void ConfigureRateLimiter(RateLimiterOptions options, RateLimitingOptions rateLimitingOptions)

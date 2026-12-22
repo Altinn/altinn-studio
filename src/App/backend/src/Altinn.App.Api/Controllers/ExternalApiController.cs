@@ -1,5 +1,6 @@
 using Altinn.App.Core.Constants;
 using Altinn.App.Core.Features.ExternalApi;
+using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Models;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -58,7 +59,10 @@ public class ExternalApiController : ControllerBase
 
             if (!wasExternalApiFound)
             {
-                _logger.LogWarning("External api with id '{ExternalApiId}' not found.", externalApiId);
+                _logger.LogWarning(
+                    "External api {altinn.external_api.id} not found",
+                    LogSanitizer.Sanitize(externalApiId)
+                );
                 return BadRequest($"External api with id '{externalApiId}' not found.");
             }
 
@@ -67,14 +71,35 @@ public class ExternalApiController : ControllerBase
         catch (Exception ex)
         {
             const string genericErrorDescription = "An error occurred when calling external api";
-            _logger.LogError(ex, genericErrorDescription);
 
             if (ex is HttpRequestException { StatusCode: not null } httpEx)
             {
+                if ((int)httpEx.StatusCode.Value >= StatusCodes.Status500InternalServerError)
+                {
+                    _logger.LogError(
+                        ex,
+                        "Call to external api {altinn.external_api.id} failed",
+                        LogSanitizer.Sanitize(externalApiId)
+                    );
+                }
+                else
+                {
+                    _logger.LogWarning(
+                        ex,
+                        "Call to external api {altinn.external_api.id} failed",
+                        LogSanitizer.Sanitize(externalApiId)
+                    );
+                }
+
                 var errorMessage = !string.IsNullOrWhiteSpace(ex.Message) ? ex.Message : genericErrorDescription;
                 return StatusCode((int)httpEx.StatusCode.Value, errorMessage);
             }
 
+            _logger.LogError(
+                ex,
+                "Call to external api {altinn.external_api.id} failed",
+                LogSanitizer.Sanitize(externalApiId)
+            );
             return StatusCode(StatusCodes.Status500InternalServerError, $"{genericErrorDescription}: {ex.Message}");
         }
     }

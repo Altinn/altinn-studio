@@ -393,7 +393,6 @@ public class FiksArkivServiceTaskTest
         var dataMutator = InstanceDataMutatorMockFactory(CreateInstance());
         AllowAnyBinaryDataElement(dataMutator);
         var client = new Mock<IFiksIOClient>();
-        var logger = new Mock<ILogger<FiksArkivServiceTask>>();
         var resolver = new Mock<IFiksArkivConfigResolver>();
         resolver
             .Setup(x => x.GetRecipient(dataMutator.Object, It.IsAny<CancellationToken>()))
@@ -415,7 +414,6 @@ public class FiksArkivServiceTaskTest
         {
             services.AddFiksArkiv();
             services.AddSingleton(resolver.Object);
-            services.AddSingleton(logger.Object);
             if (customClient)
                 services.AddSingleton(client.Object);
             services.AddSingleton(generator.Object);
@@ -429,11 +427,7 @@ public class FiksArkivServiceTaskTest
             $"The generated payloads cannot be sent to Fiks Arkiv. Fix the payload generator before resuming the workflow. {reason}",
             failed.ErrorMessage
         );
-        var error = Assert.Single(
-            logger.Invocations,
-            call => call.Method.Name == nameof(ILogger.Log) && call.Arguments[0] is LogLevel.Error
-        );
-        Assert.Equal($"The generated payloads cannot be sent to Fiks Arkiv: {reason}", error.Arguments[2]?.ToString());
+        Assert.Equal(reason, failed.Exception?.Message);
         Assert.DoesNotContain(
             dataMutator.Invocations,
             call => call.Method.Name == nameof(IInstanceDataMutator.AddBinaryDataElement)

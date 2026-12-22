@@ -77,7 +77,7 @@ spec:
           readinessProbe:
             # an http probe
             httpGet:
-              path: /health/
+              path: /health/ready
               port: {{ .Values.service.internalPort }}
             # length of time to wait for a pod to initialize
             # after pod startup, before applying health checking
@@ -88,7 +88,7 @@ spec:
           livenessProbe:
               # an http probe
               httpGet:
-                path: /health/
+                path: /health/live
                 port: {{ .Values.service.internalPort }}
               #  The initialDelaySeconds field tells the kubelet that it should wait 15 seconds before performing the first probe.
               initialDelaySeconds: 10

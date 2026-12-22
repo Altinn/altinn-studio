@@ -42,8 +42,8 @@ internal sealed class WorkflowEngineReadiness(
 
             if (response.StatusCode != HttpStatusCode.OK)
                 logger.LogDebug(
-                    "Workflow engine readiness returned {StatusCode}. Assuming ready.",
-                    response.StatusCode
+                    "Workflow engine readiness returned {http.response.status_code}. Assuming ready.",
+                    (int)response.StatusCode
                 );
             return null;
         }

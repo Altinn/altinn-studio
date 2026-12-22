@@ -25,3 +25,4 @@
 **/Directory.*.props
 !Runtime/workflow-engine/Directory.Packages.props
 !Runtime/workflow-engine-app/Directory.Packages.props
+!common/dotnet/Altinn.Studio.Common.Telemetry/Directory.Packages.props

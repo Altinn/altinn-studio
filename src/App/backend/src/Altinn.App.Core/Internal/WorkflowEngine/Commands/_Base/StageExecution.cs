@@ -170,11 +170,13 @@ internal static class StageExecution
             },
             FailedStageResult { Kind: FailureKind.Permanent } failed => FailedWorkflowEngineCommandResult.Permanent(
                 describeFailure(failed.ErrorMessage),
-                failureReasonCode
+                failureReasonCode,
+                failed.Exception
             ),
             FailedStageResult failed => FailedWorkflowEngineCommandResult.Retryable(
                 describeFailure(failed.ErrorMessage),
-                failureReasonCode
+                failureReasonCode,
+                failed.Exception
             ),
             // An author's own result type is an error no retry fixes; a throw here would be caught by the command
             // and retried until the budget runs out, repeating the stage's calls each time.

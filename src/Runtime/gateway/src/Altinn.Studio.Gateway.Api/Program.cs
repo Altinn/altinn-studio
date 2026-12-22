@@ -70,17 +70,16 @@ app.UseSwaggerUI(options =>
     options.SwaggerEndpoint("/openapi/internal-v1.json", "Internal API v1");
 });
 
-// Probes aren't traffic: the shared telemetry setup keeps them out of traces, and these out of request metrics.
+// Probes aren't traffic: the shared telemetry setup keeps them out of traces and request metrics.
 // They only reflect the gateway itself, so an unavailable dependency doesn't take it out of rotation.
-app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false }).DisableHttpMetrics();
+app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
 app.MapHealthChecks(
-        "/health/ready",
-        new HealthCheckOptions
-        {
-            Predicate = registration => registration.Tags.Contains(RuntimeHealthRegistration.ReadyTag),
-        }
-    )
-    .DisableHttpMetrics();
+    "/health/ready",
+    new HealthCheckOptions
+    {
+        Predicate = registration => registration.Tags.Contains(RuntimeHealthRegistration.ReadyTag),
+    }
+);
 
 app.UseGateway();
 

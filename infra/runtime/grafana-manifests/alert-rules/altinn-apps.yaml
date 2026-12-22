@@ -34,7 +34,7 @@ spec:
                     | extend instanceId = extract(@'/instances/\d+/([^/]+)', 1, url)
                     | summarize count() by cloud_RoleName, instanceId
                 resources:
-                    - /subscriptions/${AZURE_SUBSCRIPTION_ID}/resourceGroups/monitor-${SERVICEOWNER_ID}-${ENVIRONMENT}-rg/providers/Microsoft.Insights/components/${SERVICEOWNER_ID}-${ENVIRONMENT}-ai
+                    - ${APPLICATION_INSIGHTS_ID}
                 resultFormat: time_series
                 timeColumn: timestamp
                 workspace: ""
@@ -137,7 +137,7 @@ spec:
                         or operation_Name == 'POST /{org}/{app}/instances/create'
                     | summarize count() by cloud_RoleName
                 resources:
-                    - /subscriptions/${AZURE_SUBSCRIPTION_ID}/resourceGroups/monitor-${SERVICEOWNER_ID}-${ENVIRONMENT}-rg/providers/Microsoft.Insights/components/${SERVICEOWNER_ID}-${ENVIRONMENT}-ai
+                    - ${APPLICATION_INSIGHTS_ID}
                 resultFormat: time_series
                 timeColumn: timestamp
                 workspace: ""

@@ -6,7 +6,7 @@ README. Docs for service owners and app developers are on [docs.altinn.studio](h
 | Doc                                                              | What it is for                                            |
 | ---------------------------------------------------------------- | --------------------------------------------------------- |
 | [architecture.md](architecture.md)                               | The principles we weigh every design against              |
-| [cicd.md](cicd.md)                                               | How we write workflows and build images                   |
+| [cicd.md](cicd.md)                                               | How we write workflows, build images and deploy services  |
 | [coding-standards.md](coding-standards.md)                       | How we write code                                         |
 | [documentation.md](documentation.md)                             | Where documentation goes and how to write it              |
 | [observability.md](observability.md)                             | What services report, and dashboards and alerts on it     |

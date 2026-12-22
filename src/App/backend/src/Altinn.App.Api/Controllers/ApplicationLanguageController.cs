@@ -41,9 +41,9 @@ public class ApplicationLanguageController : ControllerBase
         {
             return await _applicationLanguage.GetApplicationLanguages();
         }
-        catch (DirectoryNotFoundException)
+        catch (DirectoryNotFoundException e)
         {
-            _logger.LogWarning("Something went wrong while trying to fetch the application language");
+            _logger.LogWarning(e, "Something went wrong while trying to fetch the application language");
             return NotFound();
         }
     }

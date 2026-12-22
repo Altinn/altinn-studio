@@ -185,8 +185,11 @@ func main() {
 		},
 		WebhookServer:          webhookServer,
 		HealthProbeBindAddress: probeAddr,
-		LeaderElection:         enableLeaderElection,
-		LeaderElectionID:       "ec156e4c.altinn.studio",
+		// The probe paths every Studio service answers on (docs/cicd.md).
+		LivenessEndpointName:  "/health/live",
+		ReadinessEndpointName: "/health/ready",
+		LeaderElection:        enableLeaderElection,
+		LeaderElectionID:      "ec156e4c.altinn.studio",
 		// Stretch the lease timings to reduce steady-state renewal chatter while
 		// keeping multiple renewal attempts before leadership is lost.
 		LeaseDuration:           ptr.To(leaderElectionLeaseDuration),
@@ -273,11 +276,11 @@ func main() {
 		exitAfterStartupFailure(span, otelShutdown)
 	}
 
-	if err = mgr.AddHealthzCheck("healthz", healthz.Ping); err != nil {
+	if err = mgr.AddHealthzCheck("ping", healthz.Ping); err != nil {
 		setupLog.Error(err, "unable to set up health check")
 		exitAfterStartupFailure(span, otelShutdown)
 	}
-	if err = mgr.AddReadyzCheck("readyz", healthz.Ping); err != nil {
+	if err = mgr.AddReadyzCheck("ping", healthz.Ping); err != nil {
 		setupLog.Error(err, "unable to set up ready check")
 		exitAfterStartupFailure(span, otelShutdown)
 	}

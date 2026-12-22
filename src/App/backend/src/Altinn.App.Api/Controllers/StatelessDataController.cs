@@ -442,7 +442,7 @@ public class StatelessDataController : ControllerBase
         if (response?.Response == null)
         {
             _logger.LogInformation(
-                "Authorization of action {Action} for party {PartyId} got no decision",
+                "Authorization of action {altinn.authorization.action} for party {altinn.party.id} got no decision",
                 action,
                 partyId
             );

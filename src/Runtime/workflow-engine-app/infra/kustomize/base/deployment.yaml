@@ -110,7 +110,7 @@ spec:
               mountPath: /tmp
           livenessProbe:
             httpGet:
-              path: /api/v1/health/live
+              path: /health/live
               port: 9090
             initialDelaySeconds: 2
             periodSeconds: 10
@@ -118,7 +118,7 @@ spec:
             failureThreshold: 3
           readinessProbe:
             httpGet:
-              path: /api/v1/health/ready
+              path: /health/ready
               port: 9090
             initialDelaySeconds: 2
             periodSeconds: 5

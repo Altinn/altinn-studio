@@ -35,8 +35,6 @@ public class LibraryMetricsContractTests
         [
             "altinn.app_lib.correspondence.orders {correspondence} Counter`1",
             "altinn.app_lib.data.patched {patch} Counter`1",
-            "altinn.app_lib.fiks.messages.received {message} Counter`1",
-            "altinn.app_lib.fiks.messages.sent {message} Counter`1",
             "altinn.app_lib.instances.completed {instance} Counter`1",
             "altinn.app_lib.instances.created {instance} Counter`1",
             "altinn.app_lib.instances.deleted {instance} Counter`1",
@@ -52,6 +50,9 @@ public class LibraryMetricsContractTests
             "altinn.app_lib.signing.delegations {delegation} Counter`1",
             "altinn.app_lib.signing.service_owner_party_lookups {lookup} Counter`1",
             "altinn.app_lib.signing.signee_notifications {notification} Counter`1",
+            "messaging.client.consumed.messages {message} Counter`1",
+            "messaging.client.sent.messages {message} Counter`1",
+            "messaging.process.duration s Histogram`1",
         ];
         Assert.True(expected.SequenceEqual(instruments.Order(StringComparer.Ordinal)), Contract);
         Assert.Equal("Altinn.App", telemetry.LibraryMeter.Name);
@@ -65,13 +66,7 @@ public class LibraryMetricsContractTests
                 && Core.Features.Telemetry.ErrorTypeCancelled == "cancelled",
             Contract
         );
-        Assert.True(
-            OrderTypeExtensions
-                .GetValues()
-                .Select(t => t.ToStringFast(useMetadataAttributes: true))
-                .SequenceEqual(["future"]),
-            Contract
-        );
+        Assert.True(Enum.GetValues<OrderType>().Select(TagValue).SequenceEqual(["future"]), Contract);
         Assert.True(
             Core.Features.Telemetry.InternalLabels.ErrorType == "error.type"
                 && Core.Features.Telemetry.InternalLabels.NotificationType == "altinn.notification.type"

@@ -547,6 +547,30 @@ public class MaskinportenClientTests
     }
 
     [Fact]
+    public async Task ParseServerResponse_UnsuccessfulStatusCode_NamesTheOAuthErrorButNotTheBody()
+    {
+        // Arrange
+        using var errorResponse = new HttpResponseMessage
+        {
+            StatusCode = HttpStatusCode.BadRequest,
+            Content = new StringContent(
+                """{"error":"invalid_client","error_description":"Client 12345678901 is not allowed"}"""
+            ),
+        };
+
+        // Act
+        var ex = await Assert.ThrowsAsync<MaskinportenAuthenticationException>(() =>
+            MaskinportenClient.ParseServerResponse(errorResponse)
+        );
+
+        // Assert - exception messages reach the logs, so the response body stays out of them
+        Assert.Equal(
+            "Maskinporten authentication failed with status code 400 (BadRequest): invalid_client",
+            ex.Message
+        );
+    }
+
+    [Fact]
     public async Task ParseServerResponse_ThrowsOn_InvalidJson()
     {
         // Arrange
@@ -564,7 +588,7 @@ public class MaskinportenClientTests
 
         // Assert
         var ex = await Assert.ThrowsAsync<MaskinportenAuthenticationException>(act);
-        Assert.Matches("Maskinporten replied with invalid JSON formatting: .*", ex.Message);
+        Assert.Equal("Maskinporten replied with invalid JSON formatting", ex.Message);
     }
 
     [Fact]
@@ -590,7 +614,7 @@ public class MaskinportenClientTests
 
         // Assert
         var ex = await Assert.ThrowsAsync<MaskinportenAuthenticationException>(act);
-        Assert.Matches("Authentication with Maskinporten failed: .*", ex.Message);
+        Assert.Equal("Authentication with Maskinporten failed", ex.Message);
     }
 
     [Fact]
@@ -1829,7 +1853,7 @@ public class MaskinportenClientTests
     }
 
     [Fact]
-    public async Task GenerateJwtGrant_SignatureIsNeverLoggedInFull()
+    public async Task GenerateJwtGrant_AssertionIsNeverLogged()
     {
         // Arrange: the grant assertion is a replayable credential for its lifetime, so the signature must be
         // masked the same way `JwtToken` masks itself. Every grant carries a fresh `jti`, so this has to assert
@@ -1883,8 +1907,9 @@ public class MaskinportenClientTests
         Assert.Equal(3, parts.Length);
         Assert.NotEmpty(parts[2]);
 
+        // The assertion is a credential: no part of it is logged, not even with its signature masked
         Assert.DoesNotContain(logged, x => x.Contains(parts[2], StringComparison.Ordinal));
-        Assert.Contains(logged, x => x.Contains($"{parts[0]}.{parts[1]}.<masked>", StringComparison.Ordinal));
+        Assert.DoesNotContain(logged, x => x.Contains(parts[1], StringComparison.Ordinal));
     }
 
     [Fact]

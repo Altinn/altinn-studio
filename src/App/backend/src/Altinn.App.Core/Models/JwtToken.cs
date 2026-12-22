@@ -53,7 +53,7 @@ public readonly struct JwtToken : IEquatable<JwtToken>
     {
         return TryParse(value, out var accessToken)
             ? accessToken
-            : throw new FormatException($"Invalid access token format: {value}");
+            : throw new FormatException("Invalid access token format");
     }
 
     /// <summary>

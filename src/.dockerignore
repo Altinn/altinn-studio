@@ -43,6 +43,10 @@
 !Runtime/workflow-engine/**
 !Runtime/workflow-engine/Directory.Packages.props
 !Runtime/workflow-engine/tests/WorkflowEngine.TestApp/
+!ci/runner-org-sync/cmd/**
+!ci/runner-org-sync/go.mod
+!ci/runner-org-sync/go.sum
+!ci/runner-org-sync/internal/**
 !cli/.editorconfig
 !cli/Directory.Build.props
 !cli/Directory.Packages.props
@@ -57,6 +61,7 @@
 !common/app-contract/runtime-versions/*.json
 !common/dotnet/Altinn.Studio.Common.Telemetry/**
 !common/dotnet/Altinn.Studio.Common.Telemetry/Altinn.Studio.Common.Telemetry.csproj
+!common/dotnet/Altinn.Studio.Common.Telemetry/Directory.Packages.props
 !common/dotnet/Altinn.Studio.Common.Telemetry/src/**
 !common/dotnet/Altinn.Studio.Common/**
 !common/dotnet/Altinn.Studio.Common/Altinn.Studio.Common.csproj

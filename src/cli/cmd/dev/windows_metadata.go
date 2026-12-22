@@ -24,7 +24,7 @@ func windowsVersionInfo(name, description, release string) (winmeta.VersionInfo,
 		OriginalFilename: name + ".exe",
 		InternalName:     name,
 		FileVersion:      v,
-		Prerelease:       strings.Contains(productVersion, "-preview."),
+		Prerelease:       strings.Contains(productVersion, "-"),
 	}, nil
 }
 

@@ -71,6 +71,13 @@ spec:
         log_statements:
           - context: resource
             statements: *route
+      # The .NET logger category is the OTLP instrumentation scope. Apps opt in by enabling a diagnostic category.
+      # Run after transform/route so a sender cannot choose its route with a resource attribute.
+      filter/logs:
+        logs:
+          log_record:
+            - 'severity_number < SEVERITY_NUMBER_INFO'
+            - 'severity_number < SEVERITY_NUMBER_WARN and (resource.attributes["altinn.telemetry.route"] != "apps" or not IsMatch(instrumentation_scope.name, "^Altinn[.]App[.]Diagnostics[.].+"))'
       # Traefik's http.client.request.duration has the backend pod's IP and port as
       # server.address, which tells us nothing about the app, and every deploy or restart starts
       # new series, hundreds of thousands across the clusters. Its http.server.request.duration
@@ -198,9 +205,6 @@ spec:
           receivers: [routing/metrics]
           processors: [filter/unrouted]
           exporters: [nop]
-        # filter/logs, base's WARN and above, applies to apps as to our services. A per-app level
-        # from deployment/app.yaml (#21792) would come from a label on the app's Deployment,
-        # which k8s_attributes reads, so it comes after transform/route.
         logs/in:
           receivers: [otlp]
           processors: [memory_limiter, resource/untrusted, resource_detection/aks, k8s_attributes, transform/route, filter/logs, resource/environment, resource/service_owner, transform/drop]

@@ -67,7 +67,7 @@ internal sealed class FiksIOAmqpWatcher : IAmqpWatcher, IDisposable
 
     public Task HandleBasicChannelCancel(string consumerTag)
     {
-        _logger.LogWarning("RabbitMQ Consumer Cancelled: {ConsumerTag}", consumerTag);
+        _logger.LogWarning("RabbitMQ Consumer Cancelled: {altinn.fiks.consumer.tag}", consumerTag);
         RequestRecovery();
         return Task.CompletedTask;
     }
@@ -86,7 +86,7 @@ internal sealed class FiksIOAmqpWatcher : IAmqpWatcher, IDisposable
 
     public Task HandleConnectionBlocked(object sender, ConnectionBlockedEventArgs args)
     {
-        _logger.LogWarning("RabbitMQ Connection Blocked: {Reason}", args.Reason);
+        _logger.LogWarning("RabbitMQ Connection Blocked: {altinn.failure.reason}", args.Reason);
         return Task.CompletedTask;
     }
 
@@ -99,7 +99,7 @@ internal sealed class FiksIOAmqpWatcher : IAmqpWatcher, IDisposable
     public Task HandleConnectionShutdown(object sender, ShutdownEventArgs args)
     {
         InvalidateDeliveries();
-        _logger.LogWarning("RabbitMQ Connection Shutdown: {ReplyText}", args.ReplyText);
+        _logger.LogWarning("RabbitMQ Connection Shutdown: {altinn.failure.reason}", args.ReplyText);
         return Task.CompletedTask;
     }
 
@@ -117,26 +117,26 @@ internal sealed class FiksIOAmqpWatcher : IAmqpWatcher, IDisposable
 
     public Task HandleRecoveringConsumer(object sender, RecoveringConsumerEventArgs args)
     {
-        _logger.LogInformation("RabbitMQ Recovering Consumer: {ConsumerTag}", args.ConsumerTag);
+        _logger.LogInformation("RabbitMQ Recovering Consumer: {altinn.fiks.consumer.tag}", args.ConsumerTag);
         return Task.CompletedTask;
     }
 
     public Task HandleChannelShutdown(object sender, ShutdownEventArgs args)
     {
         InvalidateDeliveries();
-        _logger.LogWarning("RabbitMQ Channel Shutdown: {ReplyText}", args.ReplyText);
+        _logger.LogWarning("RabbitMQ Channel Shutdown: {altinn.failure.reason}", args.ReplyText);
         return Task.CompletedTask;
     }
 
     public Task HandleBasicChannelCancelOk(string consumerTag)
     {
-        _logger.LogInformation("RabbitMQ Consumer Cancellation Acknowledged: {ConsumerTag}", consumerTag);
+        _logger.LogInformation("RabbitMQ Consumer Cancellation Acknowledged: {altinn.fiks.consumer.tag}", consumerTag);
         return Task.CompletedTask;
     }
 
     public Task HandleBasicChannelConsumeOk(string consumerTag)
     {
-        _logger.LogInformation("RabbitMQ Consumer Successfully Started: {ConsumerTag}", consumerTag);
+        _logger.LogInformation("RabbitMQ Consumer Successfully Started: {altinn.fiks.consumer.tag}", consumerTag);
         return Task.CompletedTask;
     }
 }
