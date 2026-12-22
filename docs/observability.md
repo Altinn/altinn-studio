@@ -276,8 +276,7 @@ limits how many new series it accepts per hour and per day, and everything we st
 
 - Logs are structured and go through the OpenTelemetry log bridge, so each record carries the trace and span ID of the
   work it belongs to.
-- The message is a constant text. Values go in attributes, with the same names as on spans. In .NET, a log template's
-  placeholders are those names, such as `{altinn.instance.guid}`.
+- The message is a constant text. Values go in attributes, with the same names as on spans.
 - ERROR means a unit of work failed, or something needs a person to act. WARN means the service handled something
   that someone should look at, such as a dependency that needed a retry. By default, INFO and DEBUG are for the
   console and local work.
@@ -321,7 +320,7 @@ section.
   where the collectors may not read pods, the deployment sets the pod's metadata in `OTEL_RESOURCE_ATTRIBUTES`
   instead, as pdf3's does.
 - The router drops logs below WARN unless an [exception](#exceptions) applies.
-- On the apps' route, the gateway copies a log record's event name to `altinn.event.name`, since the Azure Monitor
+- On the apps' route, the gateway copies a log record's event name to `otel.event.name`, since the Azure Monitor
   exporter drops the event name.
 - The router drops the `http.client.*` data points of a service's own exports to the router.
 - The gateway keeps only the metrics in its allowlist: our own (`altinn.*`), and the semantic conventions'
