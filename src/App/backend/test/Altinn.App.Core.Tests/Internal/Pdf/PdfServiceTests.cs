@@ -892,6 +892,7 @@ public class PdfServiceTests
             new TranslationService(
                 new AppIdentifier("digdir", "not-really-an-app"),
                 appResources?.Object ?? _appResources.Object,
+                new AppFilesAccessor(new AppFiles()),
                 FakeLoggerXunit.Get<TranslationService>(_outputHelper)
             ),
             appResources?.Object ?? _appResources.Object,
