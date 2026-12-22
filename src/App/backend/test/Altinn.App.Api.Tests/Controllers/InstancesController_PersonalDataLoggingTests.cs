@@ -75,6 +75,15 @@ public class InstancesController_PersonalDataLoggingTests : ApiTestBase
                 OrganisationUrn,
                 "BadRequest"
             },
+            // A line break in the request, escaped here as in its JSON, doesn't start a line of its own in the log.
+            {
+                "instances/create",
+                "externalIdentifier",
+                OrganisationUrn + "\\nforged",
+                "externalIdentifier",
+                OrganisationUrn + "forged",
+                "BadRequest"
+            },
         };
 
     [Theory]

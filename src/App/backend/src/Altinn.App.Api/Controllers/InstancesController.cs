@@ -2136,13 +2136,18 @@ public class InstancesController : ControllerBase
     private static (string Kind, string? Identifier) InstanceOwnerLookup(InstanceOwner? instanceOwner) =>
         instanceOwner switch
         {
-            { PartyId: { } partyId } => ("partyId", partyId),
+            { PartyId: { } partyId } => ("partyId", LogSanitizer.Sanitize(partyId)),
             { ExternalIdentifier: { Length: > 0 } urn } => (
                 "externalIdentifier",
-                urn.StartsWith($"{AltinnUrns.OrganizationNumber}:", StringComparison.Ordinal) ? urn : null
+                urn.StartsWith($"{AltinnUrns.OrganizationNumber}:", StringComparison.Ordinal)
+                    ? LogSanitizer.Sanitize(urn)
+                    : null
             ),
             { PersonNumber: { Length: > 0 } } => ("personNumber", null),
-            { OrganisationNumber: { Length: > 0 } organisationNumber } => ("organisationNumber", organisationNumber),
+            { OrganisationNumber: { Length: > 0 } organisationNumber } => (
+                "organisationNumber",
+                LogSanitizer.Sanitize(organisationNumber)
+            ),
             { Username: { Length: > 0 } } => ("username", null),
             _ => ("none", null),
         };

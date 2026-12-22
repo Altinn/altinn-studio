@@ -71,7 +71,7 @@ internal sealed class RegisterERClient : IOrganizationClient
         {
             _logger.LogError(
                 "Getting organization {altinn.organization.number} failed with status code {http.response.status_code}",
-                OrgNr,
+                LogSanitizer.Sanitize(OrgNr),
                 (int)response.StatusCode
             );
         }
