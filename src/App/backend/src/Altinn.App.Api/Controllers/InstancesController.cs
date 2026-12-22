@@ -2540,12 +2540,8 @@ public class InstancesController : ControllerBase
         string? language
     )
     {
-        var response = new InstantiationValidationResult
+        var response = validationResult with
         {
-            Valid = validationResult.Valid,
-            Message = validationResult.Message,
-            CustomTextKey = validationResult.CustomTextKey,
-            CustomTextParameters = validationResult.CustomTextParameters,
             ValidParties = validationResult.ValidParties is null
                 ? null
                 : NationalIdentityNumberMasking.Mask(validationResult.ValidParties),
