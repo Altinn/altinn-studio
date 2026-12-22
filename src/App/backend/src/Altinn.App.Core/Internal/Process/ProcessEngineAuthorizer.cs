@@ -47,7 +47,7 @@ internal sealed class ProcessEngineAuthorizer : IProcessEngineAuthorizer
     {
         if (instance.Process.CurrentTask is null)
         {
-            var (instanceOwnerPartyId, instanceGuid) = InstanceLogIds.Split(instance.Id);
+            var (instanceOwnerPartyId, instanceGuid) = InstanceLogIds.Of(instance);
             _logger.LogError(
                 "Instance {altinn.instance.owner.party.id}/{altinn.instance.guid} has no current task. The process "
                     + "must be started before process next can be authorized.",

@@ -70,9 +70,6 @@ partial class Telemetry
         /// <summary>The position of a message in a workflow engine mailbox.</summary>
         internal const string WorkflowEngineMailboxMessagePosition = "altinn.workflow_engine.mailbox.message.position";
 
-        /// <summary>The status eFormidling reported for a shipment, such as <c>LEVERT</c>.</summary>
-        internal const string EFormidlingShipmentStatus = "altinn.eformidling.shipment.status";
-
         /// <summary>The API version of the localtest the app runs against.</summary>
         internal const string LocaltestVersion = "altinn.localtest.version";
 

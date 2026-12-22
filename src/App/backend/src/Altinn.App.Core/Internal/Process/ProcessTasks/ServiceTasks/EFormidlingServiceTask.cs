@@ -242,7 +242,7 @@ internal sealed class EFormidlingServiceTask : IServiceTask
                 RecordShipmentStatus(context, status);
 
                 _logger.LogInformation(
-                    "eFormidling shipment for task {altinn.process.task.id} confirmed delivered with status '{altinn.eformidling.shipment.status}'.",
+                    "eFormidling shipment for task {altinn.process.task.id} confirmed delivered with status '{altinn.eformidling.status}'.",
                     LogSanitizer.Sanitize(taskId),
                     LogSanitizer.Sanitize(status.Status)
                 );

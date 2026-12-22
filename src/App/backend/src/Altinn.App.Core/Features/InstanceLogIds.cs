@@ -11,29 +11,12 @@ namespace Altinn.App.Core.Features;
 internal static class InstanceLogIds
 {
     /// <summary>
-    /// Splits <paramref name="instance"/>'s ID, <c>{instanceOwnerPartyId}/{instanceGuid}</c>, for a log.
+    /// Splits <paramref name="instance"/>'s ID, <c>{instanceOwnerPartyId}/{instanceGuid}</c>, for a log. A part that is
+    /// missing or malformed is <see langword="null"/>.
     /// </summary>
-    internal static (string? InstanceOwnerPartyId, string? InstanceGuid) Of(Instance? instance) => Of(instance?.Id);
-
-    /// <summary>
-    /// Splits an instance ID, <c>{instanceOwnerPartyId}/{instanceGuid}</c>, for a log.
-    /// </summary>
-    internal static (string? InstanceOwnerPartyId, string? InstanceGuid) Of(string? instanceId)
+    internal static (int? InstanceOwnerPartyId, Guid? InstanceGuid) Of(Instance? instance)
     {
-        if (string.IsNullOrEmpty(instanceId))
-            return (null, null);
-
-        int separator = instanceId.IndexOf('/', StringComparison.Ordinal);
-        return separator < 0 ? (null, instanceId) : (instanceId[..separator], instanceId[(separator + 1)..]);
-    }
-
-    /// <summary>
-    /// Splits an instance ID, <c>{instanceOwnerPartyId}/{instanceGuid}</c>, into a party ID and a GUID for a log. A part
-    /// that is missing or malformed is <see langword="null"/>.
-    /// </summary>
-    internal static (int? InstanceOwnerPartyId, Guid? InstanceGuid) Split(string? instanceId)
-    {
-        if (string.IsNullOrEmpty(instanceId))
+        if (instance?.Id is not { Length: > 0 } instanceId)
         {
             return (null, null);
         }

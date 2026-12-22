@@ -22,8 +22,8 @@ partial class Telemetry
         /// <summary>The status code of an HTTP response the app received.</summary>
         internal const string HttpResponseStatusCode = "http.response.status_code";
 
-        /// <summary>A reason that a failure without an exception was given.</summary>
-        internal const string ErrorMessage = "error.message";
+        /// <summary>Why something failed, in free text.</summary>
+        internal const string FailureReason = "altinn.failure.reason";
 
         /// <summary>The URL of an outbound request, without its query string.</summary>
         internal const string UrlFull = "url.full";

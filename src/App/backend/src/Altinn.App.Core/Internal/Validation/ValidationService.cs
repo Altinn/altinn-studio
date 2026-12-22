@@ -258,10 +258,10 @@ internal sealed class ValidationService : IValidationService
 
             if (await MapRowIndexes(cleanAccessor, layouts, issue, componentId, rowsDeleted) is { } problem)
             {
-                var (instanceOwnerPartyId, instanceGuid) = InstanceLogIds.Split(cleanAccessor.Instance.Id);
+                var (instanceOwnerPartyId, instanceGuid) = InstanceLogIds.Of(cleanAccessor.Instance);
                 _logger.LogError(
                     "Validator {altinn.validator.source} returned an issue with code {altinn.validation.issue.code} on "
-                        + "instance {altinn.instance.owner.party.id}/{altinn.instance.guid} where {error.message}. "
+                        + "instance {altinn.instance.owner.party.id}/{altinn.instance.guid} where {altinn.failure.reason}. "
                         + "Its ComponentId and RowIndexes were removed.",
                     validator.ValidationSource,
                     issue.Code,
