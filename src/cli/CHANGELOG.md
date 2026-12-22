@@ -9,6 +9,8 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ## [Unreleased]
 
+## [0.1.0-preview.39] - 2026-12-22
+
 ### Added
 
 - `studioctl app upgrade v9` lists the code that uses the controllers, models and helpers of `Altinn.App.Api` that v9 makes internal, such as `ILogger<InstancesController>`, with what to write instead. ([#22740](https://github.com/Altinn/altinn-studio/pull/22740))
