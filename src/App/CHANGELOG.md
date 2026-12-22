@@ -39,7 +39,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - Expected process and save conflicts and validation failures leave span status unset. Use `error.type` and the correlated error log to investigate failures. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 - When users can read stored PDFs (`ref-data-as-pdf`), the app renders `pdf` and `subformPdf` previews with the service owner’s permissions. Other previews use the user’s permissions, and `authContext` still reflects the current task. ([v9 migration guide](https://docs.altinn.studio/nb/altinn-studio/v9/new-in-v9/changes/#pdf-en-viser-det-tjenesteeieren-kan-se), [#22259](https://github.com/Altinn/altinn-studio/issues/22259))
 - Breaking: The controllers of `Altinn.App.Api`, such as `InstancesController`, and their models and helpers, such as `DataPatchRequest`, are internal. The endpoints stay the same. `studioctl app upgrade v9` lists the code to change and what to write instead. ([#22740](https://github.com/Altinn/altinn-studio/pull/22740))
-- Breaking: `GET` on an instance's `signing`, `signing/organizations` and `signing/data-elements` answers with JSON only. Read JSON if your system asked for XML. ([#22740](https://github.com/Altinn/altinn-studio/pull/22740))
+- Breaking: `GET` on an instance's `signing`, `signing/organizations` and `signing/data-elements` no longer returns the result as XML. Send `Accept: application/json` if your system asks for XML. ([#22740](https://github.com/Altinn/altinn-studio/pull/22740))
 
 ### Fixed
 

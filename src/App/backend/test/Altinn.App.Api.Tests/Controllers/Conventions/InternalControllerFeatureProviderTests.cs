@@ -61,6 +61,15 @@ public class InternalControllerFeatureProviderTests
         Assert.Contains(typeof(InstancesController), served);
     }
 
+    [Fact]
+    public void AnAppThatReplacesTheProviderOfAspNetCoreKeepsTheControllersOfTheLibrary()
+    {
+        var parts = Parts();
+        parts.FeatureProviders.Remove(parts.FeatureProviders.OfType<ControllerFeatureProvider>().Single());
+
+        Assert.Contains(typeof(InstancesController), Served(parts));
+    }
+
     private static readonly Comparer<Type> TypeNames = Comparer<Type>.Create(
         (one, other) => string.CompareOrdinal(one.FullName, other.FullName)
     );

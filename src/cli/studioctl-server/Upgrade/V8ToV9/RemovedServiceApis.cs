@@ -205,15 +205,16 @@ internal static class RemovedServiceApis
             + "AddControllersWithViews().AddApplicationPart(typeof(InstancesController).Assembly) and what follows it "
             + "with services.AddAltinnAppControllersWithViews(), which finds the controllers. To leave out a "
             + "controller, compare the full name of its type. Remove a registration of "
-            + "ValidateAntiforgeryTokenIfAuthCookieAuthorizationFilter, which AddAltinnAppServices registers. Copy "
-            + "another type the app needs into the app. Usages found:",
+            + "ValidateAntiforgeryTokenIfAuthCookieAuthorizationFilter, which AddAltinnAppServices registers. Call "
+            + "UseDefaultSecurityHeaders() instead of adding SecurityHeadersMiddleware. Copy another type the app needs "
+            + "into the app. Usages found:",
         file =>
             file.Semantics is { } semantics
                 ? LibraryTypes(file.Root, semantics, _apiNames)
                     .Where(use =>
                         StillNamed(file, use.Symbol) || StillNamed(file, InternalApiTypes.RenamedInV9(use.Symbol))
                     )
-                : Imported(file, _apiNames, _apiNamespaces, name => InternalApiTypes.Namespaces[name])
+                : Imported(file, _apiNames, _apiNamespaces, name => InternalApiTypes.Namespaces[name], orAppOwn: true)
     )
     {
         ByMeaning = true,
@@ -385,13 +386,14 @@ internal static class RemovedServiceApis
             _ => use,
         };
 
-    // The uses of the types where the code imports their namespace, and the names written with the namespace. A name
-    // without the namespace is the app's own when the app declares a type of that name.
+    // The uses of the types where the code imports their namespace, and the names written with the namespace.
+    // With orAppOwn, a name without the namespace is taken for the app's own when the app declares a type of that name.
     private static IEnumerable<ApiUse> Imported(
         ApiFile file,
         IReadOnlySet<string> names,
         string[] namespaces,
-        Func<string, string> namespaceOf
+        Func<string, string> namespaceOf,
+        bool orAppOwn = false
     )
     {
         if (!CSharpFileIndex.Of(file.Root).HasAnyIdentifier(names))
@@ -402,13 +404,23 @@ internal static class RemovedServiceApis
 
         var bare = Types(file.Root, names)
             .Where(use =>
-                Class(use.Symbol) is var name && !file.Names.Declares(name) && Imports(use.At, namespaceOf(name))
+                Class(use.Symbol) is var name
+                && !(orAppOwn && file.Names.Declares(name))
+                && Imports(use.At, namespaceOf(name))
             );
         var qualified = namespaces
-            .SelectMany(@namespace => Qualified(file.Root, @namespace))
-            .Select(use => use with { Symbol = use.Symbol[(use.Symbol.LastIndexOf('.') + 1)..] })
+            .SelectMany(@namespace =>
+                Qualified(file.Root, @namespace).Select(use => use with { Symbol = NameIn(@namespace, use.Symbol) })
+            )
             .Where(use => names.Contains(use.Symbol));
         return bare.Concat(qualified);
+    }
+
+    // The name of the type in a name written with its namespace, which can go on with a member of the type.
+    private static string NameIn(string @namespace, string written)
+    {
+        string name = written[(written.IndexOf(@namespace, StringComparison.Ordinal) + @namespace.Length + 1)..];
+        return name.IndexOf('.') is var dot and >= 0 ? name[..dot] : name;
     }
 
     // The class a use names: the name, or for a declaration Type : Name, the name in the base list.

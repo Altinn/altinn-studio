@@ -107,6 +107,11 @@ public sealed class RemovedApisTests
                     public class DisableFormValueModelBindingAttribute : System.Attribute { }
                 }
 
+                namespace Altinn.App.Api.Helpers.RequestHandling
+                {
+                    public static class DataRestrictionValidation { public static string GetFileNameFromHeader(string value) => value; }
+                }
+
                 namespace Altinn.App.Api.Models
                 {
                     public class InstansiationInstance { }
@@ -877,6 +882,23 @@ public sealed class RemovedApisTests
     }
 
     [Fact]
+    public async Task WithoutTheProjectAnInternalServiceClassIsFoundWhenTheAppAlsoDeclaresOneOfThatName()
+    {
+        var app = App(
+                """
+                using Altinn.App.Core.Infrastructure.Clients.Storage;
+
+                public class Handler(DataClient client) { }
+                """
+            )
+            .WithFile("App/Other.cs", "namespace Own { public class DataClient { } }");
+
+        var findings = await Find(RemovedServiceApis.ServiceTypes, app);
+
+        Assert.Equal([At(3, "DataClient (implements IDataClient)")], Assert.Single(findings).Evidence);
+    }
+
+    [Fact]
     public async Task WithTheProjectAnInternalServiceClassAMigrationRemovedIsNotFound()
     {
         var app = App(
@@ -913,6 +935,8 @@ public sealed class RemovedApisTests
 
                 [DisableFormValueModelBinding]
                 public Altinn.App.Api.Models.SimpleInstance Upload() => null;
+
+                public string Name() => Altinn.App.Api.Helpers.RequestHandling.DataRestrictionValidation.GetFileNameFromHeader("");
             }
 
             public class Logger<T> { }
@@ -924,6 +948,7 @@ public sealed class RemovedApisTests
                 At(8, "InstancesController"),
                 At(10, "DisableFormValueModelBinding"),
                 At(11, "SimpleInstance"),
+                At(13, "DataRestrictionValidation"),
             ],
             await Places(RemovedServiceApis.ApiTypes, code, compiled)
         );
