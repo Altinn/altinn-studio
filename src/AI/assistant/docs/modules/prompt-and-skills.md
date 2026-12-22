@@ -37,15 +37,13 @@ _A skill load. The trace lists the skill as a source for the evaluators. The cha
 
 ### What a skill holds
 
-**The docs explain Altinn. A skill holds only what the agent gets wrong without it.**
+**Write each fact in the docs. Write it in a skill also, only if an agent has the link to the docs and makes an error.**
 
-The agent is the assistant, or a coding agent such as Claude Code on the computer of an app developer. Both have general knowledge, the files of the app, the schemas and the docs. If one of these gives the answer, leave it out of the skill, and link the docs page. If the docs lack a fact or have it wrong, the skill holds the fact until the docs are correct. A coding agent does not have the assistant's prompt and tools, so a fact that is only there also goes in the skill.
+The agent is the assistant, or a coding agent such as Claude Code on the computer of an app developer. Both have general knowledge, the files of the app, the schemas and the docs. If one of these is sufficient, leave the fact out of the skill, and link the docs page. If the docs lack a fact or have it wrong, the skill holds the fact until the docs are correct. A coding agent does not have the assistant's prompt and tools, so a fact that is only there also goes in the skill.
 
-**Add a line when a model that we support fails without it. Remove a line only when the weakest model succeeds without it.**
+Add a line when a model that we support makes an error without it. The models are the model of the assistant and, for coding agents, Claude Sonnet. Remove a line only when the weakest model succeeds without it, because a stronger model can succeed where the weakest one fails. Today, the weakest is the model of the assistant. A line that no test touches stays.
 
-The models are the model of the assistant, which is the weakest today, and Claude Sonnet for coding agents. A stronger model that succeeds does not show that the weakest model succeeds. A line that no test touches stays.
-
-To test a line, remove it, keep the docs link, and let the agent do a task that needs the line. In the pull request, name the task, the model and what went wrong. Where the benchmark has no task, compare the skill with the docs page. Keep a fact that the page lacks if the app fails without it, or add the fact to the page.
+To test a line, remove it, keep the docs link, and let the agent do a task that needs the line. In the pull request, name the task, the model and what went wrong. Where the benchmark has no task, compare the skill with the docs page. If the page lacks a fact and the app fails without it, add the fact to the page.
 
 ### Write a skill
 
