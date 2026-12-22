@@ -3,146 +3,76 @@ name: studio-validation
 description: Choose and set up validation of form data. Covers data model constraints, required fields, expression validation in validation.json, C# validators, when messages show, where their texts come from, and what the backend checks on process/next.
 ---
 
-The frontend shows messages while the user fills in the form. The backend runs the checks again on `process/next`, so
-a rule protects the data only when it runs there too.
+Use the first of these that can express the rule:
 
-## App version
+1. `required` on the component.
+2. A limit in the data model, such as `pattern` or `maximum`.
+3. A rule in `App/models/<data type ID>.validation.json`, for rules across fields.
+4. A validator in C#. The studio-app-lib skill has the interfaces.
 
-The major version of the `Altinn.App.Api` package (or `Altinn.App.Api.Experimental`) in `App/App.csproj` is the
-app's version. Before you change
-anything, read [references/v8.md](references/v8.md) for a v8 app or [references/v9.md](references/v9.md) for a v9 app.
+## Turn on the backend checks
 
-## Choose a mechanism
+In v8, the backend checks `required` and `validation.json` only when `App/appsettings.json` has both settings:
 
-Use the first one that can express the rule. The first three show the message in the browser as the user works, and
-need no code.
+```json
+"AppSettings": {
+  "RequiredValidation": true,
+  "ExpressionValidation": true
+}
+```
 
-| Rule | Mechanism |
-| --- | --- |
-| A field must have a value | `required` on the component |
-| Format, length, range or allowed values of one field | A constraint in the data model |
-| A rule over values in the form, across fields or rows | Expression validation in `App/models/<dataTypeId>.validation.json` |
-| File type, size and number of attachments | Settings on the data type, the `studio-app-settings` skill |
-| Anything else, such as lookups in other systems, rules across data types or file content | A C# validator |
+They are on by default in v9. Do not add them, and do not remove a `RemoveHiddenData: false` that the app has.
 
-Let `required` alone decide whether a field is empty, and write every other rule to accept an empty value. The app
-holds back required errors until the user tries to move on, but shows the other kinds at once. A rule that fires on
-an empty field shows an error before the user has started.
-
-## Required fields
-
-- Set `"required": true` on the component, or an expression (the `studio-expressions` skill).
-- Hidden components are never required, in the browser or on the backend. To require a field only when it shows, set
-  both `required` and `hidden`.
-- The built-in message is "Du må fylle ut {0}", where `{0}` is the component's `shortName` text or, without one, its
-  `title`. Set `textResourceBindings.requiredValidation` to a text key to replace it. The app fills `{0}` only into its
-  built-in texts, so write the field name into your own text.
-
-## Data model constraints
-
-- The frontend checks the data against the JSON schema, such as `maxLength`, `pattern`, `minimum` and `enum`. The
-  backend checks the attributes on the C# class, such as `[MaxLength]`, `[RegularExpression]` and `[Range]`.
-- Change the JSON schema, then bring the C# class up to date with it, as the `studio-data-model` skill describes.
-  Until the class matches the schema, the backend checks the old rules, and a value the browser accepts can fail when
-  the user submits, with the attribute's own message.
-- The frontend shows a built-in message for each keyword. To give a field its own message, add `errorMessage` with a
-  text key to the schema object that holds the failing keyword. When the keyword sits in a definition under `$defs`,
-  the message goes there and applies to every field that uses the definition. The backend does not read
-  `errorMessage`.
-- `XsdValidation` under `AppSettings` makes the backend also check the data against the XSD. It is off by default.
-
-## Expression validation
-
-Write the rules in `App/models/<dataTypeId>.validation.json`, where `<dataTypeId>` is the `id` of the data type in
-`applicationmetadata.json`. Start the file with the `$schema` line the version file gives.
+## validation.json
 
 ```json
 {
+  "$schema": "<the app's schema address>/validation/validation.schema.v1.json",
   "validations": {
     "Kontakt.Epost": [
       {
         "message": "kontakt.epost.feil-domene",
         "severity": "error",
-        "condition": ["and",
+        "condition": [
+          "and",
           ["greaterThan", ["stringLength", ["dataModel", ["argv", 0]]], 0],
           ["not", ["endsWith", ["dataModel", ["argv", 0]], "@altinn.no"]]
         ]
       }
     ]
-  },
-  "definitions": {}
+  }
 }
 ```
 
-- Each key is a data model path in the form `dataModelBindings` uses. In a repeating group, leave the index out and
-  the rule runs for every row.
-- `condition` is `true` when the value is wrong, and then the message shows. Turning this around is the most common
-  mistake.
-- `["argv", 0]` is the path of the field the rule runs for, row index included. Use it, not `["value"]`, which the
-  backend does not have.
-- `severity` is `error` (the default), `warning`, `info` or `success`. Only `error` stops the user.
-- `message` is a text key, or literal text when no key matches. It takes no `{0}` parameters.
-- A rule in `definitions` can be reused by its name as a string, or with `ref` and the properties you override.
+- `condition` is `true` when the value is wrong.
+- `["argv", 0]` is the path of the field, with the row index. The backend does not have `["value"]`.
+- Make the condition `false` for an empty field, as above. `required` handles empty fields.
+- The outer function gives `true` or `false`, such as a comparison, `and`, `or` or `not`.
+- Use a field that a visible component binds as the key. Otherwise the user sees the message only after a submit.
 
-The frontend and the backend run these rules differently. Write rules that give the same result in both:
+## Messages
 
-- Key each rule on a field that a visible component binds. The frontend shows a rule's message only at such a
-  component. The backend runs every key, and the user sees an error on any other key only in the error summary after
-  a failed submit.
-- Make the condition `false` when the keyed field is empty, as the `stringLength` guard above does. The backend skips
-  a rule when the keyed field is `null`, but runs it on `""`. The frontend runs it in both cases. Without the guard,
-  the browser and the backend disagree about an empty field.
-- Put a comparison or `and`, `or` or `not` at the top of the condition. The backend fails on a condition that returns
-  anything but `true` or `false`, such as a bare `["dataModel", ...]` or an `if` without `"else"`.
-- Both skip fields that belong to hidden components.
+- Add each message as a text key in every language. The app fills in `{0}` only in its own standard messages, so write
+  the name of the field or the limit in yours.
+- `errorMessage` in the data model goes in the schema object with the limit. With a `$ref`, that is the definition.
+- A hidden component is never required, so do not repeat the `hidden` condition in `required`.
+- In C#, set both `Field` and `DataElementId` on the issue. Otherwise the message does not show at the component.
+- A C# validator also gets the data of hidden fields.
 
-The `studio-expressions` skill covers the functions and how values compare.
+## When the form checks
 
-## C# validators
+`triggers` does nothing in v8 and v9. The app checks a page on "Next" only with
+`"validateOnNext": { "page": "current", "show": ["All"] }` on `NavigationButtons`, and a row of a `RepeatingGroup` only
+with `"validateOnSaveRow": ["All"]`.
 
-Write a C# validator for rules that need code. The `studio-app-lib` skill covers the interfaces and how to register
-them. What matters for the user:
+A C# validator runs when the form opens. If an empty form fails it, set `NoIncrementalValidation` to `true`. Otherwise
+the user sees the error before they have written anything.
 
-- An `IValidator` or `IFormDataValidator` runs on every save by default, so its messages show while the user fills
-  in the form. An `ITaskValidator`, an `IDataElementValidator` and any validator that sets `NoIncrementalValidation`
-  run only on `process/next`. Their messages show first when the user tries to submit.
-- Set the issue's `Field` to the path exactly as the component's `dataModelBindings` has it, with row indexes, and
-  `DataElementId` to the data element. Then the message shows at the component. An error without them shows only in
-  the error summary after a failed submit, and a warning without them does not show at all.
-- Set `CustomTextKey` to a text key. To put values into the text, set `CustomTextParameters` to a dictionary, and give
-  the text resource a variable with `"dataSource": "customTextParameters"` and the dictionary key as `key`. The
-  `studio-text-resources` skill covers variables.
+## Docs
 
-## When the user sees messages
-
-- `showValidations` on a component sets which kinds show at once. The default, `["AllExceptRequired"]`, shows schema,
-  expression and C# messages as soon as the data changes, even when the page opens.
-- When the user submits, the frontend shows every error at its field and in an error summary, and stops if there is
-  one. Otherwise it calls `process/next`, and shows the errors the backend returns.
-- The frontend checks pages when the user moves between them only when `validationOnNavigation`, `validateOnNext`,
-  `validateOnPrevious`, `validateOnForward`, `validateOnBackward` or `validation` on a `CustomButton` action is set.
-- `validateOnSaveRow` on a `RepeatingGroup` makes the frontend check a row when the user saves it. It takes a list of
-  validation types, such as `["All"]`, not a boolean.
-- The frontend never shows messages on hidden components, and they do not stop the user in the browser. The backend
-  still gives a C# validator the data of hidden fields, unless the validator sets `ShouldRunAfterRemovingHiddenData`
-  to `true`. An error it reports on a hidden field stops `process/next`, and the user sees it only in the error
-  summary. With `RemoveHiddenData` on, the backend skips the C# attributes on fields that hidden components bind, and
-  the app deletes their data when the task ends. With it off, the backend checks those attributes too. A value the
-  user entered before the field was hidden can then stop the submit, and the user sees that error only in the error
-  summary.
-
-## What the backend checks on process/next
-
-On `process/next` the backend runs every validator for the task, not only those that run on save: the app's own C#
-validators and the built-in checks.
-
-Any issue with severity `error` stops the process with `409 Conflict`, and the response lists the issues. Warnings do
-not stop it. The backend skips all validation in two cases only: the action is `reject` and the task allows it, or
-the task is a service task. A caller cannot turn off single validators.
-
-## Before you finish
-
-- Every text key that a rule or validator uses exists in every `App/config/texts/resource.<lang>.json`.
-- The file name of each validation file matches a data type id, and every key and `dataModel` path in it exists in
-  the data model.
-- The settings in `App/appsettings.json` turn on the backend checks the rules need. See the version file.
+- v8: [validation](https://docs.altinn.studio/nb/altinn-studio/v8/reference/logic/validation/),
+  [expressions](https://docs.altinn.studio/nb/altinn-studio/v8/reference/logic/validation/expression-validation/),
+  [C#](https://docs.altinn.studio/nb/altinn-studio/v8/reference/logic/validation/csharp/)
+- v9: [validation](https://docs.altinn.studio/nb/altinn-studio/v9/develop-a-service/data/validation/),
+  [expressions](https://docs.altinn.studio/nb/altinn-studio/v9/develop-a-service/data/validation/expression-validation/),
+  [C#](https://docs.altinn.studio/nb/altinn-studio/v9/develop-a-service/data/validation/csharp/)

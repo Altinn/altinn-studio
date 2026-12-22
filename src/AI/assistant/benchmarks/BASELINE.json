@@ -1,6 +1,6 @@
 {
   "axes": {
-    "code": "cbcf176 clean",
+    "code": "32054ae dirty",
     "dataset": "85 items b5d6e6c052b2",
     "environment": "local",
     "evaluators": "not recorded",
@@ -8,11 +8,11 @@
     "models": "actor gpt-6.1-terra, decision gpt-6-luna, planner gpt-6.1-sol",
     "prompts": "not recorded",
     "sampling": "reasoning_effort low",
-    "system_prompt": "f05154283bfd",
-    "tools": "52d9b86ef2bc"
+    "system_prompt": "133ab5e7c2a3",
+    "tools": "0bddce0ac703"
   },
-  "label": "assistant works on the developer's working copy, 22246",
-  "recorded_at": "2026-12-18T13:19:13+00:00",
-  "run_id": "20261218T131052Z-assistant-works-on-the-developer-s-working-copy-22246-a50c",
-  "why": "The assistant works on the developer's working copy, #22246. Full check with e2e on cbcf176533 with a clean tree, against a local Designer stack built from the same commit. The system prompt and tool hashes moved with save_changes in place of commit_session_branch. Loop/traces moved to save_changes and is synced to Langfuse. Both builds pass every check, except prefill.configured-v9 at 0.955 as before. actor.picks-allowed-tool stays at 0.889 and actor.writes-usable-component-content at 0.000. The judge is gpt-6.1-sol."
+  "label": "smaller skills",
+  "recorded_at": "2026-12-22T16:49:25+00:00",
+  "run_id": "20261222T164145Z-smaller-skills-4c0a",
+  "why": "Shorter skills: a skill holds only what the agent gets wrong without it, and the docs hold the rest. The skills no longer have reference files, so the system prompt no longer describes them and the skill tool says less about them, which moves both hashes. Full check with e2e on 32054ae82c with this change not yet committed, against a local Designer stack built from the same tree, with --changed system_prompt and --changed tools. Both builds pass every check, except prefill.configured-v9 at 0.955 as before. actor.writes-usable-component-content stays at 0.000. In an earlier run of the same tree, the loop stopped the v8 build before it saved, because the model sent the same empty edit three times. The trace shows no skill text behind that edit. The judge is gpt-6.1-sol."
 }

@@ -31,20 +31,30 @@ sequenceDiagram
   T->>F: Read SKILL.md
   F-->>T: Body text
   T-->>M: Body as tool result, plus a source
-  M->>T: skill(skill=studio-text-resources, file=references/v8.md)
-  T-->>M: Text for v8 apps
 ```
 
 _A skill load. The trace lists the skill as a source for the evaluators. The chat does not show it, because the user cannot open it._
+
+### What a skill holds
+
+**The docs explain Altinn. A skill holds only what the agent gets wrong without it.**
+
+The agent is the assistant, or a coding agent such as Claude Code on the computer of an app developer. Both have general knowledge, the files of the app, the schemas and the docs. If one of these gives the answer, leave it out of the skill, and link the docs page. If the docs lack a fact or have it wrong, the skill holds the fact until the docs are correct. A coding agent does not have the assistant's prompt and tools, so a fact that is only there also goes in the skill.
+
+Each line needs a reason: a run that failed, or a gap in the docs. To test a line, remove it, and let the agent do the task again. Test with the models that we support: the model of the assistant, and Claude Sonnet for coding agents. Do not test only with a larger model, because it needs less help.
+
+Where the benchmark has no task, compare the skill with the docs page. Keep a fact that the page lacks if the app fails without it, or add the fact to the page.
+
+### Write a skill
 
 To add a skill, make `src/AI/assistant/agents/skills/studio-<topic>/SKILL.md` in the [Agent Skills](https://agentskills.io/specification) format. The loader reads these fields:
 
 - `name`, which is the same as the folder name.
 - `description`, which is necessary. The listing cuts it at 250 characters.
 
-Keep each `SKILL.md` under 500 lines and 5,000 tokens, as the specification recommends. Put the files that the body links to in `references/`. `references/v8.md` or `references/v9.md` holds text for apps of that version. The model loads these files with the `file` argument of the `skill` tool, because `read_file` reads only the app repository.
+Keep each `SKILL.md` near 1,000 tokens. Put the text for v8 and v9 in the same file, and mark what is different. If a skill needs a file of its own, put it in `references/`. The model loads it with the `file` argument of the `skill` tool, because `read_file` reads only the app repository.
 
-Write a skill for each agent that loads it: the assistant, and coding agents in a local clone of the app when studioctl ships the skills. The assistant cannot build or run an app, so a skill must not tell the reader to do this. A skill must not name the assistant's tools, because other agents do not have them. Each item under "Before you finish" must be one that the reader can check in the files of the app. If the build checks a rule, state the rule, but do not give its `ALTINNAPP` code. The build message gives the code and the fix, and the rules change with each release of the app libraries. Coding agents get the build and run steps from the `agents/_skills/app-development/` skill.
+Write a skill for each agent that loads it: the assistant, and coding agents in a local clone of the app when studioctl ships the skills. The assistant cannot build or run an app, so a skill must not tell the reader to do this. A skill must not name the assistant's tools, because other agents do not have them. If the build checks a rule, state the rule, but do not give its `ALTINNAPP` code. The build message gives the code and the fix, and the rules change with each release of the app libraries. Coding agents get the build and run steps from the `agents/_skills/app-development/` skill.
 
 The workflow `assistant-skill-links.yaml` checks the web links in the skills. The unit tests check that each relative link stays in its skill.
 
