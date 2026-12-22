@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Text;
 using System.Text.RegularExpressions;
 using Altinn.App.Core.Features;
 
@@ -14,7 +15,7 @@ public partial class LogVocabularyTests
         var labels = TelemetryLabels();
         var unknown = LogCalls()
             .SelectMany(call =>
-                Placeholders(call.Arguments)
+                Placeholders(call.Message ?? "")
                     .Where(name => !labels.Contains(name))
                     .Select(name => $"{call.Where}: {{{name}}}")
             )
@@ -23,22 +24,12 @@ public partial class LogVocabularyTests
         Assert.Empty(unknown);
     }
 
+    // A message built from values, by interpolation or concatenation, is not constant and is listed here too.
     [Fact]
-    public void No_log_message_is_built_with_interpolation()
+    public void Every_log_message_is_constant_text()
     {
-        var interpolated = LogCalls()
-            .Where(call => InterpolatedString().IsMatch(call.Arguments))
-            .Select(call => call.Where)
-            .ToList();
-
-        Assert.Empty(interpolated);
-    }
-
-    [Fact]
-    public void Every_log_message_is_text_these_tests_can_read()
-    {
-        var unreadable = LogCalls()
-            .Where(call => !StringLiteral().IsMatch(call.Arguments))
+        var others = LogCalls()
+            .Where(call => call.Message is null)
             .Select(call => call.Where.Split(':')[0].Replace('\\', '/'))
             .ToList();
 
@@ -49,8 +40,26 @@ public partial class LogVocabularyTests
                 // The events' own logging method, which takes constant messages and fields named by the labels.
                 "Altinn.App.Core/Features/Telemetry/Telemetry.Events.cs",
             ],
-            unreadable.Order(StringComparer.Ordinal)
+            others.Order(StringComparer.Ordinal)
         );
+    }
+
+    [Theory]
+    [InlineData("""logger.LogInformation("In {a}", $"{id:D}");""", "In {a}")]
+    [InlineData("""logger?.LogWarning(new Exception(")"), "Failed {a}", value);""", "Failed {a}")]
+    [InlineData("""logger.LogError(ex, Prefix + " with {b}", value);""", "Failed {a} with {b}")]
+    [InlineData("""logger.Log(level, ex, "One " + "two {a}", Name("x", 1));""", "One two {a}")]
+    [InlineData("""logger.LogInformation(paid ? "Paid {a}" : "Skipped {b}", value);""", "Paid {a}Skipped {b}")]
+    [InlineData("""logger.LogWarning("Failed: " + reason);""", null)]
+    [InlineData("""logger.LogInformation(paid ? "Paid" : reason);""", null)]
+    [InlineData("""logger.LogWarning(ex, $"Failed: {reason}");""", null)]
+    [InlineData("""logger.LogWarning(ex, reason + " {a}", value);""", null)]
+    [InlineData("""logger.LogWarning(message);""", null)]
+    public void The_message_of_a_log_call_is_read_apart_from_its_values(string call, string? message)
+    {
+        var read = Assert.Single(LogCalls("const string Prefix = \"Failed {a}\";\n" + call));
+
+        Assert.Equal(message, read.Message);
     }
 
     private static HashSet<string> TelemetryLabels()
@@ -65,13 +74,10 @@ public partial class LogVocabularyTests
             .ToHashSet(StringComparer.Ordinal);
     }
 
-    private static IEnumerable<string> Placeholders(string arguments) =>
-        StringLiteral()
-            .Matches(arguments)
-            .SelectMany(literal => Placeholder().Matches(literal.Groups["text"].Value))
-            .Select(placeholder => placeholder.Groups["name"].Value.TrimStart('@'));
+    private static IEnumerable<string> Placeholders(string message) =>
+        Placeholder().Matches(message).Select(placeholder => placeholder.Groups["name"].Value.TrimStart('@'));
 
-    private static IEnumerable<(string Where, string Arguments)> LogCalls()
+    private static IEnumerable<(string Where, string? Message)> LogCalls()
     {
         var src = SourceDirectory();
         foreach (var file in Directory.EnumerateFiles(src, "*.cs", SearchOption.AllDirectories))
@@ -80,32 +86,88 @@ public partial class LogVocabularyTests
             if (relative.Split(Path.DirectorySeparatorChar).Any(part => part is "obj" or "bin"))
                 continue;
 
-            var text = File.ReadAllText(file);
-            var constants = StringConstant()
-                .Matches(text)
-                .ToLookup(constant => constant.Groups["name"].Value, constant => constant.Groups["value"].Value);
-            foreach (Match call in LogCall().Matches(text))
+            foreach (var (line, message) in LogCalls(File.ReadAllText(file)))
+                yield return ($"{relative}:{line}", message);
+        }
+    }
+
+    private static IEnumerable<(int Line, string? Message)> LogCalls(string text)
+    {
+        // A message in a constant is read as if it stood in the call.
+        var constants = StringConstant()
+            .Matches(text)
+            .GroupBy(constant => constant.Groups["name"].Value)
+            .ToDictionary(group => group.Key, group => ConstantText(Tokens(group.First().Groups["value"].Value), []));
+        foreach (Match call in LogCall().Matches(text))
+        {
+            // The message is the first argument that starts as text. Those before it are a level or an exception.
+            // For a choice between two texts it is both.
+            var message = Arguments(text[(call.Index + call.Length)..])
+                .Select(argument => argument[(argument.IndexOf("?") + 1)..])
+                .FirstOrDefault(argument =>
+                    argument is [{ } first, ..]
+                    && (
+                        first.StartsWith('"')
+                        || first.StartsWith('@')
+                        || first.StartsWith('$')
+                        || constants.ContainsKey(first)
+                    )
+                );
+            yield return (
+                text.AsSpan(0, call.Index).Count('\n') + 1,
+                message is null ? null : ConstantText(message, constants)
+            );
+        }
+    }
+
+    // The arguments of a call, each as its tokens. The text starts after the call's opening parenthesis.
+    private static List<List<string>> Arguments(string text)
+    {
+        List<List<string>> arguments =
+        [
+            [],
+        ];
+        int depth = 1;
+        foreach (var token in Tokens(text))
+        {
+            depth += token switch
             {
-                int depth = 1;
-                int end = call.Index + call.Length;
-                while (end < text.Length && depth > 0)
-                {
-                    depth += text[end] switch
-                    {
-                        '(' => 1,
-                        ')' => -1,
-                        _ => 0,
-                    };
-                    end++;
-                }
-                int line = text.AsSpan(0, call.Index).Count('\n') + 1;
-                var arguments = text[(call.Index + call.Length)..end];
-                // A message in a constant is read as if it stood in the call.
-                var messages = Identifier()
-                    .Matches(StringLiteral().Replace(arguments, ""))
-                    .SelectMany(identifier => constants[identifier.Value]);
-                yield return ($"{relative}:{line}", string.Join('\n', messages.Prepend(arguments)));
-            }
+                "(" or "[" or "{" => 1,
+                ")" or "]" or "}" => -1,
+                _ => 0,
+            };
+            if (depth == 0)
+                break;
+            if (depth == 1 && token == ",")
+                arguments.Add([]);
+            else
+                arguments[^1].Add(token);
+        }
+        return arguments;
+    }
+
+    // The text of literals and constants, joined by + or chosen between, or null when anything else is part of it.
+    private static string? ConstantText(IEnumerable<string> tokens, Dictionary<string, string?> constants)
+    {
+        var text = new StringBuilder();
+        foreach (var token in tokens)
+        {
+            if (token.StartsWith('"') || token.StartsWith('@'))
+                text.Append(token.TrimStart('@').Trim('"'));
+            else if (constants.GetValueOrDefault(token) is { } constant)
+                text.Append(constant);
+            else if (token is not ("+" or ":"))
+                return null;
+        }
+        return text.ToString();
+    }
+
+    private static IEnumerable<string> Tokens(string text)
+    {
+        for (var token = Token().Match(text); token.Success; token = token.NextMatch())
+        {
+            if (!token.Groups["skip"].Success)
+                yield return token.Value;
         }
     }
 
@@ -123,18 +185,24 @@ public partial class LogVocabularyTests
     [GeneratedRegex(@"\.\s*Log(?:Trace|Debug|Information|Warning|Error|Critical)?\s*\(")]
     private static partial Regex LogCall();
 
-    [GeneratedRegex(@"(?<![$\w])@?""(?<text>(?:[^""\\]|\\.)*)""")]
-    private static partial Regex StringLiteral();
+    // Text and characters are one token each, so a parenthesis or comma inside them is not the call's.
+    [GeneratedRegex(
+        """"
+            (?<skip>\s+|//[^\n]*|/\*.*?\*/)
+            |\$*(?<quotes>"{3,}).*?\k<quotes>
+            |(?:@\$?|\$@)"(?:[^"]|"")*"
+            |\$?"(?:[^"\\]|\\.)*"
+            |'(?:[^'\\]|\\[^']+|\\')'
+            |\w+
+            |.
+            """",
+        RegexOptions.IgnorePatternWhitespace | RegexOptions.Singleline
+    )]
+    private static partial Regex Token();
 
     [GeneratedRegex(@"\bconst\s+string\s+(?<name>\w+)\s*=(?<value>(?:[^;""]|""(?:[^""\\]|\\.)*"")*);")]
     private static partial Regex StringConstant();
 
-    [GeneratedRegex(@"\b[A-Za-z_]\w*\b")]
-    private static partial Regex Identifier();
-
     [GeneratedRegex(@"\{(?<name>[^{}:,]+)(?:[,:][^{}]*)?\}")]
     private static partial Regex Placeholder();
-
-    [GeneratedRegex(@"\$@?""|@\$""")]
-    private static partial Regex InterpolatedString();
 }
