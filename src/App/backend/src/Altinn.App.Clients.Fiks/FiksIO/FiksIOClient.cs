@@ -24,7 +24,7 @@ internal sealed class FiksIOClient : IFiksIOClient
     private readonly IAppMetadata _appMetadata;
     private readonly IHostEnvironment _env;
     private readonly ILogger<FiksIOClient> _logger;
-    private volatile IExternalFiksIOClient? _fiksIoClient;
+    private volatile ActiveClient? _active;
     private readonly Telemetry? _telemetry;
     private readonly IFiksIOClientFactory _fiksIOClientFactory;
     private volatile Func<FiksIOReceivedMessage, Task>? _messageReceivedHandler;
@@ -33,8 +33,13 @@ internal sealed class FiksIOClient : IFiksIOClient
     private readonly SemaphoreSlim _delivery = new(1, 1);
     private readonly SemaphoreSlim _lifecycle = new(1, 1);
     private volatile FiksIOAmqpWatcher? _watcher;
-    private FiksIOSettings? _activeSettings;
     private volatile bool _isDisposed;
+
+    // Sends can run during replacement. Publish the client and its credentials together.
+    private sealed record ActiveClient(IExternalFiksIOClient Client, FiksIOSettings Settings);
+
+    private IExternalFiksIOClient? _clientWithCurrentSettings =>
+        _active is { } active && active.Settings == _fiksIOSettings.CurrentValue ? active.Client : null;
 
     // Child tasks can outlive the listener. Clear the shared reference when it returns.
     private sealed class ListenerScope(IExternalFiksIOClient client)
@@ -96,7 +101,6 @@ internal sealed class FiksIOClient : IFiksIOClient
         // this client in.
         try
         {
-            cancellationToken.ThrowIfCancellationRequested();
             // A listener finishes on the account that received its message, even during a settings reload.
             var client = _listener.Value?.Client ?? await GetClientForSend(cancellationToken);
 
@@ -141,7 +145,11 @@ internal sealed class FiksIOClient : IFiksIOClient
             if (alreadySubscribed)
                 return;
 
-            if (_watcher is not { } watcher || _fiksIoClient is null || !await _fiksIoClient.IsOpenAsync())
+            if (
+                _watcher is not { } watcher
+                || _clientWithCurrentSettings is not { } client
+                || !await client.IsOpenAsync()
+            )
                 await ReplaceClient();
             else
                 await SubscribeToEvents(watcher);
@@ -166,13 +174,13 @@ internal sealed class FiksIOClient : IFiksIOClient
         if (watcher?.Recovery is { } recovery)
             return !recovery.IsCompleted;
 
-        return watcher is not null && _fiksIoClient is { } client && await client.IsOpenAsync();
+        return watcher is not null && _clientWithCurrentSettings is { } client && await client.IsOpenAsync();
     }
 
     public Task Reconnect()
     {
         ThrowIfInListener();
-        return InitializeFiksIOClient();
+        return Reconnect(onlyIfUnhealthy: false);
     }
 
     // Replacing or disposing the connection waits for the running listener to finish.
@@ -182,13 +190,13 @@ internal sealed class FiksIOClient : IFiksIOClient
             throw new InvalidOperationException("Cannot change the Fiks IO subscription from its own listener.");
     }
 
-    internal async Task ReconnectIfUnhealthy()
+    internal async Task Reconnect(bool onlyIfUnhealthy)
     {
         await _lifecycle.WaitAsync();
         try
         {
             // Recovery may have restored the subscription since the monitor checked it.
-            if (!await IsHealthy())
+            if (!onlyIfUnhealthy || !await IsHealthy())
                 await ReplaceClient();
         }
         finally
@@ -200,31 +208,26 @@ internal sealed class FiksIOClient : IFiksIOClient
     private Task<IExternalFiksIOClient> GetClientForSend(CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(_isDisposed, this);
-        // KS sends over HTTP. A closed AMQP channel only affects the subscription.
-        if (_fiksIoClient is { } client)
+        // KS sends over HTTP. Retry a failed settings reload, but leave AMQP recovery to the subscriber.
+        if (_clientWithCurrentSettings is { } client)
             return Task.FromResult(client);
 
         // KS cannot cancel creation. The client owns it until completion, even if the sender stops waiting.
-        return InitializeFiksIOClient(reuseExisting: true, cancellationToken).WaitAsync(cancellationToken);
+        return InitializeFiksIOClient(cancellationToken).WaitAsync(cancellationToken);
     }
 
-    internal async Task<IExternalFiksIOClient> InitializeFiksIOClient(
-        bool reuseExisting = false,
-        CancellationToken cancellationToken = default
-    )
+    internal async Task<IExternalFiksIOClient> InitializeFiksIOClient(CancellationToken cancellationToken = default)
     {
         await _lifecycle.WaitAsync(cancellationToken);
         try
         {
             ObjectDisposedException.ThrowIf(_isDisposed, this);
-            if (reuseExisting && _fiksIoClient is { } current)
-                return current;
-
-            return await ReplaceClient();
+            return _clientWithCurrentSettings ?? await ReplaceClient();
         }
         catch (Exception e) when (cancellationToken.IsCancellationRequested)
         {
             _logger.LogWarning(e, "Fiks IO initialization failed after the sender cancelled.");
+            // WaitAsync may have detached. A faulted task would leave the exception unobserved.
             throw new OperationCanceledException(cancellationToken);
         }
         finally
@@ -282,9 +285,8 @@ internal sealed class FiksIOClient : IFiksIOClient
             throw;
         }
 
-        var retired = _fiksIoClient;
-        _fiksIoClient = replacement;
-        _activeSettings = fiksIOSettings;
+        var retired = _active?.Client;
+        _active = new ActiveClient(replacement, fiksIOSettings);
         _watcher?.Dispose();
         try
         {
@@ -332,7 +334,7 @@ internal sealed class FiksIOClient : IFiksIOClient
         try
         {
             bool replace = failed is null
-                ? _activeSettings is not null && _activeSettings != _fiksIOSettings.CurrentValue
+                ? _active is not null && _clientWithCurrentSettings is null
                 : failed == _watcher;
             if (!_isDisposed && replace)
                 await ReplaceClient();
@@ -351,7 +353,7 @@ internal sealed class FiksIOClient : IFiksIOClient
     {
         ObjectDisposedException.ThrowIf(_isDisposed, this);
 
-        if (_fiksIoClient is { } client)
+        if (_active?.Client is { } client)
             await client.NewSubscriptionAsync(args =>
             {
                 // RabbitMQ queues shutdown callbacks behind this callback. KS has copied the body,
@@ -372,7 +374,7 @@ internal sealed class FiksIOClient : IFiksIOClient
         try
         {
             if (
-                client != _fiksIoClient
+                client != _active?.Client
                 || deliveryLost.IsCancellationRequested
                 || _messageReceivedHandler is not { } handler
             )
@@ -456,7 +458,7 @@ internal sealed class FiksIOClient : IFiksIOClient
         return certificate;
     }
 
-    internal IExternalFiksIOClient? GetUnderlyingFiksIOClient() => _fiksIoClient;
+    internal IExternalFiksIOClient? GetUnderlyingFiksIOClient() => _active?.Client;
 
     public async ValueTask DisposeAsync()
     {
@@ -471,10 +473,10 @@ internal sealed class FiksIOClient : IFiksIOClient
 
             _messageReceivedHandler = null;
             _watcher?.Dispose();
-            if (_fiksIoClient is not null)
+            if (_active is { } active)
             {
                 await WaitForDelivery();
-                await _fiksIoClient.DisposeAsync();
+                await active.Client.DisposeAsync();
             }
         }
         finally

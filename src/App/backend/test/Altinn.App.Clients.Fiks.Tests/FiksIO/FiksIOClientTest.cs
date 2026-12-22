@@ -128,7 +128,7 @@ public class FiksIOClientTest
     }
 
     [Fact]
-    public async Task InitialiseFiksIOClient_DisposesAndSubscribesToEvents()
+    public async Task Reconnect_DisposesAndSubscribesToEvents()
     {
         // Arrange
         var externalFiksIOClientMock = new Mock<KS.Fiks.IO.Client.IFiksIOClient>();
@@ -156,7 +156,7 @@ public class FiksIOClientTest
 
         // Act
         await fixture.FiksIOClient.OnMessageReceived(_ => Task.CompletedTask);
-        await ((FiksIOClient)fixture.FiksIOClient).InitializeFiksIOClient();
+        await fixture.FiksIOClient.Reconnect();
 
         // Assert
         fixture.FiksIOClientFactoryMock.Verify();
@@ -164,7 +164,7 @@ public class FiksIOClientTest
     }
 
     [Fact]
-    public async Task InitialiseFiksIOClient_WhenCreatingTheReplacementFails_KeepsTheExistingClient()
+    public async Task Reconnect_WhenCreatingTheReplacementFails_KeepsTheExistingClient()
     {
         // Arrange
         var existingClientMock = new Mock<KS.Fiks.IO.Client.IFiksIOClient>();
@@ -187,7 +187,7 @@ public class FiksIOClientTest
         await fixture.FiksIOClient.InitializeFiksIOClient();
 
         // Act
-        await Assert.ThrowsAsync<FiksIOException>(() => fixture.FiksIOClient.InitializeFiksIOClient());
+        await Assert.ThrowsAsync<FiksIOException>(() => fixture.FiksIOClient.Reconnect());
 
         // Assert
         Assert.Same(existingClientMock.Object, fixture.FiksIOClient.GetUnderlyingFiksIOClient());
@@ -282,7 +282,7 @@ public class FiksIOClientTest
     }
 
     [Fact]
-    public async Task InitialiseFiksIOClient_WhenRetiringTheOldClientFails_StillReturnsTheReplacement()
+    public async Task Reconnect_WhenRetiringTheOldClientFails_KeepsTheReplacement()
     {
         // Arrange
         var existingClientMock = new Mock<KS.Fiks.IO.Client.IFiksIOClient>();
@@ -303,10 +303,9 @@ public class FiksIOClientTest
         await fixture.FiksIOClient.InitializeFiksIOClient();
 
         // Act
-        var result = await fixture.FiksIOClient.InitializeFiksIOClient();
+        await fixture.FiksIOClient.Reconnect();
 
         // Assert
-        Assert.Same(replacementClientMock.Object, result);
         Assert.Same(replacementClientMock.Object, fixture.FiksIOClient.GetUnderlyingFiksIOClient());
     }
 
@@ -347,6 +346,22 @@ public class FiksIOClientTest
         Assert.Equal(messageRequest.Recipient, capturedRequest.MottakerKontoId);
         Assert.Equal(messageRequest.CorrelationId, capturedRequest.KlientKorrelasjonsId.FromUrlSafeBase64());
         externalFiksIOClientMock.Verify();
+    }
+
+    [Fact]
+    public async Task Send_AfterDisposal_RejectsAnExistingClient()
+    {
+        await using var fixture = TestFixture.Create(services => services.AddFiksIOClient());
+        var (request, _) = MessageRequestAndResponseFactory();
+        fixture
+            .FiksIOClientFactoryMock.Setup(x =>
+                x.CreateClient(It.IsAny<ExternalFiksIOConfiguration>(), It.IsAny<IAmqpWatcher>())
+            )
+            .ReturnsAsync(Mock.Of<KS.Fiks.IO.Client.IFiksIOClient>());
+        await fixture.FiksIOClient.InitializeFiksIOClient();
+        await fixture.FiksIOClient.DisposeAsync();
+
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => fixture.FiksIOClient.SendMessage(request));
     }
 
     [Fact]
@@ -395,14 +410,14 @@ public class FiksIOClientTest
     }
 
     [Fact]
-    public async Task Send_UsesTheOpenClientWhileAReplacementIsBeingCreated()
+    public async Task Send_DoesNotWaitForAnAmqpReconnect()
     {
         await using var fixture = TestFixture.Create(services => services.AddFiksIOClient());
         var (request, response) = MessageRequestAndResponseFactory();
         var current = new Mock<KS.Fiks.IO.Client.IFiksIOClient>();
         var account = Guid.NewGuid();
         current.SetupGet(x => x.KontoId).Returns(account);
-        current.Setup(x => x.IsOpenAsync()).ReturnsAsync(true);
+        current.Setup(x => x.IsOpenAsync()).ReturnsAsync(false);
         current
             .Setup(x =>
                 x.Send(
@@ -565,56 +580,89 @@ public class FiksIOClientTest
     }
 
     [Fact]
-    public async Task Reload_ReplacesTheClientOnlyWhenFiksSettingsChange()
+    public async Task Send_AfterFailedSettingsReload_RetriesWithTheNewCredentials()
     {
-        // Arrange
-        Action<FiksIOSettings, string?>? capturedCallback = null;
-        var optionsMock = new Mock<IOptionsMonitor<FiksIOSettings>>();
-        var externalFiksIOClientMock1 = new Mock<KS.Fiks.IO.Client.IFiksIOClient>();
-        var externalFiksIOClientMock2 = new Mock<KS.Fiks.IO.Client.IFiksIOClient>();
-        var fixture = TestFixture.Create(
-            services =>
-            {
-                services.AddFiksIOClient();
-                services.AddSingleton(optionsMock.Object);
-            },
-            useDefaultFiksIOSettings: false
-        );
-
+        await using var fixture = CreateWithReloadableSettings(out var reload);
+        var (request, response) = MessageRequestAndResponseFactory();
+        var original = new Mock<KS.Fiks.IO.Client.IFiksIOClient>();
+        original.Setup(x => x.IsOpenAsync()).ReturnsAsync(true);
+        var replacement = new Mock<KS.Fiks.IO.Client.IFiksIOClient>();
+        replacement
+            .Setup(x => x.Send(It.IsAny<MeldingRequest>(), It.IsAny<IList<IPayload>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(response);
         fixture
             .FiksIOClientFactoryMock.SetupSequence(x =>
                 x.CreateClient(It.IsAny<ExternalFiksIOConfiguration>(), It.IsAny<IAmqpWatcher>())
             )
-            .ReturnsAsync(externalFiksIOClientMock1.Object)
-            .ReturnsAsync(externalFiksIOClientMock2.Object);
-        externalFiksIOClientMock1.Setup(x => x.DisposeAsync()).Verifiable(Times.Once);
-        externalFiksIOClientMock2.Setup(x => x.DisposeAsync()).Verifiable(Times.Never);
+            .ReturnsAsync(original.Object)
+            .ThrowsAsync(new FiksIOException("Reload failed"))
+            .ThrowsAsync(new FiksIOException("Still unavailable"))
+            .ReturnsAsync(replacement.Object);
+        await fixture.FiksIOClient.InitializeFiksIOClient();
+
+        reload(TestHelpers.DefaultFiksIOSettings with { IntegrationPassword = "rotated" });
+        Assert.False(await fixture.FiksIOClient.IsHealthy());
+        await Assert.ThrowsAsync<FiksIOException>(() => fixture.FiksIOClient.SendMessage(request));
+        var result = await fixture.FiksIOClient.SendMessage(request);
+
+        Assert.Equal(response.MeldingId, result.MessageId);
+        original.Verify(
+            x => x.Send(It.IsAny<MeldingRequest>(), It.IsAny<IList<IPayload>>(), It.IsAny<CancellationToken>()),
+            Times.Never
+        );
+        fixture.FiksIOClientFactoryMock.Verify(
+            x =>
+                x.CreateClient(
+                    It.Is<ExternalFiksIOConfiguration>(c => c.IntegrasjonConfiguration.IntegrasjonPassord == "rotated"),
+                    It.IsAny<IAmqpWatcher>()
+                ),
+            Times.Exactly(3)
+        );
+    }
+
+    [Fact]
+    public async Task Reload_ReplacesTheClientOnlyWhenFiksSettingsChange()
+    {
+        await using var fixture = CreateWithReloadableSettings(out var reload);
+        var original = new Mock<KS.Fiks.IO.Client.IFiksIOClient>();
+        var replacement = new Mock<KS.Fiks.IO.Client.IFiksIOClient>();
+        fixture
+            .FiksIOClientFactoryMock.SetupSequence(x =>
+                x.CreateClient(It.IsAny<ExternalFiksIOConfiguration>(), It.IsAny<IAmqpWatcher>())
+            )
+            .ReturnsAsync(original.Object)
+            .ReturnsAsync(replacement.Object);
+
+        await fixture.FiksIOClient.InitializeFiksIOClient();
+        reload(TestHelpers.DefaultFiksIOSettings);
+        Assert.Same(original.Object, fixture.FiksIOClient.GetUnderlyingFiksIOClient());
+
+        reload(TestHelpers.DefaultFiksIOSettings with { IntegrationPassword = "rotated" });
+        Assert.Same(replacement.Object, fixture.FiksIOClient.GetUnderlyingFiksIOClient());
+        original.Verify(x => x.DisposeAsync(), Times.Once);
+        replacement.Verify(x => x.DisposeAsync(), Times.Never);
+        Assert.Equal(2, fixture.FiksIOClientFactoryMock.Invocations.Count);
+    }
+
+    private static TestFixture CreateWithReloadableSettings(out Action<FiksIOSettings> reload)
+    {
         var settings = TestHelpers.DefaultFiksIOSettings;
-        optionsMock.Setup(x => x.CurrentValue).Returns(() => settings);
-        optionsMock
+        Action<FiksIOSettings, string?>? onChange = null;
+        var options = new Mock<IOptionsMonitor<FiksIOSettings>>();
+        options.Setup(x => x.CurrentValue).Returns(() => settings);
+        options
             .Setup(x => x.OnChange(It.IsAny<Action<FiksIOSettings, string?>>()))
-            .Callback(
-                (Action<FiksIOSettings, string?> callback) =>
-                {
-                    capturedCallback = callback;
-                }
-            );
-
-        // Act
-        await fixture.FiksIOClient.InitializeFiksIOClient(); // triggers first creation
-        settings = settings with { };
-        capturedCallback!(settings, null);
-        Assert.Same(externalFiksIOClientMock1.Object, fixture.FiksIOClient.GetUnderlyingFiksIOClient());
-
-        settings = settings with { IntegrationPassword = "rotated" };
-        capturedCallback(settings, null);
-
-        // Assert
-        fixture.FiksIOClientFactoryMock.Verify();
-        externalFiksIOClientMock1.Verify();
-        externalFiksIOClientMock2.Verify();
-        fixture.AppMetadataMock.VerifyGet(x => x.ApplicationMetadata, Times.Exactly(2));
-        Assert.Same(externalFiksIOClientMock2.Object, fixture.FiksIOClient.GetUnderlyingFiksIOClient());
+            .Callback((Action<FiksIOSettings, string?> callback) => onChange = callback);
+        reload = value =>
+        {
+            settings = value;
+            onChange!(value, null);
+        };
+        return TestFixture.Create(services =>
+        {
+            services.AddFiksIOClient();
+            services.AddSingleton(options.Object);
+        });
     }
 
     [Fact]

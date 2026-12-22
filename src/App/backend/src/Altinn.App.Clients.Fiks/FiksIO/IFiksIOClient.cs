@@ -26,6 +26,8 @@ public interface IFiksIOClient : IAsyncDisposable
     /// Registers a listener that must acknowledge or reject each message to receive the next.
     /// If the listener throws first, the default client requeues the message after five seconds.
     /// Each requeue counts toward the delivery limit.
+    /// Fiks Arkiv monitors the subscription. Other listeners should periodically check <see cref="IsHealthy"/>
+    /// and call <see cref="Reconnect"/> if it returns false. Sending a message does not repair a closed channel.
     /// The default client waits for the listener to finish before changing the connection.
     /// It throws InvalidOperationException if the listener calls Reconnect, OnMessageReceived or DisposeAsync.
     /// </summary>

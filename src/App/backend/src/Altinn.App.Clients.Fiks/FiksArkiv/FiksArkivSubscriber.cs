@@ -66,7 +66,7 @@ internal sealed class FiksArkivSubscriber : BackgroundService
                     {
                         _logger.LogError("FiksIO Client is unhealthy, reconnecting.");
                         if (_fiksIOClient is FiksIOClient client)
-                            await client.ReconnectIfUnhealthy();
+                            await client.Reconnect(onlyIfUnhealthy: true);
                         else
                             await _fiksIOClient.Reconnect();
                     }
