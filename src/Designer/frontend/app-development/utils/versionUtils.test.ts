@@ -57,11 +57,9 @@ describe('versionUtils', () => {
     it.each([
       [undefined, false],
       ['8.12.0', false],
-      ['9.0.0-preview.9', false],
-      ['9.0.0-preview.19', false],
-      ['9.0.0-preview.20', true],
-      ['9.0.0-preview.100', true],
+      ['9.0.0-preview.20', false],
       ['9.0.0-rc.1', true],
+      ['9.0.0-rc.10', true],
       ['9.0.0', true],
       ['10.0.0-preview.1', true],
     ])('for showFullNationalIdentityNumber in %s returns %s', (version, expected) => {

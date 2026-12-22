@@ -153,7 +153,7 @@ describe('SetupTabInputFields', () => {
 
   it.each([
     ['a v8 app', '8.0.0', '4.0.0'],
-    ['a v9 app too old to read the setting', '9.0.0-preview.19', '9'],
+    ['a v9 app too old to read the setting', '9.0.0-preview.20', '9'],
   ])(
     'does not show the "showFullNationalIdentityNumber" switch in %s',
     (_, backendVersion, frontendVersion) => {

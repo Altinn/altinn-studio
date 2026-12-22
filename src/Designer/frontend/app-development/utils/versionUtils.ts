@@ -32,7 +32,7 @@ export const isMaskinportenDefaultScopesOptInVersion = (version: string | undefi
 // The first Altinn.App release that supports each feature. The comparison includes the preview number, so an earlier
 // preview of the same version does not count.
 const minimumAppVersions = {
-  showFullNationalIdentityNumber: '9.0.0-preview.20',
+  showFullNationalIdentityNumber: '9.0.0-rc.1',
 } as const;
 
 type AppFeature = keyof typeof minimumAppVersions;
