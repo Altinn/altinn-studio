@@ -395,7 +395,7 @@ public class WorkflowEngineCallbackController : ControllerBase
 
         if (failed.ServiceOwnerAuthorizationDenied)
         {
-            ReportServiceOwnerDenial(commandKey, instanceId, failed.Exception, activity);
+            ReportServiceOwnerDenial(commandKey, instanceId, failed.ErrorMessage, failed.Exception, activity);
         }
         else
         {
@@ -538,7 +538,13 @@ public class WorkflowEngineCallbackController : ControllerBase
                 );
 
             case StepOutcome.StorageForbidden forbidden:
-                ReportServiceOwnerDenial(run.CommandKey, run.InstanceId, forbidden.Exception, activity);
+                ReportServiceOwnerDenial(
+                    run.CommandKey,
+                    run.InstanceId,
+                    forbidden.Rejection,
+                    forbidden.Exception,
+                    activity
+                );
 
                 // Authorization outages can also produce a denial. The engine stops retrying on 403.
                 return Problem(
@@ -599,6 +605,7 @@ public class WorkflowEngineCallbackController : ControllerBase
     private void ReportServiceOwnerDenial(
         string commandKey,
         InstanceIdentifier instanceId,
+        string reason,
         Exception? exception,
         Activity? activity
     )
@@ -614,7 +621,7 @@ public class WorkflowEngineCallbackController : ControllerBase
             commandKey,
             instanceId.InstanceOwnerPartyId,
             instanceId.InstanceGuid,
-            ServiceOwnerAuthorizationDiagnostics.Describe(appMetadata)
+            $"{reason.TrimEnd('.')}. {ServiceOwnerAuthorizationDiagnostics.Describe(appMetadata)}"
         );
     }
 
@@ -626,7 +633,7 @@ public class WorkflowEngineCallbackController : ControllerBase
         Activity? activity
     )
     {
-        ReportServiceOwnerDenial(commandKey, instanceId, exception, activity);
+        ReportServiceOwnerDenial(commandKey, instanceId, exception.Message, exception, activity);
         return Problem(
             title: nameof(PlatformHttpException),
             detail: ServiceOwnerDenied,

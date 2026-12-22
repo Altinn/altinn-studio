@@ -58,13 +58,24 @@ internal sealed class FailedWorkflowEngineCommandResult : WorkflowEngineCommandR
     public readonly bool NonRetryable;
     public readonly Exception? Exception;
 
-    public bool ServiceOwnerAuthorizationDenied => ServiceOwnerAuthorizationDiagnostics.IsForbidden(Exception);
+    /// <summary>
+    /// Whether an exception the command didn't expect was a 403. A failure that app code or a built-in task returned
+    /// gives its own reason, and its 403 can come from a service the app's policy has no say over.
+    /// </summary>
+    public readonly bool ServiceOwnerAuthorizationDenied;
 
     public static FailedWorkflowEngineCommandResult Retryable(Exception exception) =>
-        new(exception.Message, exception.GetType().Name, reasonCode: null, nonRetryable: false, exception);
+        Retryable(exception, exception.Message);
 
     public static FailedWorkflowEngineCommandResult Retryable(Exception exception, string errorMessage) =>
-        new(errorMessage, exception.GetType().Name, reasonCode: null, nonRetryable: false, exception);
+        new(
+            errorMessage,
+            exception.GetType().Name,
+            reasonCode: null,
+            nonRetryable: false,
+            exception,
+            ServiceOwnerAuthorizationDiagnostics.IsForbidden(exception)
+        );
 
     public static FailedWorkflowEngineCommandResult Retryable(
         string errorMessage,
@@ -83,7 +94,8 @@ internal sealed class FailedWorkflowEngineCommandResult : WorkflowEngineCommandR
         string? exceptionType,
         string? reasonCode,
         bool nonRetryable,
-        Exception? exception
+        Exception? exception,
+        bool serviceOwnerAuthorizationDenied = false
     )
     {
         ErrorMessage = errorMessage;
@@ -91,5 +103,6 @@ internal sealed class FailedWorkflowEngineCommandResult : WorkflowEngineCommandR
         ReasonCode = reasonCode;
         NonRetryable = nonRetryable;
         Exception = exception;
+        ServiceOwnerAuthorizationDenied = serviceOwnerAuthorizationDenied;
     }
 }

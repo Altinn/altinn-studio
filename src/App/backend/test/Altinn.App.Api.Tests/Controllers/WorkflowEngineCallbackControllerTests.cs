@@ -1354,7 +1354,9 @@ public class WorkflowEngineCallbackControllerTests
 
         AssertRetryableFailure(result);
         Activity callback = AssertDenialReported(setup);
-        var exception = Assert.IsType<InvalidOperationException>(DenialLog(setup).Exception);
+        OpenTelemetry.Logs.LogRecord denial = DenialLog(setup);
+        var exception = Assert.IsType<InvalidOperationException>(denial.Exception);
+        Assert.Contains(exception.Message, denial.FormattedMessage, StringComparison.Ordinal);
         Assert.DoesNotContain(exception.Message, callback.StatusDescription, StringComparison.Ordinal);
         Assert.DoesNotContain(
             Assert.IsType<PlatformHttpException>(exception.InnerException).Message,
@@ -2126,29 +2128,7 @@ public class WorkflowEngineCallbackControllerTests
     [InlineData(true)]
     public async Task ExecuteCommand_WhenDurableServiceTaskFails_LeavesProcessingOwnedAndDoesNotSave(bool permanent)
     {
-        await using ControllerSetup setup = CreateSetup(
-            services =>
-            {
-                services.Services.AddTelemetrySink();
-                services.Services.AddSingleton<IServiceTask>(new FailingServiceTask(permanent));
-                services.Services.AddSingleton<IWorkflowEngineCommand>(serviceProvider => new ExecuteServiceTask(
-                    serviceProvider.GetRequiredService<AppImplementationFactory>(),
-                    new MailboxDeliveryEnvelope(
-                        serviceProvider.GetRequiredService<WorkflowStateSigner>(),
-                        serviceProvider.GetRequiredService<WorkflowDataEncryptor>()
-                    )
-                ));
-            },
-            (_, instance) =>
-            {
-                instance.Process!.Status = ProcessStatus.Processing;
-                instance.Process.CurrentTask = new ProcessElementInfo
-                {
-                    ElementId = "ServiceTask_1",
-                    AltinnTaskType = FailingServiceTask.ServiceTaskType,
-                };
-            }
-        );
+        await using ControllerSetup setup = CreateFailingServiceTaskSetup(new FailingServiceTask(permanent));
         string payload = CommandPayloadSerializer.Serialize(
             new ExecuteServiceTaskPayload(FailingServiceTask.ServiceTaskType, ItemIndex: 0)
         )!;
@@ -2184,6 +2164,56 @@ public class WorkflowEngineCallbackControllerTests
         Assert.Equal("ServiceTask_1", storedInstance.Process?.CurrentTask?.ElementId);
         Assert.Equal(FailingServiceTask.ServiceTaskType, storedInstance.Process?.CurrentTask?.AltinnTaskType);
     }
+
+    // The refusal can come from a service the task calls, such as the eFormidling gateway, so the task's own reason
+    // stands and the app's policy isn't blamed.
+    [Fact]
+    public async Task ExecuteCommand_WhenAServiceTaskReturnsAForbidden_LogsTheTasksOwnReason()
+    {
+        var refusal = new PlatformHttpException(HttpStatusCode.Forbidden, "The gateway refused the request");
+        await using ControllerSetup setup = CreateFailingServiceTaskSetup(
+            new FailingServiceTask(permanent: true, refusal)
+        );
+        string payload = CommandPayloadSerializer.Serialize(
+            new ExecuteServiceTaskPayload(FailingServiceTask.ServiceTaskType, ItemIndex: 0)
+        )!;
+
+        IActionResult result = await setup.Execute(ExecuteServiceTask.Key, Guid.NewGuid(), payload);
+
+        Assert.Equal(StatusCodes.Status422UnprocessableEntity, Assert.IsType<ObjectResult>(result).StatusCode);
+        Activity callback = CallbackActivity(setup);
+        Assert.Equal("workflow_command_failed", callback.GetTagItem("error.type"));
+        Assert.Null(callback.GetTagItem(Telemetry.InternalLabels.ServiceOwnerAuthorizationDenied));
+        var failure = Assert.Single(setup.ServiceProvider.Logs, log => log.LogLevel >= LogLevel.Warning);
+        Assert.Same(refusal, failure.Exception);
+        Assert.Contains(FailingServiceTask.Failure, failure.FormattedMessage, StringComparison.Ordinal);
+        Assert.False(LoggedDenialDiagnosis(setup));
+    }
+
+    private static ControllerSetup CreateFailingServiceTaskSetup(FailingServiceTask task) =>
+        CreateSetup(
+            services =>
+            {
+                services.Services.AddTelemetrySink();
+                services.Services.AddSingleton<IServiceTask>(task);
+                services.Services.AddSingleton<IWorkflowEngineCommand>(serviceProvider => new ExecuteServiceTask(
+                    serviceProvider.GetRequiredService<AppImplementationFactory>(),
+                    new MailboxDeliveryEnvelope(
+                        serviceProvider.GetRequiredService<WorkflowStateSigner>(),
+                        serviceProvider.GetRequiredService<WorkflowDataEncryptor>()
+                    )
+                ));
+            },
+            (_, instance) =>
+            {
+                instance.Process!.Status = ProcessStatus.Processing;
+                instance.Process.CurrentTask = new ProcessElementInfo
+                {
+                    ElementId = "ServiceTask_1",
+                    AltinnTaskType = FailingServiceTask.ServiceTaskType,
+                };
+            }
+        );
 
     [Fact]
     public Task ExecuteCommand_ServiceTaskDefersAfterAddingADataElement_ReturnsNonRetryableProblem() =>
@@ -2612,7 +2642,7 @@ public class WorkflowEngineCallbackControllerTests
         }
     }
 
-    private sealed class FailingServiceTask(bool permanent = false) : IServiceTask
+    private sealed class FailingServiceTask(bool permanent = false, Exception? cause = null) : IServiceTask
     {
         public const string ServiceTaskType = "FailDurableServiceTaskForCallbackTest";
         public const string Failure = "Expected failure";
@@ -2625,7 +2655,7 @@ public class WorkflowEngineCallbackControllerTests
         public Task<ServiceTaskResult> Execute(StageContext context) =>
             Task.FromResult(
                 permanent
-                    ? ServiceTaskResult.FailedPermanent(Failure, Cause)
+                    ? ServiceTaskResult.FailedPermanent(Failure, cause ?? Cause)
                     : ServiceTaskResult.FailedRetryable(Failure)
             );
     }
