@@ -10,6 +10,8 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ## [Unreleased]
 
+## [9.0.0-preview.20] - 2026-12-22
+
 ### Added
 
 - HTTP request spans show the process outcome, the task IDs and task types it moved between, time spent validating and saving, and counts of validation issues, saved data changes and outbound HTTP calls. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
