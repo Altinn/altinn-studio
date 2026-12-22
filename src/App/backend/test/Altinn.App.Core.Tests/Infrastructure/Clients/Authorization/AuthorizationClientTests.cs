@@ -141,10 +141,10 @@ public class AuthorizationClientTests
         Assert.False(authorized);
         FakeLogRecord record = Assert.Single(logger.Collector.GetSnapshot());
         Assert.Equal(LogLevel.Warning, record.Level);
-        Assert.Equal("write", record.GetStructuredStateValue("Action"));
-        Assert.Equal("1337", record.GetStructuredStateValue("PartyId"));
-        Assert.Equal(instanceGuid.ToString(), record.GetStructuredStateValue("InstanceGuid"));
-        Assert.Equal("Task_1", record.GetStructuredStateValue("TaskId"));
+        Assert.Equal("write", record.GetStructuredStateValue("altinn.authorization.action"));
+        Assert.Equal("1337", record.GetStructuredStateValue("altinn.instance.owner.party.id"));
+        Assert.Equal(instanceGuid.ToString(), record.GetStructuredStateValue("altinn.instance.guid"));
+        Assert.Equal("Task_1", record.GetStructuredStateValue("altinn.process.task.id"));
         AssertNoClaimValues(record);
     }
 
@@ -172,10 +172,10 @@ public class AuthorizationClientTests
         );
 
         FakeLogRecord record = Assert.Single(logger.Collector.GetSnapshot());
-        Assert.Equal("instantiate", record.GetStructuredStateValue("Action"));
-        Assert.Null(record.GetStructuredStateValue("PartyId"));
-        Assert.Null(record.GetStructuredStateValue("InstanceGuid"));
-        Assert.Null(record.GetStructuredStateValue("TaskId"));
+        Assert.Equal("instantiate", record.GetStructuredStateValue("altinn.authorization.action"));
+        Assert.Null(record.GetStructuredStateValue("altinn.instance.owner.party.id"));
+        Assert.Null(record.GetStructuredStateValue("altinn.instance.guid"));
+        Assert.Null(record.GetStructuredStateValue("altinn.process.task.id"));
         AssertNoClaimValues(record);
     }
 
@@ -208,10 +208,10 @@ public class AuthorizationClientTests
         Assert.Empty(result);
         FakeLogRecord record = Assert.Single(logger.Collector.GetSnapshot());
         Assert.Equal(LogLevel.Warning, record.Level);
-        Assert.Equal("read, write", record.GetStructuredStateValue("Actions"));
-        Assert.Equal("1337", record.GetStructuredStateValue("PartyId"));
-        Assert.Equal("1dd16477-187b-463c-8adf-592c7fa78459", record.GetStructuredStateValue("InstanceGuid"));
-        Assert.Equal("Task_1", record.GetStructuredStateValue("TaskId"));
+        Assert.Equal("2", record.GetStructuredStateValue("altinn.authorization.actions.count"));
+        Assert.Equal("1337", record.GetStructuredStateValue("altinn.instance.owner.party.id"));
+        Assert.Equal("1dd16477-187b-463c-8adf-592c7fa78459", record.GetStructuredStateValue("altinn.instance.guid"));
+        Assert.Equal("Task_1", record.GetStructuredStateValue("altinn.process.task.id"));
         AssertNoClaimValues(record);
     }
 

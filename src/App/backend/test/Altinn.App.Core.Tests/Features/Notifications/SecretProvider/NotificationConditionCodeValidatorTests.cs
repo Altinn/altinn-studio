@@ -1,5 +1,7 @@
+using System.Diagnostics;
 using System.Text;
 using Altinn.App.Core.Constants;
+using Altinn.App.Core.Features.Notifications.Exceptions;
 using Altinn.App.Core.Features.Notifications.SecretProvider;
 using Altinn.App.Core.Infrastructure.Clients.Secrets;
 using Microsoft.Extensions.Logging;
@@ -16,7 +18,7 @@ public class NotificationConditionCodeValidatorTests
 
     private NotificationConditionCodeValidator CreateSut() => new(_secretProviderMock.Object, _loggerMock.Object);
 
-    private static string GenerateToken(Guid instanceGuid, string secret, string secretId, DateTime? expires = null)
+    private static string GenerateToken(Guid instanceGuid, string secret, string? secretId, DateTime? expires = null)
     {
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(secret));
         var credentials = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
@@ -24,11 +26,13 @@ public class NotificationConditionCodeValidatorTests
         return handler.CreateToken(
             new SecurityTokenDescriptor
             {
-                Claims = new Dictionary<string, object>
-                {
-                    [JwtClaimTypes.JwtId] = instanceGuid.ToString(),
-                    [JwtClaimTypes.AppCode.SecretId] = secretId,
-                },
+                Claims = secretId is null
+                    ? new Dictionary<string, object> { [JwtClaimTypes.JwtId] = instanceGuid.ToString() }
+                    : new Dictionary<string, object>
+                    {
+                        [JwtClaimTypes.JwtId] = instanceGuid.ToString(),
+                        [JwtClaimTypes.AppCode.SecretId] = secretId,
+                    },
                 Expires = expires ?? DateTime.UtcNow.AddDays(31),
                 SigningCredentials = credentials,
             }
@@ -114,6 +118,22 @@ public class NotificationConditionCodeValidatorTests
         Assert.False(result);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ValidateCode_TokenWithoutSecretId_IsCheckedAgainstTheFirstSecret(bool signedWithTheFirstSecret)
+    {
+        const string first = "first-secret-that-is-long-enough-for-hmac";
+        const string second = "second-secret-that-is-long-enough-for-hm";
+        var instanceGuid = Guid.NewGuid();
+        SetupSecrets(("id-1", first), ("id-2", second));
+
+        var token = GenerateToken(instanceGuid, signedWithTheFirstSecret ? first : second, secretId: null);
+        var result = await CreateSut().ValidateCode(token, instanceGuid);
+
+        Assert.Equal(signedWithTheFirstSecret, result);
+    }
+
     [Fact]
     public async Task ValidateCode_WrongSecret_ReturnsFalse()
     {
@@ -160,9 +180,31 @@ public class NotificationConditionCodeValidatorTests
     {
         SetupSecrets(("id-1", "test-secret-that-is-long-enough-for-hmac"));
 
-        var result = await CreateSut().ValidateCode("not.a.jwt", Guid.NewGuid());
+        using var sink = new TelemetrySink();
+        var result = await CreateSut().ValidateCode("not.a.jwt", Guid.NewGuid(), sink.Object);
 
         Assert.False(result);
+        var activity = Assert.Single(sink.CapturedActivities);
+        Assert.Equal(ActivityStatusCode.Unset, activity.Status);
+        Assert.Null(activity.GetTagItem("error.type"));
+        Assert.Empty(activity.Events);
+    }
+
+    [Fact]
+    public async Task ValidateCode_MissingValidationSecrets_MarksTheSpanAsFailed()
+    {
+        var exception = new NotificationConditionSecretNotFoundException("Sensitive details");
+        _secretProviderMock.Setup(x => x.GetValidationSecrets()).Throws(exception);
+        using var sink = new TelemetrySink();
+
+        var result = await CreateSut().ValidateCode("not.a.jwt", Guid.NewGuid(), sink.Object);
+
+        Assert.False(result);
+        var activity = Assert.Single(sink.CapturedActivities);
+        Assert.Equal(ActivityStatusCode.Error, activity.Status);
+        Assert.Equal(exception.GetType().FullName, activity.GetTagItem("error.type"));
+        Assert.DoesNotContain(exception.Message, activity.StatusDescription, StringComparison.Ordinal);
+        Assert.Empty(activity.Events);
     }
 
     [Fact]

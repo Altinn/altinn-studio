@@ -25,10 +25,25 @@
       IdFormat: W3C,
       Tags: [
         {
+          altinn.app_lib.save.duration: <duration>
+        },
+        {
+          altinn.instance.changed_data_elements.count: 0
+        },
+        {
           altinn.instance.guid: Guid_1
         },
         {
           altinn.instance.owner.party.id: 500600
+        },
+        {
+          altinn.process.from.task.id: Task_1
+        },
+        {
+          altinn.process.from.task.type: data
+        },
+        {
+          altinn.process.outcome: success
         },
         {
           altinn.user.authentication.in_altinn_portal: true
@@ -164,71 +179,6 @@
       HasParent: true
     },
     {
-      Name: process.get_all_flow_elements,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: process.get_all_flow_elements,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: process.get_altinn_task_extension,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: process.get_altinn_task_extension,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: process.get_end_event_ids,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: process.get_end_events,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: process.get_end_events,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: process.get_end_events,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: process.get_exclusive_gateways,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: process.get_exclusive_gateways,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: process.get_flow_element,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: process.get_flow_element,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: process.get_next_elements,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
       Name: process.get_next_task,
       IdFormat: W3C,
       Tags: [
@@ -242,51 +192,6 @@
           altinn.process.current.element: Task_1
         }
       ],
-      HasParent: true
-    },
-    {
-      Name: process.get_sequence_flows,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: process.get_start_events,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: process.get_start_events,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: process.get_task_ids,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: process.get_tasks,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: process.get_tasks,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: process.get_tasks,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: process.is_end_event,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: process.is_task,
-      IdFormat: W3C,
       HasParent: true
     },
     {
@@ -305,65 +210,18 @@
     {
       Name: process.next,
       IdFormat: W3C,
-      Status: Ok,
       Tags: [
         {
           altinn.instance.guid: Guid_1
         },
         {
           altinn.process.action: reject
-        }
-      ],
-      Events: [
-        {
-          Name: change,
-          Timestamp: DateTimeOffset_1,
-          Tags: [
-            {},
-            {
-              from.started: DateTime_1
-            },
-            {},
-            {
-              from.task.name: Utfylling
-            },
-            {
-              to.started: DateTime_1
-            }
-          ]
-        }
-      ],
-      HasParent: true
-    },
-    {
-      Name: process.next,
-      IdFormat: W3C,
-      Status: Ok,
-      Tags: [
-        {
-          altinn.instance.guid: Guid_1
         },
         {
-          altinn.process.action: reject
-        }
-      ],
-      Events: [
+          altinn.process.from.task.id: Task_1
+        },
         {
-          Name: change,
-          Timestamp: DateTimeOffset_2,
-          Tags: [
-            {},
-            {
-              from.started: DateTime_1
-            },
-            {},
-            {
-              from.task.name: Utfylling
-            },
-            {
-              to.started: DateTime_1
-            }
-          ]
+          altinn.process.from.task.type: data
         }
       ],
       HasParent: true

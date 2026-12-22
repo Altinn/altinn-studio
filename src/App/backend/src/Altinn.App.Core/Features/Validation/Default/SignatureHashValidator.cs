@@ -95,7 +95,12 @@ internal sealed class SignatureHashValidator(
             }
         }
 
-        logger.LogInformation("All signature hashes are valid for instance {InstanceId}", instance.Id);
+        var (instanceOwnerPartyId, instanceGuid) = InstanceLogIds.Of(instance);
+        logger.LogInformation(
+            "All signature hashes are valid for instance {altinn.instance.owner.party.id}/{altinn.instance.guid}",
+            instanceOwnerPartyId,
+            instanceGuid
+        );
 
         return [];
     }
@@ -123,12 +128,11 @@ internal sealed class SignatureHashValidator(
 
         if (sha256Hash != dataElementSignature.Sha256Hash)
         {
-            logger.LogError(
-                "Found an invalid signature for data element {DataElementId} on instance {InstanceId}. Expected hash {ExpectedHash}, calculated hash {CalculatedHash}",
+            logger.LogWarning(
+                "Found an invalid signature for data element {altinn.data.guid} on instance {altinn.instance.owner.party.id}/{altinn.instance.guid}",
                 dataElementSignature.DataElementId,
-                instance.Id,
-                dataElementSignature.Sha256Hash,
-                sha256Hash
+                instanceIdentifier.InstanceOwnerPartyId,
+                instanceIdentifier.InstanceGuid
             );
 
             var dataElement = instance.Data.Find(element => element.Id == dataElementSignature.DataElementId);

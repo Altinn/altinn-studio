@@ -120,7 +120,7 @@ internal sealed class EFormidlingServiceTask : IServiceTask
         if (configuration.Disabled)
         {
             _logger.LogInformation(
-                "EFormidling is disabled for task {TaskId}. No eFormidling shipment will be sent, but the service task will be completed.",
+                "EFormidling is disabled for task {altinn.process.task.id}. No eFormidling shipment will be sent, but the service task will be completed.",
                 LogSanitizer.Sanitize(taskId)
             );
             return ServiceTaskResult.Completed();
@@ -158,7 +158,7 @@ internal sealed class EFormidlingServiceTask : IServiceTask
         }
 
         _logger.LogDebug(
-            "Calling eFormidlingService for eFormidling Service Task {TaskId}.",
+            "Calling eFormidlingService for eFormidling Service Task {altinn.process.task.id}.",
             LogSanitizer.Sanitize(taskId)
         );
         try
@@ -184,7 +184,7 @@ internal sealed class EFormidlingServiceTask : IServiceTask
             );
         }
         _logger.LogDebug(
-            "Successfully called eFormidlingService for eFormidling Service Task {TaskId}.",
+            "Successfully called eFormidlingService for eFormidling Service Task {altinn.process.task.id}.",
             LogSanitizer.Sanitize(taskId)
         );
 
@@ -242,7 +242,7 @@ internal sealed class EFormidlingServiceTask : IServiceTask
                 RecordShipmentStatus(context, status);
 
                 _logger.LogInformation(
-                    "eFormidling shipment for task {TaskId} confirmed delivered with status '{Status}'.",
+                    "eFormidling shipment for task {altinn.process.task.id} confirmed delivered with status '{altinn.eformidling.status}'.",
                     LogSanitizer.Sanitize(taskId),
                     LogSanitizer.Sanitize(status.Status)
                 );

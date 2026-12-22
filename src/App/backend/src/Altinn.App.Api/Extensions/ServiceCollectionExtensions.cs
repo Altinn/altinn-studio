@@ -17,6 +17,7 @@ using Altinn.App.Core.Features.Correspondence.Extensions;
 using Altinn.App.Core.Features.Maskinporten.Extensions;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Runtime;
+using Altinn.App.Core.Models;
 using Altinn.Common.PEP.Authorization;
 using Altinn.Common.PEP.Clients;
 using Altinn.Studio.Common;
@@ -28,6 +29,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.IdentityModel.Protocols;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Microsoft.IdentityModel.Tokens;
+using OpenTelemetry;
 using OpenTelemetry.Logs;
 using Swashbuckle.AspNetCore.SwaggerUI;
 
@@ -160,7 +162,11 @@ public static class ServiceCollectionExtensions
         var appId = appIdParts[1];
         var isTest = config.GetSection("GeneralSettings").GetValue<bool>("IsTest");
 
-        services.AddSingleton<Telemetry>();
+        services.AddSingleton(sp => new Telemetry(
+            sp.GetRequiredService<AppIdentifier>(),
+            sp.GetRequiredService<ILoggerFactory>()
+        ));
+        services.PostConfigure<LoggerFilterOptions>(ConfigureDiagnosticLogLevels);
 
         ConfigureRootRequestPropagation(services);
 
@@ -191,6 +197,8 @@ public static class ServiceCollectionExtensions
                 },
                 Export = !isTest,
                 LogExport = LogExport.AsConfigured,
+                // Counts the app's outbound HTTP calls on the request span's summary.
+                SpanProcessors = [new HttpRequestCounter()],
             }
         );
 
@@ -199,6 +207,48 @@ public static class ServiceCollectionExtensions
         services.AddLogging(logging =>
             logging.AddFilter<OpenTelemetryLoggerProvider>("Microsoft.AspNetCore", LogLevel.Warning)
         );
+    }
+
+    private sealed class HttpRequestCounter : BaseProcessor<Activity>
+    {
+        public override void OnStart(Activity activity)
+        {
+            if (activity.Kind == ActivityKind.Client && activity.Source.Name == "System.Net.Http")
+                RequestSpanSummary.Current?.RecordHttpRequest();
+        }
+    }
+
+    private static void ConfigureDiagnosticLogLevels(LoggerFilterOptions options)
+    {
+        var rules = options.Rules;
+        rules.Insert(0, new LoggerFilterRule(null, Telemetry.DiagnosticsCategory, LogLevel.Warning, null));
+
+        // .NET prefers any provider rule over a general category rule. Mirror the diagnostics rules for OTLP
+        // so a provider's default level can neither opt in all categories nor suppress a selected one.
+        // Keep explicit OpenTelemetry category rules last so they win ties.
+        var index = 0;
+        foreach (var rule in rules.ToArray())
+        {
+            if (
+                rule.ProviderName is null
+                && rule.CategoryName is { } category
+                && (
+                    category.Equals(Telemetry.DiagnosticsCategory, StringComparison.OrdinalIgnoreCase)
+                    || category.StartsWith(Telemetry.DiagnosticsCategory + ".", StringComparison.OrdinalIgnoreCase)
+                )
+            )
+            {
+                rules.Insert(
+                    index++,
+                    new LoggerFilterRule(
+                        typeof(OpenTelemetryLoggerProvider).FullName,
+                        category,
+                        rule.LogLevel,
+                        rule.Filter
+                    )
+                );
+            }
+        }
     }
 
     /// <summary>

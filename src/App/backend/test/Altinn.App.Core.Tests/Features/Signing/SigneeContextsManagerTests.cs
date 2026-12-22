@@ -294,8 +294,7 @@ public sealed class SigneeContextsManagerTests : IDisposable
         Assert.Contains(
             records,
             r =>
-                r.Message
-                == "Assigning 2 signees to task Task_1 of instance 50000/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa."
+                r.Message == "Assigning 2 signees to task Task_1 of instance 50000/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
         );
         Assert.Contains(records, r => r.Message == "Signee parties for task Task_1: 50001, 50002");
         foreach (FakeLogRecord record in records)

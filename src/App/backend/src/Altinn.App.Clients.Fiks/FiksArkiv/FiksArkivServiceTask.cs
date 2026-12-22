@@ -7,6 +7,7 @@ using Altinn.App.Clients.Fiks.FiksIO;
 using Altinn.App.Core.Constants;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Process;
+using Altinn.App.Core.Models;
 using Altinn.Platform.Storage.Interface.Models;
 using KS.Fiks.Arkiv.Models.V1.Arkivering.Arkivmeldingkvittering;
 using KS.Fiks.Arkiv.Models.V1.Feilmelding;
@@ -75,20 +76,26 @@ internal sealed class FiksArkivServiceTask : IServiceTask
         Guid sendersReference = context.StepId;
         if (sendersReference == Guid.Empty)
         {
-            const string errorMessage =
-                "The workflow engine did not supply a step id, so there is no retry-stable Fiks client message ID to send with.";
-            _logger.LogError("FiksArkivServiceTask cannot send to the archive: {ErrorMessage}", errorMessage);
-            return ServiceTaskResult.FailedPermanent(errorMessage);
+            _logger.LogError(
+                "FiksArkivServiceTask cannot send to the archive: the workflow engine did not supply a step id, so "
+                    + "there is no retry-stable Fiks client message ID to send with."
+            );
+            return ServiceTaskResult.FailedPermanent(
+                "The workflow engine did not supply a step id, so there is no retry-stable Fiks client message ID to send with."
+            );
         }
 
         try
         {
             Instance instance = context.InstanceDataMutator.Instance;
             string taskId = instance.Process.CurrentTask.ElementId;
+            var instanceIdentifier = new InstanceIdentifier(instance);
 
             _logger.LogInformation(
-                "FiksArkivServiceTask is sending the archive record for instance {InstanceId} and task {TaskId}",
-                instance.Id,
+                "FiksArkivServiceTask is sending the archive record for instance "
+                    + "{altinn.instance.owner.party.id}/{altinn.instance.guid} and task {altinn.process.task.id}",
+                instanceIdentifier.InstanceOwnerPartyId,
+                instanceIdentifier.InstanceGuid,
                 taskId
             );
 
@@ -103,9 +110,11 @@ internal sealed class FiksArkivServiceTask : IServiceTask
             );
 
             _logger.LogInformation(
-                "FiksArkivServiceTask sent the archive record for instance {InstanceId} with response: {Response}",
-                instance.Id,
-                response
+                "FiksArkivServiceTask sent the archive record for instance "
+                    + "{altinn.instance.owner.party.id}/{altinn.instance.guid} as Fiks IO message {messaging.message.id}",
+                instanceIdentifier.InstanceOwnerPartyId,
+                instanceIdentifier.InstanceGuid,
+                response.MessageId
             );
 
             return ServiceTaskResult.Completed();
@@ -114,7 +123,7 @@ internal sealed class FiksArkivServiceTask : IServiceTask
         {
             // Never the end of the task: it is not known whether the shipment left, so the reply address must
             // stay open for the answer a departed shipment would get.
-            _logger.LogWarning(e, "Sending to Fiks Arkiv was cut off before it finished: {ErrorMessage}", e.Message);
+            _logger.LogWarning(e, "Sending to Fiks Arkiv was cut off before it finished");
             return ServiceTaskResult.FailedRetryable(
                 "Sending the archive record was cut off at this attempt's execution deadline before Fiks IO "
                     + $"answered, so it is not known whether the shipment left: {e.Message}"
@@ -126,7 +135,10 @@ internal sealed class FiksArkivServiceTask : IServiceTask
             // failure rather than the end of the task, deliberately: the reply address stays open, so an operator
             // who fixes the credentials and resumes re-runs the send with the same address, and its answers
             // arrive as usual.
-            _logger.LogError(e, "The archive record can not be sent: {ErrorMessage}", e.Message);
+            _logger.LogError(
+                e,
+                "The archive record can not be sent: Fiks IO refused the app's integration credentials"
+            );
             return ServiceTaskResult.FailedPermanent(
                 "The archive record can not be sent: Fiks IO refused the app's integration credentials. "
                     + $"Retrying cannot succeed; fix the credentials and resume the workflow. {e.Message}"
@@ -137,15 +149,15 @@ internal sealed class FiksArkivServiceTask : IServiceTask
             // Deterministic and case-level — the recipient account comes from the instance's own data, so
             // this send fails identically every time and the archiving cannot succeed: the same verdict an
             // archive rejection gets, ending the task down the same errorHandling path.
-            _logger.LogError(e, "The archive record can not be sent: {ErrorMessage}", e.Message);
+            _logger.LogError(e, "The archive record can not be sent: the recipient's Fiks account was not found");
 
             return ServiceTaskResult.EndTask(action: ErrorAction());
         }
         catch (Exception e)
         {
             // Transient or unknown: retried, and a retry budget that runs out fails the task — never the
-            // errorHandling path, which is reserved for an archiving that cannot succeed.
-            _logger.LogError(e, "Error occurred while sending to Fiks Arkiv: {ErrorMessage}", e.Message);
+            // errorHandling path, which is reserved for an archiving that cannot succeed. Retried, so a warning.
+            _logger.LogWarning(e, "Sending to Fiks Arkiv failed and will be retried");
             return ServiceTaskResult.FailedRetryable(e.Message);
         }
     }
@@ -174,7 +186,8 @@ internal sealed class FiksArkivServiceTask : IServiceTask
         }
 
         _logger.LogInformation(
-            "Processing Fiks Arkiv message {MessageType}:{MessageId} with {PayloadCount} payload(s)",
+            "Processing Fiks Arkiv message {altinn.fiks.message.type}:{messaging.message.id} with "
+                + "{altinn.fiks.message.payloads.count} payload(s)",
             message.MessageType,
             message.MessageId,
             message.Payloads.Count
@@ -196,7 +209,8 @@ internal sealed class FiksArkivServiceTask : IServiceTask
         if (message.IsAcknowledgement)
         {
             _logger.LogInformation(
-                "The archive has received the record (message {MessageType}:{MessageId}). Awaiting its receipt.",
+                "The archive has received the record (message {altinn.fiks.message.type}:{messaging.message.id}). "
+                    + "Awaiting its receipt.",
                 message.MessageType,
                 message.MessageId
             );
@@ -204,7 +218,8 @@ internal sealed class FiksArkivServiceTask : IServiceTask
         else
         {
             _logger.LogWarning(
-                "Fiks Arkiv message {MessageType}:{MessageId} is not a type this task models, so it cannot end "
+                "Fiks Arkiv message {altinn.fiks.message.type}:{messaging.message.id} is not a type this task models, "
+                    + "so it cannot end "
                     + "the archiving. Awaiting the receipt.",
                 message.MessageType,
                 message.MessageId
@@ -231,13 +246,13 @@ internal sealed class FiksArkivServiceTask : IServiceTask
         }
         catch (Exception e)
         {
-            _logger.LogError(
+            // Retried, so a warning.
+            _logger.LogWarning(
                 e,
-                "The configured {Handler} failed on Fiks Arkiv message {MessageType}:{MessageId}: {Error}",
-                nameof(IFiksArkivMessageHandler),
+                "The app's IFiksArkivMessageHandler failed on Fiks Arkiv message "
+                    + "{altinn.fiks.message.type}:{messaging.message.id} and will be retried",
                 message.MessageType,
-                message.MessageId,
-                e.Message
+                message.MessageId
             );
 
             return ServiceTaskResult.FailedRetryable(
@@ -250,7 +265,8 @@ internal sealed class FiksArkivServiceTask : IServiceTask
     private ServiceTaskResult HandleArchiveError(FiksArkivReceivedMessage message)
     {
         _logger.LogError(
-            "Fiks Arkiv message {MessageType}:{MessageId} is an error response with {PayloadCount} payload(s)",
+            "Fiks Arkiv message {altinn.fiks.message.type}:{messaging.message.id} is an error response with "
+                + "{altinn.fiks.message.payloads.count} payload(s)",
             message.MessageType,
             message.MessageId,
             message.Payloads.Count
@@ -276,7 +292,8 @@ internal sealed class FiksArkivServiceTask : IServiceTask
             // A failure rather than warn-and-advance: the confirmation record is the artifact this task exists to
             // produce.
             _logger.LogError(
-                "No readable receipt payload found in Fiks Arkiv message {MessageType}:{MessageId} with {PayloadCount} payload(s)",
+                "No readable receipt payload found in Fiks Arkiv message "
+                    + "{altinn.fiks.message.type}:{messaging.message.id} with {altinn.fiks.message.payloads.count} payload(s)",
                 message.MessageType,
                 message.MessageId,
                 message.Payloads.Count
@@ -308,14 +325,13 @@ internal sealed class FiksArkivServiceTask : IServiceTask
         foreach (DataElement existing in dataMutator.RemoveDataElementsFor(settings))
         {
             _logger.LogInformation(
-                "Removing existing {DataType} data from unit of work: {Filename} -> {DataElementId}",
-                settings.DataType,
-                filename,
-                existing.Id
+                "Removing existing data element {altinn.data.guid} of type {altinn.data.type} from unit of work",
+                existing.Id,
+                settings.DataType
             );
         }
 
-        _logger.LogInformation("Staging archive receipt: {DataType}/{Filename}", settings.DataType, filename);
+        _logger.LogInformation("Staging archive receipt as data type {altinn.data.type}", settings.DataType);
         dataMutator.AddBinaryDataElement(
             settings.DataType,
             FiksArkivConstants.RecordContentType,
@@ -337,9 +353,8 @@ internal sealed class FiksArkivServiceTask : IServiceTask
         {
             _logger.LogError(
                 e,
-                "Error deserializing the Fiks Arkiv message delivered under id {IdempotencyKey}: {Exception}",
-                reply.IdempotencyKey,
-                e.Message
+                "Error deserializing the Fiks Arkiv message delivered under id {messaging.message.id}",
+                reply.IdempotencyKey
             );
             return null;
         }
@@ -383,11 +398,20 @@ internal sealed class FiksArkivServiceTask : IServiceTask
         }
         catch (FiksArkivException e)
         {
-            _logger.LogError(e, "Could not read a Fiks Arkiv payload of message type {MessageType}", messageType);
+            // Handled: the payload is kept as unknown, and a receipt that can't be read fails the task later.
+            _logger.LogWarning(
+                e,
+                "Could not read a Fiks Arkiv payload of message type {altinn.fiks.message.type}",
+                messageType
+            );
         }
         catch (Exception e)
         {
-            _logger.LogError(e, "Error deserializing XML data: {Exception}", e.Message);
+            _logger.LogWarning(
+                e,
+                "Could not deserialize a Fiks Arkiv payload of message type {altinn.fiks.message.type}",
+                messageType
+            );
         }
 
         return new FiksArkivReceivedMessagePayload.Unknown(filename, payload);
