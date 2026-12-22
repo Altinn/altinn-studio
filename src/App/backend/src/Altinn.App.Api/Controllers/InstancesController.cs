@@ -2523,9 +2523,7 @@ public class InstancesController : ControllerBase
     {
         var response = validationResult with
         {
-            ValidParties = validationResult.ValidParties is null
-                ? null
-                : NationalIdentityNumberMasking.Mask(validationResult.ValidParties),
+            ValidParties = NationalIdentityNumberMasking.Mask(validationResult.ValidParties),
         };
         await TranslateValidationResult(response, language);
         return response;
