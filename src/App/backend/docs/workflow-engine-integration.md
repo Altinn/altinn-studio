@@ -232,6 +232,11 @@ and the enqueue. Its own workflow's outcome answers it. Each answer below is a 4
 An enqueue that gets no answer from the engine fails without knowing whether the workflow exists. A retry from the
 same version reuses the key and joins the workflow if it exists.
 
+A page can load while a step saves, such as a service task's own page. Its request then reads data at the versions the
+instance listed before the save, which Storage refuses with a 412. `bootstrap-form` and `validate` read the instance and
+its data again, up to five times in all, before they answer 409. `bootstrap-form` saves what the read hooks changed only
+after all its reads, so a repeat never saves twice.
+
 ## Callback state and authentication
 
 The engine stores the callback state and passes it to each callback, so a callback never reads the process from

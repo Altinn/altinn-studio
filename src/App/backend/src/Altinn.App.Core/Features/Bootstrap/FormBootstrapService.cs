@@ -134,13 +134,17 @@ internal sealed class FormBootstrapService
             language,
             cancellationToken
         );
-        await PersistProcessDataReadChanges(dataAccessor, isPdf);
+        // Before validation, which must see the data as stored, and which must not change what is saved or as whom
+        InstanceDataUnitOfWork.PreparedSave? readHookSave = PrepareReadHookSave(dataAccessor, isPdf);
 
         var initialValidations =
             isPdf || taskId == null
                 ? null
                 : await LoadAndPartitionInitialValidations(dataAccessor, taskId, cancellationToken);
         AttachInitialValidationIssues(dataModels, initialValidations?.DataModelIssues);
+
+        // Last, after every read: a read that meets a newer save makes the controller run all of this again
+        await SaveReadHookChanges(dataAccessor, readHookSave);
 
         return new FormBootstrapResponse
         {
@@ -567,11 +571,14 @@ internal sealed class FormBootstrapService
         );
     }
 
-    private static async Task PersistProcessDataReadChanges(InstanceDataUnitOfWork dataAccessor, bool isPdf)
+    private static InstanceDataUnitOfWork.PreparedSave? PrepareReadHookSave(
+        InstanceDataUnitOfWork dataAccessor,
+        bool isPdf
+    )
     {
         if (isPdf || !ProcessStatusHelper.IsIdle(dataAccessor.Instance))
         {
-            return;
+            return null;
         }
 
         var changes = dataAccessor.GetDataElementChanges(initializeAltinnRowId: false);
@@ -587,13 +594,25 @@ internal sealed class FormBootstrapService
             .ToList();
         if (persistableChanges.Count == 0 && !hasInstanceFieldChanges)
         {
+            return null;
+        }
+
+        return dataAccessor.PrepareSave(new DataElementChanges(persistableChanges));
+    }
+
+    private static async Task SaveReadHookChanges(
+        InstanceDataUnitOfWork dataAccessor,
+        InstanceDataUnitOfWork.PreparedSave? save
+    )
+    {
+        if (save is null || dataAccessor.HasAbandonIssues)
+        {
             return;
         }
 
-        var filteredChanges = new DataElementChanges(persistableChanges);
         try
         {
-            await dataAccessor.SaveChanges(filteredChanges);
+            await dataAccessor.SavePrepared(save);
         }
         catch (StorageProcessStatusConflictException)
         {

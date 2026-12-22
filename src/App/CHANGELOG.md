@@ -31,6 +31,10 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - Rendering a PDF no longer saves what `ProcessDataRead` changed in a subform entry. ([#22259](https://github.com/Altinn/altinn-studio/issues/22259))
 - The app no longer skips calculations at task start or data cleanup at task end for data types with `actionRequiredToRead`. ([#22257](https://github.com/Altinn/altinn-studio/issues/22257))
 
+### Fixed
+
+- The page of a service task no longer shows "Ukjent feil" when the task saves data while the page loads. The page and `GET .../validate` now read the data again, up to five times in all, before they answer 409. ([#22664](https://github.com/Altinn/altinn-studio/pull/22664))
+
 ### Removed
 
 - Breaking: Replace obsolete APIs ([#22124](https://github.com/Altinn/altinn-studio/issues/22124))
