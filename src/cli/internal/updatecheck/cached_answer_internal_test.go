@@ -20,13 +20,14 @@ func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
 	return f(req)
 }
 
-// The cache outlives the studioctl that wrote it. A release that a prerelease was offered must not be offered to a
-// stable studioctl, for which `self update` answers that it is up to date.
+// The cache outlives the studioctl that wrote it. What was looked up for one version must not be offered to another,
+// for which `self update` may pick a different release.
 //
 //nolint:paralleltest // Replaces http.DefaultTransport.
 func TestRun_NoticeAgreesWithSelfUpdateAfterVersionChange(t *testing.T) {
 	const previewNextLine = `{"tag_name":"studioctl/v1.2.0-preview.1","prerelease":true}`
 	const candidate = `{"tag_name":"studioctl/v1.1.0-rc.1","prerelease":true}`
+	const previewAfterNext = `{"tag_name":"studioctl/v1.3.0-preview.1","prerelease":true}`
 	const stable10 = `{"tag_name":"studioctl/v1.0.0"}`
 	const stable11 = `{"tag_name":"studioctl/v1.1.0"}`
 
@@ -34,6 +35,7 @@ func TestRun_NoticeAgreesWithSelfUpdateAfterVersionChange(t *testing.T) {
 		name            string
 		before          string
 		after           string
+		wantUpdate      string
 		publishedBefore string
 		publishedAfter  string
 	}{
@@ -41,6 +43,7 @@ func TestRun_NoticeAgreesWithSelfUpdateAfterVersionChange(t *testing.T) {
 			name:            "self update from a release candidate to its stable release",
 			before:          "v1.1.0-rc.1",
 			after:           "v1.1.0",
+			wantUpdate:      "v1.1.0",
 			publishedBefore: previewNextLine + "," + candidate + "," + stable10,
 			publishedAfter:  stable11 + "," + previewNextLine + "," + candidate + "," + stable10,
 		},
@@ -48,8 +51,17 @@ func TestRun_NoticeAgreesWithSelfUpdateAfterVersionChange(t *testing.T) {
 			name:            "back to stable with self update --version",
 			before:          "v1.1.0-rc.1",
 			after:           "v1.0.0",
+			wantUpdate:      "v1.0.0",
 			publishedBefore: candidate + "," + stable10,
 			publishedAfter:  candidate + "," + stable10,
+		},
+		{
+			name:            "back to an older prerelease with self update --version",
+			before:          "v1.2.0-rc.1",
+			after:           "v1.1.0-rc.1",
+			wantUpdate:      "v1.1.0",
+			publishedBefore: previewAfterNext + "," + stable11 + "," + candidate,
+			publishedAfter:  previewAfterNext + "," + stable11 + "," + candidate,
 		},
 	}
 
@@ -89,13 +101,13 @@ func TestRun_NoticeAgreesWithSelfUpdateAfterVersionChange(t *testing.T) {
 			if err != nil {
 				t.Fatalf("ResolveUpdateVersion() error = %v", err)
 			}
-			if target != tc.after {
-				t.Fatalf("self update resolves %q, want %q, already up to date", target, tc.after)
+			if target != tc.wantUpdate {
+				t.Fatalf("self update resolves %q, want %q", target, tc.wantUpdate)
 			}
 
 			after.Run(t.Context())
 			if out := errBuf.String(); out != "" {
-				t.Fatalf("self update says %s is up to date, but the notice says %q", tc.after, out)
+				t.Fatalf("self update picks %s, but the notice says %q", tc.wantUpdate, out)
 			}
 		})
 	}

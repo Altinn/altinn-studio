@@ -112,7 +112,11 @@ func TestRun_StaleCacheStartsRefreshInBackground(t *testing.T) {
 	now := time.Date(2026, 7, 3, 12, 0, 0, 0, time.UTC)
 	resolver := &fakeResolver{version: "v9.9.9"}
 	checker, starter, errBuf := newTestChecker(t, resolver, "v0.1.0", now)
-	writeCache(t, checker.cachePath, cache{LastCheck: now.Add(-48 * time.Hour), LatestVersion: "v0.2.0"})
+	writeCache(t, checker.cachePath, cache{
+		LastCheck:      now.Add(-48 * time.Hour),
+		LatestVersion:  "v0.2.0",
+		RunningVersion: checker.current,
+	})
 
 	checker.Run(context.Background())
 
@@ -158,7 +162,11 @@ func TestRun_StartFailureKeepsTheAttempt(t *testing.T) {
 	now := time.Date(2026, 7, 3, 12, 0, 0, 0, time.UTC)
 	checker, starter, errBuf := newTestChecker(t, &fakeResolver{}, "v0.1.0", now)
 	starter.err = errFakeNetwork
-	writeCache(t, checker.cachePath, cache{LastCheck: now.Add(-48 * time.Hour), LatestVersion: "v0.2.0"})
+	writeCache(t, checker.cachePath, cache{
+		LastCheck:      now.Add(-48 * time.Hour),
+		LatestVersion:  "v0.2.0",
+		RunningVersion: checker.current,
+	})
 
 	checker.Run(context.Background())
 
@@ -174,7 +182,11 @@ func TestRun_FreshCacheDoesNotStartRefresh(t *testing.T) {
 	enableEnv(t)
 	now := time.Date(2026, 7, 3, 12, 0, 0, 0, time.UTC)
 	checker, starter, errBuf := newTestChecker(t, &fakeResolver{}, "v0.1.0", now)
-	writeCache(t, checker.cachePath, cache{LastCheck: now.Add(-time.Hour), LatestVersion: "v0.2.0"})
+	writeCache(t, checker.cachePath, cache{
+		LastCheck:      now.Add(-time.Hour),
+		LatestVersion:  "v0.2.0",
+		RunningVersion: checker.current,
+	})
 
 	checker.Run(context.Background())
 
@@ -190,7 +202,11 @@ func TestRun_PrereleaseIsToldAboutNewerPrerelease(t *testing.T) {
 	enableEnv(t)
 	now := time.Date(2026, 7, 3, 12, 0, 0, 0, time.UTC)
 	checker, _, errBuf := newTestChecker(t, &fakeResolver{}, "v1.0.0-rc.1", now)
-	writeCache(t, checker.cachePath, cache{LastCheck: now.Add(-time.Hour), LatestVersion: "v1.0.0-rc.2"})
+	writeCache(t, checker.cachePath, cache{
+		LastCheck:      now.Add(-time.Hour),
+		LatestVersion:  "v1.0.0-rc.2",
+		RunningVersion: checker.current,
+	})
 
 	checker.Run(t.Context())
 
@@ -203,7 +219,11 @@ func TestRun_FreshCacheSameVersionNoNotice(t *testing.T) {
 	enableEnv(t)
 	now := time.Date(2026, 7, 3, 12, 0, 0, 0, time.UTC)
 	checker, _, errBuf := newTestChecker(t, &fakeResolver{}, "v0.2.0", now)
-	writeCache(t, checker.cachePath, cache{LastCheck: now.Add(-time.Hour), LatestVersion: "v0.2.0"})
+	writeCache(t, checker.cachePath, cache{
+		LastCheck:      now.Add(-time.Hour),
+		LatestVersion:  "v0.2.0",
+		RunningVersion: checker.current,
+	})
 
 	checker.Run(context.Background())
 
@@ -238,7 +258,11 @@ func TestRefresh_ResolverErrorKeepsPriorVersion(t *testing.T) {
 	enableEnv(t)
 	now := time.Date(2026, 7, 3, 12, 0, 0, 0, time.UTC)
 	checker, _, _ := newTestChecker(t, &fakeResolver{err: errFakeNetwork}, "v0.1.0", now)
-	writeCache(t, checker.cachePath, cache{LastCheck: now.Add(-48 * time.Hour), LatestVersion: "v0.2.0"})
+	writeCache(t, checker.cachePath, cache{
+		LastCheck:      now.Add(-48 * time.Hour),
+		LatestVersion:  "v0.2.0",
+		RunningVersion: checker.current,
+	})
 
 	if err := checker.Refresh(context.Background()); !errors.Is(err, errFakeNetwork) {
 		t.Fatalf("Refresh() error = %v, want %v", err, errFakeNetwork)

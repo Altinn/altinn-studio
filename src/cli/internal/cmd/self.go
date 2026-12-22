@@ -479,8 +479,9 @@ func (c *SelfCommand) resolveUpdateTarget(
 		return "", false, fmt.Errorf("resolve update version: %w", err)
 	}
 
+	named := strings.TrimSpace(opts.Version) != ""
 	versionLabel := "Latest version"
-	if opts.Version != "" {
+	if named {
 		versionLabel = "Target version"
 	}
 	c.out.Printlnf("%s: %s", versionLabel, target)
@@ -492,7 +493,7 @@ func (c *SelfCommand) resolveUpdateTarget(
 
 	// A withdrawn release is newer than what is published. Migrations only go forward, so moving back to an older
 	// release takes an explicit --version.
-	if opts.Version == "" && installpkg.IsNewerReleaseVersion(target, c.cfg.Version.String()) {
+	if !named && installpkg.IsNewerReleaseVersion(target, c.cfg.Version.String()) {
 		bin := osutil.CurrentBin()
 		c.out.Successf("%s is newer than the latest version.", bin)
 		c.out.Printlnf("Run '%s self update --version %s' to install the older version.", bin, target)

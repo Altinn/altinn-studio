@@ -109,6 +109,15 @@ func TestResolveUpdateTargetInstallsOlderReleaseOnlyWhenNamed(t *testing.T) {
 			wantProceed: false,
 		},
 		{
+			name:        "blank --version names nothing",
+			current:     "v1.0.0-rc.2",
+			version:     " ",
+			published:   "v1.0.0-rc.1",
+			wantTarget:  "v1.0.0-rc.1",
+			wantOutput:  []string{"Latest version: v1.0.0-rc.1", "is newer than the latest version"},
+			wantProceed: false,
+		},
+		{
 			name:        "older release named by --version",
 			current:     "v1.0.0-rc.2",
 			version:     "v1.0.0-rc.1",

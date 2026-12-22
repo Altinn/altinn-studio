@@ -53,6 +53,8 @@ type versionResolver interface {
 type cache struct {
 	LastCheck     time.Time `yaml:"lastCheck"`
 	LatestVersion string    `yaml:"latestVersion,omitempty"`
+	// RunningVersion is the studioctl version LatestVersion was chosen for.
+	RunningVersion string `yaml:"runningVersion,omitempty"`
 }
 
 // Checker performs the cached update check and prints a notice when a newer
@@ -206,13 +208,9 @@ func startDetachedRefresh(home string) error {
 	return nil
 }
 
-// notify prints the update notice when latest is a strictly newer release that self update would install.
+// notify prints the update notice when latest is a strictly newer release.
 func (c *Checker) notify(latest string) {
 	if latest == "" || !install.IsNewerReleaseVersion(c.current, latest) {
-		return
-	}
-	// The cache may hold a prerelease that was looked up for the prerelease this stable release replaced.
-	if install.IsPrereleaseVersion(latest) && !install.IsPrereleaseVersion(c.current) {
 		return
 	}
 
@@ -222,7 +220,8 @@ func (c *Checker) notify(latest string) {
 	c.out.Warninglnf("Run '%s self update' to upgrade.", bin)
 }
 
-// load reads the cache file, returning a zero cache when it does not exist.
+// load reads the cache file, returning a zero cache when it does not exist. It
+// leaves out a release that was chosen for another studioctl version.
 func (c *Checker) load() (cache, error) {
 	var cached cache
 
@@ -236,12 +235,16 @@ func (c *Checker) load() (cache, error) {
 	if err := yaml.Unmarshal(data, &cached); err != nil {
 		return cached, fmt.Errorf("parse update check cache: %w", err)
 	}
+	if cached.RunningVersion != c.current {
+		cached.LatestVersion = ""
+	}
 	return cached, nil
 }
 
 // save replaces the cache file in one step, so that a command reading it while
 // the background refresh writes it sees either the previous record or the new one.
 func (c *Checker) save(cached cache) error {
+	cached.RunningVersion = c.current
 	data, err := yaml.Marshal(cached)
 	if err != nil {
 		return fmt.Errorf("marshal update check cache: %w", err)
