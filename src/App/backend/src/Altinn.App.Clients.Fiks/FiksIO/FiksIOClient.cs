@@ -41,9 +41,6 @@ internal sealed class FiksIOClient : IFiksIOClient
 
     private sealed record ActiveClient(IExternalFiksIOClient Client, FiksIOSettings Settings);
 
-    private IExternalFiksIOClient? _clientWithCurrentSettings =>
-        _active is { } active && active.Settings == _fiksIOSettings.CurrentValue ? active.Client : null;
-
     // Child tasks inherit the scope but can outlive the listener.
     private sealed class ListenerScope
     {
@@ -83,9 +80,6 @@ internal sealed class FiksIOClient : IFiksIOClient
 
         if (fiksIOSettings.CurrentValue is null)
             throw new FiksIOConfigurationException("Fiks IO has not been configured");
-
-        // Subscribe to settings changes
-        fiksIOSettings.OnChange(settings => _ = Reinitialize());
     }
 
     public async Task<FiksIOMessageResponse> SendMessage(
@@ -177,7 +171,10 @@ internal sealed class FiksIOClient : IFiksIOClient
     }
 
     public async Task<bool> IsHealthy() =>
-        _watcher is { NeedsReconnect: false } && _clientWithCurrentSettings is { } client && await client.IsOpenAsync();
+        _watcher is { NeedsReconnect: false }
+        && _active is { } active
+        && active.Settings == _fiksIOSettings.CurrentValue
+        && await active.Client.IsOpenAsync();
 
     public Task Reconnect()
     {
@@ -197,7 +194,7 @@ internal sealed class FiksIOClient : IFiksIOClient
         await _lifecycle.WaitAsync();
         try
         {
-            // A settings reload or manual reconnect may have restored the subscription since the monitor checked it.
+            // A manual reconnect may have restored the subscription since the monitor checked it.
             if (!onlyIfUnhealthy || !await IsHealthy())
                 await ReplaceClient();
         }
@@ -299,24 +296,6 @@ internal sealed class FiksIOClient : IFiksIOClient
         catch (Exception e)
         {
             _logger.LogWarning(e, "Failed to dispose the previous Fiks IO client");
-        }
-    }
-
-    private async Task Reinitialize()
-    {
-        await _lifecycle.WaitAsync();
-        try
-        {
-            if (!_isDisposed && _active is not null && _clientWithCurrentSettings is null)
-                await ReplaceClient();
-        }
-        catch (Exception e)
-        {
-            _logger.LogError(e, "Failed to initialize Fiks IO client");
-        }
-        finally
-        {
-            _lifecycle.Release();
         }
     }
 

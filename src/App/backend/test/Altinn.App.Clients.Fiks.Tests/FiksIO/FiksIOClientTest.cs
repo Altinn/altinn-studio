@@ -8,7 +8,6 @@ using KS.Fiks.IO.Client.Models;
 using KS.Fiks.IO.Client.Send;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
 using RabbitMQ.Client.Events;
@@ -350,12 +349,12 @@ public class FiksIOClientTest
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Send_DuringReload_WorkerAndListenerUseCurrentCredentialsWithoutWaitingForAmqp(
+    public async Task Send_DuringReconnect_WorkerAndListenerUseCurrentCredentialsWithoutWaitingForAmqp(
         bool replacementReady
     )
     {
         var api = new RealFiksIO();
-        await using var fixture = CreateWithReloadableSettings(out var reload, api);
+        await using var fixture = api.CreateFixture();
         var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var listener = new TaskCompletionSource<FiksIOMessageResponse>(
             TaskCreationOptions.RunContinuationsAsynchronously
@@ -384,7 +383,8 @@ public class FiksIOClientTest
         };
         if (replacementReady)
             replacement.SetResult(Mock.Of<KS.Fiks.IO.Client.IFiksIOClient>());
-        reload(rotated);
+        fixture.ReloadFiksIOSettings(rotated);
+        var reconnecting = fixture.FiksIOClient.Reconnect();
         try
         {
             var result = await fixture.FiksIOClient.SendMessage(Request()).WaitAsync(TimeSpan.FromSeconds(5));
@@ -398,15 +398,16 @@ public class FiksIOClientTest
             start.SetResult();
         }
         var reply = await listener.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await reconnecting.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal(rotated.AccountId, reply.Sender);
         Assert.Equal(rotated.IntegrationPassword, api.IntegrationPassword);
     }
 
     [Fact]
-    public async Task Send_AfterFailedSettingsReload_UsesNewCredentialsWithoutRetryingAmqp()
+    public async Task Send_AfterSettingsChange_UsesNewCredentialsWithoutReconnecting()
     {
         var api = new RealFiksIO();
-        await using var fixture = CreateWithReloadableSettings(out var reload, api);
+        await using var fixture = api.CreateFixture();
         var connected = new Mock<KS.Fiks.IO.Client.IFiksIOClient>();
         connected.Setup(x => x.IsOpenAsync()).ReturnsAsync(true);
         var deliver = await Subscribe(
@@ -414,60 +415,14 @@ public class FiksIOClientTest
             async _ => await fixture.FiksIOClient.SendMessage(Request()),
             client: connected
         );
-        fixture
-            .FiksIOClientFactoryMock.Setup(x =>
-                x.CreateClient(It.IsAny<ExternalFiksIOConfiguration>(), It.IsAny<IAmqpWatcher>())
-            )
-            .ThrowsAsync(new FiksIOException("AMQP unavailable"));
 
-        reload(TestHelpers.DefaultFiksIOSettings with { IntegrationPassword = "rotated" });
+        fixture.ReloadFiksIOSettings(TestHelpers.DefaultFiksIOSettings with { IntegrationPassword = "rotated" });
         await deliver();
         await fixture.FiksIOClient.WaitForDelivery().WaitAsync(TimeSpan.FromSeconds(5));
 
         Assert.Equal("rotated", api.IntegrationPassword);
-        Assert.Equal(2, fixture.FiksIOClientFactoryMock.Invocations.Count);
+        Assert.Single(fixture.FiksIOClientFactoryMock.Invocations);
         Assert.False(await fixture.FiksIOClient.IsHealthy());
-    }
-
-    [Fact]
-    public async Task Reload_ReplacesTheClientOnlyWhenFiksSettingsChange()
-    {
-        await using var fixture = CreateWithReloadableSettings(out var reload, new RealFiksIO());
-        var original = new Mock<KS.Fiks.IO.Client.IFiksIOClient>();
-        var replacement = new Mock<KS.Fiks.IO.Client.IFiksIOClient>();
-        fixture
-            .FiksIOClientFactoryMock.SetupSequence(x =>
-                x.CreateClient(It.IsAny<ExternalFiksIOConfiguration>(), It.IsAny<IAmqpWatcher>())
-            )
-            .ReturnsAsync(original.Object)
-            .ReturnsAsync(replacement.Object);
-
-        await fixture.FiksIOClient.Reconnect();
-        reload(TestHelpers.DefaultFiksIOSettings);
-        Assert.Same(original.Object, fixture.FiksIOClient.GetUnderlyingFiksIOClient());
-
-        reload(TestHelpers.DefaultFiksIOSettings with { IntegrationPassword = "rotated" });
-        Assert.Same(replacement.Object, fixture.FiksIOClient.GetUnderlyingFiksIOClient());
-        original.Verify(x => x.DisposeAsync(), Times.Once);
-        replacement.Verify(x => x.DisposeAsync(), Times.Never);
-        Assert.Equal(2, fixture.FiksIOClientFactoryMock.Invocations.Count);
-    }
-
-    private static TestFixture CreateWithReloadableSettings(out Action<FiksIOSettings> reload, RealFiksIO api)
-    {
-        var settings = TestHelpers.DefaultFiksIOSettings;
-        Action<FiksIOSettings, string?>? onChange = null;
-        var options = new Mock<IOptionsMonitor<FiksIOSettings>>();
-        options.Setup(x => x.CurrentValue).Returns(() => settings);
-        options
-            .Setup(x => x.OnChange(It.IsAny<Action<FiksIOSettings, string?>>()))
-            .Callback((Action<FiksIOSettings, string?> callback) => onChange = callback);
-        reload = value =>
-        {
-            settings = value;
-            onChange!(value, null);
-        };
-        return api.CreateFixture(services => services.AddSingleton(options.Object));
     }
 
     [Fact]

@@ -13,14 +13,15 @@ public interface IFiksIOClient : IAsyncDisposable
     IFiksIOAccountSettings AccountSettings { get; }
 
     /// <summary>
-    /// The default client returns false until it connects with the current settings, including after a failed reload.
+    /// The default client returns false until it connects with the current settings.
     /// It also returns false if the connection closes, the broker cancels the consumer, or an acknowledgement
     /// or rejection fails. A healthy connection alone does not mean a listener is registered.
     /// </summary>
     Task<bool> IsHealthy();
 
     /// <summary>
-    /// Forces a reconnection to Fiks IO.
+    /// Reconnects to Fiks IO using the current settings. Existing subscriptions keep their previous
+    /// settings until reconnecting. Fiks Arkiv checks for changes every 15 seconds while connected.
     /// </summary>
     Task Reconnect();
 

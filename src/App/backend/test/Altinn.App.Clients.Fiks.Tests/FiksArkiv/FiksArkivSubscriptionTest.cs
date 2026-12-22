@@ -128,6 +128,34 @@ public class FiksArkivSubscriptionTest : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Monitor_RetriesChangedSettingsUntilItCanReplaceTheOpenSubscription()
+    {
+        await Subscriber.StartAsync(CancellationToken.None);
+        await _time.ExpectDelay(15);
+        _fixture.ReloadFiksIOSettings(TestHelpers.DefaultFiksIOSettings);
+        _time.Advance(TimeSpan.FromSeconds(15));
+        await _time.ExpectDelay(15);
+
+        _failCreation = true;
+        _fixture.ReloadFiksIOSettings(TestHelpers.DefaultFiksIOSettings with { IntegrationPassword = "rotated" });
+        Assert.Single(_fixture.FiksIOClientFactoryMock.Invocations);
+
+        _time.Advance(TimeSpan.FromSeconds(15));
+        await _time.ExpectDelay(5);
+        _client.Verify(x => x.DisposeAsync(), Times.Never);
+
+        _failCreation = false;
+        _time.Advance(TimeSpan.FromSeconds(5));
+        await _time.ExpectDelay(15);
+        Assert.Equal(2, _subscriptions.Count);
+        var configuration = Assert.IsType<FiksIOConfiguration>(
+            _fixture.FiksIOClientFactoryMock.Invocations[^1].Arguments[0]
+        );
+        Assert.Equal("rotated", configuration.IntegrasjonConfiguration.IntegrasjonPassord);
+        Assert.True(await _fixture.FiksIOClient.IsHealthy());
+    }
+
+    [Fact]
     public async Task Monitor_FailedReconnectRetriesAfterBackoff()
     {
         await Subscriber.StartAsync(CancellationToken.None);
