@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { MockedFunction } from 'vitest';
-import { screen } from '@testing-library/react';
-import type { UseMutationResult } from '@tanstack/react-query';
+import { screen, waitFor } from '@testing-library/react';
+import type { UseMutationResult, QueryClient } from '@tanstack/react-query';
 import { SetupTabInputFields } from './SetupTabInputFields';
 import type { SetupTabInputFieldsProps } from './SetupTabInputFields';
 import { createQueryClientMock } from 'app-shared/mocks/queryClientMock';
@@ -178,9 +178,14 @@ describe('SetupTabInputFields', () => {
   });
 
   it('does not show the "showFullNationalIdentityNumber" switch when the app version cannot be read', async () => {
-    const getAppVersion = vi.fn(() => Promise.reject(new Error('No app version')));
-    renderSetupTabInputFields({ queries: { getAppVersion } });
-    await vi.waitFor(() => expect(getAppVersion).toHaveBeenCalled());
+    const queryClient = createQueryClientMock();
+    renderSetupTabInputFields({
+      queries: { getAppVersion: () => Promise.reject(new Error('No app version')) },
+      queryClient,
+    });
+    await waitFor(() =>
+      expect(queryClient.getQueryState([QueryKey.AppVersion, org, app])?.status).toBe('error'),
+    );
     expect(
       screen.queryByLabelText(
         textMock('app_settings.setup_tab_switch_showFullNationalIdentityNumber'),
@@ -253,11 +258,11 @@ type Props = {
   componentProps?: Partial<SetupTabInputFieldsProps>;
   queries?: Partial<ServicesContextProps>;
   appVersion?: AppVersion;
+  queryClient?: QueryClient;
 };
 
 const renderSetupTabInputFields = (props: Partial<Props> = {}) => {
-  const { componentProps, queries, appVersion } = props;
-  const queryClient = createQueryClientMock();
+  const { componentProps, queries, appVersion, queryClient = createQueryClientMock() } = props;
   if (appVersion) {
     queryClient.setQueryData([QueryKey.AppVersion, org, app], appVersion);
   }
