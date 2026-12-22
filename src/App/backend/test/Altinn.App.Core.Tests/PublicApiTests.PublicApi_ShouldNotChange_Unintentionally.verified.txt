@@ -5145,6 +5145,7 @@ namespace Altinn.App.Core.Models.Validation
         public string Message { get; set; }
         public bool Valid { get; set; }
         public System.Collections.Generic.List<Altinn.Platform.Register.Models.Party> ValidParties { get; set; }
+        public override string ToString() { }
     }
     public class RawExpressionValidation
     {
