@@ -82,7 +82,7 @@ public class WorkflowEngineCallbackController : ControllerBase
         {
             _logger.LogError(
                 "State blob is missing from the payload of workflow command {altinn.process.callback.command} for instance {altinn.instance.owner.party.id}/{altinn.instance.guid}",
-                commandKey,
+                LogSanitizer.Sanitize(commandKey),
                 instanceId.InstanceOwnerPartyId,
                 instanceId.InstanceGuid
             );
@@ -98,7 +98,7 @@ public class WorkflowEngineCallbackController : ControllerBase
         {
             _logger.LogError(
                 "Step ID is missing from the payload of workflow command {altinn.process.callback.command} for instance {altinn.instance.owner.party.id}/{altinn.instance.guid}",
-                commandKey,
+                LogSanitizer.Sanitize(commandKey),
                 instanceId.InstanceOwnerPartyId,
                 instanceId.InstanceGuid
             );
@@ -128,7 +128,7 @@ public class WorkflowEngineCallbackController : ControllerBase
                 _logger.LogError(
                     e,
                     "Failed to decrypt the payload of workflow command {altinn.process.callback.command} for instance {altinn.instance.owner.party.id}/{altinn.instance.guid}",
-                    commandKey,
+                    LogSanitizer.Sanitize(commandKey),
                     instanceId.InstanceOwnerPartyId,
                     instanceId.InstanceGuid
                 );
