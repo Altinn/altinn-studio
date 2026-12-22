@@ -14,7 +14,7 @@ namespace Altinn.App.Api.Controllers;
 /// </summary>
 [Authorize]
 [ApiController]
-public class ValidateController : ControllerBase
+internal class ValidateController : ControllerBase
 {
     private readonly IInstanceClientWithStorageMetadata _instanceClientWithStorageMetadata;
     private readonly InstanceDataUnitOfWorkInitializer _instanceDataUnitOfWorkInitializer;
@@ -104,10 +104,21 @@ public class ValidateController : ControllerBase
         }
         catch (PlatformHttpException exception)
         {
+            if ((int)exception.Response.StatusCode >= StatusCodes.Status500InternalServerError)
+            {
+                HttpContext
+                    ?.RequestServices.GetService<ILogger<ValidateController>>()
+                    ?.LogError(
+                        exception,
+                        "Validation request failed with status {http.response.status_code}",
+                        (int)exception.Response.StatusCode
+                    );
+            }
+
             return Problem(
                 statusCode: (int)exception.Response.StatusCode,
                 title: "Something went wrong.",
-                detail: exception.Message
+                detail: exception.ClientDetail
             );
         }
     }

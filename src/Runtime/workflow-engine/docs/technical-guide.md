@@ -1059,17 +1059,16 @@ exceeds `MaxMailboxPayloadSize`, and `429 Too Many Requests` that the log has re
 
 ## Health checks
 
-`/api/v1/health` runs every check. `/api/v1/health/ready` runs the checks tagged `ready`, which report the engine's
-status, and `/api/v1/health/live` answers `200` while the process runs. The versionless `/health`, `/health/ready` and
-`/health/live` redirect to them with `301`. Never point a probe at those: a probe counts a `3xx` as a pass, and the
-redirect never runs the readiness check.
+`/health` runs every check. `/health/ready` runs the checks tagged `ready`, which report the engine's status, and
+`/health/live` answers `200` while the process runs. `/api/v1/health`, `/api/v1/health/ready` and `/api/v1/health/live`
+answer the same, for the studioctl versions that still probe them.
 
 The Engine check is degraded while the engine's queue is full or the database is unavailable
 (`HealthStatusExtensions.ToHealthLevel`), and healthy otherwise. The response includes worker, connection and queue
 counts. Probes are left out of the HTTP request metrics and the traces.
 
 The gauge `altinn.workflow_engine.health.status` reports the Engine check's level: 0 healthy, 1 degraded. The endpoints
-can still answer Unhealthy through the Database check: in a database outage the gauge reads 1 while `/api/v1/health`
+can still answer Unhealthy through the Database check: in a database outage the gauge reads 1 while `/health`
 answers Unhealthy. The engine notices an outage when its own fetch of work fails: at once if the database refuses
 connections, and only after the fetch times out if it stops answering. `altinn.workflow_engine.health.reason` says why
 the engine is degraded, with one series for `queue_full` and one for `database_unavailable`, at 1 while it holds and 0

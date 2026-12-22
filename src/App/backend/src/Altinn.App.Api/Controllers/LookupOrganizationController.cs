@@ -16,7 +16,7 @@ namespace Altinn.App.Api.Controllers;
 [Produces(MediaTypeNames.Application.Json)]
 [Consumes(MediaTypeNames.Application.Json)]
 [Route("{org}/{app}/api/v1/lookup/organisation")]
-public class LookupOrganizationController : ControllerBase
+internal class LookupOrganizationController : ControllerBase
 {
     private readonly IOrganizationClient _organizationClient;
     private readonly ILogger<LookupOrganizationController> _logger;

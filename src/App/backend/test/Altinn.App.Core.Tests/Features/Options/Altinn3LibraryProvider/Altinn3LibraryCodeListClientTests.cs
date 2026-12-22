@@ -27,7 +27,7 @@ public class Altinn3LibraryCodeListClientTests
     }
 
     [Fact]
-    public async Task Altinn3LibraryCodeListClient_UnexpectedResponseCode_ShouldThrowAndLogError()
+    public async Task Altinn3LibraryCodeListClient_UnexpectedResponseCode_ShouldThrowWithoutLogging()
     {
         // Arrange
         const string org = "ttd";
@@ -46,14 +46,8 @@ public class Altinn3LibraryCodeListClientTests
             fixture.Altinn3LibraryCodeListApiClient().GetAltinn3LibraryCodeList(org, codeListId, version)
         );
 
-        // Assert
-        var latestRecord = fakeLogger.LatestRecord;
-        Assert.NotNull(latestRecord);
-        Assert.Equal(LogLevel.Error, latestRecord.Level);
-        Assert.Equal(
-            $"Exception thrown in GetAltinn3LibraryCodeLists. Code list id: {codeListId}, Version: {version}, Org: {org}",
-            latestRecord.Message
-        );
+        // Assert - the caller that handles the exception logs it
+        Assert.Empty(fakeLogger.Collector.GetSnapshot());
         Assert.Equal($"Unexpected response from Altinn3Library. Status code: {expectedStatusCode}", result.Message);
     }
 

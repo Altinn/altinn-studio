@@ -79,4 +79,14 @@ public class ListExtensionsTests
         // Assert
         Assert.Equal(expectedFilenames, payloads.Select(p => p.Payload.Filename));
     }
+
+    [Fact]
+    public void EnsureUniqueFilenames_WithAReservedName_RenamesTheDocumentThatTakesIt()
+    {
+        var payloads = GetPayloads("Arkivmelding.xml", "other.pdf");
+
+        payloads.EnsureUniqueFilenames(reservedFilenames: ["arkivmelding.xml"]);
+
+        Assert.Equal(["Arkivmelding(1).xml", "other.pdf"], payloads.Select(p => p.Payload.Filename));
+    }
 }

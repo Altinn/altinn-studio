@@ -368,7 +368,7 @@ sealed class FormsDataModelSchemaDocument : IAppDocument
         {
             if (segment[i] == '[')
             {
-                int close = segment.IndexOf(']', i + 1);
+                int close = segment.IndexOf(']', i + 1, StringComparison.Ordinal);
                 if (close > i + 1 && AllDigits(segment, i + 1, close))
                 {
                     i = close + 1;

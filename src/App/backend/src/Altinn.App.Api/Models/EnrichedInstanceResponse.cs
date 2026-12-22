@@ -10,7 +10,7 @@ namespace Altinn.App.Api.Models;
 /// Represents an instance response with enriched process state including authorized actions,
 /// read/write access, element types, and process task metadata.
 /// </summary>
-public sealed class EnrichedInstanceResponse
+internal sealed class EnrichedInstanceResponse
 {
     /// <summary>
     /// The unique id of the instance {instanceOwnerId}/{instanceGuid}.

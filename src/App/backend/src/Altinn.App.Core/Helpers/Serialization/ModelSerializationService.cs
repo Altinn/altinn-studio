@@ -157,7 +157,6 @@ public sealed class ModelSerializationService
             {
                 // XML deserialization can throw a variety of exceptions,
                 // all of which should result in a 400 response
-                // The actual exception is logged by the DeserializeXml method
                 var message = e.InnerException is null ? e.Message : $"{e.Message} {e.InnerException.Message}";
                 return new ProblemDetails()
                 {
@@ -207,16 +206,8 @@ public sealed class ModelSerializationService
     public object DeserializeJson(ReadOnlySpan<byte> data, Type modelType)
     {
         using var activity = _telemetry?.StartDeserializeFromJsonActivity(modelType);
-        try
-        {
-            return JsonSerializer.Deserialize(data.RemoveBom(), modelType, _jsonSerializerOptions)
-                ?? throw new JsonException("Json deserialization returned null");
-        }
-        catch (Exception ex)
-        {
-            activity?.AddException(ex);
-            throw;
-        }
+        return JsonSerializer.Deserialize(data.RemoveBom(), modelType, _jsonSerializerOptions)
+            ?? throw new JsonException("Json deserialization returned null");
     }
 
     /// <summary>
@@ -225,36 +216,28 @@ public sealed class ModelSerializationService
     public object DeserializeXml(ReadOnlySpan<byte> data, Type modelType)
     {
         using var activity = _telemetry?.StartDeserializeFromXmlActivity(modelType);
+        // convert to UTF16 string as it seems to be preferred by the XmlTextReader
+        // and aligns with previous implementation
+        string streamContent = Encoding.UTF8.GetString(data.RemoveBom());
+        if (string.IsNullOrWhiteSpace(streamContent))
+        {
+            throw new ArgumentException("No XML content read from stream");
+        }
         try
         {
-            // convert to UTF16 string as it seems to be preferred by the XmlTextReader
-            // and aligns with previous implementation
-            string streamContent = Encoding.UTF8.GetString(data.RemoveBom());
-            if (string.IsNullOrWhiteSpace(streamContent))
-            {
-                throw new ArgumentException("No XML content read from stream");
-            }
-            try
-            {
-                using XmlTextReader xmlTextReader = new XmlTextReader(new StringReader(streamContent));
-                XmlSerializer serializer = _xmlSerializer.GetSerializer(modelType);
+            using XmlTextReader xmlTextReader = new XmlTextReader(new StringReader(streamContent));
+            XmlSerializer serializer = _xmlSerializer.GetSerializer(modelType);
 
-                return serializer.Deserialize(xmlTextReader)
-                    ?? throw new InvalidOperationException("Deserialization returned null");
-            }
-            catch (InvalidOperationException)
-            {
-                using XmlTextReader xmlTextReader = new XmlTextReader(new StringReader(streamContent));
-                XmlSerializer serializer = _xmlSerializer.GetSerializerIgnoreNamespace(modelType);
-
-                return serializer.Deserialize(xmlTextReader)
-                    ?? throw new InvalidOperationException("Deserialization returned null");
-            }
+            return serializer.Deserialize(xmlTextReader)
+                ?? throw new InvalidOperationException("Deserialization returned null");
         }
-        catch (Exception ex)
+        catch (InvalidOperationException)
         {
-            activity?.AddException(ex);
-            throw;
+            using XmlTextReader xmlTextReader = new XmlTextReader(new StringReader(streamContent));
+            XmlSerializer serializer = _xmlSerializer.GetSerializerIgnoreNamespace(modelType);
+
+            return serializer.Deserialize(xmlTextReader)
+                ?? throw new InvalidOperationException("Deserialization returned null");
         }
     }
 

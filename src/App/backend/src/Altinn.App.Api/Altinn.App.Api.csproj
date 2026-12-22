@@ -23,9 +23,6 @@
     <PackageReference Include="JsonPatch.Net"/>
     <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol"/>
     <PackageReference Include="OpenTelemetry.Extensions.Hosting"/>
-    <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore"/>
-    <PackageReference Include="OpenTelemetry.Instrumentation.Http"/>
-    <PackageReference Include="OpenTelemetry.Instrumentation.Runtime"/>
     <PackageReference Include="Swashbuckle.AspNetCore"/>
     <PackageReference Include="Microsoft.OpenApi"/>
   </ItemGroup>
@@ -75,6 +72,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="$(AssemblyName).Tests" />
     <InternalsVisibleTo Include="Altinn.App.Benchmarks" />
+    <InternalsVisibleTo Include="Altinn.App.Integration.Tests" />
     <InternalsVisibleTo Include="Altinn.App.Tests.Common" />
     <InternalsVisibleTo Include="DynamicProxyGenAssembly2" />
     <InternalsVisibleTo Include="Altinn.Application.For.IntegrationTesting" />

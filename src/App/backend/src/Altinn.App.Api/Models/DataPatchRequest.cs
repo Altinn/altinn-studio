@@ -6,7 +6,7 @@ namespace Altinn.App.Api.Models;
 /// <summary>
 /// Represents the request to patch data on the <see cref="DataController"/>.
 /// </summary>
-public class DataPatchRequest
+internal class DataPatchRequest
 {
     /// <summary>
     /// The JSON Patch (RFC 6902) to apply to the data element, as an ordered list of operations.

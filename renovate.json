@@ -471,7 +471,8 @@
         "src/Runtime/localtest/**",
         "src/App/backend/**",
         "src/App/fileanalyzers/**",
-        "src/App/codelists/**"
+        "src/App/codelists/**",
+        "src/common/dotnet/Altinn.Studio.Common.Telemetry/**"
       ],
       "dependencyDashboardApproval": true
     },

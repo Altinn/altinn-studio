@@ -5,7 +5,7 @@ namespace Altinn.App.Api.Models;
 /// <summary>
 /// Request model for user action
 /// </summary>
-public class UserActionRequest
+internal class UserActionRequest
 {
     /// <summary>
     /// Action performed

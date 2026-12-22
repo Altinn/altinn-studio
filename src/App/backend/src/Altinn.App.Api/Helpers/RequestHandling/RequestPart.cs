@@ -3,7 +3,7 @@ namespace Altinn.App.Api.Helpers.RequestHandling;
 /// <summary>
 /// A helper to organize the parts in a multipart
 /// </summary>
-public class RequestPart
+internal class RequestPart
 {
     /// <summary>
     /// The stream to access this part.

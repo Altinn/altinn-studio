@@ -66,7 +66,7 @@ internal sealed class ExplicitProblemDetailsResponseOperationFilter : IOperation
         content.Clear();
         foreach (string contentType in responseMetadata.ContentTypes)
         {
-            content[contentType] = new() { Schema = schema };
+            content[contentType] = new OpenApiMediaType { Schema = schema };
         }
     }
 
@@ -106,10 +106,10 @@ internal sealed class ActionsPerformConflictResponseOperationFilter : IOperation
             conflictResponse.Content
             ?? throw new InvalidOperationException("Actions.Perform 409 response has no content.");
         content.Clear();
-        content["text/plain"] = new() { Schema = new OpenApiSchema { Type = JsonSchemaType.String } };
-        content["application/problem+json"] = new() { Schema = problemDetailsSchema };
-        content["application/json"] = new() { Schema = jsonResponseSchema };
-        content["text/json"] = new() { Schema = jsonResponseSchema };
+        content["text/plain"] = new OpenApiMediaType { Schema = new OpenApiSchema { Type = JsonSchemaType.String } };
+        content["application/problem+json"] = new OpenApiMediaType { Schema = problemDetailsSchema };
+        content["application/json"] = new OpenApiMediaType { Schema = jsonResponseSchema };
+        content["text/json"] = new OpenApiMediaType { Schema = jsonResponseSchema };
     }
 }
 

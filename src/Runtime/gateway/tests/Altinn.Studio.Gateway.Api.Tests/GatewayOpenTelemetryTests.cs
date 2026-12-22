@@ -11,7 +11,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using OpenTelemetry;
-using OpenTelemetry.Instrumentation.AspNetCore;
 using OpenTelemetry.Logs;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
@@ -37,23 +36,19 @@ public sealed class GatewayOpenTelemetryTests : IDisposable
 
     public void Dispose() => ((IDisposable)_app).Dispose();
 
+    // The kubelet's probes under /health are left out by the shared setup.
     [Theory]
-    [InlineData("/health/live", false)]
-    [InlineData("/health/ready", false)]
     [InlineData("/runtime/gateway/api/v1/health", false)]
     [InlineData("/runtime/gateway/api/v1/deploy/apps/my-app/staging", true)]
     [InlineData("/api/v1/flux/webhook", true)]
     public void Traces_LeaveOutHealthChecks(string path, bool traced)
     {
-        var filter = _app
-            .Services.GetRequiredService<IOptionsMonitor<AspNetCoreTraceInstrumentationOptions>>()
-            .Get(Options.DefaultName)
-            .Filter;
+        var exclude = OpenTelemetryExtensions.TelemetryOptions.ExcludeRequestFromTraces;
         var context = new DefaultHttpContext();
         context.Request.Path = path;
 
-        Assert.NotNull(filter);
-        Assert.Equal(traced, filter(context));
+        Assert.NotNull(exclude);
+        Assert.Equal(traced, !exclude(context.Request));
     }
 
     [Fact]
@@ -74,7 +69,7 @@ public sealed class GatewayOpenTelemetryTests : IDisposable
         var resource = _app.Services.GetRequiredService<TracerProvider>().GetResource();
         var attributes = resource.Attributes.ToDictionary(attribute => attribute.Key, attribute => attribute.Value);
 
-        Assert.Equal(Workload.InstanceId, attributes["service.instance.id"]);
+        Assert.True(Guid.TryParse(attributes["service.instance.id"] as string, out _));
         // The project's InformationalVersion, which the image build replaces with BUILD_VERSION.
         Assert.Equal("dev", attributes["service.version"]);
     }
@@ -107,10 +102,7 @@ public sealed class GatewayOpenTelemetryTests : IDisposable
     [Fact]
     public void RequestAttributes_ComeFromTheRouteAndTheQueryWhenTheSpanEnds()
     {
-        var enrich = _app
-            .Services.GetRequiredService<IOptionsMonitor<AspNetCoreTraceInstrumentationOptions>>()
-            .Get(Options.DefaultName)
-            .EnrichWithHttpResponse;
+        var enrich = OpenTelemetryExtensions.TelemetryOptions.EnrichRequestSpan;
         using var span = new Activity("request");
         span.Start();
         var context = new DefaultHttpContext();
@@ -120,7 +112,7 @@ public sealed class GatewayOpenTelemetryTests : IDisposable
         context.Response.StatusCode = StatusCodes.Status401Unauthorized;
 
         Assert.NotNull(enrich);
-        enrich(span, context.Response);
+        enrich(span, context);
 
         Assert.Equal("my-app", span.GetTagItem(AltinnAttributes.App));
         Assert.Equal("staging", span.GetTagItem(ServiceTelemetry.Attributes.OriginEnvironment));

@@ -68,7 +68,10 @@ internal sealed class PdfServiceTask : IPdfServiceTask
         IInstanceDataMutator dataMutator = context.InstanceDataMutator;
         string taskId = dataMutator.Instance.Process.CurrentTask.ElementId;
 
-        _logger.LogDebug("Calling PdfService for PDF Service Task {TaskId}.", LogSanitizer.Sanitize(taskId));
+        _logger.LogDebug(
+            "Calling PdfService for PDF Service Task {altinn.process.task.id}.",
+            LogSanitizer.Sanitize(taskId)
+        );
 
         ValidAltinnPdfConfiguration config = GetValidAltinnPdfConfiguration(taskId);
 
@@ -97,7 +100,7 @@ internal sealed class PdfServiceTask : IPdfServiceTask
         );
 
         _logger.LogDebug(
-            "Successfully called PdfService for PDF Service Task {TaskId}.",
+            "Successfully called PdfService for PDF Service Task {altinn.process.task.id}.",
             LogSanitizer.Sanitize(taskId)
         );
 

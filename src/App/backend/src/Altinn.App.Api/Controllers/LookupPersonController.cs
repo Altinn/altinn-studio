@@ -18,7 +18,7 @@ namespace Altinn.App.Api.Controllers;
 [Produces(MediaTypeNames.Application.Json)]
 [Consumes(MediaTypeNames.Application.Json)]
 [Route("{org}/{app}/api/v1/lookup/person")]
-public class LookupPersonController : ControllerBase
+internal class LookupPersonController : ControllerBase
 {
     private readonly IPersonClient _personClient;
     private readonly ILogger<LookupPersonController> _logger;
@@ -96,10 +96,11 @@ public class LookupPersonController : ControllerBase
                     Status = StatusCodes.Status429TooManyRequests,
                 };
             }
+            _logger.LogError(e, "Error when calling the Person Register Api.");
             return new ProblemDetails
             {
                 Title = "Error when calling register",
-                Detail = e.Message,
+                Detail = e.ClientDetail,
                 Status = StatusCodes.Status500InternalServerError,
             };
         }

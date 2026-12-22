@@ -39,6 +39,11 @@ public class ProcessChangeResult
     /// </summary>
     public ProcessErrorType? ErrorType { get; init; }
 
+    // ProcessController.GetResultForError returns 500 for every error type it doesn't map to a 4xx.
+    internal bool IsServerError =>
+        !Success
+        && ErrorType is not (ProcessErrorType.Conflict or ProcessErrorType.Unauthorized or ProcessErrorType.BadRequest);
+
     /// <summary>
     /// Gets or sets the process state change if the process change was successful
     /// </summary>

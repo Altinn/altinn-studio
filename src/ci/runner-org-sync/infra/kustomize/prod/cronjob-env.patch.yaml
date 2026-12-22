@@ -14,5 +14,3 @@ spec:
                   value: "true"
                 - name: RUNNER_ORG_SYNC_KEYVAULT_NAME
                   value: "altinn-studio-prod-kv"
-                - name: OTEL_RESOURCE_ATTRIBUTES
-                  value: "service.namespace=studio-runners,deployment.environment=prod"

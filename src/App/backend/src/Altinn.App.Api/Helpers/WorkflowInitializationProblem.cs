@@ -16,7 +16,6 @@ internal static class WorkflowInitializationProblem
     public static ObjectResult Create(
         ILogger logger,
         Exception exception,
-        string message,
         WorkflowInitializationState state,
         Instance? instance,
         WorkflowRecommendedAction recommendedAction,
@@ -31,9 +30,18 @@ internal static class WorkflowInitializationProblem
         int statusCode = StatusCodes.Status500InternalServerError
     )
     {
-        logger.LogError(exception, message);
-
         InstanceIdentifier? identifier = instance?.Id is null ? null : new InstanceIdentifier(instance);
+
+        const string Message =
+            "The initial workflow of instance {altinn.instance.owner.party.id}/{altinn.instance.guid} failed";
+        if (statusCode >= StatusCodes.Status500InternalServerError)
+        {
+            logger.LogError(exception, Message, identifier?.InstanceOwnerPartyId, identifier?.InstanceGuid);
+        }
+        else
+        {
+            logger.LogWarning(exception, Message, identifier?.InstanceOwnerPartyId, identifier?.InstanceGuid);
+        }
 
         var problem = new WorkflowInitializationProblemDetails
         {

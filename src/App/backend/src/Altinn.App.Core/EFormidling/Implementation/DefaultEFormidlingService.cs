@@ -99,6 +99,7 @@ internal sealed class DefaultEFormidlingService : IEFormidlingService
         }
 
         Instance instance = dataAccessor.Instance;
+        InstanceIdentifier instanceIdentifier = new(instance);
         string instanceGuid = instance.Id.Split("/")[1];
 
         StandardBusinessDocument sbd = await ConstructStandardBusinessDocument(
@@ -133,8 +134,9 @@ internal sealed class DefaultEFormidlingService : IEFormidlingService
             if (EFormidlingStatusReader.HasLeftOutbox(statuses))
             {
                 _logger.LogInformation(
-                    "eFormidling message {MessageId} already exists and has been sent; treating as an idempotent retry.",
-                    instanceGuid
+                    "eFormidling message for instance {altinn.instance.owner.party.id}/{altinn.instance.guid} already exists and has been sent; treating as an idempotent retry.",
+                    instanceIdentifier.InstanceOwnerPartyId,
+                    instanceIdentifier.InstanceGuid
                 );
                 return;
             }
@@ -142,8 +144,9 @@ internal sealed class DefaultEFormidlingService : IEFormidlingService
             ThrowIfMessageFailed(statuses, instanceGuid);
 
             _logger.LogInformation(
-                "eFormidling message {MessageId} already exists but has not been sent; resuming attachment upload and send.",
-                instanceGuid
+                "eFormidling message for instance {altinn.instance.owner.party.id}/{altinn.instance.guid} already exists but has not been sent; resuming attachment upload and send.",
+                instanceIdentifier.InstanceOwnerPartyId,
+                instanceIdentifier.InstanceGuid
             );
             resumingExistingMessage = true;
         }
@@ -160,9 +163,9 @@ internal sealed class DefaultEFormidlingService : IEFormidlingService
             catch (PlatformHttpException e) when (resumingExistingMessage && IsDuplicateFilenameError(e))
             {
                 _logger.LogInformation(
-                    "eFormidling metadata {Filename} was already uploaded to message {MessageId} by an earlier attempt.",
-                    metadataFilename,
-                    instanceGuid
+                    "eFormidling metadata for instance {altinn.instance.owner.party.id}/{altinn.instance.guid} was already uploaded by an earlier attempt.",
+                    instanceIdentifier.InstanceOwnerPartyId,
+                    instanceIdentifier.InstanceGuid
                 );
             }
         }
@@ -175,15 +178,7 @@ internal sealed class DefaultEFormidlingService : IEFormidlingService
             cancellationToken
         );
 
-        try
-        {
-            await _eFormidlingClient.SendMessage(instanceGuid, cancellationToken);
-        }
-        catch
-        {
-            _logger.LogError("Shipment of instance {InstanceId} to Eformidling failed", instance.Id);
-            throw;
-        }
+        await _eFormidlingClient.SendMessage(instanceGuid, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -195,15 +190,17 @@ internal sealed class DefaultEFormidlingService : IEFormidlingService
     {
         ArgumentNullException.ThrowIfNull(_eFormidlingClient);
 
+        InstanceIdentifier instanceIdentifier = new(dataAccessor.Instance);
         string instanceGuid = dataAccessor.Instance.Id.Split("/")[1];
 
         Statuses statuses = await _eFormidlingClient.GetMessageStatusById(instanceGuid, cancellationToken);
         EFormidlingShipmentStatus status = EFormidlingStatusReader.Classify(statuses);
 
         _logger.LogInformation(
-            "eFormidling message {MessageId} is {State} (status '{Status}'). Reported statuses: {ReportedStatuses}.",
-            instanceGuid,
-            status.State,
+            "eFormidling message for instance {altinn.instance.owner.party.id}/{altinn.instance.guid} is {altinn.eformidling.delivery_state} with status {altinn.eformidling.status}. Reported statuses: {altinn.eformidling.reported_statuses}.",
+            instanceIdentifier.InstanceOwnerPartyId,
+            instanceIdentifier.InstanceGuid,
+            status.State.ToString().ToLowerInvariant(),
             status.Status,
             string.Join(",", statuses.Content?.Select(s => s.Status) ?? [])
         );
@@ -360,7 +357,8 @@ internal sealed class DefaultEFormidlingService : IEFormidlingService
         ApplicationMetadata applicationMetadata = _appMetadata.ApplicationMetadata;
 
         Instance instance = dataAccessor.Instance;
-        Guid instanceGuid = Guid.Parse(instance.Id.Split("/")[1]);
+        InstanceIdentifier instanceIdentifier = new(instance);
+        Guid instanceGuid = instanceIdentifier.InstanceGuid;
 
         // Keep track of already used file names to ensure they are unique. eFormidling does not allow duplicate filenames.
         HashSet<string> usedFileNames = [eformidlingMetadataFilename];
@@ -413,9 +411,10 @@ internal sealed class DefaultEFormidlingService : IEFormidlingService
             catch (PlatformHttpException e) when (resumingExistingMessage && IsDuplicateFilenameError(e))
             {
                 _logger.LogInformation(
-                    "eFormidling attachment {Filename} was already uploaded to message {MessageId} by an earlier attempt.",
-                    uniqueFileName,
-                    instanceGuid
+                    "eFormidling attachment {altinn.data.guid} of instance {altinn.instance.owner.party.id}/{altinn.instance.guid} was already uploaded by an earlier attempt.",
+                    dataElement.Id,
+                    instanceIdentifier.InstanceOwnerPartyId,
+                    instanceIdentifier.InstanceGuid
                 );
             }
         }

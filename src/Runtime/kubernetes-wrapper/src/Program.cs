@@ -4,6 +4,7 @@ using Altinn.Studio.KubernetesWrapper.Configuration;
 using Altinn.Studio.KubernetesWrapper.Hosting;
 using Altinn.Studio.KubernetesWrapper.Services.Implementation;
 using Altinn.Studio.KubernetesWrapper.Services.Interfaces;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.OpenApi;
 using Swashbuckle.AspNetCore.SwaggerGen;
@@ -53,6 +54,13 @@ static void ConfigureApp(WebApplication app)
     );
 
     app.UseCors();
+
+    // The probes, as every service answers them: liveness runs no checks, readiness the checks tagged ready, and
+    // /health every check. The shared telemetry setup keeps them out of traces and request metrics.
+    app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
+    app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = check => check.Tags.Contains("ready") });
+    app.MapHealthChecks("/health");
+
     app.MapControllers();
 }
 
@@ -86,6 +94,7 @@ static void RegisterServices(IServiceCollection services, IConfiguration configu
         });
     });
     services.AddControllers();
+    services.AddHealthChecks();
     services.AddSingleton<IKubernetesApiWrapper, KubernetesApiWrapper>();
 
     services.AddSwaggerGen(c =>

@@ -25,6 +25,19 @@ public static class ServiceCollectionExtensions
         if (services.IsConfigured<FiksIOSettings>() is false)
             services.ConfigureFiksIOClient("FiksIOSettings");
 
+        // KS uses HTTPS on port 443 for catalog lookups regardless of the configured scheme and port.
+        services
+            .AddOptions<FiksIOSettings>()
+            .Validate(
+                settings =>
+                    string.IsNullOrWhiteSpace(settings.ApiHost)
+                    || (
+                        Uri.TryCreate(settings.ApiHost, UriKind.Absolute, out var uri)
+                        && uri.Scheme == Uri.UriSchemeHttps
+                        && uri.Port == 443
+                    ),
+                "FiksIOSettings.ApiHost must use HTTPS on port 443."
+            );
         services.AddSingleton<IFiksIOClientFactory, FiksIOClientFactory>();
         services.AddSingleton<IFiksIOClient, FiksIOClient>();
 

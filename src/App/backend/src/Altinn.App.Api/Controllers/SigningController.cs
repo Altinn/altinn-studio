@@ -23,7 +23,7 @@ namespace Altinn.App.Api.Controllers;
 [ApiController]
 [ResponseCache(Duration = 0, Location = ResponseCacheLocation.None, NoStore = true)]
 [Route("{org}/{app}/instances/{instanceOwnerPartyId:int}/{instanceGuid:guid}/signing")]
-public class SigningController : ControllerBase
+internal class SigningController : ControllerBase
 {
     private readonly IInstanceClient _instanceClient;
     private readonly IInstanceClientWithStorageMetadata _instanceClientWithStorageMetadata;
@@ -91,11 +91,9 @@ public class SigningController : ControllerBase
         Instance instance = fetchedInstance.Instance;
 
         _logger.LogInformation(
-            "Getting signees state for org {Org} with instance {InstanceGuid} of app {App} for party {PartyId}",
-            org,
-            instanceGuid,
-            app,
-            instanceOwnerPartyId
+            "Getting signees state for instance {altinn.instance.owner.party.id}/{altinn.instance.guid}",
+            instanceOwnerPartyId,
+            instanceGuid
         );
 
         string? finalTaskId = taskId ?? instance.Process?.CurrentTask?.ElementId;

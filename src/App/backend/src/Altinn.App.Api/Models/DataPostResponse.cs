@@ -9,7 +9,7 @@ namespace Altinn.App.Api.Models;
 /// <summary>
 /// Response object for POST to /org/app/instances/{instanceOwnerPartyId:int}/{instanceGuid:guid}/data/{dataType}
 /// </summary>
-public class DataPostResponse
+internal class DataPostResponse
 {
     /// <summary>
     /// The Id of the created data element
@@ -39,7 +39,7 @@ public class DataPostResponse
 /// <summary>
 /// Extension of ProblemDetails to include Validation issues from the file upload.
 /// </summary>
-public class DataPostErrorResponse : ProblemDetails
+internal class DataPostErrorResponse : ProblemDetails
 {
     /// <summary>
     /// Constructor for simple initialization from upload validation issues.

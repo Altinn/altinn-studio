@@ -36,7 +36,7 @@ k6 run .k6/stress-test.js -e ITERATIONS=1000 -e VUS=25 \
 | `VUS`         | `100`                                                | Concurrent virtual users           |
 | `NAMESPACE`   | `default`                                            | Namespace path segment             |
 | `BASE_URL`    | `http://localhost:9090/api/v1/{NAMESPACE}/workflows` | Workflow engine enqueue URL        |
-| `HEALTH_URL`  | `http://localhost:9090/api/v1/health`                | Health endpoint for queue drain    |
+| `HEALTH_URL`  | `http://localhost:9090/health`                       | Health endpoint for queue drain    |
 | `WEBHOOK_URL` | `http://wiremock:8080/webhook-callback`              | Webhook URL executed by the engine |
 
 ### constant-rate.js
@@ -56,7 +56,7 @@ k6 run .k6/constant-rate.js -e RATE=500 -e MAX_VUS=1000 -e POLL_INTERVAL=5
 | `POLL_INTERVAL` | `2`                                                  | Seconds between health polls       |
 | `NAMESPACE`     | `default`                                            | Namespace path segment             |
 | `BASE_URL`      | `http://localhost:9090/api/v1/{NAMESPACE}/workflows` | Workflow engine URL                |
-| `HEALTH_URL`    | `http://localhost:9090/api/v1/health`                | Health endpoint                    |
+| `HEALTH_URL`    | `http://localhost:9090/health`                       | Health endpoint                    |
 | `WEBHOOK_URL`   | `http://wiremock:8080/webhook-callback`              | Webhook URL executed by the engine |
 
 ### perpetual-mix.js

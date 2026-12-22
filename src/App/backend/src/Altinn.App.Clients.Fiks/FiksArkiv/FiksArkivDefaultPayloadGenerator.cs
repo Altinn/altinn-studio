@@ -7,6 +7,7 @@ using Altinn.App.Core.Features;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.AppModel;
 using Altinn.App.Core.Internal.Process.Elements;
+using Altinn.App.Core.Models;
 using Altinn.Platform.Storage.Interface.Models;
 using KS.Fiks.Arkiv.Models.V1.Arkivering.Arkivmelding;
 using KS.Fiks.Arkiv.Models.V1.Kodelister;
@@ -157,11 +158,15 @@ internal sealed class FiksArkivDefaultPayloadGenerator : IFiksArkivPayloadGenera
             Regel = documentMetadata?.RuleId,
         };
 
+        var instanceIdentifier = new InstanceIdentifier(instance);
         _logger.LogInformation(
-            "Generated archive record of type {MessageType} with {DocumentCount} documents for instance {InstanceId} and task {TaskId}",
+            "Generated archive record of type {altinn.fiks.message.type} with {altinn.fiks.arkiv.documents.count} "
+                + "documents for instance {altinn.instance.owner.party.id}/{altinn.instance.guid} and task "
+                + "{altinn.process.task.id}",
             FiksArkivConstants.MessageTypes.CreateArchiveRecord,
             archiveRecord.AntallFiler,
-            instance.Id,
+            instanceIdentifier.InstanceOwnerPartyId,
+            instanceIdentifier.InstanceGuid,
             taskId
         );
 
@@ -222,11 +227,10 @@ internal sealed class FiksArkivDefaultPayloadGenerator : IFiksArkivPayloadGenera
         IInstanceDataAccessor dataAccessor
     )
     {
-        string payloadFilename = string.IsNullOrWhiteSpace(filename)
-            ? string.IsNullOrWhiteSpace(dataElement.Filename)
-                ? $"{dataElement.DataType}{dataElement.GetExtensionForContentType()}"
-                : dataElement.Filename
-            : filename;
+        string? requestedFilename = string.IsNullOrWhiteSpace(filename) ? dataElement.Filename : filename;
+        string payloadFilename =
+            requestedFilename.ToPackageFilename()
+            ?? $"{dataElement.DataType}{dataElement.GetExtensionForContentType()}";
 
         return new MessagePayloadWrapper(
             new FiksIOMessagePayload(payloadFilename, await dataAccessor.GetBinaryData(dataElement)),
