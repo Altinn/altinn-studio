@@ -41,8 +41,8 @@ public sealed record InstantiationValidationResult
 #nullable restore
 
     /// <summary>
-    /// Returns the type's name only. Results get logged, and a record's generated <c>ToString</c> would print
-    /// <see cref="Message"/>, which validators write and which can carry names.
+    /// Returns the type's full name only, as <see cref="object.ToString"/> does. Results get logged, and a record's
+    /// generated <c>ToString</c> would print <see cref="Message"/>, which validators write and which can carry names.
     /// </summary>
-    public override string ToString() => nameof(InstantiationValidationResult);
+    public override string ToString() => typeof(InstantiationValidationResult).ToString();
 }
