@@ -21,7 +21,7 @@ namespace Altinn.App.Api.Controllers;
 [AllowAnonymous]
 [ApiExplorerSettings(IgnoreApi = true)]
 [Route("{org}/{app}/api/v1/notification-webhook-listener")]
-public class NotificationCallbackController(
+internal class NotificationCallbackController(
     ILogger<NotificationCallbackController> logger,
     ICancelInstantiationNotification instantiationNotification,
     INotificationConditionCodeValidator validator,
@@ -113,7 +113,7 @@ public class NotificationCallbackController(
 /// <summary>
 /// Callback response indicating whether instantiation notifications should be sent or not
 /// </summary>
-public sealed class NotificationCallbackResponse
+internal sealed class NotificationCallbackResponse
 {
     /// <summary>
     /// True if the notification should be sent, false if it should be cancelled

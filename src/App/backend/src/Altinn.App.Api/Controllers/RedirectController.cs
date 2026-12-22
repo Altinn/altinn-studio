@@ -13,7 +13,7 @@ namespace Altinn.App.Api.Controllers;
 [AutoValidateAntiforgeryTokenIfAuthCookie]
 [Route("{org}/{app}/api/v1/redirect")]
 [ApiController]
-public class RedirectController(IReturnUrlService returnUrlService) : ControllerBase
+internal class RedirectController(IReturnUrlService returnUrlService) : ControllerBase
 {
     /// <summary>
     /// Validates URL used for redirection

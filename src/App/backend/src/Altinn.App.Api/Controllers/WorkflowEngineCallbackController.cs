@@ -24,7 +24,7 @@ namespace Altinn.App.Api.Controllers;
 [ApiController]
 [Authorize(AuthenticationSchemes = WorkflowEngineCallbackDefaults.AuthenticationScheme)]
 [Route("{org}/{app}/instances/{instanceOwnerPartyId:int}/{instanceGuid:guid}/workflow-engine-callbacks")]
-public class WorkflowEngineCallbackController : ControllerBase
+internal class WorkflowEngineCallbackController : ControllerBase
 {
     private const string CollectionKeyHeader = "Collection-Key";
     private const string ServiceOwnerDenied = "Service owner authorization denied";

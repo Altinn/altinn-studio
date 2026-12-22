@@ -13,7 +13,7 @@ namespace Altinn.App.Api.Controllers;
 /// <summary>
 /// Exposes API endpoints related to authorization
 /// </summary>
-public class AuthorizationController : Controller
+internal class AuthorizationController : Controller
 {
     private readonly IAuthorizationClient _authorization;
     private readonly GeneralSettings _settings;

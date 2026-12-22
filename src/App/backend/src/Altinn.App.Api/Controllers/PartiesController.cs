@@ -15,7 +15,7 @@ namespace Altinn.App.Api.Controllers;
 /// </summary>
 [Authorize]
 [ApiController]
-public class PartiesController : ControllerBase
+internal class PartiesController : ControllerBase
 {
     private readonly GeneralSettings _settings;
     private readonly IAuthenticationContext _authenticationContext;

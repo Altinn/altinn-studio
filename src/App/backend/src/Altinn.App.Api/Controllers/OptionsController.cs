@@ -16,7 +16,7 @@ namespace Altinn.App.Api.Controllers;
 /// </summary>
 [Route("{org}/{app}/api/options")]
 [ApiController]
-public partial class OptionsController : ControllerBase
+internal partial class OptionsController : ControllerBase
 {
     private readonly IAppOptionsService _appOptionsService;
     private readonly IAltinn3LibraryCodeListService _altinn3LibraryCodeListService;

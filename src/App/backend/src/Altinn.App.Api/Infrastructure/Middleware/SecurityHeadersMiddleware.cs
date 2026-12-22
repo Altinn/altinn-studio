@@ -11,7 +11,7 @@ namespace Altinn.App.Api.Infrastructure.Middleware;
 /// X-XSS-Protection
 /// Referrer-Policy
 /// </summary>
-public class SecurityHeadersMiddleware
+internal class SecurityHeadersMiddleware
 {
     private readonly RequestDelegate _next;
 

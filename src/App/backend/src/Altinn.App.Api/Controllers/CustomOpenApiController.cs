@@ -26,7 +26,7 @@ namespace Altinn.App.Api.Controllers;
 /// </summary>
 [ApiController]
 [ApiExplorerSettings(IgnoreApi = true)]
-public class CustomOpenApiController : Controller
+internal class CustomOpenApiController : Controller
 {
     private readonly IAppMetadata _appMetadata;
     private readonly IAppResources _appResources;

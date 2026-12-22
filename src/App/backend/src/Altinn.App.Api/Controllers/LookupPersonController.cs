@@ -18,7 +18,7 @@ namespace Altinn.App.Api.Controllers;
 [Produces(MediaTypeNames.Application.Json)]
 [Consumes(MediaTypeNames.Application.Json)]
 [Route("{org}/{app}/api/v1/lookup/person")]
-public class LookupPersonController : ControllerBase
+internal class LookupPersonController : ControllerBase
 {
     private readonly IPersonClient _personClient;
     private readonly ILogger<LookupPersonController> _logger;

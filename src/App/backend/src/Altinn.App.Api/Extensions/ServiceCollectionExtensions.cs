@@ -60,6 +60,10 @@ public static class ServiceCollectionExtensions
 
         mvcBuilder
             .AddApplicationPart(typeof(InstancesController).Assembly)
+            // First, so a provider the app has already added can still leave out a controller.
+            .ConfigureApplicationPartManager(parts =>
+                parts.FeatureProviders.Insert(0, new InternalControllerFeatureProvider())
+            )
             .AddXmlSerializerFormatters()
             .AddJsonOptions(
                 JsonSettingNames.AltinnApi,

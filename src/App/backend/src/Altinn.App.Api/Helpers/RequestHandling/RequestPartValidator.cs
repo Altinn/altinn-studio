@@ -5,7 +5,7 @@ namespace Altinn.App.Api.Helpers.RequestHandling;
 /// <summary>
 /// Represents a validator of a single <see cref="RequestPart"/> with the help of app metadata
 /// </summary>
-public class RequestPartValidator
+internal class RequestPartValidator
 {
     private readonly Application _appInfo;
 

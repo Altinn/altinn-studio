@@ -26,7 +26,7 @@ namespace Altinn.App.Api.Controllers;
 [ApiController]
 [Authorize]
 [AutoValidateAntiforgeryTokenIfAuthCookie]
-public class ProcessController : ControllerBase
+internal class ProcessController : ControllerBase
 {
     private readonly ILogger<ProcessController> _logger;
     private readonly IInstanceClient _instanceClient;

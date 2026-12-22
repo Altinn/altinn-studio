@@ -23,7 +23,7 @@ namespace Altinn.App.Api.Controllers;
 /// </summary>
 [Authorize]
 [ApiController]
-public class PdfController : ControllerBase
+internal class PdfController : ControllerBase
 {
     private readonly IInstanceClient _instanceClient;
     private readonly IPdfService _pdfService;
