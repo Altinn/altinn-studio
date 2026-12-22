@@ -47,6 +47,7 @@ internal sealed class ValidationService : IValidationService
         var language = dataAccessor.Language;
 
         using var activity = _telemetry?.StartValidateInstanceAtTaskActivity(taskId);
+        using var timer = RequestSpanSummary.Current?.TimeValidation();
 
         var validators = _validatorFactory.GetValidators(taskId);
         // Filter out validators that should be ignored or not run incrementally
@@ -93,15 +94,9 @@ internal sealed class ValidationService : IValidationService
                 await TranslateIssues(issuesWithSource, dataAccessor);
                 return KeyValuePair.Create(v.ValidationSource, issuesWithSource);
             }
-            catch (Exception e)
+            catch (Exception e) when (e is not InstanceStateConflictException)
             {
-                _logger.LogError(
-                    e,
-                    "Error while running validator {ValidatorName} for task {TaskId} on instance {InstanceId}",
-                    v.ValidationSource,
-                    taskId,
-                    dataAccessor.Instance.Id
-                );
+                // The caller logs the failure where it handles it
                 validatorActivity?.Errored(e);
                 throw;
             }
@@ -113,6 +108,7 @@ internal sealed class ValidationService : IValidationService
         // Flatten the list of lists to a single list of issues
         var issues = lists.SelectMany(x => x.Value).ToList();
         activity?.SetTag(Telemetry.InternalLabels.ValidationTotalIssueCount, issues.Count);
+        RequestSpanSummary.Current?.RecordValidation(issues.Count);
         return issues;
     }
 
@@ -131,6 +127,7 @@ internal sealed class ValidationService : IValidationService
         var language = dataAccessor.Language;
 
         using var activity = _telemetry?.StartValidateIncrementalActivity(taskId, changes);
+        using var timer = RequestSpanSummary.Current?.TimeValidation();
 
         var validators = _validatorFactory
             .GetValidators(taskId)
@@ -194,15 +191,9 @@ internal sealed class ValidationService : IValidationService
 
                 return null;
             }
-            catch (Exception e)
+            catch (Exception e) when (e is not InstanceStateConflictException)
             {
-                _logger.LogError(
-                    e,
-                    "Error while running validator {validatorName} on task {taskId} in instance {instanceId}",
-                    validator.GetType().Name,
-                    taskId,
-                    dataAccessor.Instance.Id
-                );
+                // The caller logs the failure where it handles it
                 validatorActivity?.Errored(e);
                 throw;
             }
@@ -214,6 +205,7 @@ internal sealed class ValidationService : IValidationService
 
         var errorCount = lists.Sum(k => k?.Issues.Count ?? 0);
         activity?.SetTag(Telemetry.InternalLabels.ValidationTotalIssueCount, errorCount);
+        RequestSpanSummary.Current?.RecordValidation(errorCount);
         return lists.OfType<ValidationSourcePair>().ToList();
     }
 
@@ -266,12 +258,15 @@ internal sealed class ValidationService : IValidationService
 
             if (await MapRowIndexes(cleanAccessor, layouts, issue, componentId, rowsDeleted) is { } problem)
             {
+                var (instanceOwnerPartyId, instanceGuid) = InstanceLogIds.Of(cleanAccessor.Instance);
                 _logger.LogError(
-                    "Validator {ValidationSource} returned an issue with code {Code} on instance {InstanceId} where "
-                        + "{Problem}. Its ComponentId and RowIndexes were removed.",
+                    "Validator {altinn.validator.source} returned an issue with code {altinn.validation.issue.code} on "
+                        + "instance {altinn.instance.owner.party.id}/{altinn.instance.guid} where {altinn.failure.reason}. "
+                        + "Its ComponentId and RowIndexes were removed.",
                     validator.ValidationSource,
                     issue.Code,
-                    cleanAccessor.Instance.Id,
+                    instanceOwnerPartyId,
+                    instanceGuid,
                     problem
                 );
                 issue.ComponentId = null;

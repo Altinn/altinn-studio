@@ -51,16 +51,24 @@ public abstract record ServiceTaskReplyResult
     /// A transient failure: the workflow engine runs the handler again with the same reply, with backoff.
     /// </summary>
     /// <param name="errorMessage">Human-readable error message describing the failure.</param>
-    public static ServiceTaskReplyResult FailedRetryable(string errorMessage) =>
-        ServiceTaskResult.FailedRetryable(errorMessage);
+    /// <param name="exception">
+    /// The exception behind the failure, if any. The runtime logs the failure once, with it: at error level for a
+    /// permanent failure and as a warning for a retryable one, so a handler need not log it.
+    /// </param>
+    public static ServiceTaskReplyResult FailedRetryable(string errorMessage, Exception? exception = null) =>
+        ServiceTaskResult.FailedRetryable(errorMessage, exception);
 
     /// <summary>
     /// A failure no retry fixes: the step fails and the reply address stays open, so a resume can run the
     /// handler again.
     /// </summary>
     /// <param name="errorMessage">Human-readable error message describing the failure.</param>
-    public static ServiceTaskReplyResult FailedPermanent(string errorMessage) =>
-        ServiceTaskResult.FailedPermanent(errorMessage);
+    /// <param name="exception">
+    /// The exception behind the failure, if any. The runtime logs the failure once, with it: at error level for a
+    /// permanent failure and as a warning for a retryable one, so a handler need not log it.
+    /// </param>
+    public static ServiceTaskReplyResult FailedPermanent(string errorMessage, Exception? exception = null) =>
+        ServiceTaskResult.FailedPermanent(errorMessage, exception);
 }
 
 /// <summary>

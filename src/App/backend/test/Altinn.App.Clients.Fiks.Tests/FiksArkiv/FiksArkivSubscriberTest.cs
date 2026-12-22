@@ -102,7 +102,7 @@ public class FiksArkivSubscriberTest
         fiksIOClientMock.Verify(x => x.IsHealthy(), Times.Once);
         fiksIOClientMock.Verify(x => x.Reconnect(), Times.Once);
         loggerMock.Verify(
-            TestHelpers.MatchLogEntry(LogLevel.Error, "FiksIO Client is unhealthy, reconnecting.", loggerMock.Object),
+            TestHelpers.MatchLogEntry(LogLevel.Warning, "FiksIO Client is unhealthy, reconnecting.", loggerMock.Object),
             Times.Once
         );
     }

@@ -96,7 +96,7 @@ internal sealed class XsdValidator : IValidator
             if (schema is null)
             {
                 _logger.LogWarning(
-                    "No XSD schema found for data type {DataTypeId}, skipping XSD validation",
+                    "No XSD schema found for data type {altinn.data.type}, skipping XSD validation",
                     dataType.Id
                 );
                 continue;

@@ -69,7 +69,7 @@ internal sealed class WorkflowStepOptionsValidator : IHostedService
         {
             _logger.LogWarning(
                 ex,
-                "Could not resolve {HandlerType} implementations to validate StepOptions at startup; "
+                "Could not resolve {altinn.app_lib.interface} implementations to validate StepOptions at startup; "
                     + "they will be validated when first used instead.",
                 typeof(THandler).Name
             );

@@ -8,11 +8,7 @@ internal static class ProcessTestUtils
 {
     private static readonly string TestDataPath = Path.Join("Internal", "Process", "TestData");
 
-    internal static ProcessReader SetupProcessReader(
-        string bpmnfile,
-        string? testDataPath = null,
-        TelemetrySink? telemetrySink = null
-    )
+    internal static ProcessReader SetupProcessReader(string bpmnfile, string? testDataPath = null)
     {
         if (testDataPath == null)
         {
@@ -26,6 +22,6 @@ internal static class ProcessTestUtils
             FileAccess.Read
         );
         processServiceMock.Setup(p => p.GetProcessDefinition()).Returns(s);
-        return new ProcessReader(processServiceMock.Object, telemetrySink?.Object);
+        return new ProcessReader(processServiceMock.Object);
     }
 }
