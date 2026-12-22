@@ -4,14 +4,14 @@ description: "Custom C# in an Altinn app through the Altinn.App.Core interfaces:
 ---
 
 Put the class in `App/logic/` and register it in `RegisterCustomAppServices` in `App/Program.cs`, such as
-`services.AddTransient<IDataWriteProcessor, MyProcessor>();`. The app never runs a class that is not registered, and
-nothing warns about it.
+`services.AddTransient<IDataWriteProcessor, MyProcessor>();`. The app never runs a class that is not registered, and for
+most interfaces nothing warns about it.
 
 ## Choose the interface
 
 | Job | Interface | Runs for |
 | --- | --- | --- |
-| Set data in a new instance | `IInstantiationProcessor` | every new instance |
+| Set data in a new instance | `IInstantiationProcessor` | every new form data element, also a new subform entry, so check the type of the data |
 | Refuse a new instance | `IInstantiationValidator` | every new instance |
 | Change data when the user saves | `IDataWriteProcessor` | every save |
 | Validate form data or attachments | `IFormDataValidator`, `IDataElementValidator` | `DataType` |
@@ -28,8 +28,9 @@ nothing warns about it.
 
 - Read the signature on the docs page of the interface, for the app's version. In v8 many methods end in `Async`. In v9
   they do not. On a computer with the app's NuGet packages, `Altinn.App.Core.xml` in the package has every signature.
-- v8: `IProcessExclusiveGateway` has two `FilterAsync` methods, and the class needs both. Put the logic in
-  `(List<SequenceFlow>, Instance, IInstanceDataAccessor, ProcessGatewayInformation)`, and let the other one throw.
+- v8: `IProcessExclusiveGateway` has two `FilterAsync` methods. The build asks only for the old one, but write both. Put
+  the logic in `(List<SequenceFlow>, Instance, IInstanceDataAccessor, ProcessGatewayInformation)`, and let the other one
+  throw.
 - v8: `IProcessEnd` has `Task End(Instance instance, List<InstanceEvent>? events)`.
 - v9 runs hooks and service tasks again when they fail, so a second run must do no harm.
 - Do not use `IPageOrder`, `IPdfFormatter` or `IInstanceValidator`, also when a v8 page recommends them. Hide pages with

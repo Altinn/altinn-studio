@@ -23,18 +23,12 @@ description: "Data models under App/models: the JSON schema that the C# class an
 
 - The three files have the data type's ID as their name. `classRef` is `Altinn.App.Models.<Class>.<Class>`. Two models
   cannot have the same class name.
-- Bind a new data type to its task. Also make it the default data type of the task's UI folder if the pages bind to it.
-  In v8, set `"enablePdfCreation": false` on it.
 - v9: the app and its C# code can change the data only in the tasks in `taskIds`.
 - Do not change `@xsdRootElement`, or the app can no longer read the data of existing instances.
 - When you rename or move a field, search `App/` for the old path.
 
 ## The schema
 
-- A property name has letters, digits, `_` and `-`, starts with a letter, and is not a C# keyword.
-- Use `enum`, `minLength`, `maxLength`, `pattern`, `format`, `minimum`, `maximum`, `exclusiveMinimum`,
-  `exclusiveMaximum`, `multipleOf`, `minItems` and `maxItems`. Studio ignores other keywords on a field, and cannot
-  generate from others on an object, such as `if`.
 - Leave new fields out of `required` in the schema, and set `required` on the component. The form ignores the schema's
   `required`, but the backend refuses an empty number, boolean or date-time that has it, also when the field is hidden.
 

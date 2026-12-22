@@ -25,45 +25,22 @@ They are on by default in v9. Do not add them, and do not remove a `RemoveHidden
 
 ## validation.json
 
-```json
-{
-  "$schema": "<the app's schema address>/validation/validation.schema.v1.json",
-  "validations": {
-    "Kontakt.Epost": [
-      {
-        "message": "kontakt.epost.feil-domene",
-        "severity": "error",
-        "condition": [
-          "and",
-          ["greaterThan", ["stringLength", ["dataModel", ["argv", 0]]], 0],
-          ["not", ["endsWith", ["dataModel", ["argv", 0]], "@altinn.no"]]
-        ]
-      }
-    ]
-  }
-}
-```
-
 - `condition` is `true` when the value is wrong.
 - `["argv", 0]` is the path of the field, with the row index. The backend does not have `["value"]`.
-- Make the condition `false` for an empty field, as above. `required` handles empty fields.
 - The outer function gives `true` or `false`, such as a comparison, `and`, `or` or `not`.
-- Use a field that a visible component binds as the key. Otherwise the user sees the message only after a submit.
 
 ## Messages
 
-- Add each message as a text key in every language. The app fills in `{0}` only in its own standard messages, so write
-  the name of the field or the limit in yours.
-- `errorMessage` in the data model goes in the schema object with the limit. With a `$ref`, that is the definition.
 - A hidden component is never required, so do not repeat the `hidden` condition in `required`.
-- In C#, set both `Field` and `DataElementId` on the issue. Otherwise the message does not show at the component.
+- In C#, set `Field` on the issue. An `ITaskValidator` or `IValidator` must also set `DataElementId`. Otherwise the
+  message does not show at the component.
 - A C# validator also gets the data of hidden fields.
 
 ## When the form checks
 
-`triggers` does nothing in v8 and v9. The app checks a page on "Next" only with
-`"validateOnNext": { "page": "current", "show": ["All"] }` on `NavigationButtons`, and a row of a `RepeatingGroup` only
-with `"validateOnSaveRow": ["All"]`.
+`triggers` does nothing in v8 and v9. The app checks a page on "Next" only with `"validateOnNext": { "page": "current",
+"show": ["All"] }` on `NavigationButtons`, or `validationOnNavigation` for the page, and a row of a `RepeatingGroup`
+only with `"validateOnSaveRow": ["All"]`.
 
 A C# validator runs when the form opens. If an empty form fails it, set `NoIncrementalValidation` to `true`. Otherwise
 the user sees the error before they have written anything.

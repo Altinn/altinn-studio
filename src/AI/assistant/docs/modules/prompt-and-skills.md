@@ -41,9 +41,11 @@ _A skill load. The trace lists the skill as a source for the evaluators. The cha
 
 The agent is the assistant, or a coding agent such as Claude Code on the computer of an app developer. Both have general knowledge, the files of the app, the schemas and the docs. If one of these gives the answer, leave it out of the skill, and link the docs page. If the docs lack a fact or have it wrong, the skill holds the fact until the docs are correct. A coding agent does not have the assistant's prompt and tools, so a fact that is only there also goes in the skill.
 
-Each line needs a reason: a run that failed, or a gap in the docs. To test a line, remove it, and let the agent do the task again. Test with the models that we support: the model of the assistant, and Claude Sonnet for coding agents. Do not test only with a larger model, because it needs less help.
+**Add a line when a model that we support fails without it. Remove a line only when the weakest model succeeds without it.**
 
-Where the benchmark has no task, compare the skill with the docs page. Keep a fact that the page lacks if the app fails without it, or add the fact to the page.
+The models are the model of the assistant, which is the weakest today, and Claude Sonnet for coding agents. A stronger model that succeeds does not show that the weakest model succeeds. A line that no test touches stays.
+
+To test a line, remove it, keep the docs link, and let the agent do a task that needs the line. In the pull request, name the task, the model and what went wrong. Where the benchmark has no task, compare the skill with the docs page. Keep a fact that the page lacks if the app fails without it, or add the fact to the page.
 
 ### Write a skill
 

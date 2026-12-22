@@ -9,13 +9,9 @@ description: "Options and code lists for Dropdown, RadioButtons, Checkboxes and 
 | Fixed, and used by several components | `App/options/<optionsId>.json` |
 | A public list, such as counties or countries | The package `Altinn.Codelists` |
 | In the organization's library in Studio | `"optionsId": "lib**<org>**<code list ID>**<version>"` |
-| The rows of a repeating group | `source` on the component |
+| The rows of a repeating group | `source` on the component. Its `value` is a field of the row, not `altinnRowId`, which the app deletes when the task ends. |
 | Computed, or from another system | A provider in C#. The studio-app-lib skill has the interfaces. |
 
-- A file is an array of `{ "value": "ja", "label": "<text key>" }`. Add each label in every language. The file name is
-  the `optionsId`, in the same case.
-- Give each list an ID of its own. When a file and a provider have the same ID, the app does not always use the same
-  one.
 - Options with personal data need `"secure": true` on the component and an `IInstanceAppOptionsProvider`. Everyone can
   read other options without logging in.
 - `lib**` needs no file and no code. The version is a number or `_latest`. It works in v8 from `Altinn.App.Api` 8.10.0,

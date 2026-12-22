@@ -29,12 +29,13 @@ for an ID that does not match.
 | PDF and eFormidling | Service tasks. The older `enablePdfCreation` and `eFormidling` settings still work. | Service tasks only |
 | Component names | `Header`, `OrganisationLookup`, `FileUploadWithTag` | `Heading`, `OrganizationLookup`, `FileUpload` |
 | Binding and text keys of components | `add_button`, `save_button`, `person_lookup_ssn`, `person_lookup_name`, `organisation_lookup_orgnr` | `addButton`, `saveButton`, `ssn`, `fullName`, `orgnr` |
-| Values that a component sends for its options | `"mapping": { "<path>": "<parameter>" }` | `"queryParameters": { "<parameter>": ["dataModel", "<path>"] }` |
+| Values that a component sends for its options | `"queryParameters": { "<parameter>": ["dataModel", "<path>"] }`, or the older `mapping` | `queryParameters` only |
 | Custom CSS and JavaScript | `views/Home/Index.cshtml` | `wwwroot/custom-css/` and `wwwroot/custom-js/`. With an `Index.cshtml`, the app does not work. |
 | `RuleHandler.js` | Runs, but write new logic as expressions | Does not run |
 | `$schema` | `https://altinncdn.no/toolkits/altinn-app-frontend/4/schemas/json/...` | `https://altinn.studio/designer/app-dist/<Altinn.App.Api version>/schemas/json/...` |
 
-Copy `$schema` from a file of the same kind in the app. An app with a file that breaks its schema still builds, so when
-you are done, validate each JSON file that you changed against its `$schema`.
+Copy `$schema` from a file of the same kind in the app. For `prefill.json`, it is
+`https://altinncdn.no/schemas/json/prefill/prefill.schema.v1.json` in both versions. An app with a file that breaks its
+schema still builds, so when you are done, validate each JSON file that you changed against its `$schema`.
 
 [What the upgrade to v9 changes](https://docs.altinn.studio/nb/altinn-studio/v9/new-in-v9/changes/)

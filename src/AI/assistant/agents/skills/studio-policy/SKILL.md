@@ -15,7 +15,8 @@ function, every request is denied.
   in that task. `urn:altinn:end-event` with the ID of the end event makes it apply after the process ends. Without
   either, the rule always applies.
 - **Rule**: a new `RuleId`, before `<xacml:ObligationExpressions>`. Write only `Permit` rules, without conditions and
-  XML comments. Studio's policy editor drops the others. The reason for a rule goes in its `<xacml:Description>`.
+  XML comments. Studio's policy editor drops conditions and comments, and saves a `Deny` rule as `Permit`. The reason
+  for a rule goes in its `<xacml:Description>`.
 
 ## Choose the subject
 
@@ -40,20 +41,20 @@ To move on from a task, the user needs one of these actions in that task:
 | `data`, `feedback`, `pdf`, `subformPdf`, `eFormidling`, `fiksArkiv` | `write` |
 | `confirmation` | `confirm` |
 | `signing` | `sign` or `write` |
-| `payment` | `pay` or `write` |
+| `payment` | `confirm`, and `pay` or `write`. `reject` to go back. |
 | The app's own type | An action with the name of the type, also for an `IServiceTask` in v8. For an `IServiceTask` in v9: `write` |
 
 - v9: a button with an action of its own, such as `approve`, needs that action and one from the table. `reject` alone is
   enough.
-- Rules that name tasks must also give the user `read` and `write` in the service tasks that follow, such as the PDF
-  task.
+- v8: rules that name tasks must also give the user `read` and `write` in the service tasks that follow, such as the PDF
+  task. In v9, the user needs `write` there only to start a failed task again.
 - `instantiate` must be in a rule without a task.
-- To read an instance after the process ends, the user needs `read` in a rule without a task or with the end event.
 - Keep the service owner's rule. v9 needs `read` and `write` for the service owner in a rule without a task, `complete`
   when the app confirms the instance, and `delete` with `autoDeleteOnProcessEnd`. In v8, the user who ends the process
   needs that `delete`.
-- Studio adds a rule without a subject for each payment task. It permits everyone. Ask who may pay, add them, and keep
-  the `RuleId`.
+- Studio adds a rule without a subject for each payment task. It permits everyone. Ask who may pay, add them and
+  `[org]`, and keep the `RuleId`. Without `confirm` for `[org]`, a payment is not submitted when the user closes the
+  browser after paying.
 
 ## Docs
 

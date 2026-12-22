@@ -8,7 +8,7 @@ search it and do not read it whole:
 
 - v8 apps: `/nb/altinn-studio/v8/`. v9 apps: `/nb/altinn-studio/v9/`. The English index has no v9 pages.
 - Other products have sections of their own, such as `/nb/authorization/` and `/nb/correspondence/`.
-- Paths are in English and titles in Norwegian, so try both `validation` and `validering`.
+- Most paths are in English, and titles are in Norwegian, so try both `validation` and `validering`.
 
 Take URLs from the index or from a skill. Never guess one. A URL that ends in `index.md` gives the page as Markdown, and
 the same URL without `index.md` opens the page in a browser. Give users the second one.

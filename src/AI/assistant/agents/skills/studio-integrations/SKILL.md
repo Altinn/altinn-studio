@@ -22,9 +22,10 @@ Read the docs page for the integration first. These parts are easy to get wrong:
   `altinn:serviceowner/instances.write` too, and `write` for your organization in the policy of the resource. Do not use
   `CorrespondenceAuthorisation`, which is on the v8 page.
 - Email and SMS: use `INotificationOrderClient`, in v8 from 8.11.0, and not `IEmailNotificationClient` or
-  `ISmsNotificationClient`. Set `RequestedSendTime` to `DateTime.UtcNow.AddMinutes(1)`.
+  `ISmsNotificationClient`. In v8, set `RequestedSendTime` to `DateTime.UtcNow.AddMinutes(1)`.
 - Send last in the code, after all that can fail, with an idempotency key that is the same when the code runs again. In
-  a v9 hook, use `context.StepId`. Correspondence in v8 has no such key, so a second run sends a second message.
+  a v9 hook, use `context.StepId`. `ICorrespondenceClient` in v8 has no such key, so a second run sends a second
+  message.
 
 ## Events
 
