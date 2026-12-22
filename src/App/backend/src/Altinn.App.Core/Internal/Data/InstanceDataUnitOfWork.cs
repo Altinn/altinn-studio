@@ -803,7 +803,14 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
                 CancellationToken.None
             );
         }
+        // Losing to a concurrent change is an expected outcome, answered as a conflict.
         catch (Exception e)
+            when (e
+                    is not (
+                        InstanceStateConflictException
+                        or PlatformHttpException { StatusCode: HttpStatusCode.Conflict }
+                    )
+            )
         {
             activity?.Errored(e);
             throw;
