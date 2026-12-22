@@ -46,6 +46,8 @@ public class FiksArkivSubscriptionTest : IAsyncLifetime
             services.AddSingleton(_forwarder.Object);
             services.AddSingleton(_logger.Object);
         });
+        // Generating the signing key can take longer than the timeout for the first subscription tick.
+        _ = _fixture.FiksIOClient.AsiceCertificate;
         _fixture
             .FiksIOClientFactoryMock.Setup(x =>
                 x.CreateClient(It.IsAny<FiksIOConfiguration>(), It.IsAny<IAmqpWatcher>())

@@ -55,6 +55,8 @@ internal sealed class FiksIOClient : IFiksIOClient
     private string _defaultApiHost => _env.IsProduction() ? ApiConfiguration.ProdHost : ApiConfiguration.TestHost;
     private string _defaultAmqpHost => _env.IsProduction() ? AmqpConfiguration.ProdHost : AmqpConfiguration.TestHost;
 
+    internal X509Certificate2 AsiceCertificate => _certificate.Value;
+
     public IFiksIOAccountSettings AccountSettings => _fiksIOSettings.CurrentValue;
 
     public FiksIOClient(
@@ -116,7 +118,7 @@ internal sealed class FiksIOClient : IFiksIOClient
                 scheme: api.Scheme,
                 host: api.Host,
                 port: api.Port,
-                asiceSigningConfiguration: new AsiceSigningConfiguration(_certificate.Value),
+                asiceSigningConfiguration: new AsiceSigningConfiguration(AsiceCertificate),
                 integrasjonConfiguration: new IntegrasjonConfiguration(
                     settings.IntegrationId,
                     settings.IntegrationPassword
@@ -227,7 +229,7 @@ internal sealed class FiksIOClient : IFiksIOClient
                 prefetchCount: 1
             ),
             apiConfiguration: GetApiConfiguration(fiksIOSettings),
-            asiceSigningConfiguration: new AsiceSigningConfiguration(_certificate.Value),
+            asiceSigningConfiguration: new AsiceSigningConfiguration(AsiceCertificate),
             integrasjonConfiguration: new IntegrasjonConfiguration(
                 fiksIOSettings.IntegrationId,
                 fiksIOSettings.IntegrationPassword
@@ -329,7 +331,7 @@ internal sealed class FiksIOClient : IFiksIOClient
         try
         {
             if (
-                client != _active?.Client
+                !ReferenceEquals(client, _active?.Client)
                 || deliveryLost.IsCancellationRequested
                 || _messageReceivedHandler is not { } handler
             )
