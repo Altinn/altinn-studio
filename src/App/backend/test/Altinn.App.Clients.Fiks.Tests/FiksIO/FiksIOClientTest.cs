@@ -67,8 +67,8 @@ public class FiksIOClientTest
 
     [Theory]
     [InlineData(1, "https://custom-api.fiks.test", "amqp://custom-amqp.fiks.test")]
-    [InlineData(2, "http://custom-api.fiks.test", "ignored://custom-amqp.fiks.test")]
-    [InlineData(3, "https://custom-api.fiks.test:1234", "amqp://custom-amqp.fiks.test:1234")]
+    [InlineData(2, "https://custom-api.fiks.test:443", "ignored://custom-amqp.fiks.test")]
+    [InlineData(3, "https://custom-api.fiks.test", "amqp://custom-amqp.fiks.test:1234")]
     public async Task InitialiseFiksIOClient_CallsCreateClientWithCorrectPayload_Custom(
         int testId,
         string apiHost,
@@ -225,8 +225,7 @@ public class FiksIOClientTest
     [Theory]
     [InlineData("Production", null, "https://api.fiks.ks.no")]
     [InlineData("Development", null, "https://api.fiks.test.ks.no")]
-    [InlineData("Development", "http://localhost:8081", "http://localhost:8081")]
-    [InlineData("Production", "https://custom-api.fiks.test:1234", "https://custom-api.fiks.test:1234")]
+    [InlineData("Production", "https://custom-api.fiks.test:443", "https://custom-api.fiks.test")]
     public async Task FirstSend_UsesTheConfiguredCatalogAndSendApiWithoutAmqp(
         string environment,
         string? host,

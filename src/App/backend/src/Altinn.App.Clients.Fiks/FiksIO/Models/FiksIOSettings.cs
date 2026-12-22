@@ -43,8 +43,8 @@ public sealed record FiksIOSettings : IFiksIOAccountSettings
     public required string IntegrationPassword { get; set; }
 
     /// <summary>
-    /// The API host. Usually 'https://api.fiks.test.ks.no:443' in test and 'https://api.fiks.ks.no:443' in production.
-    /// Scheme is required. Port number is optional, defaults to 443 if not specified, 80 for http.
+    /// The API host must use HTTPS on port 443. The port can be omitted.
+    /// Defaults to 'https://api.fiks.ks.no' in production and 'https://api.fiks.test.ks.no' otherwise.
     /// </summary>
     [JsonPropertyName("apiHost")]
     public string? ApiHost { get; set; }

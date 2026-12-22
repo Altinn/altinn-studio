@@ -66,11 +66,11 @@ public sealed class RealFiksIO
         var fixture = TestFixture.Create(services =>
         {
             services.AddFiksIOClient();
-            services
-                .AddHttpClient(nameof(FiksIOSender))
-                .ConfigurePrimaryHttpMessageHandler(() => new FakeFiksApi(this));
             configure?.Invoke(services);
         });
+        fixture
+            .HttpClientFactoryMock.Setup(x => x.CreateClient(nameof(FiksIOSender)))
+            .Returns(() => new HttpClient(new FakeFiksApi(this)));
         fixture
             .MaskinportenClientMock.Setup(x =>
                 x.GetAccessToken(

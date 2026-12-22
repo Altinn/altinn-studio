@@ -1,7 +1,7 @@
 ﻿{
-  "apiScheme": "http",
+  "apiScheme": "https",
   "apiHost": "custom-api.fiks.test",
-  "apiPort": 80,
+  "apiPort": 443,
   "amqpHost": "custom-amqp.fiks.test",
   "amqpPort": 5671,
   "applicationName": "altinn-studio-app-ttd-unit-testing",

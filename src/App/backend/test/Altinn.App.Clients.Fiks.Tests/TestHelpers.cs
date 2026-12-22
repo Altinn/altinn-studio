@@ -86,7 +86,7 @@ internal static class TestHelpers
             IntegrationPassword = Guid.NewGuid().ToString(),
             AccountPrivateKeyBase64 = Guid.NewGuid().ToString(),
             AmqpHost = Guid.NewGuid().ToString(),
-            ApiHost = Guid.NewGuid().ToString(),
+            ApiHost = $"https://{Guid.NewGuid()}.test",
         };
 
     public static FiksArkivSettings RandomFiksArkivSettings =>

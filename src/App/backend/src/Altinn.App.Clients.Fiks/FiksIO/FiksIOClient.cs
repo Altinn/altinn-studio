@@ -29,7 +29,7 @@ internal sealed class FiksIOClient : IFiksIOClient
     private readonly Telemetry? _telemetry;
     private readonly IFiksIOClientFactory _fiksIOClientFactory;
     private volatile Func<FiksIOReceivedMessage, Task>? _messageReceivedHandler;
-    private readonly IHttpMessageHandlerFactory _handlers;
+    private readonly IHttpClientFactory _httpClientFactory;
     private readonly FiksIOMaskinportenClient _maskinporten;
     private readonly Lazy<X509Certificate2> _certificate = new(GenerateAsiceCertificate);
     private readonly TimeProvider _timeProvider;
@@ -61,7 +61,7 @@ internal sealed class FiksIOClient : IFiksIOClient
         IAppMetadata appMetadata,
         ILogger<FiksIOClient> logger,
         IFiksIOClientFactory fiksIOClientFactory,
-        IHttpMessageHandlerFactory handlers,
+        IHttpClientFactory httpClientFactory,
         IMaskinportenClient maskinporten,
         Telemetry? telemetry = null,
         TimeProvider? timeProvider = null
@@ -72,7 +72,7 @@ internal sealed class FiksIOClient : IFiksIOClient
         _env = env;
         _logger = logger;
         _fiksIOClientFactory = fiksIOClientFactory;
-        _handlers = handlers;
+        _httpClientFactory = httpClientFactory;
         _maskinporten = new FiksIOMaskinportenClient(maskinporten);
         _telemetry = telemetry;
         _timeProvider = timeProvider ?? TimeProvider.System;
@@ -122,7 +122,7 @@ internal sealed class FiksIOClient : IFiksIOClient
                     settings.IntegrationPassword
                 )
             );
-            using var http = new HttpClient(new CatalogHandler(api, _handlers.CreateHandler(nameof(FiksIOSender))));
+            using var http = _httpClientFactory.CreateClient(nameof(FiksIOSender));
             var sender = new FiksIOSender(configuration, _maskinporten, http);
             var sent = await sender.SendWithEncryptedData(
                 request.ToMeldingRequest(settings.AccountId).ToApiModel(),
@@ -223,27 +223,8 @@ internal sealed class FiksIOClient : IFiksIOClient
         }
     }
 
-    // KS.Fiks.IO.Send.Client 2.4.1 copies only the host for catalog lookups, defaulting to HTTPS on port 443.
-    private sealed class CatalogHandler(ApiConfiguration api, HttpMessageHandler inner) : DelegatingHandler(inner)
-    {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
-        {
-            if (request.Method == HttpMethod.Get && request.RequestUri is { } uri)
-                request.RequestUri = new UriBuilder(uri) { Scheme = api.Scheme, Port = api.Port }.Uri;
-
-            return base.SendAsync(request, token);
-        }
-    }
-
-    private ApiConfiguration GetApiConfiguration(FiksIOSettings settings)
-    {
-        var uri = GetUri(settings.ApiHost);
-        return new ApiConfiguration(
-            uri?.Scheme ?? "https",
-            uri?.Host ?? _defaultApiHost,
-            uri?.Port > -1 ? uri.Port : 443
-        );
-    }
+    private ApiConfiguration GetApiConfiguration(FiksIOSettings settings) =>
+        new(Uri.UriSchemeHttps, GetUri(settings.ApiHost)?.Host ?? _defaultApiHost, 443);
 
     private async Task ReplaceClient()
     {
