@@ -408,7 +408,7 @@ func (d httpDownloader) resolveLatestStudioctlVersionFromBase(
 		}
 	}
 
-	if tag, ok := candidates.resolveTag(); ok {
+	if tag, ok := candidates.resolveTag(d.version.String()); ok {
 		return tag, nil
 	}
 
@@ -482,14 +482,19 @@ func (c *releaseCandidates) include(releases []githubRelease) {
 	}
 }
 
-func (c *releaseCandidates) resolveTag() (string, bool) {
-	if c.bestStableTag != "" {
-		return c.bestStableTag, true
+// resolveTag returns the newest stable release, or the newest prerelease when there is no stable release or running
+// is a prerelease newer than it: 1.1.0-rc.1 gets 1.1.0-rc.2 rather than 1.0.0.
+func (c *releaseCandidates) resolveTag(running string) (string, bool) {
+	if c.bestStableTag == "" {
+		return c.bestPrereleaseTag, c.bestPrereleaseTag != ""
 	}
-	if c.bestPrereleaseTag != "" {
+
+	version, ok := parseStudioctlTagVersion(toStudioctlTag(running))
+	aheadOfStable := ok && version.isPrerelease() && compareVersion(version, c.bestStable) > 0
+	if aheadOfStable && compareVersion(c.bestPrerelease, c.bestStable) > 0 {
 		return c.bestPrereleaseTag, true
 	}
-	return "", false
+	return c.bestStableTag, true
 }
 
 func (d httpDownloader) downloadUpdateBinary(
