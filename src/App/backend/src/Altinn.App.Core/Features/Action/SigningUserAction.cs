@@ -237,7 +237,7 @@ internal class SigningUserAction : IUserAction
         {
             _logger.LogWarning(
                 "Unsupported authentication type for signing on behalf of {altinn.organization.number}",
-                context.OnBehalfOf
+                LogSanitizer.Sanitize(context.OnBehalfOf)
             );
             return false;
         }
@@ -256,14 +256,14 @@ internal class SigningUserAction : IUserAction
         {
             _logger.LogInformation(
                 "User is authorized to sign on behalf of {altinn.organization.number}",
-                context.OnBehalfOf
+                LogSanitizer.Sanitize(context.OnBehalfOf)
             );
         }
         else
         {
             _logger.LogWarning(
                 "User is not authorized to sign on behalf of {altinn.organization.number}",
-                context.OnBehalfOf
+                LogSanitizer.Sanitize(context.OnBehalfOf)
             );
         }
 
