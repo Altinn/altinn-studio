@@ -96,10 +96,9 @@ internal sealed class FiksIOClient : IFiksIOClient
         // this client in.
         try
         {
-            // KS sends over HTTP even when AMQP is down. A listener cannot wait for a reconnect
-            // because retiring its connection waits for that very listener to finish.
-            var listenerClient = _listener.Value?.Client;
-            var client = listenerClient ?? await InitializeFiksIOClient(reuseOpenClient: true, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            // A listener finishes on the account that received its message, even during a settings reload.
+            var client = _listener.Value?.Client ?? await GetClientForSend(cancellationToken);
 
             var externalResult = await client.Send(
                 request.ToMeldingRequest(client.KontoId),
@@ -150,7 +149,7 @@ internal sealed class FiksIOClient : IFiksIOClient
         catch
         {
             _messageReceivedHandler = null;
-            _watcher?.Retire("the subscription failed");
+            _watcher?.Dispose();
             _watcher = null;
             throw;
         }
@@ -188,7 +187,7 @@ internal sealed class FiksIOClient : IFiksIOClient
         await _lifecycle.WaitAsync();
         try
         {
-            // A sender may already have restored the subscription since the monitor checked it.
+            // Recovery may have restored the subscription since the monitor checked it.
             if (!await IsHealthy())
                 await ReplaceClient();
         }
@@ -198,31 +197,35 @@ internal sealed class FiksIOClient : IFiksIOClient
         }
     }
 
-    // The underlying KS APIs on this path take no CancellationToken, so the token abandons the wait
-    // (WaitAsync) rather than cancelling the work: the operation runs on in the background, and the caller
-    // — a workflow-engine step whose request-abort is the token — retries against whatever it produced.
+    private Task<IExternalFiksIOClient> GetClientForSend(CancellationToken cancellationToken)
+    {
+        ObjectDisposedException.ThrowIf(_isDisposed, this);
+        // KS sends over HTTP. A closed AMQP channel only affects the subscription.
+        if (_fiksIoClient is { } client)
+            return Task.FromResult(client);
+
+        // KS cannot cancel creation. The client owns it until completion, even if the sender stops waiting.
+        return InitializeFiksIOClient(reuseExisting: true, cancellationToken).WaitAsync(cancellationToken);
+    }
+
     internal async Task<IExternalFiksIOClient> InitializeFiksIOClient(
-        bool reuseOpenClient = false,
+        bool reuseExisting = false,
         CancellationToken cancellationToken = default
     )
     {
-        ObjectDisposedException.ThrowIf(_isDisposed, this);
-        if (reuseOpenClient && _fiksIoClient is { } open && await open.IsOpenAsync().WaitAsync(cancellationToken))
-            return open;
-
         await _lifecycle.WaitAsync(cancellationToken);
         try
         {
             ObjectDisposedException.ThrowIf(_isDisposed, this);
-            // Another sender or RabbitMQ's automatic recovery may have restored the connection.
-            if (
-                reuseOpenClient
-                && _fiksIoClient is { } current
-                && await current.IsOpenAsync().WaitAsync(cancellationToken)
-            )
+            if (reuseExisting && _fiksIoClient is { } current)
                 return current;
 
-            return await ReplaceClient(cancellationToken);
+            return await ReplaceClient();
+        }
+        catch (Exception e) when (cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogWarning(e, "Fiks IO initialization failed after the sender cancelled.");
+            throw new OperationCanceledException(cancellationToken);
         }
         finally
         {
@@ -230,7 +233,7 @@ internal sealed class FiksIOClient : IFiksIOClient
         }
     }
 
-    private async Task<IExternalFiksIOClient> ReplaceClient(CancellationToken cancellationToken = default)
+    private async Task<IExternalFiksIOClient> ReplaceClient()
     {
         ObjectDisposedException.ThrowIf(_isDisposed, this);
 
@@ -268,47 +271,35 @@ internal sealed class FiksIOClient : IFiksIOClient
         // client behind on every such failure, throwing away a connection that still works because a replacement
         // could not be built.
         var watcher = new FiksIOAmqpWatcher(_logger, Reinitialize);
-        var creation = _fiksIOClientFactory.CreateClient(fiksConfiguration, watcher);
         IExternalFiksIOClient replacement;
         try
         {
-            replacement = await creation.WaitAsync(cancellationToken);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            // Creation goes on without the caller, and its client would hold an AMQP connection nobody uses.
-            watcher.Retire("the caller stopped waiting for the client");
-            _ = DisposeWhenCreated(creation);
-            throw;
+            replacement = await _fiksIOClientFactory.CreateClient(fiksConfiguration, watcher);
         }
         catch
         {
-            watcher.Retire("the client could not be created");
+            watcher.Dispose();
             throw;
         }
 
         var retired = _fiksIoClient;
         _fiksIoClient = replacement;
         _activeSettings = fiksIOSettings;
-        _watcher?.Retire(_watcher.RecoveryReason ?? "the client is reconnecting");
+        _watcher?.Dispose();
         try
         {
             if (retired is not null)
-                await RetireClient(retired).WaitAsync(cancellationToken);
+                await RetireClient(retired);
 
             if (_messageReceivedHandler is not null)
-                await SubscribeToEvents(watcher, cancellationToken);
+                await SubscribeToEvents(watcher);
 
             _watcher = watcher;
         }
-        catch (Exception e)
+        catch
         {
             // A failed subscription leaves the connection open. Keep it unhealthy so the next check retries.
-            watcher.Retire(
-                e is OperationCanceledException && cancellationToken.IsCancellationRequested
-                    ? "the caller stopped waiting for the client"
-                    : "the subscription failed"
-            );
+            watcher.Dispose();
             _watcher = null;
             throw;
         }
@@ -335,22 +326,6 @@ internal sealed class FiksIOClient : IFiksIOClient
         }
     }
 
-    private async Task DisposeWhenCreated(Task<IExternalFiksIOClient> creation)
-    {
-        try
-        {
-            await (await creation).DisposeAsync();
-        }
-        catch (Exception e)
-        {
-            _logger.LogWarning(
-                e,
-                "A Fiks IO client created after its caller gave up failed to start or to dispose: {ErrorMessage}",
-                e.Message
-            );
-        }
-    }
-
     private async Task Reinitialize(FiksIOAmqpWatcher? failed = null)
     {
         await _lifecycle.WaitAsync();
@@ -372,20 +347,18 @@ internal sealed class FiksIOClient : IFiksIOClient
         }
     }
 
-    private async Task SubscribeToEvents(FiksIOAmqpWatcher watcher, CancellationToken cancellationToken = default)
+    private async Task SubscribeToEvents(FiksIOAmqpWatcher watcher)
     {
         ObjectDisposedException.ThrowIf(_isDisposed, this);
 
         if (_fiksIoClient is { } client)
-            await client
-                .NewSubscriptionAsync(args =>
-                {
-                    // RabbitMQ queues shutdown callbacks behind this callback. KS has copied the body,
-                    // so we can release the dispatcher and serialize handlers ourselves.
-                    _ = MessageReceivedHandler(client, args, watcher);
-                    return Task.CompletedTask;
-                })
-                .WaitAsync(cancellationToken);
+            await client.NewSubscriptionAsync(args =>
+            {
+                // RabbitMQ queues shutdown callbacks behind this callback. KS has copied the body,
+                // so we can release the dispatcher and serialize handlers ourselves.
+                _ = MessageReceivedHandler(client, args, watcher);
+                return Task.CompletedTask;
+            });
     }
 
     private async Task MessageReceivedHandler(
@@ -408,7 +381,7 @@ internal sealed class FiksIOClient : IFiksIOClient
             var message = new FiksIOReceivedMessage(eventArgs, RecoverFailedSettlement)
             {
                 DeliveryLost = deliveryLost,
-                Watcher = watcher,
+                ClientRetiring = watcher.Retiring,
             };
             var scope = new ListenerScope(client);
             _listener.Value = scope;
@@ -433,7 +406,7 @@ internal sealed class FiksIOClient : IFiksIOClient
             {
                 // A failed ack may have reached RabbitMQ. A second answer can close the channel.
                 if (!deliveryLost.IsCancellationRequested)
-                    watcher.RequestRecovery("the delivery could not be settled");
+                    watcher.RequestRecovery();
             }
         }
         finally

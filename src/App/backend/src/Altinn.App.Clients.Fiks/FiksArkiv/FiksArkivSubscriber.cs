@@ -197,12 +197,10 @@ internal sealed class FiksArkivSubscriber : BackgroundService
             // before the channel closes, counting a return for that reply instead.
             if (result == Delivery.Unsettled)
             {
-                if (message.Watcher?.RetirementReason is { } reason)
-                    _logger.LogInformation(
-                        "Leaving Fiks Arkiv reply {MessageId} unsettled because {Reason}.",
-                        message.Message.MessageId,
-                        reason
-                    );
+                _logger.LogInformation(
+                    "Leaving Fiks Arkiv reply {MessageId} unsettled as the subscription stops.",
+                    message.Message.MessageId
+                );
                 return;
             }
 
@@ -248,7 +246,7 @@ internal sealed class FiksArkivSubscriber : BackgroundService
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(
             _stoppingToken,
             message.DeliveryLost,
-            message.Watcher?.Retiring ?? default
+            message.ClientRetiring
         );
         long started = _timeProvider.GetTimestamp();
         int attempt = 0;

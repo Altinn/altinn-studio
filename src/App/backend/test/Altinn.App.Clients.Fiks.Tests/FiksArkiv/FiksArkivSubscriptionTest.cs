@@ -542,9 +542,9 @@ public class FiksArkivSubscriptionTest : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData("dispose", "the client is shutting down")]
-    [InlineData("cancel", "the broker cancelled the subscription")]
-    public async Task RetiringClient_InterruptsTheRetryWaitAndLeavesTheReplyUnsettled(string trigger, string reason)
+    [InlineData("dispose")]
+    [InlineData("cancel")]
+    public async Task RetiringClient_InterruptsTheRetryWaitAndLeavesTheReplyUnsettled(string trigger)
     {
         await StartDelivery(ServiceTaskReplyForwardOutcome.EngineUnavailable);
         await _time.ExpectDelay(1);
@@ -552,7 +552,6 @@ public class FiksArkivSubscriptionTest : IAsyncLifetime
 
         _responder.VerifyNoOtherCalls();
         Assert.Single(_forwarder.Invocations);
-        VerifyLog(LogLevel.Information, reason, Times.Once());
     }
 
     [Theory]
@@ -661,7 +660,6 @@ public class FiksArkivSubscriptionTest : IAsyncLifetime
         await _time.ExpectDelay(1);
         await _fixture.FiksIOClient.Reconnect().WaitAsync(TimeSpan.FromSeconds(5));
         _responder.VerifyNoOtherCalls();
-        VerifyLog(LogLevel.Information, "the client is reconnecting", Times.Once());
 
         await Deliver(_address);
         await _time.ExpectDelay(1);

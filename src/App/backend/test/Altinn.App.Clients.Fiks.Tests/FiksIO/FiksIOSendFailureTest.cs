@@ -84,7 +84,7 @@ public class FiksIOSendFailureTest
             filenames.Select(name => new FiksIOMessagePayload(name, "content"u8.ToArray()))
         );
 
-        var ks = await fixture.FiksIOClient.InitializeFiksIOClient(reuseOpenClient: true);
+        var ks = await fixture.FiksIOClient.InitializeFiksIOClient();
         Exception? ksFailure = await Record.ExceptionAsync(() =>
             ks.Send(request.ToMeldingRequest(ks.KontoId), request.ToPayload(), CancellationToken.None)
         );

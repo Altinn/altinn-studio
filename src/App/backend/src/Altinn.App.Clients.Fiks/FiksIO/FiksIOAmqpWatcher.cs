@@ -22,19 +22,15 @@ internal sealed class FiksIOAmqpWatcher : IAmqpWatcher, IDisposable
 
     // Retirement interrupts waits, but the channel stays open for an in-flight acknowledgement.
     internal CancellationToken Retiring { get; }
-    internal string? RetirementReason { get; private set; }
 
-    internal void Retire(string reason)
+    public void Dispose()
     {
         if (Retiring.IsCancellationRequested)
             return;
 
-        RetirementReason = reason;
         using (_retiring)
             _retiring.Cancel();
     }
-
-    public void Dispose() => Retire("the client is shutting down");
 
     internal CancellationToken DeliveryLost
     {
@@ -59,7 +55,6 @@ internal sealed class FiksIOAmqpWatcher : IAmqpWatcher, IDisposable
             deliveries.Cancel();
     }
 
-    internal string? RecoveryReason { get; private set; }
     internal Task? Recovery
     {
         get
@@ -73,11 +68,11 @@ internal sealed class FiksIOAmqpWatcher : IAmqpWatcher, IDisposable
     public Task HandleBasicChannelCancel(string consumerTag)
     {
         _logger.LogWarning("RabbitMQ Consumer Cancelled: {ConsumerTag}", consumerTag);
-        RequestRecovery("the broker cancelled the subscription");
+        RequestRecovery();
         return Task.CompletedTask;
     }
 
-    internal void RequestRecovery(string reason)
+    internal void RequestRecovery()
     {
         lock (_lock)
         {
@@ -85,7 +80,6 @@ internal sealed class FiksIOAmqpWatcher : IAmqpWatcher, IDisposable
                 return;
 
             // Disposing the old client waits for the callback that requested recovery to return.
-            RecoveryReason = reason;
             Recovery = Task.Run(() => _reconnect(this));
         }
     }
