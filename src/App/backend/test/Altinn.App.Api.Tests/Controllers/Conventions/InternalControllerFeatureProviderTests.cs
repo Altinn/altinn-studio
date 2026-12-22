@@ -39,14 +39,24 @@ public class InternalControllerFeatureProviderTests
         Assert.DoesNotContain(Served(parts), type => type.Assembly == _library);
     }
 
-    [Fact]
-    public void AnAppCanLeaveOutAControllerInAProviderOfItsOwn()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnAppCanLeaveOutAControllerInAProviderAddedBeforeOrAfter(bool before)
     {
-        var parts = Parts();
-        parts.FeatureProviders.Add(new WithoutHomeController());
+        var services = new ServiceCollection();
+        void LeaveOutHome() =>
+            services
+                .AddControllers()
+                .ConfigureApplicationPartManager(parts => parts.FeatureProviders.Add(new WithoutHomeController()));
 
-        var served = Served(parts).ToList();
+        if (before)
+            LeaveOutHome();
+        services.AddAltinnAppControllersWithViews();
+        if (!before)
+            LeaveOutHome();
 
+        var served = Served(Parts(services)).ToList();
         Assert.DoesNotContain(typeof(HomeController), served);
         Assert.Contains(typeof(InstancesController), served);
     }
@@ -59,13 +69,15 @@ public class InternalControllerFeatureProviderTests
     {
         var services = new ServiceCollection();
         services.AddAltinnAppControllersWithViews();
-        return services
-            .Select(service =>
-                service.ServiceType == typeof(ApplicationPartManager) ? service.ImplementationInstance : null
-            )
+        return Parts(services);
+    }
+
+    private static ApplicationPartManager Parts(IServiceCollection services) =>
+        services
+            .Where(service => service.ServiceType == typeof(ApplicationPartManager))
+            .Select(service => service.ImplementationInstance)
             .OfType<ApplicationPartManager>()
             .Single();
-    }
 
     private static IEnumerable<Type> Served(ApplicationPartManager parts)
     {

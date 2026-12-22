@@ -935,7 +935,7 @@ public sealed class RemovedApisTests
     public async Task ATypeOfTheAppWithTheNameOfAnInternalApiTypeIsNotFound(bool compiled)
     {
         const string code = """
-            using Altinn.App.Api.Models;
+            using Altinn.App.Api.Controllers;
 
             namespace App
             {

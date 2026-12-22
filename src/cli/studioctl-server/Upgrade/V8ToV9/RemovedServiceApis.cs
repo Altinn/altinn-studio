@@ -385,7 +385,8 @@ internal static class RemovedServiceApis
             _ => use,
         };
 
-    // The uses of the types where the code imports their namespace, and the names written with the namespace.
+    // The uses of the types where the code imports their namespace, and the names written with the namespace. A name
+    // without the namespace is the app's own when the app declares a type of that name.
     private static IEnumerable<ApiUse> Imported(
         ApiFile file,
         IReadOnlySet<string> names,
@@ -399,7 +400,10 @@ internal static class RemovedServiceApis
         bool Imports(SyntaxNode at, string @namespace) =>
             file.GlobalUsings.Contains(@namespace) || file.Names.Imports(at, @namespace);
 
-        var bare = Types(file.Root, names).Where(use => Imports(use.At, namespaceOf(Class(use.Symbol))));
+        var bare = Types(file.Root, names)
+            .Where(use =>
+                Class(use.Symbol) is var name && !file.Names.Declares(name) && Imports(use.At, namespaceOf(name))
+            );
         var qualified = namespaces
             .SelectMany(@namespace => Qualified(file.Root, @namespace))
             .Select(use => use with { Symbol = use.Symbol[(use.Symbol.LastIndexOf('.') + 1)..] })
