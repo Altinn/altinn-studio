@@ -5,7 +5,7 @@ import type { ApplicationMetadata } from 'app-shared/types/ApplicationMetadata';
 import { useStudioEnvironmentParams } from 'app-shared/hooks/useStudioEnvironmentParams';
 import { useAppMetadataMutation } from 'app-development/hooks/mutations';
 import { useAppVersionQuery } from 'app-shared/hooks/queries';
-import { isShowFullNationalIdentityNumberSupportedVersion } from 'app-development/utils/versionUtils';
+import { appSupports } from 'app-development/utils/versionUtils';
 import { StudioCard, StudioSwitch } from '@designer/components';
 import { onEntryShowKey, updateOnEntryShow } from './utils';
 
@@ -107,7 +107,7 @@ export function SetupTabInputFields({ appMetadata }: SetupTabInputFieldsProps): 
         appMetadata?.onEntry?.show === onEntryShowKey,
         handleSaveShow,
       )}
-      {isShowFullNationalIdentityNumberSupportedVersion(appVersion?.backendVersion) &&
+      {appSupports('showFullNationalIdentityNumber', appVersion?.backendVersion) &&
         renderConfigSwitch(
           t('app_settings.setup_tab_switch_showFullNationalIdentityNumber'),
           t('app_settings.setup_tab_switch_showFullNationalIdentityNumber_description'),

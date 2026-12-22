@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  appSupports,
   isMaskinportenDefaultScopesOptInVersion,
   isMaskinportenScopesSupportedVersion,
-  isShowFullNationalIdentityNumberSupportedVersion,
   isVersionAtLeast,
 } from './versionUtils';
 
@@ -53,7 +53,7 @@ describe('versionUtils', () => {
     });
   });
 
-  describe('isShowFullNationalIdentityNumberSupportedVersion', () => {
+  describe('appSupports', () => {
     it.each([
       [undefined, false],
       ['8.12.0', false],
@@ -64,8 +64,8 @@ describe('versionUtils', () => {
       ['9.0.0-rc.1', true],
       ['9.0.0', true],
       ['10.0.0-preview.1', true],
-    ])('for %s returns %s', (version, expected) => {
-      expect(isShowFullNationalIdentityNumberSupportedVersion(version)).toBe(expected);
+    ])('for showFullNationalIdentityNumber in %s returns %s', (version, expected) => {
+      expect(appSupports('showFullNationalIdentityNumber', version)).toBe(expected);
     });
   });
 });

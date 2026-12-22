@@ -29,10 +29,13 @@ export const isMaskinportenDefaultScopesOptInVersion = (version: string | undefi
   isMaskinportenScopesSupportedVersion(version) &&
   !isVersionAtLeast(version, ...maskinportenDefaultScopesOptInCutoffVersion);
 
-// The first Altinn.App release that reads showFullNationalIdentityNumber. Earlier v9 previews ignore it, so the
-// comparison includes the preview number.
-const showFullNationalIdentityNumberSupportedVersion = '9.0.0-preview.20';
+// The first Altinn.App release that supports each feature. The comparison includes the preview number, so an earlier
+// preview of the same version does not count.
+const minimumAppVersions = {
+  showFullNationalIdentityNumber: '9.0.0-preview.20',
+} as const;
 
-export const isShowFullNationalIdentityNumberSupportedVersion = (
-  version: string | undefined,
-): boolean => !!version && compare(version, showFullNationalIdentityNumberSupportedVersion, '>=');
+type AppFeature = keyof typeof minimumAppVersions;
+
+export const appSupports = (feature: AppFeature, backendVersion: string | undefined): boolean =>
+  !!backendVersion && compare(backendVersion, minimumAppVersions[feature], '>=');
