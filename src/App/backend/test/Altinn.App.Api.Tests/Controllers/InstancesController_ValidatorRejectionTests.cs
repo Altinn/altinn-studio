@@ -124,7 +124,7 @@ public class InstancesController_ValidatorRejectionTests : ApiTestBase
 
     [Theory]
     [MemberData(nameof(Rejections))]
-    public async Task Rejection_LogsTheValidatorAndPartyButNoNationalIdentityNumber(
+    public async Task Rejection_LogsWhichValidatorRejectedAndWhyButNoPersonalData(
         RejectingEndpoint endpoint,
         bool asServiceOwner
     )
@@ -135,14 +135,19 @@ public class InstancesController_ValidatorRejectionTests : ApiTestBase
         {
             Assert.DoesNotContain(PersonNumber, value);
             Assert.DoesNotContain(ChildPersonNumber, value);
+            Assert.DoesNotContain("Ola Olsen", value);
+            Assert.DoesNotContain("Choose another party", value);
         }
         IReadOnlyList<FakeLogRecord> records = Services.GetRequiredService<FakeLogCollector>().GetSnapshot();
         if (ExpectedValidator(endpoint) is { } validator)
         {
-            Assert.Contains(_loggedState.Values, v => v.StartsWith($"{validator} rejected instantiation"));
             FakeLogRecord warning = Assert.Single(records, r => r.Message.Contains("rejected instantiation"));
             Assert.Equal(LogLevel.Warning, warning.Level);
-            Assert.Equal($"{validator} rejected instantiation for party {InstanceOwnerPartyId}", warning.Message);
+            Assert.Equal(
+                $"{validator.Kind} {validator.Type} rejected instantiation for party {InstanceOwnerPartyId}: "
+                    + "text key instantiation.rejected, 2 valid parties",
+                warning.Message
+            );
             Assert.Contains(
                 new KeyValuePair<string, string?>("PartyId", InstanceOwnerPartyId.ToString()),
                 warning.StructuredState!
@@ -150,13 +155,16 @@ public class InstancesController_ValidatorRejectionTests : ApiTestBase
         }
     }
 
-    // Post rejects without logging; the others log which validator rejected.
-    private static string? ExpectedValidator(RejectingEndpoint endpoint) =>
+    // Post rejects without logging; the others log which validator rejected, by its class.
+    private (string Kind, string? Type)? ExpectedValidator(RejectingEndpoint endpoint) =>
         endpoint switch
         {
             RejectingEndpoint.Post => null,
-            RejectingEndpoint.PostSimplified or RejectingEndpoint.CopyInstance => "InstantiationValidator",
-            _ => "CopyInstanceValidator",
+            RejectingEndpoint.PostSimplified or RejectingEndpoint.CopyInstance => (
+                "InstantiationValidator",
+                _instantiationValidator.Object.GetType().FullName
+            ),
+            _ => ("CopyInstanceValidator", _copyInstanceValidator.Object.GetType().FullName),
         };
 
     private static InstantiationValidationResult Rejection() =>

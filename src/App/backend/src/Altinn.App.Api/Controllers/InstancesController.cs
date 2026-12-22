@@ -839,7 +839,7 @@ public class InstancesController : ControllerBase
 
         if (validationResult != null && !validationResult.Valid)
         {
-            _logger.LogWarning("InstantiationValidator rejected instantiation for party {PartyId}", party.PartyId);
+            LogRejection("InstantiationValidator", instantiationValidator, party.PartyId, validationResult);
             return StatusCode(StatusCodes.Status403Forbidden, await RejectionResponse(validationResult, language));
         }
 
@@ -863,10 +863,7 @@ public class InstancesController : ControllerBase
                     validationResult = await copyInstanceValidator.Validate(sourceInstanceDataUnitOfWork);
                     if (validationResult != null && !validationResult.Valid)
                     {
-                        _logger.LogWarning(
-                            "CopyInstanceValidator rejected instantiation for party {PartyId}",
-                            party.PartyId
-                        );
+                        LogRejection("CopyInstanceValidator", copyInstanceValidator, party.PartyId, validationResult);
                         return StatusCode(
                             StatusCodes.Status403Forbidden,
                             await RejectionResponse(validationResult, language)
@@ -1086,10 +1083,7 @@ public class InstancesController : ControllerBase
         InstantiationValidationResult? validationResult = await instantiationValidator.Validate(targetInstance);
         if (validationResult != null && !validationResult.Valid)
         {
-            _logger.LogWarning(
-                "InstantiationValidator rejected instantiation for party {PartyId}",
-                instanceOwnerPartyId
-            );
+            LogRejection("InstantiationValidator", instantiationValidator, instanceOwnerPartyId, validationResult);
             return ValidationFailedResult(await RejectionResponse(validationResult, language), application, language);
         }
 
@@ -1105,10 +1099,7 @@ public class InstancesController : ControllerBase
             validationResult = await copyInstanceValidator.Validate(sourceInstanceDataUnitOfWork);
             if (validationResult != null && !validationResult.Valid)
             {
-                _logger.LogWarning(
-                    "CopyInstanceValidator rejected instantiation for party {PartyId}",
-                    instanceOwnerPartyId
-                );
+                LogRejection("CopyInstanceValidator", copyInstanceValidator, instanceOwnerPartyId, validationResult);
                 return ValidationFailedResult(
                     await RejectionResponse(validationResult, language),
                     application,
@@ -2519,6 +2510,26 @@ public class InstancesController : ControllerBase
 
         return quality;
     }
+
+    /// <summary>
+    /// Logs a validator's rejection with the validator's class and the result's text key, so the log points at the code
+    /// that rejected. The message, its parameters and the valid parties stay out: they can carry names and national
+    /// identity numbers (docs/observability.md).
+    /// </summary>
+    private void LogRejection(
+        string validatorKind,
+        object validator,
+        int partyId,
+        InstantiationValidationResult validationResult
+    ) =>
+        _logger.LogWarning(
+            "{ValidatorKind} {Validator} rejected instantiation for party {PartyId}: text key {CustomTextKey}, {ValidPartyCount} valid parties",
+            validatorKind,
+            validator.GetType().FullName,
+            partyId,
+            validationResult.CustomTextKey,
+            validationResult.ValidParties?.Count ?? 0
+        );
 
     /// <summary>
     /// Builds the body of the 403 for a validator's rejection: a copy, so the validator's object stays as it was, with
