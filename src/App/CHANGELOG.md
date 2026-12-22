@@ -80,7 +80,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 ### Fixed
 
 - `altinn.app_lib.processes.ended` and `altinn.app_lib.processes.duration` record process completions and durations again. `altinn.app_lib.processes.started` now counts a process only after its start is saved successfully. ([#20672](https://github.com/Altinn/altinn-studio/issues/20672))
-- `altinn.app_lib.data.patched` counts each form data patch request once, with `error.type` on failures. It had recorded nothing since 8.5. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
+- `altinn.app_lib.data.patched` counts each attempt to apply form data patches once, with `error.type` on failures. It had recorded nothing since 8.5. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 - A request's span carries the instance's `altinn.instance.guid`, so searching traces by instance also finds the request that worked on it. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 
 ### Removed
@@ -161,7 +161,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Fixed
 
-- Confirming a payment too early returns HTTP 409 with `PaymentNotCompleted` and no longer leaves the form stuck. Full validation checks the stored status, while callers with read access can refresh it with `GET /payment`. ([#22563](https://github.com/Altinn/altinn-studio/pull/22563))
+- Confirming a payment too early returns HTTP 409 with `PaymentNotCompleted` and no longer leaves the form stuck. Full validation checks the stored status, while refreshing it with `GET /payment` can require both read and write access. ([#22563](https://github.com/Altinn/altinn-studio/pull/22563))
 - If instance creation fails before the instance is ready for use, the app tries to delete the instance when the caller has the `delete` right. `recommendedAction: retryInstanceCreation` confirms that it is deleted. ([#22145](https://github.com/Altinn/altinn-studio/issues/22145))
 - Notification orders
   - SMS defaults to `SendingTimePolicy.Daytime`. Allow overnight delivery with `allowSendingAfterWorkHours: true` at instantiation or `SendingTimePolicy.Anytime` through `INotificationOrderClient` ([#22522](https://github.com/Altinn/altinn-studio/issues/22522))
@@ -212,7 +212,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 ### Fixed
 
 - Submitting no longer fails without a visible message when a validator reports an error on a field with neither `dataElementId` nor `componentId`. The error is shown in the error report. ([#22250](https://github.com/Altinn/altinn-studio/pull/22250))
-- When Storage cannot serve the captured file version, a workflow step can read the current file only if its version ID matches. A different version causes a conflict and a missing file returns `404`. ([#22233](https://github.com/Altinn/altinn-studio/pull/22233))
+- When Storage cannot serve the captured file version, a workflow step can read the current file only if its version ID matches. A different version causes a conflict and the read fails if the file is missing. ([#22233](https://github.com/Altinn/altinn-studio/pull/22233))
 - `UserProfile` prefill fills its fields again when a task starts, and when a process hook calls `IPrefill.PrefillDataModel`. ([#22251](https://github.com/Altinn/altinn-studio/pull/22251))
 - The receipt page no longer stays blank with placeholder fields when every data type in the app, including the data model, has `autoDeleteOnProcessEnd`. It shows the receipt without attachments. ([#21999](https://github.com/Altinn/altinn-studio/pull/21999))
 
@@ -423,7 +423,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Changed
 
-- The signing task ends in two stages: it revokes the signees' delegated rights, then stores the signing PDF, so the PDF is never readable on rights the task gave, and a retried PDF stage does not revoke again. ([#21568](https://github.com/Altinn/altinn-studio/pull/21568))
+- The signing task attempts to revoke the signees' delegated rights before storing the signing PDF. A failed revocation does not block PDF storage, and retrying PDF storage does not repeat revocation. ([#21568](https://github.com/Altinn/altinn-studio/pull/21568))
 - Breaking: Update service task pipelines ([#21538](https://github.com/Altinn/altinn-studio/pull/21538))
   - replace `IPipelineServiceTask` with `IServiceTask` and `Define` with `DefineExecute`
   - for single operations, call `pipeline.Finally(Execute)`
@@ -441,7 +441,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
   - implement `GenerateSubformPdf` in custom services
 - Breaking: To avoid build error `ALTINNAPP1024` and startup failure, set `subformUiFolder` in `<altinn:subformPdfConfig>` to the subform's own UI folder, separate from task folders. Declare the folder's `defaultDataType` in `applicationmetadata.json`. ([#17467](https://github.com/Altinn/altinn-studio/issues/17467))
 - Breaking: a `subformPdf` task names the subform's UI folder in `<altinn:subformUiFolder>` instead of `subformComponentId` and `subformDataTypeId`, which now trigger `ALTINNAPP0602`. `studioctl app upgrade v9` updates the task configuration, and PDFs carry `subformUiFolder` metadata instead of `subformComponentId`. ([v9 migration guide](https://docs.altinn.studio/nb/altinn-studio/v9/new-in-v9/changes/#pdf-av-underskjema-bruker-ui-mappen-til-underskjemaet), [#17467](https://github.com/Altinn/altinn-studio/issues/17467))
-- Breaking: the `PdfController` constructor takes an `IAppResources`. Pass one if your code creates or extends the controller. ([#17467](https://github.com/Altinn/altinn-studio/issues/17467))
+- Breaking: If your code creates or extends `PdfController`, pass `IProcessReader`, `IAuthenticationContext` and `IAppResources` after the two existing constructor arguments. ([#17467](https://github.com/Altinn/altinn-studio/issues/17467), [Altinn/app-lib-dotnet#1659](https://github.com/Altinn/app-lib-dotnet/issues/1659))
 - Breaking: `SubformPdfContext.ComponentId` is replaced by `UiFolder`. A custom `IPdfService` must render a subform entry at the task's URL with the `subformUiFolder` and `subformDataElementId` query parameters, instead of under the Subform component's path. ([#17467](https://github.com/Altinn/altinn-studio/issues/17467))
 - End users with `write` can now retry a failed service task that your app registers itself, such as your own `IServiceTask`. They previously needed an action named after the task type, which your policy no longer needs to grant. ([#20943](https://github.com/Altinn/altinn-studio/issues/20943))
 - Build check `ALTINNAPP0800` no longer asks you to grant the app owner task-specific actions in `config/authorization/policy.xml`, such as `confirm` or `reject`. Keep `read` and `write`, plus `complete` for eFormidling or Fiks Arkiv and `delete` for `autoDeleteOnProcessEnd`. ([#20943](https://github.com/Altinn/altinn-studio/issues/20943))
@@ -500,7 +500,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 ### Removed
 
 - Breaking: Replace `IProcessTask.Start`, `End` and `Abandon` with `DefineStart`, `DefineEnd` and `DefineAbandon`. Register work with `PipelineBuilder.Stage` using methods that take `StageContext` instead of `ProcessTaskContext` and return `Task<StageResult>`. ([#21582](https://github.com/Altinn/altinn-studio/pull/21582))
-- Breaking: `IPdfService.GenerateAndStorePdf` is removed, so call `GeneratePdf` with the instance, task ID and data mutator's language, then store the returned bytes with your chosen filename using `IInstanceDataMutator.AddBinaryDataElement`. Use `ref-data-as-pdf` and `generatedFromTask` to preserve cleanup when the task restarts. ([Altinn/app-lib-dotnet#1659](https://github.com/Altinn/app-lib-dotnet/issues/1659))
+- Breaking: Replace `IPdfService.GenerateAndStorePdf` with `GeneratePdf` using the instance, task ID and `dataMutator.Language ?? "nb"`. Store the bytes with `IInstanceDataMutator.AddBinaryDataElement` using your chosen filename, data type `ref-data-as-pdf` and the task ID as `generatedFromTask` for cleanup on restart. ([Altinn/app-lib-dotnet#1659](https://github.com/Altinn/app-lib-dotnet/issues/1659))
 - Breaking: the `PdfService.GenerateAndStorePdf` trace span is removed. Update queries, dashboards and alerts to use `PdfService.GeneratePdf` for PDF service tasks. ([Altinn/app-lib-dotnet#1659](https://github.com/Altinn/app-lib-dotnet/issues/1659))
 - Breaking: Move `IOnProcessEndingHandler` and `IProcessEnd` logic to `IOnProcessEndedHandler`. Put blocking checks in the last task's `IOnTaskEndingHandler`, or in `IOnTaskAbandoningHandler` when rejection ends the process. ([v9 migration guide](https://docs.altinn.studio/nb/altinn-studio/v9/new-in-v9/changes/#iprocessend-er-erstattet-av-ionprocessendedhandler), [#21014](https://github.com/Altinn/altinn-studio/issues/21014))
 - Breaking: Replace checks for `WorkflowFailureKind.AcquireConflict` or `acquireConflict` with `processNextState: "instanceChanged"` in `PUT .../process/next` responses. ([#21043](https://github.com/Altinn/altinn-studio/pull/21043))
@@ -694,7 +694,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Added
 
-- `ServiceTaskResult.Defer(delay, reason)` reruns the task after `delay` without saving changes, so save them in an earlier stage. `workflow.waitingReason` shows the reason, and the step fails when total waiting time exceeds `ProcessStepOptions.WaitBudget`. ([#19621](https://github.com/Altinn/altinn-studio/issues/19621))
+- `ServiceTaskResult.Defer(delay, reason)` reruns the task after `delay` but fails permanently if the task modified instance data, so save changes in an earlier stage. `workflow.waitingReason` shows the reason, and the step fails when total waiting time exceeds `ProcessStepOptions.WaitBudget`. ([#19621](https://github.com/Altinn/altinn-studio/issues/19621))
 - `ServiceTaskContext` exposes `Attempt` and `Wait` for retries and waits. Use `StepId` as the idempotency key for a single external call. ([#19621](https://github.com/Altinn/altinn-studio/issues/19621))
 - Save progress between service task stages with `IPipelineServiceTask.Define`, `Stage` and `Finally`. Renaming stages while workflows are active can permanently fail callbacks. ([#19621](https://github.com/Altinn/altinn-studio/issues/19621))
 - Add analyzer rule `ALTINNAPP0700` (error): a class implementing `IServiceTask` must not replace the sealed forwarding default of `IPipelineServiceTask.Define` — its `Execute` would silently never run. Implement `IPipelineServiceTask` directly instead. ([#19621](https://github.com/Altinn/altinn-studio/issues/19621))
@@ -779,7 +779,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 - The workflow engine retries individual steps. Make process hooks and service tasks idempotent to avoid repeating external actions. ([#16404](https://github.com/Altinn/altinn-studio/issues/16404))
 - Add process hook interfaces `IOnTaskStartingHandler`, `IOnTaskEndingHandler`, `IOnTaskAbandonHandler`, and `IOnProcessEndingHandler`. ([#16404](https://github.com/Altinn/altinn-studio/issues/16404))
-- Add `GlobalPageSettings` model and `IAppResources.GetGlobalUiSettings()` for reading global UI settings in backend code. ([#19123](https://github.com/Altinn/altinn-studio/pull/19123))
+- Breaking: `IAppResources.GetGlobalUiSettings()` reads global UI settings from `App/ui/Settings.json`. Custom `IAppResources` implementations must add `GlobalPageSettings? GetGlobalUiSettings()`. ([#19123](https://github.com/Altinn/altinn-studio/pull/19123))
 
 ### Changed
 
