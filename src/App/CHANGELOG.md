@@ -25,7 +25,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
   - replace `using Microsoft.OpenApi.Models` and the other `Microsoft.OpenApi.*` namespaces with `Microsoft.OpenApi`
   - update Swagger filters, such as an `IOperationFilter`, to the version 3 API
 - Fiks IO uses KS.Fiks.IO.Client 8. ([#22694](https://github.com/Altinn/altinn-studio/pull/22694))
-- Fiks Arkiv waits for the workflow engine and signing before subscribing. During outages each replica retries one reply at a time, waiting up to 30 seconds between attempts until the engine accepts or permanently rejects it. ([#22698](https://github.com/Altinn/altinn-studio/pull/22698))
+- Fiks Arkiv subscribes even when the workflow engine or signing is unavailable. Each replica retries one reply at a time, waiting up to 30 seconds between attempts until the engine accepts or permanently rejects it. ([#22698](https://github.com/Altinn/altinn-studio/pull/22698))
 - In production, Fiks Arkiv retries unexpected errors such as failed Dokumentlager downloads and decryption failures indefinitely. Each unreadable reply blocks one replica from receiving other replies, so intake stops if all replicas are blocked. ([#22698](https://github.com/Altinn/altinn-studio/pull/22698))
 - Breaking: `FiksIOSettings.ApiHost` must use HTTPS on port 443. Omit the setting to use the default KS endpoint for your environment. ([#22698](https://github.com/Altinn/altinn-studio/pull/22698))
 - Fiks IO sends over HTTP without opening or repairing a RabbitMQ connection. Standalone listeners should periodically check `IsHealthy()` and call `Reconnect()` if it returns false. Fiks Arkiv does this automatically. ([#22698](https://github.com/Altinn/altinn-studio/pull/22698))

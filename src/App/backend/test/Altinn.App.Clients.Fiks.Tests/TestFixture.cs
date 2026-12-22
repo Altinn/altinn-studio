@@ -27,13 +27,11 @@ using Altinn.App.Core.Internal.Process;
 using Altinn.App.Core.Internal.Process.ProcessTasks.ServiceTasks;
 using Altinn.App.Core.Internal.Registers;
 using Altinn.App.Core.Internal.Texts;
-using Altinn.App.Core.Internal.WorkflowEngine.Authentication;
 using Altinn.App.Core.Models;
 using Altinn.App.Tests.Common;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -165,13 +163,8 @@ internal sealed record TestFixture(
             .ReturnsAsync(
                 (HttpRequestMessage request, CancellationToken _) =>
                 {
-                    if (request.RequestUri?.AbsolutePath == "/api/v1/health/ready")
-                        return new HttpResponseMessage(HttpStatusCode.OK);
-
                     if (!TestHelpers.IsTokenRequest(request))
-                        throw new Exception(
-                            "Default HttpMessageHandler mock only handles token and readiness requests"
-                        );
+                        throw new Exception("Default HttpMessageHandler mock only handles token requests");
 
                     return new HttpResponseMessage(HttpStatusCode.OK)
                     {
@@ -187,7 +180,6 @@ internal sealed record TestFixture(
         loggerFactoryMock.Setup(x => x.CreateLogger(It.IsAny<string>())).Returns(Mock.Of<ILogger>());
         appMetadataMock.Setup(x => x.ApplicationMetadata).Returns(new ApplicationMetadata("ttd/unit-testing"));
 
-        builder.Services.TryAddSingleton(Mock.Of<IWorkflowCallbackSecretProvider>());
         builder.Services.AddSingleton(hostEnvironmentMock.Object);
         builder.Services.AddSingleton(appMetadataMock.Object);
         builder.Services.AddSingleton(maskinportenClientMock.Object);

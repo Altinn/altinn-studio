@@ -6,7 +6,6 @@ using Altinn.App.Clients.Fiks.FiksIO.Models;
 using Altinn.App.Core.Constants;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Process;
-using Altinn.App.Core.Internal.WorkflowEngine.Authentication;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -24,7 +23,6 @@ internal sealed class FiksArkivSubscriber : BackgroundService
     private readonly IHostEnvironment _env;
     private readonly TimeProvider _timeProvider;
     private readonly IServiceScopeFactory _serviceScopeFactory;
-    private readonly WorkflowEngineReadiness _readiness;
     private CancellationToken _stoppingToken;
 
     private static readonly TimeSpan _warningInterval = TimeSpan.FromMinutes(10);
@@ -34,7 +32,6 @@ internal sealed class FiksArkivSubscriber : BackgroundService
         ILogger<FiksArkivSubscriber> logger,
         IServiceScopeFactory serviceScopeFactory,
         IHostEnvironment env,
-        WorkflowEngineReadiness readiness,
         TimeProvider? timeProvider = null,
         Telemetry? telemetry = null
     )
@@ -45,7 +42,6 @@ internal sealed class FiksArkivSubscriber : BackgroundService
         _serviceScopeFactory = serviceScopeFactory;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _env = env;
-        _readiness = readiness;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -54,15 +50,18 @@ internal sealed class FiksArkivSubscriber : BackgroundService
         try
         {
             _logger.LogInformation("Fiks Arkiv Service starting");
-            await SubscribeWhenReady();
-
+            bool subscribed = false;
             TimeSpan? retryDelay = null;
             while (!stoppingToken.IsCancellationRequested)
             {
-                await Task.Delay(retryDelay ?? TimeSpan.FromSeconds(15), _timeProvider, stoppingToken);
                 try
                 {
-                    if (!await _fiksIOClient.IsHealthy())
+                    if (!subscribed)
+                    {
+                        await _fiksIOClient.OnMessageReceived(IncomingMessageListener);
+                        subscribed = true;
+                    }
+                    else if (!await _fiksIOClient.IsHealthy())
                     {
                         _logger.LogWarning("FiksIO Client is unhealthy, reconnecting.");
                         if (_fiksIOClient is FiksIOClient client)
@@ -74,9 +73,17 @@ internal sealed class FiksArkivSubscriber : BackgroundService
                 }
                 catch (Exception e)
                 {
-                    _logger.LogError(e, "Failed to reconnect to Fiks IO.");
                     retryDelay = NextDelay(retryDelay);
+                    _logger.LogError(
+                        e,
+                        subscribed
+                            ? "Failed to reconnect to Fiks IO. Retrying in {altinn.fiks.retry.delay}."
+                            : "Failed to subscribe to Fiks Arkiv. Retrying in {altinn.fiks.retry.delay}.",
+                        retryDelay
+                    );
                 }
+
+                await Task.Delay(retryDelay ?? TimeSpan.FromSeconds(15), _timeProvider, stoppingToken);
             }
         }
         finally
@@ -88,57 +95,6 @@ internal sealed class FiksArkivSubscriber : BackgroundService
 
     private static TimeSpan NextDelay(TimeSpan? delay) =>
         TimeSpan.FromSeconds(delay is null ? 5 : Math.Min(delay.Value.TotalSeconds * 2, 60));
-
-    // Restarting during a known outage would consume a delivery attempt on every shutdown.
-    // Once subscribed, prefetch one and local retries limit each replica to one outstanding reply.
-    private async Task SubscribeWhenReady()
-    {
-        TimeSpan delay = NextDelay(null);
-        var nextWarning = _timeProvider.GetUtcNow();
-        while (true)
-        {
-            string? cause = await GetUnavailableReason();
-            if (cause is null)
-            {
-                try
-                {
-                    await _fiksIOClient.OnMessageReceived(IncomingMessageListener);
-                    return;
-                }
-                catch (Exception e)
-                {
-                    _logger.LogError(
-                        e,
-                        "Failed to subscribe to Fiks Arkiv. Retrying in {altinn.fiks.retry.delay}.",
-                        delay
-                    );
-                }
-            }
-            else if (_timeProvider.GetUtcNow() >= nextWarning)
-            {
-                _logger.LogWarning("Waiting to subscribe to Fiks Arkiv because {altinn.failure.reason}.", cause);
-                nextWarning = _timeProvider.GetUtcNow() + _warningInterval;
-            }
-
-            await Task.Delay(delay, _timeProvider, _stoppingToken);
-            delay = NextDelay(delay);
-        }
-    }
-
-    private async Task<string?> GetUnavailableReason()
-    {
-        try
-        {
-            using var scope = _serviceScopeFactory.CreateScope();
-            scope.ServiceProvider.GetRequiredService<IWorkflowCallbackSecretProvider>().GetSigningSecret();
-        }
-        catch (Exception e)
-        {
-            return $"signing is unavailable ({e.GetType().Name})";
-        }
-
-        return await _readiness.GetUnavailableReason(_stoppingToken);
-    }
 
     internal async Task IncomingMessageListener(FiksIOReceivedMessage message)
     {

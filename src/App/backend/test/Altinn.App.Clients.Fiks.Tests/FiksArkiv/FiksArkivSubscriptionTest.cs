@@ -1,15 +1,11 @@
 using System.Diagnostics;
-using System.Net;
 using System.Threading.Channels;
 using Altinn.App.Clients.Fiks.Extensions;
 using Altinn.App.Clients.Fiks.FiksArkiv;
 using Altinn.App.Clients.Fiks.FiksIO;
 using Altinn.App.Clients.Fiks.FiksIO.Models;
-using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Process;
-using Altinn.App.Core.Infrastructure.Clients.Secrets;
-using Altinn.App.Core.Internal.WorkflowEngine.Authentication;
 using Altinn.App.Core.Models;
 using KS.Fiks.IO.Client.Amqp;
 using KS.Fiks.IO.Client.Configuration;
@@ -17,7 +13,6 @@ using KS.Fiks.IO.Client.Models;
 using KS.Fiks.IO.Client.Send;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
 using RabbitMQ.Client.Events;
@@ -32,13 +27,10 @@ public class FiksArkivSubscriptionTest : IAsyncLifetime
     private readonly Guid _address = Guid.NewGuid();
     private readonly SubscriptionClock _time = new();
     private readonly Mock<IServiceTaskReplyForwarder> _forwarder = new();
-    private readonly Mock<IWorkflowCallbackSecretProvider> _signing = new();
     private readonly Mock<ISvarSender> _responder = new();
     private readonly Mock<ExternalClient> _client = new();
     private readonly Mock<ILogger<FiksArkivSubscriber>> _logger = new();
-    private readonly Mock<ILogger<WorkflowEngineReadiness>> _readinessLogger = new();
     private readonly TestFixture _fixture;
-    private readonly ReadinessHandler _engine = new();
     private readonly List<Func<MottattMeldingArgs, Task>> _subscriptions = [];
     private bool _failSubscription;
     private bool _failCreation;
@@ -52,13 +44,8 @@ public class FiksArkivSubscriptionTest : IAsyncLifetime
             services.AddSingleton<TimeProvider>(_time);
             services.AddSingleton(_ => new Telemetry(new AppIdentifier("ttd", "test")));
             services.AddSingleton(_forwarder.Object);
-            services.AddSingleton(_signing.Object);
             services.AddSingleton(_logger.Object);
-            services.AddSingleton(_readinessLogger.Object);
         });
-        _fixture
-            .HttpClientFactoryMock.Setup(x => x.CreateClient(nameof(WorkflowEngineReadiness)))
-            .Returns(() => new HttpClient(_engine, disposeHandler: false));
         _fixture
             .FiksIOClientFactoryMock.Setup(x =>
                 x.CreateClient(It.IsAny<FiksIOConfiguration>(), It.IsAny<IAmqpWatcher>())
@@ -84,127 +71,16 @@ public class FiksArkivSubscriptionTest : IAsyncLifetime
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         await Subscriber.StopAsync(deadline.Token);
         await _fixture.DisposeAsync();
-        _engine.Dispose();
     }
 
     [Fact]
-    public void ReadinessClient_TimesOutAfterFiveSecondsAndDoesNotFollowRedirects()
+    public async Task Startup_SubscribesWithoutProbingTheWorkflowEngine()
     {
-        var services = new ServiceCollection();
-        services.AddFiksArkiv();
-        using var provider = services.BuildServiceProvider();
-        const string name = nameof(WorkflowEngineReadiness);
-        using var client = provider.GetRequiredService<IHttpClientFactory>().CreateClient(name);
-        var handler = provider.GetRequiredService<IHttpMessageHandlerFactory>().CreateHandler(name);
-        while (handler is DelegatingHandler wrapper)
-            handler = wrapper.InnerHandler;
-
-        Assert.Equal(TimeSpan.FromSeconds(5), client.Timeout);
-        Assert.False(Assert.IsType<HttpClientHandler>(handler).AllowAutoRedirect);
-    }
-
-    [Theory]
-    [InlineData(HttpStatusCode.InternalServerError)]
-    [InlineData(HttpStatusCode.NotImplemented)]
-    [InlineData(HttpStatusCode.NotFound)]
-    [InlineData(HttpStatusCode.Unauthorized)]
-    [InlineData(HttpStatusCode.Redirect)]
-    [InlineData(HttpStatusCode.RequestTimeout)]
-    public async Task Startup_UnexpectedStatusIsLoggedAtDebugAndAllowsSubscription(HttpStatusCode status)
-    {
-        _engine.Status = status;
         await Subscriber.StartAsync(CancellationToken.None);
         await _time.ExpectDelay(15);
+
         Assert.Single(_subscriptions);
-        _readinessLogger.Verify(
-            TestHelpers.MatchLogEntry(LogLevel.Debug, $"readiness returned {(int)status}", _readinessLogger.Object),
-            Times.Once
-        );
-    }
-
-    [Theory]
-    [InlineData(HttpStatusCode.BadGateway, "HTTP 502")]
-    [InlineData(HttpStatusCode.ServiceUnavailable, "HTTP 503")]
-    [InlineData(HttpStatusCode.GatewayTimeout, "HTTP 504")]
-    [InlineData(null, "HttpRequestException", typeof(HttpRequestException))]
-    [InlineData(null, "TaskCanceledException", typeof(TaskCanceledException))]
-    public async Task Startup_WaitsForAnUnhealthyOrUnreachableEngine(
-        HttpStatusCode? status,
-        string reason,
-        Type? failure = null
-    )
-    {
-        _engine.Status = status;
-        _engine.Failure = failure;
-        await Subscriber.StartAsync(CancellationToken.None);
-        await _time.ExpectDelay(5);
-        Assert.Empty(_subscriptions);
-        VerifyLog(LogLevel.Warning, "Waiting to subscribe to Fiks Arkiv", Times.Once());
-        VerifyLog(LogLevel.Warning, reason, Times.Once());
-        _engine.Status = HttpStatusCode.OK;
-        _engine.Failure = null;
-        _time.Advance(TimeSpan.FromSeconds(5));
-        await _time.ExpectDelay(15);
-        Assert.Single(_subscriptions);
-    }
-
-    [Theory]
-    [InlineData(null, nameof(NullReferenceException))]
-    [InlineData("relative", nameof(InvalidOperationException))]
-    public async Task Startup_InvalidReadinessEndpointDelaysSubscriptionUntilCorrected(string? endpoint, string failure)
-    {
-        var settings = _fixture.App.Services.GetRequiredService<IOptionsMonitor<PlatformSettings>>().CurrentValue;
-        string original = settings.ApiWorkflowEngineEndpoint;
-        settings.ApiWorkflowEngineEndpoint = endpoint!;
-        await Subscriber.StartAsync(CancellationToken.None);
-        await _time.ExpectDelay(5);
-        Assert.Empty(_subscriptions);
-        VerifyLog(LogLevel.Warning, $"workflow engine unreachable ({failure})", Times.Once());
-        settings.ApiWorkflowEngineEndpoint = original;
-        _time.Advance(TimeSpan.FromSeconds(5));
-        await _time.ExpectDelay(15);
-        Assert.Single(_subscriptions);
-    }
-
-    [Fact]
-    public async Task Startup_ReadinessClientCreationFailureDelaysSubscription()
-    {
-        _fixture
-            .HttpClientFactoryMock.Setup(x => x.CreateClient(nameof(WorkflowEngineReadiness)))
-            .Throws(new IOException());
-        await Subscriber.StartAsync(CancellationToken.None);
-        await _time.ExpectDelay(5);
-        Assert.Empty(_subscriptions);
-        VerifyLog(LogLevel.Warning, "workflow engine unreachable (IOException)", Times.Once());
-    }
-
-    [Fact]
-    public async Task Readiness_ShutdownCancellationPropagates()
-    {
-        var readiness = _fixture.App.Services.GetRequiredService<WorkflowEngineReadiness>();
-        using var stopping = new CancellationTokenSource();
-        await stopping.CancelAsync();
-        _engine.Failure = typeof(TaskCanceledException);
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => readiness.GetUnavailableReason(stopping.Token));
-    }
-
-    [Fact]
-    public async Task Startup_SigningFailureKeepsWaitingUntilSigningRecovers()
-    {
-        _signing.Setup(x => x.GetSigningSecret()).Throws(new InvalidOperationException());
-        await Subscriber.StartAsync(CancellationToken.None);
-        await _time.ExpectDelay(5);
-        const string reason =
-            "Waiting to subscribe to Fiks Arkiv because signing is unavailable (InvalidOperationException)";
-        VerifyLog(LogLevel.Warning, reason, Times.Once());
-        _time.Advance(TimeSpan.FromMinutes(10));
-        await _time.ExpectDelay(10);
-        Assert.Empty(_subscriptions);
-        VerifyLog(LogLevel.Warning, reason, Times.Exactly(2));
-        _signing.Setup(x => x.GetSigningSecret()).Returns(new AppCode());
-        _time.Advance(TimeSpan.FromSeconds(10));
-        await _time.ExpectDelay(15);
-        Assert.Single(_subscriptions);
+        _fixture.HttpClientFactoryMock.VerifyNoOtherCalls();
     }
 
     [Fact]
@@ -239,28 +115,6 @@ public class FiksArkivSubscriptionTest : IAsyncLifetime
 
         Assert.Single(_subscriptions);
         Assert.Equal(2, _fixture.FiksIOClientFactoryMock.Invocations.Count);
-    }
-
-    [Fact]
-    public async Task ReadinessFailuresAfterStartup_LeaveTheReplyOnTheSameConnection()
-    {
-        await StartDelivery(ServiceTaskReplyForwardOutcome.EngineUnavailable);
-        await _time.ExpectDelay(1);
-        _engine.Status = HttpStatusCode.ServiceUnavailable;
-        for (int i = 0; i < 3; i++)
-        {
-            _time.Advance(TimeSpan.FromSeconds(15));
-            await _time.ExpectDelay(15);
-        }
-
-        _forwarder.Reset();
-        _time.Advance(TimeSpan.FromSeconds(30));
-        await WaitForDelivery();
-
-        _responder.Verify(x => x.AckAsync(), Times.Once);
-        _responder.VerifyNoOtherCalls();
-        _client.Verify(x => x.DisposeAsync(), Times.Never);
-        _fixture.HttpClientFactoryMock.Verify(x => x.CreateClient(nameof(WorkflowEngineReadiness)), Times.Once);
     }
 
     [Fact]
@@ -751,26 +605,6 @@ public class FiksArkivSubscriptionTest : IAsyncLifetime
         {
             await ExpectDelay(seconds);
             Advance(TimeSpan.FromSeconds(seconds));
-        }
-    }
-
-    private sealed class ReadinessHandler : HttpMessageHandler
-    {
-        public Type? Failure { get; set; }
-        public HttpStatusCode? Status { get; set; } = HttpStatusCode.OK;
-
-        protected override Task<HttpResponseMessage> SendAsync(
-            HttpRequestMessage request,
-            CancellationToken cancellationToken
-        )
-        {
-            Assert.Equal(HttpMethod.Get, request.Method);
-            Assert.Equal("http://localhost:9090/api/v1/health/ready", request.RequestUri?.AbsoluteUri);
-            if (Failure == typeof(TaskCanceledException))
-                throw new TaskCanceledException();
-            if (Failure == typeof(HttpRequestException))
-                throw new HttpRequestException();
-            return Task.FromResult(new HttpResponseMessage(Status ?? throw new InvalidOperationException()));
         }
     }
 }

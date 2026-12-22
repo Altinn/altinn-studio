@@ -62,7 +62,6 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IFiksArkivPayloadGenerator, FiksArkivDefaultPayloadGenerator>();
         services.AddSingleton<IFiksArkivConfigResolver, FiksArkivConfigResolver>();
         services.AddHostedService<FiksArkivConfigValidationService>();
-        services.AddWorkflowEngineReadiness();
         services.AddHostedService<FiksArkivSubscriber>();
 
         return new FiksArkivSetupBuilder(services);
