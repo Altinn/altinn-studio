@@ -34,6 +34,25 @@ public partial class LogVocabularyTests
         Assert.Empty(interpolated);
     }
 
+    [Fact]
+    public void Every_log_message_is_text_these_tests_can_read()
+    {
+        var unreadable = LogCalls()
+            .Where(call => !StringLiteral().IsMatch(call.Arguments))
+            .Select(call => call.Where.Split(':')[0].Replace('\\', '/'))
+            .ToList();
+
+        Assert.Equal(
+            [
+                // A debug listing of the app's endpoints, for the console.
+                "Altinn.App.Api/Infrastructure/Middleware/ScopeAuthorizationMiddleware.cs",
+                // The events' own logging method, which takes constant messages and fields named by the labels.
+                "Altinn.App.Core/Features/Telemetry/Telemetry.Events.cs",
+            ],
+            unreadable.Order(StringComparer.Ordinal)
+        );
+    }
+
     private static HashSet<string> TelemetryLabels()
     {
         const BindingFlags Fields = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static;
@@ -62,6 +81,9 @@ public partial class LogVocabularyTests
                 continue;
 
             var text = File.ReadAllText(file);
+            var constants = StringConstant()
+                .Matches(text)
+                .ToLookup(constant => constant.Groups["name"].Value, constant => constant.Groups["value"].Value);
             foreach (Match call in LogCall().Matches(text))
             {
                 int depth = 1;
@@ -77,7 +99,12 @@ public partial class LogVocabularyTests
                     end++;
                 }
                 int line = text.AsSpan(0, call.Index).Count('\n') + 1;
-                yield return ($"{relative}:{line}", text[(call.Index + call.Length)..end]);
+                var arguments = text[(call.Index + call.Length)..end];
+                // A message in a constant is read as if it stood in the call.
+                var messages = Identifier()
+                    .Matches(StringLiteral().Replace(arguments, ""))
+                    .SelectMany(identifier => constants[identifier.Value]);
+                yield return ($"{relative}:{line}", string.Join('\n', messages.Prepend(arguments)));
             }
         }
     }
@@ -93,13 +120,17 @@ public partial class LogVocabularyTests
         throw new DirectoryNotFoundException("Could not find the app backend's src directory.");
     }
 
-    [GeneratedRegex(
-        @"\b(?:_?[lL]ogger|Logger|log|_log)\w*\s*\.\s*Log(?:Trace|Debug|Information|Warning|Error|Critical)?\s*\("
-    )]
+    [GeneratedRegex(@"\.\s*Log(?:Trace|Debug|Information|Warning|Error|Critical)?\s*\(")]
     private static partial Regex LogCall();
 
     [GeneratedRegex(@"(?<![$\w])@?""(?<text>(?:[^""\\]|\\.)*)""")]
     private static partial Regex StringLiteral();
+
+    [GeneratedRegex(@"\bconst\s+string\s+(?<name>\w+)\s*=(?<value>(?:[^;""]|""(?:[^""\\]|\\.)*"")*);")]
+    private static partial Regex StringConstant();
+
+    [GeneratedRegex(@"\b[A-Za-z_]\w*\b")]
+    private static partial Regex Identifier();
 
     [GeneratedRegex(@"\{(?<name>[^{}:,]+)(?:[,:][^{}]*)?\}")]
     private static partial Regex Placeholder();
