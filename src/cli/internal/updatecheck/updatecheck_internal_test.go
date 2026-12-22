@@ -254,6 +254,21 @@ func TestRefresh_RecordsTheLatestRelease(t *testing.T) {
 	}
 }
 
+func TestRun_NoticeAfterRefresh(t *testing.T) {
+	enableEnv(t)
+	now := time.Date(2026, 7, 3, 12, 0, 0, 0, time.UTC)
+	checker, _, errBuf := newTestChecker(t, &fakeResolver{version: cachedVersion}, "v0.1.0", now)
+
+	if err := checker.Refresh(t.Context()); err != nil {
+		t.Fatalf("Refresh() error = %v", err)
+	}
+	checker.Run(t.Context())
+
+	if out := errBuf.String(); !strings.Contains(out, "v0.1.0 -> "+cachedVersion) {
+		t.Fatalf("expected notice for the refreshed version, got %q", out)
+	}
+}
+
 func TestRefresh_ResolverErrorKeepsPriorVersion(t *testing.T) {
 	enableEnv(t)
 	now := time.Date(2026, 7, 3, 12, 0, 0, 0, time.UTC)
