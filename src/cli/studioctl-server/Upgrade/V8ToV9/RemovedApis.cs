@@ -53,6 +53,7 @@ internal sealed class RemovedApis : IMigration
         RemovedServiceApis.CalculationConfig,
         RemovedServiceApis.ServiceTypes,
         RemovedServiceApis.ApiTypes,
+        RemovedServiceApis.SecurityHeaders,
         RemovedServiceApis.FeatureManagement,
         RemovedServiceApis.AppPaths,
         RemovedServiceApis.AppTypes,

@@ -107,6 +107,16 @@ public sealed class RemovedApisTests
                     public class DisableFormValueModelBindingAttribute : System.Attribute { }
                 }
 
+                namespace Altinn.App.Api.Extensions
+                {
+                    public static class SecurityHeadersApplicationBuilderExtensions
+                    {
+                        public static T UseDefaultSecurityHeaders<T>(this T app) => app;
+                    }
+                }
+
+                namespace Altinn.App.Api.Infrastructure.Middleware { public class SecurityHeadersMiddleware { } }
+
                 namespace Altinn.App.Api.Helpers.RequestHandling
                 {
                     public static class DataRestrictionValidation { public static string GetFileNameFromHeader(string value) => value; }
@@ -988,6 +998,33 @@ public sealed class RemovedApisTests
 
         var place = Assert.Single(Assert.Single(findings).Evidence);
         Assert.Equal(3, place.Line);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AddingTheSecurityHeadersIsFound(bool compiled)
+    {
+        const string code = """
+            using Altinn.App.Api.Extensions;
+            using Altinn.App.Api.Infrastructure.Middleware;
+
+            public class Pipeline
+            {
+                public void Configure(Pipeline app)
+                {
+                    app.UseDefaultSecurityHeaders();
+                    app.UseMiddleware<SecurityHeadersMiddleware>();
+                }
+
+                public void UseMiddleware<T>() { }
+            }
+            """;
+
+        Assert.Equal(
+            [At(8, "UseDefaultSecurityHeaders"), At(9, "SecurityHeadersMiddleware")],
+            await Places(RemovedServiceApis.SecurityHeaders, code, compiled)
+        );
     }
 
     [Fact]

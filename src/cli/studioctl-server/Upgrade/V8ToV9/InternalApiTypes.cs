@@ -57,7 +57,6 @@ internal static class InternalApiTypes
             ["DataRestrictionValidation", "MultipartRequestReader", "RequestPart", "RequestPartValidator"]
         ),
         ("Altinn.App.Api.Infrastructure.Filters", ["ValidateAntiforgeryTokenIfAuthCookieAuthorizationFilter"]),
-        ("Altinn.App.Api.Infrastructure.Middleware", ["SecurityHeadersMiddleware"]),
         ("Altinn.App.Api.Mappers", ["SimpleInstanceMapper"]),
         (
             "Altinn.App.Api.Models",

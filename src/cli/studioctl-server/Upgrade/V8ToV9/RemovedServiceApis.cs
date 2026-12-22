@@ -205,9 +205,8 @@ internal static class RemovedServiceApis
             + "AddControllersWithViews().AddApplicationPart(typeof(InstancesController).Assembly) and what follows it "
             + "with services.AddAltinnAppControllersWithViews(), which finds the controllers. To leave out a "
             + "controller, compare the full name of its type. Remove a registration of "
-            + "ValidateAntiforgeryTokenIfAuthCookieAuthorizationFilter, which AddAltinnAppServices registers. Call "
-            + "UseDefaultSecurityHeaders() instead of adding SecurityHeadersMiddleware. Copy another type the app needs "
-            + "into the app. Usages found:",
+            + "ValidateAntiforgeryTokenIfAuthCookieAuthorizationFilter, which AddAltinnAppServices registers. Copy "
+            + "another type the app needs into the app. Usages found:",
         file =>
             file.Semantics is { } semantics
                 ? LibraryTypes(file.Root, semantics, _apiNames)
@@ -215,6 +214,29 @@ internal static class RemovedServiceApis
                         StillNamed(file, use.Symbol) || StillNamed(file, InternalApiTypes.RenamedInV9(use.Symbol))
                     )
                 : Imported(file, _apiNames, _apiNamespaces, name => InternalApiTypes.Namespaces[name], orAppOwn: true)
+    )
+    {
+        ByMeaning = true,
+    };
+
+    private static readonly IReadOnlySet<string> _useSecurityHeaders = Names("UseDefaultSecurityHeaders");
+    private static readonly IReadOnlySet<string> _securityHeaders = Names("SecurityHeadersMiddleware");
+
+    /// <summary>The names are rare enough to find without the compiler.</summary>
+    public static readonly RemovedApi SecurityHeaders = new(
+        "v9.api.removeSecurityHeaders",
+        "UseDefaultSecurityHeaders() and SecurityHeadersMiddleware are internal in v9, and "
+            + "app.UseAltinnAppCommonConfiguration() sets the headers. Remove the call. Where the app sets up the "
+            + "request pipeline itself, call UseAltinnAppCommonConfiguration() instead of UseRouting(), "
+            + "UseStaticFiles(..), UseAuthentication(), UseAuthorization(), UseEndpoints(..) and UseHealthChecks(..). "
+            + "An app that must keep a pipeline of its own sets X-Frame-Options, X-Content-Type-Options, "
+            + "Referrer-Policy and Cache-Control in it. Usages found:",
+        file =>
+            file.Semantics is { } semantics
+                ? LibraryCalls(file.Root, semantics, _useSecurityHeaders)
+                    .Concat(LibraryTypes(file.Root, semantics, _securityHeaders))
+                    .Where(use => StillNamed(file, use.Symbol))
+                : Calls(file.Root, _useSecurityHeaders).Concat(TypeReferences(file.Root, _securityHeaders))
     )
     {
         ByMeaning = true,
