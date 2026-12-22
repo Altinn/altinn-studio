@@ -62,6 +62,17 @@ public partial class LogVocabularyTests
         Assert.Equal(message, read.Message);
     }
 
+    [Fact]
+    public void A_message_constant_is_read_from_every_method_that_declares_it()
+    {
+        const string Source = """
+            void A() { const string Message = "First {a}"; logger.LogWarning(Message, value); }
+            void B() { const string Message = "Second {b}"; logger.LogWarning(Message, value); }
+            """;
+
+        Assert.All(LogCalls(Source), call => Assert.Equal(["a", "b"], Placeholders(call.Message ?? "")));
+    }
+
     private static HashSet<string> TelemetryLabels()
     {
         const BindingFlags Fields = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static;
@@ -93,11 +104,15 @@ public partial class LogVocabularyTests
 
     private static IEnumerable<(int Line, string? Message)> LogCalls(string text)
     {
-        // A message in a constant is read as if it stood in the call.
+        // A message in a constant is read as if it stood in the call. Methods can each have a constant of the same
+        // name, and it is then all of them.
         var constants = StringConstant()
             .Matches(text)
             .GroupBy(constant => constant.Groups["name"].Value)
-            .ToDictionary(group => group.Key, group => ConstantText(Tokens(group.First().Groups["value"].Value), []));
+            .ToDictionary(
+                group => group.Key,
+                group => ConstantText(group.SelectMany(constant => Tokens(constant.Groups["value"].Value)), [])
+            );
         foreach (Match call in LogCall().Matches(text))
         {
             // The message is the first argument that starts as text. Those before it are a level or an exception.
