@@ -32,10 +32,13 @@ public sealed record FiksIOReceivedMessage
     public bool IsReceiptResponse =>
         string.IsNullOrWhiteSpace(Message.MessageType) || FiksIOConstants.IsReceiptType(Message.MessageType);
 
-    internal FiksIOReceivedMessage(MottattMeldingArgs mottattMeldingArgs)
+    internal CancellationToken ClientRetiring { get; init; }
+    internal CancellationToken DeliveryLost { get; init; }
+
+    internal FiksIOReceivedMessage(MottattMeldingArgs mottattMeldingArgs, Action? onSettlementFailure = null)
     {
         Message = new FiksIOReceivedMessageContent(mottattMeldingArgs.Melding);
-        Responder = new FiksIOMessageResponder(mottattMeldingArgs.SvarSender);
+        Responder = new FiksIOMessageResponder(mottattMeldingArgs.SvarSender, onSettlementFailure);
     }
 }
 
@@ -149,6 +152,11 @@ public sealed record FiksIOReceivedMessageContent
 /// <summary>
 /// Message responder for received Fiks IO messages.
 /// </summary>
+/// <remarks>
+/// Call only one of <see cref="Ack"/>, <see cref="Nack"/> or <see cref="RejectWithRequeue"/> per delivery.
+/// A second attempt throws <see cref="InvalidOperationException"/> even if the first failed, because the
+/// broker may have received it.
+/// </remarks>
 public sealed record FiksIOMessageResponder
 {
     /// <summary>
@@ -195,22 +203,51 @@ public sealed record FiksIOMessageResponder
     /// <summary>
     /// Acknowledge that the message has been consumed.
     /// </summary>
-    public async Task Ack() => await _svarSender.AckAsync();
+    public Task Ack() => Settle(_svarSender.AckAsync);
 
     /// <summary>
     /// Acknowledge that the message could not be consumed.
     /// </summary>
-    public async Task Nack() => await _svarSender.NackAsync();
+    public Task Nack() => Settle(_svarSender.NackAsync);
 
     /// <summary>
-    /// Acknowledge that the message could not be consumed and request to put it back in the queue to be consumed again.
+    /// Put the message back in the queue to be consumed again. Each requeue counts as a delivery attempt: once
+    /// Fiks IO's delivery limit is reached, the message is dead-lettered and the sender receives an error message.
     /// </summary>
-    public async Task NackWithRequeue() => await _svarSender.RejectWithRequeueAsync();
+    public Task RejectWithRequeue() => Settle(_svarSender.RejectWithRequeueAsync);
+
+    // Record copies still answer the same RabbitMQ delivery.
+    private readonly Settlement _settlement;
+
+    private sealed class Settlement(Action? onFailure)
+    {
+        public int Attempted;
+        public readonly Action? OnFailure = onFailure;
+    }
+
+    internal bool SettlementAttempted => Volatile.Read(ref _settlement.Attempted) != 0;
+
+    private async Task Settle(Func<Task> answer)
+    {
+        if (Interlocked.Exchange(ref _settlement.Attempted, 1) != 0)
+            throw new InvalidOperationException("Settlement has already been attempted for this Fiks IO delivery.");
+
+        try
+        {
+            await answer();
+        }
+        catch
+        {
+            _settlement.OnFailure?.Invoke();
+            throw;
+        }
+    }
 
     private ISvarSender _svarSender { get; init; }
 
-    internal FiksIOMessageResponder(ISvarSender svarSender)
+    internal FiksIOMessageResponder(ISvarSender svarSender, Action? onSettlementFailure = null)
     {
         _svarSender = svarSender;
+        _settlement = new Settlement(onSettlementFailure);
     }
 }

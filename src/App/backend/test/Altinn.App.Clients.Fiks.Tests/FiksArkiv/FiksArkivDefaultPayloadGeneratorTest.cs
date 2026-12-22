@@ -1,7 +1,10 @@
+using System.Xml.Linq;
 using Altinn.App.Clients.Fiks.Constants;
 using Altinn.App.Clients.Fiks.Exceptions;
 using Altinn.App.Clients.Fiks.Extensions;
 using Altinn.App.Clients.Fiks.FiksArkiv.Models;
+using Altinn.App.Clients.Fiks.FiksIO.Models;
+using Altinn.App.Clients.Fiks.Tests.FiksIO;
 using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Internal.Language;
@@ -294,6 +297,97 @@ public class FiksArkivDefaultPayloadGeneratorTest
         var validationResult = _xsdValidator.Validate(archiveMessageXml);
         Assert.Empty(validationResult.Errors);
         Assert.Empty(validationResult.Warnings);
+    }
+
+    /// <summary>
+    /// End users name their uploads, and the Fiks IO client refuses some names outright and keeps only the part
+    /// after the last '/' of others. The package must be accepted, and the record must name each file as the
+    /// recipient finds it in the package.
+    /// </summary>
+    [Fact]
+    internal async Task GeneratePayload_UploadNamesThePackageRefuses_AreSentUnderTheNamesTheRecordGives()
+    {
+        var testCase = new TestCase(
+            TestIdentifier: "upload-names",
+            Settings: new FiksArkivSettings
+            {
+                Documents = new FiksArkivDocumentSettings
+                {
+                    PrimaryDocument = Factories.DocumentSettings("model"),
+                    Attachments = [Factories.DocumentSettings("something-uploaded")],
+                },
+                Metadata = new FiksArkivMetadataSettings
+                {
+                    CaseFileClassifications = [Factories.InstanceOwnerClassification()],
+                },
+            },
+            Owner: TestInstanceOwner.Person,
+            Recipient: Factories.Recipient("recipient-id", "Recipient Name"),
+            ExpectedAttachmentFilenames: []
+        );
+        await using var fixture = CreateFixture(testCase);
+        var instance = NewDefaultInstance(testCase.Owner);
+        instance.Data =
+        [
+            Factories.DataElement("model", null, "application/xml"),
+            .. new[]
+            {
+                "arkivmelding.xml",
+                "mappe\\fil.pdf",
+                "mimetype",
+                ".",
+                "C:skjema.pdf",
+                "mappe/fil.pdf",
+                "fil.pdf",
+                "META-INF",
+            }.Select(name => Factories.DataElement("something-uploaded", name, "application/pdf")),
+        ];
+        var payloads = await fixture.FiksArkivPayloadGenerator.GeneratePayload(
+            "",
+            testCase.Recipient,
+            FiksArkivConstants.MessageTypes.CreateArchiveRecord,
+            _now,
+            Factories.DataAccessor(instance).Object
+        );
+
+        var fiksIO = new RealFiksIO();
+        await fiksIO.Send(
+            new FiksIOMessageRequest(
+                Guid.NewGuid(),
+                FiksArkivConstants.MessageTypes.CreateArchiveRecord,
+                Guid.NewGuid(),
+                payloads
+            )
+        );
+        var package = await fiksIO.DecryptSentPackage();
+
+        var record = XDocument.Parse(
+            package.Single(x => x.Filename == FiksArkivConstants.Filenames.ArchiveRecord).Content
+        );
+        string[] recordFilenames =
+        [
+            .. record.Descendants().Where(x => x.Name.LocalName == "filnavn").Select(x => x.Value),
+        ];
+        string[] recordReferences =
+        [
+            .. record.Descendants().Where(x => x.Name.LocalName == "referanseDokumentfil").Select(x => x.Value),
+        ];
+        Assert.Equal(
+            [
+                "model.xml",
+                "arkivmelding(1).xml",
+                "mappe_fil.pdf",
+                "something-uploaded(1).pdf",
+                "something-uploaded(2).pdf",
+                "C_skjema.pdf",
+                "fil(1).pdf",
+                "fil(2).pdf",
+                "something-uploaded(3).pdf",
+            ],
+            recordFilenames
+        );
+        Assert.Equal(recordFilenames, recordReferences);
+        Assert.Equal([FiksArkivConstants.Filenames.ArchiveRecord, .. recordFilenames], package.Select(x => x.Filename));
     }
 
     [Fact]

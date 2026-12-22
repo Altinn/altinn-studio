@@ -28,6 +28,15 @@ partial class Telemetry
         /// </summary>
         internal const string MessagingMessageConversationId = "messaging.message.conversation_id";
 
+        /// <summary>The consumer tag RabbitMQ assigns to a subscription.</summary>
+        internal const string FiksConsumerTag = "altinn.fiks.consumer.tag";
+
+        /// <summary>Time until the next subscription or forwarding attempt.</summary>
+        internal const string FiksRetryDelay = "altinn.fiks.retry.delay";
+
+        /// <summary>Time spent retrying the current delivery.</summary>
+        internal const string FiksMessageHeldFor = "altinn.fiks.message.held_for";
+
         /// <summary>How many payloads (files) a Fiks IO message carries.</summary>
         internal const string FiksMessagePayloadsCount = "altinn.fiks.message.payloads.count";
 

@@ -146,6 +146,16 @@ internal sealed class FiksArkivServiceTask : IServiceTask
 
             return ServiceTaskResult.EndTask(action: ErrorAction());
         }
+        catch (Exception e) when (FiksIOSendFailure.IsMessageRefused(e))
+        {
+            // Like refused credentials, this is an app-level failure and the same payloads fail every time.
+            // Keep the reply address open so a resume after the fix can rerun the send with that address.
+            return ServiceTaskResult.FailedPermanent(
+                "The generated payloads cannot be sent to Fiks Arkiv. Fix the payload generator before resuming the workflow. "
+                    + e.Message,
+                e
+            );
+        }
         catch (Exception e)
         {
             // Transient or unknown: retried, and a retry budget that runs out fails the task — never the

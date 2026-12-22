@@ -227,11 +227,10 @@ internal sealed class FiksArkivDefaultPayloadGenerator : IFiksArkivPayloadGenera
         IInstanceDataAccessor dataAccessor
     )
     {
-        string payloadFilename = string.IsNullOrWhiteSpace(filename)
-            ? string.IsNullOrWhiteSpace(dataElement.Filename)
-                ? $"{dataElement.DataType}{dataElement.GetExtensionForContentType()}"
-                : dataElement.Filename
-            : filename;
+        string? requestedFilename = string.IsNullOrWhiteSpace(filename) ? dataElement.Filename : filename;
+        string payloadFilename =
+            requestedFilename.ToPackageFilename()
+            ?? $"{dataElement.DataType}{dataElement.GetExtensionForContentType()}";
 
         return new MessagePayloadWrapper(
             new FiksIOMessagePayload(payloadFilename, await dataAccessor.GetBinaryData(dataElement)),

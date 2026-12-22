@@ -7,10 +7,9 @@ using KS.Fiks.Arkiv.Models.V1.Meldingstyper;
 using KS.Fiks.IO.Client.Models;
 using KS.Fiks.IO.Client.Send;
 using KS.Fiks.IO.Crypto.Models;
-using KS.Fiks.IO.Send.Client.Models;
+using KS.Fiks.IO.Send.Client.Exceptions;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
-using ExternalFiksIOConfiguration = KS.Fiks.IO.Client.Configuration.FiksIOConfiguration;
 
 namespace Altinn.App.Clients.Fiks.Tests.FiksIO;
 
@@ -29,7 +28,6 @@ public class FiksIOTelemetryTest
         var recipient = Guid.NewGuid();
         var sendersReference = Guid.NewGuid();
         var inReplyTo = Guid.NewGuid();
-        var messageId = Guid.NewGuid();
         var request = new FiksIOMessageRequest(
             Recipient: recipient,
             MessageType: "test.message.type",
@@ -38,29 +36,10 @@ public class FiksIOTelemetryTest
             InReplyToMessage: inReplyTo,
             CorrelationId: "correlation-id-123"
         );
-        var externalClient = ExternalClient(
-            Task.FromResult(
-                SendtMelding.FromSentMessageApiModel(
-                    new SendtMeldingApiModel
-                    {
-                        MeldingId = messageId,
-                        MeldingType = request.MessageType,
-                        MottakerKontoId = recipient,
-                    }
-                )
-            )
-        );
-        await using var fixture = TestFixture.Create(services =>
-        {
-            services.AddFiksIOClient();
-            services.AddTelemetrySink();
-        });
-        fixture
-            .FiksIOClientFactoryMock.Setup(x => x.CreateClient(It.IsAny<ExternalFiksIOConfiguration>()))
-            .ReturnsAsync(externalClient.Object);
+        await using var fixture = new RealFiksIO().CreateFixture(services => services.AddTelemetrySink());
         var telemetry = fixture.App.Services.GetRequiredService<TelemetrySink>();
 
-        await fixture.FiksIOClient.SendMessage(request);
+        var result = await fixture.FiksIOClient.SendMessage(request);
 
         Activity span = Assert.Single(telemetry.CapturedActivities);
         Assert.Equal(ActivityKind.Client, span.Kind);
@@ -74,7 +53,7 @@ public class FiksIOTelemetryTest
                 ["messaging.operation.type"] = "send",
                 ["messaging.operation.name"] = "send",
                 ["messaging.destination.name"] = recipient.ToString(),
-                ["messaging.message.id"] = messageId.ToString(),
+                ["messaging.message.id"] = result.MessageId.ToString(),
                 ["messaging.message.conversation_id"] = "correlation-id-123",
                 ["altinn.fiks.message.type"] = "test.message.type",
                 ["altinn.fiks.message.senders_reference"] = sendersReference.ToString(),
@@ -92,20 +71,11 @@ public class FiksIOTelemetryTest
     [Fact]
     public async Task SendMessage_WhenSendFails_MarksTheSpanAndTheCountWithTheErrorType()
     {
-        var externalClient = ExternalClient(
-            Task.FromException<SendtMelding>(new InvalidOperationException("Test send failure"))
-        );
-        await using var fixture = TestFixture.Create(services =>
-        {
-            services.AddFiksIOClient();
-            services.AddTelemetrySink();
-        });
-        fixture
-            .FiksIOClientFactoryMock.Setup(x => x.CreateClient(It.IsAny<ExternalFiksIOConfiguration>()))
-            .ReturnsAsync(externalClient.Object);
+        var api = new RealFiksIO { SendStatus = System.Net.HttpStatusCode.Unauthorized };
+        await using var fixture = api.CreateFixture(services => services.AddTelemetrySink());
         var telemetry = fixture.App.Services.GetRequiredService<TelemetrySink>();
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        await Assert.ThrowsAsync<FiksIOSendUnauthorizedException>(() =>
             fixture.FiksIOClient.SendMessage(
                 new FiksIOMessageRequest(Guid.NewGuid(), "test.message.type", Guid.NewGuid(), [])
             )
@@ -114,13 +84,13 @@ public class FiksIOTelemetryTest
         Activity span = Assert.Single(telemetry.CapturedActivities);
         Assert.Equal(ActivityKind.Client, span.Kind);
         Assert.Equal(ActivityStatusCode.Error, span.Status);
-        Assert.Equal("System.InvalidOperationException", span.GetTagItem("error.type"));
+        Assert.Equal(typeof(FiksIOSendUnauthorizedException).FullName, span.GetTagItem("error.type"));
         Assert.Null(span.GetTagItem("messaging.message.id"));
 
         MetricMeasurement sent = Assert.Single(
             telemetry.CapturedMetrics[("messaging.client.sent.messages", LibraryMeter)]
         );
-        AssertMetricTags(sent, operationName: "send", errorType: "System.InvalidOperationException");
+        AssertMetricTags(sent, operationName: "send", errorType: typeof(FiksIOSendUnauthorizedException).FullName);
     }
 
     [Fact]
@@ -221,10 +191,10 @@ public class FiksIOTelemetryTest
             )
             .ThrowsAsync(
                 new ServiceTaskReplyForwardException(
-                    ServiceTaskReplyForwardOutcome.EngineUnavailable,
+                    ServiceTaskReplyForwardOutcome.Late,
                     replyAddress,
                     null,
-                    "The engine could not be reached"
+                    "The mailbox is closed"
                 )
             );
         await using var fixture = TestFixture.Create(services =>
@@ -239,12 +209,12 @@ public class FiksIOTelemetryTest
 
         Activity span = Assert.Single(telemetry.CapturedActivities);
         Assert.Equal(ActivityStatusCode.Error, span.Status);
-        Assert.Equal("engine_unavailable", span.GetTagItem("error.type"));
+        Assert.Equal("late", span.GetTagItem("error.type"));
         MetricMeasurement consumed = Assert.Single(
             telemetry.CapturedMetrics[("messaging.client.consumed.messages", LibraryMeter)]
         );
-        AssertMetricTags(consumed, operationName: "process", errorType: "engine_unavailable");
-        svarSender.Verify(x => x.RejectWithRequeueAsync(), Times.Once);
+        AssertMetricTags(consumed, operationName: "process", errorType: "late");
+        svarSender.Verify(x => x.AckAsync(), Times.Once);
     }
 
     private static void AssertTags(Activity span, Dictionary<string, string> expected)
@@ -272,16 +242,6 @@ public class FiksIOTelemetryTest
             expected["error.type"] = errorType;
 
         Assert.Equal(expected.OrderBy(x => x.Key), measurement.Tags.OrderBy(x => x.Key));
-    }
-
-    private static Mock<KS.Fiks.IO.Client.IFiksIOClient> ExternalClient(Task<SendtMelding> sendResult)
-    {
-        var externalClient = new Mock<KS.Fiks.IO.Client.IFiksIOClient>();
-        externalClient.Setup(x => x.IsOpenAsync()).ReturnsAsync(true);
-        externalClient
-            .Setup(x => x.Send(It.IsAny<MeldingRequest>(), It.IsAny<IList<IPayload>>(), It.IsAny<CancellationToken>()))
-            .Returns(sendResult);
-        return externalClient;
     }
 
     private static FiksIOReceivedMessage ReceivedMessage(

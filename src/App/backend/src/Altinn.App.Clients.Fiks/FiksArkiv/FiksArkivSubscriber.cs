@@ -13,9 +13,7 @@ using Microsoft.Extensions.Logging;
 namespace Altinn.App.Clients.Fiks.FiksArkiv;
 
 /// <summary>
-/// Hosts the Fiks IO subscription: keeps the connection alive, and hands each received message to the
-/// waiting service task. Nothing else happens here — the subscriber decrypts (only possible on the live
-/// connection) and forwards.
+/// Decrypts Fiks IO replies on the live connection and forwards them to waiting service tasks.
 /// </summary>
 internal sealed class FiksArkivSubscriber : BackgroundService
 {
@@ -25,6 +23,9 @@ internal sealed class FiksArkivSubscriber : BackgroundService
     private readonly IHostEnvironment _env;
     private readonly TimeProvider _timeProvider;
     private readonly IServiceScopeFactory _serviceScopeFactory;
+    private CancellationToken _stoppingToken;
+
+    private static readonly TimeSpan _retryErrorInterval = TimeSpan.FromMinutes(10);
 
     public FiksArkivSubscriber(
         IFiksIOClient fiksIOClient,
@@ -45,33 +46,44 @@ internal sealed class FiksArkivSubscriber : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        _stoppingToken = stoppingToken;
         try
         {
             _logger.LogInformation("Fiks Arkiv Service starting");
-            await _fiksIOClient.OnMessageReceived(IncomingMessageListener);
-
-            DateTimeOffset nextIteration = GetLoopDelay();
-            DateTimeOffset nextHealthCheck = GetHealthCheckDelay();
-
-            // Keep-alive loop
+            bool subscribed = false;
+            TimeSpan? retryDelay = null;
             while (!stoppingToken.IsCancellationRequested)
             {
-                TimeSpan delta = nextIteration - _timeProvider.GetUtcNow();
-                await Task.Delay(delta > TimeSpan.Zero ? delta : TimeSpan.Zero, _timeProvider, stoppingToken);
-
-                // Perform health check
-                if (_timeProvider.GetUtcNow() >= nextHealthCheck)
+                try
                 {
-                    if (await _fiksIOClient.IsHealthy() is false)
+                    if (!subscribed)
+                    {
+                        await _fiksIOClient.OnMessageReceived(IncomingMessageListener);
+                        subscribed = true;
+                    }
+                    else if (!await _fiksIOClient.IsHealthy())
                     {
                         _logger.LogWarning("FiksIO Client is unhealthy, reconnecting.");
-                        await _fiksIOClient.Reconnect();
+                        if (_fiksIOClient is FiksIOClient client)
+                            await client.Reconnect(onlyIfUnhealthy: true);
+                        else
+                            await _fiksIOClient.Reconnect();
                     }
-
-                    nextHealthCheck = GetHealthCheckDelay();
+                    retryDelay = null;
+                }
+                catch (Exception e)
+                {
+                    retryDelay = NextDelay(retryDelay);
+                    _logger.LogError(
+                        e,
+                        subscribed
+                            ? "Failed to reconnect to Fiks IO. Retrying in {altinn.fiks.retry.delay}."
+                            : "Failed to subscribe to Fiks Arkiv. Retrying in {altinn.fiks.retry.delay}.",
+                        retryDelay
+                    );
                 }
 
-                nextIteration = GetLoopDelay();
+                await Task.Delay(retryDelay ?? TimeSpan.FromSeconds(15), _timeProvider, stoppingToken);
             }
         }
         finally
@@ -79,19 +91,11 @@ internal sealed class FiksArkivSubscriber : BackgroundService
             _logger.LogInformation("Fiks Arkiv Service stopping.");
             await _fiksIOClient.DisposeAsync();
         }
-
-        return;
-
-        DateTimeOffset GetLoopDelay() => _timeProvider.GetUtcNow() + TimeSpan.FromSeconds(1);
-        DateTimeOffset GetHealthCheckDelay() => _timeProvider.GetUtcNow() + TimeSpan.FromMinutes(10);
     }
 
-    /// <remarks>
-    /// The one decision made here is whether Fiks IO should redeliver, following the forwarder's verdict; a
-    /// message with no usable reply address, or a settled outcome, is acknowledged and logged as an error.
-    /// Every read of the message happens inside the try — it came from outside, and a throw above the try
-    /// would escape the listener with no log and no acknowledgement.
-    /// </remarks>
+    private static TimeSpan NextDelay(TimeSpan? delay) =>
+        TimeSpan.FromSeconds(delay is null ? 5 : Math.Min(delay.Value.TotalSeconds * 2, 60));
+
     internal async Task IncomingMessageListener(FiksIOReceivedMessage message)
     {
         long startTimestamp = Stopwatch.GetTimestamp();
@@ -139,54 +143,38 @@ internal sealed class FiksArkivSubscriber : BackgroundService
                 return;
             }
 
-            // Turned into a verdict inside this try so the responder call stays covered: a throw from Ack in a
-            // sibling catch would escape the listener.
-            bool forwarded = false;
-            bool requestRedelivery = false;
-            try
-            {
-                await ForwardReply(message, replyAddressId);
-                forwarded = true;
-            }
-            catch (ServiceTaskReplyForwardException e)
-            {
-                errorType = Telemetry.Fiks.ErrorType(e.Outcome);
+            long started = _timeProvider.GetTimestamp();
+            (Delivery result, errorType) = await ForwardWithRetry(message, replyAddressId, started);
+            if (errorType is not null)
                 activity?.Errored(errorType, errorType);
-                requestRedelivery = ShouldRequestRedelivery(e);
 
-                if (requestRedelivery)
-                {
-                    _logger.LogWarning(
-                        e,
-                        "Could not forward Fiks Arkiv message {messaging.message.id} ({error.type}). Requesting redelivery.",
-                        message.Message.MessageId,
-                        errorType
-                    );
-                }
-                else
-                {
-                    _logger.LogError(
-                        e,
-                        "Fiks Arkiv message {messaging.message.id} could not be delivered to a waiting service task "
-                            + "({error.type}) and will not be retried",
-                        message.Message.MessageId,
-                        errorType
-                    );
-                }
+            if (message.DeliveryLost.IsCancellationRequested)
+            {
+                _logger.LogInformation(
+                    "Fiks IO cancelled the consumer or the channel or connection closed while processing reply {messaging.message.id}.",
+                    message.Message.MessageId
+                );
+                return;
             }
 
-            if (requestRedelivery)
+            // An ack frees the prefetch slot. RabbitMQ can then deliver the next reply
+            // before the channel closes, counting a return for that reply instead.
+            if (result == Delivery.Unsettled)
             {
-                await message.Responder.NackWithRequeue();
+                _logger.LogInformation(
+                    "Leaving Fiks Arkiv reply {messaging.message.id} unsettled as the subscription stops.",
+                    message.Message.MessageId
+                );
                 return;
             }
 
             await message.Responder.Ack();
 
-            if (forwarded)
+            if (result == Delivery.Forwarded)
                 _logger.LogInformation(
-                    "Message {messaging.message.id} forwarded successfully",
-                    message.Message.MessageId
+                    "Message {messaging.message.id} forwarded successfully after {altinn.fiks.message.held_for}",
+                    message.Message.MessageId,
+                    _timeProvider.GetElapsedTime(started)
                 );
         }
         catch (Exception e)
@@ -195,9 +183,11 @@ internal sealed class FiksArkivSubscriber : BackgroundService
             activity?.Errored(e);
             _logger.LogError(e, "Fiks Arkiv MessageReceivedHandler failed with unrecoverable error");
 
-            // Don't ack messages we failed to process in PROD. Let Fiks IO redeliver and/or trigger alarms.
-            if (!_env.IsProduction())
-                await message.Responder.Ack();
+            // Outside production a message that cannot be read is acknowledged, so a test queue does not fill up.
+            if (_env.IsProduction() || message.Responder.SettlementAttempted)
+                throw;
+
+            await message.Responder.Ack();
         }
         finally
         {
@@ -206,28 +196,101 @@ internal sealed class FiksArkivSubscriber : BackgroundService
         }
     }
 
-    /// <summary>
-    /// Whether Fiks IO should redeliver, decided per <see cref="ServiceTaskReplyForwardException.Outcome"/>
-    /// so no verdict is a drifted default. Easy to misread: a reply address with too many replies never frees a
-    /// slot, <c>Late</c> never means early, and a rejected submission is wrong rather than badly timed.
-    /// </summary>
-    private static bool ShouldRequestRedelivery(ServiceTaskReplyForwardException exception) =>
-        exception.Outcome switch
+    private enum Delivery
+    {
+        Forwarded,
+        Undeliverable,
+        Unsettled,
+    }
+
+    private async Task<(Delivery Result, string? ErrorType)> ForwardWithRetry(
+        FiksIOReceivedMessage message,
+        Guid replyAddressId,
+        long started
+    )
+    {
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(
+            _stoppingToken,
+            message.DeliveryLost,
+            message.ClientRetiring
+        );
+        int attempt = 0;
+        TimeSpan nextError = TimeSpan.Zero;
+
+        if (cancellation.IsCancellationRequested)
+            return (Delivery.Unsettled, null);
+
+        while (true)
         {
-            // Nothing left the app, and the callback code is re-read on every call.
-            ServiceTaskReplyForwardOutcome.EngineUnavailable => true,
-            ServiceTaskReplyForwardOutcome.SigningUnavailable => true,
+            try
+            {
+                await ForwardReply(message, replyAddressId, attempt == 0);
+                return (Delivery.Forwarded, null);
+            }
+            catch (Exception e)
+            {
+                var forwardFailure = e as ServiceTaskReplyForwardException;
+                if (forwardFailure is null && !cancellation.IsCancellationRequested && !_env.IsProduction())
+                    throw;
 
-            ServiceTaskReplyForwardOutcome.Unroutable => false,
-            ServiceTaskReplyForwardOutcome.Late => false,
-            ServiceTaskReplyForwardOutcome.PayloadTooLarge => false,
-            ServiceTaskReplyForwardOutcome.TooManyReplies => false,
-            ServiceTaskReplyForwardOutcome.Rejected => false,
+                string errorType = forwardFailure is null
+                    ? Telemetry.Fiks.ErrorType(e)
+                    : Telemetry.Fiks.ErrorType(forwardFailure.Outcome);
+                if (forwardFailure is { IsTransient: false })
+                {
+                    if (message.DeliveryLost.IsCancellationRequested)
+                        return (Delivery.Unsettled, errorType);
 
-            _ => exception.IsTransient,
-        };
+                    _logger.LogError(
+                        e,
+                        "Fiks Arkiv message {messaging.message.id} could not be delivered to a waiting service task "
+                            + "({error.type}) and will not be retried",
+                        message.Message.MessageId,
+                        errorType
+                    );
+                    return (Delivery.Undeliverable, errorType);
+                }
 
-    private async Task ForwardReply(FiksIOReceivedMessage message, Guid replyAddressId)
+                if (cancellation.IsCancellationRequested)
+                    return (Delivery.Unsettled, errorType);
+
+                // Retry locally because each requeue counts toward Fiks IO's delivery limit.
+                TimeSpan delay = TimeSpan.FromSeconds(attempt < 5 ? 1 << attempt : 30);
+                TimeSpan elapsed = _timeProvider.GetElapsedTime(started);
+                bool reportError = elapsed >= nextError;
+                if (reportError)
+                    nextError = elapsed + _retryErrorInterval;
+
+                _logger.Log(
+                    reportError ? LogLevel.Error : LogLevel.Debug,
+                    e,
+                    "Could not forward Fiks Arkiv message {messaging.message.id} to reply address {messaging.message.conversation_id} "
+                        + "after {altinn.fiks.message.held_for} ({error.type}). Retrying in {altinn.fiks.retry.delay}.",
+                    message.Message.MessageId,
+                    replyAddressId,
+                    elapsed,
+                    errorType,
+                    delay
+                );
+
+                try
+                {
+                    await Task.Delay(delay, _timeProvider, cancellation.Token);
+                }
+                catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+                {
+                    return (Delivery.Unsettled, errorType);
+                }
+
+                if (cancellation.IsCancellationRequested)
+                    return (Delivery.Unsettled, errorType);
+
+                attempt++;
+            }
+        }
+    }
+
+    private async Task ForwardReply(FiksIOReceivedMessage message, Guid replyAddressId, bool firstAttempt)
     {
         var payloads = await message.Message.GetDecryptedPayloads();
         var storedMessage = new StoredFiksArkivMessage
@@ -254,14 +317,15 @@ internal sealed class FiksArkivSubscriber : BackgroundService
         await using AsyncServiceScope scope = _serviceScopeFactory.CreateAsyncScope();
         var forwarder = scope.ServiceProvider.GetRequiredService<IServiceTaskReplyForwarder>();
 
-        _logger.LogInformation(
-            "Forwarding Fiks Arkiv message {altinn.fiks.message.type}:{messaging.message.id} with "
-                + "{altinn.fiks.message.payloads.count} payload(s) to reply address {messaging.message.conversation_id}",
-            storedMessage.MessageType,
-            storedMessage.MessageId,
-            storedMessage.Payloads?.Count ?? 0,
-            replyAddressId
-        );
+        if (firstAttempt)
+            _logger.LogInformation(
+                "Forwarding Fiks Arkiv message {altinn.fiks.message.type}:{messaging.message.id} with "
+                    + "{altinn.fiks.message.payloads.count} payload(s) to reply address {messaging.message.conversation_id}",
+                storedMessage.MessageType,
+                storedMessage.MessageId,
+                storedMessage.Payloads?.Count ?? 0,
+                replyAddressId
+            );
 
         // The Fiks IO message id is the idempotency key, making at-least-once delivery and retries safe. The
         // task type is named, not derived, so an envelope can never be sealed against the wrong handler.
