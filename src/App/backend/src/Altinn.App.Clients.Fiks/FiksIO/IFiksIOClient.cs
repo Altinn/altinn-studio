@@ -35,7 +35,8 @@ public interface IFiksIOClient : IAsyncDisposable
     Task OnMessageReceived(Func<FiksIOReceivedMessage, Task> listener);
 
     /// <summary>
-    /// Sends a Fiks IO message over HTTP, independently of the subscription.
+    /// The default client sends over HTTP using the current account settings, even inside a listener.
+    /// Use the received message's responder to reply from the account that received it.
     /// </summary>
     /// <param name="request">The message request.</param>
     /// <param name="cancellationToken">Optional cancellation token.</param>

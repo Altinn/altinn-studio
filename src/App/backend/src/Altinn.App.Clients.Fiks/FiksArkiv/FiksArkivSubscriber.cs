@@ -25,7 +25,7 @@ internal sealed class FiksArkivSubscriber : BackgroundService
     private readonly IServiceScopeFactory _serviceScopeFactory;
     private CancellationToken _stoppingToken;
 
-    private static readonly TimeSpan _warningInterval = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan _retryErrorInterval = TimeSpan.FromMinutes(10);
 
     public FiksArkivSubscriber(
         IFiksIOClient fiksIOClient,
@@ -143,7 +143,8 @@ internal sealed class FiksArkivSubscriber : BackgroundService
                 return;
             }
 
-            (Delivery result, errorType) = await ForwardWithRetry(message, replyAddressId);
+            long started = _timeProvider.GetTimestamp();
+            (Delivery result, errorType) = await ForwardWithRetry(message, replyAddressId, started);
             if (errorType is not null)
                 activity?.Errored(errorType, errorType);
 
@@ -171,8 +172,9 @@ internal sealed class FiksArkivSubscriber : BackgroundService
 
             if (result == Delivery.Forwarded)
                 _logger.LogInformation(
-                    "Message {messaging.message.id} forwarded successfully",
-                    message.Message.MessageId
+                    "Message {messaging.message.id} forwarded successfully after {altinn.fiks.message.held_for}",
+                    message.Message.MessageId,
+                    _timeProvider.GetElapsedTime(started)
                 );
         }
         catch (Exception e)
@@ -203,7 +205,8 @@ internal sealed class FiksArkivSubscriber : BackgroundService
 
     private async Task<(Delivery Result, string? ErrorType)> ForwardWithRetry(
         FiksIOReceivedMessage message,
-        Guid replyAddressId
+        Guid replyAddressId,
+        long started
     )
     {
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(
@@ -211,9 +214,8 @@ internal sealed class FiksArkivSubscriber : BackgroundService
             message.DeliveryLost,
             message.ClientRetiring
         );
-        long started = _timeProvider.GetTimestamp();
         int attempt = 0;
-        TimeSpan nextWarning = _warningInterval;
+        TimeSpan nextError = TimeSpan.Zero;
 
         if (cancellation.IsCancellationRequested)
             return (Delivery.Unsettled, null);
@@ -254,13 +256,20 @@ internal sealed class FiksArkivSubscriber : BackgroundService
 
                 // Retry locally because each requeue counts toward Fiks IO's delivery limit.
                 TimeSpan delay = TimeSpan.FromSeconds(attempt < 5 ? 1 << attempt : 30);
-                LogRetry(
-                    message.Message.MessageId,
-                    errorType,
+                TimeSpan elapsed = _timeProvider.GetElapsedTime(started);
+                bool reportError = elapsed >= nextError;
+                if (reportError)
+                    nextError = elapsed + _retryErrorInterval;
+
+                _logger.Log(
+                    reportError ? LogLevel.Error : LogLevel.Debug,
                     e,
-                    _timeProvider.GetElapsedTime(started),
-                    delay,
-                    ref nextWarning
+                    "Could not forward Fiks Arkiv message {messaging.message.id} after {altinn.fiks.message.held_for} "
+                        + "({error.type}). Retrying in {altinn.fiks.retry.delay}.",
+                    message.Message.MessageId,
+                    elapsed,
+                    errorType,
+                    delay
                 );
 
                 try
@@ -277,37 +286,6 @@ internal sealed class FiksArkivSubscriber : BackgroundService
 
                 attempt++;
             }
-        }
-    }
-
-    private void LogRetry(
-        Guid messageId,
-        string reason,
-        Exception failure,
-        TimeSpan elapsed,
-        TimeSpan delay,
-        ref TimeSpan nextWarning
-    )
-    {
-        if (elapsed >= nextWarning)
-        {
-            _logger.LogWarning(
-                "Still holding Fiks Arkiv message {messaging.message.id} after {altinn.fiks.message.held_for} ({error.type}).",
-                messageId,
-                elapsed,
-                reason
-            );
-            nextWarning = elapsed + _warningInterval;
-        }
-        else if (elapsed < _warningInterval)
-        {
-            _logger.LogWarning(
-                failure,
-                "Could not forward Fiks Arkiv message {messaging.message.id} ({error.type}). Retrying in {altinn.fiks.retry.delay}.",
-                messageId,
-                reason,
-                delay
-            );
         }
     }
 

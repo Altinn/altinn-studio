@@ -101,23 +101,6 @@ public class FiksArkivSubscriptionTest : IAsyncLifetime
     }
 
     [Fact]
-    public async Task SubscriptionFailureOnAnOpenClient_RetiresItsWatcherBeforeRetrying()
-    {
-        await _fixture.FiksIOClient.Reconnect();
-        _failSubscription = true;
-        await Subscriber.StartAsync(CancellationToken.None);
-        await _time.ExpectDelay(5);
-
-        Assert.True(Watcher.Retiring.IsCancellationRequested);
-        _failSubscription = false;
-        _time.Advance(TimeSpan.FromSeconds(5));
-        await _time.ExpectDelay(15);
-
-        Assert.Single(_subscriptions);
-        Assert.Equal(2, _fixture.FiksIOClientFactoryMock.Invocations.Count);
-    }
-
-    [Fact]
     public async Task Monitor_DoesNotReplaceAConnectionRestoredDuringTheHealthCheck()
     {
         await Subscriber.StartAsync(CancellationToken.None);
@@ -164,34 +147,45 @@ public class FiksArkivSubscriptionTest : IAsyncLifetime
     [InlineData(ServiceTaskReplyForwardOutcome.EngineUnavailable)]
     [InlineData(ServiceTaskReplyForwardOutcome.SigningUnavailable)]
     [InlineData(null)]
-    public async Task InProduction_RetriesAndWarnsEveryTenMinutes(ServiceTaskReplyForwardOutcome? outcome)
+    public async Task InProduction_LogsErrorsImmediatelyAndEveryTenMinutesUntilRecovery(
+        ServiceTaskReplyForwardOutcome? outcome
+    )
     {
         _fixture.HostEnvironmentMock.Setup(x => x.EnvironmentName).Returns("Production");
         string reason = outcome is null ? "System.IO.IOException" : Telemetry.Fiks.ErrorType(outcome.Value);
         await StartDelivery(outcome);
-        foreach (int seconds in new[] { 1, 2, 4, 8, 16 })
+        await _time.ExpectDelay(1);
+        VerifyLog(LogLevel.Error, $"Could not forward Fiks Arkiv message {_messageId}", Times.Once());
+        _time.Advance(TimeSpan.FromSeconds(1));
+        foreach (int seconds in new[] { 2, 4, 8, 16 })
             await _time.AdvanceDelay(seconds);
         await _time.ExpectDelay(30);
         _time.Advance(TimeSpan.FromMinutes(9.5) - TimeSpan.FromSeconds(31));
         await _time.ExpectDelay(30);
-        VerifyLog(LogLevel.Warning, "Still holding", Times.Never());
-        VerifyLog(LogLevel.Warning, "Retrying in", Times.Exactly(7));
-        _logger.Invocations.Clear();
+        VerifyLog(LogLevel.Error, reason, Times.Once());
+        VerifyLog(LogLevel.Debug, "Retrying in", Times.Exactly(6));
 
         _time.Advance(TimeSpan.FromSeconds(30));
         await _time.ExpectDelay(30);
-        VerifyLog(LogLevel.Warning, $"Still holding Fiks Arkiv message {_messageId} after 00:10:00", Times.Once());
+        VerifyLog(LogLevel.Error, $"after 00:10:00 ({reason})", Times.Once());
         _time.Advance(TimeSpan.FromSeconds(30));
         await _time.ExpectDelay(30);
-        VerifyLog(LogLevel.Warning, reason, Times.Once());
+        VerifyLog(LogLevel.Debug, "Retrying in", Times.Exactly(7));
         _time.Advance(TimeSpan.FromMinutes(9.5));
         await _time.ExpectDelay(30);
-        VerifyLog(LogLevel.Warning, reason, Times.Exactly(2));
-        VerifyLog(LogLevel.Warning, "Retrying in", Times.Never());
+        VerifyLog(LogLevel.Error, $"after 00:20:00 ({reason})", Times.Once());
+        VerifyLog(LogLevel.Error, "Retrying in", Times.Exactly(3));
+        Assert.All(
+            _logger.Invocations.Where(call =>
+                call.Method.Name == nameof(ILogger.Log) && call.Arguments[0] is LogLevel.Error
+            ),
+            call => Assert.IsAssignableFrom<Exception>(call.Arguments[3])
+        );
 
         _forwarder.Reset();
         _time.Advance(TimeSpan.FromSeconds(30));
         await WaitForDelivery();
+        VerifyLog(LogLevel.Information, $"Message {_messageId} forwarded successfully after 00:20:30", Times.Once());
         Assert.Single(_forwarder.Invocations);
         _responder.Verify(x => x.AckAsync(), Times.Once);
         _responder.VerifyNoOtherCalls();
@@ -527,7 +521,7 @@ public class FiksArkivSubscriptionTest : IAsyncLifetime
         await WaitForDelivery();
         await stopping.WaitAsync(TimeSpan.FromSeconds(5));
         _responder.VerifyNoOtherCalls();
-        VerifyLog(LogLevel.Warning, "Retrying in", duringForward ? Times.Never() : Times.Once());
+        VerifyLog(LogLevel.Error, "Retrying in", duringForward ? Times.Never() : Times.Once());
     }
 
     private void VerifyLog(LogLevel level, string message, Times times) =>

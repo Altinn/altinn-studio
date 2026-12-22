@@ -44,11 +44,13 @@ internal sealed class FiksIOClient : IFiksIOClient
     private IExternalFiksIOClient? _clientWithCurrentSettings =>
         _active is { } active && active.Settings == _fiksIOSettings.CurrentValue ? active.Client : null;
 
-    // Child tasks can outlive the listener. Clear the shared reference when it returns.
-    private sealed class ListenerScope(FiksIOSettings settings)
+    // Child tasks inherit the scope but can outlive the listener.
+    private sealed class ListenerScope
     {
-        public volatile FiksIOSettings? Settings = settings;
+        public volatile bool Active = true;
     }
+
+    private bool _inListener => _listener.Value?.Active == true;
 
     private string _defaultApiHost => _env.IsProduction() ? ApiConfiguration.ProdHost : ApiConfiguration.TestHost;
     private string _defaultAmqpHost => _env.IsProduction() ? AmqpConfiguration.ProdHost : AmqpConfiguration.TestHost;
@@ -107,10 +109,8 @@ internal sealed class FiksIOClient : IFiksIOClient
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            // A listener finishes on the account that received its message, even during a settings reload.
-            var settings = _listener.Value?.Settings;
-            ObjectDisposedException.ThrowIf(_isDisposed && settings is null, this);
-            settings ??= _fiksIOSettings.CurrentValue;
+            ObjectDisposedException.ThrowIf(_isDisposed && !_inListener, this);
+            var settings = _fiksIOSettings.CurrentValue;
             var api = GetApiConfiguration(settings);
             var configuration = new FiksIOSenderConfiguration(
                 scheme: api.Scheme,
@@ -160,23 +160,12 @@ internal sealed class FiksIOClient : IFiksIOClient
             bool alreadySubscribed = _messageReceivedHandler is not null;
             _messageReceivedHandler = listener;
 
-            if (alreadySubscribed)
-                return;
-
-            if (
-                _watcher is not { } watcher
-                || _clientWithCurrentSettings is not { } client
-                || !await client.IsOpenAsync()
-            )
+            if (!alreadySubscribed)
                 await ReplaceClient();
-            else
-                await SubscribeToEvents(watcher);
         }
         catch
         {
             _messageReceivedHandler = null;
-            _watcher?.Dispose();
-            _watcher = null;
             throw;
         }
         finally
@@ -204,7 +193,7 @@ internal sealed class FiksIOClient : IFiksIOClient
     // Replacing or disposing the connection waits for the running listener to finish.
     private void ThrowIfInListener()
     {
-        if (_listener.Value?.Settings is not null)
+        if (_inListener)
             throw new InvalidOperationException("Cannot change the Fiks IO subscription from its own listener.");
     }
 
@@ -279,7 +268,13 @@ internal sealed class FiksIOClient : IFiksIOClient
                 await RetireClient(retired);
 
             if (_messageReceivedHandler is not null)
-                await SubscribeToEvents(watcher);
+                await replacement.NewSubscriptionAsync(args =>
+                {
+                    // RabbitMQ queues shutdown callbacks behind this callback. KS has copied the body,
+                    // so we can release the dispatcher and serialize handlers ourselves.
+                    _ = MessageReceivedHandler(replacement, args, watcher);
+                    return Task.CompletedTask;
+                });
 
             _watcher = watcher;
         }
@@ -333,20 +328,6 @@ internal sealed class FiksIOClient : IFiksIOClient
         }
     }
 
-    private async Task SubscribeToEvents(FiksIOAmqpWatcher watcher)
-    {
-        ObjectDisposedException.ThrowIf(_isDisposed, this);
-
-        if (_active?.Client is { } client)
-            await client.NewSubscriptionAsync(args =>
-            {
-                // RabbitMQ queues shutdown callbacks behind this callback. KS has copied the body,
-                // so we can release the dispatcher and serialize handlers ourselves.
-                _ = MessageReceivedHandler(client, args, watcher);
-                return Task.CompletedTask;
-            });
-    }
-
     private async Task MessageReceivedHandler(
         IExternalFiksIOClient client,
         MottattMeldingArgs eventArgs,
@@ -357,10 +338,8 @@ internal sealed class FiksIOClient : IFiksIOClient
         await _delivery.WaitAsync();
         try
         {
-            var active = _active;
             if (
-                active is null
-                || client != active.Client
+                client != _active?.Client
                 || deliveryLost.IsCancellationRequested
                 || _messageReceivedHandler is not { } handler
             )
@@ -371,7 +350,7 @@ internal sealed class FiksIOClient : IFiksIOClient
                 DeliveryLost = deliveryLost,
                 ClientRetiring = watcher.Retiring,
             };
-            var scope = new ListenerScope(active.Settings);
+            var scope = new ListenerScope();
             _listener.Value = scope;
             try
             {
@@ -384,7 +363,7 @@ internal sealed class FiksIOClient : IFiksIOClient
             }
             finally
             {
-                scope.Settings = null;
+                scope.Active = false;
             }
 
             if (!message.Responder.SettlementAttempted)
