@@ -59,10 +59,13 @@ internal sealed class FailedWorkflowEngineCommandResult : WorkflowEngineCommandR
     public readonly Exception? Exception;
 
     /// <summary>
-    /// Whether an exception the command didn't expect was a 403. A failure that app code or a built-in task returned
-    /// gives its own reason, and its 403 can come from a service the app's policy has no say over.
+    /// Whether the exception is the failure itself. Otherwise it is only the cause of a failure that a handler or a
+    /// service task returned, and doesn't change what that failure means.
     /// </summary>
-    public readonly bool ServiceOwnerAuthorizationDenied;
+    public readonly bool ExceptionEscaped;
+
+    public bool ServiceOwnerAuthorizationDenied =>
+        ExceptionEscaped && ServiceOwnerAuthorizationDiagnostics.IsForbidden(Exception);
 
     public static FailedWorkflowEngineCommandResult Retryable(Exception exception) =>
         Retryable(exception, exception.Message);
@@ -74,7 +77,7 @@ internal sealed class FailedWorkflowEngineCommandResult : WorkflowEngineCommandR
             reasonCode: null,
             nonRetryable: false,
             exception,
-            ServiceOwnerAuthorizationDiagnostics.IsForbidden(exception)
+            exceptionEscaped: true
         );
 
     public static FailedWorkflowEngineCommandResult Retryable(
@@ -95,7 +98,7 @@ internal sealed class FailedWorkflowEngineCommandResult : WorkflowEngineCommandR
         string? reasonCode,
         bool nonRetryable,
         Exception? exception,
-        bool serviceOwnerAuthorizationDenied = false
+        bool exceptionEscaped = false
     )
     {
         ErrorMessage = errorMessage;
@@ -103,6 +106,6 @@ internal sealed class FailedWorkflowEngineCommandResult : WorkflowEngineCommandR
         ReasonCode = reasonCode;
         NonRetryable = nonRetryable;
         Exception = exception;
-        ServiceOwnerAuthorizationDenied = serviceOwnerAuthorizationDenied;
+        ExceptionEscaped = exceptionEscaped;
     }
 }

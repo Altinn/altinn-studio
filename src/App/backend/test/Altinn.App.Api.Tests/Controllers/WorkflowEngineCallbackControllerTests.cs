@@ -2165,14 +2165,18 @@ public class WorkflowEngineCallbackControllerTests
         Assert.Equal(FailingServiceTask.ServiceTaskType, storedInstance.Process?.CurrentTask?.AltinnTaskType);
     }
 
-    // The refusal can come from a service the task calls, such as the eFormidling gateway, so the task's own reason
-    // stands and the app's policy isn't blamed.
-    [Fact]
-    public async Task ExecuteCommand_WhenAServiceTaskReturnsAForbidden_LogsTheTasksOwnReason()
+    // The task has decided what its failure means. A 403 can come from a service the task calls, such as the eFormidling
+    // gateway, so the app's policy isn't blamed, and a conflict the task gave up on isn't answered as one to retry.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExecuteCommand_WhenAServiceTaskReturnsAFailureWithItsCause_KeepsTheTasksDecision(bool conflict)
     {
-        var refusal = new PlatformHttpException(HttpStatusCode.Forbidden, "The gateway refused the request");
+        Exception cause = conflict
+            ? new DataElementContentConflictException("1337/instance", Guid.NewGuid(), new IOException())
+            : new PlatformHttpException(HttpStatusCode.Forbidden, "The gateway refused the request");
         await using ControllerSetup setup = CreateFailingServiceTaskSetup(
-            new FailingServiceTask(permanent: true, refusal)
+            new FailingServiceTask(permanent: true, cause)
         );
         string payload = CommandPayloadSerializer.Serialize(
             new ExecuteServiceTaskPayload(FailingServiceTask.ServiceTaskType, ItemIndex: 0)
@@ -2185,7 +2189,7 @@ public class WorkflowEngineCallbackControllerTests
         Assert.Equal("workflow_command_failed", callback.GetTagItem("error.type"));
         Assert.Null(callback.GetTagItem(Telemetry.InternalLabels.ServiceOwnerAuthorizationDenied));
         var failure = Assert.Single(setup.ServiceProvider.Logs, log => log.LogLevel >= LogLevel.Warning);
-        Assert.Same(refusal, failure.Exception);
+        Assert.Same(cause, failure.Exception);
         Assert.Contains(FailingServiceTask.Failure, failure.FormattedMessage, StringComparison.Ordinal);
         Assert.False(LoggedDenialDiagnosis(setup));
     }

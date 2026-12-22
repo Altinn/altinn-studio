@@ -388,7 +388,7 @@ public class WorkflowEngineCallbackController : ControllerBase
         Activity? activity
     )
     {
-        if (failed.Exception is DataElementContentConflictException contentConflict)
+        if (failed is { ExceptionEscaped: true, Exception: DataElementContentConflictException contentConflict })
         {
             return Conflict(InstanceStateConflictResult.Create(contentConflict));
         }
