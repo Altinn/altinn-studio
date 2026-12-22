@@ -85,7 +85,7 @@ public class InstancesController_ValidatorRejectionTests : ApiTestBase
         Assert.False(result.Valid);
         Assert.Equal("Choose another party", result.Message);
         Assert.Equal("instantiation.rejected", result.CustomTextKey);
-        Assert.Equal(new Dictionary<string, string> { ["0"] = "2027" }, result.CustomTextParameters);
+        Assert.Equal(new Dictionary<string, string> { ["0"] = "Kari Nordmann" }, result.CustomTextParameters);
         Assert.Equal(2, result.ValidParties.Count);
         Party person = result.ValidParties[0];
         Assert.Equal(InstanceOwnerPartyId, person.PartyId);
@@ -136,7 +136,7 @@ public class InstancesController_ValidatorRejectionTests : ApiTestBase
             Assert.DoesNotContain(PersonNumber, value);
             Assert.DoesNotContain(ChildPersonNumber, value);
             Assert.DoesNotContain("Ola Olsen", value);
-            Assert.DoesNotContain("Choose another party", value);
+            Assert.DoesNotContain("Kari Nordmann", value);
         }
         IReadOnlyList<FakeLogRecord> records = Services.GetRequiredService<FakeLogCollector>().GetSnapshot();
         if (ExpectedValidator(endpoint) is { } validator)
@@ -145,7 +145,7 @@ public class InstancesController_ValidatorRejectionTests : ApiTestBase
             Assert.Equal(LogLevel.Warning, warning.Level);
             Assert.Equal(
                 $"{validator.Kind} {validator.Type} rejected instantiation for party {InstanceOwnerPartyId}: "
-                    + "text key instantiation.rejected, 2 valid parties",
+                    + "Choose another party (text key instantiation.rejected, 2 valid parties)",
                 warning.Message
             );
             Assert.Contains(
@@ -173,7 +173,7 @@ public class InstancesController_ValidatorRejectionTests : ApiTestBase
             Valid = false,
             Message = "Choose another party",
             CustomTextKey = "instantiation.rejected",
-            CustomTextParameters = new() { ["0"] = "2027" },
+            CustomTextParameters = new() { ["0"] = "Kari Nordmann" },
             ValidParties =
             [
                 new Party

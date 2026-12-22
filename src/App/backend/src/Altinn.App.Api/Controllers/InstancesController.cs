@@ -2512,9 +2512,9 @@ public class InstancesController : ControllerBase
     }
 
     /// <summary>
-    /// Logs a validator's rejection with the validator's class and the result's text key, so the log points at the code
-    /// that rejected. The message, its parameters and the valid parties stay out: they can carry names and national
-    /// identity numbers (docs/observability.md).
+    /// Logs a validator's rejection with the validator's class, its message and its text key, so the log says why and
+    /// points at the code that rejected. The text parameters and the valid parties stay out: they can carry names and
+    /// national identity numbers (docs/observability.md).
     /// </summary>
     private void LogRejection(
         string validatorKind,
@@ -2523,10 +2523,11 @@ public class InstancesController : ControllerBase
         InstantiationValidationResult validationResult
     ) =>
         _logger.LogWarning(
-            "{ValidatorKind} {Validator} rejected instantiation for party {PartyId}: text key {CustomTextKey}, {ValidPartyCount} valid parties",
+            "{ValidatorKind} {Validator} rejected instantiation for party {PartyId}: {ValidatorMessage} (text key {CustomTextKey}, {ValidPartyCount} valid parties)",
             validatorKind,
             validator.GetType().FullName,
             partyId,
+            validationResult.Message,
             validationResult.CustomTextKey,
             validationResult.ValidParties?.Count ?? 0
         );
