@@ -9,6 +9,7 @@ using System.Net;
 using System.Net.Http;
 using System.Reflection;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Studio.Common.Telemetry;
 using Altinn.Studio.Designer.Filters.IO;
@@ -21,6 +22,8 @@ using Designer.Tests.Controllers.ApiTests;
 using Designer.Tests.Fixtures;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Extensions.DependencyInjection;
@@ -53,6 +56,7 @@ public class OpenTelemetryTests
     private readonly ExportedItems<Metric> _metrics = new();
     private readonly ExportedItems<LogRecord> _logs = new();
     private IServiceProvider? _services;
+    private readonly RequestTracking _requests = new();
     private Exception? _environmentsException;
     private Exception? _releasesException;
 
@@ -67,6 +71,10 @@ public class OpenTelemetryTests
             services.ConfigureOpenTelemetryMeterProvider(metrics => metrics.AddInMemoryExporter(_metrics));
             services.ConfigureOpenTelemetryLoggerProvider(logging => logging.AddInMemoryExporter(_logs));
             services.AddSingleton<IStartupFilter>(new ServicesCapture(services => _services = services));
+            services.AddSingleton<IHttpContextFactory>(provider => new RequestTrackingHttpContextFactory(
+                new DefaultHttpContextFactory(provider),
+                _requests
+            ));
             var environmentsService = new Mock<IEnvironmentsService>();
             if (_environmentsException is null)
             {
@@ -118,14 +126,17 @@ public class OpenTelemetryTests
         Resource logs = Assert
             .Single(Services.GetServices<ILoggerProvider>().OfType<OpenTelemetryLoggerProvider>())
             .GetResource();
-        foreach (Resource resource in new[] { traces, metrics, logs })
+        string instanceId = Assert.IsType<string>(
+            Assert.Single(traces.Attributes, attribute => attribute.Key == "service.instance.id").Value
+        );
+        foreach (Resource resource in new[] { metrics, logs })
         {
             Assert.Contains(
                 resource.Attributes,
-                attribute => attribute is { Key: "service.instance.id" } && Equals(attribute.Value, Workload.InstanceId)
+                attribute => attribute is { Key: "service.instance.id" } && Equals(attribute.Value, instanceId)
             );
         }
-        Assert.True(Guid.TryParse(Workload.InstanceId, out _));
+        Assert.True(Guid.TryParse(instanceId, out _));
     }
 
     [Fact]
@@ -243,20 +254,23 @@ public class OpenTelemetryTests
         Assert.Contains(_logs, record => record.Body == "Error record");
     }
 
-    [Fact]
-    public async Task HealthChecks_AreLeftOutOfTracesAndRequestMetrics()
+    [Theory]
+    [InlineData("/health/live")]
+    [InlineData("/health/ready")]
+    [InlineData("/health")]
+    public async Task HealthChecks_AreLeftOutOfTracesAndRequestMetrics(string path)
     {
         await StartAsync();
 
-        using HttpResponseMessage healthResponse = await HttpClient.GetAsync("/health");
+        using HttpResponseMessage healthResponse = await HttpClient.GetAsync(path);
         healthResponse.EnsureSuccessStatusCode();
         using HttpResponseMessage otherResponse = await HttpClient.GetAsync("/designer/api/does-not-exist");
-        Services.GetRequiredService<MeterProvider>().ForceFlush();
+        await FlushRequestMetricsAsync();
 
         List<MetricPoint> requestPoints = MetricPoints("http.server.request.duration");
         Assert.NotEmpty(requestPoints);
-        Assert.DoesNotContain(requestPoints, point => Tag(point, "http.route") == "/health");
-        Assert.DoesNotContain(_spans, span => span.GetTagItem("url.path") as string == "/health");
+        Assert.DoesNotContain(requestPoints, point => Tag(point, "http.route") == path);
+        Assert.DoesNotContain(_spans, span => span.GetTagItem("url.path") as string == path);
     }
 
     [Fact]
@@ -330,7 +344,7 @@ public class OpenTelemetryTests
         await StartAsync();
 
         using HttpResponseMessage response = await HttpClient.GetAsync("/designer/api/ttd/my-app/validation");
-        Services.GetRequiredService<MeterProvider>().ForceFlush();
+        await FlushRequestMetricsAsync();
 
         const string Route = "/designer/api/{org}/{app}/validation";
         Activity rootSpan = await RootSpanAsync("/designer/api/ttd/my-app/validation");
@@ -401,7 +415,7 @@ public class OpenTelemetryTests
         await connection.StartAsync();
         string? connectionId = connection.ConnectionId;
         await connection.StopAsync();
-        Services.GetRequiredService<MeterProvider>().ForceFlush();
+        await FlushRequestMetricsAsync();
 
         foreach (string method in new[] { "OnConnectedAsync", "OnDisconnectedAsync" })
         {
@@ -435,6 +449,19 @@ public class OpenTelemetryTests
             await Task.Delay(100);
         }
         return Assert.Single(_spans, span => match(span));
+    }
+
+    // Hosting records a request's http.server.request.duration only after the client has the response, and stops
+    // the request's span after that. Collecting the metrics once no request is in progress includes every request
+    // made so far.
+    private async Task FlushRequestMetricsAsync()
+    {
+        for (int attempt = 0; attempt < 50 && _requests.InProgress > 0; attempt++)
+        {
+            await Task.Delay(100);
+        }
+        Assert.Equal(0, _requests.InProgress);
+        Assert.True(Services.GetRequiredService<MeterProvider>().ForceFlush());
     }
 
     // The test server's handler, which the SignalR client needs to reach the in-memory server.
@@ -555,6 +582,34 @@ public class OpenTelemetryTests
         }
 
         IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    private sealed class RequestTracking
+    {
+        private int _inProgress;
+
+        public int InProgress => Volatile.Read(ref _inProgress);
+
+        public void Started() => Interlocked.Increment(ref _inProgress);
+
+        public void Ended() => Interlocked.Decrement(ref _inProgress);
+    }
+
+    // Hosting disposes a request's context after it has recorded the request's metrics and stopped its span.
+    private sealed class RequestTrackingHttpContextFactory(IHttpContextFactory inner, RequestTracking requests)
+        : IHttpContextFactory
+    {
+        public HttpContext Create(IFeatureCollection featureCollection)
+        {
+            requests.Started();
+            return inner.Create(featureCollection);
+        }
+
+        public void Dispose(HttpContext httpContext)
+        {
+            inner.Dispose(httpContext);
+            requests.Ended();
+        }
     }
 
     private sealed class ServicesCapture(Action<IServiceProvider> capture) : IStartupFilter

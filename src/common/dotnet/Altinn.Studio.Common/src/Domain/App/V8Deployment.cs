@@ -186,7 +186,7 @@ sealed record V8Deployment
     // The environment a file is for, from values.<environment>.yaml, or null for another name.
     private static RuntimeEnvironment? EnvironmentOf(AppPath path)
     {
-        string name = path.Value.Substring(path.Value.LastIndexOf('/') + 1);
+        string name = path.Value.Substring(path.Value.LastIndexOf('/', StringComparison.Ordinal) + 1);
         if (!name.StartsWith("values.", StringComparison.Ordinal) || !name.EndsWith(".yaml", StringComparison.Ordinal))
         {
             return null;

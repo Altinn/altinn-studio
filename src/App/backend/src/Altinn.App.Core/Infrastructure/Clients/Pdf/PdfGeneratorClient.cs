@@ -133,7 +133,7 @@ internal sealed class PdfGeneratorClient : IPdfGeneratorClient
                 (c, k, v) =>
                 {
                     if (k != "traceparent" && k != "tracestate")
-                        _logger.LogWarning("Unexpected key '{Key}' when propagating trace context (expected W3C)", k);
+                        _logger.LogWarning("Unexpected key when propagating trace context (expected W3C)");
 
                     c.Add(
                         new PdfGeneratorCookieOptions

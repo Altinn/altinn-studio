@@ -87,7 +87,7 @@ internal sealed class WorkflowCallbackTokenValidator : IWorkflowCallbackTokenVal
         if (!jwt.TryGetClaim(JwtClaimTypes.AppCode.SecretId, out var secretIdClaim))
         {
             _logger.LogWarning(
-                "Workflow callback token validation failed: token has no secret_id claim for instance {InstanceGuid}.",
+                "Workflow callback token validation failed: token has no secret_id claim for instance {altinn.instance.guid}.",
                 instanceGuid
             );
             return null;
@@ -98,7 +98,7 @@ internal sealed class WorkflowCallbackTokenValidator : IWorkflowCallbackTokenVal
         if (appCode is null)
         {
             _logger.LogWarning(
-                "Workflow callback token validation failed: no secret found for secret_id {SecretId} for instance {InstanceGuid}.",
+                "Workflow callback token validation failed: no secret found for secret_id {altinn.process.callback.token.secret_id} for instance {altinn.instance.guid}.",
                 secretId,
                 instanceGuid
             );
@@ -112,7 +112,7 @@ internal sealed class WorkflowCallbackTokenValidator : IWorkflowCallbackTokenVal
         if (_timeProvider.GetUtcNow() > appCode.ExpiresAt + _clockSkew)
         {
             _logger.LogWarning(
-                "Workflow callback token validation failed: secret {SecretId} is expired for instance {InstanceGuid}.",
+                "Workflow callback token validation failed: secret {altinn.process.callback.token.secret_id} is expired for instance {altinn.instance.guid}.",
                 secretId,
                 instanceGuid
             );
@@ -137,9 +137,9 @@ internal sealed class WorkflowCallbackTokenValidator : IWorkflowCallbackTokenVal
         if (!result.IsValid)
         {
             _logger.LogWarning(
-                "Workflow callback token validation failed: token is invalid for instance {InstanceGuid}. Reason: {Reason}",
-                instanceGuid,
-                result.Exception?.Message
+                result.Exception,
+                "Workflow callback token validation failed: token is invalid for instance {altinn.instance.guid}.",
+                instanceGuid
             );
             return null;
         }
@@ -151,7 +151,7 @@ internal sealed class WorkflowCallbackTokenValidator : IWorkflowCallbackTokenVal
         if (!jtiMatches)
         {
             _logger.LogWarning(
-                "Workflow callback token validation failed: jti claim {Jti} does not match instanceGuid {InstanceGuid}.",
+                "Workflow callback token validation failed: jti claim {altinn.process.callback.token.jti} does not match instance {altinn.instance.guid}.",
                 jti,
                 instanceGuid
             );
@@ -165,7 +165,7 @@ internal sealed class WorkflowCallbackTokenValidator : IWorkflowCallbackTokenVal
         )
         {
             _logger.LogWarning(
-                "Workflow callback token validation failed: command {CommandKey} is not authorized by the token for instance {InstanceGuid}.",
+                "Workflow callback token validation failed: command {altinn.process.callback.command} is not authorized by the token for instance {altinn.instance.guid}.",
                 commandKey,
                 instanceGuid
             );
@@ -176,7 +176,7 @@ internal sealed class WorkflowCallbackTokenValidator : IWorkflowCallbackTokenVal
         if (WorkflowCallbackActorClaim.Deserialize(actorClaim) is not { } actor)
         {
             _logger.LogWarning(
-                "Workflow callback token validation failed: token has no valid actor for instance {InstanceGuid}.",
+                "Workflow callback token validation failed: token has no valid actor for instance {altinn.instance.guid}.",
                 instanceGuid
             );
             return null;

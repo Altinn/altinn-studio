@@ -56,7 +56,10 @@ internal sealed class AuthenticationClient : IAuthenticationClient
             return refreshedToken;
         }
 
-        _logger.LogError($"Refreshing JwtToken failed with status code {response.StatusCode}");
+        _logger.LogError(
+            "Refreshing the token failed with status code {http.response.status_code}",
+            (int)response.StatusCode
+        );
         return string.Empty;
     }
 }

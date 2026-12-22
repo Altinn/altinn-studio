@@ -85,7 +85,6 @@ internal sealed class AuthorizationService : IAuthorizationService
         foreach (var authorizerRegistrator in authorizers.Where(a => IsAuthorizerForTaskAndAction(a, taskId, action)))
         {
             var context = new UserActionAuthorizerContext(
-                user,
                 instanceIdentifier,
                 taskId,
                 action,

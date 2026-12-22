@@ -40,7 +40,7 @@ internal sealed class CollectionEventFollower(
     public int FailedAttempts { get; private set; }
 
     /// <summary>What went wrong in the last failed attempt.</summary>
-    public string? LastFailure { get; private set; }
+    public Exception? LastFailure { get; private set; }
 
     private int _silences;
 
@@ -118,23 +118,25 @@ internal sealed class CollectionEventFollower(
         catch (OperationCanceledException exception) when (silence.IsCancellationRequested)
         {
             _silences++;
-            RecordFailure("The stream sent no event within the silence limit.", exception);
+            RecordFailure(new TimeoutException("The stream sent no event within the silence limit.", exception));
             return ReadOutcome.Failed;
         }
         catch (Exception exception)
         {
-            RecordFailure(exception.Message, exception);
+            RecordFailure(exception);
             return ReadOutcome.Failed;
         }
     }
 
-    private void RecordFailure(string failure, Exception exception)
+    private void RecordFailure(Exception exception)
     {
         FailedAttempts++;
-        LastFailure = failure;
+        LastFailure = exception;
+        // The collection key is the instance GUID
         logger.LogDebug(
             exception,
-            "An attempt to follow the event stream of workflow collection {CollectionKey} failed.",
+            "An attempt to follow the event stream of the workflow collection of instance {altinn.instance.guid} "
+                + "failed.",
             collectionKey
         );
     }

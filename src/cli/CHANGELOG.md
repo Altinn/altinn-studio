@@ -9,9 +9,29 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ## [Unreleased]
 
+### Fixed
+
+- `studioctl self update` no longer installs an older release than the one you run, such as `1.0.0` over `1.1.0-rc.1`, unless you name it with `--version`. A prerelease newer than the latest stable release is now offered newer prereleases. ([#22733](https://github.com/Altinn/altinn-studio/pull/22733))
+
+## [0.1.0-preview.38] - 2026-12-21
+
 ### Added
 
 - `studioctl app upgrade v9` removes the items in `App/App.csproj` that copy `RuleHandler.js`, as the v9 template has none. v9 does not read `RuleHandler.js`. ([#22679](https://github.com/Altinn/altinn-studio/pull/22679))
+
+### Changed
+
+- `studioctl app upgrade` ([upgrade guide](https://docs.altinn.studio/nb/altinn-studio/v9/new-in-v9/upgrade/), [#22648](https://github.com/Altinn/altinn-studio/pull/22648), [#22649](https://github.com/Altinn/altinn-studio/pull/22649))
+    - Selects one upgrade from the app directory when you omit the kind.
+    - Replaces `Altinn.App.Api.Experimental` and `Altinn.App.Core.Experimental` with regular packages on major upgrades.
+    - Shows live progress, groups changes by file and highlights blockers.
+    - `--dry-run` previews changes without editing or staging files.
+    - `--verbose` includes migration messages. `--json --summary` returns only the report and `exitCode`.
+- `studioctl self update` and the notice that a new version is available now offer release candidates, such as `1.0.0-rc.1`. ([#22695](https://github.com/Altinn/altinn-studio/pull/22695))
+
+### Fixed
+
+- `studioctl app upgrade` no longer warns "No instances of MSBuild could be detected" when the .NET 11 SDK is the only one installed. It compiles the app again, so the C# migrations leave less for you to check. ([#22702](https://github.com/Altinn/altinn-studio/pull/22702))
 
 ## [0.1.0-preview.37] - 2026-12-18
 

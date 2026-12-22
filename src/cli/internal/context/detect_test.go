@@ -240,8 +240,7 @@ func createAppWithCsproj(t *testing.T, root string) {
 	csprojPath := filepath.Join(appDir, "App.csproj")
 	content := `<Project Sdk="Microsoft.NET.Sdk.Web">
   <ItemGroup>
-    <PackageReference Include="Altinn.App.Api" Version="8.0.0" />
-    <PackageReference Include="Altinn.App.Core" Version="8.0.0" />
+    <PackageReference Include="altinn.app.api.experimental" Version="8.0.0-pr.1" />
   </ItemGroup>
 </Project>`
 	if err := os.WriteFile(csprojPath, []byte(content), osutil.FilePermDefault); err != nil {

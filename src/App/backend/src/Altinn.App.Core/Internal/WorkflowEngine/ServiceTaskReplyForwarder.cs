@@ -77,7 +77,9 @@ internal sealed class ServiceTaskReplyForwarder(
         {
             case HttpStatusCode.Accepted:
                 logger.LogDebug(
-                    "Forwarded message {IdempotencyKey} into mailbox {MailboxId} at position {Idx}.",
+                    "Forwarded message {altinn.workflow_engine.mailbox.message.idempotency_key} into mailbox "
+                        + "{altinn.workflow_engine.mailbox.id} at position "
+                        + "{altinn.workflow_engine.mailbox.message.position}.",
                     idempotencyKey,
                     mailboxId,
                     result.Body?.Idx
@@ -86,8 +88,9 @@ internal sealed class ServiceTaskReplyForwarder(
 
             case HttpStatusCode.OK:
                 logger.LogDebug(
-                    "Message {IdempotencyKey} was already delivered into mailbox {MailboxId} at position "
-                        + "{Idx}; treating the redelivery as forwarded.",
+                    "Message {altinn.workflow_engine.mailbox.message.idempotency_key} was already delivered into "
+                        + "mailbox {altinn.workflow_engine.mailbox.id} at position "
+                        + "{altinn.workflow_engine.mailbox.message.position}; treating the redelivery as forwarded.",
                     idempotencyKey,
                     mailboxId,
                     result.Body?.Idx

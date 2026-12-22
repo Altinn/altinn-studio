@@ -121,7 +121,7 @@ public class AltinnPartyClientTest
     }
 
     [Fact]
-    public async Task LookupParty_AnyError_LogsEventAndThrowsException()
+    public async Task LookupParty_AnyError_ThrowsExceptionWithoutLogging()
     {
         // Arrange
         var fixture = Fixture.Create();
@@ -131,17 +131,14 @@ public class AltinnPartyClientTest
         var act = async () => await fixture.Client.LookupParty(new PartyLookup { Ssn = NationalIdentityNumber });
 
         // Assert
-        await Assert.ThrowsAsync<PlatformHttpException>(act);
-        fixture.LoggerMock.VerifyCall(
-            LogLevel.Error,
-            "Looking up a party by national identity number failed with status code BadRequest",
-            Times.Once()
-        );
-        fixture.LoggerMock.VerifyCall(LogLevel.Error, NationalIdentityNumber, Times.Never());
+        // The exception reaches the caller that handles it, which logs it. Its message leaves out the response body.
+        var exception = await Assert.ThrowsAsync<PlatformHttpException>(act);
+        Assert.DoesNotContain(NationalIdentityNumber, exception.Message);
+        fixture.LoggerMock.VerifyCall(LogLevel.Error, null, Times.Never());
     }
 
     [Fact]
-    public async Task GetPartyIdByUrn_Error_Logs_The_Urns_Type_Without_Its_Value()
+    public async Task GetPartyIdByUrn_Error_Throws_Without_The_Urns_Value()
     {
         // Arrange
         var fixture = Fixture.Create();
@@ -152,13 +149,9 @@ public class AltinnPartyClientTest
             await fixture.Client.GetPartyIdByUrn($"urn:altinn:person:identifier-no:{NationalIdentityNumber}");
 
         // Assert
-        await Assert.ThrowsAsync<PlatformHttpException>(act);
-        fixture.LoggerMock.VerifyCall(
-            LogLevel.Error,
-            "a URN of type urn:altinn:person:identifier-no failed",
-            Times.Once()
-        );
-        fixture.LoggerMock.VerifyCall(LogLevel.Error, NationalIdentityNumber, Times.Never());
+        var exception = await Assert.ThrowsAsync<PlatformHttpException>(act);
+        Assert.DoesNotContain(NationalIdentityNumber, exception.Message);
+        fixture.LoggerMock.VerifyCall(LogLevel.Error, null, Times.Never());
     }
 
     private sealed record Fixture(

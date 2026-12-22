@@ -130,6 +130,10 @@ A service task's stage, an external stage's send and its `onTimeout` return a `S
 | `Defer(delay, reason?)`                         | The step runs again after the delay. See [Waiting](#waiting-defer-and-wait-budgets).                                                                                                   |
 | `FailedRetryable(msg)` / `FailedPermanent(msg)` | The handler saves no changes. The engine retries with backoff for `FailedRetryable` and stops for `FailedPermanent`.                                                                   |
 
+A failure can carry the exception behind it, as in `FailedRetryable(msg, exception)`. The app libraries log each
+failure once, with that exception: as an error when it is permanent, and as a warning when the engine retries it. A
+handler that returns a failure doesn't log it too.
+
 An external stage's reply handler returns a `ServiceTaskReplyResult`, which is the same vocabulary plus
 `AwaitNextReply()`. `ServiceTaskResult` derives from it, so a reply handler can return either. Each factory returns
 its own declaring type, so write `ServiceTaskReplyResult.Completed()` in a reply handler that returns

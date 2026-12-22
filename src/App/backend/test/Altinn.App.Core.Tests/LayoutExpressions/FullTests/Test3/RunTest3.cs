@@ -67,7 +67,7 @@ public class RunTest3
             },
         };
         var state = await LayoutTestUtils.GetLayoutModelTools(data, "Test3");
-        var hidden = await LayoutEvaluator.GetHiddenFieldsForRemoval(state);
+        var hidden = await LayoutEvaluator.GetHiddenFieldsForRemoval(state, evaluateRemoveWhenHidden: false);
 
         // Should try to remove "some.data[0].binding2", because it is not nullable int and the parent object exists
         hidden

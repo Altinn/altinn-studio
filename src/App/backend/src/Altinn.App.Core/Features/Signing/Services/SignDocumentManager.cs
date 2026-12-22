@@ -59,21 +59,13 @@ internal sealed class SignDocumentManager(
             signatureDataTypeId
         );
 
-        try
-        {
-            SignDocument[] signDocuments = await Task.WhenAll(
-                signatureDataElements.Select(signatureDataElement =>
-                    DownloadSignDocument(instanceDataAccessor, signatureDataElement)
-                )
-            );
+        SignDocument[] signDocuments = await Task.WhenAll(
+            signatureDataElements.Select(signatureDataElement =>
+                DownloadSignDocument(instanceDataAccessor, signatureDataElement)
+            )
+        );
 
-            return [.. signDocuments];
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Failed to download signature documents.");
-            throw;
-        }
+        return [.. signDocuments];
     }
 
     /// <summary>
@@ -90,7 +82,7 @@ internal sealed class SignDocumentManager(
         if (_logger.IsEnabled(LogLevel.Debug))
         {
             _logger.LogDebug(
-                "Synchronizing {SigneeContextCount} signee contexts for parties {SigneePartyIds} with {SignDocumentCount} sign documents {SignDocumentIds} for task {TaskId}.",
+                "Synchronizing {altinn.signing.signees.count} signee contexts for parties {altinn.signing.signees.party_ids} with {altinn.signing.sign_documents.count} sign documents {altinn.signing.sign_documents.data_guids} for task {altinn.process.task.id}",
                 signeeContexts.Count,
                 signeeContexts.Select(context => context.Signee.GetParty()?.PartyId).ToArray(),
                 signDocuments.Count,
@@ -150,23 +142,11 @@ internal sealed class SignDocumentManager(
     )
     {
         using var activity = telemetry?.StartDownloadSignDocumentActivity();
-        try
-        {
-            ReadOnlyMemory<byte> data = await instanceDataAccessor.GetBinaryData(signatureDataElement);
-            string signDocumentSerialized = Encoding.UTF8.GetString(data.ToArray());
+        ReadOnlyMemory<byte> data = await instanceDataAccessor.GetBinaryData(signatureDataElement);
+        string signDocumentSerialized = Encoding.UTF8.GetString(data.ToArray());
 
-            return JsonSerializer.Deserialize<SignDocument>(signDocumentSerialized, _jsonSerializerOptions)
-                ?? throw new JsonException("Could not deserialize signature document.");
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(
-                ex,
-                "Failed to download signature document for DataElement with ID {DataElementId}.",
-                signatureDataElement.Id
-            );
-            throw;
-        }
+        return JsonSerializer.Deserialize<SignDocument>(signDocumentSerialized, _jsonSerializerOptions)
+            ?? throw new JsonException($"Could not deserialize signature document {signatureDataElement.Id}.");
     }
 
     private static void SortSigneeContexts(List<SigneeContext> signeeContexts)
@@ -266,28 +246,15 @@ internal sealed class SignDocumentManager(
         CancellationToken cancellationToken
     )
     {
-        try
-        {
-            // Process all documents in parallel and collect results
-            return
-            [
-                .. await Task.WhenAll(
-                    unmatchedSignDocuments.Select(signDocument =>
-                        CreateSigneeContextFromSignDocument(taskId, signDocument, cancellationToken)
-                    )
-                ),
-            ];
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(
-                ex,
-                "Failed to create signee contexts for {Count} unmatched documents for task {TaskId}.",
-                unmatchedSignDocuments.Count,
-                taskId
-            );
-            throw;
-        }
+        // Process all documents in parallel and collect results
+        return
+        [
+            .. await Task.WhenAll(
+                unmatchedSignDocuments.Select(signDocument =>
+                    CreateSigneeContextFromSignDocument(taskId, signDocument, cancellationToken)
+                )
+            ),
+        ];
     }
 
     private async Task<SigneeContext> CreateSigneeContextFromSignDocument(
@@ -297,7 +264,7 @@ internal sealed class SignDocumentManager(
     )
     {
         _logger.LogDebug(
-            "Creating signee context from sign document {SignDocumentId} for organization {SigneeOrganisationNumber} for task {TaskId}.",
+            "Creating signee context from sign document {altinn.data.guid} for organization {altinn.organization.number} for task {altinn.process.task.id}",
             signDocument.Id,
             signDocument.SigneeInfo.OrganisationNumber,
             taskId
@@ -352,7 +319,6 @@ internal sealed class SignDocumentManager(
         }
         catch (Exception e)
         {
-            _logger.LogError(e, "Failed to look up party.");
             throw new SigningException("Failed to look up party.", e);
         }
     }

@@ -56,7 +56,12 @@ internal sealed class ApplicationClient : IApplicationClient
         }
         else
         {
-            _logger.LogError($"Unable to fetch application with application id {appId}");
+            _logger.LogError(
+                "Unable to fetch application {altinn.service_owner}/{altinn.app}. Storage answered {http.response.status_code}",
+                org,
+                app,
+                (int)response.StatusCode
+            );
         }
 
         return application;

@@ -25,6 +25,9 @@ public static class WebApplicationBuilderExtensions
         app.UseDefaultSecurityHeaders();
         app.UseRouting();
         app.UseStaticFiles('/' + appId);
+        // Count calls made during authentication and authorization, including requests they reject.
+        // Enrich the request with the caller's identity only after those checks.
+        app.UseMiddleware<RequestSpanSummaryMiddleware>();
         app.UseAuthentication();
         app.UseAuthorization();
         app.UseTelemetryEnricher();

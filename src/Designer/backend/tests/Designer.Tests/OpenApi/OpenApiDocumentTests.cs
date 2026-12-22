@@ -25,4 +25,14 @@ public class OpenApiDocumentTests
         using JsonDocument document = JsonDocument.Parse(responseBody);
         Assert.True(document.RootElement.GetProperty("paths").TryGetProperty("/designer/api/apptemplates", out _));
     }
+
+    // ASP.NET Core 11 writes OpenAPI 3.2 by default, which the Stoplight Elements page does not read.
+    [Fact]
+    public async Task OpenApiDocument_IsOpenApi31()
+    {
+        using HttpResponseMessage response = await HttpClient.GetAsync("designer/openapi/v1/openapi.json");
+        using JsonDocument document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+
+        Assert.Equal("3.1.2", document.RootElement.GetProperty("openapi").GetString());
+    }
 }

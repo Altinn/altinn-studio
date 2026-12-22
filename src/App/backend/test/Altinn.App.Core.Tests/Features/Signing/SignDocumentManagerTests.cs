@@ -748,7 +748,7 @@ public sealed class SignDocumentManagerTests : IDisposable
         Assert.Equal(
             "Synchronizing 1 signee contexts for parties 50001 with 3 sign documents "
                 + "11111111-1111-1111-1111-111111111111, 22222222-2222-2222-2222-222222222222, "
-                + "33333333-3333-3333-3333-333333333333 for task Task_1.",
+                + "33333333-3333-3333-3333-333333333333 for task Task_1",
             synchronizing.Message
         );
         Assert.Contains(
@@ -756,14 +756,14 @@ public sealed class SignDocumentManagerTests : IDisposable
             r =>
                 r.Message
                 == "Creating signee context from sign document 22222222-2222-2222-2222-222222222222 "
-                    + "for organization (null) for task Task_1."
+                    + "for organization (null) for task Task_1"
         );
         Assert.Contains(
             records,
             r =>
                 r.Message
                 == "Creating signee context from sign document 33333333-3333-3333-3333-333333333333 "
-                    + "for organization 310000001 for task Task_1."
+                    + "for organization 310000001 for task Task_1"
         );
         foreach (FakeLogRecord record in records)
         {

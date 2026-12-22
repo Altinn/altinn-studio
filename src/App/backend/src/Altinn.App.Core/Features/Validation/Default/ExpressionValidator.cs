@@ -151,7 +151,7 @@ internal sealed class ExpressionValidator : IValidator
         return validationIssues;
     }
 
-    private async Task RunValidation(
+    private static async Task RunValidation(
         IInstanceDataAccessor dataAccessor,
         List<ValidationIssue> validationIssues,
         DataReference resolvedField,
@@ -161,51 +161,43 @@ internal sealed class ExpressionValidator : IValidator
         ExpressionValidation validation
     )
     {
-        try
+        if (formDataWrapper.Get(resolvedField.Field) == null)
         {
-            if (formDataWrapper.Get(resolvedField.Field) == null)
-            {
-                return; // Assume that the required validator will catch empty fields.
-            }
-            var validationResult = await ExpressionEvaluator.EvaluateExpressionToExpressionValue(
-                dataAccessor,
-                validation.Condition,
-                context,
-                positionalArguments
-            );
-            switch (validationResult.ValueKind)
-            {
-                case JsonValueKind.True:
-                    var message = await ExpressionEvaluator.EvaluateExpressionToExpressionValue(
-                        dataAccessor,
-                        validation.Message,
-                        context,
-                        positionalArguments
-                    );
-
-                    var validationIssue = new ValidationIssue
-                    {
-                        Field = resolvedField.Field,
-                        DataElementId = resolvedField.DataElementIdentifier.Id,
-                        Severity = validation.Severity ?? ValidationIssueSeverity.Error,
-                        Code = message.ToStringForText(),
-                        CustomTextKey = message.ToStringForText(),
-                    };
-                    validationIssues.Add(validationIssue);
-
-                    break;
-                case JsonValueKind.False:
-                    break;
-                default:
-                    throw new ArgumentException(
-                        $"Validation condition for {resolvedField} did not evaluate to a boolean"
-                    );
-            }
+            return; // Assume that the required validator will catch empty fields.
         }
-        catch (Exception e)
+        var validationResult = await ExpressionEvaluator.EvaluateExpressionToExpressionValue(
+            dataAccessor,
+            validation.Condition,
+            context,
+            positionalArguments
+        );
+        switch (validationResult.ValueKind)
         {
-            _logger.LogError(e, "Error while evaluating expression validation for {resolvedField}", resolvedField);
-            throw;
+            case JsonValueKind.True:
+                var message = await ExpressionEvaluator.EvaluateExpressionToExpressionValue(
+                    dataAccessor,
+                    validation.Message,
+                    context,
+                    positionalArguments
+                );
+
+                var validationIssue = new ValidationIssue
+                {
+                    Field = resolvedField.Field,
+                    DataElementId = resolvedField.DataElementIdentifier.Id,
+                    Severity = validation.Severity ?? ValidationIssueSeverity.Error,
+                    Code = message.ToStringForText(),
+                    CustomTextKey = message.ToStringForText(),
+                };
+                validationIssues.Add(validationIssue);
+
+                break;
+            case JsonValueKind.False:
+                break;
+            default:
+                throw new ArgumentException(
+                    $"Validation condition for {resolvedField.Field} did not evaluate to a boolean"
+                );
         }
     }
 
@@ -220,7 +212,10 @@ internal sealed class ExpressionValidator : IValidator
         var rawDefinition = definitionProperty.Value.Deserialize<RawExpressionValidation>(_jsonSerializerOptions);
         if (rawDefinition == null)
         {
-            logger.LogError("Validation definition {name} could not be parsed", definitionProperty.Name);
+            logger.LogError(
+                "Validation definition {altinn.validation.definition.name} could not be parsed",
+                definitionProperty.Name
+            );
             return null;
         }
         if (rawDefinition.Ref != null)
@@ -229,7 +224,7 @@ internal sealed class ExpressionValidator : IValidator
             if (reference == null)
             {
                 logger.LogError(
-                    "Could not resolve reference {rawDefinitionRef} for validation {name}",
+                    "Could not resolve reference {altinn.validation.definition.ref} for validation definition {altinn.validation.definition.name}",
                     rawDefinition.Ref,
                     definitionProperty.Name
                 );
@@ -257,13 +252,19 @@ internal sealed class ExpressionValidator : IValidator
 
         if (resolvedDefinition.Message == null)
         {
-            logger.LogError("Validation {name} is missing message", definitionProperty.Name);
+            logger.LogError(
+                "Validation definition {altinn.validation.definition.name} is missing message",
+                definitionProperty.Name
+            );
             return null;
         }
 
         if (resolvedDefinition.Condition == null)
         {
-            logger.LogError("Validation {name} is missing condition", definitionProperty.Name);
+            logger.LogError(
+                "Validation definition {altinn.validation.definition.name} is missing condition",
+                definitionProperty.Name
+            );
             return null;
         }
 
@@ -284,14 +285,14 @@ internal sealed class ExpressionValidator : IValidator
             var stringReference = definition.GetString();
             if (stringReference == null)
             {
-                logger.LogError("Could not resolve null reference for validation for field {field}", field);
+                logger.LogError("Could not resolve null reference for validation for field {altinn.data.field}", field);
                 return null;
             }
             var reference = resolvedDefinitions.GetValueOrDefault(stringReference);
             if (reference == null)
             {
                 logger.LogError(
-                    "Could not resolve reference {stringReference} for validation for field {field}",
+                    "Could not resolve reference {altinn.validation.definition.ref} for validation for field {altinn.data.field}",
                     stringReference,
                     field
                 );
@@ -306,7 +307,7 @@ internal sealed class ExpressionValidator : IValidator
             var expressionDefinition = definition.Deserialize<RawExpressionValidation>(_jsonSerializerOptions);
             if (expressionDefinition == null)
             {
-                logger.LogError("Validation for field {field} could not be parsed", field);
+                logger.LogError("Validation for field {altinn.data.field} could not be parsed", field);
                 return null;
             }
 
@@ -316,7 +317,7 @@ internal sealed class ExpressionValidator : IValidator
                 if (reference == null)
                 {
                     logger.LogError(
-                        "Could not resolve reference {expressionDefinitionRef} for validation for field {field}",
+                        "Could not resolve reference {altinn.validation.definition.ref} for validation for field {altinn.data.field}",
                         expressionDefinition.Ref,
                         field
                     );
@@ -345,13 +346,13 @@ internal sealed class ExpressionValidator : IValidator
 
         if (rawExpressionValidation.Message == null)
         {
-            logger.LogError("Validation for field {field} is missing message", field);
+            logger.LogError("Validation for field {altinn.data.field} is missing message", field);
             return null;
         }
 
         if (rawExpressionValidation.Condition == null)
         {
-            logger.LogError("Validation for field {field} is missing condition", field);
+            logger.LogError("Validation for field {altinn.data.field} is missing condition", field);
             return null;
         }
 
@@ -390,7 +391,7 @@ internal sealed class ExpressionValidator : IValidator
                 );
                 if (resolvedDefinition == null)
                 {
-                    logger.LogError("Validation definition {name} could not be resolved", definitionProperty.Name);
+                    // ResolveValidationDefinition has logged why.
                     continue;
                 }
                 expressionValidationDefinitions[definitionProperty.Name] = resolvedDefinition;
@@ -423,7 +424,7 @@ internal sealed class ExpressionValidator : IValidator
                     );
                     if (resolvedExpressionValidation == null)
                     {
-                        logger.LogError("Validation for field {field} could not be resolved", field);
+                        // ResolveExpressionValidation has logged why.
                         continue;
                     }
                     expressionValidation.Add(resolvedExpressionValidation);

@@ -1450,39 +1450,6 @@ public class InstancesController_CopyInstanceTests
             .Verify(
                 p =>
                     p.GetFormData(
-                        It.IsAny<Guid>(),
-                        It.IsAny<Type?>()!,
-                        It.IsAny<string>(),
-                        It.IsAny<string>(),
-                        It.IsAny<int>(),
-                        It.IsAny<Guid>(),
-                        It.IsAny<StorageAuthenticationMethod?>(),
-                        It.IsAny<CancellationToken>()
-                    ),
-                Times.Never
-            );
-        fixture
-            .Mock<IDataClient>()
-            .Verify(
-                p =>
-                    p.InsertFormData(
-                        It.IsAny<object>(),
-                        It.IsAny<Guid>(),
-                        It.IsAny<Type?>()!,
-                        It.IsAny<string>(),
-                        It.IsAny<string>(),
-                        It.IsAny<int>(),
-                        It.IsAny<string>(),
-                        It.IsAny<StorageAuthenticationMethod?>(),
-                        It.IsAny<CancellationToken>()
-                    ),
-                Times.Never
-            );
-        fixture
-            .Mock<IDataClient>()
-            .Verify(
-                p =>
-                    p.GetFormData(
                         It.IsAny<Instance>(),
                         It.IsAny<DataElement>(),
                         It.IsAny<StorageAuthenticationMethod?>(),
@@ -1673,39 +1640,6 @@ public class InstancesController_CopyInstanceTests
             );
 
         // No form data calls should have been made
-        fixture
-            .Mock<IDataClient>()
-            .Verify(
-                p =>
-                    p.GetFormData(
-                        It.IsAny<Guid>(),
-                        It.IsAny<Type?>()!,
-                        It.IsAny<string>(),
-                        It.IsAny<string>(),
-                        It.IsAny<int>(),
-                        It.IsAny<Guid>(),
-                        It.IsAny<StorageAuthenticationMethod?>(),
-                        It.IsAny<CancellationToken>()
-                    ),
-                Times.Never
-            );
-        fixture
-            .Mock<IDataClient>()
-            .Verify(
-                p =>
-                    p.InsertFormData(
-                        It.IsAny<object>(),
-                        It.IsAny<Guid>(),
-                        It.IsAny<Type?>()!,
-                        It.IsAny<string>(),
-                        It.IsAny<string>(),
-                        It.IsAny<int>(),
-                        It.IsAny<string>(),
-                        It.IsAny<StorageAuthenticationMethod?>(),
-                        It.IsAny<CancellationToken>()
-                    ),
-                Times.Never
-            );
     }
 
     [Fact]

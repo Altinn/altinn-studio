@@ -1,6 +1,4 @@
-using System.ComponentModel.DataAnnotations;
 using System.Diagnostics;
-using NetEscapades.EnumGenerators;
 using static Altinn.App.Core.Features.Telemetry.Notifications;
 
 namespace Altinn.App.Core.Features;
@@ -16,28 +14,28 @@ partial class Telemetry
     internal Activity? StartNotificationConditionTokenGenerateActivity(Guid instanceGuid)
     {
         var activity = LibraryActivitySource.StartActivity("notification.generate_condition_token");
-        activity?.SetTag(InternalLabels.NotificationOrderId, instanceGuid);
+        activity?.SetInstanceId(instanceGuid);
         return activity;
     }
 
     internal Activity? StartNotificationConditionValidateActivity(Guid instanceGuid)
     {
         var activity = LibraryActivitySource.StartActivity("notification.validate_condition_code");
-        activity?.SetTag(InternalLabels.NotificationOrderId, instanceGuid);
+        activity?.SetInstanceId(instanceGuid);
         return activity;
     }
 
     internal Activity? StartNotificationOrderActivity(OrderType type)
     {
         var activity = LibraryActivitySource.StartActivity("notification.order");
-        activity?.SetTag(InternalLabels.NotificationType, type.ToStringFast(useMetadataAttributes: true));
+        activity?.SetTag(InternalLabels.NotificationType, Notifications.TagValue(type));
         return activity;
     }
 
     internal void RecordNotificationOrder(OrderType type, OrderResult result)
     {
         var tags = Outcome(failed: result == OrderResult.Error);
-        tags.Add(InternalLabels.NotificationType, type.ToStringFast(useMetadataAttributes: true));
+        tags.Add(InternalLabels.NotificationType, Notifications.TagValue(type));
         _counters[MetricNameOrder].Add(1, tags);
     }
 
@@ -68,33 +66,28 @@ partial class Telemetry
             "notification.order_cancellations"
         );
 
-        [EnumExtensions(MetadataSource = MetadataSource.DisplayAttribute)]
         internal enum OrderResult
         {
-            [Display(Name = "success")]
             Success,
-
-            [Display(Name = "error")]
             Error,
         }
 
-        [EnumExtensions(MetadataSource = MetadataSource.DisplayAttribute)]
         internal enum OrderType
         {
-            [Display(Name = "future")]
             Future,
         }
 
-        [EnumExtensions(MetadataSource = MetadataSource.DisplayAttribute)]
+        internal static string TagValue(OrderType type) =>
+            type switch
+            {
+                OrderType.Future => "future",
+                _ => throw new ArgumentOutOfRangeException(nameof(type), type, null),
+            };
+
         internal enum CancelResult
         {
-            [Display(Name = "success")]
             Success,
-
-            [Display(Name = "error")]
             Error,
-
-            [Display(Name = "cancelled")]
             Cancelled,
         }
     }

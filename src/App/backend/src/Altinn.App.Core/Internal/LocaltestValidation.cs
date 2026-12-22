@@ -75,12 +75,12 @@ internal sealed class LocaltestValidation : BackgroundService
                     {
                         case VersionResult.Ok { Version: var version }:
                         {
-                            _logger.LogInformation("Localtest version: {Version}", version);
+                            _logger.LogInformation("Localtest version: {altinn.localtest.version}", version);
                             if (version >= MinSupportedApiVersion)
                                 return;
                             _logger.LogError(
                                 "Localtest version is not supported for this version of the app backend. Update your local copy of localtest (git pull)."
-                                    + " Version found: '{Version}'. Shutting down..",
+                                    + " Version found: '{altinn.localtest.version}'. Shutting down..",
                                 version
                             );
                             Exit();
@@ -89,7 +89,7 @@ internal sealed class LocaltestValidation : BackgroundService
                         case VersionResult.ApiNotFound:
                         {
                             _logger.LogError(
-                                "Localtest version may be outdated, as we failed to probe {HostName} API for version information."
+                                "Localtest version may be outdated, as we failed to probe {url.full} API for version information."
                                     + " Is localtest running? Do you have a recent copy of localtest? Shutting down..",
                                 baseUrl
                             );
@@ -98,18 +98,21 @@ internal sealed class LocaltestValidation : BackgroundService
                         }
                         case VersionResult.ApiNotAvailable { Error: var error }:
                             _logger.LogWarning(
-                                "Localtest API could not be reached, is it running? Trying again soon.. Error: '{Error}'. Trying again soon..",
-                                error
+                                "Localtest API could not be reached, is it running? Error: '{error.type}'. Trying again soon..",
+                                error.ToString()
                             );
                             break;
                         case VersionResult.UnhandledStatusCode { StatusCode: var statusCode }:
-                            _logger.LogError(
-                                "Localtest version endpoint returned unexpected status code: '{StatusCode}'. Trying again soon..",
-                                statusCode
+                            _logger.LogWarning(
+                                "Localtest version endpoint returned unexpected status code: '{http.response.status_code}'. Trying again soon..",
+                                (int)statusCode
                             );
                             break;
                         case VersionResult.UnknownError { Exception: var ex }:
-                            _logger.LogError(ex, "Error while trying to fetch localtest version. Trying again soon..");
+                            _logger.LogWarning(
+                                ex,
+                                "Error while trying to fetch localtest version. Trying again soon.."
+                            );
                             break;
                         case VersionResult.AppShuttingDown:
                             return;

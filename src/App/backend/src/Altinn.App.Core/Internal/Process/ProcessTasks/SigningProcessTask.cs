@@ -99,7 +99,11 @@ internal sealed class SigningProcessTask : IProcessTask
                 {
                     // Local development has no Correspondence service. Require a resource only in staging
                     // and production.
-                    _logger.LogWarning("Task {TaskId}: {Message}", taskId, message);
+                    _logger.LogWarning(
+                        "No correspondence resource is configured for signing task {altinn.process.task.id} in this "
+                            + "environment. Signees cannot be notified without one.",
+                        taskId
+                    );
                 }
             }
         }

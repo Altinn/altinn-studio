@@ -162,12 +162,12 @@ spec:
             {
               "azureLogAnalytics": {
                 "dashboardTime": true,
-                "query": "customMetrics\n| where $__timeFilter(timestamp)\n| where name in (\"altinn_app_lib_instances_created\", \"altinn.app_lib.instances.created\")\n| where cloud_RoleName in ($app)\n| summarize Value = sum(valueSum) by cloud_RoleName, bin(timestamp, $__interval)\n| order by timestamp asc;",
+                "query": "AppMetrics\n| where $__timeFilter(TimeGenerated)\n| where Name in (\"altinn_app_lib_instances_created\", \"altinn.app_lib.instances.created\")\n| where AppRoleName in ($app)\n| summarize Value = sum(Sum) by AppRoleName, bin(TimeGenerated, $__interval)\n| order by TimeGenerated asc;",
                 "resources": [
-                  "/subscriptions/$sub/resourceGroups/monitor-$org-$env-rg/providers/Microsoft.Insights/components/$org-$env-ai"
+                  "$workspaces"
                 ],
                 "resultFormat": "time_series",
-                "timeColumn": "timestamp"
+                "timeColumn": "TimeGenerated"
               },
               "queryType": "Azure Log Analytics",
               "refId": "A"
@@ -262,12 +262,12 @@ spec:
             {
               "azureLogAnalytics": {
                 "dashboardTime": true,
-                "query": "customMetrics\n| where $__timeFilter(timestamp)\n| where name in (\"altinn_app_lib_instances_completed\", \"altinn.app_lib.instances.completed\")\n| where cloud_RoleName in ($app)\n| summarize Value = sum(valueSum) by cloud_RoleName, bin(timestamp, $__interval)\n| order by timestamp asc;",
+                "query": "AppMetrics\n| where $__timeFilter(TimeGenerated)\n| where Name in (\"altinn_app_lib_instances_completed\", \"altinn.app_lib.instances.completed\")\n| where AppRoleName in ($app)\n| summarize Value = sum(Sum) by AppRoleName, bin(TimeGenerated, $__interval)\n| order by TimeGenerated asc;",
                 "resources": [
-                  "/subscriptions/$sub/resourceGroups/monitor-$org-$env-rg/providers/Microsoft.Insights/components/$org-$env-ai"
+                  "$workspaces"
                 ],
                 "resultFormat": "logs",
-                "timeColumn": "timestamp"
+                "timeColumn": "TimeGenerated"
               },
               "queryType": "Azure Log Analytics",
               "refId": "A"
@@ -362,12 +362,12 @@ spec:
             {
               "azureLogAnalytics": {
                 "dashboardTime": true,
-                "query": "customMetrics\n| where $__timeFilter(timestamp)\n| where name in (\"altinn_app_lib_processes_started\", \"altinn.app_lib.processes.started\")\n| where cloud_RoleName in ($app)\n| summarize Value = sum(valueSum) by cloud_RoleName, bin(timestamp, $__interval)\n| order by timestamp asc;",
+                "query": "AppMetrics\n| where $__timeFilter(TimeGenerated)\n| where Name in (\"altinn_app_lib_processes_started\", \"altinn.app_lib.processes.started\")\n| where AppRoleName in ($app)\n| summarize Value = sum(Sum) by AppRoleName, bin(TimeGenerated, $__interval)\n| order by TimeGenerated asc;",
                 "resources": [
-                  "/subscriptions/$sub/resourceGroups/monitor-$org-$env-rg/providers/Microsoft.Insights/components/$org-$env-ai"
+                  "$workspaces"
                 ],
                 "resultFormat": "time_series",
-                "timeColumn": "timestamp"
+                "timeColumn": "TimeGenerated"
               },
               "queryType": "Azure Log Analytics",
               "refId": "A"
@@ -462,12 +462,12 @@ spec:
             {
               "azureLogAnalytics": {
                 "dashboardTime": true,
-                "query": "requests\n| where $__timeFilter(timestamp)\n| where success == false\n| where client_Type != 'Browser'\n| where toint(resultCode) >= 500\n| where cloud_RoleName in ($app)\n| where operation_Name == 'POST Instances/Post [app/org]'\n    or operation_Name == 'POST Instances/PostSimplified [app/org]'\n    or operation_Name == 'POST {org}/{app}/instances'\n    or operation_Name == 'POST {org}/{app}/instances/create'\n    or operation_Name == 'POST /{org}/{app}/instances'\n    or operation_Name == 'POST /{org}/{app}/instances/create'\n| summarize Value = sum(itemCount) by cloud_RoleName, bin(timestamp, $__interval)\n| order by timestamp asc",
+                "query": "AppRequests\n| where $__timeFilter(TimeGenerated)\n| where Success == false\n| where ClientType != 'Browser'\n| where toint(ResultCode) >= 500\n| where AppRoleName in ($app)\n| where OperationName == 'POST Instances/Post [app/org]'\n    or OperationName == 'POST Instances/PostSimplified [app/org]'\n    or OperationName == 'POST {org}/{app}/instances'\n    or OperationName == 'POST {org}/{app}/instances/create'\n    or OperationName == 'POST /{org}/{app}/instances'\n    or OperationName == 'POST /{org}/{app}/instances/create'\n| summarize Value = sum(ItemCount) by AppRoleName, bin(TimeGenerated, $__interval)\n| order by TimeGenerated asc",
                 "resources": [
-                  "/subscriptions/$sub/resourceGroups/monitor-$org-$env-rg/providers/Microsoft.Insights/components/$org-$env-ai"
+                  "$workspaces"
                 ],
                 "resultFormat": "time_series",
-                "timeColumn": "timestamp"
+                "timeColumn": "TimeGenerated"
               },
               "datasource": {
                 "type": "grafana-azure-monitor-datasource",
@@ -566,12 +566,12 @@ spec:
             {
               "azureLogAnalytics": {
                 "dashboardTime": true,
-                "query": "customMetrics\n| where $__timeFilter(timestamp)\n| where name in (\"altinn_app_lib_processes_ended\", \"altinn.app_lib.processes.ended\")\n| where cloud_RoleName in ($app)\n| summarize Value = sum(valueSum) by cloud_RoleName, bin(timestamp, $__interval)\n| order by timestamp asc;",
+                "query": "AppMetrics\n| where $__timeFilter(TimeGenerated)\n| where Name in (\"altinn_app_lib_processes_ended\", \"altinn.app_lib.processes.ended\")\n| where AppRoleName in ($app)\n| summarize Value = sum(Sum) by AppRoleName, bin(TimeGenerated, $__interval)\n| order by TimeGenerated asc;",
                 "resources": [
-                  "/subscriptions/$sub/resourceGroups/monitor-$org-$env-rg/providers/Microsoft.Insights/components/$org-$env-ai"
+                  "$workspaces"
                 ],
                 "resultFormat": "time_series",
-                "timeColumn": "timestamp"
+                "timeColumn": "TimeGenerated"
               },
               "queryType": "Azure Log Analytics",
               "refId": "A"
@@ -666,12 +666,12 @@ spec:
             {
               "azureLogAnalytics": {
                 "dashboardTime": true,
-                "query": "requests\n| where $__timeFilter(timestamp)\n| where success == false\n| where client_Type != 'Browser'\n| where toint(resultCode) >= 500\n| where cloud_RoleName in ($app)\n| where operation_Name == 'PUT Process/NextElement [app/instanceGuid/instanceOwnerPartyId/org]'\n    or operation_Name == 'PUT {org}/{app}/instances/{instanceOwnerPartyId:int}/{instanceGuid:guid}/process/next'\n    or operation_Name == 'PUT /{org}/{app}/instances/{instanceOwnerPartyId:int}/{instanceGuid:guid}/process/next'\n| summarize Value = sum(itemCount) by cloud_RoleName, bin(timestamp, $__interval)\n| order by timestamp asc",
+                "query": "AppRequests\n| where $__timeFilter(TimeGenerated)\n| where Success == false\n| where ClientType != 'Browser'\n| where toint(ResultCode) >= 500\n| where AppRoleName in ($app)\n| where OperationName == 'PUT Process/NextElement [app/instanceGuid/instanceOwnerPartyId/org]'\n    or OperationName == 'PUT {org}/{app}/instances/{instanceOwnerPartyId:int}/{instanceGuid:guid}/process/next'\n    or OperationName == 'PUT /{org}/{app}/instances/{instanceOwnerPartyId:int}/{instanceGuid:guid}/process/next'\n| summarize Value = sum(ItemCount) by AppRoleName, bin(TimeGenerated, $__interval)\n| order by TimeGenerated asc",
                 "resources": [
-                  "/subscriptions/$sub/resourceGroups/monitor-$org-$env-rg/providers/Microsoft.Insights/components/$org-$env-ai"
+                  "$workspaces"
                 ],
                 "resultFormat": "time_series",
-                "timeColumn": "timestamp"
+                "timeColumn": "TimeGenerated"
               },
               "datasource": {
                 "type": "grafana-azure-monitor-datasource",
@@ -808,12 +808,12 @@ spec:
             {
               "azureLogAnalytics": {
                 "dashboardTime": true,
-                "query": "requests\n| where $__timeFilter(timestamp)\n| where client_Type != 'Browser'\n| where cloud_RoleName in ($app)\n| summarize Value = sum(itemCount) by cloud_RoleName, bin(timestamp, $__interval)\n| order by timestamp asc",
+                "query": "AppRequests\n| where $__timeFilter(TimeGenerated)\n| where ClientType != 'Browser'\n| where AppRoleName in ($app)\n| summarize Value = sum(ItemCount) by AppRoleName, bin(TimeGenerated, $__interval)\n| order by TimeGenerated asc",
                 "resources": [
-                  "/subscriptions/$sub/resourceGroups/monitor-$org-$env-rg/providers/Microsoft.Insights/components/$org-$env-ai"
+                  "$workspaces"
                 ],
                 "resultFormat": "time_series",
-                "timeColumn": "timestamp"
+                "timeColumn": "TimeGenerated"
               },
               "queryType": "Azure Log Analytics",
               "refId": "A"
@@ -908,12 +908,12 @@ spec:
             {
               "azureLogAnalytics": {
                 "dashboardTime": true,
-                "query": "requests\n| where $__timeFilter(timestamp)\n| where success == false\n| where client_Type != 'Browser'\n| where toint(resultCode) >= 500\n| where cloud_RoleName in ($app)\n| summarize Value = sum(itemCount) by cloud_RoleName, bin(timestamp, $__interval)\n| order by timestamp asc",
+                "query": "AppRequests\n| where $__timeFilter(TimeGenerated)\n| where Success == false\n| where ClientType != 'Browser'\n| where toint(ResultCode) >= 500\n| where AppRoleName in ($app)\n| summarize Value = sum(ItemCount) by AppRoleName, bin(TimeGenerated, $__interval)\n| order by TimeGenerated asc",
                 "resources": [
-                  "/subscriptions/$sub/resourceGroups/monitor-$org-$env-rg/providers/Microsoft.Insights/components/$org-$env-ai"
+                  "$workspaces"
                 ],
                 "resultFormat": "time_series",
-                "timeColumn": "timestamp"
+                "timeColumn": "TimeGenerated"
               },
               "queryType": "Azure Log Analytics",
               "refId": "A"
@@ -1008,12 +1008,12 @@ spec:
             {
               "azureLogAnalytics": {
                 "dashboardTime": true,
-                "query": "requests\n| where $__timeFilter(timestamp)\n| where client_Type != 'Browser'\n| where cloud_RoleName in ($app)\n| summarize Value = avg(duration) by cloud_RoleName, bin(timestamp, $__interval)\n| order by timestamp asc",
+                "query": "AppRequests\n| where $__timeFilter(TimeGenerated)\n| where ClientType != 'Browser'\n| where AppRoleName in ($app)\n| summarize Value = avg(DurationMs) by AppRoleName, bin(TimeGenerated, $__interval)\n| order by TimeGenerated asc",
                 "resources": [
-                  "/subscriptions/$sub/resourceGroups/monitor-$org-$env-rg/providers/Microsoft.Insights/components/$org-$env-ai"
+                  "$workspaces"
                 ],
                 "resultFormat": "time_series",
-                "timeColumn": "timestamp"
+                "timeColumn": "TimeGenerated"
               },
               "queryType": "Azure Log Analytics",
               "refId": "A"
@@ -1108,12 +1108,12 @@ spec:
             {
               "azureLogAnalytics": {
                 "dashboardTime": true,
-                "query": "exceptions\n| where $__timeFilter(timestamp)\n| where client_Type != 'Browser'\n| where cloud_RoleName in ($app)\n| summarize exceptions_count = count() by bin(timestamp, $__interval)\n| order by timestamp asc",
+                "query": "AppExceptions\n| where $__timeFilter(TimeGenerated)\n| where ClientType != 'Browser'\n| where AppRoleName in ($app)\n| summarize exceptions_count = count() by bin(TimeGenerated, $__interval)\n| order by TimeGenerated asc",
                 "resources": [
-                  "/subscriptions/$sub/resourceGroups/monitor-$org-$env-rg/providers/Microsoft.Insights/components/$org-$env-ai"
+                  "$workspaces"
                 ],
                 "resultFormat": "time_series",
-                "timeColumn": "timestamp"
+                "timeColumn": "TimeGenerated"
               },
               "queryType": "Azure Log Analytics",
               "refId": "A"
@@ -1308,12 +1308,12 @@ spec:
             {
               "azureLogAnalytics": {
                 "dashboardTime": true,
-                "query": "dependencies\n| where $__timeFilter(timestamp)\n| where success == false\n| where client_Type != 'Browser'\n| where toint(resultCode) >= 500\n| where cloud_RoleName in ($app)\n| summarize Value = sum(itemCount) by cloud_RoleName, bin(timestamp, $__interval)\n| order by timestamp asc",
+                "query": "AppDependencies\n| where $__timeFilter(TimeGenerated)\n| where Success == false\n| where ClientType != 'Browser'\n| where toint(ResultCode) >= 500\n| where AppRoleName in ($app)\n| summarize Value = sum(ItemCount) by AppRoleName, bin(TimeGenerated, $__interval)\n| order by TimeGenerated asc",
                 "resources": [
-                  "/subscriptions/$sub/resourceGroups/monitor-$org-$env-rg/providers/Microsoft.Insights/components/$org-$env-ai"
+                  "$workspaces"
                 ],
                 "resultFormat": "time_series",
-                "timeColumn": "timestamp"
+                "timeColumn": "TimeGenerated"
               },
               "queryType": "Azure Log Analytics",
               "refId": "A"
@@ -1589,6 +1589,32 @@ spec:
             "type": "query"
           },
           {
+            "current": {
+              "text": "All",
+              "value": "$__all"
+            },
+            "definition": "",
+            "description": "The Log Analytics workspaces that hold the apps' Application Insights telemetry, before and after it moved to the products workspace.",
+            "hide": 2,
+            "includeAll": true,
+            "label": "Workspaces",
+            "multi": true,
+            "name": "workspaces",
+            "options": [],
+            "query": {
+              "azureLogAnalytics": {
+                "query": "",
+                "resources": []
+              },
+              "queryType": "Azure Workspaces",
+              "refId": "A",
+              "subscription": "$sub"
+            },
+            "refresh": 1,
+            "regex": "/(?:^|\\/)(?:application-$org-$env|$org-$env-products)-law$/i",
+            "type": "query"
+          },
+          {
             "allowCustomValue": false,
             "hide": 2,
             "label": "Data source",
@@ -1596,7 +1622,7 @@ spec:
             "options": [],
             "query": "prometheus",
             "refresh": 1,
-            "regex": "Managed_Prometheus_$org-$env-amw",
+            "regex": "Managed_Prometheus_${AZURE_MONITOR_WORKSPACE}",
             "type": "datasource"
           },
           {

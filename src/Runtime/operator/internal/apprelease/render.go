@@ -48,6 +48,8 @@ const namespace = "default"
 
 // AppReleaseDeploymentSpec is everything a deploy decides about the app: the release Designer accepted, and the
 // deployment.
+//
+//nolint:govet // fieldalignment wants the embedded Deployment after the other fields, and embeddedstructfieldcheck wants it first.
 type AppReleaseDeploymentSpec struct {
 	Deployment
 

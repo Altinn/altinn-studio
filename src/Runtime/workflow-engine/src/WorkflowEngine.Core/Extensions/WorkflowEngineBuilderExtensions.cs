@@ -68,16 +68,11 @@ public static class WorkflowEngineBuilderExtensions
                 $"EngineSettings:{nameof(EngineSettings.EnableDatabaseMetrics)}",
                 defaultValue: Defaults.EngineSettings.EnableDatabaseMetrics
             );
-            double traceSamplingRate = builder.Configuration.GetValue(
-                $"EngineSettings:{nameof(EngineSettings.TraceSamplingRate)}",
-                defaultValue: Defaults.EngineSettings.TraceSamplingRate
-            );
             builder.Services.AddTelemetry(
                 builder.Configuration,
                 emitQueryParameters: isDev,
                 enableDatabaseInstrumentation: enableDatabaseInstrumentation,
-                enableDatabaseMetrics: enableDatabaseMetrics,
-                traceSamplingRate: traceSamplingRate
+                enableDatabaseMetrics: enableDatabaseMetrics
             );
 
             // OpenAPI

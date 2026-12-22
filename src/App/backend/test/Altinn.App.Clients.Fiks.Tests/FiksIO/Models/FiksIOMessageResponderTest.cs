@@ -24,7 +24,7 @@ public class FiksIOMessageResponderTest
         // Assert
         svarSenderMock.Verify(s => s.AckAsync(), Times.Once);
         svarSenderMock.Verify(s => s.NackAsync(), Times.Once);
-        svarSenderMock.Verify(s => s.NackWithRequeueAsync(), Times.Once);
+        svarSenderMock.Verify(s => s.RejectWithRequeueAsync(), Times.Once);
         svarSenderMock.Verify(
             s =>
                 s.Svar(

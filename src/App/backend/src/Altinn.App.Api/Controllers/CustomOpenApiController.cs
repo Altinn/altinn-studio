@@ -334,12 +334,9 @@ public class CustomOpenApiController : Controller
                             will require the ``instanceOwnerPartyId`` parameter. Otherwise you must use the simplified instance document to specify instance owner.
                             Either using ``instanceOwner.partyId`` or ``instanceOwner.personNumber`` or ``instanceOwner.organisationNumber`` (or ``instanceOwner.username`` see [app-lib-dotnet/#652](https://github.com/Altinn/app-lib-dotnet/issues/652)).
                             """,
-                            Content = new Dictionary<string, OpenApiMediaType>
+                            Content = new Dictionary<string, IOpenApiMediaType>
                             {
-                                ["empty"] = new OpenApiMediaType()
-                                {
-                                    Schema = new OpenApiSchema() { Type = JsonSchemaType.Null, Example = null },
-                                },
+                                ["empty"] = new OpenApiMediaType() { Schema = new OpenApiSchema() },
                                 ["application/json"] = new OpenApiMediaType() { Schema = instanceWriteSchema },
                                 ["multipart/form-data"] = new OpenApiMediaType()
                                 {
@@ -357,7 +354,7 @@ public class CustomOpenApiController : Controller
                             new OpenApiResponse()
                             {
                                 Description = "Instance created",
-                                Content = new Dictionary<string, OpenApiMediaType>
+                                Content = new Dictionary<string, IOpenApiMediaType>
                                 {
                                     ["application/json"] = new OpenApiMediaType() { Schema = instanceSchema },
                                 },
@@ -386,7 +383,7 @@ public class CustomOpenApiController : Controller
                             new OpenApiResponse()
                             {
                                 Description = "Instance found",
-                                Content = new Dictionary<string, OpenApiMediaType>
+                                Content = new Dictionary<string, IOpenApiMediaType>
                                 {
                                     ["application/json"] = new OpenApiMediaType() { Schema = instanceSchema },
                                 },
@@ -428,7 +425,7 @@ public class CustomOpenApiController : Controller
                         RequestBody = new OpenApiRequestBody()
                         {
                             Required = true,
-                            Content = new Dictionary<string, OpenApiMediaType>
+                            Content = new Dictionary<string, IOpenApiMediaType>
                             {
                                 ["application/json"] = new OpenApiMediaType() { Schema = Snippets.PatchSchema },
                             },
@@ -439,7 +436,7 @@ public class CustomOpenApiController : Controller
                                 ["200"] = new OpenApiResponse()
                                 {
                                     Description = "Data elements patched",
-                                    Content = new Dictionary<string, OpenApiMediaType>
+                                    Content = new Dictionary<string, IOpenApiMediaType>
                                     {
                                         ["application/json"] = new OpenApiMediaType()
                                         {
@@ -453,7 +450,7 @@ public class CustomOpenApiController : Controller
                                 ["409"] = new OpenApiResponse()
                                 {
                                     Description = "Precondition in patch failed",
-                                    Content = new Dictionary<string, OpenApiMediaType>
+                                    Content = new Dictionary<string, IOpenApiMediaType>
                                     {
                                         ["application/json"] = new OpenApiMediaType()
                                         {
@@ -467,7 +464,7 @@ public class CustomOpenApiController : Controller
                                 ["422"] = new OpenApiResponse()
                                 {
                                     Description = "JsonPatch operation failed",
-                                    Content = new Dictionary<string, OpenApiMediaType>
+                                    Content = new Dictionary<string, IOpenApiMediaType>
                                     {
                                         ["application/json"] = new OpenApiMediaType()
                                         {
@@ -508,7 +505,7 @@ public class CustomOpenApiController : Controller
                             new OpenApiResponse()
                             {
                                 Description = "Data deleted",
-                                Content = new Dictionary<string, OpenApiMediaType>
+                                Content = new Dictionary<string, IOpenApiMediaType>
                                 {
                                     ["application/json"] = new OpenApiMediaType()
                                     {
@@ -548,7 +545,7 @@ public class CustomOpenApiController : Controller
                         {
                             Required = false,
                             Description = "Optional body with specification of the action to perform",
-                            Content = new Dictionary<string, OpenApiMediaType>
+                            Content = new Dictionary<string, IOpenApiMediaType>
                             {
                                 ["application/json"] = new OpenApiMediaType()
                                 {
@@ -562,7 +559,7 @@ public class CustomOpenApiController : Controller
                                 ["200"] = new OpenApiResponse()
                                 {
                                     Description = "Instance moved to next process step. Returns the new process state",
-                                    Content = new Dictionary<string, OpenApiMediaType>
+                                    Content = new Dictionary<string, IOpenApiMediaType>
                                     {
                                         ["application/json"] = new OpenApiMediaType()
                                         {
@@ -631,7 +628,7 @@ public class CustomOpenApiController : Controller
                                 ["200"] = new OpenApiResponse()
                                 {
                                     Description = "The PDF preview",
-                                    Content = new Dictionary<string, OpenApiMediaType>
+                                    Content = new Dictionary<string, IOpenApiMediaType>
                                     {
                                         ["application/pdf"] = new OpenApiMediaType()
                                         {
@@ -647,7 +644,7 @@ public class CustomOpenApiController : Controller
                                 {
                                     Description =
                                         "The task is not a PDF or subform PDF service task, the subform is missing or of the wrong data type, or without taskId, no subform PDF service task or more than one is configured for the subform's data type",
-                                    Content = new Dictionary<string, OpenApiMediaType>
+                                    Content = new Dictionary<string, IOpenApiMediaType>
                                     {
                                         ["text/plain"] = new OpenApiMediaType()
                                         {
@@ -658,7 +655,7 @@ public class CustomOpenApiController : Controller
                                 ["404"] = new OpenApiResponse()
                                 {
                                     Description = "The instance has no current task, or the task does not exist",
-                                    Content = new Dictionary<string, OpenApiMediaType>
+                                    Content = new Dictionary<string, IOpenApiMediaType>
                                     {
                                         ["text/plain"] = new OpenApiMediaType()
                                         {
@@ -706,7 +703,7 @@ public class CustomOpenApiController : Controller
                             ["200"] = new OpenApiResponse()
                             {
                                 Description = "Application metadata found",
-                                Content = new Dictionary<string, OpenApiMediaType>
+                                Content = new Dictionary<string, IOpenApiMediaType>
                                 {
                                     ["application/json"] = new OpenApiMediaType()
                                     {
@@ -781,14 +778,14 @@ public class CustomOpenApiController : Controller
                             ["200"] = new OpenApiResponse()
                             {
                                 Description = "Exchanged token",
-                                Content = new Dictionary<string, OpenApiMediaType>
+                                Content = new Dictionary<string, IOpenApiMediaType>
                                 {
                                     ["text/plain"] = new OpenApiMediaType()
                                     {
                                         Schema = new OpenApiSchema()
                                         {
                                             Type = JsonSchemaType.String,
-                                            Example = "eyJraWQiOiJIdFlaMU1UbFZXUGNCV0JQVWV3TmxZd1RCRklicU1Hb081O",
+                                            Examples = ["eyJraWQiOiJIdFlaMU1UbFZXUGNCV0JQVWV3TmxZd1RCRklicU1Hb081O"],
                                         },
                                     },
                                 },
@@ -824,7 +821,7 @@ public class CustomOpenApiController : Controller
                                 Description = "The user id of the test user",
                                 In = ParameterLocation.Query,
                                 Required = true,
-                                Schema = new OpenApiSchema() { Type = JsonSchemaType.Integer, Example = 1337 },
+                                Schema = new OpenApiSchema() { Type = JsonSchemaType.Integer, Examples = [1337] },
                             },
                             new OpenApiParameter()
                             {
@@ -845,14 +842,14 @@ public class CustomOpenApiController : Controller
                             ["200"] = new OpenApiResponse()
                             {
                                 Description = "Test user token",
-                                Content = new Dictionary<string, OpenApiMediaType>
+                                Content = new Dictionary<string, IOpenApiMediaType>
                                 {
                                     ["text/plain"] = new OpenApiMediaType()
                                     {
                                         Schema = new OpenApiSchema()
                                         {
                                             Type = JsonSchemaType.String,
-                                            Example = "eyJraWQiOiJIdFlaMU1UbFZXUGNCV0JQVWV3TmxZd1RCRklicU1Hb081O",
+                                            Examples = ["eyJraWQiOiJIdFlaMU1UbFZXUGNCV0JQVWV3TmxZd1RCRklicU1Hb081O"],
                                         },
                                     },
                                 },
@@ -908,7 +905,7 @@ public class CustomOpenApiController : Controller
                                 {
                                     Type = JsonSchemaType.Object,
                                     AdditionalProperties = new OpenApiSchema() { Type = JsonSchemaType.String },
-                                    Example = new JsonObject() { ["key"] = "value" },
+                                    Examples = [new JsonObject() { ["key"] = "value" }],
                                 },
                             },
                             new OpenApiParameter
@@ -916,7 +913,7 @@ public class CustomOpenApiController : Controller
                                 Name = "language",
                                 Description = "The language selected by the user (ISO 639-1, e.g., 'nb').",
                                 In = ParameterLocation.Query,
-                                Schema = new OpenApiSchema() { Type = JsonSchemaType.String, Example = "nb" },
+                                Schema = new OpenApiSchema() { Type = JsonSchemaType.String, Examples = ["nb"] },
                             },
                         ],
                         Responses = Snippets.AddCommonErrorResponses(
@@ -925,7 +922,7 @@ public class CustomOpenApiController : Controller
                                 ["200"] = new OpenApiResponse()
                                 {
                                     Description = "AppOptions",
-                                    Content = new Dictionary<string, OpenApiMediaType>
+                                    Content = new Dictionary<string, IOpenApiMediaType>
                                     {
                                         ["application/json"] = new OpenApiMediaType()
                                         {
@@ -980,7 +977,7 @@ public class CustomOpenApiController : Controller
                                 {
                                     Type = JsonSchemaType.Object,
                                     AdditionalProperties = new OpenApiSchema() { Type = JsonSchemaType.String },
-                                    Example = new JsonObject() { ["key"] = "value" },
+                                    Examples = [new JsonObject() { ["key"] = "value" }],
                                 },
                             },
                             new OpenApiParameter
@@ -988,7 +985,7 @@ public class CustomOpenApiController : Controller
                                 Name = "language",
                                 Description = "The language selected by the user (ISO 639-1, e.g., 'nb').",
                                 In = ParameterLocation.Query,
-                                Schema = new OpenApiSchema() { Type = JsonSchemaType.String, Example = "nb" },
+                                Schema = new OpenApiSchema() { Type = JsonSchemaType.String, Examples = ["nb"] },
                             },
                         ],
                         Responses = Snippets.AddCommonErrorResponses(
@@ -997,7 +994,7 @@ public class CustomOpenApiController : Controller
                                 ["200"] = new OpenApiResponse()
                                 {
                                     Description = "AppOptions",
-                                    Content = new Dictionary<string, OpenApiMediaType>
+                                    Content = new Dictionary<string, IOpenApiMediaType>
                                     {
                                         ["application/json"] = new OpenApiMediaType()
                                         {
@@ -1044,7 +1041,7 @@ public class CustomOpenApiController : Controller
                                 Schema = new OpenApiSchema()
                                 {
                                     Type = JsonSchemaType.String,
-                                    Example = "DataAnnotations, Altinn.App.Models.model.ModelValidation_FormData",
+                                    Examples = ["DataAnnotations, Altinn.App.Models.model.ModelValidation_FormData"],
                                 },
                             },
                             new OpenApiParameter
@@ -1053,14 +1050,14 @@ public class CustomOpenApiController : Controller
                                 Description =
                                     "When true, only run incremental validators (those that run on PATCH requests)",
                                 In = ParameterLocation.Query,
-                                Schema = new OpenApiSchema() { Type = JsonSchemaType.Boolean, Example = false },
+                                Schema = new OpenApiSchema() { Type = JsonSchemaType.Boolean, Examples = [false] },
                             },
                             new OpenApiParameter
                             {
                                 Name = "language",
                                 Description = "The currently used language by the user (or null if not available)",
                                 In = ParameterLocation.Query,
-                                Schema = new OpenApiSchema() { Type = JsonSchemaType.String, Example = "nb" },
+                                Schema = new OpenApiSchema() { Type = JsonSchemaType.String, Examples = ["nb"] },
                             },
                         ],
                         Responses = Snippets.AddCommonErrorResponses(
@@ -1069,7 +1066,7 @@ public class CustomOpenApiController : Controller
                                 ["200"] = new OpenApiResponse()
                                 {
                                     Description = "Validation result",
-                                    Content = new Dictionary<string, OpenApiMediaType>
+                                    Content = new Dictionary<string, IOpenApiMediaType>
                                     {
                                         ["application/json"] = new OpenApiMediaType()
                                         {
@@ -1189,7 +1186,7 @@ public class CustomOpenApiController : Controller
 
 
                                 """,
-                                Content = new Dictionary<string, OpenApiMediaType>
+                                Content = new Dictionary<string, IOpenApiMediaType>
                                 {
                                     ["application/json"] = jsonType,
                                     ["application/xml"] = xmlType,
@@ -1205,7 +1202,7 @@ public class CustomOpenApiController : Controller
                         RequestBody = new OpenApiRequestBody()
                         {
                             Required = true,
-                            Content = new Dictionary<string, OpenApiMediaType>
+                            Content = new Dictionary<string, IOpenApiMediaType>
                             {
                                 ["application/json"] = jsonType,
                                 ["application/xml"] = xmlType,
@@ -1242,7 +1239,7 @@ public class CustomOpenApiController : Controller
                         RequestBody = new OpenApiRequestBody()
                         {
                             Required = true,
-                            Content = new Dictionary<string, OpenApiMediaType>
+                            Content = new Dictionary<string, IOpenApiMediaType>
                             {
                                 ["application/json"] = jsonType,
                                 ["application/xml"] = xmlType,
@@ -1292,7 +1289,7 @@ public class CustomOpenApiController : Controller
                             new OpenApiResponse()
                             {
                                 Description = "Attachment found",
-                                Content = new Dictionary<string, OpenApiMediaType>
+                                Content = new Dictionary<string, IOpenApiMediaType>
                                 {
                                     ["application/octet-stream"] = new OpenApiMediaType()
                                     {
@@ -1334,8 +1331,14 @@ public class CustomOpenApiController : Controller
                             Content =
                                 dataType
                                     .AllowedContentTypes?.Distinct()
-                                    .ToDictionary(contentType => contentType, contentType => new OpenApiMediaType())
-                                ?? new Dictionary<string, OpenApiMediaType>() { ["application/octet-stream"] = new() },
+                                    .ToDictionary(
+                                        contentType => contentType,
+                                        contentType => (IOpenApiMediaType)new OpenApiMediaType()
+                                    )
+                                ?? new Dictionary<string, IOpenApiMediaType>()
+                                {
+                                    ["application/octet-stream"] = new OpenApiMediaType(),
+                                },
                         },
                         Responses = DataPostResponses("Attachment created"),
                     },
@@ -1352,7 +1355,7 @@ public class CustomOpenApiController : Controller
                 ["200"] = new OpenApiResponse()
                 {
                     Description = createdDescription,
-                    Content = new Dictionary<string, OpenApiMediaType>
+                    Content = new Dictionary<string, IOpenApiMediaType>
                     {
                         ["application/json"] = new OpenApiMediaType()
                         {
@@ -1363,7 +1366,7 @@ public class CustomOpenApiController : Controller
                 ["400"] = new OpenApiResponse()
                 {
                     Description = "Failed to add data element",
-                    Content = new Dictionary<string, OpenApiMediaType>
+                    Content = new Dictionary<string, IOpenApiMediaType>
                     {
                         ["application/json"] = new OpenApiMediaType()
                         {
@@ -1566,7 +1569,6 @@ file static class Snippets
             {
                 Name = "language",
                 In = ParameterLocation.Query,
-                AllowEmptyValue = false,
                 Example = "nb",
                 Description =
                     "Some apps make changes to the data models or validation based on the active language of the user",
@@ -1582,7 +1584,7 @@ file static class Snippets
         new OpenApiResponse()
         {
             Description = "Problem details",
-            Content = new Dictionary<string, OpenApiMediaType>
+            Content = new Dictionary<string, IOpenApiMediaType>
             {
                 ["application/problem+json"] = new OpenApiMediaType()
                 {
@@ -1594,23 +1596,23 @@ file static class Snippets
                             ["type"] = new OpenApiSchema()
                             {
                                 Type = JsonSchemaType.String | JsonSchemaType.Null,
-                                Example = "https://datatracker.ietf.org/doc/html/rfc6902/",
+                                Examples = ["https://datatracker.ietf.org/doc/html/rfc6902/"],
                             },
                             ["title"] = new OpenApiSchema()
                             {
                                 Type = JsonSchemaType.String | JsonSchemaType.Null,
-                                Example = "Error in data processing",
+                                Examples = ["Error in data processing"],
                             },
                             ["status"] = new OpenApiSchema()
                             {
                                 Type = JsonSchemaType.Integer | JsonSchemaType.Null,
                                 Format = "int32",
-                                Example = 400,
+                                Examples = [400],
                             },
                             ["detail"] = new OpenApiSchema()
                             {
                                 Type = JsonSchemaType.String | JsonSchemaType.Null,
-                                Example = "Actually useful description of the error",
+                                Examples = ["Actually useful description of the error"],
                             },
                             ["instance"] = new OpenApiSchema() { Type = JsonSchemaType.String | JsonSchemaType.Null },
                             ["traceId"] = new OpenApiSchema() { Type = JsonSchemaType.String | JsonSchemaType.Null },

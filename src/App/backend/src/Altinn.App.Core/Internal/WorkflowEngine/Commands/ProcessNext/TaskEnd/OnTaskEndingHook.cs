@@ -46,8 +46,14 @@ internal sealed class OnTaskEndingHook : IUnitOfWorkCommand
                         continue;
                     case FailedHandlerResult failed:
                         return failed.Kind == FailureKind.Permanent
-                            ? FailedWorkflowEngineCommandResult.Permanent($"{name}: {failed.ErrorMessage}")
-                            : FailedWorkflowEngineCommandResult.Retryable($"{name}: {failed.ErrorMessage}");
+                            ? FailedWorkflowEngineCommandResult.Permanent(
+                                $"{name}: {failed.ErrorMessage}",
+                                exception: failed.Exception
+                            )
+                            : FailedWorkflowEngineCommandResult.Retryable(
+                                $"{name}: {failed.ErrorMessage}",
+                                exception: failed.Exception
+                            );
                     default:
                         throw new InvalidOperationException(
                             $"Unexpected {nameof(HandlerResult)} type: {result.GetType().Name}"
