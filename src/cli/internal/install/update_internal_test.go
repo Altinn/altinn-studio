@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"altinn.studio/studioctl/internal/config"
@@ -92,6 +93,97 @@ func TestResolveLatestStudioctlVersion(t *testing.T) {
 			}
 			if got != tc.want {
 				t.Fatalf("resolveLatestStudioctlVersion() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestResolveLatestStudioctlVersion_DependsOnRunningVersion(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		running   string
+		want      string
+		published []string
+	}{
+		{
+			name:      "prerelease ahead of stable gets the newest prerelease",
+			running:   "v1.1.0-rc.1",
+			published: []string{"v1.1.0-rc.2", "v1.1.0-rc.1", "v1.0.0"},
+			want:      "studioctl/v1.1.0-rc.2",
+		},
+		{
+			name:      "prerelease ahead of stable gets the stable release that passes it",
+			running:   "v1.1.0-rc.1",
+			published: []string{"v1.2.0-preview.1", "v1.1.0", "v1.1.0-rc.1", "v1.0.0"},
+			want:      "studioctl/v1.1.0",
+		},
+		{
+			name:      "prerelease behind stable gets stable, not the next line's previews",
+			running:   "v1.0.0-rc.1",
+			published: []string{"v1.1.0-preview.1", "v1.0.0", "v1.0.0-rc.1"},
+			want:      "studioctl/v1.0.0",
+		},
+		{
+			name:      "prerelease ahead of stable is not offered a prerelease older than stable",
+			running:   "v1.1.0-rc.1",
+			published: []string{"v1.0.0", "v1.0.0-rc.1"},
+			want:      "studioctl/v1.0.0",
+		},
+		{
+			name:      "stable release is not offered a prerelease",
+			running:   "v1.0.0",
+			published: []string{"v1.1.0-preview.1", "v1.0.0"},
+			want:      "studioctl/v1.0.0",
+		},
+		{
+			name:      "withdrawn stable release is not offered a prerelease",
+			running:   "v1.0.1",
+			published: []string{"v1.1.0-preview.1", "v1.0.0"},
+			want:      "studioctl/v1.0.0",
+		},
+		{
+			name:      "development build gets stable",
+			running:   "dev",
+			published: []string{"v1.1.0-rc.1", "v1.0.0"},
+			want:      "studioctl/v1.0.0",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			releases := make([]githubRelease, 0, len(tc.published))
+			for _, version := range tc.published {
+				releases = append(releases, githubRelease{
+					TagName:    "studioctl/" + version,
+					Draft:      false,
+					Prerelease: strings.Contains(version, "-"),
+				})
+			}
+			body, err := json.Marshal(releases)
+			if err != nil {
+				t.Fatalf("marshal releases: %v", err)
+			}
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				if _, writeErr := w.Write(body); writeErr != nil {
+					t.Errorf("write response: %v", writeErr)
+				}
+			}))
+			defer server.Close()
+
+			got, err := newHTTPDownloader(config.NewVersion(tc.running)).resolveLatestStudioctlVersionFromBase(
+				t.Context(),
+				"Altinn/altinn-studio",
+				server.URL,
+			)
+			if err != nil {
+				t.Fatalf("resolveLatestStudioctlVersionFromBase() error = %v", err)
+			}
+			if got != tc.want {
+				t.Fatalf("resolveLatestStudioctlVersionFromBase() = %q, want %q", got, tc.want)
 			}
 		})
 	}

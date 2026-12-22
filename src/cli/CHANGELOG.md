@@ -9,6 +9,10 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ## [Unreleased]
 
+### Fixed
+
+- `studioctl self update` no longer installs an older release than the one you run, such as `1.0.0` over `1.1.0-rc.1`, unless you name it with `--version`. A prerelease newer than the latest stable release is now offered newer prereleases. ([#22733](https://github.com/Altinn/altinn-studio/pull/22733))
+
 ## [0.1.0-preview.38] - 2026-12-21
 
 ### Added
