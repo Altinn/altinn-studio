@@ -7,8 +7,9 @@ using static Altinn.App.Core.Features.Telemetry.Fiks;
 namespace Altinn.App.Core.Features;
 
 // Fiks IO follows the OpenTelemetry messaging semantic conventions: https://opentelemetry.io/docs/specs/semconv/messaging/
-// A send is a PRODUCER span and a processed message a CONSUMER span, both named after the operation alone, since the
-// destination is a Fiks account ID. Their metrics are the conventions' messaging.* metrics.
+// A send is a CLIENT span, since Fiks IO messages carry no trace context that a receiver could link to, and a processed
+// message a CONSUMER span. Both are named after the operation alone, since the destination is a Fiks account ID. Their
+// metrics are the conventions' messaging.* metrics.
 partial class Telemetry
 {
     private void InitFiks(InitContext context)
@@ -34,7 +35,7 @@ partial class Telemetry
     }
 
     /// <summary>
-    /// Starts the PRODUCER span of a Fiks IO send. Set the message ID with <see cref="SetFiksMessageId"/> when Fiks IO
+    /// Starts the CLIENT span of a Fiks IO send. Set the message ID with <see cref="SetFiksMessageId"/> when Fiks IO
     /// has accepted the message.
     /// </summary>
     internal Activity? StartSendFiksActivity(
@@ -61,7 +62,7 @@ partial class Telemetry
 
         return LibraryActivitySource.StartActivity(
             OperationNameSend,
-            ActivityKind.Producer,
+            ActivityKind.Client,
             default(ActivityContext),
             tags
         );

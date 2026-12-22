@@ -15,7 +15,7 @@ using ExternalFiksIOConfiguration = KS.Fiks.IO.Client.Configuration.FiksIOConfig
 namespace Altinn.App.Clients.Fiks.Tests.FiksIO;
 
 /// <summary>
-/// Fiks IO telemetry follows the OpenTelemetry messaging semantic conventions: a send is a PRODUCER span, a processed
+/// Fiks IO telemetry follows the OpenTelemetry messaging semantic conventions: a send is a CLIENT span, a processed
 /// message a CONSUMER span that starts its own trace, and the metrics are the conventions' messaging.* metrics.
 /// Dashboards and queries read these names.
 /// </summary>
@@ -24,7 +24,7 @@ public class FiksIOTelemetryTest
     private const string LibraryMeter = "Altinn.App";
 
     [Fact]
-    public async Task SendMessage_IsAProducerSpan_AndCountsTheSentMessage()
+    public async Task SendMessage_IsAClientSpan_AndCountsTheSentMessage()
     {
         var recipient = Guid.NewGuid();
         var sendersReference = Guid.NewGuid();
@@ -63,7 +63,7 @@ public class FiksIOTelemetryTest
         await fixture.FiksIOClient.SendMessage(request);
 
         Activity span = Assert.Single(telemetry.CapturedActivities);
-        Assert.Equal(ActivityKind.Producer, span.Kind);
+        Assert.Equal(ActivityKind.Client, span.Kind);
         Assert.Equal("send", span.DisplayName);
         Assert.Equal(ActivityStatusCode.Unset, span.Status);
         AssertTags(
@@ -112,7 +112,7 @@ public class FiksIOTelemetryTest
         );
 
         Activity span = Assert.Single(telemetry.CapturedActivities);
-        Assert.Equal(ActivityKind.Producer, span.Kind);
+        Assert.Equal(ActivityKind.Client, span.Kind);
         Assert.Equal(ActivityStatusCode.Error, span.Status);
         Assert.Equal("System.InvalidOperationException", span.GetTagItem("error.type"));
         Assert.Null(span.GetTagItem("messaging.message.id"));
