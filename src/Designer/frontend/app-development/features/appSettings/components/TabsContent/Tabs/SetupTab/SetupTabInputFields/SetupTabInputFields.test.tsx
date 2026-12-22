@@ -140,8 +140,8 @@ describe('SetupTabInputFields', () => {
     });
   });
 
-  it('shows the "showFullNationalIdentityNumber" switch, off by default, in a v9 app', () => {
-    renderSetupTabInputFields({ appVersion: v9AppVersion });
+  it('shows the "showFullNationalIdentityNumber" switch, off by default, in an app that reads the setting', () => {
+    renderSetupTabInputFields({ appVersion: supportedAppVersion });
     const switchInput = getShowFullNationalIdentityNumberSwitch();
     expect(switchInput).not.toBeChecked();
     expect(
@@ -151,14 +151,20 @@ describe('SetupTabInputFields', () => {
     ).toBeInTheDocument();
   });
 
-  it('does not show the "showFullNationalIdentityNumber" switch in a v8 app', () => {
-    renderSetupTabInputFields({ appVersion: v8AppVersion });
-    expect(
-      screen.queryByLabelText(
-        textMock('app_settings.setup_tab_switch_showFullNationalIdentityNumber'),
-      ),
-    ).not.toBeInTheDocument();
-  });
+  it.each([
+    ['a v8 app', '8.0.0', '4.0.0'],
+    ['a v9 app too old to read the setting', '9.0.0-preview.19', '9'],
+  ])(
+    'does not show the "showFullNationalIdentityNumber" switch in %s',
+    (_, backendVersion, frontendVersion) => {
+      renderSetupTabInputFields({ appVersion: { backendVersion, frontendVersion } });
+      expect(
+        screen.queryByLabelText(
+          textMock('app_settings.setup_tab_switch_showFullNationalIdentityNumber'),
+        ),
+      ).not.toBeInTheDocument();
+    },
+  );
 
   it('does not show the "showFullNationalIdentityNumber" switch while the app version loads', () => {
     renderSetupTabInputFields({
@@ -184,7 +190,7 @@ describe('SetupTabInputFields', () => {
 
   it('loads the "showFullNationalIdentityNumber" value correctly', () => {
     renderSetupTabInputFields({
-      appVersion: v9AppVersion,
+      appVersion: supportedAppVersion,
       componentProps: { appMetadata: { ...mockAppMetadata, showFullNationalIdentityNumber: true } },
     });
     expect(getShowFullNationalIdentityNumberSwitch()).toBeChecked();
@@ -192,7 +198,7 @@ describe('SetupTabInputFields', () => {
 
   it('saves "showFullNationalIdentityNumber" as true when the user turns the switch on', async () => {
     const user = userEvent.setup();
-    renderSetupTabInputFields({ appVersion: v9AppVersion });
+    renderSetupTabInputFields({ appVersion: supportedAppVersion });
 
     await user.click(getShowFullNationalIdentityNumberSwitch());
 
@@ -209,7 +215,7 @@ describe('SetupTabInputFields', () => {
       ...mockAppMetadata,
       showFullNationalIdentityNumber: true,
     };
-    renderSetupTabInputFields({ appVersion: v9AppVersion, componentProps: { appMetadata } });
+    renderSetupTabInputFields({ appVersion: supportedAppVersion, componentProps: { appMetadata } });
 
     await user.click(getShowFullNationalIdentityNumberSwitch());
 
@@ -220,9 +226,9 @@ describe('SetupTabInputFields', () => {
     });
   });
 
-  it('does not add "showFullNationalIdentityNumber" when the user changes another switch in a v9 app', async () => {
+  it('does not add "showFullNationalIdentityNumber" when the user changes another switch', async () => {
     const user = userEvent.setup();
-    renderSetupTabInputFields({ appVersion: v9AppVersion });
+    renderSetupTabInputFields({ appVersion: supportedAppVersion });
 
     await user.click(
       screen.getByLabelText(textMock('app_settings.setup_tab_switch_autoDeleteOnProcessEnd')),
@@ -234,8 +240,7 @@ describe('SetupTabInputFields', () => {
   });
 });
 
-const v8AppVersion: AppVersion = { backendVersion: '8.0.0', frontendVersion: '4.0.0' };
-const v9AppVersion: AppVersion = { backendVersion: '9.0.0', frontendVersion: '9' };
+const supportedAppVersion: AppVersion = { backendVersion: '9.0.0', frontendVersion: '9' };
 
 const getShowFullNationalIdentityNumberSwitch = (): HTMLElement =>
   screen.getByLabelText(textMock('app_settings.setup_tab_switch_showFullNationalIdentityNumber'));

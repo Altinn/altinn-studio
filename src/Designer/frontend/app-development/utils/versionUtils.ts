@@ -1,3 +1,5 @@
+import { compare } from 'compare-versions';
+
 export const isVersionAtLeast = (
   version: string | undefined,
   major: number,
@@ -26,3 +28,11 @@ export const isMaskinportenScopesSupportedVersion = (version: string | undefined
 export const isMaskinportenDefaultScopesOptInVersion = (version: string | undefined): boolean =>
   isMaskinportenScopesSupportedVersion(version) &&
   !isVersionAtLeast(version, ...maskinportenDefaultScopesOptInCutoffVersion);
+
+// The first Altinn.App release that reads showFullNationalIdentityNumber. Earlier v9 previews ignore it, so the
+// comparison includes the preview number.
+const showFullNationalIdentityNumberSupportedVersion = '9.0.0-preview.20';
+
+export const isShowFullNationalIdentityNumberSupportedVersion = (
+  version: string | undefined,
+): boolean => !!version && compare(version, showFullNationalIdentityNumberSupportedVersion, '>=');
