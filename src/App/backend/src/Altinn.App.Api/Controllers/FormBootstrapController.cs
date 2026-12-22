@@ -24,7 +24,7 @@ namespace Altinn.App.Api.Controllers;
 /// </summary>
 [AutoValidateAntiforgeryTokenIfAuthCookie]
 [ApiController]
-public class FormBootstrapController : ControllerBase
+internal class FormBootstrapController : ControllerBase
 {
     private readonly FormBootstrapService _formBootstrapService;
     private readonly IInstanceClientWithStorageMetadata _instanceClientWithStorageMetadata;

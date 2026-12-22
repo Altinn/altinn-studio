@@ -60,7 +60,7 @@ namespace Altinn.App.Api.Controllers;
 [AutoValidateAntiforgeryTokenIfAuthCookie]
 [Route("{org}/{app}/instances")]
 [ApiController]
-public class InstancesController : ControllerBase
+internal class InstancesController : ControllerBase
 {
     private readonly ILogger<InstancesController> _logger;
 

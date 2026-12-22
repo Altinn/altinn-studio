@@ -8,7 +8,7 @@ namespace Altinn.App.Api.Models;
 /// <summary>
 /// Response object from action endpoint
 /// </summary>
-public class UserActionResponse
+internal class UserActionResponse
 {
     /// <summary>
     /// The instance that might have some values updated by the action

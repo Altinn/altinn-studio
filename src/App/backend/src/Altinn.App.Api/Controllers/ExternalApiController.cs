@@ -12,7 +12,7 @@ namespace Altinn.App.Api.Controllers;
 /// </summary>
 [Route("{org}/{app}/instances/{instanceOwnerPartyId:int}/{instanceGuid:guid}/api/external")]
 [ApiController]
-public class ExternalApiController : ControllerBase
+internal class ExternalApiController : ControllerBase
 {
     private readonly ILogger<ExternalApiController> _logger;
     private readonly IExternalApiService _externalApiService;

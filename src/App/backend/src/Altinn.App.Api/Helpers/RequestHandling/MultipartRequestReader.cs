@@ -10,7 +10,7 @@ namespace Altinn.App.Api.Helpers.RequestHandling;
 /// <summary>
 /// Represents a reader that can read a multipart http request and split it in data elements.
 /// </summary>
-public static class MultipartRequestReader
+internal static class MultipartRequestReader
 {
     /// <summary>
     /// Gets a value indicating whether the request has multiple parts using the request content type.

@@ -10,7 +10,7 @@ namespace Altinn.App.Api.Models;
 /// <summary>
 /// Represents the response from a data patch operation on the <see cref="DataController"/>.
 /// </summary>
-public class DataPatchResponseMultiple
+internal class DataPatchResponseMultiple
 {
     /// <summary>
     /// The validation issues that were found during the patch operation.
@@ -36,7 +36,7 @@ public class DataPatchResponseMultiple
 /// </summary>
 /// <param name="DataElementId">The guid of the DataElement</param>
 /// <param name="Data">The form data of the data element</param>
-public record DataModelPairResponse(
+internal record DataModelPairResponse(
     [property: JsonPropertyName("dataElementId"), Required] Guid DataElementId,
     [property: JsonPropertyName("data"), Required] object Data
 );
@@ -44,7 +44,7 @@ public record DataModelPairResponse(
 /// <summary>
 /// Represents a validation issue that was found during a data patch operation.
 /// </summary>
-public class DataPatchError : ProblemDetails
+internal class DataPatchError : ProblemDetails
 {
     /// <summary>
     /// The previous model that was attempted to be patched.

@@ -14,7 +14,7 @@ namespace Altinn.App.Api.Controllers;
 /// </summary>
 [Authorize]
 [ApiController]
-public class ValidateController : ControllerBase
+internal class ValidateController : ControllerBase
 {
     private readonly IInstanceClientWithStorageMetadata _instanceClientWithStorageMetadata;
     private readonly InstanceDataUnitOfWorkInitializer _instanceDataUnitOfWorkInitializer;

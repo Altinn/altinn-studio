@@ -9,7 +9,7 @@ namespace Altinn.App.Api.Models;
 /// <summary>
 /// The kind of change a <see cref="JsonPatchOperation"/> makes.
 /// </summary>
-public enum JsonPatchOperationType
+internal enum JsonPatchOperationType
 {
     /// <summary>Adds a value, inserts into an array, or replaces an existing member.</summary>
     Add,
@@ -43,7 +43,7 @@ public enum JsonPatchOperationType
 /// </para>
 /// </remarks>
 [JsonConverter(typeof(JsonPatchOperationConverter))]
-public sealed class JsonPatchOperation
+internal sealed class JsonPatchOperation
 {
     private JsonPatchOperation(JsonPatchOperationType op, string path, JsonNode? value)
     {

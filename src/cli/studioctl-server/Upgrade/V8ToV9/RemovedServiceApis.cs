@@ -173,8 +173,47 @@ internal static class RemovedServiceApis
             (
                 file.Semantics is { } semantics
                     ? LibraryTypes(file.Root, semantics, _internalNames).Where(use => StillNamed(file, use.Symbol))
-                    : Imported(file)
+                    : Imported(
+                        file,
+                        _internalNames,
+                        _internalNamespaces,
+                        name => InternalClasses.ByName[name].Namespace
+                    )
             ).Select(WithInterface)
+    )
+    {
+        ByMeaning = true,
+    };
+
+    private static readonly IReadOnlySet<string> _apiNames = InternalApiTypes.Namespaces.Keys.ToHashSet(
+        StringComparer.Ordinal
+    );
+    private static readonly string[] _apiNamespaces =
+    [
+        .. InternalApiTypes.Namespaces.Values.Distinct(StringComparer.Ordinal),
+    ];
+
+    /// <summary>
+    /// The endpoints are the same in v9, but only the libraries can name the controllers and what serves them. An app
+    /// can have a controller or model of the same name, so without the compiler a name is found as in
+    /// <see cref="ServiceTypes"/>.
+    /// </summary>
+    public static readonly RemovedApi ApiTypes = new(
+        "v9.api.replaceInternalApiTypes",
+        "The controllers of Altinn.App.Api, their request and response models and the helpers they use are internal "
+            + "in v9. The HTTP endpoints stay. Give ILogger<T> the class that logs instead of a controller. Replace "
+            + "AddControllersWithViews().AddApplicationPart(typeof(InstancesController).Assembly) and what follows it "
+            + "with services.AddAltinnAppControllersWithViews(), which finds the controllers. To leave out a "
+            + "controller, compare the full name of its type. Remove a registration of "
+            + "ValidateAntiforgeryTokenIfAuthCookieAuthorizationFilter, which AddAltinnAppServices registers. Copy "
+            + "another type the app needs into the app. Usages found:",
+        file =>
+            file.Semantics is { } semantics
+                ? LibraryTypes(file.Root, semantics, _apiNames)
+                    .Where(use =>
+                        StillNamed(file, use.Symbol) || StillNamed(file, InternalApiTypes.RenamedInV9(use.Symbol))
+                    )
+                : Imported(file, _apiNames, _apiNamespaces, name => InternalApiTypes.Namespaces[name])
     )
     {
         ByMeaning = true,
@@ -346,21 +385,25 @@ internal static class RemovedServiceApis
             _ => use,
         };
 
-    // The uses of the classes where the code imports their namespace, and the names written with the namespace.
-    private static IEnumerable<ApiUse> Imported(ApiFile file)
+    // The uses of the types where the code imports their namespace, and the names written with the namespace.
+    private static IEnumerable<ApiUse> Imported(
+        ApiFile file,
+        IReadOnlySet<string> names,
+        string[] namespaces,
+        Func<string, string> namespaceOf
+    )
     {
-        if (!CSharpFileIndex.Of(file.Root).HasAnyIdentifier(_internalNames))
+        if (!CSharpFileIndex.Of(file.Root).HasAnyIdentifier(names))
             return [];
 
         bool Imports(SyntaxNode at, string @namespace) =>
             file.GlobalUsings.Contains(@namespace) || file.Names.Imports(at, @namespace);
 
-        var bare = Types(file.Root, _internalNames)
-            .Where(use => Imports(use.At, InternalClasses.ByName[Class(use.Symbol)].Namespace));
-        var qualified = _internalNamespaces
+        var bare = Types(file.Root, names).Where(use => Imports(use.At, namespaceOf(Class(use.Symbol))));
+        var qualified = namespaces
             .SelectMany(@namespace => Qualified(file.Root, @namespace))
             .Select(use => use with { Symbol = use.Symbol[(use.Symbol.LastIndexOf('.') + 1)..] })
-            .Where(use => InternalClasses.ByName.ContainsKey(use.Symbol));
+            .Where(use => names.Contains(use.Symbol));
         return bare.Concat(qualified);
     }
 

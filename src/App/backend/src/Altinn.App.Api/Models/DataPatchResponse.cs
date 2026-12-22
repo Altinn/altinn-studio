@@ -8,7 +8,7 @@ namespace Altinn.App.Api.Models;
 /// <summary>
 /// Represents the response from a data patch operation on the <see cref="DataController"/>.
 /// </summary>
-public class DataPatchResponse
+internal class DataPatchResponse
 {
     /// <summary>
     /// The validation issues that were found during the patch operation.

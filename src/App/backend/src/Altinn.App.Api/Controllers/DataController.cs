@@ -38,7 +38,7 @@ namespace Altinn.App.Api.Controllers;
 [AutoValidateAntiforgeryTokenIfAuthCookie]
 [ApiController]
 [Route("{org}/{app}/instances/{instanceOwnerPartyId:int}/{instanceGuid:guid}/data")]
-public class DataController : ControllerBase
+internal class DataController : ControllerBase
 {
     private readonly ILogger<DataController> _logger;
     private readonly IDataClient _dataClient;

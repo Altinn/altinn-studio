@@ -11,7 +11,7 @@ namespace Altinn.App.Api.Controllers;
 /// </summary>
 [AllowAnonymous]
 [ApiController]
-public class ApplicationMetadataController : ControllerBase
+internal class ApplicationMetadataController : ControllerBase
 {
     private readonly IAppMetadata _appMetadata;
     private readonly ILogger<ApplicationMetadataController> _logger;

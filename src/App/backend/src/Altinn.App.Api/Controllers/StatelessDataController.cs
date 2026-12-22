@@ -25,7 +25,7 @@ namespace Altinn.App.Api.Controllers;
 /// </summary>
 [AutoValidateAntiforgeryTokenIfAuthCookie]
 [Route("{org}/{app}/v1/data")]
-public class StatelessDataController : ControllerBase
+internal class StatelessDataController : ControllerBase
 {
     private readonly ILogger<DataController> _logger;
     private readonly IAppModel _appModel;

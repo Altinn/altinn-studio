@@ -60,6 +60,9 @@ public static class ServiceCollectionExtensions
 
         mvcBuilder
             .AddApplicationPart(typeof(InstancesController).Assembly)
+            .ConfigureApplicationPartManager(parts =>
+                parts.FeatureProviders.Add(new InternalControllerFeatureProvider())
+            )
             .AddXmlSerializerFormatters()
             .AddJsonOptions(
                 JsonSettingNames.AltinnApi,

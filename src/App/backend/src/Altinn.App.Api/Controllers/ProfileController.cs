@@ -12,7 +12,7 @@ namespace Altinn.App.Api.Controllers;
 [Authorize]
 [Route("{org}/{app}/api/v1/profile")]
 [ApiController]
-public class ProfileController : Controller
+internal class ProfileController : Controller
 {
     private readonly IAuthenticationContext _authenticationContext;
 

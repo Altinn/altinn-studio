@@ -38,7 +38,8 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - Breaking: App library logs use constant messages and name their values after the span attributes, such as `altinn.instance.guid`, `altinn.process.task.id` and `http.response.status_code`, instead of names like `InstanceGuid` or `statusCode`. A failure is logged once, at error level and with its exception. Update queries and alerts on log properties. ([Telemetry guide](https://github.com/Altinn/altinn-studio/blob/main/docs/observability.md), [#22691](https://github.com/Altinn/altinn-studio/pull/22691))
 - Expected process and save conflicts and validation failures leave span status unset. Use `error.type` and the correlated error log to investigate failures. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 - When users can read stored PDFs (`ref-data-as-pdf`), the app renders `pdf` and `subformPdf` previews with the service owner’s permissions. Other previews use the user’s permissions, and `authContext` still reflects the current task. ([v9 migration guide](https://docs.altinn.studio/nb/altinn-studio/v9/new-in-v9/changes/#pdf-en-viser-det-tjenesteeieren-kan-se), [#22259](https://github.com/Altinn/altinn-studio/issues/22259))
-- Breaking: the `PdfController` constructor takes an `IAppMetadata` and an `IDataElementAccessChecker`. Pass both if your code creates or extends the controller. ([#22259](https://github.com/Altinn/altinn-studio/issues/22259))
+- Breaking: The controllers of `Altinn.App.Api`, such as `InstancesController`, and their models and helpers, such as `DataPatchRequest`, are internal. The endpoints stay the same. `studioctl app upgrade v9` lists the code to change and what to write instead. ([#PRNUM](https://github.com/Altinn/altinn-studio/pull/PRNUM))
+- Breaking: `GET` on an instance's `signing`, `signing/organizations` and `signing/data-elements` answers with JSON only. Read JSON if your system asked for XML. ([#PRNUM](https://github.com/Altinn/altinn-studio/pull/PRNUM))
 
 ### Fixed
 
@@ -390,9 +391,6 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Changed
 
-- Breaking: the data patch API in `Altinn.App.Api` no longer exposes JsonPatch.Net: ([#21762](https://github.com/Altinn/altinn-studio/pull/21762))
-  - `DataPatchRequest.Patch` and `PatchListItem.Patch` are a `List<JsonPatchOperation>`, built with `JsonPatchOperation.ParseList`
-  - `InternalPatchService` and `DataPatchResult` are internal, and the controller constructors no longer take the service
 - Breaking: Avoid `move`, `copy` and paths starting with `#` in data patches to prevent `400` responses. Update checks for the `detail` text of failed `test` operations. ([#21762](https://github.com/Altinn/altinn-studio/pull/21762))
 - A process transition saves the task it moves to before that task starts, so task-start hooks and stages run in the new task. If startup fails, the instance stays in that task until you retry with `process/resume`. ([#21622](https://github.com/Altinn/altinn-studio/pull/21622))
 - Breaking: Finish active transitions before upgrading. Pending `MutateProcessState` steps will fail. ([#21622](https://github.com/Altinn/altinn-studio/pull/21622))
@@ -414,7 +412,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 ### Removed
 
 - Breaking: Replace `GET .../data/{dataGuid}/validate` with `GET .../instances/{instanceOwnerPartyId}/{instanceGuid}/validate`, which validates only the current task. For one element, filter the returned issues by `dataElementId`. ([v9 migration guide](https://docs.altinn.studio/nb/altinn-studio/v9/new-in-v9/changes/#vi-har-fjernet-datadataguidvalidate), [#21783](https://github.com/Altinn/altinn-studio/pull/21783))
-- Breaking: Drop `IAppMetadata` from `ValidateController` constructor calls and remove checks for `DataElementValidatedAtWrongTask` and `Altinn.App.Core.Models.Validation.ValidationException`. ([#21783](https://github.com/Altinn/altinn-studio/pull/21783))
+- Breaking: Remove checks for `DataElementValidatedAtWrongTask` and `Altinn.App.Core.Models.Validation.ValidationException`. ([#21783](https://github.com/Altinn/altinn-studio/pull/21783))
 - Breaking: `studioctl app upgrade v9` removes `AppSettings.EnforceDataTypeTaskId` because writes to task-bound data types are always restricted to the listed tasks. Bind a data type your app writes in several tasks to each of them with `taskIds`. ([#21464](https://github.com/Altinn/altinn-studio/pull/21464))
 
 ## [9.0.0-preview.9] - 2026-10-28
@@ -458,7 +456,6 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
   - implement `GenerateSubformPdf` in custom services
 - Breaking: To avoid build error `ALTINNAPP1024` and startup failure, set `subformUiFolder` in `<altinn:subformPdfConfig>` to the subform's own UI folder, separate from task folders. Declare the folder's `defaultDataType` in `applicationmetadata.json`. ([#17467](https://github.com/Altinn/altinn-studio/issues/17467))
 - Breaking: a `subformPdf` task names the subform's UI folder in `<altinn:subformUiFolder>` instead of `subformComponentId` and `subformDataTypeId`, which now trigger `ALTINNAPP0602`. `studioctl app upgrade v9` updates the task configuration, and PDFs carry `subformUiFolder` metadata instead of `subformComponentId`. ([v9 migration guide](https://docs.altinn.studio/nb/altinn-studio/v9/new-in-v9/changes/#pdf-av-underskjema-bruker-ui-mappen-til-underskjemaet), [#17467](https://github.com/Altinn/altinn-studio/issues/17467))
-- Breaking: The `PdfController` constructor now also requires `IProcessReader`, `IAuthenticationContext` and `IAppResources`. ([#17467](https://github.com/Altinn/altinn-studio/issues/17467), [Altinn/app-lib-dotnet#1659](https://github.com/Altinn/app-lib-dotnet/issues/1659))
 - Breaking: `SubformPdfContext.ComponentId` is replaced by `UiFolder`. A custom `IPdfService` must render a subform entry at the task's URL with the `subformUiFolder` and `subformDataElementId` query parameters, instead of under the Subform component's path. ([#17467](https://github.com/Altinn/altinn-studio/issues/17467))
 - End users with `write` can now retry a failed service task that your app registers itself, such as your own `IServiceTask`. They previously needed an action named after the task type, which your policy no longer needs to grant. ([#20943](https://github.com/Altinn/altinn-studio/issues/20943))
 - Build check `ALTINNAPP0800` no longer asks you to grant the app owner task-specific actions in `config/authorization/policy.xml`, such as `confirm` or `reject`. Keep `read` and `write`, plus `complete` for eFormidling or Fiks Arkiv and `delete` for `autoDeleteOnProcessEnd`. ([#20943](https://github.com/Altinn/altinn-studio/issues/20943))
@@ -478,7 +475,6 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - Breaking: Handle attachment `PUT` errors ([#21166](https://github.com/Altinn/altinn-studio/pull/21166))
   - validation failures, including missing `Content-Disposition` or excessive `Content-Length`, return `400` with `uploadValidationIssues` in `DataPostErrorResponse`
   - oversized bodies detected while reading return `413` with `ProblemDetails`
-- Breaking: Remove the `IFrontendFeatures` argument when constructing or extending `DataController`. ([#21166](https://github.com/Altinn/altinn-studio/pull/21166))
 - When service tasks defer or await replies, `PUT .../process/next` and `POST .../process/resume` return `202 Accepted`. While `workflow.status` is `processing`, poll `GET .../process` because repeating `process/next` returns `409 Conflict`. Investigate `failed` transitions before resuming. ([v9 migration guide](https://docs.altinn.studio/nb/altinn-studio/v9/new-in-v9/changes/#systemer-som-bruker-api-et-til-appen-får-nye-svar), [#21361](https://github.com/Altinn/altinn-studio/issues/21361))
 - Breaking: `PUT .../process/next` waits for matching submissions against the same instance version but can return `409` with `retrying` once processing starts. Refresh before retrying `409` responses with `processNextState` set to `instanceChanged` or `concurrentTransition`. ([#21043](https://github.com/Altinn/altinn-studio/pull/21043))
 - Breaking: during `PUT .../process/next`, a direct `IDataClient` call in an `IProcessExclusiveGateway` now acts as the caller, not as the app. Read data through the `IInstanceDataAccessor` that `Filter` gets instead, which reads as the app. ([#21043](https://github.com/Altinn/altinn-studio/pull/21043))
