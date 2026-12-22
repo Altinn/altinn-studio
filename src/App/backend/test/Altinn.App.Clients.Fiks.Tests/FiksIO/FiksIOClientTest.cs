@@ -284,7 +284,7 @@ public class FiksIOClientTest
     }
 
     [Fact]
-    public async Task SendMessage_WhenSendFails_MakesOneAttemptAndThrowsWithLogging()
+    public async Task SendMessage_WhenSendFails_MakesOneAttemptAndThrowsWithoutLoggingIt()
     {
         // One attempt per call: retries belong to the caller — the workflow engine's step ladder for the
         // Fiks Arkiv task, or whatever policy a standalone consumer wraps the client in.
@@ -317,13 +317,17 @@ public class FiksIOClientTest
         // Assert
         Assert.Same(expectedException, thrownException);
         externalFiksIOClientMock.Verify();
+        // The caller handles the failure and logs it, once.
         loggerMock.Verify(
-            TestHelpers.MatchLogEntry(
-                LogLevel.Error,
-                $"Failed to send message {request.MessageType}:{request.SendersReference}",
-                loggerMock.Object
-            ),
-            Times.Once
+            x =>
+                x.Log(
+                    It.IsIn(LogLevel.Warning, LogLevel.Error, LogLevel.Critical),
+                    It.IsAny<EventId>(),
+                    It.IsAny<It.IsAnyType>(),
+                    It.IsAny<Exception>(),
+                    It.IsAny<Func<It.IsAnyType, Exception?, string>>()
+                ),
+            Times.Never
         );
     }
 

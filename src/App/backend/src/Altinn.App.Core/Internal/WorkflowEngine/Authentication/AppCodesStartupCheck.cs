@@ -28,7 +28,12 @@ internal sealed class AppCodesStartupCheck(
     {
         if (wait.WaitsFor(ProvisionedSecretFiles.AppCodes))
         {
-            logger.LogInformation("{Wait}", wait.Describe([ProvisionedSecretFiles.AppCodes]));
+            logger.LogInformation(
+                "The app waits for the platform to provision {altinn.provisioned_secret.file} into "
+                    + "{altinn.provisioned_secret.directory}, and is not ready until it has.",
+                ProvisionedSecretFiles.AppCodes.FileName,
+                wait.Directory
+            );
             return Task.CompletedTask;
         }
 

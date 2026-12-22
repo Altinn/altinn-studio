@@ -69,7 +69,7 @@ internal sealed class TelemetryEnrichingMiddleware
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "An error occurred while enriching trace telemetry.");
+                _logger.LogWarning(ex, "An error occurred while enriching trace telemetry.");
             }
         }
 
@@ -89,7 +89,7 @@ internal sealed class TelemetryEnrichingMiddleware
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "An error occurred while enriching metric telemetry.");
+                _logger.LogWarning(ex, "An error occurred while enriching metric telemetry.");
             }
         }
 

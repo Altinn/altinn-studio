@@ -366,12 +366,13 @@ public class WorkflowEngineCallbackControllerStepRerunTests : ApiTestBase
         string denial = ServiceOwnerAuthorizationDiagnostics.Describe(
             Services.GetRequiredService<IAppMetadata>().ApplicationMetadata
         );
-        Assert.DoesNotContain(
-            Services.GetRequiredService<FakeLogCollector>().GetSnapshot(),
-            record =>
-                record.Exception is InstanceMutationCallerResultForbiddenException
-                || record.Message.Contains(denial, StringComparison.Ordinal)
+        IReadOnlyList<FakeLogRecord> records = Services.GetRequiredService<FakeLogCollector>().GetSnapshot();
+        Assert.DoesNotContain(records, record => record.Message.Contains(denial, StringComparison.Ordinal));
+        FakeLogRecord failure = Assert.Single(
+            records,
+            record => record.Exception is InstanceMutationCallerResultForbiddenException
         );
+        Assert.Equal(LogLevel.Error, failure.Level);
     }
 
     [Fact]
@@ -630,12 +631,14 @@ public class WorkflowEngineCallbackControllerStepRerunTests : ApiTestBase
             Services.GetRequiredService<FakeLogCollector>().GetSnapshot(),
             record =>
                 record.Level == LogLevel.Error
-                && record.StructuredState?.Contains(new("ReadFailureOutcome", "NoMatchingSave")) == true
+                && record.StructuredState?.Contains(
+                    new("altinn.process.callback.read_failure.outcome", "no_matching_save")
+                ) == true
         );
-        Assert.Null(log.Exception);
-        Assert.NotNull(log.StructuredState);
-        Assert.Contains(new("HandlerExceptionType", nameof(DataElementContentConflictException)), log.StructuredState);
-        Assert.Contains(nameof(UncaughtReadCommand), log.Message, StringComparison.Ordinal);
+        // The handler's failure is the log's exception, and the message names the command it failed in
+        Assert.IsType<DataElementContentConflictException>(log.Exception);
+        Assert.Contains(nameof(UncaughtReadCommand), log.Exception.StackTrace, StringComparison.Ordinal);
+        Assert.Contains(UncaughtReadCommand.Key, log.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(nameof(PlatformHttpException), log.Message, StringComparison.Ordinal);
     }
 

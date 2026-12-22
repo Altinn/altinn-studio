@@ -41,6 +41,8 @@ public class InstancesController_ValidatorRejectionTests : ApiTestBase
             services.AddSingleton(_instantiationValidator.Object);
             services.AddSingleton(_copyInstanceValidator.Object);
             services.AddSingleton<ILoggerProvider>(_loggedState);
+            // Rejections log at Information, which the test host's log collector leaves out by default
+            services.Configure<FakeLogCollectorOptions>(options => options.FilteredLevels.Add(LogLevel.Information));
         };
     }
 
@@ -141,30 +143,29 @@ public class InstancesController_ValidatorRejectionTests : ApiTestBase
         IReadOnlyList<FakeLogRecord> records = Services.GetRequiredService<FakeLogCollector>().GetSnapshot();
         if (ExpectedValidator(endpoint) is { } validator)
         {
-            FakeLogRecord warning = Assert.Single(records, r => r.Message.Contains("rejected instantiation"));
-            Assert.Equal(LogLevel.Warning, warning.Level);
+            FakeLogRecord record = Assert.Single(records, r => r.Message.Contains("rejected instantiation"));
+            Assert.Equal(LogLevel.Information, record.Level);
             Assert.Equal(
-                $"{validator.Kind} {validator.Type} rejected instantiation for party {InstanceOwnerPartyId}: "
-                    + "Choose another party (text key instantiation.rejected, 2 valid parties)",
-                warning.Message
+                $"Validator {validator} rejected instantiation for instance owner {InstanceOwnerPartyId}: "
+                    + "Choose another party (text key instantiation.rejected)",
+                record.Message
             );
             Assert.Contains(
-                new KeyValuePair<string, string?>("PartyId", InstanceOwnerPartyId.ToString()),
-                warning.StructuredState!
+                new KeyValuePair<string, string?>("altinn.instance.owner.party.id", InstanceOwnerPartyId.ToString()),
+                record.StructuredState!
             );
         }
     }
 
     // Post rejects without logging; the others log which validator rejected, by its class.
-    private (string Kind, string? Type)? ExpectedValidator(RejectingEndpoint endpoint) =>
+    private string? ExpectedValidator(RejectingEndpoint endpoint) =>
         endpoint switch
         {
             RejectingEndpoint.Post => null,
-            RejectingEndpoint.PostSimplified or RejectingEndpoint.CopyInstance => (
-                "InstantiationValidator",
-                _instantiationValidator.Object.GetType().FullName
-            ),
-            _ => ("CopyInstanceValidator", _copyInstanceValidator.Object.GetType().FullName),
+            RejectingEndpoint.PostSimplified or RejectingEndpoint.CopyInstance => _instantiationValidator
+                .Object.GetType()
+                .FullName,
+            _ => _copyInstanceValidator.Object.GetType().FullName,
         };
 
     private static InstantiationValidationResult Rejection() =>

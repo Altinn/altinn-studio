@@ -228,7 +228,11 @@ internal sealed class BootstrapGlobalService(
         }
         catch (JsonException ex)
         {
-            _logger.LogWarning(ex, "Language cookie with key {CookieKey} found, but failed deserialize it.", cookieKey);
+            _logger.LogWarning(
+                ex,
+                "Language cookie of user {altinn.user.party.id} found, but failed to deserialize it",
+                user.UserPartyId
+            );
             return null;
         }
     }

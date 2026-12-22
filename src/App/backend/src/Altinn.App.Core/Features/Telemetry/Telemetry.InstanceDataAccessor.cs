@@ -19,7 +19,7 @@ partial class Telemetry
     internal Activity? StartSaveChanges(DataElementChanges instance)
     {
         var activity = LibraryActivitySource.StartActivity("data.save_changes");
-        activity?.AddTag("altinn.instance.changed_data_elements.count", instance.AllChanges.Count);
+        activity?.AddTag(InternalLabels.ChangedDataElementsCount, instance.AllChanges.Count);
         return activity;
     }
 }

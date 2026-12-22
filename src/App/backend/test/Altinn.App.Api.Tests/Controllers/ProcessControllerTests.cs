@@ -1,11 +1,13 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using Altinn.App.Api.Controllers;
 using Altinn.App.Api.Models;
 using Altinn.App.Api.Tests.Data;
 using Altinn.App.Api.Tests.Data.apps.tdd.contributer_restriction.models;
@@ -1218,6 +1220,33 @@ public class ProcessControllerTests : ApiTestBase
     }
 
     [Fact]
+    public async Task ProcessHistory_UpstreamFailureKeepsTheResponseBodyOffTheRequestSpan()
+    {
+        OverrideServicesForThisTest = services =>
+            services.AddTelemetrySink(additionalActivitySources: source => source.Name == "Microsoft.AspNetCore");
+        SendAsync = _ =>
+            Task.FromResult(
+                new HttpResponseMessage(HttpStatusCode.BadGateway) { Content = new StringContent("sensitive response") }
+            );
+        using var client = GetRootedUserClient(Org, App, 1337, InstanceOwnerPartyId);
+        using var response = await client.GetAsync(
+            $"/{Org}/{App}/instances/{InstanceOwnerPartyId}/{_instanceGuid}/process/history"
+        );
+        Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
+
+        var snapshot = await GetTelemetrySnapshot(numberOfActivities: 1, numberOfMetrics: 0);
+        var request = Assert.Single(snapshot.Activities!, a => a.Kind == System.Diagnostics.ActivityKind.Server);
+        Assert.Equal(
+            "Failed to retrieve process history.",
+            Assert.Single(request.Tags, t => t.Key == "altinn.problem.title").Value
+        );
+        Assert.DoesNotContain(
+            request.Tags,
+            t => t.Value?.ToString()?.Contains("sensitive response", StringComparison.Ordinal) == true
+        );
+    }
+
+    [Fact]
     public async Task ProcessHistory_ShouldReturnProcessHistory()
     {
         var start = "2024-10-16T10:33:54.935732Z";
@@ -1284,6 +1313,37 @@ public class ProcessControllerTests : ApiTestBase
         );
 
         await ProcessStatusProblemAssertions.AssertResponse(response, processStatus);
+    }
+
+    [Fact]
+    public async Task NextElement_WhenTheActionHandlerRejectsTheRequest_ReturnsBadRequest()
+    {
+        var processEngineMock = new Mock<Altinn.App.Core.Internal.Process.IProcessEngine>(MockBehavior.Strict);
+        processEngineMock
+            .Setup(engine =>
+                engine.Next(
+                    It.IsAny<Altinn.App.Core.Models.Process.ProcessNextRequest>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(
+                new Altinn.App.Core.Models.Process.ProcessChangeResult
+                {
+                    Success = false,
+                    ErrorType = Altinn.App.Core.Models.Process.ProcessErrorType.BadRequest,
+                    ErrorMessage = "The action needs a reason.",
+                }
+            );
+        using HttpClient client = GetClientWithProcessEngine(processEngineMock);
+
+        using HttpResponseMessage response = await client.PutAsync(
+            $"{Org}/{App}/instances/{_instanceId}/process/next",
+            null
+        );
+
+        response.Should().HaveStatusCode(HttpStatusCode.BadRequest);
+        var problem = await response.Content.ReadFromJsonAsync<Microsoft.AspNetCore.Mvc.ProblemDetails>();
+        Assert.Equal("The action needs a reason.", problem?.Detail);
     }
 
     [Fact]
@@ -1389,6 +1449,38 @@ public class ProcessControllerTests : ApiTestBase
         document.RootElement.GetProperty("processNextState").GetString().Should().Be("instanceChanged");
         document.RootElement.TryGetProperty("workflowFailure", out _).Should().BeFalse();
         workflowEngineService.VerifyAll();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Transition_PropagatesCallerCancellation(bool resume)
+    {
+        using var caller = new CancellationTokenSource();
+        var cancellation = new OperationCanceledException(caller.Token);
+        var engine = new Mock<IProcessEngine>(MockBehavior.Strict);
+        var operation = resume
+            ? engine.Setup(e => e.ResumeCurrentTask(It.IsAny<ProcessNextRequest>(), caller.Token))
+            : engine.Setup(e => e.Next(It.IsAny<ProcessNextRequest>(), caller.Token));
+        operation.Callback(() => caller.Cancel()).ThrowsAsync(cancellation);
+
+        using var client = GetClientWithProcessEngine(engine);
+        await using var scope = Services.CreateAsyncScope();
+        var controller = ActivatorUtilities.CreateInstance<ProcessController>(scope.ServiceProvider);
+        controller.ControllerContext.HttpContext = new DefaultHttpContext
+        {
+            RequestServices = scope.ServiceProvider,
+            RequestAborted = caller.Token,
+        };
+
+        var thrown = await Record.ExceptionAsync(async () =>
+        {
+            if (resume)
+                await controller.ResumeCurrentTask(Org, App, InstanceOwnerPartyId, _instanceGuid, caller.Token);
+            else
+                await controller.NextElement(Org, App, InstanceOwnerPartyId, _instanceGuid, caller.Token);
+        });
+        Assert.Same(cancellation, thrown);
     }
 
     [Fact]

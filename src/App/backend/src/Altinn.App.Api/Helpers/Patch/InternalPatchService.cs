@@ -120,9 +120,11 @@ internal class InternalPatchService
             int? actualVersion = dataAccessor.StorageVersions.ProcessStateVersion;
             if (actualVersion is null)
             {
+                var instanceIdentifier = new InstanceIdentifier(instance);
                 _logger.LogDebug(
-                    "Skipping expected process-state version admission check for instance {InstanceId} because the current version is unavailable",
-                    instance.Id
+                    "Skipping expected process-state version admission check for instance {altinn.instance.owner.party.id}/{altinn.instance.guid} because the current version is unavailable",
+                    instanceIdentifier.InstanceOwnerPartyId,
+                    instanceIdentifier.InstanceGuid
                 );
             }
             else if (expectedVersion != actualVersion.Value)
