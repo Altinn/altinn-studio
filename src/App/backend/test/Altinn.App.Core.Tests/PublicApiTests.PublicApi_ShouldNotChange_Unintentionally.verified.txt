@@ -5135,7 +5135,7 @@ namespace Altinn.App.Core.Models.Validation
         public override Altinn.App.Core.Models.Validation.ValidationIssueSeverity Read(ref System.Text.Json.Utf8JsonReader reader, System.Type typeToConvert, System.Text.Json.JsonSerializerOptions options) { }
         public override void Write(System.Text.Json.Utf8JsonWriter writer, Altinn.App.Core.Models.Validation.ValidationIssueSeverity value, System.Text.Json.JsonSerializerOptions options) { }
     }
-    public class InstantiationValidationResult
+    public sealed class InstantiationValidationResult : System.IEquatable<Altinn.App.Core.Models.Validation.InstantiationValidationResult>
     {
         public InstantiationValidationResult() { }
         public string? CustomTextKey { get; set; }

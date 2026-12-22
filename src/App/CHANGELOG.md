@@ -39,6 +39,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - Expected process and save conflicts and validation failures leave span status unset. Use `error.type` and the correlated error log to investigate failures. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
 - When users can read stored PDFs (`ref-data-as-pdf`), the app renders `pdf` and `subformPdf` previews with the service owner’s permissions. Other previews use the user’s permissions, and `authContext` still reflects the current task. ([v9 migration guide](https://docs.altinn.studio/nb/altinn-studio/v9/new-in-v9/changes/#pdf-en-viser-det-tjenesteeieren-kan-se), [#22259](https://github.com/Altinn/altinn-studio/issues/22259))
 - Breaking: the `PdfController` constructor takes an `IAppMetadata` and an `IDataElementAccessChecker`. Pass both if your code creates or extends the controller. ([#22259](https://github.com/Altinn/altinn-studio/issues/22259))
+- Breaking: `InstantiationValidationResult` is a sealed record, so a validator can no longer subclass it; pass extra details as `CustomTextParameters` instead. Two results compare by value, and `ToString()` lists the result's properties. ([#22736](https://github.com/Altinn/altinn-studio/pull/22736))
 
 ### Fixed
 
