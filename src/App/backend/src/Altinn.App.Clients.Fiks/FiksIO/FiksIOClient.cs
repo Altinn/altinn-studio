@@ -174,15 +174,8 @@ internal sealed class FiksIOClient : IFiksIOClient
         }
     }
 
-    public async Task<bool> IsHealthy()
-    {
-        // Let recovery finish before the health monitor decides whether to reconnect.
-        var watcher = _watcher;
-        if (watcher?.Recovery is { } recovery)
-            return !recovery.IsCompleted;
-
-        return watcher is not null && _clientWithCurrentSettings is { } client && await client.IsOpenAsync();
-    }
+    public async Task<bool> IsHealthy() =>
+        _watcher is { NeedsReconnect: false } && _clientWithCurrentSettings is { } client && await client.IsOpenAsync();
 
     public Task Reconnect()
     {
@@ -202,7 +195,7 @@ internal sealed class FiksIOClient : IFiksIOClient
         await _lifecycle.WaitAsync();
         try
         {
-            // Recovery may have restored the subscription since the monitor checked it.
+            // A settings reload or manual reconnect may have restored the subscription since the monitor checked it.
             if (!onlyIfUnhealthy || !await IsHealthy())
                 await ReplaceClient();
         }
@@ -247,7 +240,7 @@ internal sealed class FiksIOClient : IFiksIOClient
         // an expired integration secret, a Maskinporten outage. Retiring the incumbent first would leave a disposed
         // client behind on every such failure, throwing away a connection that still works because a replacement
         // could not be built.
-        var watcher = new FiksIOAmqpWatcher(_logger, Reinitialize);
+        var watcher = new FiksIOAmqpWatcher(_logger);
         IExternalFiksIOClient replacement;
         try
         {
@@ -307,15 +300,12 @@ internal sealed class FiksIOClient : IFiksIOClient
         }
     }
 
-    private async Task Reinitialize(FiksIOAmqpWatcher? failed = null)
+    private async Task Reinitialize()
     {
         await _lifecycle.WaitAsync();
         try
         {
-            bool replace = failed is null
-                ? _active is not null && _clientWithCurrentSettings is null
-                : failed == _watcher;
-            if (!_isDisposed && replace)
+            if (!_isDisposed && _active is not null && _clientWithCurrentSettings is null)
                 await ReplaceClient();
         }
         catch (Exception e)
@@ -345,7 +335,7 @@ internal sealed class FiksIOClient : IFiksIOClient
             )
                 return;
 
-            var message = new FiksIOReceivedMessage(eventArgs, RecoverFailedSettlement)
+            var message = new FiksIOReceivedMessage(eventArgs, () => watcher.SettlementFailed(deliveryLost))
             {
                 DeliveryLost = deliveryLost,
                 ClientRetiring = watcher.Retiring,
@@ -368,13 +358,6 @@ internal sealed class FiksIOClient : IFiksIOClient
 
             if (!message.Responder.SettlementAttempted)
                 await RequeueAfterListenerFailure(message.Responder, watcher, deliveryLost);
-
-            void RecoverFailedSettlement()
-            {
-                // A failed ack may have reached RabbitMQ. A second answer can close the channel.
-                if (!deliveryLost.IsCancellationRequested)
-                    watcher.RequestRecovery();
-            }
         }
         finally
         {

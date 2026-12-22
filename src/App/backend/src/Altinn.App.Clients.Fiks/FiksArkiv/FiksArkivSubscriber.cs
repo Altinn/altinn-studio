@@ -151,7 +151,7 @@ internal sealed class FiksArkivSubscriber : BackgroundService
             if (message.DeliveryLost.IsCancellationRequested)
             {
                 _logger.LogInformation(
-                    "Fiks Arkiv reply {messaging.message.id} went back to Fiks IO when the channel or connection closed.",
+                    "Fiks IO cancelled the consumer or the channel or connection closed while processing reply {messaging.message.id}.",
                     message.Message.MessageId
                 );
                 return;
@@ -264,9 +264,10 @@ internal sealed class FiksArkivSubscriber : BackgroundService
                 _logger.Log(
                     reportError ? LogLevel.Error : LogLevel.Debug,
                     e,
-                    "Could not forward Fiks Arkiv message {messaging.message.id} after {altinn.fiks.message.held_for} "
-                        + "({error.type}). Retrying in {altinn.fiks.retry.delay}.",
+                    "Could not forward Fiks Arkiv message {messaging.message.id} to reply address {messaging.message.conversation_id} "
+                        + "after {altinn.fiks.message.held_for} ({error.type}). Retrying in {altinn.fiks.retry.delay}.",
                     message.Message.MessageId,
+                    replyAddressId,
                     elapsed,
                     errorType,
                     delay

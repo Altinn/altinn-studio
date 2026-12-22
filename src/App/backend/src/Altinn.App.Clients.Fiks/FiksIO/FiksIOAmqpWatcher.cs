@@ -8,15 +8,14 @@ namespace Altinn.App.Clients.Fiks.FiksIO;
 internal sealed class FiksIOAmqpWatcher : IAmqpWatcher, IDisposable
 {
     private readonly ILogger _logger;
-    private readonly Func<FiksIOAmqpWatcher, Task> _reconnect;
     private readonly Lock _lock = new();
     private CancellationTokenSource _deliveries = new();
+    private volatile bool _needsReconnect;
     private readonly CancellationTokenSource _retiring = new();
 
-    internal FiksIOAmqpWatcher(ILogger logger, Func<FiksIOAmqpWatcher, Task> reconnect)
+    internal FiksIOAmqpWatcher(ILogger logger)
     {
         _logger = logger;
-        _reconnect = reconnect;
         Retiring = _retiring.Token;
     }
 
@@ -41,6 +40,18 @@ internal sealed class FiksIOAmqpWatcher : IAmqpWatcher, IDisposable
         }
     }
 
+    internal bool NeedsReconnect => _needsReconnect;
+
+    internal void SettlementFailed(CancellationToken deliveryLost)
+    {
+        // RabbitMQ may have accepted the ack. Keep processing any new deliveries until the health check.
+        lock (_lock)
+        {
+            if (deliveryLost == _deliveries.Token)
+                _needsReconnect = true;
+        }
+    }
+
     private void InvalidateDeliveries()
     {
         CancellationTokenSource deliveries;
@@ -55,33 +66,12 @@ internal sealed class FiksIOAmqpWatcher : IAmqpWatcher, IDisposable
             deliveries.Cancel();
     }
 
-    internal Task? Recovery
-    {
-        get
-        {
-            lock (_lock)
-                return field;
-        }
-        private set;
-    }
-
     public Task HandleBasicChannelCancel(string consumerTag)
     {
         _logger.LogWarning("RabbitMQ Consumer Cancelled: {altinn.fiks.consumer.tag}", consumerTag);
-        RequestRecovery();
+        _needsReconnect = true;
+        InvalidateDeliveries();
         return Task.CompletedTask;
-    }
-
-    internal void RequestRecovery()
-    {
-        lock (_lock)
-        {
-            if (Retiring.IsCancellationRequested || Recovery is { IsCompleted: false })
-                return;
-
-            // Disposing the old client waits for the callback that requested recovery to return.
-            Recovery = Task.Run(() => _reconnect(this));
-        }
     }
 
     public Task HandleConnectionBlocked(object sender, ConnectionBlockedEventArgs args)

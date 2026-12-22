@@ -13,7 +13,9 @@ public interface IFiksIOClient : IAsyncDisposable
     IFiksIOAccountSettings AccountSettings { get; }
 
     /// <summary>
-    /// Indicates whether the AMQP connection is healthy. An HTTP send does not open a connection to RabbitMQ.
+    /// The default client returns false until it connects with the current settings, including after a failed reload.
+    /// It also returns false if the connection closes, the broker cancels the consumer, or an acknowledgement
+    /// or rejection fails. A healthy connection alone does not mean a listener is registered.
     /// </summary>
     Task<bool> IsHealthy();
 
@@ -26,8 +28,9 @@ public interface IFiksIOClient : IAsyncDisposable
     /// Registers a listener that must acknowledge or reject each message to receive the next.
     /// If the listener throws first, the default client requeues the message after five seconds.
     /// Each requeue counts toward the delivery limit.
-    /// Fiks Arkiv monitors the subscription. Other listeners should periodically check <see cref="IsHealthy"/>
-    /// and call <see cref="Reconnect"/> if it returns false. Sending a message does not repair a closed channel.
+    /// Fiks Arkiv retries registration and monitors the subscription automatically.
+    /// Other callers must retry <see cref="OnMessageReceived"/> if registration fails. Once registered,
+    /// check <see cref="IsHealthy"/> periodically and call <see cref="Reconnect"/> if it returns false.
     /// The default client waits for the listener to finish before changing the connection.
     /// It throws InvalidOperationException if the listener calls Reconnect, OnMessageReceived or DisposeAsync.
     /// </summary>

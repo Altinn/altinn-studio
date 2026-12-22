@@ -155,7 +155,11 @@ public class FiksArkivSubscriptionTest : IAsyncLifetime
         string reason = outcome is null ? "System.IO.IOException" : Telemetry.Fiks.ErrorType(outcome.Value);
         await StartDelivery(outcome);
         await _time.ExpectDelay(1);
-        VerifyLog(LogLevel.Error, $"Could not forward Fiks Arkiv message {_messageId}", Times.Once());
+        VerifyLog(
+            LogLevel.Error,
+            $"Could not forward Fiks Arkiv message {_messageId} to reply address {_address}",
+            Times.Once()
+        );
         _time.Advance(TimeSpan.FromSeconds(1));
         foreach (int seconds in new[] { 2, 4, 8, 16 })
             await _time.AdvanceDelay(seconds);
@@ -280,11 +284,29 @@ public class FiksArkivSubscriptionTest : IAsyncLifetime
 
         await Deliver(_address);
         await WaitForDelivery();
-        await Watcher.Recovery!.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Single(_subscriptions);
+        _time.Advance(TimeSpan.FromSeconds(15));
+        await _time.ExpectDelay(15);
 
         _responder.Verify(x => x.AckAsync(), Times.Once);
         _responder.VerifyNoOtherCalls();
         Assert.Equal(2, _subscriptions.Count);
+    }
+
+    [Fact]
+    public async Task FailedAcknowledgement_StillProcessesTheDeliveryQueuedWhileTheAckWasPending()
+    {
+        var ack = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _responder.SetupSequence(x => x.AckAsync()).Returns(ack.Task).Returns(Task.CompletedTask);
+        await Subscriber.StartAsync(CancellationToken.None);
+        await _time.ExpectDelay(15);
+
+        await Deliver(_address);
+        await Deliver(Guid.NewGuid());
+        ack.SetException(new IOException());
+        await WaitForDelivery();
+
+        _responder.Verify(x => x.AckAsync(), Times.Exactly(2));
     }
 
     [Fact]
@@ -369,14 +391,34 @@ public class FiksArkivSubscriptionTest : IAsyncLifetime
         _client.Verify(x => x.DisposeAsync(), Times.Once);
     }
 
-    [Theory]
-    [InlineData("dispose")]
-    [InlineData("cancel")]
-    public async Task RetiringClient_InterruptsTheRetryWaitAndLeavesTheReplyUnsettled(string trigger)
+    [Fact]
+    public async Task BrokerCancel_StopsRetriesImmediatelyAndResubscribesOnTheNextHealthCheck()
     {
         await StartDelivery(ServiceTaskReplyForwardOutcome.EngineUnavailable);
         await _time.ExpectDelay(1);
-        await RetireClient(trigger).WaitAsync(TimeSpan.FromSeconds(5));
+        await Watcher.HandleBasicChannelCancel("consumer");
+        await WaitForDelivery();
+
+        Assert.False(await _fixture.FiksIOClient.IsHealthy());
+        Assert.Single(_fixture.FiksIOClientFactoryMock.Invocations);
+        _responder.VerifyNoOtherCalls();
+        _time.Advance(TimeSpan.FromSeconds(15));
+        await _time.ExpectDelay(15);
+
+        Assert.Equal(2, _subscriptions.Count);
+        Assert.True(await _fixture.FiksIOClient.IsHealthy());
+        _forwarder.Reset();
+        await Deliver(_address);
+        await WaitForDelivery();
+        _responder.Verify(x => x.AckAsync(), Times.Once);
+    }
+
+    [Fact]
+    public async Task Dispose_InterruptsTheRetryWaitAndLeavesTheReplyUnsettled()
+    {
+        await StartDelivery(ServiceTaskReplyForwardOutcome.EngineUnavailable);
+        await _time.ExpectDelay(1);
+        await _fixture.FiksIOClient.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
 
         _responder.VerifyNoOtherCalls();
         Assert.Single(_forwarder.Invocations);
@@ -450,15 +492,8 @@ public class FiksArkivSubscriptionTest : IAsyncLifetime
         {
             "reconnect" => _fixture.FiksIOClient.Reconnect(),
             "dispose" => _fixture.FiksIOClient.DisposeAsync().AsTask(),
-            "cancel" => CancelSubscription(),
             _ => throw new ArgumentOutOfRangeException(nameof(trigger)),
         };
-
-    private async Task CancelSubscription()
-    {
-        await Watcher.HandleBasicChannelCancel("consumer");
-        await Watcher.Recovery!;
-    }
 
     private CancellationToken ForwardToken() =>
         Assert.IsType<CancellationToken>(Assert.Single(_forwarder.Invocations).Arguments[4]);
