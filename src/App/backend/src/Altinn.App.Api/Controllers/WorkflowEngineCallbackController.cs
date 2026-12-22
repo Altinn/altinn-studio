@@ -552,9 +552,6 @@ public class WorkflowEngineCallbackController : ControllerBase
         }
     }
 
-    // A service-owner 403 reads as a platform failure but is usually a policy gap. It is logged and tagged separately so
-    // ops can tell a policy change from a redrive. The app's own metadata names the app, because route values are
-    // caller-supplied.
     // The reason code and message say what failed, and the exception, when there is one, why.
     private void LogCommandFailure(
         FailedWorkflowEngineCommandResult failed,
@@ -572,7 +569,7 @@ public class WorkflowEngineCallbackController : ControllerBase
             _logger.Log(
                 level,
                 failed.Exception,
-                Message + " with {error.type}: {error.message}",
+                Message + " with {error.type}: {altinn.failure.reason}",
                 commandKey,
                 taskId,
                 instanceId.InstanceOwnerPartyId,
@@ -586,7 +583,7 @@ public class WorkflowEngineCallbackController : ControllerBase
             _logger.Log(
                 level,
                 failed.Exception,
-                Message + ": {error.message}",
+                Message + ": {altinn.failure.reason}",
                 commandKey,
                 taskId,
                 instanceId.InstanceOwnerPartyId,
@@ -596,6 +593,9 @@ public class WorkflowEngineCallbackController : ControllerBase
         }
     }
 
+    // A service-owner 403 reads as a platform failure but is usually a policy gap. It is logged and tagged separately so
+    // ops can tell a policy change from a redrive. The app's own metadata names the app, because route values are
+    // caller-supplied.
     private void ReportServiceOwnerDenial(
         string commandKey,
         InstanceIdentifier instanceId,
@@ -610,7 +610,7 @@ public class WorkflowEngineCallbackController : ControllerBase
 
         _logger.LogError(
             exception,
-            "Workflow command {altinn.process.callback.command} for instance {altinn.instance.owner.party.id}/{altinn.instance.guid} was denied as the service owner: {error.message}",
+            "Workflow command {altinn.process.callback.command} for instance {altinn.instance.owner.party.id}/{altinn.instance.guid} was denied as the service owner: {altinn.failure.reason}",
             commandKey,
             instanceId.InstanceOwnerPartyId,
             instanceId.InstanceGuid,
@@ -688,7 +688,7 @@ public class WorkflowEngineCallbackController : ControllerBase
 
             case ProcessingStatusAcquisition.Rejected rejected:
                 _logger.LogError(
-                    "Workflow command {altinn.process.callback.command} failed for instance {altinn.instance.owner.party.id}/{altinn.instance.guid} with {error.type}: {error.message}",
+                    "Workflow command {altinn.process.callback.command} failed for instance {altinn.instance.owner.party.id}/{altinn.instance.guid} with {error.type}: {altinn.failure.reason}",
                     ProcessingStatusAcquirer.Key,
                     instanceId.InstanceOwnerPartyId,
                     instanceId.InstanceGuid,
@@ -790,7 +790,7 @@ public class WorkflowEngineCallbackController : ControllerBase
         _logger.LogWarning(
             cause,
             "This pod cannot read workflow command {altinn.process.callback.command} for instance {altinn.instance.owner.party.id}/{altinn.instance.guid} and leaves it to a pod that can "
-                + "(final wait check: {altinn.process.callback.is_final_wait_check}): {error.message}",
+                + "(final wait check: {altinn.process.callback.is_final_wait_check}): {altinn.failure.reason}",
             LogSanitizer.Sanitize(commandKey),
             instanceId.InstanceOwnerPartyId,
             instanceId.InstanceGuid,
