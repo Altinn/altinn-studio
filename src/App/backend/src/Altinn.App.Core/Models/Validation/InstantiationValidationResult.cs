@@ -37,5 +37,12 @@ public sealed record InstantiationValidationResult
     /// Gets or sets a list of parties the user represents that can instantiate
     /// </summary>
     public List<Party> ValidParties { get; set; }
+
 #nullable restore
+
+    /// <summary>
+    /// Returns the type's name only. Results get logged, and a record's generated <c>ToString</c> would print
+    /// <see cref="Message"/>, which validators write and which can carry names.
+    /// </summary>
+    public override string ToString() => nameof(InstantiationValidationResult);
 }
