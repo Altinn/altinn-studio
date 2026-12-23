@@ -83,15 +83,17 @@ public class InstanceOwnerNationalIdentityNumberTests : ApiTestBase
         ProcessHistory,
     }
 
-    // Caller, the app's setting, whether the request is a PDF render, and whether the response carries the full number.
-    private static readonly (Caller Caller, bool? Setting, bool PdfRender, bool Full)[] _scenarios =
+    // Setting is the app's showFullNationalIdentityNumber, null when it isn't set.
+    private sealed record Scenario(Caller Caller, bool? Setting, bool PdfRender, bool ExpectFull);
+
+    private static readonly Scenario[] _scenarios =
     [
-        (Caller.User, null, false, false),
-        (Caller.User, null, true, false),
-        (Caller.User, true, false, true),
-        (Caller.ServiceOwner, null, false, true),
-        (Caller.ServiceOwner, null, true, false),
-        (Caller.ServiceOwner, true, true, true),
+        new(Caller.User, Setting: null, PdfRender: false, ExpectFull: false),
+        new(Caller.User, Setting: null, PdfRender: true, ExpectFull: false),
+        new(Caller.User, Setting: true, PdfRender: false, ExpectFull: true),
+        new(Caller.ServiceOwner, Setting: null, PdfRender: false, ExpectFull: true),
+        new(Caller.ServiceOwner, Setting: null, PdfRender: true, ExpectFull: false),
+        new(Caller.ServiceOwner, Setting: true, PdfRender: true, ExpectFull: true),
     ];
 
     public static TheoryData<Endpoint, Caller, bool?, bool, bool> EveryResponse()
@@ -99,7 +101,7 @@ public class InstanceOwnerNationalIdentityNumberTests : ApiTestBase
         var data = new TheoryData<Endpoint, Caller, bool?, bool, bool>();
         foreach (Endpoint endpoint in Enum.GetValues<Endpoint>())
         {
-            foreach (var (caller, setting, pdfRender, full) in _scenarios)
+            foreach (var (caller, setting, pdfRender, expectFull) in _scenarios)
             {
                 // Only the service owner may change the substatus, and only users and system users perform actions.
                 if (
@@ -110,7 +112,7 @@ public class InstanceOwnerNationalIdentityNumberTests : ApiTestBase
                     continue;
                 }
 
-                data.Add(endpoint, caller, setting, pdfRender, full);
+                data.Add(endpoint, caller, setting, pdfRender, expectFull);
             }
         }
 
@@ -133,39 +135,39 @@ public class InstanceOwnerNationalIdentityNumberTests : ApiTestBase
     // Every caller, setting and PDF render, for a response built from the instance and one that is the instance.
     public static TheoryData<Endpoint, Caller, bool?, bool, bool> EveryCaller()
     {
-        (Caller Caller, bool? Setting, bool PdfRender, bool Full)[] cases =
+        Scenario[] scenarios =
         [
-            (Caller.User, null, false, false),
-            (Caller.Org, null, false, false),
-            (Caller.SystemUser, null, false, false),
-            (Caller.ServiceOwner, null, false, true),
-            (Caller.User, null, true, false),
-            (Caller.Org, null, true, false),
-            (Caller.SystemUser, null, true, false),
-            (Caller.ServiceOwner, null, true, false),
-            (Caller.User, false, false, false),
-            (Caller.Org, false, false, false),
-            (Caller.SystemUser, false, false, false),
-            (Caller.ServiceOwner, false, false, true),
-            (Caller.User, false, true, false),
-            (Caller.Org, false, true, false),
-            (Caller.SystemUser, false, true, false),
-            (Caller.ServiceOwner, false, true, false),
-            (Caller.User, true, false, true),
-            (Caller.Org, true, false, true),
-            (Caller.SystemUser, true, false, true),
-            (Caller.ServiceOwner, true, false, true),
-            (Caller.User, true, true, true),
-            (Caller.Org, true, true, true),
-            (Caller.SystemUser, true, true, true),
-            (Caller.ServiceOwner, true, true, true),
+            new(Caller.User, Setting: null, PdfRender: false, ExpectFull: false),
+            new(Caller.Org, Setting: null, PdfRender: false, ExpectFull: false),
+            new(Caller.SystemUser, Setting: null, PdfRender: false, ExpectFull: false),
+            new(Caller.ServiceOwner, Setting: null, PdfRender: false, ExpectFull: true),
+            new(Caller.User, Setting: null, PdfRender: true, ExpectFull: false),
+            new(Caller.Org, Setting: null, PdfRender: true, ExpectFull: false),
+            new(Caller.SystemUser, Setting: null, PdfRender: true, ExpectFull: false),
+            new(Caller.ServiceOwner, Setting: null, PdfRender: true, ExpectFull: false),
+            new(Caller.User, Setting: false, PdfRender: false, ExpectFull: false),
+            new(Caller.Org, Setting: false, PdfRender: false, ExpectFull: false),
+            new(Caller.SystemUser, Setting: false, PdfRender: false, ExpectFull: false),
+            new(Caller.ServiceOwner, Setting: false, PdfRender: false, ExpectFull: true),
+            new(Caller.User, Setting: false, PdfRender: true, ExpectFull: false),
+            new(Caller.Org, Setting: false, PdfRender: true, ExpectFull: false),
+            new(Caller.SystemUser, Setting: false, PdfRender: true, ExpectFull: false),
+            new(Caller.ServiceOwner, Setting: false, PdfRender: true, ExpectFull: false),
+            new(Caller.User, Setting: true, PdfRender: false, ExpectFull: true),
+            new(Caller.Org, Setting: true, PdfRender: false, ExpectFull: true),
+            new(Caller.SystemUser, Setting: true, PdfRender: false, ExpectFull: true),
+            new(Caller.ServiceOwner, Setting: true, PdfRender: false, ExpectFull: true),
+            new(Caller.User, Setting: true, PdfRender: true, ExpectFull: true),
+            new(Caller.Org, Setting: true, PdfRender: true, ExpectFull: true),
+            new(Caller.SystemUser, Setting: true, PdfRender: true, ExpectFull: true),
+            new(Caller.ServiceOwner, Setting: true, PdfRender: true, ExpectFull: true),
         ];
         var data = new TheoryData<Endpoint, Caller, bool?, bool, bool>();
         foreach (Endpoint endpoint in new[] { Endpoint.Get, Endpoint.DataPatchMultiple, Endpoint.ProcessHistory })
         {
-            foreach (var (caller, setting, pdfRender, full) in cases)
+            foreach (var (caller, setting, pdfRender, expectFull) in scenarios)
             {
-                data.Add(endpoint, caller, setting, pdfRender, full);
+                data.Add(endpoint, caller, setting, pdfRender, expectFull);
             }
         }
 

@@ -24,40 +24,52 @@ public class NationalIdentityNumberVisibilityTests
         App,
     }
 
-    // Caller, the app's setting, whether the request is a PDF render, and whether the response carries the full number.
-    public static TheoryData<Caller, bool?, bool, bool> Cases =>
-        new()
+    // Setting is the app's showFullNationalIdentityNumber, null when it isn't set.
+    private sealed record Scenario(Caller Caller, bool? Setting, bool PdfRender, bool ExpectFull);
+
+    private static readonly Scenario[] _scenarios =
+    [
+        new(Caller.None, Setting: null, PdfRender: false, ExpectFull: false),
+        new(Caller.User, Setting: null, PdfRender: false, ExpectFull: false),
+        new(Caller.SelfIdentifiedUser, Setting: null, PdfRender: false, ExpectFull: false),
+        new(Caller.Org, Setting: null, PdfRender: false, ExpectFull: false),
+        new(Caller.SystemUser, Setting: null, PdfRender: false, ExpectFull: false),
+        new(Caller.ServiceOwner, Setting: null, PdfRender: false, ExpectFull: true),
+        new(Caller.App, Setting: null, PdfRender: false, ExpectFull: true),
+        new(Caller.User, Setting: null, PdfRender: true, ExpectFull: false),
+        new(Caller.Org, Setting: null, PdfRender: true, ExpectFull: false),
+        new(Caller.SystemUser, Setting: null, PdfRender: true, ExpectFull: false),
+        new(Caller.ServiceOwner, Setting: null, PdfRender: true, ExpectFull: false),
+        new(Caller.App, Setting: null, PdfRender: true, ExpectFull: false),
+        new(Caller.User, Setting: false, PdfRender: false, ExpectFull: false),
+        new(Caller.Org, Setting: false, PdfRender: false, ExpectFull: false),
+        new(Caller.SystemUser, Setting: false, PdfRender: false, ExpectFull: false),
+        new(Caller.ServiceOwner, Setting: false, PdfRender: false, ExpectFull: true),
+        new(Caller.App, Setting: false, PdfRender: false, ExpectFull: true),
+        new(Caller.ServiceOwner, Setting: false, PdfRender: true, ExpectFull: false),
+        new(Caller.App, Setting: false, PdfRender: true, ExpectFull: false),
+        new(Caller.None, Setting: true, PdfRender: false, ExpectFull: true),
+        new(Caller.User, Setting: true, PdfRender: false, ExpectFull: true),
+        new(Caller.SelfIdentifiedUser, Setting: true, PdfRender: false, ExpectFull: true),
+        new(Caller.Org, Setting: true, PdfRender: false, ExpectFull: true),
+        new(Caller.SystemUser, Setting: true, PdfRender: false, ExpectFull: true),
+        new(Caller.ServiceOwner, Setting: true, PdfRender: false, ExpectFull: true),
+        new(Caller.App, Setting: true, PdfRender: false, ExpectFull: true),
+        new(Caller.User, Setting: true, PdfRender: true, ExpectFull: true),
+        new(Caller.ServiceOwner, Setting: true, PdfRender: true, ExpectFull: true),
+        new(Caller.App, Setting: true, PdfRender: true, ExpectFull: true),
+    ];
+
+    public static TheoryData<Caller, bool?, bool, bool> Cases()
+    {
+        var data = new TheoryData<Caller, bool?, bool, bool>();
+        foreach (var (caller, setting, pdfRender, expectFull) in _scenarios)
         {
-            { Caller.None, null, false, false },
-            { Caller.User, null, false, false },
-            { Caller.SelfIdentifiedUser, null, false, false },
-            { Caller.Org, null, false, false },
-            { Caller.SystemUser, null, false, false },
-            { Caller.ServiceOwner, null, false, true },
-            { Caller.App, null, false, true },
-            { Caller.User, null, true, false },
-            { Caller.Org, null, true, false },
-            { Caller.SystemUser, null, true, false },
-            { Caller.ServiceOwner, null, true, false },
-            { Caller.App, null, true, false },
-            { Caller.User, false, false, false },
-            { Caller.Org, false, false, false },
-            { Caller.SystemUser, false, false, false },
-            { Caller.ServiceOwner, false, false, true },
-            { Caller.App, false, false, true },
-            { Caller.ServiceOwner, false, true, false },
-            { Caller.App, false, true, false },
-            { Caller.None, true, false, true },
-            { Caller.User, true, false, true },
-            { Caller.SelfIdentifiedUser, true, false, true },
-            { Caller.Org, true, false, true },
-            { Caller.SystemUser, true, false, true },
-            { Caller.ServiceOwner, true, false, true },
-            { Caller.App, true, false, true },
-            { Caller.User, true, true, true },
-            { Caller.ServiceOwner, true, true, true },
-            { Caller.App, true, true, true },
-        };
+            data.Add(caller, setting, pdfRender, expectFull);
+        }
+
+        return data;
+    }
 
     [Theory]
     [MemberData(nameof(Cases))]
