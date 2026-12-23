@@ -1,5 +1,6 @@
 using Altinn.App.Core.Helpers.Serialization;
 using Altinn.App.Core.Internal.AppModel;
+using Altinn.App.Core.Internal.Data;
 using Altinn.Platform.Storage.Interface.Models;
 using Moq;
 
@@ -137,6 +138,29 @@ public class ModelSerializationServiceTests
 
         // Assert
         Assert.Throws<InvalidOperationException>(act);
+    }
+
+    [Fact]
+    public void SerializeToStorage_ThrowsOnWrapperPassedAsModel()
+    {
+        var dataType = CreateDataType(["application/xml"]);
+        var wrapper = FormDataWrapperFactory.Create(new TestDataModel(), dataType, null);
+
+        var exception = Assert.Throws<ArgumentException>(() => _sut.SerializeToStorage(wrapper, dataType, null));
+
+        Assert.Equal("model", exception.ParamName);
+        Assert.Contains(nameof(IFormDataWrapper), exception.Message);
+    }
+
+    [Fact]
+    public void SerializeToXml_SerializesWrapperPassedAsModel()
+    {
+        var model = new TestDataModel { Name = "Test", Value = 42 };
+        object wrapper = FormDataWrapperFactory.Create(model, CreateDataType(["application/xml"]), null);
+
+        var data = _sut.SerializeToXml(wrapper);
+
+        Assert.Equal(_sut.SerializeToXml(model).ToArray(), data.ToArray());
     }
 
     [Fact]

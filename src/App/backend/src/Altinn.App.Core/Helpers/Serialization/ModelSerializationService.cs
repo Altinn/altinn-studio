@@ -5,6 +5,7 @@ using System.Xml;
 using System.Xml.Serialization;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Internal.AppModel;
+using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Models.Result;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.AspNetCore.Http;
@@ -64,12 +65,34 @@ public sealed class ModelSerializationService
     /// <param name="dataElement">The existing data element to preserve content type</param>
     /// <returns>the binary data and the content type (application/xml or application/json)</returns>
     /// <exception cref="InvalidOperationException">If the classRef in dataType does not match type of the model</exception>
+    /// <exception cref="ArgumentException">If the model is an <see cref="IFormDataWrapper"/></exception>
     public (ReadOnlyMemory<byte> data, string contentType) SerializeToStorage(
         object model,
         DataType dataType,
         DataElement? dataElement
     )
     {
+        if (model is IFormDataWrapper)
+        {
+            throw new ArgumentException(
+                $"The model is an {nameof(IFormDataWrapper)}. Use {nameof(SerializeToStorage)}({nameof(IFormDataWrapper)}), which takes the data type and data element from the wrapper.",
+                nameof(model)
+            );
+        }
+        return SerializeToStorage(FormDataWrapperFactory.Create(model, dataType, dataElement));
+    }
+
+    /// <summary>
+    /// Serialize form data to binary data for storage, respecting the classRef and content type of its data type, and
+    /// the content type of its data element when it has one
+    /// </summary>
+    /// <param name="formData">The form data to serialize (its model must match the classRef in its data type)</param>
+    /// <returns>the binary data and the content type (application/xml or application/json)</returns>
+    /// <exception cref="InvalidOperationException">If the classRef in the data type does not match type of the model</exception>
+    public (ReadOnlyMemory<byte> data, string contentType) SerializeToStorage(IFormDataWrapper formData)
+    {
+        var dataType = formData.DataType;
+        var model = formData.BackingData<object>();
         var type = GetModelTypeForDataType(dataType);
         if (type != model.GetType())
         {
@@ -78,30 +101,59 @@ public sealed class ModelSerializationService
             );
         }
 
-        var contentType = dataElement is not null ? dataElement.ContentType : FindFirstContentType(dataType);
+        var contentType = formData.DataElement is { } dataElement
+            ? dataElement.ContentType
+            : FindFirstContentType(dataType);
 
         return contentType?.ToLowerInvariant() switch
         {
             "application/json" => (SerializeToJson(model), "application/json"),
             // When the content type is missing, default to xml for backward compatibility
-            "application/xml" or "" or null => (SerializeToXml(model), "application/xml"),
+            "application/xml" or "" or null => (SerializeToXml(formData), "application/xml"),
             _ => throw new InvalidOperationException($"Unsupported content type {contentType}"),
         };
     }
 
     /// <summary>
+    /// Serialize form data to xml
+    /// </summary>
+    /// <remarks>
+    /// Changes the data model with <see cref="IFormDataWrapper.PrepareModelForXmlStorage"/> before writing it, so that
+    /// it matches what reading the XML back gives.
+    /// </remarks>
+    /// <param name="formData">The form data to serialize</param>
+    /// <returns>The bytes of the serialized xml in UTF8 encoding</returns>
+    public ReadOnlyMemory<byte> SerializeToXml(IFormDataWrapper formData)
+    {
+        formData.PrepareModelForXmlStorage();
+        return WriteXml(formData.BackingData<object>());
+    }
+
+    /// <summary>
     /// Serialize an object to xml
     /// </summary>
+    /// <remarks>
+    /// Changes the object with <see cref="IFormDataWrapper.PrepareModelForXmlStorage"/> of the wrapper registered for
+    /// its type before writing it, so that it matches what reading the XML back gives. A model that is an
+    /// <see cref="IFormDataWrapper"/> is serialized as one.
+    /// </remarks>
     /// <param name="model">The object to serialize</param>
     /// <returns>The bytes of the serialized xml in UTF8 encoding</returns>
     public ReadOnlyMemory<byte> SerializeToXml(object model)
     {
+        if (model is IFormDataWrapper formData)
+        {
+            return SerializeToXml(formData);
+        }
+        return SerializeToXml(
+            FormDataWrapperFactory.Create(model, new DataType { Id = model.GetType().Name }, dataElement: null)
+        );
+    }
+
+    private ReadOnlyMemory<byte> WriteXml(object model)
+    {
         var modelType = model.GetType();
         using var activity = _telemetry?.StartSerializeToXmlActivity(modelType);
-
-        // Ensure that model is mutated in the same way it would be when deserialized from storage
-        // (evaluate ShouldSerialize* methods, set empty strings to null, etc.)
-        ObjectUtils.PrepareModelForXmlStorage(model);
 
         XmlWriterSettings xmlWriterSettings = new XmlWriterSettings()
         {

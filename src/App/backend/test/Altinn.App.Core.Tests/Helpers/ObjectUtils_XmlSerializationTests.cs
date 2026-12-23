@@ -4,6 +4,8 @@ using System.Text.Json.Serialization;
 using System.Xml.Serialization;
 using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Helpers.Serialization;
+using Altinn.App.Core.Internal.AppModel;
+using Altinn.Platform.Storage.Interface.Models;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.Extensions.Logging;
@@ -410,5 +412,160 @@ public class ObjectUtils_XmlSerializationTests(ITestOutputHelper _output)
         test.NormalString.Should().BeNull();
         test.NullableDecimal.Should().BeNull();
         test.Decimal.Should().Be(default);
+    }
+
+    // Cases that depend on the data model's shape run for both the reflection and the source generated wrapper in
+    // Altinn.App.SourceGenerator.Integration.Tests (TestPrepareModelForXmlStorage). These cover the reflection fallbacks.
+
+    public class WithInitializer
+    {
+        public string? Note { get; set; }
+
+        public string? Status { get; set; } = "new";
+
+        public bool ShouldSerializeStatus() => Note is not null;
+    }
+
+    public class WithoutParameterlessConstructor(string note)
+    {
+        public string Note { get; set; } = note;
+
+        public string? Status { get; set; } = "new";
+
+        public bool ShouldSerializeStatus() => false;
+
+        public List<string>? Items { get; set; } = ["new"];
+
+        public bool ShouldSerializeItems() => false;
+    }
+
+    [Fact]
+    public void PrepareForStorage_ShouldSerializeFalse_WithoutParameterlessConstructor_UsesDefault()
+    {
+        var model = new WithoutParameterlessConstructor("note");
+
+        ObjectUtils.PrepareModelForXmlStorage(model);
+
+        model.Status.Should().BeNull();
+        model.Items.Should().BeEmpty();
+        model.Note.Should().Be("note");
+    }
+
+    public struct Counter
+    {
+        public Counter() => Number = 42;
+
+        public int Number { get; set; }
+    }
+
+    public class WithoutParameterlessConstructorAndStruct(string note)
+    {
+        public string Note { get; set; } = note;
+
+        public Counter Counter { get; set; } = new();
+
+        public bool ShouldSerializeCounter() => false;
+    }
+
+    [Fact]
+    public void PrepareForStorage_ShouldSerializeFalse_WithoutParameterlessConstructor_UsesZeroedStruct()
+    {
+        var model = new WithoutParameterlessConstructorAndStruct("note");
+        model.Counter.Number.Should().Be(42);
+
+        ObjectUtils.PrepareModelForXmlStorage(model);
+
+        model.Counter.Number.Should().Be(0);
+    }
+
+    public class NotStoredChild
+    {
+        public string? Status { get; set; } = "new";
+
+        public bool ShouldSerializeStatus() => false;
+
+        public List<string>? Items { get; set; }
+    }
+
+    public class WithPropertiesNotStored
+    {
+        [XmlIgnore]
+        public NotStoredChild? Ignored { get; set; }
+
+        [XmlIgnore]
+        public List<NotStoredChild?>? IgnoredList { get; set; }
+
+        public NotStoredChild GetOnly { get; } = new();
+    }
+
+    [Fact]
+    public void PrepareForStorage_LeavesPropertiesThatAreNotStoredAsTheyAre()
+    {
+        var model = new WithPropertiesNotStored
+        {
+            Ignored = new() { Status = "edited" },
+            IgnoredList = [null],
+        };
+        model.GetOnly.Status = "edited";
+
+        ObjectUtils.PrepareModelForXmlStorage(model);
+
+        // XmlSerializer writes none of them, so storing and reading back can't change them
+        model.Ignored.Status.Should().Be("edited");
+        model.Ignored.Items.Should().BeNull();
+        model.IgnoredList.Should().Equal([null]);
+        model.GetOnly.Status.Should().Be("edited");
+        model.GetOnly.Items.Should().BeNull();
+    }
+
+    public class WithStringList
+    {
+        public List<string>? Values { get; set; }
+    }
+
+    [Fact]
+    public void PrepareForStorage_ReplacesInvalidXmlCharsInStringLists()
+    {
+        var model = new WithStringList { Values = ["a\u0001b", "ok"] };
+
+        ObjectUtils.PrepareModelForXmlStorage(model);
+
+        // Without the replacement, XmlSerializer throws on the invalid character
+        model.Values.Should().Equal("a\uFFFDb", "ok");
+        new ModelSerializationService(new Mock<IAppModel>().Object).SerializeToXml(model);
+    }
+
+    [Theory]
+    [InlineData("application/xml", null, "application/xml")]
+    [InlineData("application/json", null, "application/json")]
+    [InlineData("application/xml", "application/json", "application/json")]
+    [InlineData("application/json", "application/xml", "application/xml")]
+    public void SerializeToStorage_PreparesModelOnlyWhenStoredAsXml(
+        string allowedContentType,
+        string? dataElementContentType,
+        string expectedContentType
+    )
+    {
+        var appModel = new Mock<IAppModel>();
+        appModel.Setup(a => a.GetModelType(typeof(WithInitializer).FullName!)).Returns(typeof(WithInitializer));
+        var dataType = new DataType
+        {
+            Id = "model",
+            AllowedContentTypes = [allowedContentType],
+            AppLogic = new ApplicationLogic { ClassRef = typeof(WithInitializer).FullName },
+        };
+        var dataElement = dataElementContentType is null
+            ? null
+            : new DataElement { Id = Guid.NewGuid().ToString(), ContentType = dataElementContentType };
+        var model = new WithInitializer { Status = "draft" };
+
+        var (_, contentType) = new ModelSerializationService(appModel.Object).SerializeToStorage(
+            model,
+            dataType,
+            dataElement
+        );
+
+        contentType.Should().Be(expectedContentType);
+        model.Status.Should().Be(expectedContentType == "application/xml" ? "new" : "draft");
     }
 }

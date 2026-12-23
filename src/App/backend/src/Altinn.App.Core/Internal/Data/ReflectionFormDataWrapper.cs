@@ -164,12 +164,6 @@ internal class ReflectionFormDataWrapper : IFormDataWrapper
         ObjectUtils.InitializeAltinnRowId(_dataModel);
     }
 
-    /// <inheritdoc />
-    public void PrepareModelForXmlStorage()
-    {
-        ObjectUtils.PrepareModelForXmlStorage(_dataModel);
-    }
-
     private static object? GetModelDataRecursive(string[] keys, int index, object currentModel)
     {
         if (index == keys.Length)
@@ -616,13 +610,8 @@ internal class ReflectionFormDataWrapper : IFormDataWrapper
             return null;
         }
 
-        var type = container.GetType();
-        var canBeCreated =
-            !type.IsAbstract
-            && type.GetConstructor(Type.EmptyTypes) is not null
-            && !type.IsDefined(typeof(System.Runtime.CompilerServices.RequiredMemberAttribute), inherit: true);
-        return canBeCreated
-            ? property.GetValue(Activator.CreateInstance(type))
+        return ObjectUtils.TryCreateInstance(container.GetType(), out var newContainer)
+            ? property.GetValue(newContainer)
             : Activator.CreateInstance(property.PropertyType);
     }
 }
