@@ -108,15 +108,15 @@ public class GetAppVersionTests
     }
 
     [Theory]
-    [InlineData("8.12.19")]
-    [InlineData("9.0.0")]
-    public async Task GetAppVersion_GivenCentralPackageVersion_ShouldReturnIt(string version)
+    [InlineData("Directory.Packages.props", "8.12.19")]
+    [InlineData("Directory.Build.props", "9.0.0")]
+    public async Task GetAppVersion_GivenCentralPackageVersion_ShouldReturnIt(string propsFile, string version)
     {
         string targetRepository = TestDataHelper.GenerateTestRepoName();
         await CopyRepositoryForTest("ttd", "empty-app", "testUser", targetRepository);
         await AddCsProjToRepo("App/App.csproj", "Templates/AppCsprojTemplateWithCentralVersions.txt");
         await AddCsProjToRepo(
-            "Directory.Packages.props",
+            propsFile,
             "Templates/DirectoryPackagesProps.txt",
             new() { { "[[appLibVersion]]", version } }
         );
