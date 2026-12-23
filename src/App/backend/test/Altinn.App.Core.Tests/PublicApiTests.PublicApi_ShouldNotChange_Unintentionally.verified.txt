@@ -2709,7 +2709,6 @@ namespace Altinn.App.Core.Helpers.Serialization
                 "contentType"})]
         public System.ValueTuple<System.ReadOnlyMemory<byte>, string> SerializeToStorage(object model, Altinn.Platform.Storage.Interface.Models.DataType dataType, Altinn.Platform.Storage.Interface.Models.DataElement? dataElement) { }
         public System.ReadOnlyMemory<byte> SerializeToXml(Altinn.App.Core.Internal.Data.IFormDataWrapper formData) { }
-        public System.ReadOnlyMemory<byte> SerializeToXml(object model) { }
     }
 }
 namespace Altinn.App.Core.Internal.AccessManagement.Models

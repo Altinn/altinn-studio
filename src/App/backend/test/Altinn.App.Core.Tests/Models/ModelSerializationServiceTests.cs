@@ -1,5 +1,6 @@
 using Altinn.App.Core.Helpers.Serialization;
 using Altinn.App.Core.Internal.AppModel;
+using Altinn.App.Tests.Common.Utils;
 using Altinn.Platform.Storage.Interface.Models;
 using Moq;
 
@@ -159,7 +160,7 @@ public class ModelSerializationServiceTests
     {
         // Arrange
         var testObject = new TestDataModel { Name = "Test", Value = 42 };
-        var data = _sut.SerializeToXml(testObject);
+        var data = _sut.SerializeModelToXml(testObject);
 
         var mismatchingDataType = new DataType()
         {
@@ -203,7 +204,7 @@ public class ModelSerializationServiceTests
     {
         // Arrange
         var testObject = new TestDataModel { Name = "Test", Value = 42 };
-        var data = _sut.SerializeToXml(testObject);
+        var data = _sut.SerializeModelToXml(testObject);
 
         var dataType = CreateDataType(["application/xml", "application/json"]);
         var dataElement = new DataElement() { ContentType = "application/xml" };

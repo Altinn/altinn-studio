@@ -5,6 +5,7 @@ using System.Xml.Serialization;
 using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Helpers.Serialization;
 using Altinn.App.Core.Internal.AppModel;
+using Altinn.App.Tests.Common.Utils;
 using Altinn.Platform.Storage.Interface.Models;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
@@ -164,7 +165,7 @@ public class ObjectUtils_XmlSerializationTests(ITestOutputHelper _output)
         // Serialize
         using var serializationStream = new MemoryStream();
         var modelSerializer = new ModelSerializationService(null!);
-        var serialized = modelSerializer.SerializeToXml(test);
+        var serialized = modelSerializer.SerializeModelToXml(test);
 
         serializationStream.Seek(0, SeekOrigin.Begin);
         _output.WriteLine(Encoding.UTF8.GetString(serialized.Span));
@@ -492,7 +493,7 @@ public class ObjectUtils_XmlSerializationTests(ITestOutputHelper _output)
 
         // Without the replacement, XmlSerializer throws on the invalid character
         model.Values.Should().Equal("a\uFFFDb", "ok");
-        new ModelSerializationService(new Mock<IAppModel>().Object).SerializeToXml(model);
+        new ModelSerializationService(new Mock<IAppModel>().Object).SerializeModelToXml(model);
     }
 
     [Theory]

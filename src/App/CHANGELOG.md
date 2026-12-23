@@ -27,6 +27,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
   - `UserActionResult.AddUpdatedDataModel`: `context.DataMutator.ReplaceFormData`
   - `UserHelper`: `IAuthenticationContext`
   - `ValidationIssue.CustomTextParams`: `CustomTextParameters`
+- Breaking: `ModelSerializationService.SerializeToXml(object)` is removed, so that all XML is prepared through the data model's `IFormDataWrapper`. Use `SerializeToStorage(model, dataType, dataElement)`, or `SerializeToXml(IFormDataWrapper)` when you have the form data wrapper. ([#22722](https://github.com/Altinn/altinn-studio/issues/22722))
 
 ## [9.0.0-preview.19] - 2026-12-18
 

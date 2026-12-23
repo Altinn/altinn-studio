@@ -14,6 +14,7 @@ using Altinn.App.Core.Internal.Texts;
 using Altinn.App.Core.Internal.Validation;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Validation;
+using Altinn.App.Tests.Common.Utils;
 using Altinn.Platform.Storage.Interface.Models;
 using FluentAssertions;
 using Microsoft.AspNetCore.Hosting;
@@ -530,7 +531,7 @@ public sealed class PatchServiceTests : IDisposable
                     It.IsAny<CancellationToken>()
                 )
             )
-            .ReturnsAsync(_modelSerializationService.SerializeToXml(oldModel).ToArray())
+            .ReturnsAsync(_modelSerializationService.SerializeModelToXml(oldModel).ToArray())
             .Verifiable();
     }
 

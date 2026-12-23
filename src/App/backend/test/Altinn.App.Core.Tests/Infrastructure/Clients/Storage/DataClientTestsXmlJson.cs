@@ -4,6 +4,7 @@ using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Helpers.Serialization;
 using Altinn.App.Core.Internal.Data;
 using Altinn.App.Tests.Common.Fixtures;
+using Altinn.App.Tests.Common.Utils;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit.Abstractions;
@@ -186,7 +187,7 @@ public class DataClientTestsXmlJson
             storedContentType switch
             {
                 "application/json" => serializationService.SerializeToJson(data).ToArray(),
-                "application/xml" => serializationService.SerializeToXml(data).ToArray(),
+                "application/xml" => serializationService.SerializeModelToXml(data).ToArray(),
                 _ => throw new NotSupportedException($"Content type {storedContentType} not supported"),
             }
         );

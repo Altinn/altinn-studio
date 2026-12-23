@@ -104,20 +104,6 @@ public sealed class ModelSerializationService
     }
 
     /// <summary>
-    /// Serialize an object to xml
-    /// </summary>
-    /// <remarks>
-    /// Prepares the object first, like <see cref="SerializeToXml(IFormDataWrapper)"/>.
-    /// </remarks>
-    /// <param name="model">The object to serialize</param>
-    /// <returns>The bytes of the serialized xml in UTF8 encoding</returns>
-    public ReadOnlyMemory<byte> SerializeToXml(object model)
-    {
-        ObjectUtils.PrepareModelForXmlStorage(model);
-        return WriteXml(model);
-    }
-
-    /// <summary>
     /// Serialize form data to xml
     /// </summary>
     /// <remarks>
