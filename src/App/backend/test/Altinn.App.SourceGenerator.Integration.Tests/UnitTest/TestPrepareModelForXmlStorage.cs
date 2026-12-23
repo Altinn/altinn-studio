@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using System.Xml;
 using System.Xml.Serialization;
 using Altinn.App.Core.Helpers.Serialization;
@@ -24,6 +25,28 @@ namespace Altinn.App.SourceGenerator.Integration.Tests.UnitTest;
 public class TestPrepareModelForXmlStorage
 {
     private static readonly JsonSerializerOptions _jsonOptions = new() { WriteIndented = true };
+
+    // [XmlIgnore] properties are not stored, so the model in memory keeps their value whatever reading back gives
+    private static readonly JsonSerializerOptions _storedValuesJsonOptions = new()
+    {
+        WriteIndented = true,
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver
+        {
+            Modifiers =
+            {
+                typeInfo =>
+                {
+                    foreach (var property in typeInfo.Properties)
+                    {
+                        if (property.AttributeProvider?.IsDefined(typeof(XmlIgnoreAttribute), inherit: true) == true)
+                        {
+                            property.ShouldSerialize = (_, _) => false;
+                        }
+                    }
+                },
+            },
+        },
+    };
 
     private static readonly Dictionary<string, Func<XmlStorage>> _cases = new()
     {
@@ -175,6 +198,12 @@ public class TestPrepareModelForXmlStorage
     private static void AssertSameValues(XmlStorage expected, XmlStorage actual) =>
         Assert.Equal(JsonSerializer.Serialize(expected, _jsonOptions), JsonSerializer.Serialize(actual, _jsonOptions));
 
+    private static void AssertSameStoredValues(XmlStorage expected, XmlStorage actual) =>
+        Assert.Equal(
+            JsonSerializer.Serialize(expected, _storedValuesJsonOptions),
+            JsonSerializer.Serialize(actual, _storedValuesJsonOptions)
+        );
+
     [Theory]
     [MemberData(nameof(Cases))]
     public void MatchesXmlRoundTrip(string caseName, bool reflection)
@@ -186,8 +215,9 @@ public class TestPrepareModelForXmlStorage
 
         // The stored XML reads back as the unprepared model's XML does
         AssertSameValues(readBack, Deserialize(stored));
-        // The model in memory is what reading it back gives, except for the initializer's items in stored lists
-        AssertSameValues(WithoutInitializerItemsInStoredLists(readBack, model), model);
+        // The model in memory is what reading it back gives, except for the initializer's items in stored lists and
+        // [XmlIgnore] properties
+        AssertSameStoredValues(WithoutInitializerItemsInStoredLists(readBack, model), model);
     }
 
     [Theory]
@@ -218,6 +248,27 @@ public class TestPrepareModelForXmlStorage
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void XmlIgnoreProperties_KeepTheirValue(bool reflection)
+    {
+        var model = new XmlStorage
+        {
+            Count = 3,
+            Number = 7,
+            NumberSpecified = true,
+            Amount = new() { Unit = "kr" },
+        };
+
+        Store(Wrap(model, reflection));
+
+        // Reading back gives valueNullable == 0, from <Amount unit="kr">0</Amount>, but it is not stored
+        Assert.Null(model.Amount!.valueNullable);
+        Assert.Equal(3, model.Count);
+        Assert.True(model.NumberSpecified);
+    }
+
+    [Theory]
     [MemberData(nameof(Cases))]
     public void SerializeToStorage_PreparesThroughWrapper(string caseName, bool reflection)
     {
@@ -244,7 +295,7 @@ public class TestPrepareModelForXmlStorage
         );
 
         AssertSameValues(readBack, Assert.IsType<XmlStorage>(stored));
-        AssertSameValues(WithoutInitializerItemsInStoredLists(readBack, model), model);
+        AssertSameStoredValues(WithoutInitializerItemsInStoredLists(readBack, model), model);
         Assert.Equal(data.ToArray(), serializer.SerializeToStorage(wrapper).data.ToArray());
     }
 }

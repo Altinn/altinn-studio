@@ -7,7 +7,7 @@ namespace Altinn.App.SourceGenerator.Integration.Tests.Models;
 /// <summary>
 /// A data model where storing as XML and reading back changes values: initializers, ShouldSerialize methods,
 /// Specified members, [DefaultValue], setters with side effects, nil and [XmlText] values, [XmlIgnore] properties
-/// set by other setters, and lists that drop null items.
+/// that are not stored, and lists that drop null items.
 /// </summary>
 public class XmlStorage
 {
