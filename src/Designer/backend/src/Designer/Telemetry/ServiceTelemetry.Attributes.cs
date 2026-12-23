@@ -148,8 +148,6 @@ internal static partial class ServiceTelemetry
             public const string ContentStatusCount = Prefix + "content_status_count";
             public const string FeatureBranch = Prefix + "feature_branch";
             public const string FetchTrackingRefsRebuilt = Prefix + "fetch.tracking_refs_rebuilt";
-            public const string FilePath = Prefix + "file.path";
-            public const string FileStaged = Prefix + "file.staged";
             public const string IsDirty = Prefix + "is_dirty";
             public const string PullCheckoutConflict = Prefix + "pull.checkout_conflict";
             public const string PullConflictCountBefore = Prefix + "pull.conflict_count_before";
@@ -176,7 +174,6 @@ internal static partial class ServiceTelemetry
             /// </summary>
             public const string Repository = Prefix + "repository";
             public const string RepositoryStatus = Prefix + "repository_status";
-            public const string SourceBranch = Prefix + "source_branch";
 
             /// <summary>
             /// Why the repository status could not save refreshed stat data in the index, such as a locked index.

@@ -121,7 +121,7 @@ public sealed class RepositoryFileAccessTests : IDisposable
         string widget = _settings.GetWidgetSettingsPath("ttd", "test-app", "testUser");
         Directory.CreateDirectory(Path.GetDirectoryName(widget)!);
         File.CreateSymbolicLink(widget, marker);
-        var controller = new AppDevelopmentController(null, _service, null, null, null, null)
+        var controller = new AppDevelopmentController(null, _service, null, null, null)
         {
             ControllerContext = new ControllerContext { HttpContext = _http },
         };

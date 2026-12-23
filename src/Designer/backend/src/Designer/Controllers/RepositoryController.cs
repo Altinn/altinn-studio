@@ -468,71 +468,6 @@ public class RepositoryController : ControllerBase
     }
 
     /// <summary>
-    /// Commit changes
-    /// </summary>
-    /// <param name="org">Unique identifier of the organization responsible for the app.</param>
-    /// <param name="repository">the name of the local repository to reset</param>
-    /// <param name="commitInfo">Info about the commit</param>
-    /// <returns>http response message as ok if commit is successful</returns>
-    [HttpPost]
-    [Route("repo/{org}/{repository:regex(^(?!datamodels$)[[a-z]][[a-z0-9-]]{{1,28}}[[a-z0-9]]$)}/commit")]
-    public async Task<ActionResult> Commit(string org, string repository, [FromBody] CommitInfo commitInfo)
-    {
-        await Task.CompletedTask;
-        try
-        {
-            string developer = AuthenticationHelper.GetDeveloperUserName(HttpContext);
-            AltinnRepoEditingContext editingContext = AltinnRepoEditingContext.FromOrgRepoDeveloper(
-                org,
-                repository,
-                developer
-            );
-            _sourceControl.Commit(commitInfo, editingContext);
-            return Ok();
-        }
-        catch (Exception)
-        {
-            return StatusCode(StatusCodes.Status500InternalServerError);
-        }
-    }
-
-    /// <summary>
-    /// Push commits to repo
-    /// </summary>
-    /// <param name="org">Unique identifier of the organization responsible for the app.</param>
-    /// <param name="repository">The repo name</param>
-    [HttpPost]
-    [Route("repo/{org}/{repository:regex(^(?!datamodels$)[[a-z]][[a-z0-9-]]{{1,28}}[[a-z0-9]]$)}/push")]
-    public async Task<ActionResult> Push(string org, string repository)
-    {
-        string developer = AuthenticationHelper.GetDeveloperUserName(HttpContext);
-        string token = await HttpContext.GetDeveloperAppTokenAsync();
-        AltinnAuthenticatedRepoEditingContext authenticatedContext =
-            AltinnAuthenticatedRepoEditingContext.FromOrgRepoDeveloperToken(org, repository, developer, token);
-        bool pushSuccess = _sourceControl.Push(authenticatedContext);
-        return pushSuccess ? Ok() : StatusCode(StatusCodes.Status500InternalServerError);
-    }
-
-    /// <summary>
-    /// Gets the latest commit from current user
-    /// </summary>
-    /// <param name="org">Unique identifier of the organization responsible for the app.</param>
-    /// <param name="repository">The repo name</param>
-    /// <returns>List of commits</returns>
-    [HttpGet]
-    [Route("repo/{org}/{repository:regex(^(?!datamodels$)[[a-z]][[a-z0-9-]]{{1,28}}[[a-z0-9]]$)}/latest-commit")]
-    public Commit GetLatestCommitFromCurrentUser(string org, string repository)
-    {
-        string developer = AuthenticationHelper.GetDeveloperUserName(HttpContext);
-        AltinnRepoEditingContext editingContext = AltinnRepoEditingContext.FromOrgRepoDeveloper(
-            org,
-            repository,
-            developer
-        );
-        return _sourceControl.GetLatestCommitForCurrentUser(editingContext);
-    }
-
-    /// <summary>
     /// Returns information about a given branch
     /// </summary>
     /// <param name="org">Unique identifier of the organization responsible for the app.</param>
@@ -714,39 +649,6 @@ public class RepositoryController : ControllerBase
         );
         var repoStatus = _sourceControl.DiscardLocalChanges(editingContext);
         return Ok(repoStatus);
-    }
-
-    /// <summary>
-    /// Stages a specific file changed in working repository.
-    /// </summary>
-    /// <param name="org">Unique identifier of the organization responsible for the app.</param>
-    /// <param name="repository">The name of repository</param>
-    /// <param name="fileName">the entire file path with filen name</param>
-    /// <returns>Http response message as ok if checkout operation is successful</returns>
-    [HttpGet]
-    [Route("repo/{org}/{repository:regex(^(?!datamodels$)[[a-z]][[a-z0-9-]]{{1,28}}[[a-z0-9]]$)}/stage/{fileName}")]
-    public ActionResult StageChange(string org, string repository, string fileName)
-    {
-        try
-        {
-            if (string.IsNullOrEmpty(org) || string.IsNullOrEmpty(repository) || string.IsNullOrEmpty(fileName))
-            {
-                return ValidationProblem("One or all of the input parameters are null");
-            }
-
-            string developer = AuthenticationHelper.GetDeveloperUserName(HttpContext);
-            AltinnRepoEditingContext editingContext = AltinnRepoEditingContext.FromOrgRepoDeveloper(
-                org,
-                repository,
-                developer
-            );
-            _sourceControl.StageChange(editingContext, fileName);
-            return Ok();
-        }
-        catch (Exception)
-        {
-            return StatusCode(StatusCodes.Status500InternalServerError);
-        }
     }
 
     /// <summary>

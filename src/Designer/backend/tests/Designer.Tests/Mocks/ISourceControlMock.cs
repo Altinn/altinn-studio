@@ -58,11 +58,6 @@ public class ISourceControlMock : ISourceControl
         return destination;
     }
 
-    public void Commit(CommitInfo commitInfo, AltinnRepoEditingContext editingContext)
-    {
-        throw new NotImplementedException();
-    }
-
     public void CommitAndPushChanges(
         AltinnAuthenticatedRepoEditingContext authenticatedContext,
         string branchName,
@@ -86,16 +81,6 @@ public class ISourceControlMock : ISourceControl
     public static Task CreateBranch(AltinnRepoEditingContext editingContext, string branchName)
     {
         return Task.CompletedTask;
-    }
-
-    public Task<bool> CreatePullRequest(
-        AltinnRepoEditingContext editingContext,
-        string target,
-        string source,
-        string title
-    )
-    {
-        return Task.FromResult(true);
     }
 
     public Task DeleteRepository(AltinnRepoEditingContext editingContext)
@@ -150,17 +135,7 @@ public class ISourceControlMock : ISourceControl
         throw new NotImplementedException();
     }
 
-    public Commit GetLatestCommitForCurrentUser(AltinnRepoEditingContext editingContext)
-    {
-        throw new NotImplementedException();
-    }
-
     public bool IsLocalRepo(AltinnRepoEditingContext editingContext)
-    {
-        throw new NotImplementedException();
-    }
-
-    public List<Commit> Log(AltinnRepoEditingContext editingContext)
     {
         throw new NotImplementedException();
     }
@@ -199,11 +174,6 @@ public class ISourceControlMock : ISourceControl
         throw new NotImplementedException();
     }
 
-    public void StageChange(AltinnRepoEditingContext editingContext, string fileName)
-    {
-        throw new NotImplementedException();
-    }
-
     public List<RepositoryContent> Status(AltinnRepoEditingContext editingContext)
     {
         throw new NotImplementedException();
@@ -218,8 +188,6 @@ public class ISourceControlMock : ISourceControl
     {
         return Task.FromResult(new Branch { Name = branchName });
     }
-
-    public string FindLocalRepoLocation(AltinnRepoEditingContext editingContext) => throw new NotImplementedException();
 
     public void CheckoutRepoOnBranch(AltinnRepoEditingContext editingContext, string branchName) =>
         throw new NotImplementedException();
