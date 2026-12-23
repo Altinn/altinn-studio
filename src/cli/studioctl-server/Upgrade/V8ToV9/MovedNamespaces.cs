@@ -48,6 +48,9 @@ internal sealed class MovedNamespaces(string id, string name, CSharpFiles files,
         });
     }
 
+    private static bool IsGlobal(UsingDirectiveSyntax directive) =>
+        directive.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword);
+
     private static List<UsingDirectiveSyntax> Usings(SyntaxNode scope, string @namespace) =>
         [
             .. scope
@@ -61,13 +64,18 @@ internal sealed class MovedNamespaces(string id, string name, CSharpFiles files,
         ];
 
     // In each compilation unit or namespace, the first directive for the old namespace becomes one for the new, unless
-    // there is one already, and the rest are removed.
+    // there is one already, and the rest are removed. A global directive also applies in the app's other files, so only
+    // another global one takes its place.
     private static CompilationUnitSyntax Move(CompilationUnitSyntax root, List<UsingDirectiveSyntax> before, string v9)
     {
         var renamed = before
             .GroupBy(directive => directive.Parent)
-            .Where(scope => scope.Key is not null && !Usings(scope.Key, v9).Any(to => to.Parent == scope.Key))
-            .Select(scope => scope.First())
+            .Select(scope => (Scope: scope.Key, First: scope.FirstOrDefault(IsGlobal) ?? scope.First()))
+            .Where(move =>
+                move.Scope is { } scope
+                && !Usings(scope, v9).Any(to => to.Parent == scope && (IsGlobal(to) || !IsGlobal(move.First)))
+            )
+            .Select(move => move.First)
             .ToHashSet();
         var tracked = root.TrackNodes(before);
         foreach (var directive in before)

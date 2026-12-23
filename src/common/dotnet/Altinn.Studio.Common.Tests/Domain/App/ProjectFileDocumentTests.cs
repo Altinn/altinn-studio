@@ -357,6 +357,19 @@ public sealed class ProjectFileDocumentTests
     }
 
     [Fact]
+    public void ReplacingAPackageKeepsWhatElseEachReferenceSays()
+    {
+        const string text =
+            "<Project><ItemGroup><PackageReference include=\"a\" Version=\"1.0.0\" PrivateAssets=\"all\" /><PackageReference Include=\"A\" Condition=\"true\"><Version>1.0.0</Version></PackageReference><PackageReference Include=\"C\" Version=\"1.0.0\" /></ItemGroup></Project>";
+
+        Assert.Equal(
+            "<Project><ItemGroup><PackageReference include=\"B\" Version=\"2.0.0\" PrivateAssets=\"all\" /><PackageReference Include=\"B\" Condition=\"true\"><Version>2.0.0</Version></PackageReference><PackageReference Include=\"C\" Version=\"1.0.0\" /></ItemGroup></Project>",
+            Write(text, writer => Assert.True(writer.SetPackageReferenceVersion("A", "2.0.0", "B")))
+        );
+        Assert.Equal(text, Write(text, writer => Assert.False(writer.SetPackageReferenceVersion("D", "2.0.0", "B"))));
+    }
+
+    [Fact]
     public void SettingTheVersionOfARemovedPackageChangesNothing()
     {
         const string text =
