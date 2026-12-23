@@ -107,19 +107,59 @@ public class GetAppVersionTests
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
-    [Fact]
-    public async Task GetAppVersion_GivenCentralPackageVersion_ShouldReturnIt()
+    [Theory]
+    [InlineData("8.12.19")]
+    [InlineData("9.0.0")]
+    public async Task GetAppVersion_GivenCentralPackageVersion_ShouldReturnIt(string version)
     {
         string targetRepository = TestDataHelper.GenerateTestRepoName();
         await CopyRepositoryForTest("ttd", "empty-app", "testUser", targetRepository);
         await AddCsProjToRepo("App/App.csproj", "Templates/AppCsprojTemplateWithCentralVersions.txt");
-        await AddCsProjToRepo("Directory.Packages.props", "Templates/DirectoryPackagesProps.txt");
+        await AddCsProjToRepo(
+            "Directory.Packages.props",
+            "Templates/DirectoryPackagesProps.txt",
+            new() { { "[[appLibVersion]]", version } }
+        );
 
         using var response = await HttpClient.GetAsync(VersionPrefix("ttd", targetRepository));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var responseVersion = await response.Content.ReadAsAsync<VersionResponse>();
-        Assert.Equal("8.12.19", responseVersion.BackendVersion.ToString());
+        Assert.Equal(version, responseVersion.BackendVersion.ToString());
+    }
+
+    [Fact]
+    public async Task GetAppVersion_GivenVersionNuGetRejects_ShouldReturn404()
+    {
+        string targetRepository = TestDataHelper.GenerateTestRepoName();
+        await CopyRepositoryForTest("ttd", "empty-app", "testUser", targetRepository);
+        await AddCsProjToRepo(
+            "App/App.csproj",
+            "Templates/AppCsprojTemplate.txt",
+            new() { { "[[appLibVersion]]", "9.0.0-preview.01" } }
+        );
+
+        using var response = await HttpClient.GetAsync(VersionPrefix("ttd", targetRepository));
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task GetAppVersion_GivenVersionOnReferenceThatNeverApplies_ShouldReturnIt()
+    {
+        string targetRepository = TestDataHelper.GenerateTestRepoName();
+        await CopyRepositoryForTest("ttd", "empty-app", "testUser", targetRepository);
+        await AddCsProjToRepo(
+            "App/App.csproj",
+            "Templates/AppCsprojTemplate.txt",
+            new() { { "[[appLibVersion]]", "8.12.18\" Condition=\"false" } }
+        );
+
+        using var response = await HttpClient.GetAsync(VersionPrefix("ttd", targetRepository));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var responseVersion = await response.Content.ReadAsAsync<VersionResponse>();
+        Assert.Equal("8.12.18", responseVersion.BackendVersion.ToString());
     }
 
     [Fact]

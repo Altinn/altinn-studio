@@ -522,7 +522,7 @@ public class AltinnAppGitRepository : AltinnGitRepository
             AppDescription.FormsApp.LibraryV9OrLater app => app.Library,
             _ => null,
         };
-        return library?.SemanticVersion is { } version ? SemanticVersion.Parse(version.Value) : null;
+        return SemanticVersion.TryParse(library?.SemanticVersion?.Value, out SemanticVersion version) ? version : null;
     }
 
     /// <summary>

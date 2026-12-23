@@ -1,7 +1,7 @@
 <Project>
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
-    <AltinnAppLibVersion>8.12.19</AltinnAppLibVersion>
+    <AltinnAppLibVersion>[[appLibVersion]]</AltinnAppLibVersion>
   </PropertyGroup>
   <ItemGroup>
     <PackageVersion Include="Altinn.App.Api" Version="$(AltinnAppLibVersion)" />
