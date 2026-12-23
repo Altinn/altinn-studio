@@ -70,6 +70,7 @@ public class TestPrepareModelForXmlStorage
                 OmittedList = null,
                 WithDefault = null,
                 Amount = null,
+                Day = null,
             },
         ["left out by Specified, DefaultValue and nil"] = () =>
             new XmlStorage
@@ -100,6 +101,7 @@ public class TestPrepareModelForXmlStorage
                 FlatRows = [],
                 FlatValues = [],
                 WithDefault = "",
+                Day = new DateTime(2024, 1, 2),
             },
     };
 
@@ -128,6 +130,8 @@ public class TestPrepareModelForXmlStorage
             Number = 7,
             NumberSpecified = true,
             Amount = new() { Unit = "kr", valueNullable = 5 },
+            Day = new DateTime(2024, 1, 2, 3, 4, 5, DateTimeKind.Utc),
+            Since = new DateTime(2024, 1, 2, 3, 4, 5, DateTimeKind.Local),
         };
 
     public static TheoryData<string, bool> Cases()

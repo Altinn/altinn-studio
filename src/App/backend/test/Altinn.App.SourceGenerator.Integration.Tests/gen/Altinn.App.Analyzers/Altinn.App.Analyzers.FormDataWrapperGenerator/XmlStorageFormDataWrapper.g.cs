@@ -98,6 +98,8 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_XmlStora
             "Number" when nextOffset is -1 && literalIndex is -1 => model.Number,
             "NumberSpecified" when nextOffset is -1 && literalIndex is -1 => model.NumberSpecified,
             "Amount" when literalIndex is -1 => GetRecursive(model.Amount, path, nextOffset),
+            "Day" when nextOffset is -1 && literalIndex is -1 => model.Day,
+            "Since" when nextOffset is -1 && literalIndex is -1 => model.Since,
             // _ => throw new global::Altinn.App.Core.Helpers.DataModel.DataModelException($"{path} is not a valid path."),
             _ => null,
         };
@@ -526,6 +528,28 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_XmlStora
                     nextOffset,
                     value
                 );
+            case "Day" when nextOffset is -1 && literalIndex is -1:
+                if (value.TryDeserialize<global::System.DateTime?>(out var result_Day))
+                {
+                    model.Day = result_Day;
+                    return true;
+                }
+                return false;
+            case "Since" when nextOffset is -1 && literalIndex is -1:
+            {
+                // csharpier-ignore
+                if (value.ValueKind is global::System.Text.Json.JsonValueKind.Null or global::System.Text.Json.JsonValueKind.Undefined)
+                {
+                    model.Since = default;
+                    return true;
+                }
+                if (value.TryDeserialize<global::System.DateTime>(out var result_Since))
+                {
+                    model.Since = result_Since;
+                    return true;
+                }
+                return false;
+            }
             default:
                 return false;
         }
@@ -1496,6 +1520,14 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_XmlStora
                     );
                 }
                 return;
+            case "Day":
+                segment.CopyTo(buffer.Slice(bufferOffset));
+                bufferOffset += 3;
+                return;
+            case "Since":
+                segment.CopyTo(buffer.Slice(bufferOffset));
+                bufferOffset += 5;
+                return;
             default:
                 bufferOffset = 0;
                 return;
@@ -1634,6 +1666,8 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_XmlStora
             Number = data.Number,
             NumberSpecified = data.NumberSpecified,
             Amount = CopyRecursive(data.Amount),
+            Day = data.Day,
+            Since = data.Since,
         };
     }
 
@@ -1860,6 +1894,12 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_XmlStora
                 break;
             case "Amount":
                 RemoveRecursive(model.Amount, path, nextOffset);
+                break;
+            case "Day" when (nextOffset is -1) && (literalIndex is -1):
+                model.Day = default;
+                break;
+            case "Since" when (nextOffset is -1) && (literalIndex is -1):
+                model.Since = default;
                 break;
             default:
                 // throw new ArgumentException("{path} is not a valid path.");
@@ -2326,6 +2366,20 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_XmlStora
 //           "IsJsonValueType": true,
 //         }
 //       ]
+//     },
+//     {
+//       "JsonName": "Day",
+//       "CSharpName": "Day",
+//       "IsNullable": true,
+//       "TypeName": "global::System.DateTime",
+//       "IsJsonValueType": true,
+//     },
+//     {
+//       "JsonName": "Since",
+//       "CSharpName": "Since",
+//       "IsNullable": false,
+//       "TypeName": "global::System.DateTime",
+//       "IsJsonValueType": true,
 //     }
 //   ]
 // }

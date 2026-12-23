@@ -12,8 +12,8 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Fixed
 
-- When the app saves data as XML, the data it keeps matches what reading the XML back gives. A data model property that is left out of the saved XML, because it is empty, equals its `[DefaultValue]`, or its `ShouldSerialize{Name}()` method or `{Name}Specified` member says so, keeps its initial value instead of becoming empty or zero. Empty rows in a list with `[XmlElement]` are removed. ([#22722](https://github.com/Altinn/altinn-studio/issues/22722))
-- Saving a list of texts that contains characters XML cannot hold no longer fails. The characters are replaced with �, as they already were in single texts. ([#22722](https://github.com/Altinn/altinn-studio/issues/22722))
+- When the app saves data as XML, the data it keeps matches what reading the XML back gives. A data model property that is left out of the saved XML, because it is empty, equals its `[DefaultValue]`, or its `ShouldSerialize{Name}()` method or `{Name}Specified` member says so, keeps its initial value instead of becoming empty or zero. Empty rows in a list or array with `[XmlElement]` are removed, and a date saved with `DataType = "date"` loses its time, as it does when read back. ([#22722](https://github.com/Altinn/altinn-studio/issues/22722))
+- Saving a list or array of texts that contains characters XML cannot hold no longer fails. The characters are replaced with �, as they already were in single texts. ([#22722](https://github.com/Altinn/altinn-studio/issues/22722))
 
 ### Removed
 

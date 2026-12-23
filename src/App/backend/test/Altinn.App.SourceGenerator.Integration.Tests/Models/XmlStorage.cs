@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Xml.Serialization;
@@ -7,7 +8,7 @@ namespace Altinn.App.SourceGenerator.Integration.Tests.Models;
 /// <summary>
 /// A data model where storing as XML and reading back changes values: initializers, ShouldSerialize methods,
 /// Specified members, [DefaultValue], setters with side effects, nil and [XmlText] values, [XmlIgnore] properties
-/// that are not stored, and lists that drop null items.
+/// that are not stored, lists that drop null items, and dates that drop the time.
 /// </summary>
 public class XmlStorage
 {
@@ -94,6 +95,12 @@ public class XmlStorage
     public bool NumberSpecified { get; set; }
 
     public XmlStorageDecimal? Amount { get; set; }
+
+    [XmlElement("day", DataType = "date")]
+    public DateTime? Day { get; set; }
+
+    [XmlAttribute("since", DataType = "date")]
+    public DateTime Since { get; set; }
 }
 
 /// <summary>

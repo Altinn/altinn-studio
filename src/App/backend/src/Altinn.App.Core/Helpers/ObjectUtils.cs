@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Collections.Concurrent;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Reflection;
@@ -87,8 +88,12 @@ public static partial class ObjectUtils
     ///   them, so that each round trip adds them again and serializing the same model would not give the same XML
     /// * Remove null items from a stored list that XmlSerializer does not write as `xsi:nil`, which is a list with
     ///   `[XmlElement]` or `[XmlArrayItem(IsNullable = false)]` of a reference type
+    /// * Treat arrays as lists, except that an array with `[XmlElement]` and no items is read back as null, even when
+    ///   a new object has items in it
+    /// * Give a `DateTime` written with `DataType = "date"` the value it is read back as: midnight of its date, with
+    ///   an unspecified kind
     /// * Ensure that all string properties with `[XmlTextAttribute]` that are empty or whitespace are set to null
-    /// * Replace characters that XML can not hold in strings, also in `List&lt;string&gt;`, with U+FFFD
+    /// * Replace characters that XML can not hold in strings, also in `List&lt;string&gt;` and `string[]`, with U+FFFD
     /// * If a class has `[XmlTextAttribute]` and no value, set the parent property to null (if the other properties has [BindNever] attribute)
     /// * If a property is left out of the XML, set it to the value it has in a new object, because deserialization never
     ///   calls its setter. That is when its `ShouldSerialize{PropertyName}` method returns false, its `{PropertyName}Specified`
@@ -146,6 +151,25 @@ public static partial class ObjectUtils
             if (ResetIfLeftOutOfXml(model, prop, value, GetNewInstance) || value is null)
             {
                 // Reading the XML back leaves the property as it is in a new object, so it needs no more steps
+                continue;
+            }
+
+            if (prop.IsArray)
+            {
+                PrepareArrayItems(model, prop, (Array)value, depth);
+                // Removing null items can leave an array with [XmlElement] empty, which is not written
+                ResetIfLeftOutOfXml(model, prop, prop.Property.GetValue(model), GetNewInstance);
+                continue;
+            }
+
+            if (
+                prop.IsDate
+                && value is DateTime date
+                && (date.TimeOfDay != TimeSpan.Zero || date.Kind != DateTimeKind.Unspecified)
+            )
+            {
+                // XmlSerializer writes only the date and reads it back as midnight, with an unspecified kind
+                prop.Property.SetValue(model, new DateTime(date.Year, date.Month, date.Day));
                 continue;
             }
 
@@ -226,6 +250,18 @@ public static partial class ObjectUtils
         /// <summary>Whether the property is a <see cref="List{T}"/></summary>
         public required bool IsList { get; init; }
 
+        /// <summary>Whether the property is a one-dimensional array, other than <c>byte[]</c>, which is base64</summary>
+        public required bool IsArray { get; init; }
+
+        /// <summary>
+        /// Whether the property is an array with <c>[XmlElement]</c>, whose items are elements of the parent, so that
+        /// an empty array is not written
+        /// </summary>
+        public required bool IsFlatArray { get; init; }
+
+        /// <summary>Whether the property is a <c>DateTime</c> written with <c>DataType = "date"</c></summary>
+        public required bool IsDate { get; init; }
+
         /// <summary>
         /// Whether XmlSerializer writes the property: it has no <c>[XmlIgnore]</c>, and it is a list or has a public
         /// setter. XmlSerializer adds a get-only list's items to the list, but leaves out other get-only properties.
@@ -258,7 +294,7 @@ public static partial class ObjectUtils
         public required bool KeepsNull { get; init; }
 
         /// <summary>
-        /// For a list, whether XmlSerializer writes a null item as <c>xsi:nil</c>, so that it is read back. A list with
+        /// For a list or an array, whether XmlSerializer writes a null item as <c>xsi:nil</c>, so that it is read back. A list with
         /// <c>[XmlElement]</c> writes its items as elements of the parent, and leaves null items out unless
         /// <c>IsNullable = true</c>. Other lists write them as <c>xsi:nil</c> unless
         /// <c>[XmlArrayItem(IsNullable = false)]</c>. Items of nullable value types are always written as <c>xsi:nil</c>.
@@ -273,7 +309,22 @@ public static partial class ObjectUtils
         {
             var isList =
                 prop.PropertyType.IsGenericType && prop.PropertyType.GetGenericTypeDefinition() == typeof(List<>);
+            var isArray =
+                prop.PropertyType.IsArray
+                && prop.PropertyType.GetArrayRank() == 1
+                && prop.PropertyType != typeof(byte[]);
+            var itemType =
+                isList ? prop.PropertyType.GetGenericArguments()[0]
+                : isArray ? prop.PropertyType.GetElementType()
+                : null;
             var elementAttributes = prop.GetCustomAttributes<XmlElementAttribute>().ToArray();
+            var isDate =
+                (Nullable.GetUnderlyingType(prop.PropertyType) ?? prop.PropertyType) == typeof(DateTime)
+                && (
+                    elementAttributes.Any(a => a.DataType == "date")
+                    || prop.GetCustomAttribute<XmlAttributeAttribute>()?.DataType == "date"
+                    || prop.GetCustomAttribute<XmlTextAttribute>()?.DataType == "date"
+                );
             var specifiedName = $"{prop.Name}Specified";
             var specifiedProperty =
                 type.GetProperty(specifiedName, BindingFlags.Instance | BindingFlags.Public)
@@ -293,6 +344,9 @@ public static partial class ObjectUtils
             {
                 Property = prop,
                 IsList = isList,
+                IsArray = isArray,
+                IsFlatArray = isArray && elementAttributes.Length > 0,
+                IsDate = isDate,
                 IsStored = !prop.IsDefined(typeof(XmlIgnoreAttribute)) && (isList || prop.SetMethod is not null),
                 IsXmlText = prop.IsDefined(typeof(XmlTextAttribute)),
                 HasPublicSetter = prop.SetMethod is not null,
@@ -300,16 +354,21 @@ public static partial class ObjectUtils
                 SpecifiedProperty = specifiedProperty,
                 SpecifiedField = specifiedField,
                 DefaultValue = GetDefaultValue(prop),
-                KeepsNull =
-                    Nullable.GetUnderlyingType(prop.PropertyType) is not null
-                    || elementAttributes.Any(a => a.IsNullable),
-                KeepsNullItems = isList && KeepsNullItemsThroughXml(prop, elementAttributes),
+                // An array with [XmlElement] has no element of its own to write as xsi:nil
+                KeepsNull = isArray
+                    ? elementAttributes.Length == 0 && prop.GetCustomAttribute<XmlArrayAttribute>()?.IsNullable == true
+                    : Nullable.GetUnderlyingType(prop.PropertyType) is not null
+                        || elementAttributes.Any(a => a.IsNullable),
+                KeepsNullItems = itemType is not null && KeepsNullItemsThroughXml(prop, itemType, elementAttributes),
             };
         }
 
-        private static bool KeepsNullItemsThroughXml(PropertyInfo prop, XmlElementAttribute[] elementAttributes)
+        private static bool KeepsNullItemsThroughXml(
+            PropertyInfo prop,
+            Type itemType,
+            XmlElementAttribute[] elementAttributes
+        )
         {
-            var itemType = prop.PropertyType.GetGenericArguments()[0];
             if (Nullable.GetUnderlyingType(itemType) is not null)
             {
                 return true;
@@ -364,7 +423,11 @@ public static partial class ObjectUtils
         /// </summary>
         public bool IsLeftOutOfXml(object model, object? value) =>
             IsLeftOutByMember(model)
-            || (value is null ? !KeepsNull : DefaultValue is not null && Equals(value, DefaultValue));
+            || (
+                value is null ? !KeepsNull
+                : IsFlatArray && value is Array { Length: 0 } ? true
+                : DefaultValue is not null && Equals(value, DefaultValue)
+            );
     }
 
     /// <summary>
@@ -442,6 +505,53 @@ public static partial class ObjectUtils
     }
 
     /// <summary>
+    /// Prepares the items of a stored array as those of a list: it removes null items that are not written as
+    /// <c>xsi:nil</c>, which needs a new array, and replaces characters XML can not hold in strings
+    /// </summary>
+    private static void PrepareArrayItems(object model, XmlPropertyMetadata prop, Array array, int depth)
+    {
+        var nullItems = 0;
+        for (var i = 0; i < array.Length; i++)
+        {
+            switch (array.GetValue(i))
+            {
+                case null:
+                    nullItems++;
+                    break;
+                case string s:
+                    var replaced = XmlInvalidCharsRegex().Replace(s, "\uFFFD");
+                    if (replaced != s)
+                    {
+                        array.SetValue(replaced, i);
+                    }
+                    break;
+                case var item:
+                    PrepareModelForXmlStorage(item, depth - 1);
+                    break;
+            }
+        }
+
+        if (nullItems == 0 || prop.KeepsNullItems || !prop.Property.CanWrite)
+        {
+            return;
+        }
+
+        var items = Array.CreateInstance(
+            array.GetType().GetElementType() ?? throw new UnreachableException("An array has an element type"),
+            array.Length - nullItems
+        );
+        var index = 0;
+        foreach (var item in array)
+        {
+            if (item is not null)
+            {
+                items.SetValue(item, index++);
+            }
+        }
+        prop.Property.SetValue(model, items);
+    }
+
+    /// <summary>
     /// Gives a property that is left out of the XML the value it has in a new object, as reading the XML back would.
     /// </summary>
     /// <returns>Whether the property is left out of the XML</returns>
@@ -455,6 +565,17 @@ public static partial class ObjectUtils
         if (!prop.Property.CanWrite || !prop.IsLeftOutOfXml(model, value))
         {
             return false;
+        }
+
+        if (prop.IsFlatArray)
+        {
+            // XmlSerializer collects the items of an array with [XmlElement] and always sets the property, to null
+            // when there are none, whatever a new object has
+            if (value is not null)
+            {
+                prop.Property.SetValue(model, null);
+            }
+            return true;
         }
 
         SetToNewObjectValue(model, prop.Property, getNewInstance);
