@@ -1,6 +1,9 @@
-﻿#nullable disable
-namespace Altinn.Studio.Designer.Filters.DataModeling;
+#nullable enable
+namespace Altinn.Studio.DataModeling.Generation;
 
+/// <summary>
+/// The error codes that data modeling errors are reported with.
+/// </summary>
 public static class DataModelingErrorCodes
 {
     public const string CsharpGenerationError = "DM_01";

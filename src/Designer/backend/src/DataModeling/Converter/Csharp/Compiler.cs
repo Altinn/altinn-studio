@@ -27,7 +27,7 @@ public static class Compiler
         var compilation = CSharpCompilation
             .Create(Guid.NewGuid().ToString())
             .WithOptions(new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary))
-            .WithReferenceAssemblies(ReferenceAssemblyKind.NetStandard20)
+            .WithReferences(NetStandard20.References.All)
             .AddReferences(
                 MetadataReference.CreateFromFile(
                     typeof(Microsoft.AspNetCore.Mvc.ModelBinding.BindNeverAttribute).GetTypeInfo().Assembly.Location

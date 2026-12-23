@@ -17,12 +17,12 @@ using Altinn.Platform.Storage.Interface.Models;
 using Altinn.Studio.DataModeling.Converter.Json;
 using Altinn.Studio.DataModeling.Converter.Json.Strategy;
 using Altinn.Studio.DataModeling.Converter.Metadata;
+using Altinn.Studio.DataModeling.Generation;
 using Altinn.Studio.DataModeling.Json;
 using Altinn.Studio.DataModeling.Json.Keywords;
 using Altinn.Studio.DataModeling.Utils;
 using Altinn.Studio.DataModeling.Validator.Json;
 using Altinn.Studio.Designer.Filters;
-using Altinn.Studio.Designer.Filters.DataModeling;
 using Designer.Tests.Controllers.ApiTests;
 using Designer.Tests.Controllers.DataModelsController.Utils;
 using Designer.Tests.Utils;
@@ -289,7 +289,15 @@ public class PutDatamodelTests
         async Task<string> SerializeXml(XmlSchema schema)
         {
             await using var sw = new Utf8StringWriter();
-            await using var xw = XmlWriter.Create(sw, new XmlWriterSettings { Indent = true, Async = true });
+            await using var xw = XmlWriter.Create(
+                sw,
+                new XmlWriterSettings
+                {
+                    Indent = true,
+                    Async = true,
+                    NewLineChars = "\n",
+                }
+            );
             schema.Write(xw);
             return sw.ToString();
         }

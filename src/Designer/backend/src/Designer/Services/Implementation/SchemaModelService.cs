@@ -3,9 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text.Encodings.Web;
 using System.Text.Json;
-using System.Text.Unicode;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Xml;
@@ -15,16 +13,14 @@ using Altinn.Platform.Storage.Interface.Models;
 using Altinn.Studio.DataModeling.Converter.Csharp;
 using Altinn.Studio.DataModeling.Converter.Interfaces;
 using Altinn.Studio.DataModeling.Converter.Json;
-using Altinn.Studio.DataModeling.Converter.Json.Strategy;
 using Altinn.Studio.DataModeling.Converter.Metadata;
 using Altinn.Studio.DataModeling.Converter.Xml;
+using Altinn.Studio.DataModeling.Generation;
 using Altinn.Studio.DataModeling.Json.Keywords;
 using Altinn.Studio.DataModeling.Metamodel;
 using Altinn.Studio.DataModeling.Templates;
 using Altinn.Studio.Designer.Configuration;
 using Altinn.Studio.Designer.Enums;
-using Altinn.Studio.Designer.Exceptions.DataModeling;
-using Altinn.Studio.Designer.Helpers;
 using Altinn.Studio.Designer.Infrastructure.GitRepository;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Models.App;
@@ -32,6 +28,7 @@ using Altinn.Studio.Designer.Models.Dto;
 using Altinn.Studio.Designer.Services.Interfaces;
 using Json.Schema;
 using Microsoft.Extensions.Logging;
+using DataModelClassRef = Altinn.Studio.Designer.Helpers.DataModelClassRef;
 
 namespace Altinn.Studio.Designer.Services.Implementation;
 
@@ -50,7 +47,7 @@ public class SchemaModelService : ISchemaModelService
     private readonly ServiceRepositorySettings _serviceRepositorySettings;
     private readonly IXmlSchemaToJsonSchemaConverter _xmlSchemaToJsonSchemaConverter;
     private readonly IJsonSchemaToXmlSchemaConverter _jsonSchemaToXmlSchemaConverter;
-    private readonly IModelMetadataToCsharpConverter _modelMetadataToCsharpConverter;
+    private readonly AppDataModelGenerator _appDataModelGenerator;
     private readonly IApplicationMetadataService _applicationMetadataService;
     private readonly IAppVersionService _appVersionService;
 
@@ -90,7 +87,10 @@ public class SchemaModelService : ISchemaModelService
         _serviceRepositorySettings = serviceRepositorySettings;
         _xmlSchemaToJsonSchemaConverter = xmlSchemaToJsonSchemaConverter;
         _jsonSchemaToXmlSchemaConverter = jsonSchemaToXmlSchemaConverter;
-        _modelMetadataToCsharpConverter = modelMetadataToCsharpConverter;
+        _appDataModelGenerator = new AppDataModelGenerator(
+            jsonSchemaToXmlSchemaConverter,
+            modelMetadataToCsharpConverter
+        );
         _applicationMetadataService = applicationMetadataService;
         _appVersionService = appVersionService;
     }
@@ -141,7 +141,7 @@ public class SchemaModelService : ISchemaModelService
         );
         var schemaFileName = altinnAppGitRepository.GetSchemaName(relativeFilePath);
         var jsonSchema = JsonSchemaKeywords.FromText(jsonContent);
-        var serializedJsonContent = SerializeJson(jsonSchema);
+        var serializedJsonContent = AppDataModelGenerator.SerializeJsonSchema(jsonSchema);
 
         await altinnAppGitRepository.SaveJsonSchema(serializedJsonContent, schemaFileName);
 
@@ -177,94 +177,52 @@ public class SchemaModelService : ISchemaModelService
         ApplicationMetadata applicationMetadata = await altinnAppGitRepository.GetApplicationMetadata();
         AltinnStudioSettings altinnStudioSettings = await altinnAppGitRepository.GetAltinnStudioSettings();
         bool isV9OrNewer = _appVersionService.IsV9App(altinnRepoEditingContext);
-        ModelMetadata modelMetadata = GetModelMetadataForCsharpGeneration(serializedJsonContent, jsonSchema);
-        (string csharpClasses, XmlSchema xsd) = GenerateAppModelFiles(
-            schemaFileName,
-            jsonSchema,
-            modelMetadata,
-            applicationMetadata,
-            altinnStudioSettings.UseNullableReferenceTypes,
-            isV9OrNewer
+        AppDataModel dataModel = _appDataModelGenerator.Generate(
+            new AppDataModelRequest(
+                schemaFileName,
+                jsonContent,
+                DataModelClassRef.AppDataTypes(applicationMetadata),
+                altinnStudioSettings.UseNullableReferenceTypes
+            )
         );
+        UpdateApplicationWithAppLogicModel(applicationMetadata, schemaFileName, dataModel.ClassRef, isV9OrNewer);
 
-        await altinnAppGitRepository.SaveCSharpClasses(csharpClasses, schemaFileName);
+        await altinnAppGitRepository.SaveCSharpClasses(dataModel.CsharpClasses, schemaFileName);
         await altinnAppGitRepository.SaveApplicationMetadata(applicationMetadata);
-        await altinnAppGitRepository.SaveXsd(xsd, Path.ChangeExtension(schemaFileName, "xsd"));
+        await altinnAppGitRepository.SaveXsd(dataModel.Xsd, Path.ChangeExtension(schemaFileName, "xsd"));
     }
 
     /// <inheritdoc/>
-    public async Task<GeneratedDatamodel> GenerateDatamodel(GenerateDatamodelRequest request)
+    public Task<GeneratedDatamodel> GenerateDatamodel(GenerateDatamodelRequest request)
     {
-        var jsonSchema = JsonSchemaKeywords.FromText(request.Schema.ToJsonString());
-        string serializedJsonContent = SerializeJson(jsonSchema);
-        ModelMetadata modelMetadata = GetModelMetadataForCsharpGeneration(serializedJsonContent, jsonSchema);
         ApplicationMetadata applicationMetadata = request.ApplicationMetadata;
         applicationMetadata.DataTypes ??= [];
-        ThrowIfNewDatamodelConflicts(applicationMetadata, request.ModelName, modelMetadata.GetRootElement().TypeName);
-        (string csharpClasses, XmlSchema xsd) = GenerateAppModelFiles(
-            request.ModelName,
-            jsonSchema,
-            modelMetadata,
+        AppDataModel dataModel = _appDataModelGenerator.Generate(
+            new AppDataModelRequest(
+                request.ModelName,
+                request.Schema.ToJsonString(),
+                DataModelClassRef.AppDataTypes(applicationMetadata),
+                request.UseNullableReferenceTypes
+            )
+            {
+                RefuseConflictsOfNewModel = true,
+            }
+        );
+        UpdateApplicationWithAppLogicModel(
             applicationMetadata,
-            request.UseNullableReferenceTypes,
+            request.ModelName,
+            dataModel.ClassRef,
             request.IsV9OrNewer
         );
 
-        return new GeneratedDatamodel(
-            serializedJsonContent,
-            csharpClasses,
-            await AltinnGitRepository.SerializeXsdToString(xsd),
-            AltinnAppGitRepository.SerializeApplicationMetadata(applicationMetadata)
+        return Task.FromResult(
+            new GeneratedDatamodel(
+                dataModel.JsonSchema,
+                dataModel.CsharpClasses,
+                dataModel.Xsd,
+                AltinnAppGitRepository.SerializeApplicationMetadata(applicationMetadata)
+            )
         );
-    }
-
-    /// <summary>
-    /// Refuses a new data model whose name or C# class another data type already has.
-    /// </summary>
-    private static void ThrowIfNewDatamodelConflicts(
-        ApplicationMetadata applicationMetadata,
-        string modelName,
-        string typeName
-    )
-    {
-        bool isExistingDatamodel = applicationMetadata.DataTypes.Exists(dataType =>
-            dataType.Id == modelName && dataType.AppLogic?.ClassRef is not null
-        );
-        if (isExistingDatamodel)
-        {
-            return;
-        }
-
-        DataType dataTypeWithTheName = applicationMetadata.DataTypes.Find(dataType =>
-            string.Equals(dataType.Id, modelName, StringComparison.OrdinalIgnoreCase)
-        );
-        if (dataTypeWithTheName is not null)
-        {
-            throw new DataTypeWithTheSameNameExists(dataTypeWithTheName.Id);
-        }
-
-        DataModelClassRef.ThrowIfAnotherDataTypeHasClass(applicationMetadata, typeName);
-    }
-
-    /// <summary>
-    /// Generates the C# classes and the XSD of an app data model, and adds or updates its data type in
-    /// <paramref name="applicationMetadata"/>.
-    /// </summary>
-    private (string CsharpClasses, XmlSchema Xsd) GenerateAppModelFiles(
-        string schemaFileName,
-        JsonSchema jsonSchema,
-        ModelMetadata modelMetadata,
-        ApplicationMetadata applicationMetadata,
-        bool useNullableReferenceTypes,
-        bool isV9OrNewer
-    )
-    {
-        string csharpModelName = modelMetadata.GetRootElement().TypeName;
-        string csharpClasses = CreateCSharpClasses(modelMetadata, applicationMetadata, useNullableReferenceTypes);
-        XmlSchema xsd = _jsonSchemaToXmlSchemaConverter.Convert(jsonSchema);
-        UpdateApplicationWithAppLogicModel(applicationMetadata, schemaFileName, csharpModelName, isV9OrNewer);
-
-        return (csharpClasses, xsd);
     }
 
     private async Task UpdateXsdFromJsonSchema(
@@ -275,13 +233,6 @@ public class SchemaModelService : ISchemaModelService
     {
         XmlSchema xsd = _jsonSchemaToXmlSchemaConverter.Convert(jsonSchema);
         await altinnAppGitRepository.SaveXsd(xsd, Path.ChangeExtension(schemaFileName, "xsd"));
-    }
-
-    private ModelMetadata GetModelMetadataForCsharpGeneration(string jsonContent, JsonSchema jsonSchema)
-    {
-        var jsonSchemaConverterStrategy = JsonSchemaConverterStrategyFactory.SelectStrategy(jsonSchema);
-        var metamodelConverter = new JsonSchemaToMetamodelConverter(jsonSchemaConverterStrategy.GetAnalyzer());
-        return metamodelConverter.Convert(jsonContent);
     }
 
     public async Task<ModelMetadata> GenerateModelMetadataFromJsonSchema(
@@ -298,7 +249,7 @@ public class SchemaModelService : ISchemaModelService
         );
         var jsonContent = await altinnAppGitRepository.ReadTextByRelativePathAsync(relativeFilePath, cancellationToken);
         var jsonSchema = JsonSchemaKeywords.FromText(jsonContent);
-        return GetModelMetadataForCsharpGeneration(jsonContent, jsonSchema);
+        return AppDataModelGenerator.CreateModelMetadata(jsonSchema, jsonContent);
     }
 
     /// <inheritdoc/>
@@ -341,8 +292,7 @@ public class SchemaModelService : ISchemaModelService
         string expectedCsharpClasses;
         try
         {
-            ModelMetadata modelMetadata = GetModelMetadataForCsharpGeneration(jsonContent, jsonSchema);
-            expectedCsharpClasses = await GenerateCSharpClasses(altinnAppGitRepository, modelMetadata);
+            expectedCsharpClasses = await GenerateCSharpClasses(altinnAppGitRepository, jsonSchema, jsonContent);
         }
         catch (Exception e)
             when (e
@@ -394,7 +344,7 @@ public class SchemaModelService : ISchemaModelService
 
         MemoryStream xsdMemoryStream = GetXsdMemoryStream(xsdStream);
         JsonSchema jsonSchema = GenerateJsonSchemaFromXsd(xsdMemoryStream);
-        string serializedJsonContent = SerializeJson(jsonSchema);
+        string serializedJsonContent = AppDataModelGenerator.SerializeJsonSchema(jsonSchema);
 
         AltinnRepositoryType altinnRepositoryType = await altinnAppGitRepository.GetRepositoryType();
         if (altinnRepositoryType == AltinnRepositoryType.Datamodels)
@@ -446,7 +396,7 @@ public class SchemaModelService : ISchemaModelService
         string schemaFileName = altinnAppGitRepository.GetSchemaName(relativeFilePath);
         MemoryStream xsdMemoryStream = RenameXsdRootElement(GetXsdMemoryStream(xsdStream), schemaFileName);
         JsonSchema jsonSchema = GenerateJsonSchemaFromXsd(xsdMemoryStream);
-        string serializedJsonContent = SerializeJson(jsonSchema);
+        string serializedJsonContent = AppDataModelGenerator.SerializeJsonSchema(jsonSchema);
 
         AltinnRepositoryType altinnRepositoryType = await altinnAppGitRepository.GetRepositoryType();
         if (altinnRepositoryType == AltinnRepositoryType.Datamodels)
@@ -528,9 +478,9 @@ public class SchemaModelService : ISchemaModelService
         // Everything that can fail is done before the first file is written, so that a schema which
         // cannot be converted all the way leaves the existing model files untouched.
         string schemaFileName = altinnAppGitRepository.GetSchemaName(xsdFileNameWithExtension);
-        ModelMetadata modelMetadata = GetModelMetadataForCsharpGeneration(serializedJsonContent, jsonSchema);
+        ModelMetadata modelMetadata = AppDataModelGenerator.CreateModelMetadata(jsonSchema, serializedJsonContent);
         string csharpModelName = modelMetadata.GetRootElement().TypeName;
-        string csharpClasses = await GenerateCSharpClasses(altinnAppGitRepository, modelMetadata);
+        string csharpClasses = await GenerateCSharpClasses(altinnAppGitRepository, jsonSchema, serializedJsonContent);
 
         await altinnAppGitRepository.SaveXsd(xsdMemoryStream, xsdFileNameWithExtension);
         await altinnAppGitRepository.SaveJsonSchema(serializedJsonContent, schemaFileName);
@@ -708,28 +658,18 @@ public class SchemaModelService : ISchemaModelService
 
     private async Task<string> GenerateCSharpClasses(
         AltinnAppGitRepository altinnAppGitRepository,
-        ModelMetadata modelMetadata
+        JsonSchema jsonSchema,
+        string jsonSchemaText
     )
     {
         ApplicationMetadata applicationMetadata = await altinnAppGitRepository.GetApplicationMetadata();
         AltinnStudioSettings altinnStudioSettings = await altinnAppGitRepository.GetAltinnStudioSettings();
 
-        return CreateCSharpClasses(modelMetadata, applicationMetadata, altinnStudioSettings.UseNullableReferenceTypes);
-    }
-
-    private string CreateCSharpClasses(
-        ModelMetadata modelMetadata,
-        ApplicationMetadata applicationMetadata,
-        bool useNullableReferenceTypes
-    )
-    {
-        string csharpModelName = modelMetadata.GetRootElement().TypeName;
-        bool separateNamespace = NamespaceNeedsToBeSeparated(applicationMetadata, csharpModelName);
-
-        return _modelMetadataToCsharpConverter.CreateModelFromMetadata(
-            modelMetadata,
-            separateNamespace,
-            useNullableReferenceTypes
+        return _appDataModelGenerator.GenerateCsharpClasses(
+            jsonSchema,
+            jsonSchemaText,
+            DataModelClassRef.AppDataTypes(applicationMetadata),
+            altinnStudioSettings.UseNullableReferenceTypes
         );
     }
 
@@ -748,7 +688,12 @@ public class SchemaModelService : ISchemaModelService
                 altinnAppGitRepository.Developer
             )
         );
-        UpdateApplicationWithAppLogicModel(application, schemaFileName, csharpModelName, isV9OrNewer);
+        UpdateApplicationWithAppLogicModel(
+            application,
+            schemaFileName,
+            DataModelClassRef.For(application, csharpModelName),
+            isV9OrNewer
+        );
 
         await altinnAppGitRepository.SaveApplicationMetadata(application);
     }
@@ -759,17 +704,15 @@ public class SchemaModelService : ISchemaModelService
     /// </summary>
     /// <param name="application">The <see cref="Application"/> object to be updated.</param>
     /// <param name="dataTypeId">The id of the datatype to bed added.</param>
-    /// <param name="csharpModelName">The name of the C# class of the data type.</param>
+    /// <param name="classRef">The class reference of the C# class of the data type.</param>
     /// <param name="isV9OrNewer">Whether the app uses the v9 app backend or newer.</param>
-    private void UpdateApplicationWithAppLogicModel(
+    private static void UpdateApplicationWithAppLogicModel(
         ApplicationMetadata application,
         string dataTypeId,
-        string csharpModelName,
+        string classRef,
         bool isV9OrNewer
     )
     {
-        string classRef = GetFullTypeName(application, csharpModelName);
-
         if (application.DataTypes == null)
         {
             application.DataTypes = new List<DataType>();
@@ -782,17 +725,15 @@ public class SchemaModelService : ISchemaModelService
             logicElement = new DataType
             {
                 Id = dataTypeId,
-                AllowedContentTypes = new List<string>() { "application/xml" },
-                MaxCount = 1,
-                MinCount = 1,
-                AppLogic = new ApplicationLogic { AutoCreate = true, ClassRef = classRef },
+                AllowedContentTypes = new List<string>() { AppDataTypeDefaults.ContentType },
+                MaxCount = AppDataTypeDefaults.MaxCount,
+                MinCount = AppDataTypeDefaults.MinCount,
+                AppLogic = new ApplicationLogic { AutoCreate = AppDataTypeDefaults.AutoCreate, ClassRef = classRef },
             };
             if (!isV9OrNewer)
             {
-                // V8 enables legacy PDF generation when this property is omitted. New apps generate PDFs
-                // with a PDF service task instead.
 #pragma warning disable CS0618 // Required by apps using the v8 runtime
-                logicElement.EnablePdfCreation = false;
+                logicElement.EnablePdfCreation = AppDataTypeDefaults.EnablePdfCreationBeforeV9;
 #pragma warning restore CS0618
             }
             application.DataTypes.Add(logicElement);
@@ -800,25 +741,17 @@ public class SchemaModelService : ISchemaModelService
 
         if (logicElement.AppLogic == null)
         {
-            logicElement.AppLogic = new ApplicationLogic { AutoCreate = true, ClassRef = classRef };
+            logicElement.AppLogic = new ApplicationLogic
+            {
+                AutoCreate = AppDataTypeDefaults.AutoCreate,
+                ClassRef = classRef,
+            };
         }
 
         if (logicElement.AppLogic.ClassRef != classRef)
         {
             logicElement.AppLogic.ClassRef = classRef;
         }
-    }
-
-    private static string SerializeJson(JsonSchema jsonSchema)
-    {
-        return JsonSerializer.Serialize(
-            jsonSchema,
-            new JsonSerializerOptions
-            {
-                Encoder = JavaScriptEncoder.Create(UnicodeRanges.BasicLatin, UnicodeRanges.Latin1Supplement),
-                WriteIndented = true,
-            }
-        );
     }
 
     private static void DeleteRelatedSchemaFiles(
@@ -900,19 +833,6 @@ public class SchemaModelService : ISchemaModelService
             layoutSettings.DefaultDataType = null;
             await altinnAppGitRepository.SaveLayoutSettings(layoutSetName, layoutSettings);
         }
-    }
-
-    private string GetFullTypeName(ApplicationMetadata application, string csharpModelName)
-    {
-        bool separateNamespace = NamespaceNeedsToBeSeparated(application, csharpModelName);
-        return separateNamespace
-            ? $"Altinn.App.Models.{csharpModelName}.{csharpModelName}"
-            : $"Altinn.App.Models.{csharpModelName}";
-    }
-
-    private bool NamespaceNeedsToBeSeparated(ApplicationMetadata application, string csharpModelName)
-    {
-        return application.DataTypes.All(d => d.AppLogic?.ClassRef != $"Altinn.App.Models.{csharpModelName}");
     }
 
     public async Task<DataType> GetModelDataType(string org, string app, string modelId)

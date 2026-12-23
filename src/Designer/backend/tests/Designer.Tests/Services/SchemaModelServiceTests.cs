@@ -683,6 +683,7 @@ public class SchemaModelServiceTests
         {
             Encoder = JavaScriptEncoder.Create(UnicodeRanges.BasicLatin, UnicodeRanges.Latin1Supplement),
             WriteIndented = true,
+            NewLine = "\n",
         };
         return System.Text.Json.JsonSerializer.Serialize(JsonSchemaKeywords.FromText(jsonContent), options);
     }

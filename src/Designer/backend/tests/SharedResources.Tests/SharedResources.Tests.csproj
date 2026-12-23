@@ -16,6 +16,7 @@
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Remove="..\..\..\testdata\Model\CSharp\melding.cs" />
+    <EmbeddedResource Remove="..\..\..\testdata\Model\AppDataModel\**" />
   </ItemGroup>
 
   <ItemGroup>
