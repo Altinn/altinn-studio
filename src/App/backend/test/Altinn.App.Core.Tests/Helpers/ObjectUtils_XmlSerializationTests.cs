@@ -414,6 +414,9 @@ public class ObjectUtils_XmlSerializationTests(ITestOutputHelper _output)
         test.Decimal.Should().Be(default);
     }
 
+    // Cases that depend on the data model's shape run for both the reflection and the source generated wrapper in
+    // Altinn.App.SourceGenerator.Integration.Tests (TestPrepareModelForXmlStorage). These cover the reflection fallbacks.
+
     public class WithInitializer
     {
         public string? Note { get; set; }
@@ -421,30 +424,6 @@ public class ObjectUtils_XmlSerializationTests(ITestOutputHelper _output)
         public string? Status { get; set; } = "new";
 
         public bool ShouldSerializeStatus() => Note is not null;
-
-        public Child? Child { get; set; } = new() { Value = "new" };
-
-        public bool ShouldSerializeChild() => Note is not null;
-    }
-
-    public class Child
-    {
-        public string? Value { get; set; }
-    }
-
-    public class WithSideEffect
-    {
-        [XmlIgnore]
-        public int? Count { get; set; }
-
-        [XmlAttribute("count")]
-        public int CountXmlValue
-        {
-            get => Count ?? default;
-            set => Count = value;
-        }
-
-        public bool ShouldSerializeCountXmlValue() => Count.HasValue;
     }
 
     public class WithoutParameterlessConstructor(string note)
@@ -454,71 +433,10 @@ public class ObjectUtils_XmlSerializationTests(ITestOutputHelper _output)
         public string? Status { get; set; } = "new";
 
         public bool ShouldSerializeStatus() => false;
-    }
 
-    private static T XmlRoundTrip<T>(T model)
-    {
-        var serializer = new XmlSerializer(typeof(T));
-        using var stream = new MemoryStream();
-        serializer.Serialize(stream, model);
-        stream.Seek(0, SeekOrigin.Begin);
-        return (T)serializer.Deserialize(stream)!;
-    }
+        public List<string>? Items { get; set; } = ["new"];
 
-    public static TheoryData<string?> InitializerStatuses =>
-        new()
-        {
-            { "draft" },
-            { null },
-            { "new" },
-        };
-
-    [Theory]
-    [MemberData(nameof(InitializerStatuses))]
-    public void PrepareForStorage_ShouldSerializeFalse_KeepsValueOfNewObject(string? status)
-    {
-        var model = new WithInitializer
-        {
-            Status = status,
-            Child = new() { Value = "edited" },
-        };
-        var roundTripped = XmlRoundTrip(model);
-
-        ObjectUtils.PrepareModelForXmlStorage(model);
-
-        roundTripped.Status.Should().Be("new");
-        roundTripped.Child.Should().BeEquivalentTo(new Child { Value = "new" });
-        model.Should().BeEquivalentTo(roundTripped);
-    }
-
-    [Fact]
-    public void PrepareForStorage_ShouldSerializeTrue_KeepsValue()
-    {
-        var model = new WithInitializer
-        {
-            Note = "note",
-            Status = "draft",
-            Child = new() { Value = "edited" },
-        };
-        var roundTripped = XmlRoundTrip(model);
-
-        ObjectUtils.PrepareModelForXmlStorage(model);
-
-        model.Status.Should().Be("draft");
-        model.Child.Should().BeEquivalentTo(new Child { Value = "edited" });
-        model.Should().BeEquivalentTo(roundTripped);
-    }
-
-    [Fact]
-    public void PrepareForStorage_ShouldSerializeFalse_DoesNotRunSetterWhenValueMatches()
-    {
-        var model = new WithSideEffect();
-        var roundTripped = XmlRoundTrip(model);
-
-        ObjectUtils.PrepareModelForXmlStorage(model);
-
-        roundTripped.Count.Should().BeNull();
-        model.Count.Should().BeNull();
+        public bool ShouldSerializeItems() => false;
     }
 
     [Fact]
@@ -529,95 +447,35 @@ public class ObjectUtils_XmlSerializationTests(ITestOutputHelper _output)
         ObjectUtils.PrepareModelForXmlStorage(model);
 
         model.Status.Should().BeNull();
+        model.Items.Should().BeEmpty();
         model.Note.Should().Be("note");
     }
 
-    public class NullWithInitializers
+    public struct Counter
     {
-        public string? Element { get; set; } = "new";
+        public Counter() => Number = 42;
 
-        [XmlAttribute("attribute")]
-        public string? Attribute { get; set; } = "new";
-
-        public Child? Child { get; set; } = new() { Value = "new" };
-
-        public TextWithInitializer? Text { get; set; } = new();
-
-        public int? NullableInt { get; set; } = 5;
-
-        [XmlElement(IsNullable = true)]
-        public string? Nillable { get; set; } = "new";
-
-        [XmlIgnore]
-        public string? Ignored { get; set; } = "new";
+        public int Number { get; set; }
     }
 
-    public class TextWithInitializer
+    public class WithoutParameterlessConstructorAndStruct(string note)
     {
-        [XmlText]
-        public string? Value { get; set; } = "new";
+        public string Note { get; set; } = note;
 
-        [XmlAttribute("orid")]
-        [BindNever]
-        public string Orid => "30321";
+        public Counter Counter { get; set; } = new();
+
+        public bool ShouldSerializeCounter() => false;
     }
 
     [Fact]
-    public void PrepareForStorage_NullLeftOutOfXml_KeepsValueOfNewObject()
+    public void PrepareForStorage_ShouldSerializeFalse_WithoutParameterlessConstructor_UsesZeroedStruct()
     {
-        var model = new NullWithInitializers
-        {
-            Element = null,
-            Attribute = null,
-            Child = null,
-            Text = new() { Value = null },
-            NullableInt = null,
-            Nillable = null,
-            Ignored = null,
-        };
-        var roundTripped = XmlRoundTrip(model);
+        var model = new WithoutParameterlessConstructorAndStruct("note");
+        model.Counter.Number.Should().Be(42);
 
         ObjectUtils.PrepareModelForXmlStorage(model);
 
-        roundTripped.Element.Should().Be("new");
-        roundTripped.NullableInt.Should().BeNull();
-        roundTripped.Nillable.Should().BeNull();
-        model.Should().BeEquivalentTo(roundTripped, options => options.Excluding(m => m.Ignored));
-        model.Ignored.Should().BeNull();
-    }
-
-    [Theory]
-    [InlineData("")]
-    [InlineData("  ")]
-    public void PrepareForStorage_EmptyXmlText_KeepsValueOfNewObject(string text)
-    {
-        var model = new NullWithInitializers { Text = new() { Value = text } };
-        var roundTripped = XmlRoundTrip(model);
-
-        ObjectUtils.PrepareModelForXmlStorage(model);
-
-        roundTripped.Text!.Value.Should().Be("new");
-        model.Should().BeEquivalentTo(roundTripped, options => options.Excluding(m => m.Ignored));
-    }
-
-    [Fact]
-    public void PrepareForStorage_ValuesInXml_AreKept()
-    {
-        var model = new NullWithInitializers
-        {
-            Element = "edited",
-            Attribute = "edited",
-            Child = new() { Value = "edited" },
-            Text = new() { Value = "edited" },
-            NullableInt = 7,
-            Nillable = "edited",
-        };
-        var roundTripped = XmlRoundTrip(model);
-
-        ObjectUtils.PrepareModelForXmlStorage(model);
-
-        model.Element.Should().Be("edited");
-        model.Should().BeEquivalentTo(roundTripped);
+        model.Counter.Number.Should().Be(0);
     }
 
     [Theory]
@@ -652,63 +510,5 @@ public class ObjectUtils_XmlSerializationTests(ITestOutputHelper _output)
 
         contentType.Should().Be(expectedContentType);
         model.Status.Should().Be(expectedContentType == "application/xml" ? "new" : "draft");
-    }
-
-    public class OmittedStringWithSideEffect
-    {
-        [XmlIgnore]
-        public int SetterCalls { get; private set; }
-
-        private string? _status = "new";
-
-        public string? Status
-        {
-            get => _status;
-            set
-            {
-                SetterCalls++;
-                _status = value;
-            }
-        }
-
-        public bool ShouldSerializeStatus() => false;
-    }
-
-    [Fact]
-    public void PrepareForStorage_OmittedStringWithMatchingValue_DoesNotRunSetter()
-    {
-        var model = new OmittedStringWithSideEffect();
-
-        ObjectUtils.PrepareModelForXmlStorage(model);
-
-        model.Status.Should().Be("new");
-        model.SetterCalls.Should().Be(0);
-    }
-
-    public struct Counter
-    {
-        public Counter() => Number = 42;
-
-        public int Number { get; set; }
-    }
-
-    public class WithoutParameterlessConstructorAndStruct(string note)
-    {
-        public string Note { get; set; } = note;
-
-        public Counter Counter { get; set; } = new();
-
-        public bool ShouldSerializeCounter() => false;
-    }
-
-    [Fact]
-    public void PrepareForStorage_ShouldSerializeFalse_WithoutParameterlessConstructor_UsesZeroedStruct()
-    {
-        var model = new WithoutParameterlessConstructorAndStruct("note");
-        model.Counter.Number.Should().Be(42);
-
-        ObjectUtils.PrepareModelForXmlStorage(model);
-
-        model.Counter.Number.Should().Be(0);
     }
 }

@@ -78,7 +78,10 @@ public static partial class ObjectUtils
     /// to know how it looks when it comes back from storage.
     /// </summary>
     /// <remarks>
-    /// * Recursively initialize all <see cref="List{T}"/> properties on the object that are currently null
+    /// * Initialize all <see cref="List{T}"/> properties that are null, and give a list that `ShouldSerialize{PropertyName}`
+    ///   leaves out the items a new object has in it. A stored list keeps its items, although XmlSerializer reads them
+    ///   into the list a new object has, after any items from an initializer. Adding those items here would also store
+    ///   them, so that each round trip adds them again and serializing the same model would not give the same XML
     /// * Ensure that all string properties with `[XmlTextAttribute]` that are empty or whitespace are set to null
     /// * If a class has `[XmlTextAttribute]` and no value, set the parent property to null (if the other properties has [BindNever] attribute)
     /// * If a property is left out of the XML, set it to the value it has in a new object, because deserialization never
@@ -122,23 +125,7 @@ public static partial class ObjectUtils
             // Property has a generic type that is a subtype of List<>
             if (prop.PropertyType.IsGenericType && prop.PropertyType.GetGenericTypeDefinition() == typeof(List<>))
             {
-                var value = prop.GetValue(model);
-                if (value is null)
-                {
-                    // Initialize IList if it has null value (xml deserialization always retrurn empty list, not null)
-                    prop.SetValue(model, Activator.CreateInstance(prop.PropertyType));
-                }
-                else
-                {
-                    // Recurse into values of a list
-                    foreach (var item in (IList)value)
-                    {
-                        if (item is not null)
-                        {
-                            PrepareModelForXmlStorage(item, depth - 1);
-                        }
-                    }
-                }
+                PrepareListForXmlStorage(model, prop, methodInfos, GetNewInstance, depth);
             }
             else if (prop.GetIndexParameters().Length > 0)
             {
@@ -198,9 +185,72 @@ public static partial class ObjectUtils
     private static partial Regex XmlInvalidCharsRegex();
 
     /// <summary>
+    /// Initializes a null list, and gives a list left out of the XML the items a new object has in it, as reading the
+    /// XML back would. The items of a stored list stay as they are, because they are what is written.
+    /// </summary>
+    private static void PrepareListForXmlStorage(
+        object model,
+        PropertyInfo prop,
+        MethodInfo[] methodInfos,
+        Func<object?> getNewInstance,
+        int depth
+    )
+    {
+        var list = (IList?)prop.GetValue(model);
+        if (list is not null)
+        {
+            foreach (var item in list)
+            {
+                if (item is not null)
+                {
+                    PrepareModelForXmlStorage(item, depth - 1);
+                }
+            }
+        }
+
+        if (!ShouldSerializeReturnsFalse(model, prop, methodInfos))
+        {
+            if (list is null && prop.CanWrite)
+            {
+                // XmlSerializer never reads a list back as null
+                prop.SetValue(model, Activator.CreateInstance(prop.PropertyType));
+            }
+            return;
+        }
+
+        var initialItems = getNewInstance() is { } newInstance ? (IList?)prop.GetValue(newInstance) : null;
+        if (list is null)
+        {
+            if (prop.CanWrite)
+            {
+                prop.SetValue(model, initialItems ?? Activator.CreateInstance(prop.PropertyType));
+            }
+        }
+        else if (
+            initialItems is null ? list.Count > 0 : !list.Cast<object?>().SequenceEqual(initialItems.Cast<object?>())
+        )
+        {
+            list.Clear();
+            foreach (var item in initialItems ?? Array.Empty<object?>())
+            {
+                list.Add(item);
+            }
+        }
+    }
+
+    private static bool ShouldSerializeReturnsFalse(object model, PropertyInfo prop, MethodInfo[] methodInfos)
+    {
+        string methodName = $"ShouldSerialize{prop.Name}";
+
+        var shouldSerializeMethod = methodInfos
+            .Where(m => m.Name == methodName && m.GetParameters().Length == 0 && m.ReturnType == typeof(bool))
+            .SingleElement();
+
+        return shouldSerializeMethod?.Invoke(model, null) is false;
+    }
+
+    /// <summary>
     /// Gives a property that is left out of the XML the value it has in a new object, as reading the XML back would.
-    /// It writes only when the value differs, so a setter with side effects does not run for a property that already
-    /// has that value.
     /// </summary>
     /// <returns>Whether the property is left out of the XML</returns>
     private static bool ResetIfLeftOutOfXml(
@@ -210,25 +260,24 @@ public static partial class ObjectUtils
         Func<object?> getNewInstance
     )
     {
-        string methodName = $"ShouldSerialize{prop.Name}";
-
-        var shouldSerializeMethod = methodInfos
-            .Where(m => m.Name == methodName && m.GetParameters().Length == 0 && m.ReturnType == typeof(bool))
-            .SingleElement();
-
-        if (!prop.CanWrite)
-        {
-            return false;
-        }
-
         var leftOut =
-            shouldSerializeMethod?.Invoke(model, null) is false
+            ShouldSerializeReturnsFalse(model, prop, methodInfos)
             || (prop.GetValue(model) is null && !KeepsNullThroughXml(prop));
-        if (!leftOut)
+        if (!prop.CanWrite || !leftOut)
         {
             return false;
         }
 
+        SetToNewObjectValue(model, prop, getNewInstance);
+        return true;
+    }
+
+    /// <summary>
+    /// Sets the property to the value it has in a new object. It writes only when the value differs, so a setter with
+    /// side effects does not run for a property that already has that value.
+    /// </summary>
+    private static void SetToNewObjectValue(object model, PropertyInfo prop, Func<object?> getNewInstance)
+    {
         var newInstance = getNewInstance();
         var newValue =
             newInstance is not null ? prop.GetValue(newInstance)
@@ -241,8 +290,6 @@ public static partial class ObjectUtils
         {
             prop.SetValue(model, newValue);
         }
-
-        return true;
     }
 
     /// <summary>

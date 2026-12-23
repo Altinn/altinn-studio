@@ -30,6 +30,13 @@
             "appLogic": {
                 "classRef": "Altinn.App.SourceGenerator.Integration.Tests.Models.CalculationTestModel"
             }
+        },
+        {
+            "id": "xmlStorage",
+            "allowedContentTypes": ["application/xml"],
+            "appLogic": {
+                "classRef": "Altinn.App.SourceGenerator.Integration.Tests.Models.XmlStorage"
+            }
         }
     ],
     "partyTypesAllowed": {}

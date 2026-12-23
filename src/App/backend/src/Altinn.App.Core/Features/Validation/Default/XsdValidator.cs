@@ -105,7 +105,7 @@ internal sealed class XsdValidator : IValidator
             var formDataCopy = formData.Copy();
             formDataCopy.RemoveAltinnRowIds();
 
-            var serializedFormData = _modelSerializationService.SerializeToXml(formDataCopy.BackingData<object>());
+            var serializedFormData = _modelSerializationService.SerializeToXml(formDataCopy);
             var parsedSchema = new XmlSchemaSet { XmlResolver = null };
             var xsdReaderSettings = new XmlReaderSettings
             {
