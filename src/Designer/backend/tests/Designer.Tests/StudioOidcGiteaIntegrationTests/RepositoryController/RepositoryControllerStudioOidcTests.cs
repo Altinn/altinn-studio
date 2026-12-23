@@ -76,37 +76,6 @@ public class RepositoryControllerStudioOidcTests
 
     [Theory]
     [InlineData(GiteaConstants.TestOrgUsername)]
-    public async Task Commit_AndPush_Separate_ShouldBeAsExpected(string org)
-    {
-        string targetRepo = TestDataHelper.GenerateTestRepoName("-oidc");
-        await CreateAppUsingDesigner(org, targetRepo);
-
-        await File.WriteAllTextAsync($"{CreatedFolderPath}/test3.txt", "I am a new file");
-        using var commitContent = new StringContent(
-            GetCommitInfoJson("test commit", org, targetRepo),
-            Encoding.UTF8,
-            MediaTypeNames.Application.Json
-        );
-        using HttpResponseMessage commitResponse = await HttpClient.PostAsync(
-            $"designer/api/repos/repo/{org}/{targetRepo}/commit",
-            commitContent
-        );
-        Assert.Equal(HttpStatusCode.OK, commitResponse.StatusCode);
-
-        using HttpResponseMessage pushResponse = await HttpClient.PostAsync(
-            $"designer/api/repos/repo/{org}/{targetRepo}/push",
-            null
-        );
-        Assert.Equal(HttpStatusCode.OK, pushResponse.StatusCode);
-
-        var giteaFileResponse2 = await _giteaRetryPolicy.ExecuteAsync(async () =>
-            await GiteaFixture.GiteaClient.Value.GetAsync($"repos/{org}/{targetRepo}/contents/test3.txt")
-        );
-        Assert.Equal(HttpStatusCode.OK, giteaFileResponse2.StatusCode);
-    }
-
-    [Theory]
-    [InlineData(GiteaConstants.TestOrgUsername)]
     public async Task Pull_ShouldBeAsExpected(string org)
     {
         string targetRepo = TestDataHelper.GenerateTestRepoName("-oidc");

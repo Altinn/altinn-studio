@@ -227,15 +227,6 @@ public interface IGiteaClient
     Task<List<Team>> GetTeams();
 
     /// <summary>
-    /// Creates a pull request for the repository based on the provided create pull request option.
-    /// </summary>
-    /// <param name="org">Unique identifier of the organization responsible for the repository.</param>
-    /// <param name="repository">The name of repository.</param>
-    /// <param name="createPullRequestOption">The createPullRequestOption.</param>
-    /// <returns></returns>
-    Task<bool> CreatePullRequest(string org, string repository, CreatePullRequestOption createPullRequestOption);
-
-    /// <summary>
     /// Deletes the repository.
     /// </summary>
     /// <param name="org">Unique identifier of the organization responsible for the repository.</param>

@@ -1,3 +1,4 @@
+using System;
 using System.IO;
 using System.Net;
 using System.Net.Http;
@@ -24,50 +25,22 @@ public class StudioCommitsStudioOidcTests : StudioOidcGiteaIntegrationTestsBase<
 
     [Theory]
     [InlineData(GiteaConstants.TestOrgUsername)]
-    public async Task Commit_AndPush_Separate_Should_Push_Studio_Commit(string org)
-    {
-        string targetRepo = TestDataHelper.GenerateTestRepoName("-oidc");
-        await CreateAppUsingDesigner(org, targetRepo);
-
-        await File.WriteAllTextAsync($"{CreatedFolderPath}/test3.txt", "I am a new file");
-        using var commitContent = new StringContent(
-            GetCommitInfoJson("test commit", org, targetRepo),
-            Encoding.UTF8,
-            MediaTypeNames.Application.Json
-        );
-        using HttpResponseMessage commitResponse = await HttpClient.PostAsync(
-            $"designer/api/repos/repo/{org}/{targetRepo}/commit",
-            commitContent
-        );
-        Assert.Equal(HttpStatusCode.OK, commitResponse.StatusCode);
-
-        using HttpResponseMessage pushResponse = await HttpClient.PostAsync(
-            $"designer/api/repos/repo/{org}/{targetRepo}/push",
-            null
-        );
-        Assert.Equal(HttpStatusCode.OK, pushResponse.StatusCode);
-
-        await VerifyLatestCommitIsFromStudio(org, targetRepo, "test commit");
-    }
-
-    [Theory]
-    [InlineData(GiteaConstants.TestOrgUsername)]
     public async Task CommitAndPush_WithACommitThatWasNotPushed_PushesIt(string org)
     {
         string targetRepo = TestDataHelper.GenerateTestRepoName("-oidc");
         await CreateAppUsingDesigner(org, targetRepo);
 
         await File.WriteAllTextAsync($"{CreatedFolderPath}/test.txt", "I am a new file");
-        using var commitContent = new StringContent(
-            GetCommitInfoJson("unpushed commit", org, targetRepo),
-            Encoding.UTF8,
-            MediaTypeNames.Application.Json
-        );
-        using HttpResponseMessage commitResponse = await HttpClient.PostAsync(
-            $"designer/api/repos/repo/{org}/{targetRepo}/commit",
-            commitContent
-        );
-        Assert.Equal(HttpStatusCode.OK, commitResponse.StatusCode);
+        using (LibGit2Sharp.Repository repo = new(CreatedFolderPath))
+        {
+            LibGit2Sharp.Commands.Stage(repo, "*");
+            LibGit2Sharp.Signature signature = new(
+                "testUser",
+                $"testUser@{General.StudioCommitEmailDomain}",
+                DateTimeOffset.Now
+            );
+            repo.Commit("unpushed commit", signature, signature, new LibGit2Sharp.CommitOptions());
+        }
 
         using var commitAndPushContent = new StringContent(
             GetCommitInfoJson("nothing new", org, targetRepo),

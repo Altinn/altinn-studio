@@ -33,13 +33,6 @@ public interface ISourceControl
     );
 
     /// <summary>
-    /// Returns the local repo location
-    /// </summary>
-    /// <param name="editingContext">The altinn repo editing context</param>
-    /// <returns>The path to the local repository</returns>
-    string FindLocalRepoLocation(AltinnRepoEditingContext editingContext);
-
-    /// <summary>
     /// Add all changes in app repo and push to remote
     /// </summary>
     /// <param name="authenticatedContext">The authenticated altinn repo editing context</param>
@@ -95,20 +88,6 @@ public interface ISourceControl
     List<RepositoryContent> Status(AltinnRepoEditingContext editingContext);
 
     /// <summary>
-    /// List commits
-    /// </summary>
-    /// <param name="editingContext">The altinn repo editing context</param>
-    /// <returns>List of commits</returns>
-    List<Designer.Models.Commit> Log(AltinnRepoEditingContext editingContext);
-
-    /// <summary>
-    /// Gets the latest commit for current user
-    /// </summary>
-    /// <param name="editingContext">The altinn repo editing context</param>
-    /// <returns>The latest commit</returns>
-    Designer.Models.Commit GetLatestCommitForCurrentUser(AltinnRepoEditingContext editingContext);
-
-    /// <summary>
     /// Gives the complete repository status
     /// </summary>
     /// <param name="editingContext">The altinn repo editing context</param>
@@ -130,20 +109,6 @@ public interface ISourceControl
     bool Push(AltinnAuthenticatedRepoEditingContext authenticatedContext);
 
     /// <summary>
-    /// Commit changes for repository
-    /// </summary>
-    /// <param name="commitInfo">Information about the commit</param>
-    /// <param name="editingContext">The altinn repo editing context</param>
-    void Commit(CommitInfo commitInfo, AltinnRepoEditingContext editingContext);
-
-    /// <summary>
-    /// Stages a specific file changed in working repository.
-    /// </summary>
-    /// <param name="editingContext">The altinn repo editing context</param>
-    /// <param name="fileName">the entire file path with filen name</param>
-    void StageChange(AltinnRepoEditingContext editingContext, string fileName);
-
-    /// <summary>
     /// Ensures repository is cloned if not, it clones it.
     /// </summary>
     /// <param name="authenticatedContext">The authenticated altinn repo editing context</param>
@@ -155,15 +120,6 @@ public interface ISourceControl
     /// <param name="editingContext">The altinn repo editing context</param>
     /// <param name="branchName">The name of the branch to create</param>
     Task<RepositoryClient.Model.Branch> CreateBranch(AltinnRepoEditingContext editingContext, string branchName);
-
-    /// <summary>
-    /// Creates a pull request for merging source into target for the provided repository.
-    /// </summary>
-    /// <param name="editingContext">The altinn repo editing context</param>
-    /// <param name="target">The name of the base ref</param>
-    /// <param name="source">The name of the head ref</param>
-    /// <param name="title">The pull request title</param>
-    Task<bool> CreatePullRequest(AltinnRepoEditingContext editingContext, string target, string source, string title);
 
     /// <summary>
     /// Deletes the provided repository. Both local clone and remote repo.

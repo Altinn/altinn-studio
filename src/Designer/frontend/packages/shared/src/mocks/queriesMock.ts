@@ -336,9 +336,6 @@ export const queriesMock: ServicesContextProps = {
   createOrgCodeList: vi.fn().mockImplementation(() => Promise.resolve()),
   createOrgTextResources: vi.fn().mockImplementation(() => Promise.resolve()),
   createRelease: vi.fn().mockImplementation(() => Promise.resolve()),
-  createRepoCommit: vi
-    .fn()
-    .mockImplementation(() => Promise.resolve<CreateRepoCommitPayload>(createRepoCommitPayload)),
   deleteAppAttachmentMetadata: vi.fn().mockImplementation(() => Promise.resolve()),
   deleteDataModel: vi.fn().mockImplementation(() => Promise.resolve()),
   deleteDataTypeFromAppMetadata: vi.fn().mockImplementation(() => Promise.resolve()),
@@ -353,7 +350,6 @@ export const queriesMock: ServicesContextProps = {
   generateModels: vi.fn().mockImplementation(() => Promise.resolve()),
   importCodeListFromOrgToApp: vi.fn().mockImplementation(() => Promise.resolve<OptionList>([])),
   publishCodeList: vi.fn().mockImplementation(() => Promise.resolve()),
-  pushRepoChanges: vi.fn().mockImplementation(() => Promise.resolve()),
   resetRepoChanges: vi.fn().mockImplementation(() => Promise.resolve()),
   saveDataModel: vi.fn().mockImplementation(() => Promise.resolve()),
   saveDataModelPrefill: vi.fn().mockImplementation(() => Promise.resolve()),
