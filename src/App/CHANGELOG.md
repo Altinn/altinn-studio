@@ -18,6 +18,10 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 - Breaking: The app's API responses mask the instance owner's national identity number, and those of the people in the process history, after the first six digits, except to the app's service owner. Integrations that read them with a user, organization or system user token need `showFullNationalIdentityNumber: true` in `applicationmetadata.json`, or read them from Storage. ([#22609](https://github.com/Altinn/altinn-studio/issues/22609))
 
+### Fixed
+
+- After going from one instance to another without reloading the page, the app shows the owner and the latest changes of the instance that is open, not of the first one. Only what the page showed was wrong, not what was saved. ([#22766](https://github.com/Altinn/altinn-studio/pull/22766))
+
 ## [9.0.0-preview.20] - 2026-12-22
 
 ### Added

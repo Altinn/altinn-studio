@@ -35,10 +35,8 @@ export function useActiveInstances(partyId: string): UseActiveInstancesResult {
 }
 
 export function useCurrentInstance(): IInstance | undefined {
-  const queryClient = useQueryClient();
-  return queryClient
-    .getQueriesData<IInstance>({ queryKey: instanceQueryKeys.all() })
-    .find(([key, data]) => data && key.length === 2 && typeof key[1] === 'object')?.[1];
+  const selectFromInstanceData = useSelectFromInstanceData();
+  return selectFromInstanceData((instance) => instance);
 }
 
 export interface CachedInstanceQueries {
@@ -122,15 +120,17 @@ export function invalidateInstanceData(client: AppQueryClient) {
 
 export function useOptimisticallyUpdateInstance() {
   const queryClient = useQueryClient();
+  const { instanceOwnerPartyId, instanceGuid } = useInstanceDataQueryArgs();
 
   return (updater: (oldData: IInstance) => IInstance) => {
-    const cached = queryClient.getQueriesData<IInstance>({ queryKey: instanceQueryKeys.all() });
-    const entry = cached.find(([key, data]) => data && key.length === 2 && typeof key[1] === 'object');
-    if (entry) {
-      const [queryKey, oldData] = entry;
-      if (oldData) {
-        queryClient.setQueryData(queryKey, updater(oldData));
-      }
+    if (!instanceOwnerPartyId || !instanceGuid) {
+      return;
+    }
+
+    const queryKey = instanceQueryKeys.instance({ instanceOwnerPartyId, instanceGuid });
+    const oldData = queryClient.getQueryData<IInstance>(queryKey);
+    if (oldData) {
+      queryClient.setQueryData(queryKey, updater(oldData));
     }
   };
 }
