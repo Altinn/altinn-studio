@@ -3,11 +3,11 @@
     Id: <instancOwnerPartyId>/<instanceGuid>,
     InstanceOwner: {
       PartyId: 501337,
-      PersonNumber: 01039012345,
+      PersonNumber: 010390*****,
       Party: {
         PartyId: 501337,
         PartyTypeName: Person,
-        SSN: 01039012345,
+        SSN: 010390*****,
         Name: Sophie Salt,
         IsDeleted: false
       }
@@ -58,11 +58,11 @@
     Id: <instancOwnerPartyId>/<instanceGuid>,
     InstanceOwner: {
       PartyId: 501337,
-      PersonNumber: 01039012345,
+      PersonNumber: 010390*****,
       Party: {
         PartyId: 501337,
         PartyTypeName: Person,
-        SSN: 01039012345,
+        SSN: 010390*****,
         Name: Sophie Salt,
         IsDeleted: false
       }

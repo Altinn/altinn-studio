@@ -8791,6 +8791,10 @@
           "status": {
             "$ref": "#/components/schemas/AppStatus"
           },
+          "showFullNationalIdentityNumber": {
+            "type": "boolean",
+            "nullable": true
+          },
           "id": {
             "type": "string"
           },

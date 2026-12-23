@@ -1,4 +1,5 @@
 using Altinn.App.Api.Extensions;
+using Altinn.App.Api.Helpers;
 using Altinn.App.Api.Infrastructure.Filters;
 using Altinn.App.Api.Models;
 using Altinn.App.Core.Features;
@@ -33,6 +34,7 @@ internal class ActionsController : ControllerBase
     private readonly IValidationService _validationService;
     private readonly InstanceDataUnitOfWorkInitializer _instanceDataUnitOfWorkInitializer;
     private readonly IAuthenticationContext _authenticationContext;
+    private readonly NationalIdentityNumberVisibility _nationalIdentityNumberVisibility;
 
     /// <summary>
     /// Create new instance of the <see cref="ActionsController"/> class
@@ -52,6 +54,7 @@ internal class ActionsController : ControllerBase
         _instanceClientWithStorageMetadata = serviceProvider.GetRequiredService<IInstanceClientWithStorageMetadata>();
         _instanceDataUnitOfWorkInitializer = serviceProvider.GetRequiredService<InstanceDataUnitOfWorkInitializer>();
         _authenticationContext = authenticationContext;
+        _nationalIdentityNumberVisibility = serviceProvider.GetRequiredService<NationalIdentityNumberVisibility>();
     }
 
     /// <summary>
@@ -175,7 +178,7 @@ internal class ActionsController : ControllerBase
             return new NotFoundObjectResult(
                 new UserActionResponse()
                 {
-                    Instance = instance,
+                    Instance = _nationalIdentityNumberVisibility.MaskIfRequired(instance),
                     Error = new ActionError()
                     {
                         Code = "ActionNotFound",
@@ -205,7 +208,7 @@ internal class ActionsController : ControllerBase
                 },
                 value: new UserActionResponse()
                 {
-                    Instance = instance,
+                    Instance = _nationalIdentityNumberVisibility.MaskIfRequired(instance),
                     ClientActions = result.ClientActions,
                     Error = result.Error,
                 }
@@ -234,7 +237,7 @@ internal class ActionsController : ControllerBase
         return Ok(
             new UserActionResponse()
             {
-                Instance = instance,
+                Instance = _nationalIdentityNumberVisibility.MaskIfRequired(instance),
                 ClientActions = result.ClientActions,
                 UpdatedDataModels = updatedDataModels,
                 UpdatedValidationIssues = validationIssues,

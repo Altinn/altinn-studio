@@ -10,8 +10,14 @@ import type { Mock } from 'vitest';
 
 import { getApplicationMetadataMock } from 'src/__mocks__/getApplicationMetadataMock';
 import { getDataModelBootstrapMock, getFormBootstrapMock } from 'src/__mocks__/getFormBootstrapMock';
-import { defaultMockDataElementId, getInstanceDataMock } from 'src/__mocks__/getInstanceDataMock';
+import {
+  defaultMockDataElementId,
+  getInstanceDataMock,
+  getInstanceWithProcessMock,
+} from 'src/__mocks__/getInstanceDataMock';
+import { getPartyMock } from 'src/__mocks__/getPartyMock';
 import { defaultDataTypeMock, statelessDataTypeMock } from 'src/__mocks__/getUiConfigMock';
+import { useInstanceDataQuery } from 'src/core/queries/instance';
 import { FormStore } from 'src/features/form/FormContext';
 import { FormProvider } from 'src/features/form/FormProvider';
 import { GlobalFormDataReadersProvider } from 'src/features/formData/FormDataReaders';
@@ -23,6 +29,7 @@ import {
   IDataModelMultiPatchResponse,
 } from 'src/features/formData/types';
 import { useDataModelBindings } from 'src/features/formData/useDataModelBindings';
+import { InstanceInformation } from 'src/layout/InstanceInformation/InstanceInformationComponent';
 import {
   httpResponse,
   makeFormDataMethodProxies,
@@ -682,6 +689,97 @@ describe('FormData', () => {
       await user.click(screen.getByRole('button', { name: 'Unlock myOtherLockId' }));
       await waitFor(() => expect(screen.getByTestId('lockedBy')).toHaveTextContent('undefined'));
       expect(mutations.doPatchMultipleFormData.mock).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('Instance owner after a save', () => {
+    // A save or an action answers with the raw instance, whose owner has no party. The party list masks the number,
+    // so the sender must keep coming from the party the instance was loaded with.
+    const fullSsn = '01017512345';
+    const fullSender = `${fullSsn}-Ola Privatperson`;
+    const savedAt = '2026-12-19T12:00:00.000Z';
+    const savedInstance = () => getInstanceDataMock((instance) => (instance.lastChanged = savedAt));
+
+    function LastChanged() {
+      const lastChanged = useInstanceDataQuery({ select: (instance) => instance.lastChanged }).data;
+      return <div data-testid='lastChanged'>{lastChanged}</div>;
+    }
+
+    function UserActionButton() {
+      const lock = FormStore.data.useLocking('userAction');
+      return (
+        <button
+          onClick={async () => {
+            const { unlock } = await lock();
+            unlock({ instance: savedInstance(), updatedDataModels: {}, updatedValidationIssues: {} });
+          }}
+        >
+          Run user action
+        </button>
+      );
+    }
+
+    async function render() {
+      return statefulRender({
+        renderer: (
+          <>
+            <SimpleWriter
+              path='obj2.prop1'
+              dataType={defaultDataTypeMock}
+            />
+            <UserActionButton />
+            <LastChanged />
+            <InstanceInformation
+              elements={{ dateSent: false, sender: true, receiver: false, referenceNumber: false }}
+            />
+          </>
+        ),
+        queries: {
+          getInstance: async () => {
+            const instance = getInstanceWithProcessMock();
+            instance.instanceOwner.party = getPartyMock({ ssn: fullSsn });
+            return instance;
+          },
+        },
+      });
+    }
+
+    beforeAll(() => {
+      vi.useFakeTimers();
+    });
+
+    afterAll(() => {
+      vi.useRealTimers();
+    });
+
+    it('keeps the sender from the instance after a save', async () => {
+      const user = userEvent.setup({ delay: null });
+      const { mutations } = await render();
+      expect(screen.getByText(fullSender)).toBeInTheDocument();
+
+      await user.type(screen.getByTestId('obj2.prop1'), 'a');
+      act(() => vi.advanceTimersByTime(5000));
+      await waitFor(() => expect(mutations.doPatchMultipleFormData.mock).toHaveBeenCalledTimes(1));
+      const response: IDataModelMultiPatchResponse = {
+        newDataModels: [{ dataElementId: defaultMockDataElementId, data: { obj2: { prop1: 'a' } } }],
+        validationIssues: [],
+        instance: savedInstance(),
+      };
+      mutations.doPatchMultipleFormData.resolve(httpResponse(response));
+      await waitFor(() => expect(screen.getByTestId('lastChanged')).toHaveTextContent(savedAt));
+
+      expect(screen.getByText(fullSender)).toBeInTheDocument();
+    });
+
+    it('keeps the sender from the instance after a user action', async () => {
+      const user = userEvent.setup({ delay: null });
+      await render();
+      expect(screen.getByText(fullSender)).toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: 'Run user action' }));
+      await waitFor(() => expect(screen.getByTestId('lastChanged')).toHaveTextContent(savedAt));
+
+      expect(screen.getByText(fullSender)).toBeInTheDocument();
     });
   });
 

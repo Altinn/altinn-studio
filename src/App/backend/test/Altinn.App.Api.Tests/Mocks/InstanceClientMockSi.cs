@@ -346,26 +346,24 @@ internal sealed class InstanceClientMockSi : IInstanceClient, IInstanceClientWit
         CancellationToken cancellationToken = default
     )
     {
-        string org;
-        string app;
-        Instance instance;
+        string instancePath = GetInstancePath(instanceOwnerPartyId, instanceGuid);
 
-        switch ($"{instanceOwnerPartyId}/{instanceGuid}")
+        if (!File.Exists(instancePath))
         {
-            case "1337/66233fb5-a9f2-45d4-90b1-f6d93ad40713":
-                org = "tdd";
-                app = "endring-av-navn";
-                instance = await GetTestInstance(app, org, instanceOwnerPartyId, instanceGuid);
-                break;
-            default:
-                org = string.Empty;
-                instance = new Instance();
-                break;
+            throw new IOException($"Could not find file for instance on specified path {instancePath}.");
         }
 
-        instance.CompleteConfirmations = [new CompleteConfirmation { StakeholderId = org }];
+        Instance storedInstance = await ReadJsonFile<Instance>(instancePath);
+        storedInstance.CompleteConfirmations =
+        [
+            .. storedInstance.CompleteConfirmations ?? [],
+            new CompleteConfirmation { StakeholderId = storedInstance.Org, ConfirmedOn = DateTime.UtcNow },
+        ];
 
-        return instance;
+        await WriteJsonFile(instancePath, storedInstance);
+        Instance updatedInstance = await GetInstance(storedInstance);
+        _storageMetadata.BumpInstance(updatedInstance);
+        return updatedInstance;
     }
 
     public async Task<Instance> UpdateReadStatus(

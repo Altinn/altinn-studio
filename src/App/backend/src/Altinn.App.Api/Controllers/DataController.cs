@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net;
 using System.Text.Json;
 using Altinn.App.Api.Extensions;
+using Altinn.App.Api.Helpers;
 using Altinn.App.Api.Helpers.Patch;
 using Altinn.App.Api.Helpers.RequestHandling;
 using Altinn.App.Api.Infrastructure.Filters;
@@ -12,7 +13,6 @@ using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Auth;
 using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Helpers.Serialization;
-using Altinn.App.Core.Infrastructure.Clients.Pdf;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.AppModel;
 using Altinn.App.Core.Internal.Data;
@@ -55,6 +55,7 @@ internal class DataController : ControllerBase
     private readonly IDataElementAccessChecker _dataElementAccessChecker;
     private readonly IFormDataReader _formDataReader;
     private readonly IFileService _fileService;
+    private readonly NationalIdentityNumberVisibility _nationalIdentityNumberVisibility;
 
     private const long REQUEST_SIZE_LIMIT = 2000 * 1024 * 1024;
 
@@ -89,6 +90,7 @@ internal class DataController : ControllerBase
         _appImplementationFactory = serviceProvider.GetRequiredService<AppImplementationFactory>();
         _dataElementAccessChecker = serviceProvider.GetRequiredService<IDataElementAccessChecker>();
         _formDataReader = serviceProvider.GetRequiredService<IFormDataReader>();
+        _nationalIdentityNumberVisibility = serviceProvider.GetRequiredService<NationalIdentityNumberVisibility>();
     }
 
     /// <summary>
@@ -397,7 +399,7 @@ internal class DataController : ControllerBase
                 change.DataElement ?? throw new InvalidOperationException("The change was not updated while saving");
             return new DataPostResponse
             {
-                Instance = instance,
+                Instance = _nationalIdentityNumberVisibility.MaskIfRequired(instance),
                 NewDataElementId = Guid.Parse(newDataElement.Id),
                 NewDataModels = GetNewDataModels(finalChanges),
                 ValidationIssues = validationIssues,
@@ -716,7 +718,9 @@ internal class DataController : ControllerBase
                 return Ok(
                     new DataPatchResponseMultiple()
                     {
-                        Instance = await res.Ok.Instance.WithOnlyAccessibleDataElements(_dataElementAccessChecker),
+                        Instance = _nationalIdentityNumberVisibility.MaskIfRequired(
+                            await res.Ok.Instance.WithOnlyAccessibleDataElements(_dataElementAccessChecker)
+                        ),
                         NewDataModels = GetNewDataModels(res.Ok.FormDataChanges),
                         ValidationIssues = res.Ok.ValidationIssues,
                     }
@@ -829,7 +833,7 @@ internal class DataController : ControllerBase
             return Ok(
                 new DataDeleteResponse()
                 {
-                    Instance = instance,
+                    Instance = _nationalIdentityNumberVisibility.MaskIfRequired(instance),
                     ValidationIssues = validationIssues,
                     NewDataModels = GetNewDataModels(changes),
                 }
@@ -957,7 +961,7 @@ internal class DataController : ControllerBase
             includeRowId: includeRowId,
             language: language,
             // A PDF preview can be rendered as the service owner, who may change more than the user
-            persistFormData: Request.Cookies.ContainsKey(PdfGeneratorClient.RenderCookieName) ? null : persistFormData
+            persistFormData: HttpContext.IsPdfRender() ? null : persistFormData
         );
 
         // This is likely not required as the instance is already read

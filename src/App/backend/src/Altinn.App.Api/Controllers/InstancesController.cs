@@ -90,6 +90,7 @@ internal class InstancesController : ControllerBase
     private readonly IDataElementAccessChecker _dataElementAccessChecker;
     private readonly ProcessStateEnricher _processStateEnricher;
     private readonly IFileService _fileService;
+    private readonly NationalIdentityNumberVisibility _nationalIdentityNumberVisibility;
     private const long RequestSizeLimit = 2000 * 1024 * 1024;
 
     /// <summary>
@@ -141,6 +142,7 @@ internal class InstancesController : ControllerBase
         _authenticationContext = authenticationContext;
         _dataElementAccessChecker = serviceProvider.GetRequiredService<IDataElementAccessChecker>();
         _processStateEnricher = serviceProvider.GetRequiredService<ProcessStateEnricher>();
+        _nationalIdentityNumberVisibility = serviceProvider.GetRequiredService<NationalIdentityNumberVisibility>();
     }
 
     /// <summary>
@@ -209,7 +211,8 @@ internal class InstancesController : ControllerBase
 
             var dto = InstanceResponse.From(
                 await instance.WithOnlyAccessibleDataElements(_dataElementAccessChecker),
-                instanceOwnerParty
+                instanceOwnerParty,
+                _nationalIdentityNumberVisibility
             );
 
             return Ok(dto);
@@ -303,7 +306,8 @@ internal class InstancesController : ControllerBase
             var dto = EnrichedInstanceResponse.From(
                 await instance.WithOnlyAccessibleDataElements(_dataElementAccessChecker),
                 await instanceOwnerPartyTask,
-                await processStateTask
+                await processStateTask,
+                _nationalIdentityNumberVisibility
             );
 
             return Ok(dto);
@@ -592,7 +596,8 @@ internal class InstancesController : ControllerBase
 
         var dto = InstanceResponse.From(
             await instance.WithOnlyAccessibleDataElements(_dataElementAccessChecker),
-            party
+            party,
+            _nationalIdentityNumberVisibility
         );
 
         return Created(url, dto);
@@ -940,7 +945,7 @@ internal class InstancesController : ControllerBase
         SelfLinkHelper.SetInstanceAppSelfLinks(instance, Request);
         string url = instance.SelfLinks.Apps;
 
-        var dto = InstanceResponse.From(instance, party);
+        var dto = InstanceResponse.From(instance, party, _nationalIdentityNumberVisibility);
 
         return Created(url, dto);
     }
@@ -1231,7 +1236,7 @@ internal class InstancesController : ControllerBase
             );
             SelfLinkHelper.SetInstanceAppSelfLinks(instance, Request);
 
-            return Ok(instance);
+            return Ok(_nationalIdentityNumberVisibility.MaskIfRequired(instance));
         }
         catch (Exception exception)
         {
@@ -1310,7 +1315,7 @@ internal class InstancesController : ControllerBase
 
             await RegisterEvent("app.instance.substatus.changed", instance);
 
-            return Ok(updatedInstance);
+            return Ok(_nationalIdentityNumberVisibility.MaskIfRequired(updatedInstance));
         }
         catch (Exception exception)
         {
@@ -1361,7 +1366,7 @@ internal class InstancesController : ControllerBase
             );
             SelfLinkHelper.SetInstanceAppSelfLinks(deletedInstance, Request);
 
-            return Ok(deletedInstance);
+            return Ok(_nationalIdentityNumberVisibility.MaskIfRequired(deletedInstance));
         }
         catch (Exception exception)
         {
