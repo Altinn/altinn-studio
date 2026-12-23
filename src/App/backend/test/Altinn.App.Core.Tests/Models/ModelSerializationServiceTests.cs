@@ -1,7 +1,6 @@
 using Altinn.App.Core.Helpers.Serialization;
 using Altinn.App.Core.Internal.AppModel;
 using Altinn.App.Core.Internal.Data;
-using Altinn.App.Tests.Common.Utils;
 using Altinn.Platform.Storage.Interface.Models;
 using Moq;
 
@@ -154,6 +153,18 @@ public class ModelSerializationServiceTests
     }
 
     [Fact]
+    public void SerializeToXml_ThrowsOnWrapperPassedAsModel()
+    {
+        var dataType = CreateDataType(["application/xml"]);
+        object wrapper = FormDataWrapperFactory.Create(new TestDataModel(), dataType, null);
+
+        var exception = Assert.Throws<ArgumentException>(() => _sut.SerializeToXml(wrapper));
+
+        Assert.Equal("model", exception.ParamName);
+        Assert.Contains(nameof(IFormDataWrapper), exception.Message);
+    }
+
+    [Fact]
     public void SerializeToStorage_MultipleAllowedContentTypes_PicksTheFirstOne()
     {
         // Arrange
@@ -173,7 +184,7 @@ public class ModelSerializationServiceTests
     {
         // Arrange
         var testObject = new TestDataModel { Name = "Test", Value = 42 };
-        var data = _sut.SerializeModelToXml(testObject);
+        var data = _sut.SerializeToXml(testObject);
 
         var mismatchingDataType = new DataType()
         {
@@ -217,7 +228,7 @@ public class ModelSerializationServiceTests
     {
         // Arrange
         var testObject = new TestDataModel { Name = "Test", Value = 42 };
-        var data = _sut.SerializeModelToXml(testObject);
+        var data = _sut.SerializeToXml(testObject);
 
         var dataType = CreateDataType(["application/xml", "application/json"]);
         var dataElement = new DataElement() { ContentType = "application/xml" };

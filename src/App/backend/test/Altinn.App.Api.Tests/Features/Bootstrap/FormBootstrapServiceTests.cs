@@ -22,7 +22,6 @@ using Altinn.App.Core.Internal.Validation;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Calculation;
 using Altinn.App.Core.Models.Validation;
-using Altinn.App.Tests.Common.Utils;
 using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.AspNetCore.Http;
@@ -1433,7 +1432,7 @@ public class FormBootstrapServiceTests
                     It.IsAny<CancellationToken>()
                 )
             )
-            .ReturnsAsync(new ModelSerializationService(_appModel).SerializeModelToXml(new DummyModel()).ToArray());
+            .ReturnsAsync(new ModelSerializationService(_appModel).SerializeToXml(new DummyModel()).ToArray());
         _appOptionsFileHandler
             .Setup(x => x.ReadOptionsFromFile(It.IsAny<string>()))
             .ReturnsAsync((List<AppOption>?)null);

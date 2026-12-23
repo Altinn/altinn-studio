@@ -16,10 +16,6 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - Saving a list or array of texts that contains characters XML cannot hold no longer fails. The characters are replaced with �, as they already were in single texts. ([#22722](https://github.com/Altinn/altinn-studio/issues/22722))
 - After going from one instance to another without reloading the page, the app shows the owner and the latest changes of the instance that is open, not of the first one. Only what the page showed was wrong, not what was saved. ([#22766](https://github.com/Altinn/altinn-studio/pull/22766))
 
-### Removed
-
-- Breaking: `ModelSerializationService.SerializeToXml(object)` is removed, so that all XML is prepared through the data model's `IFormDataWrapper`. Use `SerializeToStorage(model, dataType, dataElement)`, or `SerializeToXml(IFormDataWrapper)` when you have the form data wrapper. ([#22722](https://github.com/Altinn/altinn-studio/issues/22722))
-
 ## [9.0.0-preview.20] - 2026-12-22
 
 ### Added
