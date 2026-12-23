@@ -210,6 +210,30 @@ public class AltinnAppGitRepositoryTests : IDisposable
         return Task.CompletedTask;
     }
 
+    [Theory]
+    [InlineData("README.md")]
+    [InlineData(".json")]
+    [InlineData("Notes.JSON")]
+    public async Task GetLayoutNames_WithOtherFilesInLayoutsFolder_ShouldReturnOnlyJsonLayouts(string otherFileName)
+    {
+        string org = "ttd";
+        string repository = "app-with-options-v9";
+        string developer = "testUser";
+        string layoutSetName = "Task_1";
+        string targetRepository = TestDataHelper.GenerateTestRepoName();
+
+        TargetRepoName = await TestDataHelper.CopyRepositoryForTest(org, repository, developer, targetRepository);
+        AltinnAppGitRepository altinnAppGitRepository = PrepareRepositoryForTest(org, targetRepository, developer);
+        await altinnAppGitRepository.WriteTextByRelativePathAsync(
+            $"App/ui/{layoutSetName}/layouts/{otherFileName}",
+            "{}"
+        );
+
+        string[] layoutNames = altinnAppGitRepository.GetLayoutNames(layoutSetName);
+
+        Assert.Equal(["Side1", "Side2"], layoutNames.Order());
+    }
+
     [Fact]
     public async Task GetLayoutNames_DuringLayoutWrite_ShouldReturnOnlyLayouts()
     {
