@@ -1,7 +1,7 @@
+using Altinn.App.Api.Extensions;
 using Altinn.App.Core.Extensions;
 using Altinn.App.Core.Features.Auth;
 using Altinn.App.Core.Helpers;
-using Altinn.App.Core.Infrastructure.Clients.Pdf;
 using Altinn.App.Core.Internal.App;
 using Altinn.Platform.Storage.Interface.Models;
 
@@ -44,12 +44,7 @@ internal sealed class NationalIdentityNumberVisibility
             return true;
         }
 
-        HttpContext httpContext =
-            _httpContextAccessor.HttpContext
-            ?? throw new InvalidOperationException(
-                "The national identity number can only be masked for a response to an HTTP request."
-            );
-        if (httpContext.Request.Cookies.ContainsKey(PdfGeneratorClient.RenderCookieName))
+        if (_httpContextAccessor.HttpContext?.IsPdfRender() is true)
         {
             return false;
         }
