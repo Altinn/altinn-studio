@@ -99,6 +99,11 @@ public static class SourceReaderUtils
                     var (collectionValueProperty, isValueNullable) = UnwrapNullable(
                         collectionTypeSymbol.TypeArguments[0]
                     );
+                    if (collectionValueProperty is IArrayTypeSymbol itemArray && !IsByteArray(itemArray))
+                    {
+                        // The generated copy would share the item arrays with the original
+                        throw ArrayNotSupported(itemArray);
+                    }
                     return new PropertyTypeInfo(
                         PropertyType: collectionValueProperty,
                         IsNullable: isValueNullable,
@@ -110,17 +115,21 @@ public static class SourceReaderUtils
 
                 break;
             // System.Text.Json and XmlSerializer store byte[] as one base64 string, so it is a value, not a list
-            case IArrayTypeSymbol { Rank: 1, ElementType.SpecialType: SpecialType.System_Byte }:
+            case IArrayTypeSymbol arrayTypeSymbol when IsByteArray(arrayTypeSymbol):
                 break;
             case IArrayTypeSymbol arrayTypeSymbol:
                 // The generated code adds and removes rows, which an array cannot do in place
-                throw new NotSupportedException(
-                    $"Array types are not supported, use List<T> instead. Type: {arrayTypeSymbol.ToDisplayString(_format)}"
-                );
+                throw ArrayNotSupported(arrayTypeSymbol);
         }
 
         return new PropertyTypeInfo(unwrappedTypeSymbol, isNullable, null, false, false);
     }
+
+    private static bool IsByteArray(IArrayTypeSymbol arrayTypeSymbol) =>
+        arrayTypeSymbol is { Rank: 1, ElementType.SpecialType: SpecialType.System_Byte };
+
+    private static NotSupportedException ArrayNotSupported(IArrayTypeSymbol arrayTypeSymbol) =>
+        new($"Array types are not supported, use List<T> instead. Type: {arrayTypeSymbol.ToDisplayString(_format)}");
 
     private static INamedTypeSymbol? GetGenericTypeOrInterface(
         INamedTypeSymbol symbol,

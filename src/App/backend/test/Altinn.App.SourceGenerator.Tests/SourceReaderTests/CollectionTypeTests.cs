@@ -62,6 +62,8 @@ public class CollectionTypeTests
     [InlineData("int[]")]
     [InlineData("byte[][]")]
     [InlineData("byte[,]")]
+    [InlineData("System.Collections.Generic.List<int[]>")]
+    [InlineData("System.Collections.Generic.List<string[]?>")]
     public void CreateRootSymbolNode_ThrowsForOtherArrays(string type)
     {
         var source = $$"""
