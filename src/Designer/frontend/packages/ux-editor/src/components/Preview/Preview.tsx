@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import classes from './Preview.module.css';
 import { useStudioEnvironmentParams } from 'app-shared/hooks/useStudioEnvironmentParams';
 import { useTranslation } from 'react-i18next';
@@ -18,7 +18,10 @@ import { usePreviewSessionInstanceQuery } from 'app-shared/hooks/queries/usePrev
 import { useLayoutSetsQuery } from 'app-shared/hooks/queries/useLayoutSetsQuery';
 import { useStartPreviewOver } from 'app-shared/hooks/useStartPreviewOver';
 import { PreviewActions } from './PreviewActions/PreviewActions';
+import { PreviewFormDataDialog } from 'app-shared/components/PreviewFormDataDialog';
+import { usePreviewContext } from 'app-shared/contexts/PreviewContext';
 import useUxEditorParams from '@altinn/ux-editor/hooks/useUxEditorParams';
+import { usePreviewShowsForm } from 'app-shared/hooks/usePreviewParty';
 
 export type PreviewProps = {
   collapsed: boolean;
@@ -30,6 +33,9 @@ export const Preview = ({ collapsed, onCollapseToggle }: PreviewProps) => {
   const { org, app } = useStudioEnvironmentParams();
   const { selectedFormLayoutName } = useAppContext();
   const startPreviewOver = useStartPreviewOver(org, app);
+  const { doReloadPreview } = usePreviewContext();
+  const showsForm = usePreviewShowsForm(org, app);
+  const [editsFormData, setEditsFormData] = useState(false);
   const noPageSelected =
     selectedFormLayoutName === 'default' || selectedFormLayoutName === undefined;
   const showsPreview = !noPageSelected;
@@ -46,10 +52,45 @@ export const Preview = ({ collapsed, onCollapseToggle }: PreviewProps) => {
         toggleTitle={t('ux_editor.close_preview')}
         className={classes.toolbar}
         onCollapseToggle={onCollapseToggle}
-        onStartOver={showsPreview ? startPreviewOver : undefined}
+        // Without a form, preview starts over at the app's start page, where the user may have chosen another party.
+        onStartOver={showsPreview ? (showsForm ? startPreviewOver : doReloadPreview) : undefined}
+        onEditFormData={showsPreview && showsForm ? () => setEditsFormData(true) : undefined}
       />
+      {showsPreview && (
+        <PreviewFormData open={editsFormData} onClose={() => setEditsFormData(false)} />
+      )}
       <PreviewContent noPageSelected={noPageSelected} />
     </div>
+  );
+};
+
+type PreviewFormDataProps = {
+  open: boolean;
+  onClose: () => void;
+};
+
+// The form data of the instance the frame shows, once there is one. The frame loads again to show the saved data.
+const PreviewFormData = ({ open, onClose }: PreviewFormDataProps) => {
+  const { org, app } = useStudioEnvironmentParams();
+  const { layoutSet } = useUxEditorParams();
+  const { doReloadPreview } = usePreviewContext();
+  const { data: session } = usePreviewSessionQuery(org, app);
+  const { data: instance } = usePreviewSessionInstanceQuery(org, app, session?.url, layoutSet);
+  if (!session || !instance) return null;
+
+  return (
+    <PreviewFormDataDialog
+      org={org}
+      app={app}
+      sessionUrl={session.url}
+      instanceId={instance.instanceId}
+      open={open}
+      onClose={onClose}
+      onSaved={() => {
+        onClose();
+        doReloadPreview();
+      }}
+    />
   );
 };
 
@@ -84,6 +125,7 @@ const PreviewFrame = () => {
   const { isPending: isLayoutSetsPending } = useLayoutSetsQuery(org, app);
   const currentLayoutSet = useGetLayoutSetByName({ name: layoutSet, org, app });
   const { data: session, isError: isSessionError } = usePreviewSessionQuery(org, app);
+  const showsForm = usePreviewShowsForm(org, app);
   const { data: instance, isError: isInstanceError } = usePreviewSessionInstanceQuery(
     org,
     app,
@@ -105,7 +147,7 @@ const PreviewFrame = () => {
     );
   }
 
-  if (isLayoutSetsPending || !session || !instance) {
+  if (isLayoutSetsPending || !session || showsForm === undefined || (showsForm && !instance)) {
     return (
       <StudioCenter>
         <StudioSpinner aria-hidden spinnerTitle={t('preview.loading_preview_controller')} />
@@ -114,12 +156,11 @@ const PreviewFrame = () => {
   }
 
   const isSubform = currentLayoutSet?.type === 'subform';
-  const previewURL = previewSessionPage(
-    session.url,
-    instance.instanceId,
-    layoutSet,
-    selectedFormLayoutName,
-  );
+  // A party the app doesn't let start it gets the app's start page, which says so, as in a running app.
+  const previewURL =
+    showsForm && instance
+      ? previewSessionPage(session.url, instance.instanceId, layoutSet, selectedFormLayoutName)
+      : session.url;
 
   return (
     <div className={classes.root}>
