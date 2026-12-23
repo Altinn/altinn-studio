@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Altinn.App.Api" />
+    <PackageReference Include="Altinn.App.Core" />
+  </ItemGroup>
+</Project>
