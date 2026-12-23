@@ -1,3 +1,4 @@
+import expressionSchema from '@app/layout-contract/schemas/json/layout/expression.schema.v1.json';
 import layoutSchema from '@app/layout-contract/schemas/json/layout/layout.schema.v1.json';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { ErrorObject } from 'ajv';
@@ -82,6 +83,12 @@ describe('layout schema compiler with the generated schema', () => {
     ['legacy string binding', { ...input, dataModelBindings: { simpleBinding: 'name' } }, true],
     ['invalid binding', { ...input, dataModelBindings: { simpleBinding: 123 } }, false],
     ['missing binding field', { ...input, dataModelBindings: { simpleBinding: { dataType: 'model' } } }, false],
+    [
+      'null expression properties',
+      { ...input, hidden: null, required: null, readOnly: null, textResourceBindings: { title: null } },
+      true,
+    ],
+    ['null property that is not an expression', { ...input, variant: null }, false],
     ['invalid expression value', { ...input, hidden: 'sometimes' }, false],
     ['invalid text expression', { ...input, textResourceBindings: { title: 123 } }, false],
     ['invalid input option', { ...input, variant: 'future' }, false],
@@ -133,6 +140,31 @@ describe('layout schema compiler with the generated schema', () => {
     expect(errors).toEqual(originalErrors);
     expect(formatErrors(errors)).toEqual(formatErrors(originalErrors));
     expect(errors?.some((error) => error.instancePath === '/rows/0/cells/0/text')).toBe(true);
+  });
+});
+
+describe('expression references', () => {
+  const expressionDefinitions = expressionSchema.definitions as Record<string, JSONSchema7>;
+  // The types the layout schema refers to, and object, which takes no null.
+  const expressionTypes = ['string', 'boolean', 'number', 'object'];
+
+  it.each(expressionTypes)('takes null for %s exactly where the expression schema does', (type) => {
+    const takesNull = !!expressionDefinitions[type].anyOf?.some(
+      (option) => typeof option === 'object' && option.type === 'null',
+    );
+    const customSchema: JSONSchema7 = {
+      $ref: componentPointer,
+      definitions: {
+        AnyComponent: {
+          type: 'object',
+          properties: { field: { $ref: `expression.schema.v1.json#/definitions/${type}` } },
+        },
+      },
+    };
+
+    const errors = makeValidate(customSchema)(componentPointer, { field: null });
+
+    expect(errors === undefined).toBe(takesNull);
   });
 });
 
