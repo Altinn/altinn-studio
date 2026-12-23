@@ -73,7 +73,7 @@ public class CollectionTypeTests
 
         var compilation = CreateCompilation(source);
 
-        var exception = Assert.Throws<NotSupportedException>(() =>
+        var exception = Assert.Throws<ModelNotSupportedException>(() =>
             FormDataWrapperUtils.CreateRootSymbolNode("TestClass", compilation, [])
         );
         Assert.Contains("Array types are not supported", exception.Message);

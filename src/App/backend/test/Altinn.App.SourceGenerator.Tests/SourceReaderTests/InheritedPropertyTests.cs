@@ -96,7 +96,7 @@ public class InheritedPropertyTests
             public class TestClass : Parent { }
             """;
 
-        var exception = Assert.Throws<NotSupportedException>(() => DescribeProperties(source));
+        var exception = Assert.Throws<ModelNotSupportedException>(() => DescribeProperties(source));
 
         Assert.EndsWith("Property: Parent.Code", exception.Message);
     }

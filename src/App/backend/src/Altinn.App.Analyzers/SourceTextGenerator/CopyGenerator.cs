@@ -117,7 +117,7 @@ internal static class CopyGenerator
 
                     foreach (var item in list)
                     {
-                        result.Add({{(node.IsJsonValueType ? "item" : "CopyRecursive(item)")}});
+                        result.Add({{CopyListItem(node)}});
                     }
 
                     return result;
@@ -126,4 +126,13 @@ internal static class CopyGenerator
             """
         );
     }
+
+    private static string CopyListItem(ModelPathNode node) =>
+        node switch
+        {
+            // An array can change in place, so the copy gets its own, as for a byte[] property
+            { Properties.Count: 0, TypeName: "byte[]" } => "(byte[])item?.Clone()!",
+            { IsJsonValueType: true } => "item",
+            _ => "CopyRecursive(item)",
+        };
 }

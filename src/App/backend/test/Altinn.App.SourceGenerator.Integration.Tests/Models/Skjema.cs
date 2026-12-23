@@ -30,6 +30,9 @@ public class Skjema
 
     [JsonPropertyName("vedlegg")]
     public byte[]? Vedlegg { get; set; }
+
+    [JsonPropertyName("vedleggListe")]
+    public List<byte[]?>? VedleggListe { get; set; }
 }
 
 public class SkjemaInnhold

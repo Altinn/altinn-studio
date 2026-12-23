@@ -71,7 +71,9 @@ public class FormDataWrapperAnalyzer : DiagnosticAnalyzer
                 diagnostics.Add(
                     Diagnostic.Create(
                         Diagnostics.FormDataWrapperGenerator.ModelNotSupported,
-                        classLocation,
+                        // On the property, where #pragma can suppress it, or else on the model in applicationmetadata.json
+                        (e as ModelNotSupportedException)?.Location
+                            ?? classLocation,
                         classFullName,
                         e.Message
                     )

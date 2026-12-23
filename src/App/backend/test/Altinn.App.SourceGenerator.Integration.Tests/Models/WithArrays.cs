@@ -7,5 +7,8 @@ public class WithArrays
 {
     public string? Note { get; set; }
 
+    // This model has no generated wrapper on purpose
+#pragma warning disable ALTINNAPP0003
     public string[]? Tags { get; set; }
+#pragma warning restore ALTINNAPP0003
 }

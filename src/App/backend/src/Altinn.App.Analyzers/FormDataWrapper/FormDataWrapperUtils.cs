@@ -181,8 +181,9 @@ public static class FormDataWrapperUtils
             // The generated Get, Set and RemoveField read and assign the property outside an object initializer
             if (property.SetMethod is { IsInitOnly: true } || HasInaccessibleAccessor(property, compilation))
             {
-                throw new NotSupportedException(
-                    $"Properties with an init or non-public accessor are not supported. Property: {property.ToDisplayString()}"
+                throw new ModelNotSupportedException(
+                    $"Properties with an init or non-public accessor are not supported. Property: {property.ToDisplayString()}",
+                    property
                 );
             }
             SourceReaderUtils.PropertyTypeInfo propertyTypeInfo;
@@ -192,7 +193,11 @@ public static class FormDataWrapperUtils
             }
             catch (NotSupportedException e)
             {
-                throw new NotSupportedException($"{e.Message}. Property: {property.ToDisplayString()}", e);
+                throw new ModelNotSupportedException(
+                    $"{e.Message}. Property: {property.ToDisplayString()}",
+                    property,
+                    e
+                );
             }
 
             var cSharpName = property.Name;

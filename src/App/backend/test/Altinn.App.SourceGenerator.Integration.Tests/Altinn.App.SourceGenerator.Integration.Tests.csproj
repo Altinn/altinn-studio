@@ -9,8 +9,6 @@
     <EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
     <CompilerGeneratedFilesOutputPath>gen</CompilerGeneratedFilesOutputPath>
     <IsAltinnApp>true</IsAltinnApp>
-    <!-- Models/WithArrays.cs has no generated wrapper on purpose -->
-    <NoWarn>$(NoWarn);ALTINNAPP0003</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <CompilerVisibleProperty Include="IsAltinnApp" />
