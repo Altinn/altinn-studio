@@ -1351,34 +1351,74 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Calculat
             case "text":
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 4;
+                if (literalIndex != -1 || pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             case "otherText":
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 9;
+                if (literalIndex != -1 || pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             case "decimal":
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 7;
+                if (literalIndex != -1 || pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             case "otherDecimal":
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 12;
+                if (literalIndex != -1 || pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             case "nullableDecimal":
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 15;
+                if (literalIndex != -1 || pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             case "integer":
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 7;
+                if (literalIndex != -1 || pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             case "boolean":
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 7;
+                if (literalIndex != -1 || pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             case "nullableBoolean":
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 15;
+                if (literalIndex != -1 || pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             case "numbers":
                 segment.CopyTo(buffer.Slice(bufferOffset));
@@ -1423,6 +1463,11 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Calculat
                 {
                     // No index to write, but there are more segments in the path
                     // thus the path is not valid
+                    bufferOffset = 0;
+                    return;
+                }
+                if (pathOffset != -1)
+                {
                     bufferOffset = 0;
                     return;
                 }
@@ -1473,6 +1518,11 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Calculat
                     bufferOffset = 0;
                     return;
                 }
+                if (pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             case "texts":
                 segment.CopyTo(buffer.Slice(bufferOffset));
@@ -1517,6 +1567,11 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Calculat
                 {
                     // No index to write, but there are more segments in the path
                     // thus the path is not valid
+                    bufferOffset = 0;
+                    return;
+                }
+                if (pathOffset != -1)
+                {
                     bufferOffset = 0;
                     return;
                 }
@@ -1687,18 +1742,38 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Calculat
             case "decimal":
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 7;
+                if (literalIndex != -1 || pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             case "integer":
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 7;
+                if (literalIndex != -1 || pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             case "boolean":
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 7;
+                if (literalIndex != -1 || pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             case "numberDefaultFive":
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 17;
+                if (literalIndex != -1 || pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             default:
                 bufferOffset = 0;
@@ -1724,10 +1799,20 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Calculat
             case "text":
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 4;
+                if (literalIndex != -1 || pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             case "decimal":
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 7;
+                if (literalIndex != -1 || pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             case "nested":
                 segment.CopyTo(buffer.Slice(bufferOffset));
@@ -1767,10 +1852,20 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Calculat
             case "text":
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 4;
+                if (literalIndex != -1 || pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             case "decimal":
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 7;
+                if (literalIndex != -1 || pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             default:
                 bufferOffset = 0;
@@ -1796,18 +1891,38 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Calculat
             case "altinnRowId":
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 11;
+                if (literalIndex != -1 || pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             case "text":
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 4;
+                if (literalIndex != -1 || pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             case "decimal":
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 7;
+                if (literalIndex != -1 || pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             case "total":
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 5;
+                if (literalIndex != -1 || pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             case "children":
                 segment.CopyTo(buffer.Slice(bufferOffset));
@@ -1890,14 +2005,29 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Calculat
             case "altinnRowId":
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 11;
+                if (literalIndex != -1 || pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             case "text":
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 4;
+                if (literalIndex != -1 || pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             case "decimal":
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 7;
+                if (literalIndex != -1 || pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             default:
                 bufferOffset = 0;

@@ -10,9 +10,15 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ## [Unreleased]
 
+### Added
+
+- Data models with array properties, such as `string[]`, `int[]` or arrays of objects, get a generated form data wrapper and work like `List<T>` properties. Adding and removing rows in an array works. Arrays of arrays and multi-dimensional arrays still get the warning `ALTINNAPP0003`.
+
 ### Fixed
 
 - After going from one instance to another without reloading the page, the app shows the owner and the latest changes of the instance that is open, not of the first one. Only what the page showed was wrong, not what was saved. ([#22766](https://github.com/Altinn/altinn-studio/pull/22766))
+- A data model with a property the generated form data wrapper cannot handle, such as an array of arrays, still gets a generated wrapper, and so do the app's other data models. The new warning `ALTINNAPP0003` names the property. Copies of the data keep its value, but reading, setting or removing data at a path into it throws `NotSupportedException`.
+- When the form data wrapper generator fails for a data model, the new warning `ALTINNAPP0004` names the model, which is read through reflection. Before, the generated wrappers of all the app's data models were lost.
 
 ## [9.0.0-preview.20] - 2026-12-22
 

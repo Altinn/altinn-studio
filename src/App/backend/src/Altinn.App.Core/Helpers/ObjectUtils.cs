@@ -26,9 +26,11 @@ public static partial class ObjectUtils
             );
         }
 
-        if (type.Namespace?.StartsWith("System", StringComparison.Ordinal) == true)
+        if (type.IsArray || type.Namespace?.StartsWith("System", StringComparison.Ordinal) == true)
         {
-            return; // System.DateTime.Now causes infinite recursion, and we shuldn't recurse into system types anyway.
+            // System.DateTime.Now causes infinite recursion, and we shuldn't recurse into system types anyway.
+            // An array's SyncRoot is the array itself, and the rows of an array are handled as list rows.
+            return;
         }
 
         foreach (var prop in type.GetProperties(BindingFlags.Instance | BindingFlags.Public))
@@ -42,7 +44,7 @@ public static partial class ObjectUtils
                     prop.SetValue(model, Guid.NewGuid());
                 }
             }
-            else if (prop.PropertyType.IsGenericType && prop.PropertyType.GetGenericTypeDefinition() == typeof(List<>))
+            else if (IsListOfRows(prop.PropertyType))
             {
                 var value = prop.GetValue(model);
                 if (value is not null)
@@ -188,6 +190,17 @@ public static partial class ObjectUtils
         }
     }
 
+    /// <summary>
+    /// A <see cref="List{T}"/>, or an array of objects, whose rows can have an AltinnRowId
+    /// </summary>
+    private static bool IsListOfRows(Type type) =>
+        (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(List<>))
+        || (
+            type.IsSZArray
+            && type.GetElementType() is { IsValueType: false } elementType
+            && elementType != typeof(string)
+        );
+
     private static T? SingleElement<T>(this IEnumerable<T> source)
     {
         using var enumerator = source.GetEnumerator();
@@ -214,9 +227,11 @@ public static partial class ObjectUtils
             );
         }
         var type = model.GetType();
-        if (type.Namespace?.StartsWith("System", StringComparison.Ordinal) == true)
+        if (type.IsArray || type.Namespace?.StartsWith("System", StringComparison.Ordinal) == true)
         {
-            return isModified; // System.DateTime.Now causes infinite recursion, and we shuldn't recurse into system types anyway.
+            // System.DateTime.Now causes infinite recursion, and we shuldn't recurse into system types anyway.
+            // An array's SyncRoot is the array itself, and the rows of an array are handled as list rows.
+            return isModified;
         }
 
         foreach (var prop in type.GetProperties())
@@ -228,7 +243,7 @@ public static partial class ObjectUtils
                 prop.SetValue(model, Guid.Empty);
             }
             // Recurse into lists
-            else if (prop.PropertyType.IsGenericType && prop.PropertyType.GetGenericTypeDefinition() == typeof(List<>))
+            else if (IsListOfRows(prop.PropertyType))
             {
                 var value = prop.GetValue(model);
                 if (value is not null)

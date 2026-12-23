@@ -59,7 +59,8 @@ public static class SourceReaderUtils
         bool IsNullable,
         ITypeSymbol? PropertyCollectionType,
         bool IsNullableCollection,
-        bool IsIndexableCollection
+        bool IsIndexableCollection,
+        bool IsArray = false
     )
     {
         public string PropertyTypeString => TypeSymbolToString(PropertyType);
@@ -77,11 +78,17 @@ public static class SourceReaderUtils
         return iCollectionOfT is null || iListOfT is null ? null : new CollectionTypeSymbols(iCollectionOfT, iListOfT);
     }
 
+    /// <summary>
+    /// Reads the type of a property into the tree. When the generated code can't handle the type,
+    /// <c>notSupportedReason</c> says why, so the caller can report it, instead of an exception.
+    /// </summary>
     internal static PropertyTypeInfo GetTypeFromProperty(
         ITypeSymbol propertyTypeSymbol,
-        CollectionTypeSymbols? collectionTypeSymbols
+        CollectionTypeSymbols? collectionTypeSymbols,
+        out string? notSupportedReason
     )
     {
+        notSupportedReason = null;
         var (unwrappedTypeSymbol, isNullable) = UnwrapNullable(propertyTypeSymbol);
 
         switch (unwrappedTypeSymbol)
@@ -99,6 +106,15 @@ public static class SourceReaderUtils
                     var (collectionValueProperty, isValueNullable) = UnwrapNullable(
                         collectionTypeSymbol.TypeArguments[0]
                     );
+                    if (
+                        (collectionValueProperty is IArrayTypeSymbol itemArray && !IsByteArray(itemArray))
+                        || IsCollection(collectionValueProperty, symbols)
+                    )
+                    {
+                        // The model tree has no node for a collection in a collection
+                        notSupportedReason = ArrayNotSupported(unwrappedTypeSymbol);
+                        break;
+                    }
                     return new PropertyTypeInfo(
                         PropertyType: collectionValueProperty,
                         IsNullable: isValueNullable,
@@ -109,17 +125,53 @@ public static class SourceReaderUtils
                 }
 
                 break;
-            case IArrayTypeSymbol arrayTypeSymbol:
-                // Arrays have never been supported in data models.
-                // Just ignore them for now.
-                // return (UnwrapNullable(arrayTypeSymbol.ElementType), arrayTypeSymbol);
-                throw new NotSupportedException(
-                    $"Array types are not supported. Type: {arrayTypeSymbol.ToDisplayString(_format)}"
+            // System.Text.Json and XmlSerializer store byte[] as one base64 string, so it is a value, not a list
+            case IArrayTypeSymbol arrayTypeSymbol when IsByteArray(arrayTypeSymbol):
+                break;
+            // An array is an indexable collection like List<T>. Adding and removing rows replaces it with a new one.
+            case IArrayTypeSymbol { Rank: 1 } arrayTypeSymbol:
+            {
+                var (elementType, isElementNullable) = UnwrapNullable(arrayTypeSymbol.ElementType);
+                if (
+                    elementType is IArrayTypeSymbol
+                    || (collectionTypeSymbols is not null && IsCollection(elementType, collectionTypeSymbols))
+                )
+                {
+                    // The model tree has no node for a collection in a collection
+                    notSupportedReason = ArrayNotSupported(arrayTypeSymbol);
+                    break;
+                }
+                return new PropertyTypeInfo(
+                    PropertyType: elementType,
+                    IsNullable: isElementNullable,
+                    PropertyCollectionType: unwrappedTypeSymbol,
+                    IsNullableCollection: isNullable,
+                    IsIndexableCollection: true,
+                    IsArray: true
                 );
+            }
+            case IArrayTypeSymbol arrayTypeSymbol:
+                notSupportedReason = ArrayNotSupported(arrayTypeSymbol);
+                break;
         }
 
         return new PropertyTypeInfo(unwrappedTypeSymbol, isNullable, null, false, false);
     }
+
+    private static bool IsByteArray(IArrayTypeSymbol arrayTypeSymbol) =>
+        arrayTypeSymbol is { Rank: 1, ElementType.SpecialType: SpecialType.System_Byte };
+
+    /// <summary>
+    /// A list or another collection, which the model tree cannot hold as the item of a collection
+    /// </summary>
+    private static bool IsCollection(ITypeSymbol typeSymbol, CollectionTypeSymbols symbols) =>
+        typeSymbol is INamedTypeSymbol namedTypeSymbol
+        && GetGenericTypeOrInterface(namedTypeSymbol, symbols.ICollectionOfT) is not null;
+
+    private static string ArrayNotSupported(ITypeSymbol typeSymbol) =>
+        (
+            $"Multi-dimensional arrays, and arrays or lists in an array or a list, are not supported (a byte[] in a list is). Type: {typeSymbol.ToDisplayString(_format)}"
+        );
 
     private static INamedTypeSymbol? GetGenericTypeOrInterface(
         INamedTypeSymbol symbol,

@@ -116,10 +116,16 @@ public static class FormDataWrapperUtils
         return rootClasses;
     }
 
+    /// <summary>
+    /// Reads the model into a tree of nodes. A property that the generated code cannot handle gets a node that says
+    /// why, and an ALTINNAPP0003 diagnostic in <paramref name="diagnostics"/>, at the property when it is in source,
+    /// or else at <paramref name="classLocation"/>.
+    /// </summary>
     public static ModelPathNode? CreateRootSymbolNode(
         string classFullName,
         Compilation compilation,
-        List<Diagnostic> diagnostics
+        List<Diagnostic> diagnostics,
+        Location? classLocation = null
     )
     {
         var rootSymbol = compilation.GetBestTypeByMetadataName(classFullName);
@@ -128,48 +134,95 @@ public static class FormDataWrapperUtils
             return null;
         }
 
-        var collectionTypeSymbols = SourceReaderUtils.GetCollectionTypeSymbols(compilation);
-        var propertyTypeInfo = SourceReaderUtils.GetTypeFromProperty(rootSymbol, collectionTypeSymbols);
+        var context = new ReadContext(
+            compilation,
+            diagnostics,
+            classLocation ?? Location.None,
+            SourceReaderUtils.GetCollectionTypeSymbols(compilation)
+        );
+        var propertyTypeInfo = SourceReaderUtils.GetTypeFromProperty(rootSymbol, context.CollectionTypeSymbols, out _);
 
         return new ModelPathNode(
             "",
             "",
             propertyTypeInfo.PropertyTypeString,
             propertyTypeInfo.IsNullable,
-            GetNodeProperties(rootSymbol, compilation, diagnostics, collectionTypeSymbols, depth: 1)
+            GetNodeProperties(rootSymbol, context, depth: 1)
         );
     }
 
-    private static ModelPathNode[]? GetNodeProperties(
-        ITypeSymbol typeSymbol,
+    private sealed class ReadContext(
         Compilation compilation,
         List<Diagnostic> diagnostics,
-        SourceReaderUtils.CollectionTypeSymbols? collectionTypeSymbols,
-        int depth
+        Location classLocation,
+        SourceReaderUtils.CollectionTypeSymbols? collectionTypeSymbols
     )
     {
-        if (typeSymbol is not INamedTypeSymbol namedTypeSymbol)
-        {
-            return null;
-        }
+        public Compilation Compilation { get; } = compilation;
+        public List<Diagnostic> Diagnostics { get; } = diagnostics;
+        public Location ClassLocation { get; } = classLocation;
+        public SourceReaderUtils.CollectionTypeSymbols? CollectionTypeSymbols { get; } = collectionTypeSymbols;
 
-        // If this is a JSON value type, we do not want to explore its properties
-        if (IsJsonValueType(namedTypeSymbol.ContainingNamespace?.ToDisplayString(), namedTypeSymbol.Name))
-        {
-            return null;
-        }
+        /// <summary>
+        /// The types from the root to the one being read
+        /// </summary>
+        public HashSet<ITypeSymbol> TypesOnPath { get; } = new(SymbolEqualityComparer.Default);
 
-        // Reading a type that contains itself would not end, and the stack overflow takes the compiler down with it.
-        // The type need not repeat on the way: a generic one can come back with a larger type argument each time.
-        if (depth > MaxDepth)
+        /// <summary>
+        /// The diagnostics already reported for each property, so that a type used in several places gets one
+        /// </summary>
+        private readonly HashSet<(string, ISymbol)> _reported = new(new ReportedComparer());
+
+        /// <summary>
+        /// Adds a diagnostic for a property, once for each property and descriptor. It is shown on the property, where
+        /// #pragma can suppress it, or else on the model in applicationmetadata.json. The descriptor gives the
+        /// severity, so a diagnostic need not be a warning.
+        /// </summary>
+        public void Report(DiagnosticDescriptor descriptor, IPropertySymbol property, params object?[] messageArgs)
         {
-            throw new NotSupportedException(
-                $"Types nested more than {MaxDepth} levels deep are not supported, as when a type contains itself. Type: {SourceReaderUtils.TypeSymbolToString(namedTypeSymbol.OriginalDefinition)}"
+            if (!_reported.Add((descriptor.Id, property.OriginalDefinition)))
+            {
+                return;
+            }
+            Diagnostics.Add(
+                Diagnostic.Create(
+                    descriptor,
+                    property.Locations.FirstOrDefault(l => l.IsInSource) ?? ClassLocation,
+                    messageArgs
+                )
             );
         }
 
+        private sealed class ReportedComparer : IEqualityComparer<(string, ISymbol)>
+        {
+            public bool Equals((string, ISymbol) x, (string, ISymbol) y) =>
+                x.Item1 == y.Item1 && SymbolEqualityComparer.Default.Equals(x.Item2, y.Item2);
+
+            public int GetHashCode((string, ISymbol) obj) =>
+                StringComparer.Ordinal.GetHashCode(obj.Item1) ^ SymbolEqualityComparer.Default.GetHashCode(obj.Item2);
+        }
+    }
+
+    /// <summary>
+    /// A type whose properties are read into the tree: not a value in JSON, such as a string or an enum
+    /// </summary>
+    private static bool HasNodeProperties(ITypeSymbol typeSymbol) =>
+        typeSymbol is INamedTypeSymbol namedTypeSymbol
+        && namedTypeSymbol.TypeKind != TypeKind.Enum
+        && !IsJsonValueType(namedTypeSymbol.ContainingNamespace?.ToDisplayString(), namedTypeSymbol.Name);
+
+    private static ModelPathNode[]? GetNodeProperties(ITypeSymbol typeSymbol, ReadContext context, int depth)
+    {
+        if (!HasNodeProperties(typeSymbol))
+        {
+            return null;
+        }
+        var namedTypeSymbol = (INamedTypeSymbol)typeSymbol;
+        var compilation = context.Compilation;
+
         var canBeCreated = CanBeCreated(namedTypeSymbol, compilation);
         var nodeProperties = new List<ModelPathNode>();
+        context.TypesOnPath.Add(namedTypeSymbol);
         foreach (var property in GetPropertiesIncludingInherited(namedTypeSymbol, compilation))
         {
             if (PropertyShouldBeSkipped(property, compilation))
@@ -178,14 +231,52 @@ public static class FormDataWrapperUtils
                 continue;
             }
 
-            // The generated Get, Set and RemoveField read and assign the property outside an object initializer
-            if (property.SetMethod is { IsInitOnly: true } || HasInaccessibleAccessor(property, compilation))
+            // The generated Get, Set and RemoveField read and assign the property outside an object initializer, which
+            // these accessors do not allow
+            if (HasInaccessibleAccessor(property, compilation))
             {
-                throw new NotSupportedException(
-                    $"Properties with an init or non-public accessor are not supported. Property: {property.ToDisplayString()}"
+                nodeProperties.Add(
+                    NotSupported(property, "Properties with a non-public accessor are not supported", context)
                 );
+                continue;
             }
-            var propertyTypeInfo = SourceReaderUtils.GetTypeFromProperty(property.Type, collectionTypeSymbols);
+            if (property.SetMethod is { IsInitOnly: true })
+            {
+                nodeProperties.Add(
+                    NotSupported(property, "Properties with an init accessor are not supported", context)
+                );
+                continue;
+            }
+            var propertyTypeInfo = SourceReaderUtils.GetTypeFromProperty(
+                property.Type,
+                context.CollectionTypeSymbols,
+                out var notSupportedReason
+            );
+            if (notSupportedReason is not null)
+            {
+                nodeProperties.Add(NotSupported(property, notSupportedReason, context));
+                continue;
+            }
+
+            if (HasNodeProperties(propertyTypeInfo.PropertyType))
+            {
+                var propertyType = propertyTypeInfo.PropertyType;
+                // The generic definition, as the name of a type argument that grows on each level can be long
+                var type = SourceReaderUtils.TypeSymbolToString(propertyType.OriginalDefinition);
+                // Reading a type that contains itself would not end, and the stack overflow takes the compiler down
+                // with it. A generic type can also come back with a larger type argument on each level.
+                var reason =
+                    context.TypesOnPath.Any(typeOnPath => IsOrGrowsFrom(propertyType, typeOnPath))
+                        ? $"Types that contain themselves are not supported. Type: {type}"
+                    : depth >= MaxDepth
+                        ? $"Types nested more than {MaxDepth} levels deep are not supported. Type: {type}"
+                    : null;
+                if (reason is not null)
+                {
+                    nodeProperties.Add(NotSupported(property, reason, context));
+                    continue;
+                }
+            }
 
             var cSharpName = property.Name;
             var jsonName = SourceReaderUtils.GetJsonName(property) ?? cSharpName;
@@ -195,13 +286,7 @@ public static class FormDataWrapperUtils
                 && propertyTypeInfo.PropertyType.IsValueType
                 && !propertyTypeInfo.IsNullable;
 
-            var subProperties = GetNodeProperties(
-                propertyTypeInfo.PropertyType,
-                compilation,
-                diagnostics,
-                collectionTypeSymbols,
-                depth + 1
-            );
+            var subProperties = GetNodeProperties(propertyTypeInfo.PropertyType, context, depth + 1);
 
             nodeProperties.Add(
                 new ModelPathNode(
@@ -216,11 +301,55 @@ public static class FormDataWrapperUtils
                     isNonNullableValueType,
                     hasInitialValue: isNonNullableValueType
                         && canBeCreated
-                        && MayHaveInitialValue(property, namedTypeSymbol)
+                        && MayHaveInitialValue(property, namedTypeSymbol),
+                    isArray: propertyTypeInfo.IsArray
                 )
             );
         }
+        context.TypesOnPath.Remove(namedTypeSymbol);
         return nodeProperties.ToArray();
+    }
+
+    /// <summary>
+    /// <paramref name="type"/> is <paramref name="typeOnPath"/>, or the same generic type with each of the type
+    /// arguments of <paramref name="typeOnPath"/> inside its own, such as <c>Node&lt;List&lt;T&gt;&gt;</c> in
+    /// <c>Node&lt;T&gt;</c>, which would grow on each level
+    /// </summary>
+    private static bool IsOrGrowsFrom(ITypeSymbol type, ITypeSymbol typeOnPath) =>
+        SymbolEqualityComparer.Default.Equals(type, typeOnPath)
+        || (
+            type is INamedTypeSymbol { IsGenericType: true } namedType
+            && typeOnPath is INamedTypeSymbol { IsGenericType: true } namedTypeOnPath
+            && SymbolEqualityComparer.Default.Equals(namedType.OriginalDefinition, namedTypeOnPath.OriginalDefinition)
+            && namedTypeOnPath.TypeArguments.All(argument =>
+                namedType.TypeArguments.Any(ownArgument => Contains(ownArgument, argument))
+            )
+        );
+
+    private static bool Contains(ITypeSymbol type, ITypeSymbol part) =>
+        SymbolEqualityComparer.Default.Equals(type, part)
+        || (type is INamedTypeSymbol namedType && namedType.TypeArguments.Any(argument => Contains(argument, part)))
+        || (type is IArrayTypeSymbol arrayType && Contains(arrayType.ElementType, part));
+
+    /// <summary>
+    /// A node for a property that the generated code does not support, and its ALTINNAPP0003 diagnostic
+    /// </summary>
+    private static ModelPathNode NotSupported(IPropertySymbol property, string reason, ReadContext context)
+    {
+        var propertyName = property.ToDisplayString();
+        context.Report(Diagnostics.FormDataWrapperGenerator.ModelNotSupported, property, propertyName, reason);
+
+        var (type, isNullable) = SourceReaderUtils.UnwrapNullable(property.Type);
+        return ModelPathNode.NotSupported(
+            property.Name,
+            SourceReaderUtils.GetJsonName(property) ?? property.Name,
+            SourceReaderUtils.TypeSymbolToString(type),
+            isNullable,
+            $"{propertyName} is not supported by the generated form data wrapper (ALTINNAPP0003): {reason}",
+            HasInaccessibleAccessor(property, context.Compilation)
+                ? SourceReaderUtils.TypeSymbolToString(property.ContainingType)
+                : null
+        );
     }
 
     /// <summary>

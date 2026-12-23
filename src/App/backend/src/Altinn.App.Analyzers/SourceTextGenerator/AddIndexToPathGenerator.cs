@@ -75,6 +75,17 @@ internal static class AddIndexToPathGenerator
 
         foreach (var child in node.Properties)
         {
+            if (child.IsNotSupported)
+            {
+                builder.Append(
+                    $$"""
+                                case "{{child.JsonName}}":
+                                    {{child.ThrowNotSupported("                ")}};
+
+                    """
+                );
+                continue;
+            }
             builder.Append(
                 $$"""
                             case "{{child.JsonName}}":
@@ -134,7 +145,30 @@ internal static class AddIndexToPathGenerator
                     """
                 );
             }
-            if (!child.IsJsonValueType)
+            if (child.IsJsonValueType)
+            {
+                // A value ends the path: an index on it, or a segment after it, is not in the model
+                builder.Append(
+                    child.ListType is null
+                        ? """
+                                        if (literalIndex != -1 || pathOffset != -1)
+                                        {
+                                            bufferOffset = 0;
+                                            return;
+                                        }
+
+                        """
+                        : """
+                                        if (pathOffset != -1)
+                                        {
+                                            bufferOffset = 0;
+                                            return;
+                                        }
+
+                        """
+                );
+            }
+            else
             {
                 builder.Append(
                     $$"""

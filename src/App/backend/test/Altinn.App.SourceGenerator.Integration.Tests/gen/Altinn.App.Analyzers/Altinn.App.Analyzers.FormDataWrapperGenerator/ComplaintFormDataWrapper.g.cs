@@ -721,6 +721,11 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Complain
             case "reference":
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 9;
+                if (literalIndex != -1 || pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             default:
                 bufferOffset = 0;
@@ -746,14 +751,29 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Complain
             case "role":
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 4;
+                if (literalIndex != -1 || pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             case "altinnRowId":
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 11;
+                if (literalIndex != -1 || pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             case "name":
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 4;
+                if (literalIndex != -1 || pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             case "contact":
                 segment.CopyTo(buffer.Slice(bufferOffset));
@@ -793,6 +813,11 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Complain
             case "email":
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 5;
+                if (literalIndex != -1 || pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             default:
                 bufferOffset = 0;
@@ -818,10 +843,20 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Complain
             case "altinnRowId":
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 11;
+                if (literalIndex != -1 || pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             case "name":
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 4;
+                if (literalIndex != -1 || pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             case "contact":
                 segment.CopyTo(buffer.Slice(bufferOffset));

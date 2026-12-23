@@ -92,6 +92,7 @@ public static class SourceTextGenerator
         builder.Append("    #region AltinnRowIds\n");
         AltinnRowIdsGenerator.Generate(builder, rootNode);
         builder.Append("\n    #endregion AltinnRowIds\n");
+        NotSupportedGenerator.Generate(builder, rootNode);
 
         builder.Append(
             $$"""

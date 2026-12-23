@@ -72,7 +72,7 @@ internal static class SetterGenerator
             );
             builder.Append(
                 $$"""
-                        if (model.Count <= literalIndex)
+                        if (model.{{modelPathNode.CountProperty}} <= literalIndex)
                         {
                             return false;
                         }
@@ -171,7 +171,17 @@ internal static class SetterGenerator
         );
         foreach (var child in modelPathNode.Properties)
         {
-            if (child.ListType != null)
+            if (child.IsNotSupported)
+            {
+                builder.Append(
+                    $$"""
+                                case "{{child.JsonName}}":
+                                    {{child.ThrowNotSupported("                ")}};
+
+                    """
+                );
+            }
+            else if (child.ListType != null)
             {
                 // List property - replace the whole list, or ensure list is created and has elements
                 AppendSetWholeValue(builder, child, child.ListTypeWithNullable, child.IsNullableList);
@@ -269,16 +279,17 @@ internal static class SetterGenerator
         {
             if (child.ListType != null)
             {
-                // Generate list creation helper
-                var ensureCollection = child.IsIndexableList
-                    ? $"model.{child.CSharpName} ??= new();"
-                    : $$"""
-                        if (model.{{child.CSharpName}} is null)
-                                {
-                                    return false;
-                                }
+                // Generate list creation helper. An index is never in a new list, so there is no array to create.
+                var ensureCollection =
+                    child.IsIndexableList && !child.IsArray
+                        ? $"model.{child.CSharpName} ??= new();"
+                        : $$"""
+                            if (model.{{child.CSharpName}} is null)
+                                    {
+                                        return false;
+                                    }
 
-                        """;
+                            """;
 
                 builder.Append(
                     $$"""

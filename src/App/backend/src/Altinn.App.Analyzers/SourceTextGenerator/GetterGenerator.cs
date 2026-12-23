@@ -70,7 +70,7 @@ internal static class GetterGenerator
                             return model;
                         }
 
-                        if (model is null || literalIndex < 0 || literalIndex >= model.Count)
+                        if (model is null || literalIndex < 0 || literalIndex >= model.{{modelPathNode.CountProperty}})
                         {
                             return null;
                         }
@@ -111,6 +111,8 @@ internal static class GetterGenerator
             builder.Append(
                 child switch
                 {
+                    { IsNotSupported: true } =>
+                        $"            \"{child.JsonName}\" => {child.ThrowNotSupported("            ")},\n",
                     { ListType: not null } =>
                         $"            \"{child.JsonName}\" => GetRecursive(model.{child.CSharpName}, path, literalIndex, nextOffset),\n",
                     { Properties.Count: 0 } =>

@@ -206,6 +206,141 @@ public class FullTests(ITestOutputHelper output)
         await Verify(RunFormDataWrapper([syntax], applicationMetadata));
     }
 
+    [Fact]
+    public void ModelWithAJaggedArray_GetsAWrapperWhereOnlyThatPropertyIsNotSupported()
+    {
+        var source = """
+            #nullable enable
+            namespace Altinn.App.SourceGenerator.Tests;
+
+            public class Skjema
+            {
+                public string? Navn { get; set; }
+
+                // Stored as one base64 string, so a value like a string
+                public byte[]? Vedlegg { get; set; }
+
+                public Rad? Rad { get; set; }
+            }
+
+            public class Rad
+            {
+                public byte[]? Innhold { get; set; }
+            }
+
+            public class Jagged
+            {
+                public string? Navn { get; set; }
+
+                public string[][]? Tags { get; set; }
+
+                public string? Init { get; init; }
+
+                [System.Text.Json.Serialization.JsonInclude]
+                public Rad? Hidden { get; private set; }
+            }
+            """;
+        var syntax = CSharpSyntaxTree.ParseText(source, path: "models/Models.cs");
+        var applicationMetadata = """
+            {
+                "id": "ttd/source-generator-test",
+                "dataTypes": [
+                    { "id": "array", "appLogic": { "classRef": "Altinn.App.SourceGenerator.Tests.Jagged" } },
+                    { "id": "form", "appLogic": { "classRef": "Altinn.App.SourceGenerator.Tests.Skjema" } }
+                ]
+            }
+            """;
+
+        var runResult = RunFormDataWrapper([syntax], applicationMetadata);
+
+        var result = Assert.Single(runResult.Results);
+        Assert.Null(result.Exception);
+        Assert.Empty(runResult.Diagnostics);
+        Assert.Equal(
+            ["JaggedFormDataWrapper.g.cs", "SkjemaFormDataWrapper.g.cs"],
+            result.GeneratedSources.Select(s => s.HintName).Order()
+        );
+        var skjema = result
+            .GeneratedSources.Single(s => s.HintName == "SkjemaFormDataWrapper.g.cs")
+            .SourceText.ToString();
+        Assert.Contains("\"Vedlegg\" when nextOffset is -1 && literalIndex is -1 => model.Vedlegg,", skjema);
+        Assert.Contains("\"Innhold\" when nextOffset is -1 && literalIndex is -1 => model.Innhold,", skjema);
+        Assert.Contains("Vedlegg = (byte[])data.Vedlegg?.Clone()!,", skjema);
+        Assert.DoesNotContain("NotSupportedException", skjema);
+        var jagged = result
+            .GeneratedSources.Single(s => s.HintName == "JaggedFormDataWrapper.g.cs")
+            .SourceText.ToString();
+        Assert.Contains("\"Navn\" when nextOffset is -1 && literalIndex is -1 => model.Navn,", jagged);
+        Assert.Contains(
+            "\"Tags\" => throw new global::System.NotSupportedException(\n                \"Altinn.App.SourceGenerator.Tests.Jagged.Tags is not supported",
+            jagged
+        );
+        Assert.Contains("Tags = CopyThroughJson(data.Tags)!,", jagged);
+        Assert.Contains("Init = CopyThroughJson(data.Init)!,", jagged);
+        Assert.Contains("_property_Altinn_App_SourceGenerator_Tests_Jagged_Hidden.SetValue(result,", jagged);
+    }
+
+    [Fact]
+    public void Arrays_AreLists()
+    {
+        var source = """
+            #nullable enable
+            using System;
+            using System.Text.Json.Serialization;
+
+            namespace Altinn.App.SourceGenerator.Tests;
+
+            public class Skjema
+            {
+                public string[]? Tags { get; set; }
+
+                public int[]? Tall { get; set; }
+
+                public int?[]? ValgfrieTall { get; set; }
+
+                public Rad?[]? Rader { get; set; }
+            }
+
+            public class Rad
+            {
+                [JsonPropertyName("altinnRowId")]
+                public Guid AltinnRowId { get; set; }
+
+                public string? Navn { get; set; }
+
+                public string[]? Tags { get; set; }
+
+                public Adresse[]? Adresser { get; set; }
+            }
+
+            public class Adresse
+            {
+                public string? Gate { get; set; }
+            }
+            """;
+        var syntax = CSharpSyntaxTree.ParseText(source, path: "models/Models.cs");
+        var applicationMetadata = """
+            {
+                "id": "ttd/source-generator-test",
+                "dataTypes": [
+                    { "id": "form", "appLogic": { "classRef": "Altinn.App.SourceGenerator.Tests.Skjema" } }
+                ]
+            }
+            """;
+
+        // Compiles, and is formatted
+        var runResult = RunFormDataWrapper([syntax], applicationMetadata);
+
+        var result = Assert.Single(runResult.Results);
+        Assert.Null(result.Exception);
+        var code = Assert.Single(result.GeneratedSources).SourceText.ToString();
+        Assert.Contains("model.Rader = AddArrayRow(model.Rader, result_Rader);", code);
+        Assert.Contains("model.Rader = RemoveArrayRow(model.Rader, literalIndex);", code);
+        Assert.Contains("var result = (global::Altinn.App.SourceGenerator.Tests.Rad?[])list.Clone();", code);
+        Assert.Contains("return (string[])list.Clone();", code);
+        Assert.Contains("SetAltinnRowIds(item, initialize);", code);
+    }
+
     private GeneratorDriverRunResult RunFormDataWrapper(SyntaxTree[] sources, string applicationMetadata)
     {
         var currentAssembly = Assembly.GetAssembly(typeof(Skjema));

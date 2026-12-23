@@ -36,6 +36,28 @@ internal static class RemoveGenerator
         );
 
         GenerateRecursive(builder, rootNode, new HashSet<string>(StringComparer.Ordinal));
+
+        if (rootNode.ContainsArray())
+        {
+            builder.Append(
+                """
+
+                    [return: global::System.Diagnostics.CodeAnalysis.NotNullIfNotNull("array")]
+                    private static T[]? RemoveArrayRow<T>(T[]? array, int index)
+                    {
+                        if (array is null || index < 0 || index >= array.Length)
+                        {
+                            return array;
+                        }
+                        var result = new T[array.Length - 1];
+                        global::System.Array.Copy(array, result, index);
+                        global::System.Array.Copy(array, index + 1, result, index, result.Length - index);
+                        return result;
+                    }
+
+                """
+            );
+        }
     }
 
     private static void GenerateRecursive(
@@ -60,7 +82,7 @@ internal static class RemoveGenerator
                         {
                             return;
                         }
-                        if (index < 0 || index >= model.Count)
+                        if (index < 0 || index >= model.{{modelPathNode.CountProperty}})
                         {
                             return;
                         }
@@ -69,7 +91,8 @@ internal static class RemoveGenerator
                 """
             );
             builder.Append("\n");
-            if (modelPathNode.IsIndexableList)
+            // An array cannot shrink, so the parent replaces it with a new one without the row
+            if (modelPathNode.IsIndexableList && !modelPathNode.IsArray)
             {
                 builder.Append(
                     """
@@ -146,6 +169,17 @@ internal static class RemoveGenerator
                 // altinnRowId isn't nullable, and it is set on its own schedule.
                 continue;
             }
+            if (child.IsNotSupported)
+            {
+                builder.Append(
+                    $$"""
+                                case "{{child.JsonName}}":
+                                    {{child.ThrowNotSupported("                ")}};
+
+                    """
+                );
+                continue;
+            }
 
             var defaultValue = modelPathNode.DefaultValueOf(child);
             if (defaultValue == "default")
@@ -171,6 +205,19 @@ internal static class RemoveGenerator
                                     model.{{child.CSharpName}} = {{defaultValue}};
                                     break;
                                 }
+
+                    """
+                );
+            }
+            if (child.IsArray)
+            {
+                // An array cannot shrink, so removing a row gives the property a new array without it
+                builder.Append(
+                    $$"""
+                                case "{{child.JsonName}}" when nextOffset is -1:
+                                    // csharpier-ignore
+                                    model.{{child.CSharpName}} = RemoveArrayRow(model.{{child.CSharpName}}, literalIndex);
+                                    break;
 
                     """
                 );

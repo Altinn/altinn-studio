@@ -42,6 +42,22 @@ internal static class AddRowGenerator
         );
 
         GenerateRecursive(builder, rootNode, new HashSet<string>(StringComparer.Ordinal));
+
+        if (rootNode.ContainsArray())
+        {
+            builder.Append(
+                """
+
+                    private static T[] AddArrayRow<T>(T[]? array, T row)
+                    {
+                        global::System.Array.Resize(ref array, (array?.Length ?? 0) + 1);
+                        array[array.Length - 1] = row;
+                        return array;
+                    }
+
+                """
+            );
+        }
     }
 
     private static void GenerateRecursive(
@@ -73,7 +89,7 @@ internal static class AddRowGenerator
                         {
                             return false;
                         }
-                        if (model.Count <= literalIndex)
+                        if (model.{{modelPathNode.CountProperty}} <= literalIndex)
                         {
                             return false;
                         }
@@ -112,9 +128,42 @@ internal static class AddRowGenerator
         );
         foreach (var child in modelPathNode.Properties)
         {
-            if (child.ListType != null)
+            if (child.IsNotSupported)
             {
-                if (child.IsIndexableList)
+                builder.Append(
+                    $$"""
+                                case "{{child.JsonName}}":
+                                    {{child.ThrowNotSupported("                ")}};
+
+                    """
+                );
+            }
+            else if (child.ListType != null)
+            {
+                if (child.IsArray)
+                {
+                    // An array cannot grow, so the property gets a new one with the row added
+                    var resultName = $"result_{child.CSharpName}";
+                    var nullForgiving = SetterGenerator.NullForgiving(child.IsNullable, child.IsCSharpValueType());
+                    // The block lets csharpier-ignore apply, as type names can be longer than the line width
+                    builder.Append(
+                        $$"""
+                                    case "{{child.JsonName}}" when nextOffset is -1 && literalIndex is -1:
+                                    {
+                                        // csharpier-ignore
+                                        if (value.TryDeserialize<{{child.TypeNameWithNullable}}>(out var {{resultName}}))
+                                        {
+                                            // csharpier-ignore
+                                            model.{{child.CSharpName}} = AddArrayRow(model.{{child.CSharpName}}, {{resultName}}{{nullForgiving}});
+                                            return true;
+                                        }
+                                        return false;
+                                    }
+
+                        """
+                    );
+                }
+                else if (child.IsIndexableList)
                 {
                     // The path ends at the list, so append the value as a row (creating the list when it is null)
                     var resultName = $"result_{child.CSharpName}";

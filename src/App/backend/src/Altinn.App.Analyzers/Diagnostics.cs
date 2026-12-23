@@ -43,6 +43,25 @@ public static class Diagnostics
             "Application metadata error",
             "Error in applicationmetadata.json: {0}"
         );
+
+        // '{0}' is the property, '{1}' says why the generator cannot read it.
+        public static readonly DiagnosticDescriptor ModelNotSupported = Warning(
+            "ALTINNAPP0003",
+            Category.Metadata,
+            "Property is not supported by the generated form data wrapper",
+            "Property {0} is not supported by the generated form data wrapper, and paths into it throw "
+                + "NotSupportedException: {1}"
+        );
+
+        // '{0}' is the model's class, '{1}' the exception's type and message.
+        public static readonly DiagnosticDescriptor GeneratorFailed = Warning(
+            "ALTINNAPP0004",
+            Category.Metadata,
+            "Form data wrapper generator failed for a data model",
+            "No form data wrapper is generated for {0}, because the generator failed with {1}. The app reads and "
+                + "writes its data through reflection, which is slower. This is a bug in the app libraries, contact "
+                + "support."
+        );
     }
 
     public static class Contracts

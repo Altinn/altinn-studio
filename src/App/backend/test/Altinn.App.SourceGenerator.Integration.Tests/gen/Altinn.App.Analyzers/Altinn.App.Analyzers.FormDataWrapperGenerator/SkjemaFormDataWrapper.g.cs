@@ -79,6 +79,8 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_SkjemaFo
             "skjemaversjon" when nextOffset is -1 && literalIndex is -1 => model.Skjemaversjon,
             "skjemainnhold" => GetRecursive(model.Skjemainnhold, path, literalIndex, nextOffset),
             "eierAdresse" when literalIndex is -1 => GetRecursive(model.EierAdresse, path, nextOffset),
+            "vedlegg" when nextOffset is -1 && literalIndex is -1 => model.Vedlegg,
+            "vedleggListe" => GetRecursive(model.VedleggListe, path, literalIndex, nextOffset),
             // _ => throw new global::Altinn.App.Core.Helpers.DataModel.DataModelException($"{path} is not a valid path."),
             _ => null,
         };
@@ -256,6 +258,26 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_SkjemaFo
         return model[literalIndex];
     }
 
+    private static object? GetRecursive(
+        global::System.Collections.Generic.List<byte[]?>? model,
+        global::System.ReadOnlySpan<char> path,
+        int literalIndex,
+        int offset
+    )
+    {
+        if (literalIndex == -1)
+        {
+            return model;
+        }
+
+        if (model is null || literalIndex < 0 || literalIndex >= model.Count)
+        {
+            return null;
+        }
+
+        return model[literalIndex];
+    }
+
     #endregion Getters
     #region Setters
 
@@ -336,6 +358,31 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_SkjemaFo
                     nextOffset,
                     value
                 );
+            case "vedlegg" when nextOffset is -1 && literalIndex is -1:
+                if (value.TryDeserialize<byte[]?>(out var result_Vedlegg))
+                {
+                    model.Vedlegg = result_Vedlegg;
+                    return true;
+                }
+                return false;
+            case "vedleggListe" when nextOffset is -1 && literalIndex is -1:
+            {
+                // csharpier-ignore
+                if (value.TryDeserialize<global::System.Collections.Generic.List<byte[]?>?>(out var result_VedleggListe))
+                {
+                    model.VedleggListe = result_VedleggListe;
+                    return true;
+                }
+                return false;
+            }
+            case "vedleggListe":
+                return SetRecursive_WithListCreation_Altinn_App_SourceGenerator_Integration_Tests_Models_Skjema_VedleggListe(
+                    model,
+                    path,
+                    literalIndex,
+                    nextOffset,
+                    value
+                );
             default:
                 return false;
         }
@@ -362,6 +409,18 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_SkjemaFo
     {
         model.EierAdresse ??= new();
         return SetRecursive(model.EierAdresse, path, nextOffset, value);
+    }
+
+    private static bool SetRecursive_WithListCreation_Altinn_App_SourceGenerator_Integration_Tests_Models_Skjema_VedleggListe(
+        global::Altinn.App.SourceGenerator.Integration.Tests.Models.Skjema model,
+        global::System.ReadOnlySpan<char> path,
+        int literalIndex,
+        int nextOffset,
+        global::Altinn.App.Core.Internal.Expressions.ExpressionValue value
+    )
+    {
+        model.VedleggListe ??= new();
+        return SetRecursive(model.VedleggListe, path, literalIndex, nextOffset, value);
     }
 
     private static bool SetRecursive(
@@ -850,6 +909,34 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_SkjemaFo
         return false;
     }
 
+    private static bool SetRecursive(
+        global::System.Collections.Generic.List<byte[]?>? model,
+        global::System.ReadOnlySpan<char> path,
+        int literalIndex,
+        int offset,
+        global::Altinn.App.Core.Internal.Expressions.ExpressionValue value
+    )
+    {
+        if (model is null || literalIndex < 0)
+        {
+            return false;
+        }
+        if (model.Count <= literalIndex)
+        {
+            return false;
+        }
+        if (offset != -1)
+        {
+            return false;
+        }
+        if (value.TryDeserialize<byte[]?>(out var result))
+        {
+            model[literalIndex] = result;
+            return true;
+        }
+        return false;
+    }
+
     #endregion Setters
     #region AddRow
 
@@ -897,6 +984,17 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_SkjemaFo
             case "eierAdresse" when literalIndex is -1 && nextOffset is not -1:
                 model.EierAdresse ??= new();
                 return AddRowRecursive(model.EierAdresse, path, nextOffset, value);
+            case "vedleggListe" when nextOffset is -1 && literalIndex is -1:
+            {
+                // csharpier-ignore
+                if (value.TryDeserialize<byte[]?>(out var result_VedleggListe))
+                {
+                    model.VedleggListe ??= new();
+                    model.VedleggListe.Add(result_VedleggListe);
+                    return true;
+                }
+                return false;
+            }
             default:
                 return false;
         }
@@ -1109,10 +1207,20 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_SkjemaFo
             case "skjemanummer":
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 12;
+                if (literalIndex != -1 || pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             case "skjemaversjon":
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 13;
+                if (literalIndex != -1 || pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             case "skjemainnhold":
                 segment.CopyTo(buffer.Slice(bufferOffset));
@@ -1185,6 +1293,67 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_SkjemaFo
                     );
                 }
                 return;
+            case "vedlegg":
+                segment.CopyTo(buffer.Slice(bufferOffset));
+                bufferOffset += 7;
+                if (literalIndex != -1 || pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
+                return;
+            case "vedleggListe":
+                segment.CopyTo(buffer.Slice(bufferOffset));
+                bufferOffset += 12;
+
+                if (literalIndex != -1)
+                {
+                    // Copy index from path to buffer
+                    buffer[bufferOffset++] = '[';
+                    if (!literalIndex.TryFormat(buffer[bufferOffset..], out int charsWritten))
+                    {
+                        throw new global::System.ArgumentException(
+                            $"Buffer too small to write index for {path}."
+                        );
+                    }
+
+                    bufferOffset += charsWritten;
+                    buffer[bufferOffset++] = ']';
+                    rowIndexes = default;
+                }
+                else if (rowIndexes.Length >= 1)
+                {
+                    // Write index from rowIndexes to buffer
+                    buffer[bufferOffset++] = '[';
+                    if (!rowIndexes[0].TryFormat(buffer[bufferOffset..], out int charsWritten))
+                    {
+                        throw new global::System.ArgumentException(
+                            $"Buffer too small to write index for {path}."
+                        );
+                    }
+                    bufferOffset += charsWritten;
+                    buffer[bufferOffset++] = ']';
+                    rowIndexes = rowIndexes.Slice(1);
+                }
+                else if (pathOffset == -1)
+                {
+                    // No more segments in the path, and the last part is valid in a list
+                    // without index (e.g. "model.listProperty" is valid, but "model.listProperty.val" needs an index)
+                    return;
+                }
+                else
+                {
+                    // No index to write, but there are more segments in the path
+                    // thus the path is not valid
+                    bufferOffset = 0;
+                    return;
+                }
+                if (pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
+                return;
             default:
                 bufferOffset = 0;
                 return;
@@ -1209,18 +1378,38 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_SkjemaFo
             case "altinnRowId":
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 11;
+                if (literalIndex != -1 || pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             case "navn":
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 4;
+                if (literalIndex != -1 || pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             case "alder":
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 5;
+                if (literalIndex != -1 || pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             case "deltar":
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 6;
+                if (literalIndex != -1 || pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             case "adresse":
                 segment.CopyTo(buffer.Slice(bufferOffset));
@@ -1353,6 +1542,11 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_SkjemaFo
                     bufferOffset = 0;
                     return;
                 }
+                if (pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             case "withListOfInt":
                 segment.CopyTo(buffer.Slice(bufferOffset));
@@ -1397,6 +1591,11 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_SkjemaFo
                 {
                     // No index to write, but there are more segments in the path
                     // thus the path is not valid
+                    bufferOffset = 0;
+                    return;
+                }
+                if (pathOffset != -1)
+                {
                     bufferOffset = 0;
                     return;
                 }
@@ -1447,6 +1646,11 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_SkjemaFo
                     bufferOffset = 0;
                     return;
                 }
+                if (pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             default:
                 bufferOffset = 0;
@@ -1472,18 +1676,38 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_SkjemaFo
             case "altinnRowId":
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 11;
+                if (literalIndex != -1 || pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             case "gate":
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 4;
+                if (literalIndex != -1 || pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             case "postnummer":
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 10;
+                if (literalIndex != -1 || pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             case "poststed":
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 8;
+                if (literalIndex != -1 || pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             case "tags":
                 segment.CopyTo(buffer.Slice(bufferOffset));
@@ -1531,6 +1755,11 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_SkjemaFo
                     bufferOffset = 0;
                     return;
                 }
+                if (pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             default:
                 bufferOffset = 0;
@@ -1556,6 +1785,11 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_SkjemaFo
             case "value":
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 5;
+                if (literalIndex != -1 || pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             default:
                 bufferOffset = 0;
@@ -1593,6 +1827,8 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_SkjemaFo
             Skjemaversjon = data.Skjemaversjon,
             Skjemainnhold = CopyRecursive(data.Skjemainnhold),
             EierAdresse = CopyRecursive(data.EierAdresse),
+            Vedlegg = (byte[])data.Vedlegg?.Clone()!,
+            VedleggListe = CopyRecursive(data.VedleggListe),
         };
     }
 
@@ -1760,6 +1996,26 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_SkjemaFo
         return result;
     }
 
+    [return: global::System.Diagnostics.CodeAnalysis.NotNullIfNotNull("list")]
+    private static global::System.Collections.Generic.List<byte[]?>? CopyRecursive(
+        global::System.Collections.Generic.List<byte[]?>? list
+    )
+    {
+        if (list is null)
+        {
+            return null!;
+        }
+        // csharpier-ignore
+        global::System.Collections.Generic.List<byte[]?> result = new (list.Count);
+
+        foreach (var item in list)
+        {
+            result.Add((byte[])item?.Clone()!);
+        }
+
+        return result;
+    }
+
     #endregion Copy
     #region Remove
 
@@ -1803,6 +2059,15 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_SkjemaFo
                 break;
             case "eierAdresse":
                 RemoveRecursive(model.EierAdresse, path, nextOffset);
+                break;
+            case "vedlegg" when (nextOffset is -1) && (literalIndex is -1):
+                model.Vedlegg = default;
+                break;
+            case "vedleggListe" when (nextOffset is -1) && (literalIndex is -1):
+                model.VedleggListe = default;
+                break;
+            case "vedleggListe":
+                RemoveRecursive(model.VedleggListe, path, nextOffset, literalIndex);
                 break;
             default:
                 // throw new ArgumentException("{path} is not a valid path.");
@@ -2023,6 +2288,27 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_SkjemaFo
 
     private static void RemoveRecursive(
         global::System.Collections.Generic.List<int?> model,
+        global::System.ReadOnlySpan<char> path,
+        int offset,
+        int index
+    )
+    {
+        if (model is null)
+        {
+            return;
+        }
+        if (index < 0 || index >= model.Count)
+        {
+            return;
+        }
+        if (offset == -1)
+        {
+            model.RemoveAt(index);
+        }
+    }
+
+    private static void RemoveRecursive(
+        global::System.Collections.Generic.List<byte[]?>? model,
         global::System.ReadOnlySpan<char> path,
         int offset,
         int index
@@ -2454,6 +2740,21 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_SkjemaFo
 //           "ListType": "global::System.Collections.Generic.List<string>",
 //         }
 //       ]
+//     },
+//     {
+//       "JsonName": "vedlegg",
+//       "CSharpName": "Vedlegg",
+//       "IsNullable": true,
+//       "TypeName": "byte[]",
+//       "IsJsonValueType": true,
+//     },
+//     {
+//       "JsonName": "vedleggListe",
+//       "CSharpName": "VedleggListe",
+//       "IsNullable": true,
+//       "TypeName": "byte[]",
+//       "IsJsonValueType": true,
+//       "ListType": "global::System.Collections.Generic.List<byte[]?>",
 //     }
 //   ]
 // }
