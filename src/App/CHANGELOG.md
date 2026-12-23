@@ -441,6 +441,10 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - Breaking: Remove checks for `DataElementValidatedAtWrongTask` and `Altinn.App.Core.Models.Validation.ValidationException`. ([#21783](https://github.com/Altinn/altinn-studio/pull/21783))
 - Breaking: `studioctl app upgrade v9` removes `AppSettings.EnforceDataTypeTaskId` because writes to task-bound data types are always restricted to the listed tasks. Bind a data type your app writes in several tasks to each of them with `taskIds`. ([#21464](https://github.com/Altinn/altinn-studio/pull/21464))
 
+### Fixed
+
+- Saving data, or opening or creating an instance, no longer fails with 500 or 403 when one authorization decision request fails with a network error or a 502, 503 or 504 response. ([Altinn/app-lib-dotnet#1900](https://github.com/Altinn/app-lib-dotnet/issues/1900))
+
 ## [9.0.0-preview.9] - 2026-10-28
 
 ### Added
