@@ -53,6 +53,7 @@ using LocalTest.Services.Storage.Implementation;
 using LocalTest.HostBridge;
 
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Logging;
@@ -113,6 +114,12 @@ namespace LocalTest
             services.AddSingleton<IHttpContextAccessor, HttpContextAccessor>();
             services.AddHttpClient<AuthorizationApiClient>();
             services.AddHttpClient<AltinnOrgsClient>();
+            services
+                .AddHttpClient(LocalSendConditionClient.HttpClientName, client => client.Timeout = TimeSpan.FromSeconds(30))
+                .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+            services.AddSingleton<LocalSendConditionClient>();
+            services.TryAddSingleton(TimeProvider.System);
+            services.AddHostedService<LocalShipmentProcessor>();
             services.AddSingleton<IPDP, PDPAppSI>();
             services.AddTransient<IPersonLookup, PersonLookupService>();
             services.AddTransient<TestDataService>();
