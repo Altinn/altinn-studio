@@ -35,13 +35,6 @@ public class ApplicationMetadataService : IApplicationMetadataService
     private const string EnableFileScanPropertyName = "enableFileScan";
     private const string ApplicationMetadataFilePath = "App/config/applicationmetadata.json";
 
-    // Matches how Designer writes applicationmetadata.json, so committing a status keeps the file's formatting
-    private static readonly System.Text.Json.JsonSerializerOptions s_repositoryJsonOptions = new()
-    {
-        WriteIndented = true,
-        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-    };
-
     private readonly ILogger<ApplicationMetadataService> _logger;
     private readonly IAltinnStorageAppMetadataClient _storageAppMetadataClient;
     private readonly IAltinnGitRepositoryFactory _altinnGitRepositoryFactory;
@@ -371,15 +364,10 @@ public class ApplicationMetadataService : IApplicationMetadataService
             };
         }
 
-        string updatedAppMetadataJson = ApplicationMetadataJsonHelper.SetStatus(
+        string updatedAppMetadataJson = ApplicationMetadataJsonHelper.SetStatusInRepositoryFile(
             appMetadataJson,
-            appStatus,
-            s_repositoryJsonOptions
+            appStatus
         );
-        if (appMetadataJson.EndsWith('\n'))
-        {
-            updatedAppMetadataJson += "\n";
-        }
 
         return await _giteaClient.UpdateFileAsync(
             org,

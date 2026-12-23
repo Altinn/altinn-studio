@@ -133,6 +133,7 @@ public static class ServiceRegistration
         services.AddSingleton<AppDeployMetrics>();
         services.AddTransient<IAlertsService, AlertsService>();
         services.AddTransient<IBranchService, BranchService>();
+        services.AddTransient<IAppStatusService, AppStatusService>();
         services.AddTransient<IMetricsService, MetricsService>();
         services.AddTransient<IReportService, ReportService>();
         services.AddTransient<IApplicationInformationService, ApplicationInformationService>();

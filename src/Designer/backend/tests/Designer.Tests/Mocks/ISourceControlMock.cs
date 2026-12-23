@@ -270,4 +270,14 @@ public class ISourceControlMock : ISourceControl
 
     public void PublishBranch(AltinnAuthenticatedRepoEditingContext authenticatedContext, string branchName) =>
         throw new NotImplementedException();
+
+    public void CommitAndPushFile(
+        AltinnAuthenticatedRepoEditingContext authenticatedContext,
+        string branchName,
+        string filePath,
+        string message
+    ) => throw new NotImplementedException();
+
+    public string GetCommittedFileContent(AltinnRepoEditingContext editingContext, string filePath) =>
+        throw new NotImplementedException();
 }

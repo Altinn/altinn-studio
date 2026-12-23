@@ -918,6 +918,87 @@ public class SourceControlServiceTest : IDisposable
     }
 
     [Fact]
+    public void CommitAndPushFile_WithOtherChanges_CommitsAndPushesOnlyThatFile()
+    {
+        AltinnAuthenticatedRepoEditingContext authenticatedContext = CreateTrackedRepositoryForPull(
+            TestDataHelper.GenerateTestRepoName(),
+            out string localRepoPath,
+            out string collaboratorRepoPath
+        );
+        WriteFile(localRepoPath, "App/config/applicationmetadata.json", "{}");
+        WriteFile(localRepoPath, "test.txt", "changed");
+        WriteFile(localRepoPath, "App/ui/layouts/page.json", "{}");
+
+        _sourceControlService.CommitAndPushFile(
+            authenticatedContext,
+            General.DefaultBranch,
+            "App/config/applicationmetadata.json",
+            "Set app status"
+        );
+
+        using Repository collaboratorRepo = new(collaboratorRepoPath);
+        Commands.Pull(
+            collaboratorRepo,
+            new LibGit2Sharp.Signature(_developer, $"{_developer}@test.com", DateTimeOffset.Now),
+            new PullOptions()
+        );
+        LibGit2Sharp.Commit pushed = collaboratorRepo.Head.Tip;
+        Assert.Equal("Set app status", pushed.Message.TrimEnd());
+        Assert.Equal(
+            ["App/config/applicationmetadata.json"],
+            collaboratorRepo.Diff.Compare<TreeChanges>(pushed.Parents.Single().Tree, pushed.Tree).Select(c => c.Path)
+        );
+        using Repository localRepo = new(localRepoPath);
+        Assert.Equal(FileStatus.ModifiedInWorkdir, localRepo.RetrieveStatus("test.txt"));
+        Assert.Equal(FileStatus.NewInWorkdir, localRepo.RetrieveStatus("App/ui/layouts/page.json"));
+    }
+
+    [Fact]
+    public void CommitAndPushFile_AfterAssistantChanges_KeepsTheAssistantForTheCommitOfItsChanges()
+    {
+        AltinnAuthenticatedRepoEditingContext authenticatedContext = CreateTrackedRepositoryForPull(
+            TestDataHelper.GenerateTestRepoName(),
+            out string localRepoPath,
+            out _
+        );
+        WriteFile(localRepoPath, "App/config/applicationmetadata.json", "{}");
+        WriteFile(localRepoPath, "App/config/texts/resource.nb.json", "{}");
+        AssistantAttribution.Mark(Path.Join(localRepoPath, ".git"));
+
+        _sourceControlService.CommitAndPushFile(
+            authenticatedContext,
+            General.DefaultBranch,
+            "App/config/applicationmetadata.json",
+            "Set app status"
+        );
+        _sourceControlService.PushChangesForRepository(authenticatedContext, new CommitInfo { Message = "Tekster" });
+
+        using Repository repo = new(localRepoPath);
+        Assert.Equal($"Tekster\n\n{AssistantAttribution.Trailer}", repo.Head.Tip.Message.TrimEnd());
+        Assert.Equal("Set app status", repo.Head.Tip.Parents.Single().Message.TrimEnd());
+    }
+
+    [Fact]
+    public void GetCommittedFileContent_ReturnsTheFileInTheLatestCommit()
+    {
+        AltinnAuthenticatedRepoEditingContext authenticatedContext = CreateTrackedRepositoryForPull(
+            TestDataHelper.GenerateTestRepoName(),
+            out string localRepoPath,
+            out _
+        );
+        CommitLocalChange(localRepoPath, "test.txt", "committed", "commit");
+        WriteFile(localRepoPath, "test.txt", "uncommitted");
+
+        Assert.Equal(
+            "committed",
+            _sourceControlService.GetCommittedFileContent(authenticatedContext.RepoEditingContext, "test.txt")
+        );
+        Assert.Null(
+            _sourceControlService.GetCommittedFileContent(authenticatedContext.RepoEditingContext, "missing.txt")
+        );
+    }
+
+    [Fact]
     public void PushChangesForRepository_WhenAheadWithNothingUncommitted_PushesTheCommits()
     {
         string repoName = TestDataHelper.GenerateTestRepoName();
