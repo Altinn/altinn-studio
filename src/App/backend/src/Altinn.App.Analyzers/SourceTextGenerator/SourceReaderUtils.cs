@@ -78,11 +78,17 @@ public static class SourceReaderUtils
         return iCollectionOfT is null || iListOfT is null ? null : new CollectionTypeSymbols(iCollectionOfT, iListOfT);
     }
 
+    /// <summary>
+    /// Reads the type of a property into the tree. When the generated code can't handle the type,
+    /// <c>notSupportedReason</c> says why, so the caller can report it, instead of an exception.
+    /// </summary>
     internal static PropertyTypeInfo GetTypeFromProperty(
         ITypeSymbol propertyTypeSymbol,
-        CollectionTypeSymbols? collectionTypeSymbols
+        CollectionTypeSymbols? collectionTypeSymbols,
+        out string? notSupportedReason
     )
     {
+        notSupportedReason = null;
         var (unwrappedTypeSymbol, isNullable) = UnwrapNullable(propertyTypeSymbol);
 
         switch (unwrappedTypeSymbol)
@@ -106,7 +112,8 @@ public static class SourceReaderUtils
                     )
                     {
                         // The model tree has no node for a collection in a collection
-                        throw ArrayNotSupported(unwrappedTypeSymbol);
+                        notSupportedReason = ArrayNotSupported(unwrappedTypeSymbol);
+                        break;
                     }
                     return new PropertyTypeInfo(
                         PropertyType: collectionValueProperty,
@@ -131,7 +138,8 @@ public static class SourceReaderUtils
                 )
                 {
                     // The model tree has no node for a collection in a collection
-                    throw ArrayNotSupported(arrayTypeSymbol);
+                    notSupportedReason = ArrayNotSupported(arrayTypeSymbol);
+                    break;
                 }
                 return new PropertyTypeInfo(
                     PropertyType: elementType,
@@ -143,7 +151,8 @@ public static class SourceReaderUtils
                 );
             }
             case IArrayTypeSymbol arrayTypeSymbol:
-                throw ArrayNotSupported(arrayTypeSymbol);
+                notSupportedReason = ArrayNotSupported(arrayTypeSymbol);
+                break;
         }
 
         return new PropertyTypeInfo(unwrappedTypeSymbol, isNullable, null, false, false);
@@ -159,8 +168,8 @@ public static class SourceReaderUtils
         typeSymbol is INamedTypeSymbol namedTypeSymbol
         && GetGenericTypeOrInterface(namedTypeSymbol, symbols.ICollectionOfT) is not null;
 
-    private static NotSupportedException ArrayNotSupported(ITypeSymbol typeSymbol) =>
-        new(
+    private static string ArrayNotSupported(ITypeSymbol typeSymbol) =>
+        (
             $"Multi-dimensional arrays, and arrays or lists in an array or a list, are not supported (a byte[] in a list is). Type: {typeSymbol.ToDisplayString(_format)}"
         );
 

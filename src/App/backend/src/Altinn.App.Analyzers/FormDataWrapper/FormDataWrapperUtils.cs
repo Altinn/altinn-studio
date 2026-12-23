@@ -140,7 +140,7 @@ public static class FormDataWrapperUtils
             classLocation ?? Location.None,
             SourceReaderUtils.GetCollectionTypeSymbols(compilation)
         );
-        var propertyTypeInfo = SourceReaderUtils.GetTypeFromProperty(rootSymbol, context.CollectionTypeSymbols);
+        var propertyTypeInfo = SourceReaderUtils.GetTypeFromProperty(rootSymbol, context.CollectionTypeSymbols, out _);
 
         return new ModelPathNode(
             "",
@@ -169,9 +169,38 @@ public static class FormDataWrapperUtils
         public HashSet<ITypeSymbol> TypesOnPath { get; } = new(SymbolEqualityComparer.Default);
 
         /// <summary>
-        /// Properties that have a diagnostic, so that a type used in several places gets one for each property
+        /// The diagnostics already reported for each property, so that a type used in several places gets one
         /// </summary>
-        public HashSet<ISymbol> ReportedProperties { get; } = new(SymbolEqualityComparer.Default);
+        private readonly HashSet<(string, ISymbol)> _reported = new(new ReportedComparer());
+
+        /// <summary>
+        /// Adds a diagnostic for a property, once for each property and descriptor. It is shown on the property, where
+        /// #pragma can suppress it, or else on the model in applicationmetadata.json. The descriptor gives the
+        /// severity, so a diagnostic need not be a warning.
+        /// </summary>
+        public void Report(DiagnosticDescriptor descriptor, IPropertySymbol property, params object?[] messageArgs)
+        {
+            if (!_reported.Add((descriptor.Id, property.OriginalDefinition)))
+            {
+                return;
+            }
+            Diagnostics.Add(
+                Diagnostic.Create(
+                    descriptor,
+                    property.Locations.FirstOrDefault(l => l.IsInSource) ?? ClassLocation,
+                    messageArgs
+                )
+            );
+        }
+
+        private sealed class ReportedComparer : IEqualityComparer<(string, ISymbol)>
+        {
+            public bool Equals((string, ISymbol) x, (string, ISymbol) y) =>
+                x.Item1 == y.Item1 && SymbolEqualityComparer.Default.Equals(x.Item2, y.Item2);
+
+            public int GetHashCode((string, ISymbol) obj) =>
+                StringComparer.Ordinal.GetHashCode(obj.Item1) ^ SymbolEqualityComparer.Default.GetHashCode(obj.Item2);
+        }
     }
 
     /// <summary>
@@ -218,14 +247,14 @@ public static class FormDataWrapperUtils
                 );
                 continue;
             }
-            SourceReaderUtils.PropertyTypeInfo propertyTypeInfo;
-            try
+            var propertyTypeInfo = SourceReaderUtils.GetTypeFromProperty(
+                property.Type,
+                context.CollectionTypeSymbols,
+                out var notSupportedReason
+            );
+            if (notSupportedReason is not null)
             {
-                propertyTypeInfo = SourceReaderUtils.GetTypeFromProperty(property.Type, context.CollectionTypeSymbols);
-            }
-            catch (NotSupportedException e)
-            {
-                nodeProperties.Add(NotSupported(property, e.Message, context));
+                nodeProperties.Add(NotSupported(property, notSupportedReason, context));
                 continue;
             }
 
@@ -308,18 +337,7 @@ public static class FormDataWrapperUtils
     private static ModelPathNode NotSupported(IPropertySymbol property, string reason, ReadContext context)
     {
         var propertyName = property.ToDisplayString();
-        if (context.ReportedProperties.Add(property.OriginalDefinition))
-        {
-            context.Diagnostics.Add(
-                Diagnostic.Create(
-                    Diagnostics.FormDataWrapperGenerator.ModelNotSupported,
-                    // On the property, where #pragma can suppress it, or else on the model in applicationmetadata.json
-                    property.Locations.FirstOrDefault(l => l.IsInSource) ?? context.ClassLocation,
-                    propertyName,
-                    reason
-                )
-            );
-        }
+        context.Report(Diagnostics.FormDataWrapperGenerator.ModelNotSupported, property, propertyName, reason);
 
         var (type, isNullable) = SourceReaderUtils.UnwrapNullable(property.Type);
         return ModelPathNode.NotSupported(
