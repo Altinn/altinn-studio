@@ -25,6 +25,7 @@ const hasPushRightsTestId: string = 'hasPushRights';
 const hasMergeConflictTestId: string = 'hasMergeConflict';
 const repoStatusTestId: string = 'repoStatus';
 const fetchResultTestId: string = 'fetchResult';
+const shareResultTestId: string = 'shareResult';
 const shareButtonName: string = 'Share';
 const fetchButtonName: string = 'Fetch';
 
@@ -112,6 +113,7 @@ describe('VersionControlButtonsContext', () => {
         expect(queryClient.getQueryState(editorQueryKey)?.isInvalidated).toBe(true),
       );
       expect(getRepoPull).not.toHaveBeenCalled();
+      expect(screen.getByTestId(shareResultTestId)).toHaveTextContent('true');
     });
 
     it('should enter merge conflict mode when sharing is rejected and the pull finds conflicts', async () => {
@@ -202,6 +204,7 @@ describe('VersionControlButtonsContext', () => {
       expect(
         screen.queryByText(textMock('sync_header.sharing_changes_rejected')),
       ).not.toBeInTheDocument();
+      expect(screen.getByTestId(shareResultTestId)).toHaveTextContent('false');
     });
 
     it('should stop loading when sharing fails and the pull fails too', async () => {
@@ -297,16 +300,20 @@ const TestComponent = () => {
     fetchChanges,
   } = useVersionControlButtonsContext();
   const [fetchResult, setFetchResult] = useState<boolean>();
+  const [shareResult, setShareResult] = useState<boolean>();
 
   return (
     <div>
-      <button onClick={() => commitAndPushChanges('test message')}>{shareButtonName}</button>
+      <button onClick={async () => setShareResult(await commitAndPushChanges('test message'))}>
+        {shareButtonName}
+      </button>
       <button onClick={async () => setFetchResult(await fetchChanges())}>{fetchButtonName}</button>
       <div data-testid={isLoadingTestId}>{isLoading.toString()}</div>
       <div data-testid={hasPushRightsTestId}>{hasPushRights.toString()}</div>
       <div data-testid={hasMergeConflictTestId}>{hasMergeConflict.toString()}</div>
       <div data-testid={repoStatusTestId}>{JSON.stringify(repoStatus)}</div>
       <div data-testid={fetchResultTestId}>{String(fetchResult)}</div>
+      <div data-testid={shareResultTestId}>{String(shareResult)}</div>
     </div>
   );
 };

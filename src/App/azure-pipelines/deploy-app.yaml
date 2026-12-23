@@ -143,8 +143,9 @@ steps:
     inputs:
       script: |
         # Clone private repo using either header-based or URL-embedded token auth
+        # The header is only for Studio's own Gitea, because a submodule can be on any host
         if [ -n "$(APP_AUTH_HEADER_NAME)" ]; then
-          git -c http.extraHeader="$(APP_AUTH_HEADER_NAME): $(APP_DEPLOY_TOKEN)" clone --recurse-submodules https://$GITEA_ENVIRONMENT/$APP_OWNER/$APP_REPO $APP_COMMIT_ID
+          git -c http.https://$GITEA_ENVIRONMENT/.extraHeader="$(APP_AUTH_HEADER_NAME): $(APP_DEPLOY_TOKEN)" clone --recurse-submodules https://$GITEA_ENVIRONMENT/$APP_OWNER/$APP_REPO $APP_COMMIT_ID
         else
           git clone --recurse-submodules https://$(APP_DEPLOY_TOKEN)@$GITEA_ENVIRONMENT/$APP_OWNER/$APP_REPO $APP_COMMIT_ID
         fi
@@ -160,7 +161,7 @@ steps:
         else
             echo "Target commit ID is not latest commit on this branch. Fetching target commit"
             if [ -n "$(APP_AUTH_HEADER_NAME)" ]; then
-              git -c http.extraHeader="$(APP_AUTH_HEADER_NAME): $(APP_DEPLOY_TOKEN)" fetch origin $APP_COMMIT_ID
+              git -c http.https://$GITEA_ENVIRONMENT/.extraHeader="$(APP_AUTH_HEADER_NAME): $(APP_DEPLOY_TOKEN)" fetch origin $APP_COMMIT_ID
             else
               git fetch origin $APP_COMMIT_ID
             fi
@@ -268,7 +269,7 @@ steps:
     inputs:
       script: |
         if [ -n "$(APP_AUTH_HEADER_NAME)" ]; then
-          git -c http.extraHeader="$(APP_AUTH_HEADER_NAME): $(APP_DEPLOY_TOKEN)" clone https://$GITEA_ENVIRONMENT/$GITOPS_ORGANIZATION/$APP_OWNER$GITOPS_REPO_SUFFIX $GITOPS_REPO_CLONE_DIR
+          git -c http.https://$GITEA_ENVIRONMENT/.extraHeader="$(APP_AUTH_HEADER_NAME): $(APP_DEPLOY_TOKEN)" clone https://$GITEA_ENVIRONMENT/$GITOPS_ORGANIZATION/$APP_OWNER$GITOPS_REPO_SUFFIX $GITOPS_REPO_CLONE_DIR
         else
           git clone https://$(APP_DEPLOY_TOKEN)@$GITEA_ENVIRONMENT/$GITOPS_ORGANIZATION/$APP_OWNER$GITOPS_REPO_SUFFIX $GITOPS_REPO_CLONE_DIR
         fi

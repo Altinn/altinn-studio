@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using Altinn.App.Core.Features;
+using Altinn.App.Core.Features.Signing;
 using Altinn.App.Core.Features.Signing.Models;
 using Altinn.App.Core.Features.Signing.Services;
 using Altinn.App.Core.Internal.App;
@@ -497,6 +498,54 @@ public sealed class SignDocumentManagerTests : IDisposable
         var convertedSignee = (SystemUserSignee)updatedSigneeContext.Signee;
         Assert.Equal(systemId, convertedSignee.SystemId);
         Assert.Equal("123456789", convertedSignee.OnBehalfOfOrg.OrgNumber);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task SynchronizeSigneeContextsWithSignDocuments_KeepsEverythingElse_AndLeavesTheOriginalsAlone(
+        bool isOrganization,
+        bool hasSigned
+    )
+    {
+        // Arrange
+        const string TaskId = "Task_1";
+        Signee signee = isOrganization
+            ? CreateOrganizationSignee("123456789", "Test Organization")
+            : CreatePersonSignee("12345678901", "Test Person");
+        var original = new SigneeContext
+        {
+            TaskId = TaskId,
+            Signee = signee,
+            SigneeState = new SigneeContextState { IsAccessDelegated = true },
+            CommunicationConfig = new CommunicationConfig(),
+            AdditionalActionsToDelegate = ["write"],
+        };
+        SignDocument signDocument = isOrganization
+            ? CreateSignDocument(null, "123456789", Guid.NewGuid())
+            : CreateSignDocument("12345678901", null, null);
+
+        // Act
+        List<SigneeContext> result = await _signDocumentManager.SynchronizeSigneeContextsWithSignDocuments(
+            TaskId,
+            [original],
+            hasSigned ? [signDocument] : [],
+            CancellationToken.None
+        );
+
+        // Assert
+        SigneeContext synchronized = Assert.Single(result);
+        Assert.NotSame(original, synchronized);
+        Assert.Equal(original.TaskId, synchronized.TaskId);
+        Assert.Same(original.SigneeState, synchronized.SigneeState);
+        Assert.Same(original.CommunicationConfig, synchronized.CommunicationConfig);
+        Assert.Same(original.AdditionalActionsToDelegate, synchronized.AdditionalActionsToDelegate);
+        Assert.Same(hasSigned ? signDocument : null, synchronized.SignDocument);
+
+        Assert.Same(signee, original.Signee);
+        Assert.Null(original.SignDocument);
     }
 
     [Fact]

@@ -26,6 +26,8 @@ export function ShareChangesDialog({ open, onClose }: ShareChangesDialogProps): 
   const { t } = useTranslation();
   const { hasMergeConflict } = useVersionControlButtonsContext();
   const headingId = useId();
+  // The form unmounts when the dialog closes, so the description is kept here until the changes are shared.
+  const [commitMessage, setCommitMessage] = useState('');
 
   useEffect(() => {
     if (open && hasMergeConflict) onClose();
@@ -35,6 +37,7 @@ export function ShareChangesDialog({ open, onClose }: ShareChangesDialogProps): 
     <StudioDialog
       open={open}
       onClose={onClose}
+      closedby='any'
       closeButton={t('general.close')}
       aria-labelledby={headingId}
       data-color-scheme='light'
@@ -44,21 +47,35 @@ export function ShareChangesDialog({ open, onClose }: ShareChangesDialogProps): 
           {t('sync_header.changes_to_share')}
         </StudioHeading>
       </StudioDialog.Block>
-      <StudioDialog.Block>{open && <ShareChangesForm onClose={onClose} />}</StudioDialog.Block>
+      <StudioDialog.Block>
+        {open && (
+          <ShareChangesForm
+            commitMessage={commitMessage}
+            onCommitMessageChange={setCommitMessage}
+            onClose={onClose}
+          />
+        )}
+      </StudioDialog.Block>
     </StudioDialog>
   );
 }
 
-type ShareChangesFormProps = Pick<ShareChangesDialogProps, 'onClose'>;
+type ShareChangesFormProps = Pick<ShareChangesDialogProps, 'onClose'> & {
+  commitMessage: string;
+  onCommitMessageChange: (commitMessage: string) => void;
+};
 
-function ShareChangesForm({ onClose }: ShareChangesFormProps): ReactElement {
+function ShareChangesForm({
+  commitMessage,
+  onCommitMessageChange,
+  onClose,
+}: ShareChangesFormProps): ReactElement {
   const { t } = useTranslation();
   const { isLoading, setIsLoading, commitAndPushChanges, onBeforeShare } =
     useVersionControlButtonsContext();
   const { owner, repoName } = useGiteaHeaderContext();
   const { refetch: refetchRepoStatus } = useRepoStatusQuery(owner, repoName);
   const [preparedStatus, setPreparedStatus] = useState<RepoStatus>();
-  const [commitMessage, setCommitMessage] = useState('');
 
   // The preparation runs each time the dialog opens, since it can change the files to share.
   useEffect(() => {
@@ -80,7 +97,8 @@ function ShareChangesForm({ onClose }: ShareChangesFormProps): ReactElement {
   }, []);
 
   const share = async () => {
-    await commitAndPushChanges(commitMessage);
+    const isShared = await commitAndPushChanges(commitMessage);
+    if (isShared) onCommitMessageChange('');
     onClose();
   };
 
@@ -99,7 +117,7 @@ function ShareChangesForm({ onClose }: ShareChangesFormProps): ReactElement {
       <StudioTextarea
         label={t('sync_header.describe_changes_made')}
         value={commitMessage}
-        onChange={(event) => setCommitMessage(event.target.value)}
+        onChange={(event) => onCommitMessageChange(event.target.value)}
         rows={4}
       />
       <StudioButton className={classes.shareButton} onClick={share}>

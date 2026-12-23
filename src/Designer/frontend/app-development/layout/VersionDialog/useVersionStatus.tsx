@@ -25,10 +25,10 @@ export const useVersionStatus = (data?: AppVersion): VersionStatus | undefined =
   const { minFrontend, maxFrontend, minBackend, maxBackend } = getVersionLimits(isNextV9);
 
   const isUnsupported =
-    isBelowSupportedVersion(data.frontendVersion, minFrontend) ||
-    isBelowSupportedVersion(data.backendVersion, minBackend);
-  const isFrontendOutdated = isBelowSupportedVersion(data.frontendVersion, maxFrontend);
-  const isBackendOutdated = isBelowSupportedVersion(data.backendVersion, maxBackend);
+    isKnownToBeBelow(data.frontendVersion, minFrontend) ||
+    isKnownToBeBelow(data.backendVersion, minBackend);
+  const isFrontendOutdated = isKnownToBeBelow(data.frontendVersion, maxFrontend);
+  const isBackendOutdated = isKnownToBeBelow(data.backendVersion, maxBackend);
 
   return {
     isUnsupported,
@@ -39,6 +39,10 @@ export const useVersionStatus = (data?: AppVersion): VersionStatus | undefined =
     maxBackendVersion: maxBackend,
   };
 };
+
+// Studio cannot read the version of every app, and an unknown version is not an old one.
+const isKnownToBeBelow = (version: string | null, limit: number): boolean =>
+  !!version && isBelowSupportedVersion(version, limit);
 
 type VersionLimits = {
   minFrontend: number;
