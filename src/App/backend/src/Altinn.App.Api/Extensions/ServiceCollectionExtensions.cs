@@ -120,7 +120,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IAuthorizationHandler, AppAccessHandler>();
         services.AddTransient<InternalPatchService>();
         services.AddTransient<FormBootstrapService>();
-        services.AddSingleton<NationalIdentityNumberDisclosure>();
+        services.AddSingleton<NationalIdentityNumberVisibility>();
 
         services.Configure<KestrelServerOptions>(options =>
         {

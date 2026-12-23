@@ -106,13 +106,13 @@ internal sealed class InstanceResponse
     internal static InstanceResponse From(
         Instance instance,
         Party instanceOwnerParty,
-        NationalIdentityNumberDisclosure disclosure
+        NationalIdentityNumberVisibility visibility
     )
     {
         return new InstanceResponse
         {
             Id = instance.Id,
-            InstanceOwner = InstanceOwnerResponse.From(instance.InstanceOwner, instanceOwnerParty, disclosure),
+            InstanceOwner = InstanceOwnerResponse.From(instance.InstanceOwner, instanceOwnerParty, visibility),
             AppId = instance.AppId,
             Org = instance.Org,
             SelfLinks = instance.SelfLinks,
@@ -171,17 +171,17 @@ internal sealed class InstanceOwnerResponse
     internal static InstanceOwnerResponse From(
         InstanceOwner instanceOwner,
         Party instanceOwnerParty,
-        NationalIdentityNumberDisclosure disclosure
+        NationalIdentityNumberVisibility visibility
     )
     {
         return new InstanceOwnerResponse
         {
             PartyId = instanceOwner.PartyId,
-            PersonNumber = disclosure.ForResponse(instanceOwner.PersonNumber),
+            PersonNumber = visibility.MaskIfRequired(instanceOwner.PersonNumber),
             OrganizationNumber = instanceOwner.OrganisationNumber,
             Username = instanceOwner.Username,
             ExternalIdentifier = instanceOwner.ExternalIdentifier,
-            Party = PartyResponse.From(instanceOwnerParty, disclosure),
+            Party = PartyResponse.From(instanceOwnerParty, visibility),
         };
     }
 }
@@ -235,17 +235,17 @@ internal sealed class PartyResponse
     /// Returns a PartyResponse dto from a Party object.
     /// </summary>
     /// <param name="party">The party object to convert.</param>
-    /// <param name="disclosure">Masks the party's national identity number where the response doesn't carry it in full.</param>
+    /// <param name="visibility">Masks the party's national identity number when the full number isn't visible.</param>
     /// <returns>A PartyResponse object.</returns>
     /// <remarks>Normalizes strings to null if they are empty or null.</remarks>
-    internal static PartyResponse From(Party party, NationalIdentityNumberDisclosure disclosure)
+    internal static PartyResponse From(Party party, NationalIdentityNumberVisibility visibility)
     {
         return new PartyResponse
         {
             PartyId = party.PartyId,
             PartyUuid = party.PartyUuid,
             PartyTypeName = party.PartyTypeName,
-            SSN = string.IsNullOrEmpty(party.SSN) ? null : disclosure.ForResponse(party.SSN),
+            SSN = string.IsNullOrEmpty(party.SSN) ? null : visibility.MaskIfRequired(party.SSN),
             OrgNumber = string.IsNullOrEmpty(party.OrgNumber) ? null : party.OrgNumber,
             UnitType = string.IsNullOrEmpty(party.UnitType) ? null : party.UnitType,
             Name = string.IsNullOrEmpty(party.Name) ? null : party.Name,

@@ -37,7 +37,7 @@ internal class ProcessController : ControllerBase
     private readonly ProcessStateEnricher _processStateEnricher;
     private readonly IRegisterClient _registerClient;
     private readonly IDataElementAccessChecker _dataElementAccessChecker;
-    private readonly NationalIdentityNumberDisclosure _disclosure;
+    private readonly NationalIdentityNumberVisibility _nationalIdentityNumberVisibility;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ProcessController"/>
@@ -58,7 +58,7 @@ internal class ProcessController : ControllerBase
         _processStateEnricher = processStateEnricher;
         _registerClient = serviceProvider.GetRequiredService<IRegisterClient>();
         _dataElementAccessChecker = serviceProvider.GetRequiredService<IDataElementAccessChecker>();
-        _disclosure = serviceProvider.GetRequiredService<NationalIdentityNumberDisclosure>();
+        _nationalIdentityNumberVisibility = serviceProvider.GetRequiredService<NationalIdentityNumberVisibility>();
     }
 
     /// <summary>
@@ -218,7 +218,7 @@ internal class ProcessController : ControllerBase
                     await instance.WithOnlyAccessibleDataElements(_dataElementAccessChecker),
                     await instanceOwnerPartyTask,
                     await processStateTask,
-                    _disclosure
+                    _nationalIdentityNumberVisibility
                 );
 
                 return ProcessChangeResponse(result, dto);
@@ -345,7 +345,7 @@ internal class ProcessController : ControllerBase
                 instanceOwnerPartyId.ToString(CultureInfo.InvariantCulture),
                 cancellationToken: cancellationToken
             );
-            return Ok(_disclosure.ForResponse(history));
+            return Ok(_nationalIdentityNumberVisibility.MaskIfRequired(history));
         }
         catch (PlatformHttpException e)
         {

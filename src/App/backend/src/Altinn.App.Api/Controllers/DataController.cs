@@ -56,7 +56,7 @@ internal class DataController : ControllerBase
     private readonly IDataElementAccessChecker _dataElementAccessChecker;
     private readonly IFormDataReader _formDataReader;
     private readonly IFileService _fileService;
-    private readonly NationalIdentityNumberDisclosure _disclosure;
+    private readonly NationalIdentityNumberVisibility _nationalIdentityNumberVisibility;
 
     private const long REQUEST_SIZE_LIMIT = 2000 * 1024 * 1024;
 
@@ -91,7 +91,7 @@ internal class DataController : ControllerBase
         _appImplementationFactory = serviceProvider.GetRequiredService<AppImplementationFactory>();
         _dataElementAccessChecker = serviceProvider.GetRequiredService<IDataElementAccessChecker>();
         _formDataReader = serviceProvider.GetRequiredService<IFormDataReader>();
-        _disclosure = serviceProvider.GetRequiredService<NationalIdentityNumberDisclosure>();
+        _nationalIdentityNumberVisibility = serviceProvider.GetRequiredService<NationalIdentityNumberVisibility>();
     }
 
     /// <summary>
@@ -400,7 +400,7 @@ internal class DataController : ControllerBase
                 change.DataElement ?? throw new InvalidOperationException("The change was not updated while saving");
             return new DataPostResponse
             {
-                Instance = _disclosure.ForResponse(instance),
+                Instance = _nationalIdentityNumberVisibility.MaskIfRequired(instance),
                 NewDataElementId = Guid.Parse(newDataElement.Id),
                 NewDataModels = GetNewDataModels(finalChanges),
                 ValidationIssues = validationIssues,
@@ -719,7 +719,7 @@ internal class DataController : ControllerBase
                 return Ok(
                     new DataPatchResponseMultiple()
                     {
-                        Instance = _disclosure.ForResponse(
+                        Instance = _nationalIdentityNumberVisibility.MaskIfRequired(
                             await res.Ok.Instance.WithOnlyAccessibleDataElements(_dataElementAccessChecker)
                         ),
                         NewDataModels = GetNewDataModels(res.Ok.FormDataChanges),
@@ -834,7 +834,7 @@ internal class DataController : ControllerBase
             return Ok(
                 new DataDeleteResponse()
                 {
-                    Instance = _disclosure.ForResponse(instance),
+                    Instance = _nationalIdentityNumberVisibility.MaskIfRequired(instance),
                     ValidationIssues = validationIssues,
                     NewDataModels = GetNewDataModels(changes),
                 }

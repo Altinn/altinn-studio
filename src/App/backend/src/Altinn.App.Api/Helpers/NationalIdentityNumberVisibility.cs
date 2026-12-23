@@ -8,18 +8,18 @@ using Altinn.Platform.Storage.Interface.Models;
 namespace Altinn.App.Api.Helpers;
 
 /// <summary>
-/// Decides whether the responses to the current request carry full national identity numbers, the instance owner's
-/// and those of the people in the process history, and masks them with
-/// <see cref="NationalIdentityNumberExtensions.Mask"/> where they don't. Masking works on copies, so what the app holds
+/// Decides whether full national identity numbers, the instance owner's and those of the people in the process history,
+/// are visible in the responses to the current request, and masks them with
+/// <see cref="NationalIdentityNumberExtensions.Mask"/> when they aren't. Masking works on copies, so what the app holds
 /// keeps the full numbers.
 /// </summary>
-internal sealed class NationalIdentityNumberDisclosure
+internal sealed class NationalIdentityNumberVisibility
 {
     private readonly IAuthenticationContext _authenticationContext;
     private readonly IHttpContextAccessor _httpContextAccessor;
     private readonly IAppMetadata _appMetadata;
 
-    public NationalIdentityNumberDisclosure(
+    public NationalIdentityNumberVisibility(
         IAuthenticationContext authenticationContext,
         IHttpContextAccessor httpContextAccessor,
         IAppMetadata appMetadata
@@ -31,13 +31,13 @@ internal sealed class NationalIdentityNumberDisclosure
     }
 
     /// <summary>
-    /// <p>Whether the responses carry the full number: for everyone when the app sets
+    /// <p>Whether the full number is visible: for everyone when the app sets
     /// <see cref="Application.ShowFullNationalIdentityNumber"/>, and otherwise only for the app's own service owner and
     /// the app itself.</p>
     /// <p>A PDF render often calls with the service owner's token, so there the setting decides alone, and the PDF
     /// shows the number as the instance owner sees it.</p>
     /// </summary>
-    public bool ShowsFullNumber()
+    public bool IsFullNumberVisible()
     {
         if (_appMetadata.ApplicationMetadata.ShowFullNationalIdentityNumber is true)
         {
@@ -64,18 +64,18 @@ internal sealed class NationalIdentityNumberDisclosure
     }
 
     /// <summary>
-    /// Returns <paramref name="nationalIdentityNumber"/> as the response carries it.
+    /// Returns <paramref name="nationalIdentityNumber"/>, masked unless the full number is visible.
     /// </summary>
-    public string? ForResponse(string? nationalIdentityNumber) =>
-        ShowsFullNumber() ? nationalIdentityNumber : NationalIdentityNumberExtensions.Mask(nationalIdentityNumber);
+    public string? MaskIfRequired(string? nationalIdentityNumber) =>
+        IsFullNumberVisible() ? nationalIdentityNumber : NationalIdentityNumberExtensions.Mask(nationalIdentityNumber);
 
     /// <summary>
-    /// Returns <paramref name="instance"/> as the response carries it: the instance itself when the response carries
-    /// the full number, otherwise a copy with a copy of its owner whose person number is masked.
+    /// Returns <paramref name="instance"/> itself when the full number is visible, otherwise a copy with a copy of its
+    /// owner whose person number is masked.
     /// </summary>
-    public Instance ForResponse(Instance instance)
+    public Instance MaskIfRequired(Instance instance)
     {
-        if (instance.InstanceOwner is null || ShowsFullNumber())
+        if (instance.InstanceOwner is null || IsFullNumberVisible())
         {
             return instance;
         }
@@ -87,12 +87,12 @@ internal sealed class NationalIdentityNumberDisclosure
     }
 
     /// <summary>
-    /// Returns <paramref name="history"/> as the response carries it: the history itself when the response carries
-    /// full numbers, otherwise a copy where each performer identified by a national identity number is masked.
+    /// Returns <paramref name="history"/> itself when full numbers are visible, otherwise a copy where each performer
+    /// identified by a national identity number is masked.
     /// </summary>
-    public ProcessHistoryList ForResponse(ProcessHistoryList history)
+    public ProcessHistoryList MaskIfRequired(ProcessHistoryList history)
     {
-        if (history.ProcessHistory is null || ShowsFullNumber())
+        if (history.ProcessHistory is null || IsFullNumberVisible())
         {
             return history;
         }
