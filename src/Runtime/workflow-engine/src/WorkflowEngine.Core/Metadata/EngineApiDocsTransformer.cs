@@ -37,6 +37,8 @@ internal sealed class EngineApiDocsOperationTransformer : IOpenApiOperationTrans
         ["GetWorkflowDependencyGraph"] = "dependency-graphs",
         ["CancelWorkflow"] = "immediate-vs-distributed-cancellation",
         ["ResumeWorkflow"] = "resume",
+        ["ListWorkflowFailureGroups"] = "list-failure-groups",
+        ["ResumeFailedWorkflows"] = "resume-failed-workflows",
         ["NudgeWorkflow"] = "nudge",
         ["FailWorkflow"] = "fail",
         ["ListCollections"] = "list-collections",
