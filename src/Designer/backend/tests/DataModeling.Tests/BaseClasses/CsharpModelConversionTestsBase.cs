@@ -69,12 +69,19 @@ public class CsharpModelConversionTestsBase<TTestType> : SchemaConversionTestsBa
         return this as TTestType;
     }
 
-    protected TTestType ModelMetadataConvertedToCsharpClass()
+    // The expected models are without nullable reference types, which GenerateDatamodelTests covers, so that they show
+    // only what the other parts of a version change.
+    protected TTestType ModelMetadataConvertedToCsharpClass(
+        int generatorVersion = DataModelGeneratorOptions.LatestVersion
+    )
     {
         CSharpClasses = new JsonMetadataToCsharpConverter(new CSharpGenerationSettings()).CreateModelFromMetadata(
             ModelMetadata,
             separateNamespaces: false,
-            useNullableReferenceTypes: false
+            DataModelGeneratorOptions.FromVersionNumber(generatorVersion) with
+            {
+                UseNullableReferenceTypes = false,
+            }
         );
         return this as TTestType;
     }

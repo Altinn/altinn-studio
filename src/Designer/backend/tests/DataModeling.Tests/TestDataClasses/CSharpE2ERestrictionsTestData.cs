@@ -16,6 +16,13 @@ public class CSharpE2ERestrictionsTestData : IEnumerable<object[]>
         yield return
         [
             "Model/XmlSchema/General/SimpleTypeRestrictionsExtended.xsd",
+            "t2",
+            "string",
+            "[Required(AllowEmptyStrings = true)]",
+        ];
+        yield return
+        [
+            "Model/XmlSchema/General/SimpleTypeRestrictionsExtended.xsd",
             "t4",
             "string",
             @"[RegularExpression(@""^\d\.\d\.\d$"")]",

@@ -66,7 +66,7 @@ async def _run(ctx: LoopContext, schema_path: str = SCHEMA_PATH) -> ToolResult:
 
 async def test_sends_the_schema_and_the_app_files_that_the_generation_reads(repo: Path, generation_requests):
     (repo / ".altinnstudio").mkdir()
-    (repo / ".altinnstudio" / "settings.json").write_text('{"useNullableReferenceTypes": true}', encoding="utf-8")
+    (repo / ".altinnstudio" / "settings.json").write_text('{"dataModelGeneratorVersion": 2}', encoding="utf-8")
 
     result = await _run(_ctx(repo))
 
@@ -78,31 +78,41 @@ async def test_sends_the_schema_and_the_app_files_that_the_generation_reads(repo
             model_name="model",
             schema={"type": "object"},
             application_metadata={"dataTypes": []},
-            use_nullable_reference_types=True,
+            data_model_generator_version=2,
             is_v9_or_newer=True,
         )
     ]
 
 
-async def test_an_app_without_studio_settings_has_no_nullable_reference_types(repo: Path, generation_requests):
+async def test_an_app_without_studio_settings_has_generator_version_0(repo: Path, generation_requests):
     ctx = _ctx(repo)
     ctx.app_version_profile = V8_PROFILE
 
     await _run(ctx)
 
     [request] = generation_requests
-    assert request.use_nullable_reference_types is False
+    assert request.data_model_generator_version == 0
     assert request.is_v9_or_newer is False
 
 
-async def test_reads_the_nullable_setting_with_any_case_of_the_key_as_designer_does(repo: Path, generation_requests):
+@pytest.mark.parametrize(
+    ("settings", "version"),
+    [
+        ('{"DataModelGeneratorVersion": 2}', 2),
+        # Settings from before generator versions, which Designer reads as the matching version.
+        ('{"UseNullableReferenceTypes": true}', 1),
+        ('{"useNullableReferenceTypes": false}', 0),
+        ('{"useNullableReferenceTypes": true, "dataModelGeneratorVersion": 0}', 0),
+    ],
+)
+async def test_reads_the_generator_version_as_designer_does(repo: Path, generation_requests, settings, version):
     (repo / ".altinnstudio").mkdir()
-    (repo / ".altinnstudio" / "settings.json").write_text('{"UseNullableReferenceTypes": true}', encoding="utf-8")
+    (repo / ".altinnstudio" / "settings.json").write_text(settings, encoding="utf-8")
 
     await _run(_ctx(repo))
 
     [request] = generation_requests
-    assert request.use_nullable_reference_types is True
+    assert request.data_model_generator_version == version
 
 
 async def test_writes_the_generated_files_and_marks_them_for_verification(repo: Path, generation_requests):

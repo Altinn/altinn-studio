@@ -31,12 +31,14 @@ namespace Altinn.App.Models
     [XmlElement("Tjenesteeier", Order = 1)]
     [JsonProperty("Tjenesteeier")]
     [JsonPropertyName("Tjenesteeier")]
-    public Tjenesteeier Tjenesteeier { get; set; }
+    [Required]
+    public Tjenesteeier Tjenesteeier { get; set; } = new();
 
     [XmlElement("Vilkaar", Order = 2)]
     [JsonProperty("Vilkaar")]
     [JsonPropertyName("Vilkaar")]
-    public Vilkaar Vilkaar { get; set; }
+    [Required]
+    public Vilkaar Vilkaar { get; set; } = new();
 
   }
 
@@ -45,17 +47,20 @@ namespace Altinn.App.Models
     [XmlElement("navn", Order = 1)]
     [JsonProperty("navn")]
     [JsonPropertyName("navn")]
+    [Required(AllowEmptyStrings = true)]
     public string navn { get; set; }
 
     [RegularExpression(@"[0-9]{9}")]
     [XmlElement("organisasjonsnummer", Order = 2)]
     [JsonProperty("organisasjonsnummer")]
     [JsonPropertyName("organisasjonsnummer")]
+    [Required(AllowEmptyStrings = true)]
     public string organisasjonsnummer { get; set; }
 
     [XmlElement("navnPaaGodkjenner", Order = 3)]
     [JsonProperty("navnPaaGodkjenner")]
     [JsonPropertyName("navnPaaGodkjenner")]
+    [Required(AllowEmptyStrings = true)]
     public string navnPaaGodkjenner { get; set; }
 
   }

@@ -19,7 +19,8 @@ namespace Altinn.App.Models
     [XmlElement("element", Order = 1)]
     [JsonProperty("element")]
     [JsonPropertyName("element")]
-    public ModelType element { get; set; }
+    [Required]
+    public ModelType element { get; set; } = new();
 
   }
 

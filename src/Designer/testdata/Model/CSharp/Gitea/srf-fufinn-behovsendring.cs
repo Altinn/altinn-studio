@@ -19,12 +19,14 @@ namespace Altinn.App.Models
     [XmlElement("felles", Order = 1)]
     [JsonProperty("felles")]
     [JsonPropertyName("felles")]
-    public Felles felles { get; set; }
+    [Required]
+    public Felles felles { get; set; } = new();
 
     [XmlElement("skjemaSpesifikt", Order = 2)]
     [JsonProperty("skjemaSpesifikt")]
     [JsonPropertyName("skjemaSpesifikt")]
-    public SkjemaSpesifikt skjemaSpesifikt { get; set; }
+    [Required]
+    public SkjemaSpesifikt skjemaSpesifikt { get; set; } = new();
 
   }
 

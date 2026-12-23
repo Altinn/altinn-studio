@@ -14,6 +14,7 @@ using System.Threading.Tasks;
 using System.Xml;
 using Altinn.Authorization.ABAC.Utils;
 using Altinn.Authorization.ABAC.Xacml;
+using Altinn.Studio.DataModeling.Converter.Csharp;
 using Altinn.Studio.DataModeling.Metamodel;
 using Altinn.Studio.Designer.Clients.Interfaces;
 using Altinn.Studio.Designer.Configuration;
@@ -392,7 +393,7 @@ public class RepositoryService : IRepository
         var settings = new AltinnStudioSettings()
         {
             RepoType = AltinnRepositoryType.App,
-            UseNullableReferenceTypes = true,
+            DataModelGeneratorVersion = DataModelGeneratorOptions.LatestVersion,
             Templates = templates,
         };
         await altinnGitRepository.SaveAltinnStudioSettings(settings);

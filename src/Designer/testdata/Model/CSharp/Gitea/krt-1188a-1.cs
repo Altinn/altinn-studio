@@ -31,7 +31,8 @@ namespace Altinn.App.Models
     [XmlElement("rapport", Order = 1)]
     [JsonProperty("rapport")]
     [JsonPropertyName("rapport")]
-    public rapport rapport { get; set; }
+    [Required]
+    public rapport rapport { get; set; } = new();
 
   }
 
@@ -154,6 +155,7 @@ namespace Altinn.App.Models
     [MinLength(9)]
     [MaxLength(9)]
     [XmlText()]
+    [Required]
     public string value { get; set; }
 
     [XmlAttribute("guid")]
@@ -515,6 +517,7 @@ namespace Altinn.App.Models
     [MinLength(1)]
     [MaxLength(60)]
     [XmlText()]
+    [Required]
     public string value { get; set; }
 
     [XmlAttribute("guid")]
@@ -551,6 +554,7 @@ namespace Altinn.App.Models
     [MinLength(1)]
     [MaxLength(255)]
     [XmlText()]
+    [Required]
     public string value { get; set; }
 
     [XmlAttribute("guid")]

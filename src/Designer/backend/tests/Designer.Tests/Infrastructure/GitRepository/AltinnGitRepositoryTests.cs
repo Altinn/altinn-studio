@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Altinn.Studio.Designer.Enums;
 using Altinn.Studio.Designer.Factories;
 using Altinn.Studio.Designer.Infrastructure.GitRepository;
+using Altinn.Studio.Designer.Models;
 using Designer.Tests.Utils;
 using Xunit;
 
@@ -101,6 +102,50 @@ public class AltinnGitRepositoryTests
         var altinnGitRepository = GetTestRepository("ttd", "ttd-datamodels", "testUser");
 
         Assert.Equal(AltinnRepositoryType.Datamodels, await altinnGitRepository.GetRepositoryType());
+    }
+
+    // Settings from before generator versions, or saved by such a Designer after a rollback, get the version that
+    // matches useNullableReferenceTypes. The file keeps useNullableReferenceTypes, matching the version, for such a
+    // Designer.
+    [Theory]
+    [InlineData("{\"repoType\": \"App\"}", 0)]
+    [InlineData("{\"repoType\": \"App\", \"useNullableReferenceTypes\": false}", 0)]
+    [InlineData("{\"repoType\": \"App\", \"useNullableReferenceTypes\": true}", 1)]
+    [InlineData("{\"repoType\": \"App\", \"useNullableReferenceTypes\": true, \"dataModelGeneratorVersion\": 2}", 2)]
+    [InlineData("{\"repoType\": \"App\", \"dataModelGeneratorVersion\": 2}", 2)]
+    [InlineData("{\"repoType\": \"App\", \"useNullableReferenceTypes\": false, \"dataModelGeneratorVersion\": 1}", 1)]
+    public async Task GetAltinnStudioSettings_SettingsWithoutGeneratorVersion_GetsTheMatchingVersion(
+        string settingsJson,
+        int expectedVersion
+    )
+    {
+        var org = "ttd";
+        var developer = "testUser";
+        var targetRepository = TestDataHelper.GenerateTestRepoName();
+
+        await TestDataHelper.CopyRepositoryForTest(org, "xyz-datamodels", developer, targetRepository);
+        string settingsPath = Path.Combine(
+            TestDataHelper.GetTestDataRepositoryDirectory(org, targetRepository, developer),
+            ".altinnstudio",
+            "settings.json"
+        );
+        await File.WriteAllTextAsync(settingsPath, settingsJson);
+
+        try
+        {
+            var altinnGitRepository = GetTestRepository(org, targetRepository, developer);
+
+            AltinnStudioSettings settings = await altinnGitRepository.GetAltinnStudioSettings();
+
+            Assert.Equal(expectedVersion, settings.DataModelGeneratorVersion);
+            string savedJson = await File.ReadAllTextAsync(settingsPath);
+            Assert.Contains($"\"dataModelGeneratorVersion\": {expectedVersion}", savedJson);
+            Assert.Contains($"\"useNullableReferenceTypes\": {(expectedVersion >= 1 ? "true" : "false")}", savedJson);
+        }
+        finally
+        {
+            TestDataHelper.DeleteAppRepository(org, targetRepository, developer);
+        }
     }
 
     [Fact]

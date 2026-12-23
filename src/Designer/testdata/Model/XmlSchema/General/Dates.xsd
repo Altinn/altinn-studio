@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<xsd:schema attributeFormDefault="unqualified" elementFormDefault="qualified" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+  <xsd:element name="Root">
+    <xsd:complexType>
+      <xsd:sequence>
+        <xsd:element name="requiredDate" type="xsd:date" />
+        <xsd:element name="optionalDate" type="xsd:date" minOccurs="0" />
+        <xsd:element name="dateText" type="DateText" minOccurs="0" />
+      </xsd:sequence>
+      <xsd:attribute name="dateAttribute" type="xsd:date" />
+      <xsd:attribute name="countAttribute" type="xsd:int" />
+    </xsd:complexType>
+  </xsd:element>
+  <xsd:complexType name="DateText">
+    <xsd:simpleContent>
+      <xsd:extension base="xsd:date">
+        <xsd:attribute name="orid" type="xsd:string" fixed="1234" />
+      </xsd:extension>
+    </xsd:simpleContent>
+  </xsd:complexType>
+</xsd:schema>

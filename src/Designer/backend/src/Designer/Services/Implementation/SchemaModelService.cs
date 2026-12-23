@@ -183,7 +183,7 @@ public class SchemaModelService : ISchemaModelService
             jsonSchema,
             modelMetadata,
             applicationMetadata,
-            altinnStudioSettings.UseNullableReferenceTypes,
+            altinnStudioSettings.GetDataModelGeneratorOptions(),
             isV9OrNewer
         );
 
@@ -206,7 +206,7 @@ public class SchemaModelService : ISchemaModelService
             jsonSchema,
             modelMetadata,
             applicationMetadata,
-            request.UseNullableReferenceTypes,
+            request.GetDataModelGeneratorOptions(),
             request.IsV9OrNewer
         );
 
@@ -255,12 +255,12 @@ public class SchemaModelService : ISchemaModelService
         JsonSchema jsonSchema,
         ModelMetadata modelMetadata,
         ApplicationMetadata applicationMetadata,
-        bool useNullableReferenceTypes,
+        DataModelGeneratorOptions generatorOptions,
         bool isV9OrNewer
     )
     {
         string csharpModelName = modelMetadata.GetRootElement().TypeName;
-        string csharpClasses = CreateCSharpClasses(modelMetadata, applicationMetadata, useNullableReferenceTypes);
+        string csharpClasses = CreateCSharpClasses(modelMetadata, applicationMetadata, generatorOptions);
         XmlSchema xsd = _jsonSchemaToXmlSchemaConverter.Convert(jsonSchema);
         UpdateApplicationWithAppLogicModel(applicationMetadata, schemaFileName, csharpModelName, isV9OrNewer);
 
@@ -714,13 +714,17 @@ public class SchemaModelService : ISchemaModelService
         ApplicationMetadata applicationMetadata = await altinnAppGitRepository.GetApplicationMetadata();
         AltinnStudioSettings altinnStudioSettings = await altinnAppGitRepository.GetAltinnStudioSettings();
 
-        return CreateCSharpClasses(modelMetadata, applicationMetadata, altinnStudioSettings.UseNullableReferenceTypes);
+        return CreateCSharpClasses(
+            modelMetadata,
+            applicationMetadata,
+            altinnStudioSettings.GetDataModelGeneratorOptions()
+        );
     }
 
     private string CreateCSharpClasses(
         ModelMetadata modelMetadata,
         ApplicationMetadata applicationMetadata,
-        bool useNullableReferenceTypes
+        DataModelGeneratorOptions generatorOptions
     )
     {
         string csharpModelName = modelMetadata.GetRootElement().TypeName;
@@ -729,7 +733,7 @@ public class SchemaModelService : ISchemaModelService
         return _modelMetadataToCsharpConverter.CreateModelFromMetadata(
             modelMetadata,
             separateNamespace,
-            useNullableReferenceTypes
+            generatorOptions
         );
     }
 
