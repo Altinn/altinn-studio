@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { MockedFunction } from 'vitest';
-import { screen } from '@testing-library/react';
-import type { UseMutationResult } from '@tanstack/react-query';
+import { screen, waitFor } from '@testing-library/react';
+import type { UseMutationResult, QueryClient } from '@tanstack/react-query';
 import { SetupTabInputFields } from './SetupTabInputFields';
 import type { SetupTabInputFieldsProps } from './SetupTabInputFields';
 import { createQueryClientMock } from 'app-shared/mocks/queryClientMock';
@@ -13,6 +13,9 @@ import { useAppMetadataMutation } from 'app-development/hooks/mutations';
 import type { ApplicationMetadata } from 'app-shared/types/ApplicationMetadata';
 import { mockAppMetadata } from 'app-development/test/applicationMetadataMock';
 import userEvent from '@testing-library/user-event';
+import { QueryKey } from 'app-shared/types/QueryKey';
+import type { AppVersion } from 'app-shared/types/AppVersion';
+import { app, org } from '@designer/testing/testids';
 
 vi.mock('app-development/hooks/mutations/useAppMetadataMutation');
 const updateAppMetadataMutation = vi.fn();
@@ -136,7 +139,116 @@ describe('SetupTabInputFields', () => {
       onEntry: undefined,
     });
   });
+
+  it('shows the "showFullNationalIdentityNumber" switch, off by default, in an app that reads the setting', () => {
+    renderSetupTabInputFields({ appVersion: supportedAppVersion });
+    const switchInput = getShowFullNationalIdentityNumberSwitch();
+    expect(switchInput).not.toBeChecked();
+    expect(
+      screen.getByText(
+        textMock('app_settings.setup_tab_switch_showFullNationalIdentityNumber_description'),
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it.each([
+    ['a v8 app', '8.0.0', '4.0.0'],
+    ['a v9 app too old to read the setting', '9.0.0-preview.20', '9'],
+  ])(
+    'does not show the "showFullNationalIdentityNumber" switch in %s',
+    (_, backendVersion, frontendVersion) => {
+      renderSetupTabInputFields({ appVersion: { backendVersion, frontendVersion } });
+      expect(
+        screen.queryByLabelText(
+          textMock('app_settings.setup_tab_switch_showFullNationalIdentityNumber'),
+        ),
+      ).not.toBeInTheDocument();
+    },
+  );
+
+  it('does not show the "showFullNationalIdentityNumber" switch while the app version loads', () => {
+    renderSetupTabInputFields({
+      queries: { getAppVersion: () => new Promise<AppVersion>(() => {}) },
+    });
+    expect(
+      screen.queryByLabelText(
+        textMock('app_settings.setup_tab_switch_showFullNationalIdentityNumber'),
+      ),
+    ).not.toBeInTheDocument();
+  });
+
+  it('does not show the "showFullNationalIdentityNumber" switch when the app version cannot be read', async () => {
+    const queryClient = createQueryClientMock();
+    renderSetupTabInputFields({
+      queries: { getAppVersion: () => Promise.reject(new Error('No app version')) },
+      queryClient,
+    });
+    await waitFor(() =>
+      expect(queryClient.getQueryState([QueryKey.AppVersion, org, app])?.status).toBe('error'),
+    );
+    expect(
+      screen.queryByLabelText(
+        textMock('app_settings.setup_tab_switch_showFullNationalIdentityNumber'),
+      ),
+    ).not.toBeInTheDocument();
+  });
+
+  it('loads the "showFullNationalIdentityNumber" value correctly', () => {
+    renderSetupTabInputFields({
+      appVersion: supportedAppVersion,
+      componentProps: { appMetadata: { ...mockAppMetadata, showFullNationalIdentityNumber: true } },
+    });
+    expect(getShowFullNationalIdentityNumberSwitch()).toBeChecked();
+  });
+
+  it('saves "showFullNationalIdentityNumber" as true when the user turns the switch on', async () => {
+    const user = userEvent.setup();
+    renderSetupTabInputFields({ appVersion: supportedAppVersion });
+
+    await user.click(getShowFullNationalIdentityNumberSwitch());
+
+    expect(updateAppMetadataMutation).toHaveBeenCalledTimes(1);
+    expect(updateAppMetadataMutation).toHaveBeenCalledWith({
+      ...mockAppMetadata,
+      showFullNationalIdentityNumber: true,
+    });
+  });
+
+  it('saves "showFullNationalIdentityNumber" as false when the user turns the switch off', async () => {
+    const user = userEvent.setup();
+    const appMetadata: ApplicationMetadata = {
+      ...mockAppMetadata,
+      showFullNationalIdentityNumber: true,
+    };
+    renderSetupTabInputFields({ appVersion: supportedAppVersion, componentProps: { appMetadata } });
+
+    await user.click(getShowFullNationalIdentityNumberSwitch());
+
+    expect(updateAppMetadataMutation).toHaveBeenCalledTimes(1);
+    expect(updateAppMetadataMutation).toHaveBeenCalledWith({
+      ...mockAppMetadata,
+      showFullNationalIdentityNumber: false,
+    });
+  });
+
+  it('does not add "showFullNationalIdentityNumber" when the user changes another switch', async () => {
+    const user = userEvent.setup();
+    renderSetupTabInputFields({ appVersion: supportedAppVersion });
+
+    await user.click(
+      screen.getByLabelText(textMock('app_settings.setup_tab_switch_autoDeleteOnProcessEnd')),
+    );
+
+    expect(updateAppMetadataMutation).toHaveBeenCalledTimes(1);
+    const [savedMetadata] = updateAppMetadataMutation.mock.calls[0];
+    expect(savedMetadata).not.toHaveProperty('showFullNationalIdentityNumber');
+  });
 });
+
+const supportedAppVersion: AppVersion = { backendVersion: '9.0.0', frontendVersion: '9' };
+
+const getShowFullNationalIdentityNumberSwitch = (): HTMLElement =>
+  screen.getByLabelText(textMock('app_settings.setup_tab_switch_showFullNationalIdentityNumber'));
 
 const defaultProps: SetupTabInputFieldsProps = {
   appMetadata: mockAppMetadata,
@@ -145,11 +257,15 @@ const defaultProps: SetupTabInputFieldsProps = {
 type Props = {
   componentProps?: Partial<SetupTabInputFieldsProps>;
   queries?: Partial<ServicesContextProps>;
+  appVersion?: AppVersion;
+  queryClient?: QueryClient;
 };
 
 const renderSetupTabInputFields = (props: Partial<Props> = {}) => {
-  const { componentProps, queries } = props;
-  const queryClient = createQueryClientMock();
+  const { componentProps, queries, appVersion, queryClient = createQueryClientMock() } = props;
+  if (appVersion) {
+    queryClient.setQueryData([QueryKey.AppVersion, org, app], appVersion);
+  }
   const allQueries = {
     ...queriesMock,
     ...queries,
