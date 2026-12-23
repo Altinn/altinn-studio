@@ -5,6 +5,7 @@ using System.Text.Json.Serialization;
 using Altinn.App.Core.Features.Signing.Exceptions;
 using Altinn.App.Core.Features.Signing.Extensions;
 using Altinn.App.Core.Features.Signing.Models;
+using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Process.Elements.AltinnExtensionProperties;
 using Altinn.App.Core.Internal.Registers;
@@ -92,17 +93,7 @@ internal sealed class SignDocumentManager(
         }
 
         // Create a new list with copies of the original signee contexts
-        List<SigneeContext> result =
-        [
-            .. signeeContexts.Select(context => new SigneeContext
-            {
-                TaskId = context.TaskId,
-                Signee = context.Signee,
-                SigneeState = context.SigneeState,
-                SignDocument = context.SignDocument,
-                CommunicationConfig = context.CommunicationConfig,
-            }),
-        ];
+        List<SigneeContext> result = [.. signeeContexts.Select(ShallowCopy.Of)];
 
         // Create a copy of the sign documents list to track unmatched documents
         List<SignDocument> unmatchedSignDocuments = [.. signDocuments];
@@ -187,14 +178,8 @@ internal sealed class SignDocumentManager(
         CancellationToken cancellationToken
     )
     {
-        SigneeContext updatedContext = new()
-        {
-            TaskId = signeeContext.TaskId,
-            Signee = signeeContext.Signee,
-            SigneeState = signeeContext.SigneeState,
-            SignDocument = matchedSignDocument,
-            CommunicationConfig = signeeContext.CommunicationConfig,
-        };
+        SigneeContext updatedContext = ShallowCopy.Of(signeeContext);
+        updatedContext.SignDocument = matchedSignDocument;
 
         if (signeeContext.Signee is OrganizationSignee orgSignee)
         {
@@ -230,14 +215,9 @@ internal sealed class SignDocumentManager(
             throw new InvalidOperationException("Signee is neither a person nor a system user");
         }
 
-        return new SigneeContext
-        {
-            TaskId = context.TaskId,
-            Signee = updatedSignee,
-            SigneeState = context.SigneeState,
-            SignDocument = context.SignDocument,
-            CommunicationConfig = context.CommunicationConfig,
-        };
+        SigneeContext updatedContext = ShallowCopy.Of(context);
+        updatedContext.Signee = updatedSignee;
+        return updatedContext;
     }
 
     private async Task<List<SigneeContext>> CreateSigneeContextsForUnmatchedDocuments(
