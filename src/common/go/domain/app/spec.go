@@ -210,17 +210,7 @@ func (s specBody) forEnvironment(in environment.Runtime) Settings {
 		return settings
 	}
 	if override.Scaling != nil {
-		scaling := Scaling{}
-		if settings.Scaling != nil {
-			scaling = *settings.Scaling
-		}
-		if override.Scaling.Horizontal != nil {
-			scaling.Horizontal = override.Scaling.Horizontal
-		}
-		if override.Scaling.Vertical != nil {
-			scaling.Vertical = override.Scaling.Vertical
-		}
-		settings.Scaling = &scaling
+		settings.Scaling = mergeScaling(settings.Scaling, override.Scaling)
 	}
 	if override.Secrets != nil {
 		settings.Secrets = override.Secrets
@@ -232,25 +222,45 @@ func (s specBody) forEnvironment(in environment.Runtime) Settings {
 		settings.Routes = override.Routes
 	}
 	if override.Health != nil {
-		checks := HealthCheckTimings{}
-		if settings.Health != nil {
-			checks = *settings.Health
-		}
-		if override.Health.Startup != nil {
-			checks.Startup = override.Health.Startup
-		}
-		if override.Health.Readiness != nil {
-			checks.Readiness = override.Health.Readiness
-		}
-		if override.Health.Liveness != nil {
-			checks.Liveness = override.Health.Liveness
-		}
-		settings.Health = &checks
+		settings.Health = mergeHealth(settings.Health, override.Health)
 	}
 	if override.Shutdown != nil {
 		settings.Shutdown = override.Shutdown
 	}
 	return settings
+}
+
+// mergeScaling returns base with each of horizontal and vertical that override has replaced.
+func mergeScaling(base *Scaling, override *Scaling) *Scaling {
+	scaling := Scaling{}
+	if base != nil {
+		scaling = *base
+	}
+	if override.Horizontal != nil {
+		scaling.Horizontal = override.Horizontal
+	}
+	if override.Vertical != nil {
+		scaling.Vertical = override.Vertical
+	}
+	return &scaling
+}
+
+// mergeHealth returns base with each health check that override has replaced.
+func mergeHealth(base *HealthCheckTimings, override *HealthCheckTimings) *HealthCheckTimings {
+	checks := HealthCheckTimings{}
+	if base != nil {
+		checks = *base
+	}
+	if override.Startup != nil {
+		checks.Startup = override.Startup
+	}
+	if override.Readiness != nil {
+		checks.Readiness = override.Readiness
+	}
+	if override.Liveness != nil {
+		checks.Liveness = override.Liveness
+	}
+	return &checks
 }
 
 // UnmarshalJSON reads azure.

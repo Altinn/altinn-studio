@@ -99,6 +99,34 @@ public sealed class RemovedApisTests
                         void UpdateBinaryData(int party, System.Guid instance, string contentType, string filename, System.Guid data, System.IO.Stream stream);
                     }
                 }
+
+                namespace Altinn.App.Api.Controllers
+                {
+                    public class InstancesController { }
+                    public class LookupOrganisationController { }
+                    public class DisableFormValueModelBindingAttribute : System.Attribute { }
+                }
+
+                namespace Altinn.App.Api.Extensions
+                {
+                    public static class SecurityHeadersApplicationBuilderExtensions
+                    {
+                        public static T UseDefaultSecurityHeaders<T>(this T app) => app;
+                    }
+                }
+
+                namespace Altinn.App.Api.Infrastructure.Middleware { public class SecurityHeadersMiddleware { } }
+
+                namespace Altinn.App.Api.Helpers.RequestHandling
+                {
+                    public static class DataRestrictionValidation { public static string GetFileNameFromHeader(string value) => value; }
+                }
+
+                namespace Altinn.App.Api.Models
+                {
+                    public class InstansiationInstance { }
+                    public class SimpleInstance { }
+                }
                 """
             )
         )
@@ -864,6 +892,23 @@ public sealed class RemovedApisTests
     }
 
     [Fact]
+    public async Task WithoutTheProjectAnInternalServiceClassIsFoundWhenTheAppAlsoDeclaresOneOfThatName()
+    {
+        var app = App(
+                """
+                using Altinn.App.Core.Infrastructure.Clients.Storage;
+
+                public class Handler(DataClient client) { }
+                """
+            )
+            .WithFile("App/Other.cs", "namespace Own { public class DataClient { } }");
+
+        var findings = await Find(RemovedServiceApis.ServiceTypes, app);
+
+        Assert.Equal([At(3, "DataClient (implements IDataClient)")], Assert.Single(findings).Evidence);
+    }
+
+    [Fact]
     public async Task WithTheProjectAnInternalServiceClassAMigrationRemovedIsNotFound()
     {
         var app = App(
@@ -881,6 +926,105 @@ public sealed class RemovedApisTests
         var findings = await Find(RemovedServiceApis.ServiceTypes, app, compiled: true, removed);
 
         Assert.Empty(findings);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnInternalApiTypeIsFoundWhereTheAppNamesIt(bool compiled)
+    {
+        const string code = """
+            using Altinn.App.Api.Controllers;
+            using Altinn.App.Api.Models;
+
+            public class Handler
+            {
+                public Handler(Logger<InstancesController> logger, InstansiationInstance request) { }
+
+                public System.Reflection.Assembly Library => typeof(InstancesController).Assembly;
+
+                [DisableFormValueModelBinding]
+                public Altinn.App.Api.Models.SimpleInstance Upload() => null;
+
+                public string Name() => Altinn.App.Api.Helpers.RequestHandling.DataRestrictionValidation.GetFileNameFromHeader("");
+            }
+
+            public class Logger<T> { }
+            """;
+
+        Assert.Equal(
+            [
+                At(6, "InstancesController"),
+                At(8, "InstancesController"),
+                At(10, "DisableFormValueModelBinding"),
+                At(11, "SimpleInstance"),
+                At(13, "DataRestrictionValidation"),
+            ],
+            await Places(RemovedServiceApis.ApiTypes, code, compiled)
+        );
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ATypeOfTheAppWithTheNameOfAnInternalApiTypeIsNotFound(bool compiled)
+    {
+        const string code = """
+            using Altinn.App.Api.Controllers;
+
+            namespace App
+            {
+                public class InstancesController(InstancesController inner) { }
+            }
+            """;
+
+        Assert.Empty(await Places(RemovedServiceApis.ApiTypes, code, compiled));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnInternalApiTypeThatV9SpellsAnotherWayIsFoundAfterItIsRenamed(bool compiled)
+    {
+        var app = App(
+            """
+            using Altinn.App.Api.Controllers;
+
+            public class Handler { System.Type type = typeof(LookupOrganisationController); }
+            """
+        );
+
+        var findings = await Find(RemovedServiceApis.ApiTypes, app, compiled, new MisspelledApis());
+
+        var place = Assert.Single(Assert.Single(findings).Evidence);
+        Assert.Equal(3, place.Line);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AddingTheSecurityHeadersIsFound(bool compiled)
+    {
+        const string code = """
+            using Altinn.App.Api.Extensions;
+            using Altinn.App.Api.Infrastructure.Middleware;
+
+            public class Pipeline
+            {
+                public void Configure(Pipeline app)
+                {
+                    app.UseDefaultSecurityHeaders();
+                    app.UseMiddleware<SecurityHeadersMiddleware>();
+                }
+
+                public void UseMiddleware<T>() { }
+            }
+            """;
+
+        Assert.Equal(
+            [At(8, "UseDefaultSecurityHeaders"), At(9, "SecurityHeadersMiddleware")],
+            await Places(RemovedServiceApis.SecurityHeaders, code, compiled)
+        );
     }
 
     [Fact]

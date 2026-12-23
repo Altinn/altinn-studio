@@ -65,31 +65,18 @@ internal sealed class CorrespondenceClient : ICorrespondenceClient
 
             var initRequest = BuildInitializeCorrespondencesRequest(correspondenceRequest, initializedAttachments);
             var response = await InitializeCorrespondences(initRequest, payload, cancellationToken);
-            activity?.SetCorrespondence(response);
+            _telemetry?.SetCorrespondence(activity, response);
             _telemetry?.RecordCorrespondenceOrder(CorrespondenceResult.Success);
 
             return response;
         }
-        catch (CorrespondenceException e)
-        {
-            var requestException = e as CorrespondenceRequestException;
-
-            _logger.LogError(
-                e,
-                "Failed to send correspondence: status={StatusCode}",
-                requestException?.HttpStatusCode.ToString() ?? "Unknown"
-            );
-
-            activity?.Errored(e, requestException?.ProblemDetails?.Detail);
-            _telemetry?.RecordCorrespondenceOrder(CorrespondenceResult.Error);
-            throw;
-        }
         catch (Exception e)
         {
-            activity?.Errored(e);
-            _logger.LogError(e, "Failed to send correspondence: {Exception}", e);
+            ReportFailure(activity, e);
             _telemetry?.RecordCorrespondenceOrder(CorrespondenceResult.Error);
-            throw new CorrespondenceRequestException($"Failed to send correspondence: {e}", e);
+            if (e is CorrespondenceException)
+                throw;
+            throw new CorrespondenceRequestException("Failed to send correspondence", e);
         }
     }
 
@@ -99,7 +86,7 @@ internal sealed class CorrespondenceClient : ICorrespondenceClient
         CancellationToken cancellationToken = default
     )
     {
-        _logger.LogDebug("Fetching correspondence status for {CorrespondenceId}", payload.CorrespondenceId);
+        _logger.LogDebug("Fetching correspondence status for {altinn.correspondence.id}", payload.CorrespondenceId);
         using Activity? activity = _telemetry?.StartCorrespondenceStatusActivity(payload.CorrespondenceId);
 
         try
@@ -113,26 +100,17 @@ internal sealed class CorrespondenceClient : ICorrespondenceClient
 
             return await HandleServerCommunication<GetCorrespondenceStatusResponse>(request, cancellationToken);
         }
-        catch (CorrespondenceException e)
-        {
-            var requestException = e as CorrespondenceRequestException;
-
-            _logger.LogError(
-                e,
-                "Failed to fetch correspondence status: status={StatusCode}",
-                requestException?.HttpStatusCode.ToString() ?? "Unknown"
-            );
-
-            activity?.Errored(e, requestException?.ProblemDetails?.Detail);
-            throw;
-        }
         catch (Exception e)
         {
-            activity?.Errored(e);
-            _logger.LogError(e, "Failed to fetch correspondence status: {Exception}", e);
-            throw new CorrespondenceRequestException($"Failed to fetch correspondence status: {e}", e);
+            ReportFailure(activity, e);
+            if (e is CorrespondenceException)
+                throw;
+            throw new CorrespondenceRequestException("Failed to fetch correspondence status", e);
         }
     }
+
+    // The caller handles the exception and logs it, with the response on the exception, not in its message.
+    private static void ReportFailure(Activity? activity, Exception exception) => activity?.Errored(exception);
 
     /// <summary>
     /// Initializes, uploads, and polls each attachment to Published status in parallel.
@@ -247,7 +225,7 @@ internal sealed class CorrespondenceClient : ICorrespondenceClient
                 case CorrespondenceAttachmentStatusResponse.Failed:
                 case CorrespondenceAttachmentStatusResponse.Purged:
                     throw new CorrespondenceRequestException(
-                        $"Attachment upload failed for {attachmentId}: {overview.Status} — {overview.StatusText}"
+                        $"Attachment upload failed for {attachmentId}: {overview.Status}"
                     );
             }
         }
@@ -382,7 +360,7 @@ internal sealed class CorrespondenceClient : ICorrespondenceClient
         _logger.LogDebug("Fetching access token via factory");
         JwtToken accessToken = await _authenticationTokenResolver.GetAccessToken(payload.AuthenticationMethod);
 
-        _logger.LogDebug("Constructing authorized http request for target uri {TargetEndpoint}", uri);
+        _logger.LogDebug("Constructing authorized http request for {url.full}", uri);
         HttpRequestMessage request = new(method, uri) { Content = content };
 
         request.Headers.Authorization = new AuthenticationHeaderValue(AuthorizationSchemes.Bearer, accessToken);
@@ -390,7 +368,7 @@ internal sealed class CorrespondenceClient : ICorrespondenceClient
         return request;
     }
 
-    private ValidationProblemDetails? GetProblemDetails(string responseBody)
+    private static ValidationProblemDetails? GetProblemDetails(string responseBody)
     {
         if (string.IsNullOrWhiteSpace(responseBody))
         {
@@ -412,12 +390,11 @@ internal sealed class CorrespondenceClient : ICorrespondenceClient
 
             return problemDetails;
         }
-        catch (Exception e)
+        catch (Exception)
         {
-            _logger.LogError(e, "Error parsing ProblemDetails from Correspondence api");
+            // The caller reports the failed request once, even if the error response was malformed.
+            return null;
         }
-
-        return null;
     }
 
     private string GetUri(string relativePath)
@@ -440,7 +417,7 @@ internal sealed class CorrespondenceClient : ICorrespondenceClient
         {
             var problemDetails = GetProblemDetails(responseBody);
             throw new CorrespondenceRequestException(
-                $"Correspondence request failed with status {response.StatusCode}: {problemDetails?.Detail}",
+                $"Correspondence request failed with status {(int)response.StatusCode}",
                 problemDetails,
                 response.StatusCode,
                 responseBody
@@ -457,7 +434,7 @@ internal sealed class CorrespondenceClient : ICorrespondenceClient
         catch (Exception e)
         {
             throw new CorrespondenceRequestException(
-                $"Invalid response from Correspondence API server: {responseBody}",
+                "Invalid response from Correspondence API server",
                 null,
                 response.StatusCode,
                 responseBody,

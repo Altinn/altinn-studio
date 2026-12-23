@@ -94,9 +94,9 @@ internal sealed class ProfileClient : IProfileClient
         else
         {
             _logger.LogError(
-                "Getting user profile with userId {UserId} failed with statuscode {StatusCode}",
+                "Getting the user profile of user {enduser.id} failed with status code {http.response.status_code}",
                 userId,
-                response.StatusCode
+                (int)response.StatusCode
             );
         }
 
@@ -133,7 +133,10 @@ internal sealed class ProfileClient : IProfileClient
         }
         else
         {
-            _logger.LogError("Getting user profile with SSN failed with statuscode {StatusCode}", response.StatusCode);
+            _logger.LogError(
+                "Getting a user profile by national identity number failed with status code {http.response.status_code}",
+                (int)response.StatusCode
+            );
         }
 
         return userProfile;
@@ -160,9 +163,9 @@ internal sealed class ProfileClient : IProfileClient
         }
 
         _logger.LogError(
-            "Getting user profile with party UUID {PartyUuid} failed with statuscode {StatusCode}",
+            "Getting the user profile of party {altinn.party.uuid} failed with status code {http.response.status_code}",
             userUuid,
-            response.StatusCode
+            (int)response.StatusCode
         );
         return null;
     }

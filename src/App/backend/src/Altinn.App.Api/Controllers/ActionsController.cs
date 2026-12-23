@@ -25,7 +25,7 @@ namespace Altinn.App.Api.Controllers;
 /// </summary>
 [AutoValidateAntiforgeryTokenIfAuthCookie]
 [Route("{org}/{app}/instances/{instanceOwnerPartyId:int}/{instanceGuid:guid}/actions")]
-public class ActionsController : ControllerBase
+internal class ActionsController : ControllerBase
 {
     private readonly IAuthorizationService _authorization;
     private readonly IInstanceClientWithStorageMetadata _instanceClientWithStorageMetadata;

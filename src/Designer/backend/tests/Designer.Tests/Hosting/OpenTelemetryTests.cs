@@ -126,14 +126,17 @@ public class OpenTelemetryTests
         Resource logs = Assert
             .Single(Services.GetServices<ILoggerProvider>().OfType<OpenTelemetryLoggerProvider>())
             .GetResource();
-        foreach (Resource resource in new[] { traces, metrics, logs })
+        string instanceId = Assert.IsType<string>(
+            Assert.Single(traces.Attributes, attribute => attribute.Key == "service.instance.id").Value
+        );
+        foreach (Resource resource in new[] { metrics, logs })
         {
             Assert.Contains(
                 resource.Attributes,
-                attribute => attribute is { Key: "service.instance.id" } && Equals(attribute.Value, Workload.InstanceId)
+                attribute => attribute is { Key: "service.instance.id" } && Equals(attribute.Value, instanceId)
             );
         }
-        Assert.True(Guid.TryParse(Workload.InstanceId, out _));
+        Assert.True(Guid.TryParse(instanceId, out _));
     }
 
     [Fact]
@@ -251,20 +254,23 @@ public class OpenTelemetryTests
         Assert.Contains(_logs, record => record.Body == "Error record");
     }
 
-    [Fact]
-    public async Task HealthChecks_AreLeftOutOfTracesAndRequestMetrics()
+    [Theory]
+    [InlineData("/health/live")]
+    [InlineData("/health/ready")]
+    [InlineData("/health")]
+    public async Task HealthChecks_AreLeftOutOfTracesAndRequestMetrics(string path)
     {
         await StartAsync();
 
-        using HttpResponseMessage healthResponse = await HttpClient.GetAsync("/health");
+        using HttpResponseMessage healthResponse = await HttpClient.GetAsync(path);
         healthResponse.EnsureSuccessStatusCode();
         using HttpResponseMessage otherResponse = await HttpClient.GetAsync("/designer/api/does-not-exist");
         await FlushRequestMetricsAsync();
 
         List<MetricPoint> requestPoints = MetricPoints("http.server.request.duration");
         Assert.NotEmpty(requestPoints);
-        Assert.DoesNotContain(requestPoints, point => Tag(point, "http.route") == "/health");
-        Assert.DoesNotContain(_spans, span => span.GetTagItem("url.path") as string == "/health");
+        Assert.DoesNotContain(requestPoints, point => Tag(point, "http.route") == path);
+        Assert.DoesNotContain(_spans, span => span.GetTagItem("url.path") as string == path);
     }
 
     [Fact]

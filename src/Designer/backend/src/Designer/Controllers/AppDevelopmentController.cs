@@ -1064,22 +1064,22 @@ public class AppDevelopmentController : Controller
         string developer = AuthenticationHelper.GetDeveloperUserName(HttpContext);
         var editingContext = AltinnRepoEditingContext.FromOrgRepoDeveloper(org, app, developer);
 
-        SemanticVersion backendVersion = _appVersionService.GetAppLibVersion(editingContext);
-        if (backendVersion is null)
-        {
-            return NotFound();
-        }
-
+        SemanticVersion? backendVersion = _appVersionService.GetAppLibVersion(editingContext);
         string? frontendVersion;
 
         // For v9 apps and onwards, Index.cshtml no longer exists and frontend major version aligns with backend major version.
-        if (backendVersion.Major >= 9)
+        if (backendVersion is { Major: >= 9 })
         {
             frontendVersion = backendVersion.Major.ToString();
         }
         else
         {
             _appDevelopmentService.TryGetFrontendVersion(editingContext, out frontendVersion);
+        }
+
+        if (backendVersion is null && frontendVersion is null)
+        {
+            return NotFound();
         }
 
         return Ok(new VersionResponse { BackendVersion = backendVersion, FrontendVersion = frontendVersion });

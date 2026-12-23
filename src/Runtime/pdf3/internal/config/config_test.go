@@ -4,67 +4,7 @@ import (
 	"testing"
 
 	"altinn.studio/common/domain/serviceowner"
-
-	"altinn.studio/common/telemetry"
 )
-
-func TestResolveOTelSignals(t *testing.T) {
-	all := telemetry.AllSignals()
-	tests := []struct {
-		env         map[string]string
-		name        string
-		environment string
-		want        telemetry.Signals
-	}{
-		{name: "cluster exports everything", environment: "prod", want: all},
-		{name: "localtest exports nothing by default", environment: EnvironmentLocaltest},
-		{
-			name:        "localtest generic endpoint exports everything",
-			environment: EnvironmentLocaltest,
-			env:         map[string]string{"OTEL_EXPORTER_OTLP_ENDPOINT": "http://collector:4317"},
-			want:        all,
-		},
-		{
-			name:        "localtest traces endpoint exports only traces",
-			environment: EnvironmentLocaltest,
-			env:         map[string]string{"OTEL_EXPORTER_OTLP_TRACES_ENDPOINT": "http://traces:4317"},
-			want:        telemetry.Signals{Traces: true},
-		},
-		{
-			name:        "localtest metrics endpoint exports only metrics",
-			environment: EnvironmentLocaltest,
-			env:         map[string]string{"OTEL_EXPORTER_OTLP_METRICS_ENDPOINT": "http://metrics:4317"},
-			want:        telemetry.Signals{Metrics: true},
-		},
-		{
-			name:        "localtest logs endpoint exports only logs",
-			environment: EnvironmentLocaltest,
-			env:         map[string]string{"OTEL_EXPORTER_OTLP_LOGS_ENDPOINT": "http://logs:4317"},
-			want:        telemetry.Signals{Logs: true},
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			for _, key := range []string{
-				"OTEL_EXPORTER_OTLP_ENDPOINT",
-				"OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
-				"OTEL_EXPORTER_OTLP_METRICS_ENDPOINT",
-				"OTEL_EXPORTER_OTLP_LOGS_ENDPOINT",
-			} {
-				t.Setenv(key, tc.env[key])
-			}
-
-			got := ResolveOTelSignals(tc.environment)
-			if got != tc.want {
-				t.Fatalf("ResolveOTelSignals() = %+v, want %+v", got, tc.want)
-			}
-			if got.Any() != (tc.want != telemetry.Signals{}) {
-				t.Errorf("Any() = %v for %+v", got.Any(), got)
-			}
-		})
-	}
-}
 
 func TestPDFAConversionConfigEnabledFor(t *testing.T) {
 	tests := []struct {

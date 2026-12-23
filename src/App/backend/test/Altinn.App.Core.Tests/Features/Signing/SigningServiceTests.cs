@@ -1567,7 +1567,7 @@ public sealed class SigningServiceTests : IDisposable
         _logger.Verify(
             x =>
                 x.Log(
-                    LogLevel.Error,
+                    LogLevel.Warning,
                     It.IsAny<EventId>(),
                     It.Is<It.IsAnyType>((v, t) => true),
                     It.IsAny<Exception>(),

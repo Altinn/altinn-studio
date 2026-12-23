@@ -70,9 +70,9 @@ internal sealed class RegisterERClient : IOrganizationClient
         else
         {
             _logger.LogError(
-                "Getting organization with orgnr {OrgNr} failed with statuscode {StatusCode}",
+                "Getting organization {altinn.organization.number} failed with status code {http.response.status_code}",
                 OrgNr,
-                response.StatusCode
+                (int)response.StatusCode
             );
         }
 

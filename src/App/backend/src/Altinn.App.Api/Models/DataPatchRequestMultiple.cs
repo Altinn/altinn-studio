@@ -8,7 +8,7 @@ namespace Altinn.App.Api.Models;
 /// Represents the request to patch data on the <see cref="DataController"/> in the
 /// version that supports multiple data models in the same request.
 /// </summary>
-public class DataPatchRequestMultiple
+internal class DataPatchRequestMultiple
 {
     /// <summary>
     /// The process-state version the caller expects the instance to have.

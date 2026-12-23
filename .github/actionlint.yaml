@@ -1,3 +1,9 @@
 self-hosted-runner:
   labels:
     - self-hosted-ubuntu
+paths:
+  .github/workflows/**/*.{yml,yaml}:
+    ignore:
+      # actionlint 1.7.12 predates GitHub's self-repository syntax, `uses: $/<path>`, which loads an action from
+      # the commit that is running without a checkout: https://github.com/rhysd/actionlint/issues/711
+      - 'specifying action "\$/[^"]+" in invalid format because ref is missing'

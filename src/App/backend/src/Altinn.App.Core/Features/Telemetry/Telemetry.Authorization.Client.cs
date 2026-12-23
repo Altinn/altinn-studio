@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using Altinn.App.Core.Internal.Process.Authorization;
 using Altinn.App.Core.Models;
 
 namespace Altinn.App.Core.Features;
@@ -38,34 +37,6 @@ partial class Telemetry
 
         activity?.SetInstanceId(instance);
 
-        return activity;
-    }
-
-    internal Activity? StartClientGetRolesActivity(int userId)
-    {
-        var activity = LibraryActivitySource.StartActivity("authorization.get_roles");
-
-        activity?.SetUserId(userId);
-
-        return activity;
-    }
-
-    internal Activity? StartClientIsAuthorizerActivity(
-        IUserActionAuthorizerProvider authorizer,
-        string? taskId,
-        string action
-    )
-    {
-        var activity = LibraryActivitySource.StartActivity("authorization.match_authorizer_for_request");
-        if (activity is not null)
-        {
-            activity.SetTaskId(taskId);
-            if (authorizer.TaskId is not null)
-                activity.SetTag(InternalLabels.AuthorizerTaskId, authorizer.TaskId);
-            if (authorizer.Action is not null)
-                activity.SetTag(InternalLabels.AuthorizerAction, authorizer.Action);
-            activity.SetTag(InternalLabels.AuthorizationAction, action);
-        }
         return activity;
     }
 }

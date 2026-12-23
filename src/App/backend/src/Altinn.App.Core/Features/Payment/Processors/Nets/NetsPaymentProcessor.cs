@@ -147,9 +147,7 @@ internal class NetsPaymentProcessor : IPaymentProcessor
         );
         if (!httpApiResult.IsSuccess || httpApiResult.Result?.HostedPaymentPageUrl is null)
         {
-            throw new PaymentException(
-                "Failed to create payment\n" + httpApiResult.Status + " - " + httpApiResult.RawError
-            );
+            throw new PaymentException($"Failed to create payment. Status code: {(int)httpApiResult.Status}");
         }
 
         string hostedPaymentPageUrl = httpApiResult.Result.HostedPaymentPageUrl;
@@ -194,9 +192,7 @@ internal class NetsPaymentProcessor : IPaymentProcessor
 
         if (!httpApiResult.IsSuccess || httpApiResult.Result is null)
         {
-            throw new PaymentException(
-                "Failed to retrieve payment\n" + httpApiResult.Status + " - " + httpApiResult.RawError
-            );
+            throw new PaymentException($"Failed to retrieve payment. Status code: {(int)httpApiResult.Status}");
         }
 
         NetsPayment payment =

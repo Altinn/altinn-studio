@@ -56,9 +56,9 @@ internal sealed class FormDataReader : IFormDataReader
         foreach (var dataProcessor in dataProcessors)
         {
             _logger.LogInformation(
-                "ProcessDataRead for {ModelType} using {DataProcessor}",
-                appModel.GetType().Name,
-                dataProcessor.GetType().Name
+                "ProcessDataRead for {altinn.data.model.type} using {altinn.data.processor.type}",
+                appModel.GetType().FullName,
+                dataProcessor.GetType().FullName
             );
             await dataProcessor.ProcessDataRead(instance, dataId, appModel, language);
         }

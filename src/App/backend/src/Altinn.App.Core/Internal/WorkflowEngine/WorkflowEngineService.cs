@@ -450,14 +450,16 @@ internal sealed class WorkflowEngineService : IWorkflowEngineService
             return;
         }
 
+        // The collection key is the instance GUID, and the exception is the last attempt's failure
         _logger.Log(
             decided ? LogLevel.Information : LogLevel.Warning,
-            "The wait on workflow collection {CollectionKey} ended (decided: {Decided}) after {FailedAttempts} failed "
-                + "attempts to follow its event stream. The last: {LastFailure}",
+            events.LastFailure,
+            "The wait on the workflow collection of instance {altinn.instance.guid} ended (decided: "
+                + "{altinn.workflow_engine.wait.decided}) after {altinn.workflow_engine.event_stream.failed_attempts.count} "
+                + "failed attempts to follow its event stream.",
             collectionKey,
             decided,
-            events.FailedAttempts,
-            events.LastFailure
+            events.FailedAttempts
         );
     }
 

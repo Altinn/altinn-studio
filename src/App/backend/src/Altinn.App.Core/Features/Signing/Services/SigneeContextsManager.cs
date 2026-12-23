@@ -65,16 +65,18 @@ internal sealed class SigneeContextsManager(
             signeeContexts.Add(signeeContext);
         }
 
+        var (instanceOwnerPartyId, instanceGuid) = InstanceLogIds.Of(instanceDataMutator.Instance);
         logger.LogInformation(
-            "Assigning {SigneeContextsCount} signees to task {TaskId} of instance {InstanceId}.",
+            "Assigning {altinn.signing.signees.count} signees to task {altinn.process.task.id} of instance {altinn.instance.owner.party.id}/{altinn.instance.guid}",
             signeeContexts.Count,
             taskId,
-            instanceDataMutator.Instance.Id
+            instanceOwnerPartyId,
+            instanceGuid
         );
         if (logger.IsEnabled(LogLevel.Debug))
         {
             logger.LogDebug(
-                "Signee parties for task {TaskId}: {SigneePartyIds}",
+                "Signee parties for task {altinn.process.task.id}: {altinn.signing.signees.party_ids}",
                 taskId,
                 signeeContexts.Select(context => context.Signee.GetParty()?.PartyId).ToArray()
             );

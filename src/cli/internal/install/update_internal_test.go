@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"altinn.studio/studioctl/internal/config"
@@ -48,6 +49,15 @@ func TestResolveLatestStudioctlVersion(t *testing.T) {
 			want: "studioctl/v2.1.0-preview.1",
 		},
 		{
+			name: "prefers a release candidate over previews of the same version",
+			body: `[
+				{"tag_name":"studioctl/v1.0.0-rc.1","draft":false,"prerelease":true},
+				{"tag_name":"studioctl/v1.0.0-preview.38","draft":false,"prerelease":true},
+				{"tag_name":"studioctl/v0.1.0-preview.37","draft":false,"prerelease":true}
+			]`,
+			want: "studioctl/v1.0.0-rc.1",
+		},
+		{
 			name: "errors when no studioctl releases",
 			body: `[
 				{"tag_name":"v2026.3","draft":false,"prerelease":false}
@@ -83,6 +93,97 @@ func TestResolveLatestStudioctlVersion(t *testing.T) {
 			}
 			if got != tc.want {
 				t.Fatalf("resolveLatestStudioctlVersion() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestResolveLatestStudioctlVersion_DependsOnRunningVersion(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		running   string
+		want      string
+		published []string
+	}{
+		{
+			name:      "prerelease ahead of stable gets the newest prerelease",
+			running:   "v1.1.0-rc.1",
+			published: []string{"v1.1.0-rc.2", "v1.1.0-rc.1", "v1.0.0"},
+			want:      "studioctl/v1.1.0-rc.2",
+		},
+		{
+			name:      "prerelease ahead of stable gets the stable release that passes it",
+			running:   "v1.1.0-rc.1",
+			published: []string{"v1.2.0-preview.1", "v1.1.0", "v1.1.0-rc.1", "v1.0.0"},
+			want:      "studioctl/v1.1.0",
+		},
+		{
+			name:      "prerelease behind stable gets stable, not the next line's previews",
+			running:   "v1.0.0-rc.1",
+			published: []string{"v1.1.0-preview.1", "v1.0.0", "v1.0.0-rc.1"},
+			want:      "studioctl/v1.0.0",
+		},
+		{
+			name:      "prerelease ahead of stable is not offered a prerelease older than stable",
+			running:   "v1.1.0-rc.1",
+			published: []string{"v1.0.0", "v1.0.0-rc.1"},
+			want:      "studioctl/v1.0.0",
+		},
+		{
+			name:      "stable release is not offered a prerelease",
+			running:   "v1.0.0",
+			published: []string{"v1.1.0-preview.1", "v1.0.0"},
+			want:      "studioctl/v1.0.0",
+		},
+		{
+			name:      "withdrawn stable release is not offered a prerelease",
+			running:   "v1.0.1",
+			published: []string{"v1.1.0-preview.1", "v1.0.0"},
+			want:      "studioctl/v1.0.0",
+		},
+		{
+			name:      "development build gets stable",
+			running:   "dev",
+			published: []string{"v1.1.0-rc.1", "v1.0.0"},
+			want:      "studioctl/v1.0.0",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			releases := make([]githubRelease, 0, len(tc.published))
+			for _, version := range tc.published {
+				releases = append(releases, githubRelease{
+					TagName:    "studioctl/" + version,
+					Draft:      false,
+					Prerelease: strings.Contains(version, "-"),
+				})
+			}
+			body, err := json.Marshal(releases)
+			if err != nil {
+				t.Fatalf("marshal releases: %v", err)
+			}
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				if _, writeErr := w.Write(body); writeErr != nil {
+					t.Errorf("write response: %v", writeErr)
+				}
+			}))
+			defer server.Close()
+
+			got, err := newHTTPDownloader(config.NewVersion(tc.running)).resolveLatestStudioctlVersionFromBase(
+				t.Context(),
+				"Altinn/altinn-studio",
+				server.URL,
+			)
+			if err != nil {
+				t.Fatalf("resolveLatestStudioctlVersionFromBase() error = %v", err)
+			}
+			if got != tc.want {
+				t.Fatalf("resolveLatestStudioctlVersionFromBase() = %q, want %q", got, tc.want)
 			}
 		})
 	}
@@ -230,6 +331,10 @@ func TestIsReleaseVersion(t *testing.T) {
 		{version: "0.1.0-preview.0", want: true},
 		{version: "v0.1.0", want: true},
 		{version: "studioctl/v0.1.0-preview.15", want: true},
+		{version: "v1.0.0-rc.1", want: true},
+		{version: "v1.0.0-beta.1", want: false},
+		{version: "v1.0.0-rc", want: false},
+		{version: "v1.0.0-rc.1.2", want: false},
 		{version: "dev", want: false},
 		{version: "", want: false},
 		{version: "not-a-version", want: false},
@@ -262,6 +367,11 @@ func TestIsNewerReleaseVersion(t *testing.T) {
 		{name: "same version", current: "v0.1.0", candidate: "v0.1.0", want: false},
 		{name: "older candidate", current: "v0.2.0", candidate: "v0.1.0", want: false},
 		{name: "older preview candidate", current: "v0.1.0-preview.15", candidate: "v0.1.0-preview.14", want: false},
+		{name: "rc over preview", current: "v1.0.0-preview.38", candidate: "v1.0.0-rc.1", want: true},
+		{name: "rc over older core", current: "v0.1.0-preview.38", candidate: "v1.0.0-rc.1", want: true},
+		{name: "newer rc", current: "v1.0.0-rc.1", candidate: "v1.0.0-rc.2", want: true},
+		{name: "stable over rc", current: "v1.0.0-rc.2", candidate: "v1.0.0", want: true},
+		{name: "preview after rc", current: "v1.0.0-rc.1", candidate: "v1.0.0-preview.99", want: false},
 		{name: "unparsable current", current: "dev", candidate: "v0.1.0", want: false},
 		{name: "unparsable candidate", current: "v0.1.0", candidate: "not-a-version", want: false},
 	}

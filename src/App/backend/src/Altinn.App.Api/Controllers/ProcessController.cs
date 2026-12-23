@@ -26,7 +26,7 @@ namespace Altinn.App.Api.Controllers;
 [ApiController]
 [Authorize]
 [AutoValidateAntiforgeryTokenIfAuthCookie]
-public class ProcessController : ControllerBase
+internal class ProcessController : ControllerBase
 {
     private readonly ILogger<ProcessController> _logger;
     private readonly IInstanceClient _instanceClient;
@@ -114,7 +114,6 @@ public class ProcessController : ControllerBase
         }
         catch (Exception exception)
         {
-            _logger.LogError($"Failed to access process for {instanceOwnerPartyId}/{instanceGuid}");
             return ExceptionResponse(exception, $"Failed to access process for {instanceOwnerPartyId}/{instanceGuid}");
         }
     }
@@ -237,8 +236,11 @@ public class ProcessController : ControllerBase
         }
         catch (PlatformHttpException e)
         {
-            _logger.LogError("Platform exception when processing next. {Message}", e.Message);
             return HandlePlatformHttpException(e, "Process next failed.");
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception exception) when (exception is not InstanceStateConflictException)
         {
@@ -307,8 +309,11 @@ public class ProcessController : ControllerBase
         }
         catch (PlatformHttpException e)
         {
-            _logger.LogError("Platform exception when resuming current task. {Message}", e.Message);
             return HandlePlatformHttpException(e, "Resume current task failed.");
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception exception) when (exception is not InstanceStateConflictException)
         {
@@ -341,10 +346,7 @@ public class ProcessController : ControllerBase
         }
         catch (PlatformHttpException e)
         {
-            return HandlePlatformHttpException(
-                e,
-                $"Unable to find retrieve process history for instance {instanceOwnerPartyId}/{instanceGuid}. Exception: {e}"
-            );
+            return HandlePlatformHttpException(e, "Failed to retrieve process history.");
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -352,13 +354,7 @@ public class ProcessController : ControllerBase
         }
         catch (Exception processException)
         {
-            _logger.LogError(
-                $"Unable to find retrieve process history for instance {instanceOwnerPartyId}/{instanceGuid}. Exception: {processException}"
-            );
-            return ExceptionResponse(
-                processException,
-                $"Unable to find retrieve process history for instance {instanceOwnerPartyId}/{instanceGuid}. Exception: {processException}"
-            );
+            return ExceptionResponse(processException, "Failed to retrieve process history.");
         }
     }
 
@@ -385,16 +381,6 @@ public class ProcessController : ControllerBase
                 WorkflowFailureKind.Timeout => StatusCodes.Status504GatewayTimeout,
                 _ => StatusCodes.Status500InternalServerError,
             };
-
-            // The raw failure detail originates from exception/callback messages and can carry
-            // internal infrastructure text, so it is logged server-side and never serialized to
-            // clients - the response ships a stable generic message plus the sanitized structured
-            // failure, mirroring the read-path annotation rule (see AppProcessWorkflowFailure).
-            _logger.LogError(
-                "Process action failed with a workflow failure ({WorkflowFailureKind}): {WorkflowFailureDetail}",
-                result.WorkflowFailure.Kind,
-                result.ErrorMessage
-            );
 
             var problemDetails = new ProblemDetails
             {
@@ -450,6 +436,15 @@ public class ProcessController : ControllerBase
                         Title = result.ErrorTitle ?? "Unauthorized",
                     }
                 );
+            case ProcessErrorType.BadRequest:
+                return BadRequest(
+                    new ProblemDetails()
+                    {
+                        Detail = result.ErrorMessage,
+                        Status = StatusCodes.Status400BadRequest,
+                        Title = result.ErrorTitle ?? "Bad request",
+                    }
+                );
             default:
                 return StatusCode(
                     500,
@@ -487,40 +482,25 @@ public class ProcessController : ControllerBase
 
     private ObjectResult ExceptionResponse(Exception exception, string message)
     {
-        _logger.LogError(exception, message);
-
-        if (exception is PlatformHttpException phe)
+        int statusCode = exception switch
         {
-            return StatusCode(
-                (int)phe.StatusCode,
-                new ProblemDetails()
-                {
-                    Detail = phe.Message,
-                    Status = (int)phe.StatusCode,
-                    Title = message,
-                }
-            );
-        }
-
-        if (exception is ServiceException se)
+            PlatformHttpException platform => (int)platform.StatusCode,
+            ServiceException service => (int)service.StatusCode,
+            _ => StatusCodes.Status500InternalServerError,
+        };
+        if (statusCode >= StatusCodes.Status500InternalServerError)
         {
-            return StatusCode(
-                (int)se.StatusCode,
-                new ProblemDetails()
-                {
-                    Detail = se.Message,
-                    Status = (int)se.StatusCode,
-                    Title = message,
-                }
-            );
+            _logger.LogError(exception, "Process request failed with status {http.response.status_code}", statusCode);
         }
 
         return StatusCode(
-            500,
-            new ProblemDetails()
+            statusCode,
+            new ProblemDetails
             {
-                Detail = exception.Message,
-                Status = 500,
+                Detail = exception is PlatformHttpException platformException
+                    ? platformException.ClientDetail
+                    : exception.Message,
+                Status = statusCode,
                 Title = message,
             }
         );
@@ -559,7 +539,7 @@ public class ProcessController : ControllerBase
     /// <summary>
     /// A stable, generic <c>detail</c> for a failed process action, derived only from the coarse
     /// failure classification. The underlying error message is deliberately not used: it can carry
-    /// internal infrastructure text and is logged server-side instead.
+    /// internal infrastructure text.
     /// </summary>
     private static string CreateClientWorkflowFailureDetail(WorkflowFailureKind kind) =>
         kind switch
@@ -574,8 +554,7 @@ public class ProcessController : ControllerBase
     /// Projects a workflow failure for client serialization: the recorded error
     /// (<see cref="WorkflowFailure.LastError"/>) is stripped because its message originates from
     /// exception/callback text that can carry internal detail - clients get only the coarse
-    /// classification and the structured retry metadata. Full detail stays server-side (the log
-    /// entry above and the engine's step error history).
+    /// classification and the structured retry metadata. Full detail stays in the engine's step error history.
     /// </summary>
     private static WorkflowFailure SanitizeWorkflowFailureForClient(WorkflowFailure workflowFailure) =>
         new()

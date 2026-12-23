@@ -4,6 +4,7 @@ using Altinn.App.Clients.Fiks.FiksArkiv.Models;
 using Altinn.App.Clients.Fiks.FiksIO;
 using Altinn.App.Clients.Fiks.FiksIO.Models;
 using Altinn.App.Core.Internal.AltinnCdn;
+using Microsoft.Extensions.Options;
 using Moq;
 
 namespace Altinn.App.Clients.Fiks.Tests.Extensions;
@@ -25,6 +26,20 @@ public class ServiceCollectionExtensionsTests
         Assert.NotNull(fiksIOSettings);
         Assert.IsType<FiksIOClient>(fiksIOClient);
         Assert.Equal(TestHelpers.DefaultFiksIOSettings, fiksIOSettings);
+    }
+
+    [Theory]
+    [InlineData("http://custom-api.fiks.test:443")]
+    [InlineData("https://custom-api.fiks.test:8443")]
+    [InlineData("custom-api.fiks.test")]
+    public async Task AddFiksIOClient_RejectsApiHostsWithoutHttpsOnPort443(string apiHost)
+    {
+        await using var fixture = TestFixture.Create(services =>
+            services.AddFiksIOClient().WithFiksIOConfig(settings => settings.ApiHost = apiHost)
+        );
+
+        var error = Assert.Throws<OptionsValidationException>(() => fixture.FiksIOSettings);
+        Assert.Contains("ApiHost", error.Message);
     }
 
     [Theory]

@@ -41,10 +41,10 @@ browsers.
 | Something a person may need to act on, such as an exception       | A WARN or ERROR log, linked to a trace | Logs carry details, such as a stack trace, that spans do not |
 | Which errors and slow requests share an attribute, such as an app | LogsQL on the trace store              | Any span attribute can be a column, and sampling keeps these |
 
-- Anything a dashboard or an alert counts is a metric. The pipeline samples traces and drops logs below WARN, so a
-  failure reason recorded only on a span or in an INFO log can't be counted.
+- Anything a dashboard or an alert counts is a metric. The pipeline samples traces and filters logs, so neither
+  gives a reliable count.
 - Every unit of work has an entry span that carries what is known about it.
-- Logs are for conditions someone may need to act on. A unit of work does not log that it started or finished.
+- Logs are for actionable conditions and opt-in diagnostics. A unit of work does not log that it started or finished.
 
 ## Setting up a service
 
@@ -151,8 +151,12 @@ Grafana lists traces by their root span's name.
 When a unit of work fails, the service:
 
 - sets the span status to error, with a message
-- sets `error.type` to a low-cardinality value: the exception's type, or the failed step in snake_case
+- sets `error.type` to a low-cardinality value: the exception's fully qualified type name, or the failed step in
+  snake_case
 - logs one ERROR record with the exception and its stack trace, in the span's context
+
+An exception is logged once, where the unit of work fails, not again in each layer it passes through. Code that
+handles an exception, such as by retrying, neither logs it at ERROR nor marks the span.
 
 Our code adds no span events, and records no exception events. OpenTelemetry is deprecating the Span Events API, and
 the trace store can't search event attributes. Events that an instrumentation library adds may stay until the SDKs
@@ -274,10 +278,9 @@ limits how many new series it accepts per hour and per day, and everything we st
   work it belongs to.
 - The message is a constant text. Values go in attributes, with the same names as on spans.
 - ERROR means a unit of work failed, or something needs a person to act. WARN means the service handled something
-  that someone should look at, such as a dependency that needed a retry. INFO and DEBUG are for the console and local
-  work.
-- Services export only WARN and above, and the router drops anything below WARN, including records without a
-  severity. The console still gets every level.
+  that someone should look at, such as a dependency that needed a retry. By default, INFO and DEBUG are for the
+  console and local work.
+- Services export WARN and above by default. Log filtering is independent of trace sampling.
 - A unit of work that could log the same warning many times logs a limited number, then one record with the count of
   the rest.
 - Components we don't write, such as Gitea and nginx, follow this guide as far as they can. When one can export over
@@ -300,6 +303,8 @@ usernames, may be on spans and logs. Their values grow with use, so they never g
 - Record a URL without its query string, fragment and user info. When a URL's path can carry a secret or a national
   identity number, record its route template instead, or redact it.
 - To describe a payload, record its size, type or count, not its content.
+- A failure is logged with its exception, message included, so our own exception messages follow these rules too.
+  Keep a response body or other payload on a property of the exception, not in its message.
 - The service that emits telemetry is responsible for keeping these out of it.
 
 ## The pipeline's contract
@@ -314,12 +319,15 @@ section.
 - The router adds the pod's Kubernetes metadata to the resource. It finds the pod by `k8s.pod.uid`. In DIS Core,
   where the collectors may not read pods, the deployment sets the pod's metadata in `OTEL_RESOURCE_ATTRIBUTES`
   instead, as pdf3's does.
-- The router drops logs below WARN.
+- The router drops logs below WARN unless an [exception](#exceptions) applies.
+- On the apps' route, the gateway copies a log record's event name to `otel.event.name`, since the Azure Monitor
+  exporter drops the event name.
 - The router drops the `http.client.*` data points of a service's own exports to the router.
 - The gateway keeps only the metrics in its allowlist: our own (`altinn.*`), and the semantic conventions'
-  namespaces that our services emit, such as `http.*`, `signalr.server.*`, `cicd.*` and the language runtimes'
-  `dotnet.*` and `go.*`. A service that needs another namespace adds it to the allowlist, with the number of series
-  it adds per process.
+  namespaces that our dashboards and alerts read, such as `http.*`, `signalr.server.*` and `cicd.*`. It drops the
+  language runtimes' `dotnet.*` and `go.*`, and the other namespaces the frameworks emit, such as `kestrel.*`. Go
+  services don't start runtime metrics. A service that needs another namespace adds it to the allowlist, with the
+  number of series it adds per process.
 - The gateway samples traces, as [Sampling](#sampling) describes. A service sets `altinn.sampling` only to mark a
   trace to be kept.
 
@@ -359,6 +367,8 @@ The stack can't do these, so don't design telemetry that needs them:
 - Panels use the shared datasources' UIDs, not a datasource variable.
 - Variables use the shared names: `deployment.environment.name` for the environment, and `altinn.service_owner` and
   `altinn.app` where they apply.
+- The environment variable defaults to the environments our [SLAs](#alerts) cover: `prod` for Core, and `tt02` and `prod`
+  for Runtime and Platform. A dashboard that covers both defaults to `tt02` and `prod`, or has a variable for each.
 - Panels set no minimum interval. The datasource's `timeInterval` is enough.
 - A service's dashboard shows:
   - its processes, restarts and deploys, from `altinn.workload.start_time`
@@ -386,7 +396,8 @@ The stack can't do these, so don't design telemetry that needs them:
 - One rule covers every environment it applies to, rather than a copy per environment, so a change is made once. It
   takes `Env` from `deployment.environment.name` and groups its notifications by `Env`, so each message is about one
   environment.
-- We don't define SLOs yet.
+- We don't define SLOs yet. Our service level agreements (SLAs) cover `prod` for Core, and `tt02` and `prod` for
+  Runtime and Platform.
 
 ## Working on telemetry
 
@@ -412,8 +423,9 @@ The stack can't do these, so don't design telemetry that needs them:
 When a service can't follow a rule, the pull request that needs the exception adds it to this table, with the reason.
 The team decides in review.
 
-| Service             | Rule                                          | Instead                                                                                             | Why                                                                                                        |
-| ------------------- | --------------------------------------------- | --------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| observability-proxy | Metrics over OTLP, named `altinn.<service>.…` | vmagent scrapes its metrics every 30 s, under Prometheus names, and writes them directly to storage | OTLP from the proxy goes through the proxy itself, so a broken proxy would hide its own metrics            |
-| load balancer       | A service emits its own metrics               | The Studio gateway makes its `http.server.request.duration` from its spans                          | nginx's OpenTelemetry module exports traces, not metrics                                                   |
-| v9 apps             | Services export only WARN and above           | Apps export logs from INFO                                                                          | The service owner chooses an app's log level, and the collectors apply it, so changing it restarts nothing |
+| Service             | Rule                                          | Instead                                                                                             | Why                                                                                             |
+| ------------------- | --------------------------------------------- | --------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| observability-proxy | Metrics over OTLP, named `altinn.<service>.…` | vmagent scrapes its metrics every 30 s, under Prometheus names, and writes them directly to storage | OTLP from the proxy goes through the proxy itself, so a broken proxy would hide its own metrics |
+| load balancer       | A service emits its own metrics               | The Studio gateway makes its `http.server.request.duration` from its spans                          | nginx's OpenTelemetry module exports traces, not metrics                                        |
+| v9 apps             | Services export only WARN and above           | Apps can opt into INFO logs from the libraries' `Altinn.App.Diagnostics.*` categories               | Service owners can investigate selected events without collecting every INFO log                |
+| Fiks Arkiv          | Retries do not log at ERROR                   | Log the first forwarding failure and a reminder every ten minutes at ERROR for each delivery        | One stuck reply blocks a replica. Operators need an alert while the app keeps retrying.         |

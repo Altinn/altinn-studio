@@ -46,6 +46,8 @@ jobs:
         run: |
           dotnet csharpier check .
           dotnet csharpier check ../Altinn.Studio.Common
+          dotnet csharpier check ../Altinn.Studio.Common.Telemetry
+          dotnet csharpier check ../Altinn.Studio.Common.Telemetry.Tests
 
       - name: Test
         run: dotnet test
@@ -53,3 +55,6 @@ jobs:
       # The app model must also compile and behave the same where an analyzer runs.
       - name: Test the app model as built for netstandard2.0
         run: dotnet test ../Altinn.Studio.Common.NetStandard.Tests
+
+      - name: Test the shared telemetry setup
+        run: dotnet test ../Altinn.Studio.Common.Telemetry.Tests

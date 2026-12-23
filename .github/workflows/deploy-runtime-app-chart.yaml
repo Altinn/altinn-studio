@@ -46,9 +46,11 @@ on:
         default: false
 
 permissions:
-  id-token: write
   contents: read
-  packages: write # Push and tag the renderer on GitHub's registry.
+
+# No concurrency block, unlike the other deploy workflows. A run publishes the chart only when its own
+# push changed it, so a newer run does not take an older run's chart further, and replacing the older run
+# would keep that chart from the rings it has not reached.
 
 env:
   CHART_REPOSITORY: altinncr.azurecr.io/studio-apps/app-chart
@@ -65,6 +67,10 @@ jobs:
   push-app-chart:
     name: Push app chart and renderer
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      packages: write # Push and tag the renderer on GitHub's registry.
     environment: dev
     env:
       REGISTRY_NAME: altinncr
@@ -180,33 +186,24 @@ jobs:
     name: Tag app chart and renderer
     needs: [push-app-chart, construct-rings-array]
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      packages: write # Push and tag the renderer on GitHub's registry.
     environment: ${{ matrix.environment }}
     strategy:
       matrix:
         include: ${{ fromJson(needs.construct-rings-array.outputs.result) }}
     steps:
-      - name: az login
+      - name: tag artifact
         if: ${{ needs.push-app-chart.outputs.chart-ref != '' }}
-        uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2.3.1
+        uses: $/.github/actions/flux-artifact
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID_FC }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID_FC }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID_FC }}
-
-      - name: az acr login
-        if: ${{ needs.push-app-chart.outputs.chart-ref != '' }}
-        run: az acr login --name altinncr
-
-      - name: flux install
-        if: ${{ needs.push-app-chart.outputs.chart-ref != '' }}
-        uses: fluxcd/flux2/action@889be9d6cc8afa8ed639e1e1ba4ab678e3b38d8c # v2.9.4
-
-      - name: tag artifact
-        if: ${{ needs.push-app-chart.outputs.chart-ref != '' }}
-        env:
-          CHART_REF: ${{ needs.push-app-chart.outputs.chart-ref }}
-          RING: ${{ matrix.ring }}
-        run: flux tag artifact "oci://${CHART_REF}" --tag "$RING"
+          artifact: ${{ needs.push-app-chart.outputs.chart-ref }}
+          tags: ${{ matrix.ring }}
 
       - name: tag renderer
         if: ${{ needs.push-app-chart.outputs.renderer-ref != '' }}

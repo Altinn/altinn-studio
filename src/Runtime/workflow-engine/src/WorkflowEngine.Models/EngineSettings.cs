@@ -9,15 +9,6 @@ namespace WorkflowEngine.Models;
 public sealed record EngineSettings
 {
     /// <summary>
-    /// Trace sampling rate between 0.0 (drop all traces) and 1.0 (keep all traces).
-    /// Defaults to <c>1.0</c>. Lower this during stress testing to reduce OTLP export volume
-    /// while keeping metrics and logs at full fidelity.
-    /// Only affects traces — metrics and logs are always exported at 100%.
-    /// </summary>
-    [JsonPropertyName("traceSamplingRate")]
-    public double TraceSamplingRate { get; set; } = 1.0;
-
-    /// <summary>
     /// Whether to enable database-level trace instrumentation (EF Core spans).
     /// Defaults to <c>false</c>. The engine's hot-path DB operations use raw Npgsql commands,
     /// so this primarily adds spans for lighter EF Core queries (dashboard reads, single lookups).

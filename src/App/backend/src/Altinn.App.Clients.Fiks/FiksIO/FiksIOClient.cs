@@ -4,17 +4,17 @@ using System.Security.Cryptography.X509Certificates;
 using Altinn.App.Clients.Fiks.Exceptions;
 using Altinn.App.Clients.Fiks.FiksIO.Models;
 using Altinn.App.Core.Features;
+using Altinn.App.Core.Features.Maskinporten;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Models;
 using KS.Fiks.IO.Client.Configuration;
 using KS.Fiks.IO.Client.Models;
 using KS.Fiks.IO.Crypto.Configuration;
+using KS.Fiks.IO.Send.Client;
 using KS.Fiks.IO.Send.Client.Configuration;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using RabbitMQ.Client.Events;
-using FiksResult = Altinn.App.Core.Features.Telemetry.Fiks.FiksResult;
 using IExternalFiksIOClient = KS.Fiks.IO.Client.IFiksIOClient;
 
 namespace Altinn.App.Clients.Fiks.FiksIO;
@@ -25,14 +25,34 @@ internal sealed class FiksIOClient : IFiksIOClient
     private readonly IAppMetadata _appMetadata;
     private readonly IHostEnvironment _env;
     private readonly ILogger<FiksIOClient> _logger;
-    private IExternalFiksIOClient? _fiksIoClient;
+    private volatile ActiveClient? _active;
     private readonly Telemetry? _telemetry;
     private readonly IFiksIOClientFactory _fiksIOClientFactory;
-    private event Func<FiksIOReceivedMessage, Task>? _messageReceivedHandler;
-    private bool _isDisposed;
+    private volatile Func<FiksIOReceivedMessage, Task>? _messageReceivedHandler;
+    private readonly IHttpClientFactory _httpClientFactory;
+    private readonly FiksIOMaskinportenClient _maskinporten;
+    private readonly Lazy<X509Certificate2> _certificate = new(GenerateAsiceCertificate);
+    private readonly TimeProvider _timeProvider;
+    private readonly AsyncLocal<ListenerScope?> _listener = new();
+    private readonly SemaphoreSlim _delivery = new(1, 1);
+    private readonly SemaphoreSlim _lifecycle = new(1, 1);
+    private volatile FiksIOAmqpWatcher? _watcher;
+    private volatile bool _isDisposed;
+
+    private sealed record ActiveClient(IExternalFiksIOClient Client, FiksIOSettings Settings);
+
+    // Child tasks inherit the scope but can outlive the listener.
+    private sealed class ListenerScope
+    {
+        public volatile bool Active = true;
+    }
+
+    private bool _inListener => _listener.Value?.Active == true;
 
     private string _defaultApiHost => _env.IsProduction() ? ApiConfiguration.ProdHost : ApiConfiguration.TestHost;
     private string _defaultAmqpHost => _env.IsProduction() ? AmqpConfiguration.ProdHost : AmqpConfiguration.TestHost;
+
+    internal X509Certificate2 AsiceCertificate => _certificate.Value;
 
     public IFiksIOAccountSettings AccountSettings => _fiksIOSettings.CurrentValue;
 
@@ -42,7 +62,10 @@ internal sealed class FiksIOClient : IFiksIOClient
         IAppMetadata appMetadata,
         ILogger<FiksIOClient> logger,
         IFiksIOClientFactory fiksIOClientFactory,
-        Telemetry? telemetry = null
+        IHttpClientFactory httpClientFactory,
+        IMaskinportenClient maskinporten,
+        Telemetry? telemetry = null,
+        TimeProvider? timeProvider = null
     )
     {
         _fiksIOSettings = fiksIOSettings;
@@ -50,13 +73,13 @@ internal sealed class FiksIOClient : IFiksIOClient
         _env = env;
         _logger = logger;
         _fiksIOClientFactory = fiksIOClientFactory;
+        _httpClientFactory = httpClientFactory;
+        _maskinporten = new FiksIOMaskinportenClient(maskinporten);
         _telemetry = telemetry;
+        _timeProvider = timeProvider ?? TimeProvider.System;
 
         if (fiksIOSettings.CurrentValue is null)
             throw new FiksIOConfigurationException("Fiks IO has not been configured");
-
-        // Subscribe to settings changes
-        fiksIOSettings.OnChange(InitialiseFiksIOClient_NeverThrowsWrapper);
     }
 
     public async Task<FiksIOMessageResponse> SendMessage(
@@ -73,42 +96,51 @@ internal sealed class FiksIOClient : IFiksIOClient
         );
 
         _logger.LogInformation(
-            "Sending Fiks IO message {MessageType}:{ClientMessageId}",
+            "Sending Fiks IO message {altinn.fiks.message.type}:{altinn.fiks.message.senders_reference}",
             request.MessageType,
             request.SendersReference
         );
 
-        // One attempt per call, bounded by the caller's token: retries belong to the caller — the workflow
-        // engine's step ladder for the Fiks Arkiv task, or whatever policy a standalone consumer wraps
-        // this client in.
+        // The caller owns retries and logs the failure once.
         try
         {
-            if (_fiksIoClient is null || await _fiksIoClient.IsOpenAsync().WaitAsync(cancellationToken) is false)
-                _fiksIoClient = await InitializeFiksIOClient(cancellationToken);
-
-            var externalResult = await _fiksIoClient.Send(
-                request.ToMeldingRequest(AccountSettings.AccountId),
+            cancellationToken.ThrowIfCancellationRequested();
+            ObjectDisposedException.ThrowIf(_isDisposed && !_inListener, this);
+            var settings = _fiksIOSettings.CurrentValue;
+            var api = GetApiConfiguration(settings);
+            var configuration = new FiksIOSenderConfiguration(
+                scheme: api.Scheme,
+                host: api.Host,
+                port: api.Port,
+                asiceSigningConfiguration: new AsiceSigningConfiguration(AsiceCertificate),
+                integrasjonConfiguration: new IntegrasjonConfiguration(
+                    settings.IntegrationId,
+                    settings.IntegrationPassword
+                )
+            );
+            using var http = _httpClientFactory.CreateClient(nameof(FiksIOSender));
+            var sender = new FiksIOSender(configuration, _maskinporten, http);
+            var sent = await sender.SendWithEncryptedData(
+                request.ToMeldingRequest(settings.AccountId).ToApiModel(),
                 request.ToPayload(),
                 cancellationToken
             );
-            var result = new FiksIOMessageResponse(externalResult);
-            _logger.LogInformation("FiksIO message sent successfully: {MessageDetails}", result);
+            var result = new FiksIOMessageResponse(SendtMelding.FromSentMessageApiModel(sent));
+            _logger.LogInformation(
+                "Sent Fiks IO message {altinn.fiks.message.type}:{altinn.fiks.message.senders_reference} as {messaging.message.id}",
+                result.MessageType,
+                result.SendersReference,
+                result.MessageId
+            );
 
-            activity?.AddTag(Telemetry.Labels.FiksMessageId, result.MessageId);
-            _telemetry?.RecordFiksMessageSent(FiksResult.Success);
+            Telemetry.SetFiksMessageId(activity, result.MessageId);
+            _telemetry?.RecordFiksMessageSent(errorType: null);
 
             return result;
         }
         catch (Exception e)
         {
-            _logger.LogError(
-                e,
-                "Failed to send message {MessageType}:{ClientMessageId}: {Exception}",
-                request.MessageType,
-                request.SendersReference,
-                e.Message
-            );
-            _telemetry?.RecordFiksMessageSent(FiksResult.Error);
+            _telemetry?.RecordFiksMessageSent(Telemetry.Fiks.ErrorType(e));
             activity?.Errored(e);
             throw;
         }
@@ -116,39 +148,72 @@ internal sealed class FiksIOClient : IFiksIOClient
 
     public async Task OnMessageReceived(Func<FiksIOReceivedMessage, Task> listener)
     {
-        bool alreadySubscribed = _messageReceivedHandler is not null;
-        _messageReceivedHandler = listener; // Always update the handler
+        ThrowIfInListener();
+        await _lifecycle.WaitAsync();
+        try
+        {
+            ObjectDisposedException.ThrowIf(_isDisposed, this);
+            bool alreadySubscribed = _messageReceivedHandler is not null;
+            _messageReceivedHandler = listener;
 
-        if (alreadySubscribed)
-            return;
-
-        if (_fiksIoClient is null)
-            await InitializeFiksIOClient();
-        else
-            await SubscribeToEvents();
+            if (!alreadySubscribed)
+                await ReplaceClient();
+        }
+        catch
+        {
+            _messageReceivedHandler = null;
+            throw;
+        }
+        finally
+        {
+            _lifecycle.Release();
+        }
     }
 
-    public async Task<bool> IsHealthy()
+    public async Task<bool> IsHealthy() =>
+        _watcher is { NeedsReconnect: false }
+        && _active is { } active
+        && active.Settings == _fiksIOSettings.CurrentValue
+        && await active.Client.IsOpenAsync();
+
+    public Task Reconnect()
     {
-        if (_fiksIoClient is null)
-            return false;
-
-        return await _fiksIoClient.IsOpenAsync();
+        ThrowIfInListener();
+        return Reconnect(onlyIfUnhealthy: false);
     }
 
-    public Task Reconnect() => InitializeFiksIOClient();
+    // Replacing or disposing the connection waits for the running listener to finish.
+    private void ThrowIfInListener()
+    {
+        if (_inListener)
+            throw new InvalidOperationException("Cannot change the Fiks IO subscription from its own listener.");
+    }
 
-    // The underlying KS APIs on this path take no CancellationToken, so the token abandons the wait
-    // (WaitAsync) rather than cancelling the work: the operation runs on in the background, and the caller
-    // — a workflow-engine step whose request-abort is the token — retries against whatever it produced.
-    internal async Task<IExternalFiksIOClient> InitializeFiksIOClient(CancellationToken cancellationToken = default)
+    internal async Task Reconnect(bool onlyIfUnhealthy)
+    {
+        await _lifecycle.WaitAsync();
+        try
+        {
+            // A manual reconnect may have restored the subscription since the monitor checked it.
+            if (!onlyIfUnhealthy || !await IsHealthy())
+                await ReplaceClient();
+        }
+        finally
+        {
+            _lifecycle.Release();
+        }
+    }
+
+    private ApiConfiguration GetApiConfiguration(FiksIOSettings settings) =>
+        new(Uri.UriSchemeHttps, GetUri(settings.ApiHost)?.Host ?? _defaultApiHost, 443);
+
+    private async Task ReplaceClient()
     {
         ObjectDisposedException.ThrowIf(_isDisposed, this);
 
-        var fiksIOSettings = _fiksIOSettings.CurrentValue;
+        var fiksIOSettings = _fiksIOSettings.CurrentValue with { };
         var appMeta = _appMetadata.ApplicationMetadata;
 
-        var apiHostUri = GetUri(fiksIOSettings.ApiHost);
         var amqpHostUri = GetUri(fiksIOSettings.AmqpHost);
 
         var fiksConfiguration = new FiksIOConfiguration(
@@ -156,14 +221,12 @@ internal sealed class FiksIOClient : IFiksIOClient
                 amqpHostUri?.Host ?? _defaultAmqpHost,
                 amqpHostUri?.Port > -1 ? amqpHostUri.Port : 5671,
                 applicationName: GetFiksAmqpApplicationName(appMeta.AppIdentifier),
-                prefetchCount: 0
+                // The client hands messages over one at a time anyway. Every message fetched but not settled when
+                // the connection closes counts toward Fiks's delivery limit, so fetch no more than the one in hand.
+                prefetchCount: 1
             ),
-            apiConfiguration: new ApiConfiguration(
-                apiHostUri?.Scheme ?? "https",
-                apiHostUri?.Host ?? _defaultApiHost,
-                apiHostUri?.Port > -1 ? apiHostUri.Port : 443
-            ),
-            asiceSigningConfiguration: new AsiceSigningConfiguration(GenerateAsiceCertificate()),
+            apiConfiguration: GetApiConfiguration(fiksIOSettings),
+            asiceSigningConfiguration: new AsiceSigningConfiguration(AsiceCertificate),
             integrasjonConfiguration: new IntegrasjonConfiguration(
                 fiksIOSettings.IntegrationId,
                 fiksIOSettings.IntegrationPassword
@@ -176,70 +239,133 @@ internal sealed class FiksIOClient : IFiksIOClient
         // an expired integration secret, a Maskinporten outage. Retiring the incumbent first would leave a disposed
         // client behind on every such failure, throwing away a connection that still works because a replacement
         // could not be built.
-        var replacement = await _fiksIOClientFactory.CreateClient(fiksConfiguration).WaitAsync(cancellationToken);
-        var retired = _fiksIoClient;
-        _fiksIoClient = replacement;
-
-        if (retired is not null)
-            await RetireClient(retired, cancellationToken);
-
-        if (_messageReceivedHandler is not null)
-            await SubscribeToEvents(cancellationToken);
-
-        return replacement;
-    }
-
-    // The replacement is already in place by the time the incumbent is retired, so failing to dispose it leaks a
-    // connection the broker will reap on its own — worth a log line, but not worth failing an initialization that
-    // has otherwise succeeded and left the caller with a working client.
-    private async Task RetireClient(IExternalFiksIOClient client, CancellationToken cancellationToken)
-    {
+        var watcher = new FiksIOAmqpWatcher(_logger);
+        IExternalFiksIOClient replacement;
         try
         {
-            await client.DisposeAsync().AsTask().WaitAsync(cancellationToken);
+            replacement = await _fiksIOClientFactory.CreateClient(fiksConfiguration, watcher);
+        }
+        catch
+        {
+            watcher.Dispose();
+            throw;
+        }
+
+        var retired = _active?.Client;
+        _active = new ActiveClient(replacement, fiksIOSettings);
+        _watcher?.Dispose();
+        try
+        {
+            if (retired is not null)
+                await RetireClient(retired);
+
+            if (_messageReceivedHandler is not null)
+                await replacement.NewSubscriptionAsync(args =>
+                {
+                    // RabbitMQ queues shutdown callbacks behind this callback. KS has copied the body,
+                    // so we can release the dispatcher and serialize handlers ourselves.
+                    _ = MessageReceivedHandler(replacement, args, watcher);
+                    return Task.CompletedTask;
+                });
+
+            _watcher = watcher;
+        }
+        catch
+        {
+            // A failed subscription leaves the connection open. Keep it unhealthy so the next check retries.
+            watcher.Dispose();
+            _watcher = null;
+            throw;
+        }
+    }
+
+    internal async Task WaitForDelivery()
+    {
+        // An ack while KS is disposing can silently fail. Let the current handler finish first.
+        await _delivery.WaitAsync();
+        _delivery.Release();
+    }
+
+    private async Task RetireClient(IExternalFiksIOClient client)
+    {
+        await WaitForDelivery();
+        try
+        {
+            await client.DisposeAsync();
         }
         catch (Exception e)
         {
-            _logger.LogWarning(e, "Failed to dispose the previous Fiks IO client: {ErrorMessage}", e.Message);
+            _logger.LogWarning(e, "Failed to dispose the previous Fiks IO client");
         }
     }
 
-    private async void InitialiseFiksIOClient_NeverThrowsWrapper(object? x = null)
+    private async Task MessageReceivedHandler(
+        IExternalFiksIOClient client,
+        MottattMeldingArgs eventArgs,
+        FiksIOAmqpWatcher watcher
+    )
     {
+        var deliveryLost = watcher.DeliveryLost;
+        await _delivery.WaitAsync();
         try
         {
-            await InitializeFiksIOClient();
+            if (
+                !ReferenceEquals(client, _active?.Client)
+                || deliveryLost.IsCancellationRequested
+                || _messageReceivedHandler is not { } handler
+            )
+                return;
+
+            var message = new FiksIOReceivedMessage(eventArgs, () => watcher.SettlementFailed(deliveryLost))
+            {
+                DeliveryLost = deliveryLost,
+                ClientRetiring = watcher.Retiring,
+            };
+            var scope = new ListenerScope();
+            _listener.Value = scope;
+            try
+            {
+                await handler(message);
+                return;
+            }
+            catch (Exception e)
+            {
+                _logger.LogError(e, "Fiks IO message listener failed.");
+            }
+            finally
+            {
+                scope.Active = false;
+            }
+
+            if (!message.Responder.SettlementAttempted)
+                await RequeueAfterListenerFailure(message.Responder, watcher, deliveryLost);
         }
+        finally
+        {
+            _delivery.Release();
+        }
+    }
+
+    private async Task RequeueAfterListenerFailure(
+        FiksIOMessageResponder responder,
+        FiksIOAmqpWatcher watcher,
+        CancellationToken deliveryLost
+    )
+    {
+        // With prefetch one, an unanswered delivery blocks the queue. A tight requeue loop
+        // would exhaust the broker's delivery limit on a brief failure.
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(deliveryLost, watcher.Retiring);
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(5), _timeProvider, cancellation.Token);
+            if (!cancellation.IsCancellationRequested && !responder.SettlementAttempted)
+                await responder.RejectWithRequeue();
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
         catch (Exception e)
         {
-            _logger.LogError(e, "Failed to initialize Fiks IO client: {ErrorMessage}", e.Message);
+            _logger.LogError(e, "Failed to requeue a Fiks IO message after a listener failure.");
         }
-    }
-
-    private async Task SubscribeToEvents(CancellationToken cancellationToken = default)
-    {
-        ObjectDisposedException.ThrowIf(_isDisposed, this);
-
-        if (_fiksIoClient is null)
-            return;
-
-        await _fiksIoClient
-            .NewSubscriptionAsync(MessageReceivedHandler, SubscriptionCancelledHandler)
-            .WaitAsync(cancellationToken);
-    }
-
-    private async Task MessageReceivedHandler(MottattMeldingArgs eventArgs)
-    {
-        if (_messageReceivedHandler is null)
-            return;
-
-        await _messageReceivedHandler.Invoke(new FiksIOReceivedMessage(eventArgs));
-    }
-
-    private Task SubscriptionCancelledHandler(ConsumerEventArgs eventArgs)
-    {
-        InitialiseFiksIOClient_NeverThrowsWrapper();
-        return Task.CompletedTask;
     }
 
     private static string GetFiksAmqpApplicationName(AppIdentifier appIdentifier) =>
@@ -261,16 +387,32 @@ internal sealed class FiksIOClient : IFiksIOClient
         return certificate;
     }
 
-    internal IExternalFiksIOClient? GetUnderlyingFiksIOClient() => _fiksIoClient;
+    internal IExternalFiksIOClient? GetUnderlyingFiksIOClient() => _active?.Client;
 
     public async ValueTask DisposeAsync()
     {
-        if (_isDisposed)
-            return;
+        ThrowIfInListener();
+        await _lifecycle.WaitAsync();
+        try
+        {
+            if (_isDisposed)
+                return;
 
-        _isDisposed = true;
+            _isDisposed = true;
 
-        if (_fiksIoClient is not null)
-            await _fiksIoClient.DisposeAsync();
+            _messageReceivedHandler = null;
+            _watcher?.Dispose();
+            if (_active is { } active)
+            {
+                await WaitForDelivery();
+                await active.Client.DisposeAsync();
+            }
+            if (_certificate.IsValueCreated)
+                _certificate.Value.Dispose();
+        }
+        finally
+        {
+            _lifecycle.Release();
+        }
     }
 }

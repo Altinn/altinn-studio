@@ -1026,9 +1026,6 @@ namespace Altinn.App.Core.Features
         {
             public const string CorrespondenceId = "altinn.correspondence.id";
             public const string FiksInReplyToMessage = "altinn.fiks.message.in_reply_to";
-            public const string FiksMessageCorrelationId = "altinn.fiks.message.correlation_id";
-            public const string FiksMessageId = "altinn.fiks.message.id";
-            public const string FiksMessageRecipient = "altinn.fiks.message.recipient";
             public const string FiksMessageSender = "altinn.fiks.message.sender";
             public const string FiksMessageType = "altinn.fiks.message.type";
             public const string FiksSendersReference = "altinn.fiks.message.senders_reference";
@@ -1045,7 +1042,6 @@ namespace Altinn.App.Core.Features
             public const string UserAuthenticationTokenIssuer = "altinn.user.authentication.token.issuer";
             public const string UserAuthenticationType = "altinn.user.authentication.type";
             public const string UserId = "enduser.id";
-            public const string UserName = "altinn.user.name";
             public const string UserPartyId = "altinn.user.party.id";
             public static readonly string DataGuid;
             public static readonly string DataType;
@@ -1077,7 +1073,6 @@ namespace Altinn.App.Core.Features
         public static System.Diagnostics.Activity SetTaskId(this System.Diagnostics.Activity activity, string? taskId) { }
         public static System.Diagnostics.Activity SetUserId(this System.Diagnostics.Activity activity, int? userId) { }
         public static System.Diagnostics.Activity SetUserPartyId(this System.Diagnostics.Activity activity, int? userPartyId) { }
-        public static System.Diagnostics.Activity SetUsername(this System.Diagnostics.Activity activity, string? username) { }
     }
 }
 namespace Altinn.App.Core.Features.Correspondence.Builder
@@ -2161,16 +2156,19 @@ namespace Altinn.App.Core.Features.Process
     public sealed class FailedHandlerResult : Altinn.App.Core.Features.Process.HandlerResult, System.IEquatable<Altinn.App.Core.Features.Process.FailedHandlerResult>
     {
         public string ErrorMessage { get; }
+        public System.Exception? Exception { get; }
         public Altinn.App.Core.Features.Process.FailureKind Kind { get; }
     }
     public sealed class FailedServiceTaskResult : Altinn.App.Core.Features.Process.ServiceTaskResult, System.IEquatable<Altinn.App.Core.Features.Process.FailedServiceTaskResult>
     {
         public string ErrorMessage { get; }
+        public System.Exception? Exception { get; }
         public Altinn.App.Core.Features.Process.FailureKind Kind { get; }
     }
     public sealed class FailedStageResult : Altinn.App.Core.Features.Process.StageResult, System.IEquatable<Altinn.App.Core.Features.Process.FailedStageResult>
     {
         public string ErrorMessage { get; }
+        public System.Exception? Exception { get; }
         public Altinn.App.Core.Features.Process.FailureKind Kind { get; }
     }
     public enum FailureKind
@@ -2180,8 +2178,8 @@ namespace Altinn.App.Core.Features.Process
     }
     public abstract class HandlerResult : System.IEquatable<Altinn.App.Core.Features.Process.HandlerResult>
     {
-        public static Altinn.App.Core.Features.Process.HandlerResult FailedPermanent(string errorMessage) { }
-        public static Altinn.App.Core.Features.Process.HandlerResult FailedRetryable(string errorMessage) { }
+        public static Altinn.App.Core.Features.Process.HandlerResult FailedPermanent(string errorMessage, System.Exception? exception = null) { }
+        public static Altinn.App.Core.Features.Process.HandlerResult FailedRetryable(string errorMessage, System.Exception? exception = null) { }
         public static Altinn.App.Core.Features.Process.HandlerResult Success() { }
     }
     public interface IOnProcessEndedHandler : Altinn.App.Core.Features.Process.IProcessStepConfigurable
@@ -2334,16 +2332,16 @@ namespace Altinn.App.Core.Features.Process
         public static Altinn.App.Core.Features.Process.ServiceTaskReplyResult Completed() { }
         public static Altinn.App.Core.Features.Process.ServiceTaskReplyResult Defer(System.TimeSpan delay, string? reason = null) { }
         public static Altinn.App.Core.Features.Process.ServiceTaskReplyResult EndTask(string? action = null) { }
-        public static Altinn.App.Core.Features.Process.ServiceTaskReplyResult FailedPermanent(string errorMessage) { }
-        public static Altinn.App.Core.Features.Process.ServiceTaskReplyResult FailedRetryable(string errorMessage) { }
+        public static Altinn.App.Core.Features.Process.ServiceTaskReplyResult FailedPermanent(string errorMessage, System.Exception? exception = null) { }
+        public static Altinn.App.Core.Features.Process.ServiceTaskReplyResult FailedRetryable(string errorMessage, System.Exception? exception = null) { }
     }
     public abstract class ServiceTaskResult : Altinn.App.Core.Features.Process.ServiceTaskReplyResult, System.IEquatable<Altinn.App.Core.Features.Process.ServiceTaskResult>
     {
         public new static Altinn.App.Core.Features.Process.ServiceTaskResult Completed() { }
         public new static Altinn.App.Core.Features.Process.ServiceTaskResult Defer(System.TimeSpan delay, string? reason = null) { }
         public new static Altinn.App.Core.Features.Process.ServiceTaskResult EndTask(string? action = null) { }
-        public new static Altinn.App.Core.Features.Process.ServiceTaskResult FailedPermanent(string errorMessage) { }
-        public new static Altinn.App.Core.Features.Process.ServiceTaskResult FailedRetryable(string errorMessage) { }
+        public new static Altinn.App.Core.Features.Process.ServiceTaskResult FailedPermanent(string errorMessage, System.Exception? exception = null) { }
+        public new static Altinn.App.Core.Features.Process.ServiceTaskResult FailedRetryable(string errorMessage, System.Exception? exception = null) { }
     }
     public sealed class StageAttempt : System.IEquatable<Altinn.App.Core.Features.Process.StageAttempt>
     {
@@ -2366,8 +2364,8 @@ namespace Altinn.App.Core.Features.Process
     {
         public static Altinn.App.Core.Features.Process.StageResult Completed() { }
         public static Altinn.App.Core.Features.Process.StageResult Defer(System.TimeSpan delay, string? reason = null) { }
-        public static Altinn.App.Core.Features.Process.StageResult FailedPermanent(string errorMessage) { }
-        public static Altinn.App.Core.Features.Process.StageResult FailedRetryable(string errorMessage) { }
+        public static Altinn.App.Core.Features.Process.StageResult FailedPermanent(string errorMessage, System.Exception? exception = null) { }
+        public static Altinn.App.Core.Features.Process.StageResult FailedRetryable(string errorMessage, System.Exception? exception = null) { }
     }
     public sealed class StageWait : System.IEquatable<Altinn.App.Core.Features.Process.StageWait>
     {
@@ -5142,7 +5140,7 @@ namespace Altinn.App.Core.Models.Validation
         public override Altinn.App.Core.Models.Validation.ValidationIssueSeverity Read(ref System.Text.Json.Utf8JsonReader reader, System.Type typeToConvert, System.Text.Json.JsonSerializerOptions options) { }
         public override void Write(System.Text.Json.Utf8JsonWriter writer, Altinn.App.Core.Models.Validation.ValidationIssueSeverity value, System.Text.Json.JsonSerializerOptions options) { }
     }
-    public class InstantiationValidationResult
+    public sealed class InstantiationValidationResult : System.IEquatable<Altinn.App.Core.Models.Validation.InstantiationValidationResult>
     {
         public InstantiationValidationResult() { }
         public string? CustomTextKey { get; set; }

@@ -113,14 +113,17 @@ public sealed partial class Telemetry : IDisposable
     public static class Metrics
     {
         internal static readonly string Prefix = "altinn.app_lib";
-        internal static readonly string PrefixCustom = "altinn_app";
+        internal static readonly string PrefixCustom = "altinn.app_custom";
 
         /// <summary>
-        /// Creates a name for a metric with the prefix "altinn_app".
+        /// Creates a name for one of the app's own metrics, with the prefix <c>altinn.app_custom.</c>.
         /// </summary>
-        /// <param name="name">Name of the metric, naming-convention is 'snake_case'</param>
+        /// <param name="name">
+        /// What the metric measures, lowercase, with <c>.</c> between segments and snake_case within one, such as
+        /// <c>options.validation_failures</c>. Put the unit in the instrument's unit, not in the name.
+        /// </param>
         /// <returns>Full metric name</returns>
-        public static string CreateName(string name) => $"{PrefixCustom}_{name}";
+        public static string CreateName(string name) => $"{PrefixCustom}.{name}";
 
         internal static string CreateLibName(string name) => $"{Prefix}.{name}";
     }
@@ -159,11 +162,6 @@ public sealed partial class Telemetry : IDisposable
         /// Label for the ID of the task.
         /// </summary>
         public static readonly string TaskId = "altinn.process.task.id";
-
-        /// <summary>
-        /// Label for the name of the user.
-        /// </summary>
-        public const string UserName = "altinn.user.name";
 
         /// <summary>
         /// Label for the ID of the user.
@@ -231,11 +229,6 @@ public sealed partial class Telemetry : IDisposable
         public const string CorrespondenceId = "altinn.correspondence.id";
 
         /// <summary>
-        /// Label for the Fiks Message ID.
-        /// </summary>
-        public const string FiksMessageId = "altinn.fiks.message.id";
-
-        /// <summary>
         /// Label for the Fiks Message type.
         /// </summary>
         public const string FiksMessageType = "altinn.fiks.message.type";
@@ -246,11 +239,6 @@ public sealed partial class Telemetry : IDisposable
         public const string FiksMessageSender = "altinn.fiks.message.sender";
 
         /// <summary>
-        /// Label for the Fiks Message recipient account.
-        /// </summary>
-        public const string FiksMessageRecipient = "altinn.fiks.message.recipient";
-
-        /// <summary>
         /// Label for the Fiks Message this was sent in reply to.
         /// </summary>
         public const string FiksInReplyToMessage = "altinn.fiks.message.in_reply_to";
@@ -259,11 +247,6 @@ public sealed partial class Telemetry : IDisposable
         /// Label for the Fiks Message senders internal reference.
         /// </summary>
         public const string FiksSendersReference = "altinn.fiks.message.senders_reference";
-
-        /// <summary>
-        /// Label for the Fiks Message correlation id.
-        /// </summary>
-        public const string FiksMessageCorrelationId = "altinn.fiks.message.correlation_id";
 
         /// <summary>
         /// Marks telemetry that the collectors keep whatever their sampling, with the value <c>always</c>. Set it on
@@ -277,7 +260,7 @@ public sealed partial class Telemetry : IDisposable
         public const string NotificationSendersReference = "altinn.notification.senders_reference";
     }
 
-    internal static class InternalLabels
+    internal static partial class InternalLabels
     {
         /// <summary>
         /// Resource attribute: the app's service owner, its <c>org</c>, such as <c>ttd</c>.
@@ -306,9 +289,21 @@ public sealed partial class Telemetry : IDisposable
         /// Whether a Maskinporten token came from the app's cache.
         /// </summary>
         internal const string MaskinportenTokenCached = "altinn.maskinporten.token.cached";
+        internal const string ProcessFromTaskId = "altinn.process.from.task.id";
+        internal const string ProcessToTaskId = "altinn.process.to.task.id";
+        internal const string ProcessFromTaskType = "altinn.process.from.task.type";
+        internal const string ProcessToTaskType = "altinn.process.to.task.type";
+        internal const string ProcessFromStarted = "altinn.process.from.started";
+        internal const string ProcessFromEnded = "altinn.process.from.ended";
+        internal const string ProcessToStarted = "altinn.process.to.started";
+        internal const string ProcessEventTypes = "altinn.process.event.types";
+        internal const string ProcessEventDataIds = "altinn.process.event.data_ids";
+        internal const string ChangedDataElementsCount = "altinn.instance.changed_data_elements.count";
+        internal const string CorrespondenceCount = "altinn.correspondence.count";
+        internal const string AttachmentCount = "altinn.correspondence.attachments.count";
+        internal const string ActionCount = "altinn.authorization.actions.count";
+        internal const string PartyIdCount = "altinn.register.party_ids.count";
         internal const string AuthorizationAction = "altinn.authorization.action";
-        internal const string AuthorizerAction = "altinn.authorization.authorizer.action";
-        internal const string AuthorizerTaskId = "altinn.authorization.authorizer.task.id";
 
         /// <summary>
         /// Set (to true, and otherwise absent) when a platform call was refused while the app acted
@@ -326,6 +321,11 @@ public sealed partial class Telemetry : IDisposable
         internal const string ValidatorIssueCount = "altinn.validation.issue_count";
         internal const string ValidationTotalIssueCount = "altinn.validation.total_issue_count";
 
+        internal const string ProcessOutcome = "altinn.process.outcome";
+        internal const string HttpClientRequestCount = "altinn.app_lib.http.client.request.count";
+        internal const string FailedPhase = "altinn.app_lib.failed_phase";
+        internal const string ValidationDuration = "altinn.app_lib.validation.duration";
+        internal const string SaveDuration = "altinn.app_lib.save.duration";
         internal const string ProcessErrorType = "altinn.process.error.type";
         internal const string ProcessAction = "altinn.process.action";
         internal const string ProcessServiceTaskType = "altinn.process.service_task.type";
@@ -336,7 +336,6 @@ public sealed partial class Telemetry : IDisposable
         internal const string ProblemType = "altinn.problem.type";
         internal const string ProblemTitle = "altinn.problem.title";
         internal const string ProblemStatus = "altinn.problem.status";
-        internal const string ProblemDetail = "altinn.problem.detail";
     }
 
     /// <summary>

@@ -13,7 +13,7 @@ namespace Altinn.App.Api.Controllers;
 /// </summary>
 [Authorize]
 [ApiController]
-public class FileScanController : ControllerBase
+internal class FileScanController : ControllerBase
 {
     private readonly IInstanceClient _instanceClient;
 

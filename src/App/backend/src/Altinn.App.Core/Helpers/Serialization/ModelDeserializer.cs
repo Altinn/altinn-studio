@@ -82,9 +82,12 @@ public class ModelDeserializer
         }
         catch (Exception ex)
         {
-            string message = $"Unexpected exception when attempting to deserialize JSON into '{_modelType}'";
-            _logger.LogError(ex, message);
-            Error = message;
+            _logger.LogError(
+                ex,
+                "Unexpected exception when attempting to deserialize JSON into {altinn.data.model.type}",
+                _modelType.FullName
+            );
+            Error = $"Unexpected exception when attempting to deserialize JSON into '{_modelType}'";
             return null;
         }
     }
@@ -138,9 +141,12 @@ public class ModelDeserializer
         }
         catch (Exception ex)
         {
-            string message = $"Unexpected exception when attempting to deserialize XML into '{_modelType}'";
-            _logger.LogError(ex, message);
-            Error = message;
+            _logger.LogError(
+                ex,
+                "Unexpected exception when attempting to deserialize XML into {altinn.data.model.type}",
+                _modelType.FullName
+            );
+            Error = $"Unexpected exception when attempting to deserialize XML into '{_modelType}'";
             return null;
         }
     }

@@ -23,7 +23,7 @@ namespace Altinn.App.Api.Controllers;
 [Route(
     "{org}/{app}/instances/{instanceOwnerPartyId:int}/{instanceGuid:guid}/data/{dataGuid:guid}/user-defined-metadata"
 )]
-public class UserDefinedMetadataController : ControllerBase
+internal class UserDefinedMetadataController : ControllerBase
 {
     private readonly IInstanceClient _instanceClient;
     private readonly IDataClient _dataClient;

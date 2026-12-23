@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
-import { screen } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { screen, waitFor } from '@testing-library/react';
+import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { textMock } from '@designer/testing/mocks/i18nMock';
 import { ShareChangesButton } from './ShareChangesButton';
 import type { ServicesContextProps } from 'app-shared/contexts/ServicesContext';
@@ -25,6 +25,8 @@ const changesToShare: RepoStatus = {
   hasMergeConflict: false,
   repositoryStatus: 'Ok',
 };
+
+const description = 'Felt for e-postadresse';
 
 describe('ShareChangesButton', () => {
   it('opens the dialog with the changes to share', async () => {
@@ -52,9 +54,47 @@ describe('ShareChangesButton', () => {
     });
 
     await user.click(getShareButton());
-    await user.click(screen.getByRole('button', { name: textMock('general.close') }));
+    await closeDialog(user);
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('keeps the description when the user closes the dialog and opens it again', async () => {
+    const user = userEvent.setup();
+    renderShareChangesButtonWithChanges();
+
+    await user.click(getShareButton());
+    await user.type(await findDescriptionField(), description);
+    await closeDialog(user);
+    await user.click(getShareButton());
+
+    expect(await findDescriptionField()).toHaveValue(description);
+  });
+
+  it('clears the description when the changes are shared', async () => {
+    const user = userEvent.setup();
+    renderShareChangesButtonWithChanges({ commitAndPushChanges: vi.fn().mockResolvedValue(true) });
+
+    await user.click(getShareButton());
+    await user.type(await findDescriptionField(), description);
+    await user.click(getConfirmShareButton());
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await user.click(getShareButton());
+
+    expect(await findDescriptionField()).toHaveValue('');
+  });
+
+  it('keeps the description when the share fails', async () => {
+    const user = userEvent.setup();
+    renderShareChangesButtonWithChanges({ commitAndPushChanges: vi.fn().mockResolvedValue(false) });
+
+    await user.click(getShareButton());
+    await user.type(await findDescriptionField(), description);
+    await user.click(getConfirmShareButton());
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await user.click(getShareButton());
+
+    expect(await findDescriptionField()).toHaveValue(description);
   });
 
   it('should render notificationIcon when there are no merge conflicts', () => {
@@ -122,10 +162,27 @@ describe('ShareChangesButton', () => {
 const getShareButton = () =>
   screen.getByRole('button', { name: textMock('sync_header.changes_to_share') });
 
+const getConfirmShareButton = () =>
+  screen.getByRole('button', { name: textMock('sync_header.describe_and_validate_btnText') });
+
+const findDescriptionField = () =>
+  screen.findByLabelText(textMock('sync_header.describe_changes_made'));
+
+const closeDialog = (user: UserEvent) =>
+  user.click(screen.getByRole('button', { name: textMock('general.close') }));
+
 type Props = {
   queries: Partial<ServicesContextProps>;
   versionControlButtonsContextProps: Partial<VersionControlButtonsContextProps>;
 };
+
+const renderShareChangesButtonWithChanges = (
+  contextProps: Partial<VersionControlButtonsContextProps> = {},
+) =>
+  renderShareChangesButton({
+    queries: { getRepoStatus: vi.fn().mockResolvedValue(changesToShare) },
+    versionControlButtonsContextProps: { hasPushRights: true, ...contextProps },
+  });
 
 const renderShareChangesButton = (props: Partial<Props> = {}) => {
   const { queries, versionControlButtonsContextProps } = props;

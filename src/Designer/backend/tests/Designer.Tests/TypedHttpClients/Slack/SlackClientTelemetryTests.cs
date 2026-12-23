@@ -1,10 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Linq;
 using System.Net.Http;
 using System.Threading.Tasks;
-using Altinn.Studio.Designer.Hosting;
+using Altinn.Studio.Designer.Telemetry;
 using Altinn.Studio.Designer.TypedHttpClients.Slack;
 using OpenTelemetry;
 using OpenTelemetry.Trace;
@@ -28,12 +27,7 @@ public class SlackClientTelemetryTests : IDisposable
             .Given(Request.Create().WithPath(WebhookPath).UsingPost())
             .RespondWith(Response.Create().WithStatusCode(200));
         var spans = new List<Activity>();
-        using (
-            TracerProvider tracerProvider = Sdk.CreateTracerProviderBuilder()
-                .AddHttpClientInstrumentation(TelemetryExtensions.ConfigureHttpClientTracing)
-                .AddInMemoryExporter(spans)
-                .Build()
-        )
+        using (TracerProvider tracerProvider = BuildTracerProvider(spans))
         {
             using var httpClient = new HttpClient();
             var slackClient = new SlackClient(httpClient);
@@ -50,26 +44,35 @@ public class SlackClientTelemetryTests : IDisposable
     }
 
     [Fact]
-    public async Task UnmarkedRequest_KeepsUrlPath()
+    public async Task OtherRequests_KeepTheirUrlPath()
     {
+        _server
+            .Given(Request.Create().WithPath(WebhookPath).UsingPost())
+            .RespondWith(Response.Create().WithStatusCode(200));
         _server
             .Given(Request.Create().WithPath("/api/status").UsingGet())
             .RespondWith(Response.Create().WithStatusCode(200));
         var spans = new List<Activity>();
-        using (
-            TracerProvider tracerProvider = Sdk.CreateTracerProviderBuilder()
-                .AddHttpClientInstrumentation(TelemetryExtensions.ConfigureHttpClientTracing)
-                .AddInMemoryExporter(spans)
-                .Build()
-        )
+        using (TracerProvider tracerProvider = BuildTracerProvider(spans))
         {
             using var httpClient = new HttpClient();
+            await new SlackClient(httpClient).SendMessageAsync(
+                new Uri(_server.Url + WebhookPath),
+                new SlackMessage { Text = "test" }
+            );
             using HttpResponseMessage response = await httpClient.GetAsync(_server.Url + "/api/status");
         }
 
-        Activity span = Assert.Single(spans, IsRequestToServer);
-        Assert.Equal(_server.Url + "/api/status", span.GetTagItem("url.full"));
+        Assert.Contains(spans, span => span.GetTagItem("url.full") is string url && url == _server.Url + "/api/status");
     }
+
+    // The span processor as the service registers it, with the HTTP client's built-in tracing.
+    private static TracerProvider BuildTracerProvider(List<Activity> spans) =>
+        Sdk.CreateTracerProviderBuilder()
+            .AddSource("System.Net.Http")
+            .AddProcessor(new SecretUrlPath.Processor())
+            .AddInMemoryExporter(spans)
+            .Build();
 
     // The tracer provider sees every HTTP client call in the test process, including other tests' calls.
     private bool IsRequestToServer(Activity span) =>
