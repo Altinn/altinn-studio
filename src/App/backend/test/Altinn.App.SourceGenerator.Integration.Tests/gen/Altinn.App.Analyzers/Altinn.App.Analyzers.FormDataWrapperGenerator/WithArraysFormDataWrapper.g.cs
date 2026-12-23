@@ -1258,6 +1258,11 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_WithArra
             case "Note":
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 4;
+                if (literalIndex != -1 || pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             case "tags":
                 segment.CopyTo(buffer.Slice(bufferOffset));
@@ -1302,6 +1307,11 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_WithArra
                 {
                     // No index to write, but there are more segments in the path
                     // thus the path is not valid
+                    bufferOffset = 0;
+                    return;
+                }
+                if (pathOffset != -1)
+                {
                     bufferOffset = 0;
                     return;
                 }
@@ -1352,6 +1362,11 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_WithArra
                     bufferOffset = 0;
                     return;
                 }
+                if (pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             case "OptionalNumbers":
                 segment.CopyTo(buffer.Slice(bufferOffset));
@@ -1399,10 +1414,20 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_WithArra
                     bufferOffset = 0;
                     return;
                 }
+                if (pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             case "Attachment":
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 10;
+                if (literalIndex != -1 || pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             case "rows":
                 segment.CopyTo(buffer.Slice(bufferOffset));
@@ -1507,6 +1532,11 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_WithArra
                     bufferOffset = 0;
                     return;
                 }
+                if (pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             case "OptionalChoices":
                 segment.CopyTo(buffer.Slice(bufferOffset));
@@ -1551,6 +1581,11 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_WithArra
                 {
                     // No index to write, but there are more segments in the path
                     // thus the path is not valid
+                    bufferOffset = 0;
+                    return;
+                }
+                if (pathOffset != -1)
+                {
                     bufferOffset = 0;
                     return;
                 }
@@ -1601,6 +1636,11 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_WithArra
                     bufferOffset = 0;
                     return;
                 }
+                if (pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             default:
                 bufferOffset = 0;
@@ -1626,14 +1666,29 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_WithArra
             case "altinnRowId":
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 11;
+                if (literalIndex != -1 || pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             case "Name":
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 4;
+                if (literalIndex != -1 || pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             case "Amount":
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 6;
+                if (literalIndex != -1 || pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             case "Address":
                 segment.CopyTo(buffer.Slice(bufferOffset));
@@ -1692,6 +1747,11 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_WithArra
                 {
                     // No index to write, but there are more segments in the path
                     // thus the path is not valid
+                    bufferOffset = 0;
+                    return;
+                }
+                if (pathOffset != -1)
+                {
                     bufferOffset = 0;
                     return;
                 }
@@ -1777,10 +1837,20 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_WithArra
             case "Street":
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 6;
+                if (literalIndex != -1 || pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             case "PostalCode":
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 10;
+                if (literalIndex != -1 || pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             default:
                 bufferOffset = 0;

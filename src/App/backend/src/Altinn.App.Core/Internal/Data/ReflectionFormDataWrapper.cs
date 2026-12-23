@@ -478,6 +478,12 @@ internal class ReflectionFormDataWrapper : IFormDataWrapper
         {
             return;
         }
+        if (IsValue(currentModelType))
+        {
+            // A value ends the path, as in the generated wrapper, so a segment after it is not in the model
+            ret.Clear();
+            return;
+        }
         var (key, groupIndex) = ParseKeyPart(keys[0]);
         var prop = Array.Find(currentModelType.GetProperties(), p => IsPropertyWithJsonName(p, key));
         if (prop is null)
@@ -527,18 +533,33 @@ internal class ReflectionFormDataWrapper : IFormDataWrapper
         {
             if (childType == typeof(byte[]))
             {
-                // A byte[] is one value, so the path ends there, as in the generated wrapper
+                // A byte[] is one value, so the path cannot index it
+                if (groupIndex is not null)
+                {
+                    ret.Clear();
+                    return;
+                }
                 ret.Add(key);
+                AddIndexesRecursive(ret, childType, keys.Slice(1), rowIndexes);
                 return;
             }
             if (groupIndex is not null)
             {
                 throw new DataModelException("Index on non indexable property");
             }
-
             ret.Add(key);
             AddIndexesRecursive(ret, childType, keys.Slice(1), rowIndexes);
         }
+    }
+
+    /// <summary>
+    /// A type the generated wrapper reads as one value: an enum, a byte[], or a type in the System namespace, such
+    /// as string
+    /// </summary>
+    private static bool IsValue(Type type)
+    {
+        var underlyingType = Nullable.GetUnderlyingType(type) ?? type;
+        return underlyingType.IsEnum || underlyingType == typeof(byte[]) || underlyingType.Namespace == "System";
     }
 
     /// <summary>

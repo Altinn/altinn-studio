@@ -702,10 +702,20 @@ public sealed class Altinn_App_SourceGenerator_Tests_SkjemaFormDataWrapper
             case "skjemanummer":
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 12;
+                if (literalIndex != -1 || pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             case "skjemaversjon":
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 13;
+                if (literalIndex != -1 || pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             case "skjemainnhold":
                 segment.CopyTo(buffer.Slice(bufferOffset));
@@ -802,18 +812,38 @@ public sealed class Altinn_App_SourceGenerator_Tests_SkjemaFormDataWrapper
             case "altinnRowId":
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 11;
+                if (literalIndex != -1 || pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             case "navn":
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 4;
+                if (literalIndex != -1 || pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             case "alder":
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 5;
+                if (literalIndex != -1 || pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             case "deltar":
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 6;
+                if (literalIndex != -1 || pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             case "adresse":
                 segment.CopyTo(buffer.Slice(bufferOffset));
@@ -910,18 +940,38 @@ public sealed class Altinn_App_SourceGenerator_Tests_SkjemaFormDataWrapper
             case "altinnRowId":
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 11;
+                if (literalIndex != -1 || pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             case "gate":
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 4;
+                if (literalIndex != -1 || pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             case "postnummer":
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 10;
+                if (literalIndex != -1 || pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             case "poststed":
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 8;
+                if (literalIndex != -1 || pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             default:
                 bufferOffset = 0;
@@ -947,18 +997,38 @@ public sealed class Altinn_App_SourceGenerator_Tests_SkjemaFormDataWrapper
             case "altinnRowId":
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 11;
+                if (literalIndex != -1 || pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             case "gate":
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 4;
+                if (literalIndex != -1 || pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             case "postnummer":
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 10;
+                if (literalIndex != -1 || pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             case "poststed":
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 8;
+                if (literalIndex != -1 || pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                    return;
+                }
                 return;
             default:
                 bufferOffset = 0;

@@ -302,8 +302,10 @@ public class TestArrays
     [InlineData("rows[2].Tags", new[] { 0, 1 }, "rows[2].Tags")]
     [InlineData("tags", new[] { 3 }, "tags[3]")]
     [InlineData("Attachment", new[] { 3 }, "Attachment")]
-    [InlineData("Attachment[0]", new int[0], "Attachment")] // a byte[] is one value, so the path ends there
-    [InlineData("Attachment.Length", new int[0], "Attachment")]
+    [InlineData("Attachment[0]", new int[0], null)] // a byte[] is one value, so the path can't go past it
+    [InlineData("Attachment.Length", new int[0], null)]
+    [InlineData("tags[0].Length", new int[0], null)]
+    [InlineData("rows[0].Name.Length", new int[0], null)]
     [InlineData("rows.Name", new int[0], null)]
     public void AddIndexToPath(string path, int[] indexes, string? expected)
     {
