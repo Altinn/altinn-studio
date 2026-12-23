@@ -169,7 +169,7 @@ public sealed class DockerfileDocumentTests
             ARG VERSION=8.0
             FROM --platform=linux/amd64 mcr.microsoft.com/dotnet/sdk:8.0-alpine@sha256:abc AS build
             WORKDIR /src
-            FROM mcr.microsoft.com/dotnet/aspnet@sha256:def
+            FROM mcr.microsoft.com/dotnet/aspnet@sha256:7307feb1b08419ff3d001b9f0280fbc090f5ec31f8de3caddac5b460e9e284a9
             ENTRYPOINT ["dotnet", "Altinn.Application.dll"]
             FROM localhost:5000/tools/helper:1.2 as tools
             """
