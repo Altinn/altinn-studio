@@ -2,6 +2,7 @@ using System;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Json;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Studio.Designer.Configuration;
@@ -17,6 +18,54 @@ namespace Designer.Tests.TypedHttpClients.RuntimeGateway;
 
 public class RuntimeGatewayClientTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AppHelmReleaseExists_ReturnsTheGatewayStatus(bool exists)
+    {
+        using var handler = new RespondingHandler(HttpStatusCode.OK, new { isDeployed = exists });
+        var client = CreateClient(handler);
+
+        var result = await client.AppHelmReleaseExists(
+            "ttd",
+            "my-app",
+            AltinnEnvironment.FromName("tt02"),
+            CancellationToken.None
+        );
+
+        Assert.Equal(exists, result);
+        Assert.Equal(HttpMethod.Get, handler.Method);
+        Assert.Equal(
+            "https://ttd.apps.tt02.altinn.no/runtime/gateway/api/v1/deploy/apps/my-app/prod/deployed",
+            handler.RequestUri?.ToString()
+        );
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound)]
+    [InlineData(HttpStatusCode.Forbidden)]
+    [InlineData(HttpStatusCode.InternalServerError)]
+    public async Task AppHelmReleaseExists_WhenTheGatewayFails_DoesNotReportAbsence(HttpStatusCode status)
+    {
+        using var handler = new RespondingHandler(status);
+        var client = CreateClient(handler);
+
+        await Assert.ThrowsAsync<HttpRequestException>(() =>
+            client.AppHelmReleaseExists("ttd", "my-app", AltinnEnvironment.FromName("tt02"), CancellationToken.None)
+        );
+    }
+
+    [Fact]
+    public async Task AppHelmReleaseExists_WhenTheResponseOmitsTheStatus_DoesNotReportAbsence()
+    {
+        using var handler = new RespondingHandler(HttpStatusCode.OK, new { });
+        var client = CreateClient(handler);
+
+        await Assert.ThrowsAsync<JsonException>(() =>
+            client.AppHelmReleaseExists("ttd", "my-app", AltinnEnvironment.FromName("tt02"), CancellationToken.None)
+        );
+    }
+
     [Fact]
     public async Task GetReportMetricsAsync_ShouldSendThePeriodAsEscapedTimestamps()
     {

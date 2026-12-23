@@ -25,6 +25,17 @@ public interface IRuntimeGatewayClient
     );
 
     /// <summary>
+    /// Checks whether the app's HelmRelease exists for this Studio origin in the target cluster.
+    /// Existence does not imply readiness. Lookup failures propagate to the caller.
+    /// </summary>
+    Task<bool> AppHelmReleaseExists(
+        string org,
+        string app,
+        AltinnEnvironment environment,
+        CancellationToken cancellationToken
+    );
+
+    /// <summary>
     /// Gets the version of the app that runs in the environment's cluster, whichever Studio environment deployed it.
     /// </summary>
     /// <returns>The running deployment, or null when the app does not run there.</returns>
