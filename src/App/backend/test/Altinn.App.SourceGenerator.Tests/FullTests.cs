@@ -207,7 +207,7 @@ public class FullTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void ModelWithAnArray_LeavesOutOnlyThatModelsWrapper()
+    public void ModelWithAJaggedArray_LeavesOutOnlyThatModelsWrapper()
     {
         var source = """
             #nullable enable
@@ -230,7 +230,7 @@ public class FullTests(ITestOutputHelper output)
 
             public class WithArray
             {
-                public string[]? Tags { get; set; }
+                public string[][]? Tags { get; set; }
             }
             """;
         var syntax = CSharpSyntaxTree.ParseText(source, path: "models/Models.cs");
@@ -255,6 +255,67 @@ public class FullTests(ITestOutputHelper output)
         Assert.Contains("\"Vedlegg\" when nextOffset is -1 && literalIndex is -1 => model.Vedlegg,", code);
         Assert.Contains("\"Innhold\" when nextOffset is -1 && literalIndex is -1 => model.Innhold,", code);
         Assert.Contains("Vedlegg = (byte[])data.Vedlegg?.Clone()!,", code);
+    }
+
+    [Fact]
+    public void Arrays_AreLists()
+    {
+        var source = """
+            #nullable enable
+            using System;
+            using System.Text.Json.Serialization;
+
+            namespace Altinn.App.SourceGenerator.Tests;
+
+            public class Skjema
+            {
+                public string[]? Tags { get; set; }
+
+                public int[]? Tall { get; set; }
+
+                public int?[]? ValgfrieTall { get; set; }
+
+                public Rad?[]? Rader { get; set; }
+            }
+
+            public class Rad
+            {
+                [JsonPropertyName("altinnRowId")]
+                public Guid AltinnRowId { get; set; }
+
+                public string? Navn { get; set; }
+
+                public string[]? Tags { get; set; }
+
+                public Adresse[]? Adresser { get; set; }
+            }
+
+            public class Adresse
+            {
+                public string? Gate { get; set; }
+            }
+            """;
+        var syntax = CSharpSyntaxTree.ParseText(source, path: "models/Models.cs");
+        var applicationMetadata = """
+            {
+                "id": "ttd/source-generator-test",
+                "dataTypes": [
+                    { "id": "form", "appLogic": { "classRef": "Altinn.App.SourceGenerator.Tests.Skjema" } }
+                ]
+            }
+            """;
+
+        // Compiles, and is formatted
+        var runResult = RunFormDataWrapper([syntax], applicationMetadata);
+
+        var result = Assert.Single(runResult.Results);
+        Assert.Null(result.Exception);
+        var code = Assert.Single(result.GeneratedSources).SourceText.ToString();
+        Assert.Contains("model.Rader = AddArrayRow(model.Rader, result_Rader);", code);
+        Assert.Contains("model.Rader = RemoveArrayRow(model.Rader, literalIndex);", code);
+        Assert.Contains("var result = (global::Altinn.App.SourceGenerator.Tests.Rad?[])list.Clone();", code);
+        Assert.Contains("return (string[])list.Clone();", code);
+        Assert.Contains("SetAltinnRowIds(item, initialize);", code);
     }
 
     private GeneratorDriverRunResult RunFormDataWrapper(SyntaxTree[] sources, string applicationMetadata)

@@ -42,7 +42,7 @@ public static partial class ObjectUtils
                     prop.SetValue(model, Guid.NewGuid());
                 }
             }
-            else if (prop.PropertyType.IsGenericType && prop.PropertyType.GetGenericTypeDefinition() == typeof(List<>))
+            else if (IsListOfRows(prop.PropertyType))
             {
                 var value = prop.GetValue(model);
                 if (value is not null)
@@ -188,6 +188,17 @@ public static partial class ObjectUtils
         }
     }
 
+    /// <summary>
+    /// A <see cref="List{T}"/>, or an array of objects, whose rows can have an AltinnRowId
+    /// </summary>
+    private static bool IsListOfRows(Type type) =>
+        (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(List<>))
+        || (
+            type.IsSZArray
+            && type.GetElementType() is { IsValueType: false } elementType
+            && elementType != typeof(string)
+        );
+
     private static T? SingleElement<T>(this IEnumerable<T> source)
     {
         using var enumerator = source.GetEnumerator();
@@ -228,7 +239,7 @@ public static partial class ObjectUtils
                 prop.SetValue(model, Guid.Empty);
             }
             // Recurse into lists
-            else if (prop.PropertyType.IsGenericType && prop.PropertyType.GetGenericTypeDefinition() == typeof(List<>))
+            else if (IsListOfRows(prop.PropertyType))
             {
                 var value = prop.GetValue(model);
                 if (value is not null)

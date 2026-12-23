@@ -2,12 +2,12 @@
   {
     Location: /*
 {
-    public string[]? Tags { get; set; }
-                     ^^^^
+    public string[][]? Tags { get; set; }
+                       ^^^^
 
 */
- \Altinn\ttd\altinn-app-frontend\models\Models1.cs: (5,21)-(5,25),
-    Message: No form data wrapper is generated for Altinn.App.SourceGenerator.Tests.WithArray, so the app reads and writes its data through reflection, which is slower: Array types are not supported, use List<T> instead. Type: string[]. Property: Altinn.App.SourceGenerator.Tests.WithArray.Tags,
+ \Altinn\ttd\altinn-app-frontend\models\Models1.cs: (5,23)-(5,27),
+    Message: No form data wrapper is generated for Altinn.App.SourceGenerator.Tests.WithArray, so the app reads and writes its data through reflection, which is slower: Multi-dimensional arrays, and arrays in an array or a list, are not supported (a byte[] in a list is). Type: string[][]. Property: Altinn.App.SourceGenerator.Tests.WithArray.Tags,
     Severity: Warning,
     WarningLevel: 1,
     Descriptor: {

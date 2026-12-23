@@ -23,9 +23,11 @@ public record ModelPathNode
         bool isNullableList = false,
         bool isIndexableList = true,
         bool isNonNullableValueType = false,
-        bool hasInitialValue = false
+        bool hasInitialValue = false,
+        bool isArray = false
     )
     {
+        IsArray = isArray;
         IsNonNullableValueType = isNonNullableValueType;
         HasInitialValue = hasInitialValue;
         CSharpName = cSharpName;
@@ -88,6 +90,17 @@ public record ModelPathNode
     public string? ListTypeWithNullable => IsNullableList ? $"{ListType}?" : ListType;
 
     /// <summary>
+    /// The list is an array (<see cref="ListType"/> is <c>T[]</c>), which cannot add or remove rows in place, so
+    /// generated code replaces it with a new array
+    /// </summary>
+    public bool IsArray { get; }
+
+    /// <summary>
+    /// The property that holds the number of rows in the list
+    /// </summary>
+    public string CountProperty => IsArray ? "Length" : "Count";
+
+    /// <summary>
     /// A property that is a value type, such as int or bool, and not Nullable&lt;T&gt;, so it cannot hold null
     /// </summary>
     public bool IsNonNullableValueType { get; }
@@ -119,6 +132,14 @@ public record ModelPathNode
 
     private string _debugDisplayString =>
         $"{JsonName}{(ListType is null ? "" : "[]")} with {Properties.Count} children";
+
+    /// <summary>
+    /// Whether this node or a node under it is an array
+    /// </summary>
+    public bool ContainsArray() => ContainsArray(new HashSet<string>(StringComparer.Ordinal));
+
+    private bool ContainsArray(HashSet<string> visitedTypes) =>
+        IsArray || (visitedTypes.Add(TypeName) && Properties.Any(property => property.ContainsArray(visitedTypes)));
 
     /// <summary>
     /// Determines whether the current node represents an AltinnRowId.

@@ -126,7 +126,9 @@ public class DiagnosticTests
 
             public class WithArray
             {
-                public string[]? Tags { get; set; }
+                public string[][]? Tags { get; set; }
+
+                public string[]? Navn { get; set; }
 
                 public byte[]? Vedlegg { get; set; }
             }

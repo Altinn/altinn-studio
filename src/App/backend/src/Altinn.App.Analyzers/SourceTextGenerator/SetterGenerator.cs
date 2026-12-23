@@ -72,7 +72,7 @@ internal static class SetterGenerator
             );
             builder.Append(
                 $$"""
-                        if (model.Count <= literalIndex)
+                        if (model.{{modelPathNode.CountProperty}} <= literalIndex)
                         {
                             return false;
                         }
@@ -269,16 +269,17 @@ internal static class SetterGenerator
         {
             if (child.ListType != null)
             {
-                // Generate list creation helper
-                var ensureCollection = child.IsIndexableList
-                    ? $"model.{child.CSharpName} ??= new();"
-                    : $$"""
-                        if (model.{{child.CSharpName}} is null)
-                                {
-                                    return false;
-                                }
+                // Generate list creation helper. An index is never in a new list, so there is no array to create.
+                var ensureCollection =
+                    child.IsIndexableList && !child.IsArray
+                        ? $"model.{child.CSharpName} ??= new();"
+                        : $$"""
+                            if (model.{{child.CSharpName}} is null)
+                                    {
+                                        return false;
+                                    }
 
-                        """;
+                            """;
 
                 builder.Append(
                     $$"""

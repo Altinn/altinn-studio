@@ -103,16 +103,34 @@ internal class ReflectionFormDataWrapper : IFormDataWrapper
             return false;
         }
         var prop = Array.Find(container.GetType().GetProperties(), p => IsPropertyWithJsonName(p, key));
-        if (prop is null || !typeof(System.Collections.IList).IsAssignableFrom(prop.PropertyType))
+        if (
+            prop is null
+            || !typeof(System.Collections.IList).IsAssignableFrom(prop.PropertyType)
+            || prop.PropertyType == typeof(byte[])
+        )
         {
             return false;
         }
 
         // Convert before the list is created, so a value that does not convert leaves the model unchanged
-        var elementType = prop.PropertyType.GetInterface("IList`1")?.GetGenericArguments().FirstOrDefault();
+        var elementType = prop.PropertyType.IsSZArray
+            ? prop.PropertyType.GetElementType()
+            : prop.PropertyType.GetInterface("IList`1")?.GetGenericArguments().FirstOrDefault();
         if (elementType is null || !value.TryDeserialize(elementType, out var row))
         {
             return false;
+        }
+
+        if (prop.PropertyType.IsSZArray)
+        {
+            // An array cannot grow, so the property gets a new one with the row added
+            var array = (Array?)prop.GetValue(container);
+            var length = array?.Length ?? 0;
+            var newArray = Array.CreateInstance(elementType, length + 1);
+            array?.CopyTo(newArray, 0);
+            newArray.SetValue(row, length);
+            prop.SetValue(container, newArray);
+            return true;
         }
 
         if (GetOrCreateList(container, prop) is not { } list)
@@ -185,9 +203,9 @@ internal class ReflectionFormDataWrapper : IFormDataWrapper
             return null;
         }
 
-        // Strings are enumerable in C#
+        // Strings are enumerable in C#, and a byte[] is a value stored as one base64 string
         // Other enumerable types is treated as a collection
-        if (!(childModel is not string && childModel is System.Collections.IEnumerable childModelList))
+        if (!(childModel is not string and not byte[] && childModel is System.Collections.IEnumerable childModelList))
         {
             if (groupIndex is not null)
             {
@@ -317,8 +335,8 @@ internal class ReflectionFormDataWrapper : IFormDataWrapper
             }
         }
 
-        // Setting an element in a list
-        if (GetOrCreateList(container, prop) is not { } list)
+        // Setting an element in a list. A byte[] is a value, stored as one base64 string, like in the generated wrapper.
+        if (prop.PropertyType == typeof(byte[]) || GetOrCreateList(container, prop) is not { } list)
         {
             return false;
         }
@@ -328,7 +346,10 @@ internal class ReflectionFormDataWrapper : IFormDataWrapper
             return false;
         }
 
-        var elementType = list.GetType().GetGenericArguments().FirstOrDefault();
+        var listType = list.GetType();
+        var elementType = listType.IsSZArray
+            ? listType.GetElementType()
+            : listType.GetGenericArguments().FirstOrDefault();
         if (elementType is null)
         {
             return false;
@@ -344,13 +365,15 @@ internal class ReflectionFormDataWrapper : IFormDataWrapper
     }
 
     /// <summary>
-    /// Get the list in the property, creating it when it is null (like the generated wrapper does)
+    /// Get the list in the property, creating it when it is null (like the generated wrapper does).
+    /// An array is not created, as an index is never in a new list.
     /// </summary>
     private static System.Collections.IList? GetOrCreateList(object model, PropertyInfo prop)
     {
         var list = prop.GetValue(model);
         if (
             list is null
+            && !prop.PropertyType.IsArray
             && !prop.PropertyType.IsAbstract
             && typeof(System.Collections.IList).IsAssignableFrom(prop.PropertyType)
         )
@@ -381,6 +404,11 @@ internal class ReflectionFormDataWrapper : IFormDataWrapper
             }
 
             var childModel = currentProp.GetValue(currentModel);
+            if (childModel is null && currentProp.PropertyType.IsArray)
+            {
+                // An index is never in a new array, so there is nothing to create (like the generated wrapper)
+                return null;
+            }
             if (childModel is null)
             {
                 // Create an instance of the property type if it's null
@@ -392,9 +420,14 @@ internal class ReflectionFormDataWrapper : IFormDataWrapper
                 currentProp.SetValue(currentModel, childModel);
             }
 
-            // Strings are enumerable in C#
+            // Strings are enumerable in C#, and a byte[] is a value stored as one base64 string
             // Other enumerable types is treated as a collection
-            if (!(childModel is not string && childModel is System.Collections.IEnumerable childModelList))
+            if (
+                !(
+                    childModel is not string and not byte[]
+                    && childModel is System.Collections.IEnumerable childModelList
+                )
+            )
             {
                 if (currentGroupIndex is not null)
                 {
@@ -446,7 +479,9 @@ internal class ReflectionFormDataWrapper : IFormDataWrapper
 
         // Everything that is an System.Collections.ICollection<> can be mapped to a repeating group
         // Other types are treated as a single value (no index[])
-        var childTypeEnumerableParameter = childType.GetInterface("ICollection`1")?.GenericTypeArguments[0];
+        // A byte[] is a value, stored as one base64 string
+        var childTypeEnumerableParameter =
+            childType == typeof(byte[]) ? null : childType.GetInterface("ICollection`1")?.GenericTypeArguments[0];
         if (childTypeEnumerableParameter is not null)
         {
             if (groupIndex is null)
@@ -575,6 +610,11 @@ internal class ReflectionFormDataWrapper : IFormDataWrapper
                 return;
             }
 
+            if (propertyValue is byte[])
+            {
+                // A byte[] is a value, stored as one base64 string, like in the generated wrapper
+                return;
+            }
             if (propertyValue is not System.Collections.IList listValue)
             {
                 throw new ArgumentException(
@@ -591,6 +631,24 @@ internal class ReflectionFormDataWrapper : IFormDataWrapper
             if (lastGroupIndex.Value < 0 || lastGroupIndex.Value >= listValue.Count)
             {
                 // Index out of range, nothing to remove
+                return;
+            }
+            if (listValue is Array array && array.GetType().IsSZArray)
+            {
+                // An array cannot shrink, so the property gets a new one without the row
+                var newArray = Array.CreateInstance(
+                    array.GetType().GetElementType() ?? typeof(object),
+                    array.Length - 1
+                );
+                Array.Copy(array, newArray, lastGroupIndex.Value);
+                Array.Copy(
+                    array,
+                    lastGroupIndex.Value + 1,
+                    newArray,
+                    lastGroupIndex.Value,
+                    newArray.Length - lastGroupIndex.Value
+                );
+                property.SetValue(containingObject, newArray);
                 return;
             }
             listValue.RemoveAt(lastGroupIndex.Value);

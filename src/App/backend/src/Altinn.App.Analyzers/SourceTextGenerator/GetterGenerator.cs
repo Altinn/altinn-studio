@@ -70,7 +70,7 @@ internal static class GetterGenerator
                             return model;
                         }
 
-                        if (model is null || literalIndex < 0 || literalIndex >= model.Count)
+                        if (model is null || literalIndex < 0 || literalIndex >= model.{{modelPathNode.CountProperty}})
                         {
                             return null;
                         }

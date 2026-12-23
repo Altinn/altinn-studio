@@ -58,13 +58,52 @@ public class CollectionTypeTests
     }
 
     [Theory]
-    [InlineData("string[]")]
-    [InlineData("int[]")]
+    [InlineData("string[]", "string[]", "string", false)]
+    [InlineData("string[]?", "string[]", "string", false)]
+    [InlineData("string?[]", "string?[]", "string", true)]
+    [InlineData("int[]", "int[]", "int", false)]
+    [InlineData("int?[]", "int?[]", "int", true)]
+    [InlineData("Item[]", "global::Item[]", "global::Item", false)]
+    public void CreateRootSymbolNode_ReadsAnArrayAsAList(
+        string type,
+        string listType,
+        string itemType,
+        bool isItemNullable
+    )
+    {
+        var source = $$"""
+            #nullable enable
+            public class Item
+            {
+                public string? Name { get; set; }
+            }
+
+            public class TestClass
+            {
+                public {{type}} Values { get; set; }
+            }
+            """;
+
+        var compilation = CreateCompilation(source);
+        var rootNode = FormDataWrapperUtils.CreateRootSymbolNode("TestClass", compilation, []);
+
+        var property = Assert.Single(rootNode?.Properties ?? []);
+        Assert.True(property.IsArray);
+        Assert.True(property.IsIndexableList);
+        Assert.Equal(listType, property.ListType);
+        Assert.Equal(type.EndsWith('?'), property.IsNullableList);
+        Assert.Equal(itemType, property.TypeName);
+        Assert.Equal(isItemNullable, property.IsNullable);
+    }
+
+    [Theory]
+    [InlineData("string[][]")]
     [InlineData("byte[][]")]
     [InlineData("byte[,]")]
+    [InlineData("string[,]")]
     [InlineData("System.Collections.Generic.List<int[]>")]
     [InlineData("System.Collections.Generic.List<string[]?>")]
-    public void CreateRootSymbolNode_ThrowsForOtherArrays(string type)
+    public void CreateRootSymbolNode_ThrowsForNestedAndMultiDimensionalArrays(string type)
     {
         var source = $$"""
             public class TestClass
@@ -78,7 +117,7 @@ public class CollectionTypeTests
         var exception = Assert.Throws<ModelNotSupportedException>(() =>
             FormDataWrapperUtils.CreateRootSymbolNode("TestClass", compilation, [])
         );
-        Assert.Contains("Array types are not supported", exception.Message);
+        Assert.Contains("arrays in an array or a list, are not supported", exception.Message);
     }
 
     private static Compilation CreateCompilation(string source)

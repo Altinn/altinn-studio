@@ -229,7 +229,8 @@ public static class FormDataWrapperUtils
                     isNonNullableValueType,
                     hasInitialValue: isNonNullableValueType
                         && canBeCreated
-                        && MayHaveInitialValue(property, namedTypeSymbol)
+                        && MayHaveInitialValue(property, namedTypeSymbol),
+                    isArray: propertyTypeInfo.IsArray
                 )
             );
         }

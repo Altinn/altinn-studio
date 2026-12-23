@@ -9,15 +9,22 @@ namespace Altinn.App.SourceGenerator.Integration.Tests.UnitTest;
 public class TestUnsupportedModel
 {
     [Fact]
-    public void Create_GivesTheReflectionWrapperForAModelWithAnArray()
+    public void Create_GivesTheReflectionWrapperForAModelWithAJaggedArray()
     {
-        var model = new WithArrays { Note = "note", Tags = ["a", "b"] };
+        var model = new WithJaggedArray
+        {
+            Note = "note",
+            Matrix =
+            [
+                ["a", "b"],
+            ],
+        };
 
         var wrapper = FormDataWrapperFactory.Create(model, null!, null);
 
         Assert.IsType<ReflectionFormDataWrapper>(wrapper);
         Assert.Equal("note", wrapper.Get("Note"));
-        Assert.Equal("b", wrapper.Get("Tags[1]"));
+        Assert.Equal(new[] { "a", "b" }, Assert.IsType<string[]>(wrapper.Get("Matrix[0]")));
     }
 
     [Fact]

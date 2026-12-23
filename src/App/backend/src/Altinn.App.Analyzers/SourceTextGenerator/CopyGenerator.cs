@@ -100,6 +100,11 @@ internal static class CopyGenerator
 
     private static void GenerateCopyList(StringBuilder builder, ModelPathNode node)
     {
+        if (node.IsArray)
+        {
+            GenerateCopyArray(builder, node);
+            return;
+        }
         builder.Append(
             $$"""
 
@@ -121,6 +126,40 @@ internal static class CopyGenerator
                     }
 
                     return result;
+                }
+
+            """
+        );
+    }
+
+    private static void GenerateCopyArray(StringBuilder builder, ModelPathNode node)
+    {
+        // Items that are values are copied with the array, and objects are copied one by one
+        var body = node.IsJsonValueType
+            ? $"return ({node.ListType})list.Clone();"
+            : $$"""
+                var result = ({{node.ListType}})list.Clone();
+                        for (int i = 0; i < result.Length; i++)
+                        {
+                            result[i] = CopyRecursive(result[i]);
+                        }
+                        return result;
+                """;
+        // The signature fits on one line with a short type name, so csharpier-ignore keeps the same layout for all
+        builder.Append(
+            $$"""
+
+                [return: global::System.Diagnostics.CodeAnalysis.NotNullIfNotNull("list")]
+                // csharpier-ignore
+                private static {{node.ListTypeWithNullable}} CopyRecursive(
+                    {{node.ListTypeWithNullable}} list
+                )
+                {
+                    if (list is null)
+                    {
+                        return null!;
+                    }
+                    {{body}}
                 }
 
             """

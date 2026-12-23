@@ -59,7 +59,8 @@ public static class SourceReaderUtils
         bool IsNullable,
         ITypeSymbol? PropertyCollectionType,
         bool IsNullableCollection,
-        bool IsIndexableCollection
+        bool IsIndexableCollection,
+        bool IsArray = false
     )
     {
         public string PropertyTypeString => TypeSymbolToString(PropertyType);
@@ -101,8 +102,8 @@ public static class SourceReaderUtils
                     );
                     if (collectionValueProperty is IArrayTypeSymbol itemArray && !IsByteArray(itemArray))
                     {
-                        // The generated copy would share the item arrays with the original
-                        throw ArrayNotSupported(itemArray);
+                        // The model tree has no node for a collection in a collection
+                        throw ArrayNotSupported(unwrappedTypeSymbol);
                     }
                     return new PropertyTypeInfo(
                         PropertyType: collectionValueProperty,
@@ -117,8 +118,25 @@ public static class SourceReaderUtils
             // System.Text.Json and XmlSerializer store byte[] as one base64 string, so it is a value, not a list
             case IArrayTypeSymbol arrayTypeSymbol when IsByteArray(arrayTypeSymbol):
                 break;
+            // An array is an indexable collection like List<T>. Adding and removing rows replaces it with a new one.
+            case IArrayTypeSymbol { Rank: 1 } arrayTypeSymbol:
+            {
+                var (elementType, isElementNullable) = UnwrapNullable(arrayTypeSymbol.ElementType);
+                if (elementType is IArrayTypeSymbol)
+                {
+                    // The model tree has no node for a collection in a collection
+                    throw ArrayNotSupported(arrayTypeSymbol);
+                }
+                return new PropertyTypeInfo(
+                    PropertyType: elementType,
+                    IsNullable: isElementNullable,
+                    PropertyCollectionType: unwrappedTypeSymbol,
+                    IsNullableCollection: isNullable,
+                    IsIndexableCollection: true,
+                    IsArray: true
+                );
+            }
             case IArrayTypeSymbol arrayTypeSymbol:
-                // The generated code adds and removes rows, which an array cannot do in place
                 throw ArrayNotSupported(arrayTypeSymbol);
         }
 
@@ -128,8 +146,10 @@ public static class SourceReaderUtils
     private static bool IsByteArray(IArrayTypeSymbol arrayTypeSymbol) =>
         arrayTypeSymbol is { Rank: 1, ElementType.SpecialType: SpecialType.System_Byte };
 
-    private static NotSupportedException ArrayNotSupported(IArrayTypeSymbol arrayTypeSymbol) =>
-        new($"Array types are not supported, use List<T> instead. Type: {arrayTypeSymbol.ToDisplayString(_format)}");
+    private static NotSupportedException ArrayNotSupported(ITypeSymbol typeSymbol) =>
+        new(
+            $"Multi-dimensional arrays, and arrays in an array or a list, are not supported (a byte[] in a list is). Type: {typeSymbol.ToDisplayString(_format)}"
+        );
 
     private static INamedTypeSymbol? GetGenericTypeOrInterface(
         INamedTypeSymbol symbol,

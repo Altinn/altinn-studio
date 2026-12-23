@@ -36,6 +36,12 @@
             "appLogic": {
                 "classRef": "Altinn.App.SourceGenerator.Integration.Tests.Models.WithArrays"
             }
+        },
+        {
+            "id": "withJaggedArray",
+            "appLogic": {
+                "classRef": "Altinn.App.SourceGenerator.Integration.Tests.Models.WithJaggedArray"
+            }
         }
     ],
     "partyTypesAllowed": {}
