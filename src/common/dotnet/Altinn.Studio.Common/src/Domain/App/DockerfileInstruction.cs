@@ -201,8 +201,8 @@ sealed class DockerfileStage
                 image = image.Substring(0, digest);
             }
 
-            int colon = image.LastIndexOf(':');
-            return colon > image.LastIndexOf('/') ? image.Substring(0, colon) : image;
+            int colon = image.LastIndexOf(':', StringComparison.Ordinal);
+            return colon > image.LastIndexOf('/', StringComparison.Ordinal) ? image.Substring(0, colon) : image;
         }
     }
 

@@ -6,7 +6,7 @@ namespace Altinn.Studio.Cli.Upgrade;
 /// <summary>One upgrade of an app, such as from v8 to v9 of the app library.</summary>
 internal interface IUpgrade
 {
-    /// <summary>Refuses the upgrade before the app is read, or returns <c>null</c>.</summary>
+    /// <summary>Refuses the upgrade before any migration runs, or returns <c>null</c>.</summary>
     Task<Finding?> Preflight(string appFolder, CancellationToken token);
 
     /// <summary>
@@ -39,8 +39,8 @@ internal sealed class VerificationRun(Derivations values, ToolFolder tools, Canc
         where T : class => values.TryGet(value);
 }
 
-/// <summary>The app to upgrade, and the upgrade.</summary>
-internal sealed record UpgradeRequest(string AppFolder, IUpgrade Upgrade);
+/// <summary>The app to upgrade, the upgrade and the snapshot used to select it, if any.</summary>
+internal sealed record UpgradeRequest(string AppFolder, IUpgrade Upgrade, AppSnapshot? Source = null);
 
 /// <summary>
 /// Plans an upgrade without touching the app. The plan says what was found and what would change, and only applying
@@ -59,33 +59,38 @@ internal sealed class UpgradeEngine
     {
         using var toolFolder = new ToolFolder(request.AppFolder);
         var report = new Report(progress);
+        AppDescription? before = request.Source?.Description;
+        UpgradePlan Stopped(UpgradeOutcome outcome, Finding? problem) =>
+            new(outcome, problem, report.Steps) { Source = before };
+
         try
         {
             if (await request.Upgrade.Preflight(request.AppFolder, token) is { } refusal)
-                return new UpgradePlan(UpgradeOutcome.Refused, refusal, report.Steps);
+                return Stopped(UpgradeOutcome.Refused, refusal);
 
             var checkout = new Checkout(request.AppFolder);
-            var source = checkout.Read(token);
-            if (request.Upgrade.Unsupported(source.Description) is { } unsupported)
-                return new UpgradePlan(UpgradeOutcome.Unsupported, unsupported, report.Steps);
+            var source = request.Source ?? checkout.Read(token);
+            before = source.Description;
+            if (request.Upgrade.Unsupported(before) is { } unsupported)
+                return Stopped(UpgradeOutcome.Unsupported, unsupported);
 
             var graph = MigrationGraph.Build(request.Upgrade.Migrations());
             var scheduler = new Scheduler(graph, source, toolFolder, report, token);
             var schedule = await scheduler.Run();
             if (report.Steps.Any(step => step.Status == StepStatus.Failed))
-                return new UpgradePlan(UpgradeOutcome.Failed, null, report.Steps);
+                return Stopped(UpgradeOutcome.Failed, null);
 
             report.ReportBlockedMigrations();
             report.Started(VerifyingId, VerifyingName);
             var run = new VerificationRun(scheduler.Values, toolFolder, token);
             var verification = await NotStable(scheduler, graph, schedule.Result) is { } unstable
                 ? new Verification(unstable)
-                : await request.Upgrade.Verify(source.Description, schedule.Result, run);
+                : await request.Upgrade.Verify(before, schedule.Result, run);
             var problem = verification.Problem;
             if (problem is { Kind: not FindingKind.Manual })
             {
                 report.Ended(VerifyingId, VerifyingName, UpgradeProgressState.Failed);
-                return new UpgradePlan(UpgradeOutcome.Failed, toolFolder.InApp(problem), report.Steps);
+                return Stopped(UpgradeOutcome.Failed, toolFolder.InApp(problem));
             }
             if (problem is not null)
                 run.Report(problem);
@@ -134,14 +139,17 @@ internal sealed class UpgradeEngine
                 report.Steps,
                 checkout,
                 [.. changes.OrderBy(item => item.Change.Path)]
-            );
+            )
+            {
+                Source = before,
+                Target = schedule.Result.Description,
+            };
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            return new UpgradePlan(
+            return Stopped(
                 UpgradeOutcome.Failed,
-                toolFolder.InApp(Finding.Failed("upgrade.interrupted", error.Message)),
-                report.Steps
+                toolFolder.InApp(Finding.Failed("upgrade.interrupted", error.Message))
             );
         }
     }

@@ -18,7 +18,7 @@ namespace Altinn.App.Api.Controllers;
 /// Provides access to the default home view.
 /// </summary>
 [Route("{org}/{app}")]
-public class HomeController : Controller
+internal class HomeController : Controller
 {
     private readonly IAntiforgery _antiforgery;
     private readonly IOptionsMonitor<PlatformFrontendSettings> _platformFrontendSettings;

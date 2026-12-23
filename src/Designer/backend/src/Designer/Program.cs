@@ -30,6 +30,7 @@ using Altinn.Studio.Designer.TypedHttpClients;
 using Azure.Identity;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Diagnostics;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Headers;
@@ -213,7 +214,9 @@ void ConfigureServices(IServiceCollection services, IConfiguration configuration
     services.ConfigureLocalization();
     services.AddPolicyBasedAuthorization();
 
-    services.AddOpenApi("v1");
+    // ASP.NET Core 11 writes OpenAPI 3.2 by default. The document stays on 3.1, which the Stoplight Elements page at
+    // /designer/openapi.html reads.
+    services.AddOpenApi("v1", options => options.OpenApiVersion = Microsoft.OpenApi.OpenApiSpecVersion.OpenApi3_1);
 
     // Auto register all settings classes
     services.RegisterSettingsByBaseType<ISettingsMarker>(configuration);
@@ -313,7 +316,14 @@ void Configure(IConfiguration configuration)
 
     app.MapControllers().WithTelemetryRoute();
 
-    app.MapHealthChecks("/health").DisableHttpMetrics();
+    // The probes, as every service answers them: liveness runs no checks, readiness the checks tagged ready, and
+    // /health every check. The shared telemetry setup keeps them out of traces and request metrics.
+    app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
+    app.MapHealthChecks(
+        "/health/ready",
+        new HealthCheckOptions { Predicate = check => check.Tags.Contains(HealthCheck.ReadyTag) }
+    );
+    app.MapHealthChecks("/health");
     app.MapHubs();
 
     app.UseMiddleware<RequestSynchronizationMiddleware>();

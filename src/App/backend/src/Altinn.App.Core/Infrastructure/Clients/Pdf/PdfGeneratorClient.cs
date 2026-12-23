@@ -18,6 +18,11 @@ namespace Altinn.App.Core.Infrastructure.Clients.Pdf;
 /// </summary>
 internal sealed class PdfGeneratorClient : IPdfGeneratorClient
 {
+    /// <summary>
+    /// The browser that renders the PDF sends this cookie with every request to the app, whichever frontend it loads.
+    /// </summary>
+    internal const string RenderCookieName = "altinn-pdf-render";
+
     private static readonly TextMapPropagator _w3cPropagator = new TraceContextPropagator();
 
     private static readonly JsonSerializerOptions _jsonSerializerOptions = new()
@@ -128,7 +133,7 @@ internal sealed class PdfGeneratorClient : IPdfGeneratorClient
                 (c, k, v) =>
                 {
                     if (k != "traceparent" && k != "tracestate")
-                        _logger.LogWarning("Unexpected key '{Key}' when propagating trace context (expected W3C)", k);
+                        _logger.LogWarning("Unexpected key when propagating trace context (expected W3C)");
 
                     c.Add(
                         new PdfGeneratorCookieOptions
@@ -147,6 +152,14 @@ internal sealed class PdfGeneratorClient : IPdfGeneratorClient
             cancellationToken
         );
         generatorRequest.Cookies.Add(new PdfGeneratorCookieOptions { Value = tokenValue, Domain = uri.Host });
+        generatorRequest.Cookies.Add(
+            new PdfGeneratorCookieOptions
+            {
+                Name = RenderCookieName,
+                Value = "true",
+                Domain = uri.Host,
+            }
+        );
 
         string requestContent = JsonSerializer.Serialize(generatorRequest, _jsonSerializerOptions);
         using StringContent stringContent = new(requestContent, Encoding.UTF8, "application/json");

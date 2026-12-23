@@ -145,7 +145,7 @@ internal sealed class ProcessNavigator : IProcessNavigator
             filteredNext.AddRange(await NextFollowAndFilterGateways(dataAccessor, takenTargets, action));
         }
         _logger.LogDebug(
-            "Filtered next elements: {FilteredNextElements}",
+            "Filtered next elements: {altinn.process.next.elements}",
             string.Join(", ", filteredNext.Select(e => e.Id))
         );
         return filteredNext;

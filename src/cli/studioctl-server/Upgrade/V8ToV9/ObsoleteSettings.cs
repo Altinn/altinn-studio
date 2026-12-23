@@ -74,7 +74,8 @@ internal sealed class ObsoleteSettings : IMigration
                             : Finding.Changed(
                                 "settings.review",
                                 $"Removed {setting.Key} from {file.Path}, which did not have it on: v9 {inV9}. {whenItWasOff}",
-                                [where]
+                                [where],
+                                needsReview: true
                             )
                     );
                 }

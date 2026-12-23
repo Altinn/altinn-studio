@@ -5,11 +5,11 @@ namespace Altinn.App.Core.Features;
 partial class Telemetry
 {
     internal Activity? StartScopeAuthorizationServiceInitActivity() =>
-        LibraryActivitySource.StartActivity("ScopeAuthorizationService.Initialize");
+        LibraryActivitySource.StartActivity("authorization.initialize_scopes");
 
     internal Activity? StartScopeAuthorizationActivity()
     {
-        var activity = LibraryActivitySource.StartActivity("ScopeAuthorizationMiddleware.Authorize");
+        var activity = LibraryActivitySource.StartActivity("authorization.authorize_scope");
         return activity;
     }
 }

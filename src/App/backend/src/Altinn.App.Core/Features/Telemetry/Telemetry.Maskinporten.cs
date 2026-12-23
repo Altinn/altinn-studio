@@ -1,8 +1,6 @@
-using System.ComponentModel.DataAnnotations;
 using System.Diagnostics;
 using Altinn.App.Core.Features.Maskinporten.Models;
 using Altinn.App.Core.Models;
-using NetEscapades.EnumGenerators;
 using static Altinn.App.Core.Features.Telemetry.Maskinporten;
 
 namespace Altinn.App.Core.Features;
@@ -27,14 +25,14 @@ partial class Telemetry
 
     internal Activity? StartGetAccessTokenActivity(string clientId, MaskinportenTokenRequest request)
     {
-        var activity = LibraryActivitySource.StartActivity("Maskinporten.GetAccessToken");
+        var activity = LibraryActivitySource.StartActivity("maskinporten.get_access_token");
         SetRequestTags(activity, clientId, request);
         return activity;
     }
 
     internal Activity? StartGetAltinnExchangedAccessTokenActivity(string clientId, MaskinportenTokenRequest request)
     {
-        var activity = LibraryActivitySource.StartActivity("Maskinporten.GetAltinnExchangedAccessToken");
+        var activity = LibraryActivitySource.StartActivity("maskinporten.get_altinn_exchanged_access_token");
         SetRequestTags(activity, clientId, request);
         return activity;
     }
@@ -87,16 +85,10 @@ partial class Telemetry
             "maskinporten.altinn_token_exchanges"
         );
 
-        [EnumExtensions(MetadataSource = MetadataSource.DisplayAttribute)]
         internal enum RequestResult
         {
-            [Display(Name = "cached")]
             Cached,
-
-            [Display(Name = "new")]
             New,
-
-            [Display(Name = "error")]
             Error,
         }
     }

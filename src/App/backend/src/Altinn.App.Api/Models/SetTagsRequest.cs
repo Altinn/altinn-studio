@@ -5,7 +5,7 @@ namespace Altinn.App.Api.Models;
 /// <summary>
 /// Represents the request body for setting a set of tags on a data element.
 /// </summary>
-public sealed class SetTagsRequest
+internal sealed class SetTagsRequest
 {
     /// <summary>
     /// A list of tags to set on the data element represented as string values.

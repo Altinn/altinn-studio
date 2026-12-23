@@ -139,6 +139,7 @@ mappesti
 medieposisjon
 medlemsprofil
 meldingsboks
+meldingsressurs
 metadataene
 migreringsverktøyene
 millikjerner
@@ -217,6 +218,7 @@ sidenavigasjonen
 signatarliste
 signeringsknapp
 signeringsoppgave
+signeringsoppgaven
 signeringsrett
 signeringsrettighet
 signeringsstatus

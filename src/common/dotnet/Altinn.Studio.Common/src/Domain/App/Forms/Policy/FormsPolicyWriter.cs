@@ -132,7 +132,7 @@ sealed class FormsPolicyWriter
         foreach (PolicyRuleEntry rule in _document.Rules)
         {
             string? id = rule.Node.Attribute(string.Empty, "RuleId")?.Value;
-            int colon = id?.LastIndexOf(':') ?? -1;
+            int colon = id?.LastIndexOf(':', StringComparison.Ordinal) ?? -1;
             if (id is null || colon < 0 || !id.Substring(0, colon).EndsWith("ruleid", StringComparison.Ordinal))
             {
                 continue;

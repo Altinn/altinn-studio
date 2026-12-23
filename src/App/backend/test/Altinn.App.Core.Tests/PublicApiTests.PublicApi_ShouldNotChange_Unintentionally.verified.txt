@@ -609,13 +609,11 @@ namespace Altinn.App.Core.Features.Action
     }
     public class UserActionAuthorizerContext
     {
-        public UserActionAuthorizerContext(System.Security.Claims.ClaimsPrincipal user, Altinn.App.Core.Models.InstanceIdentifier instanceIdentifier, string? taskId, string action, Altinn.App.Core.Features.Auth.Authenticated authentication) { }
+        public UserActionAuthorizerContext(Altinn.App.Core.Models.InstanceIdentifier instanceIdentifier, string? taskId, string action, Altinn.App.Core.Features.Auth.Authenticated authentication) { }
         public string Action { get; set; }
         public Altinn.App.Core.Features.Auth.Authenticated Authentication { get; }
         public Altinn.App.Core.Models.InstanceIdentifier InstanceIdentifier { get; set; }
         public string? TaskId { get; set; }
-        [System.Obsolete("Use the Authentication property instead")]
-        public System.Security.Claims.ClaimsPrincipal User { get; set; }
     }
     public class UserActionService
     {
@@ -1028,9 +1026,6 @@ namespace Altinn.App.Core.Features
         {
             public const string CorrespondenceId = "altinn.correspondence.id";
             public const string FiksInReplyToMessage = "altinn.fiks.message.in_reply_to";
-            public const string FiksMessageCorrelationId = "altinn.fiks.message.correlation_id";
-            public const string FiksMessageId = "altinn.fiks.message.id";
-            public const string FiksMessageRecipient = "altinn.fiks.message.recipient";
             public const string FiksMessageSender = "altinn.fiks.message.sender";
             public const string FiksMessageType = "altinn.fiks.message.type";
             public const string FiksSendersReference = "altinn.fiks.message.senders_reference";
@@ -1047,7 +1042,6 @@ namespace Altinn.App.Core.Features
             public const string UserAuthenticationTokenIssuer = "altinn.user.authentication.token.issuer";
             public const string UserAuthenticationType = "altinn.user.authentication.type";
             public const string UserId = "enduser.id";
-            public const string UserName = "altinn.user.name";
             public const string UserPartyId = "altinn.user.party.id";
             public static readonly string DataGuid;
             public static readonly string DataType;
@@ -1079,7 +1073,6 @@ namespace Altinn.App.Core.Features
         public static System.Diagnostics.Activity SetTaskId(this System.Diagnostics.Activity activity, string? taskId) { }
         public static System.Diagnostics.Activity SetUserId(this System.Diagnostics.Activity activity, int? userId) { }
         public static System.Diagnostics.Activity SetUserPartyId(this System.Diagnostics.Activity activity, int? userPartyId) { }
-        public static System.Diagnostics.Activity SetUsername(this System.Diagnostics.Activity activity, string? username) { }
     }
 }
 namespace Altinn.App.Core.Features.Correspondence.Builder
@@ -1549,14 +1542,8 @@ namespace Altinn.App.Core.Features.Correspondence.Models
     public sealed class CorrespondenceNotificationSummaryResponse : System.IEquatable<Altinn.App.Core.Features.Correspondence.Models.CorrespondenceNotificationSummaryResponse>
     {
         public CorrespondenceNotificationSummaryResponse() { }
-        [System.Obsolete("Use Emails instead.")]
-        [System.Text.Json.Serialization.JsonPropertyName("email")]
-        public Altinn.App.Core.Features.Correspondence.Models.CorrespondenceNotificationStatusDetailsResponse? Email { get; init; }
         [System.Text.Json.Serialization.JsonPropertyName("emails")]
         public System.Collections.Generic.IReadOnlyList<Altinn.App.Core.Features.Correspondence.Models.CorrespondenceNotificationStatusDetailsResponse>? Emails { get; init; }
-        [System.Obsolete("Use Smses instead.")]
-        [System.Text.Json.Serialization.JsonPropertyName("sms")]
-        public Altinn.App.Core.Features.Correspondence.Models.CorrespondenceNotificationStatusDetailsResponse? Sms { get; init; }
         [System.Text.Json.Serialization.JsonPropertyName("smses")]
         public System.Collections.Generic.IReadOnlyList<Altinn.App.Core.Features.Correspondence.Models.CorrespondenceNotificationStatusDetailsResponse>? Smses { get; init; }
     }
@@ -2169,16 +2156,19 @@ namespace Altinn.App.Core.Features.Process
     public sealed class FailedHandlerResult : Altinn.App.Core.Features.Process.HandlerResult, System.IEquatable<Altinn.App.Core.Features.Process.FailedHandlerResult>
     {
         public string ErrorMessage { get; }
+        public System.Exception? Exception { get; }
         public Altinn.App.Core.Features.Process.FailureKind Kind { get; }
     }
     public sealed class FailedServiceTaskResult : Altinn.App.Core.Features.Process.ServiceTaskResult, System.IEquatable<Altinn.App.Core.Features.Process.FailedServiceTaskResult>
     {
         public string ErrorMessage { get; }
+        public System.Exception? Exception { get; }
         public Altinn.App.Core.Features.Process.FailureKind Kind { get; }
     }
     public sealed class FailedStageResult : Altinn.App.Core.Features.Process.StageResult, System.IEquatable<Altinn.App.Core.Features.Process.FailedStageResult>
     {
         public string ErrorMessage { get; }
+        public System.Exception? Exception { get; }
         public Altinn.App.Core.Features.Process.FailureKind Kind { get; }
     }
     public enum FailureKind
@@ -2188,8 +2178,8 @@ namespace Altinn.App.Core.Features.Process
     }
     public abstract class HandlerResult : System.IEquatable<Altinn.App.Core.Features.Process.HandlerResult>
     {
-        public static Altinn.App.Core.Features.Process.HandlerResult FailedPermanent(string errorMessage) { }
-        public static Altinn.App.Core.Features.Process.HandlerResult FailedRetryable(string errorMessage) { }
+        public static Altinn.App.Core.Features.Process.HandlerResult FailedPermanent(string errorMessage, System.Exception? exception = null) { }
+        public static Altinn.App.Core.Features.Process.HandlerResult FailedRetryable(string errorMessage, System.Exception? exception = null) { }
         public static Altinn.App.Core.Features.Process.HandlerResult Success() { }
     }
     public interface IOnProcessEndedHandler : Altinn.App.Core.Features.Process.IProcessStepConfigurable
@@ -2342,16 +2332,16 @@ namespace Altinn.App.Core.Features.Process
         public static Altinn.App.Core.Features.Process.ServiceTaskReplyResult Completed() { }
         public static Altinn.App.Core.Features.Process.ServiceTaskReplyResult Defer(System.TimeSpan delay, string? reason = null) { }
         public static Altinn.App.Core.Features.Process.ServiceTaskReplyResult EndTask(string? action = null) { }
-        public static Altinn.App.Core.Features.Process.ServiceTaskReplyResult FailedPermanent(string errorMessage) { }
-        public static Altinn.App.Core.Features.Process.ServiceTaskReplyResult FailedRetryable(string errorMessage) { }
+        public static Altinn.App.Core.Features.Process.ServiceTaskReplyResult FailedPermanent(string errorMessage, System.Exception? exception = null) { }
+        public static Altinn.App.Core.Features.Process.ServiceTaskReplyResult FailedRetryable(string errorMessage, System.Exception? exception = null) { }
     }
     public abstract class ServiceTaskResult : Altinn.App.Core.Features.Process.ServiceTaskReplyResult, System.IEquatable<Altinn.App.Core.Features.Process.ServiceTaskResult>
     {
         public new static Altinn.App.Core.Features.Process.ServiceTaskResult Completed() { }
         public new static Altinn.App.Core.Features.Process.ServiceTaskResult Defer(System.TimeSpan delay, string? reason = null) { }
         public new static Altinn.App.Core.Features.Process.ServiceTaskResult EndTask(string? action = null) { }
-        public new static Altinn.App.Core.Features.Process.ServiceTaskResult FailedPermanent(string errorMessage) { }
-        public new static Altinn.App.Core.Features.Process.ServiceTaskResult FailedRetryable(string errorMessage) { }
+        public new static Altinn.App.Core.Features.Process.ServiceTaskResult FailedPermanent(string errorMessage, System.Exception? exception = null) { }
+        public new static Altinn.App.Core.Features.Process.ServiceTaskResult FailedRetryable(string errorMessage, System.Exception? exception = null) { }
     }
     public sealed class StageAttempt : System.IEquatable<Altinn.App.Core.Features.Process.StageAttempt>
     {
@@ -2374,8 +2364,8 @@ namespace Altinn.App.Core.Features.Process
     {
         public static Altinn.App.Core.Features.Process.StageResult Completed() { }
         public static Altinn.App.Core.Features.Process.StageResult Defer(System.TimeSpan delay, string? reason = null) { }
-        public static Altinn.App.Core.Features.Process.StageResult FailedPermanent(string errorMessage) { }
-        public static Altinn.App.Core.Features.Process.StageResult FailedRetryable(string errorMessage) { }
+        public static Altinn.App.Core.Features.Process.StageResult FailedPermanent(string errorMessage, System.Exception? exception = null) { }
+        public static Altinn.App.Core.Features.Process.StageResult FailedRetryable(string errorMessage, System.Exception? exception = null) { }
     }
     public sealed class StageWait : System.IEquatable<Altinn.App.Core.Features.Process.StageWait>
     {
@@ -2676,12 +2666,6 @@ namespace Altinn.App.Core.Helpers
         public ServiceException(System.Net.HttpStatusCode statusCode, string message, System.Exception innerException) { }
         public System.Net.HttpStatusCode StatusCode { get; }
     }
-    [System.Obsolete("Use Altinn.App.Core.Features.Auth.IAuthenticationContext instead")]
-    public class UserHelper
-    {
-        public UserHelper(Altinn.App.Core.Internal.Profile.IProfileClient profileClient, Altinn.App.Core.Internal.Registers.IAltinnPartyClient altinnPartyClientService, Microsoft.Extensions.Options.IOptions<Altinn.App.Core.Configuration.GeneralSettings> settings, Altinn.App.Core.Features.Telemetry? telemetry = null) { }
-        public System.Threading.Tasks.Task<Altinn.App.Core.Models.UserContext> GetUserContext(Microsoft.AspNetCore.Http.HttpContext context) { }
-    }
 }
 namespace Altinn.App.Core.Helpers.DataModel
 {
@@ -2714,11 +2698,6 @@ namespace Altinn.App.Core.Helpers.Serialization
         public object DeserializeXml(System.ReadOnlySpan<byte> data, System.Type modelType) { }
         public object GetEmpty(Altinn.Platform.Storage.Interface.Models.DataType dataType) { }
         public System.ReadOnlyMemory<byte> SerializeToJson(object model) { }
-        [System.Obsolete("SerializeToStorage needs a DataElement parameter to support json in storage")]
-        [return: System.Runtime.CompilerServices.TupleElementNames(new string[] {
-                "data",
-                "contentType"})]
-        public System.ValueTuple<System.ReadOnlyMemory<byte>, string> SerializeToStorage(object model, Altinn.Platform.Storage.Interface.Models.DataType dataType) { }
         [return: System.Runtime.CompilerServices.TupleElementNames(new string[] {
                 "data",
                 "contentType"})]
@@ -2854,12 +2833,6 @@ namespace Altinn.App.Core.Internal.App
         Altinn.App.Core.Models.ApplicationMetadata ApplicationMetadata { get; }
         string ProcessDefinition { get; }
         string XacmlPolicy { get; }
-        [System.Obsolete("The file is in memory. Use the ProcessDefinition property.")]
-        System.Threading.Tasks.Task<string> GetApplicationBPMNProcess();
-        [System.Obsolete("The file is in memory. Use the ApplicationMetadata property.")]
-        System.Threading.Tasks.Task<Altinn.App.Core.Models.ApplicationMetadata> GetApplicationMetadata();
-        [System.Obsolete("The file is in memory. Use the XacmlPolicy property.")]
-        System.Threading.Tasks.Task<string> GetApplicationXACMLPolicy();
     }
     public interface IAppResources
     {
@@ -2867,24 +2840,9 @@ namespace Altinn.App.Core.Internal.App
         string GetClassRefForLogicDataType(string dataType);
         System.Threading.Tasks.Task<string?> GetFooter();
         Altinn.App.Core.Models.GlobalPageSettings? GetGlobalUiSettings();
-        [System.Obsolete("Use GetLayoutModelForFolder instead", true)]
-        Altinn.App.Core.Models.Layout.LayoutModel GetLayoutModel(string? layoutSetId = null);
         Altinn.App.Core.Models.Layout.LayoutModel? GetLayoutModelForFolder(string folder);
-        [System.Obsolete("Use GetLayoutModelForFolder instead", true)]
-        Altinn.App.Core.Models.Layout.LayoutModel? GetLayoutModelForTask(string taskId);
-        [System.Obsolete("Use GetLayoutsInFolder or GetLayoutSettingsForFolder instead", true)]
-        Altinn.App.Core.Models.LayoutSet? GetLayoutSetForTask(string taskId);
-        [System.Obsolete("There is no mapping between task and layout folder anymore, all folders are named" +
-            " the same as the task ID.", true)]
-        object? GetLayoutSets();
         Altinn.App.Core.Models.LayoutSettings? GetLayoutSettingsForFolder(string? folder);
-        [System.Obsolete("Use GetLayoutSettingsForFolder instead", true)]
-        Altinn.App.Core.Models.LayoutSettings? GetLayoutSettingsForSet(string? layoutSetId);
         string? GetLayoutSettingsStringForFolder(string folder);
-        [System.Obsolete("Use GetLayoutSettingsForFolder instead", true)]
-        string? GetLayoutSettingsStringForSet(string layoutSetId);
-        [System.Obsolete("Use GetLayoutsInFolder instead", true)]
-        string GetLayoutsForSet(string layoutSetId);
         string GetLayoutsInFolder(string folderId);
         string GetModelJsonSchema(string dataTypeId);
         string? GetPrefillJson(string dataTypeId = "ServiceModel");
@@ -2949,59 +2907,21 @@ namespace Altinn.App.Core.Internal.Data
     {
         System.Threading.Tasks.Task<bool> DeleteData(int instanceOwnerPartyId, System.Guid instanceGuid, System.Guid dataGuid, bool delay);
         System.Threading.Tasks.Task<bool> DeleteData(int instanceOwnerPartyId, System.Guid instanceGuid, System.Guid dataGuid, bool delay, Altinn.App.Core.Features.StorageAuthenticationMethod? authenticationMethod = null, System.Threading.CancellationToken cancellationToken = default);
-        [System.Obsolete("Use the overload without org and app parameters")]
-        System.Threading.Tasks.Task<bool> DeleteData(string org, string app, int instanceOwnerPartyId, System.Guid instanceGuid, System.Guid dataGuid, bool delay);
-        [System.Obsolete("Use the overload without org and app parameters")]
-        System.Threading.Tasks.Task<bool> DeleteData(string org, string app, int instanceOwnerPartyId, System.Guid instanceGuid, System.Guid dataGuid, bool delay, Altinn.App.Core.Features.StorageAuthenticationMethod? authenticationMethod = null, System.Threading.CancellationToken cancellationToken = default);
         System.Threading.Tasks.Task<System.IO.Stream> GetBinaryData(int instanceOwnerPartyId, System.Guid instanceGuid, System.Guid dataId);
         System.Threading.Tasks.Task<System.IO.Stream> GetBinaryData(int instanceOwnerPartyId, System.Guid instanceGuid, System.Guid dataId, Altinn.App.Core.Features.StorageAuthenticationMethod? authenticationMethod = null, System.Threading.CancellationToken cancellationToken = default);
-        [System.Obsolete("Org and App parameters are not used, use the overload without these parameters")]
-        System.Threading.Tasks.Task<System.IO.Stream> GetBinaryData(string org, string app, int instanceOwnerPartyId, System.Guid instanceGuid, System.Guid dataId);
-        [System.Obsolete("Org and App parameters are not used, use the overload without these parameters")]
-        System.Threading.Tasks.Task<System.IO.Stream> GetBinaryData(string org, string app, int instanceOwnerPartyId, System.Guid instanceGuid, System.Guid dataId, Altinn.App.Core.Features.StorageAuthenticationMethod? authenticationMethod = null, System.Threading.CancellationToken cancellationToken = default);
         System.Threading.Tasks.Task<System.Collections.Generic.List<Altinn.App.Core.Models.AttachmentList>> GetBinaryDataList(int instanceOwnerPartyId, System.Guid instanceGuid);
         System.Threading.Tasks.Task<System.Collections.Generic.List<Altinn.App.Core.Models.AttachmentList>> GetBinaryDataList(int instanceOwnerPartyId, System.Guid instanceGuid, Altinn.App.Core.Features.StorageAuthenticationMethod? authenticationMethod = null, System.Threading.CancellationToken cancellationToken = default);
-        [System.Obsolete("Org and App parameters are not used, use the overload without these parameters")]
-        System.Threading.Tasks.Task<System.Collections.Generic.List<Altinn.App.Core.Models.AttachmentList>> GetBinaryDataList(string org, string app, int instanceOwnerPartyId, System.Guid instanceGuid);
-        [System.Obsolete("Org and App parameters are not used, use the overload without these parameters")]
-        System.Threading.Tasks.Task<System.Collections.Generic.List<Altinn.App.Core.Models.AttachmentList>> GetBinaryDataList(string org, string app, int instanceOwnerPartyId, System.Guid instanceGuid, Altinn.App.Core.Features.StorageAuthenticationMethod? authenticationMethod = null, System.Threading.CancellationToken cancellationToken = default);
         System.Threading.Tasks.Task<System.IO.Stream> GetBinaryDataStream(int instanceOwnerPartyId, System.Guid instanceGuid, System.Guid dataId);
         System.Threading.Tasks.Task<System.IO.Stream> GetBinaryDataStream(int instanceOwnerPartyId, System.Guid instanceGuid, System.Guid dataId, Altinn.App.Core.Features.StorageAuthenticationMethod? authenticationMethod = null, System.TimeSpan? timeout = default, System.Threading.CancellationToken cancellationToken = default);
         System.Threading.Tasks.Task<byte[]> GetDataBytes(int instanceOwnerPartyId, System.Guid instanceGuid, System.Guid dataId);
         System.Threading.Tasks.Task<byte[]> GetDataBytes(int instanceOwnerPartyId, System.Guid instanceGuid, System.Guid dataId, Altinn.App.Core.Features.StorageAuthenticationMethod? authenticationMethod = null, System.Threading.CancellationToken cancellationToken = default);
-        [System.Obsolete("Org and App parameters are not used, use the overload without these parameters")]
-        System.Threading.Tasks.Task<byte[]> GetDataBytes(string org, string app, int instanceOwnerPartyId, System.Guid instanceGuid, System.Guid dataId);
-        [System.Obsolete("Org and App parameters are not used, use the overload without these parameters")]
-        System.Threading.Tasks.Task<byte[]> GetDataBytes(string org, string app, int instanceOwnerPartyId, System.Guid instanceGuid, System.Guid dataId, Altinn.App.Core.Features.StorageAuthenticationMethod? authenticationMethod = null, System.Threading.CancellationToken cancellationToken = default);
         System.Threading.Tasks.Task<object> GetFormData(Altinn.Platform.Storage.Interface.Models.Instance instance, Altinn.Platform.Storage.Interface.Models.DataElement dataElement);
         System.Threading.Tasks.Task<object> GetFormData(Altinn.Platform.Storage.Interface.Models.Instance instance, Altinn.Platform.Storage.Interface.Models.DataElement dataElement, Altinn.App.Core.Features.StorageAuthenticationMethod? authenticationMethod = null, System.Threading.CancellationToken cancellationToken = default);
-        [System.Obsolete("Use the overload with Instance parameter instead")]
-        System.Threading.Tasks.Task<object> GetFormData(System.Guid instanceGuid, System.Type type, string org, string app, int instanceOwnerPartyId, System.Guid dataId);
-        [System.Obsolete("Use the overload with Instance parameter instead")]
-        System.Threading.Tasks.Task<object> GetFormData(System.Guid instanceGuid, System.Type type, string org, string app, int instanceOwnerPartyId, System.Guid dataId, Altinn.App.Core.Features.StorageAuthenticationMethod? authenticationMethod = null, System.Threading.CancellationToken cancellationToken = default);
         System.Threading.Tasks.Task<Altinn.Platform.Storage.Interface.Models.DataElement> InsertBinaryData(string instanceId, string dataType, string contentType, string? filename, System.IO.Stream stream);
         System.Threading.Tasks.Task<Altinn.Platform.Storage.Interface.Models.DataElement> InsertBinaryData(string instanceId, string dataType, string contentType, string? filename, System.IO.Stream stream, string? generatedFromTask);
-        [System.Obsolete("The overload that takes a HttpRequest is deprecated, use the overload that takes " +
-            "a Stream instead")]
-        System.Threading.Tasks.Task<Altinn.Platform.Storage.Interface.Models.DataElement> InsertBinaryData(string org, string app, int instanceOwnerPartyId, System.Guid instanceGuid, string dataType, Microsoft.AspNetCore.Http.HttpRequest request);
         System.Threading.Tasks.Task<Altinn.Platform.Storage.Interface.Models.DataElement> InsertBinaryData(string instanceId, string dataType, string contentType, string? filename, System.IO.Stream stream, string? generatedFromTask = null, Altinn.App.Core.Features.StorageAuthenticationMethod? authenticationMethod = null, System.Threading.CancellationToken cancellationToken = default);
-        [System.Obsolete("The overload that takes a HttpRequest is deprecated, use the overload that takes " +
-            "a Stream instead")]
-        System.Threading.Tasks.Task<Altinn.Platform.Storage.Interface.Models.DataElement> InsertBinaryData(string org, string app, int instanceOwnerPartyId, System.Guid instanceGuid, string dataType, Microsoft.AspNetCore.Http.HttpRequest request, Altinn.App.Core.Features.StorageAuthenticationMethod? authenticationMethod = null, System.Threading.CancellationToken cancellationToken = default);
         System.Threading.Tasks.Task<Altinn.Platform.Storage.Interface.Models.DataElement> InsertFormData(Altinn.Platform.Storage.Interface.Models.Instance instance, string dataTypeId, object dataToSerialize);
         System.Threading.Tasks.Task<Altinn.Platform.Storage.Interface.Models.DataElement> InsertFormData(Altinn.Platform.Storage.Interface.Models.Instance instance, string dataTypeId, object dataToSerialize, Altinn.App.Core.Features.StorageAuthenticationMethod? authenticationMethod = null, System.Threading.CancellationToken cancellationToken = default);
-        [System.Obsolete("Use the overload without Type parameter")]
-        System.Threading.Tasks.Task<Altinn.Platform.Storage.Interface.Models.DataElement> InsertFormData<T>(Altinn.Platform.Storage.Interface.Models.Instance instance, string dataTypeString, T dataToSerialize, System.Type type)
-            where T :  notnull;
-        [System.Obsolete("Use the overload without Type parameter")]
-        System.Threading.Tasks.Task<Altinn.Platform.Storage.Interface.Models.DataElement> InsertFormData<T>(Altinn.Platform.Storage.Interface.Models.Instance instance, string dataTypeString, T dataToSerialize, System.Type type, Altinn.App.Core.Features.StorageAuthenticationMethod? authenticationMethod = null, System.Threading.CancellationToken cancellationToken = default)
-            where T :  notnull;
-        [System.Obsolete("Use InsertFormData with Instance parameter instead")]
-        System.Threading.Tasks.Task<Altinn.Platform.Storage.Interface.Models.DataElement> InsertFormData<T>(T dataToSerialize, System.Guid instanceGuid, System.Type type, string org, string app, int instanceOwnerPartyId, string dataType)
-            where T :  notnull;
-        [System.Obsolete("Use InsertFormData with Instance parameter instead")]
-        System.Threading.Tasks.Task<Altinn.Platform.Storage.Interface.Models.DataElement> InsertFormData<T>(T dataToSerialize, System.Guid instanceGuid, System.Type type, string org, string app, int instanceOwnerPartyId, string dataType, Altinn.App.Core.Features.StorageAuthenticationMethod? authenticationMethod = null, System.Threading.CancellationToken cancellationToken = default)
-            where T :  notnull;
         System.Threading.Tasks.Task<Altinn.Platform.Storage.Interface.Models.DataElement> LockDataElement(Altinn.App.Core.Models.InstanceIdentifier instanceIdentifier, System.Guid dataGuid);
         System.Threading.Tasks.Task<Altinn.Platform.Storage.Interface.Models.DataElement> LockDataElement(Altinn.App.Core.Models.InstanceIdentifier instanceIdentifier, System.Guid dataGuid, Altinn.App.Core.Features.StorageAuthenticationMethod? authenticationMethod = null, System.Threading.CancellationToken cancellationToken = default);
         System.Threading.Tasks.Task<Altinn.Platform.Storage.Interface.Models.DataElement> UnlockDataElement(Altinn.App.Core.Models.InstanceIdentifier instanceIdentifier, System.Guid dataGuid);
@@ -3010,12 +2930,6 @@ namespace Altinn.App.Core.Internal.Data
         System.Threading.Tasks.Task<Altinn.Platform.Storage.Interface.Models.DataElement> Update(Altinn.Platform.Storage.Interface.Models.Instance instance, Altinn.Platform.Storage.Interface.Models.DataElement dataElement, Altinn.App.Core.Features.StorageAuthenticationMethod? authenticationMethod = null, System.Threading.CancellationToken cancellationToken = default);
         System.Threading.Tasks.Task<Altinn.Platform.Storage.Interface.Models.DataElement> UpdateBinaryData(Altinn.App.Core.Models.InstanceIdentifier instanceIdentifier, string? contentType, string? filename, System.Guid dataGuid, System.IO.Stream stream);
         System.Threading.Tasks.Task<Altinn.Platform.Storage.Interface.Models.DataElement> UpdateBinaryData(Altinn.App.Core.Models.InstanceIdentifier instanceIdentifier, string? contentType, string? filename, System.Guid dataGuid, System.IO.Stream stream, Altinn.App.Core.Features.StorageAuthenticationMethod? authenticationMethod = null, System.Threading.CancellationToken cancellationToken = default);
-        [System.Obsolete("Use the UpdateFormData method with Instance parameter instead")]
-        System.Threading.Tasks.Task<Altinn.Platform.Storage.Interface.Models.DataElement> UpdateData<T>(T dataToSerialize, System.Guid instanceGuid, System.Type type, string org, string app, int instanceOwnerPartyId, System.Guid dataId)
-            where T :  notnull;
-        [System.Obsolete("Use the UpdateFormData method with Instance parameter instead")]
-        System.Threading.Tasks.Task<Altinn.Platform.Storage.Interface.Models.DataElement> UpdateData<T>(T dataToSerialize, System.Guid instanceGuid, System.Type type, string org, string app, int instanceOwnerPartyId, System.Guid dataId, Altinn.App.Core.Features.StorageAuthenticationMethod? authenticationMethod = null, System.Threading.CancellationToken cancellationToken = default)
-            where T :  notnull;
         System.Threading.Tasks.Task<Altinn.Platform.Storage.Interface.Models.DataElement> UpdateFormData(Altinn.Platform.Storage.Interface.Models.Instance instance, object dataToSerialize, Altinn.Platform.Storage.Interface.Models.DataElement dataElement);
         System.Threading.Tasks.Task<Altinn.Platform.Storage.Interface.Models.DataElement> UpdateFormData(Altinn.Platform.Storage.Interface.Models.Instance instance, object dataToSerialize, Altinn.Platform.Storage.Interface.Models.DataElement dataElement, Altinn.App.Core.Features.StorageAuthenticationMethod? authenticationMethod = null, System.Threading.CancellationToken cancellationToken = default);
     }
@@ -3125,8 +3039,6 @@ namespace Altinn.App.Core.Internal.Expressions
     }
     public static class LayoutEvaluator
     {
-        [System.Obsolete("Use the overload with evaluateRemoveWhenHidden parameter")]
-        public static System.Threading.Tasks.Task<System.Collections.Generic.List<Altinn.App.Core.Models.Layout.DataReference>> GetHiddenFieldsForRemoval(Altinn.App.Core.Internal.Expressions.LayoutEvaluatorState state) { }
         public static System.Threading.Tasks.Task<System.Collections.Generic.List<Altinn.App.Core.Models.Layout.DataReference>> GetHiddenFieldsForRemoval(Altinn.App.Core.Internal.Expressions.LayoutEvaluatorState state, bool evaluateRemoveWhenHidden) { }
         public static System.Threading.Tasks.Task RemoveHiddenData(Altinn.App.Core.Internal.Expressions.LayoutEvaluatorState state, bool evaluateRemoveWhenHidden) { }
         public static System.Threading.Tasks.Task<System.Collections.Generic.List<Altinn.App.Core.Models.Validation.ValidationIssue>> RunLayoutValidationsForRequired(Altinn.App.Core.Internal.Expressions.LayoutEvaluatorState state) { }
@@ -3137,15 +3049,8 @@ namespace Altinn.App.Core.Internal.Expressions
         public Altinn.App.Core.Features.IInstanceDataAccessor DataAccessor { get; }
         public Altinn.Platform.Storage.Interface.Models.Instance Instance { get; }
         public System.Threading.Tasks.Task<Altinn.App.Core.Models.Layout.DataReference> AddInidicies(Altinn.App.Core.Models.Layout.ModelBinding binding, Altinn.App.Core.Models.Expressions.ComponentContext context) { }
-        [System.Obsolete("This method is deprecated and will be removed in a future version in favor of Add" +
-            "Inidicies(ModelBinding, ComponentContext).")]
-        public System.Threading.Tasks.Task<Altinn.App.Core.Models.Layout.DataReference> AddInidicies(Altinn.App.Core.Models.Layout.ModelBinding binding, Altinn.App.Core.Models.DataElementIdentifier dataElementIdentifier, int[]? indexes) { }
         public int CountDataElements(string dataTypeId) { }
         public System.Threading.Tasks.Task<Altinn.App.Core.Models.Expressions.ComponentContext?> GetComponentContext(string componentId, Altinn.App.Core.Models.Expressions.ComponentContext relativeContext) { }
-        [System.Obsolete("A context is not uniquely identified by componentId and rowIndexes, use GetCompon" +
-            "entContext(string, ComponentContext) instead so that we get subform data element" +
-            " as well.")]
-        public System.Threading.Tasks.Task<Altinn.App.Core.Models.Expressions.ComponentContext?> GetComponentContext(string? pageName, string componentId, int[]? rowIndexes = null) { }
         public System.Threading.Tasks.Task<System.Collections.Generic.List<Altinn.App.Core.Models.Expressions.ComponentContext>> GetComponentContexts() { }
         public Altinn.Platform.Storage.Interface.Models.DataType? GetDefaultDataType() { }
         public string? GetFrontendSetting(string key) { }
@@ -5210,9 +5115,6 @@ namespace Altinn.App.Core.Models.UserAction
         public System.Uri? RedirectUrl { get; set; }
         public Altinn.App.Core.Models.UserAction.ResultType ResultType { get; set; }
         public bool Success { get; set; }
-        [System.Obsolete("Updates done to data from UserActionContext.DataMutator is tracked and don\'t need" +
-            " to be returned in the response")]
-        public void AddUpdatedDataModel(string dataModelId, object dataModel) { }
         public static Altinn.App.Core.Models.UserAction.UserActionResult FailureResult(Altinn.App.Core.Models.UserAction.ActionError error, System.Collections.Generic.List<Altinn.App.Core.Models.UserAction.ClientAction>? clientActions = null, Altinn.App.Core.Models.Process.ProcessErrorType errorType = 1) { }
         public static Altinn.App.Core.Models.UserAction.UserActionResult RedirectResult(System.Uri redirectUrl) { }
         public static Altinn.App.Core.Models.UserAction.UserActionResult SuccessResult(System.Collections.Generic.List<Altinn.App.Core.Models.UserAction.ClientAction>? clientActions = null) { }
@@ -5233,7 +5135,7 @@ namespace Altinn.App.Core.Models.Validation
         public override Altinn.App.Core.Models.Validation.ValidationIssueSeverity Read(ref System.Text.Json.Utf8JsonReader reader, System.Type typeToConvert, System.Text.Json.JsonSerializerOptions options) { }
         public override void Write(System.Text.Json.Utf8JsonWriter writer, Altinn.App.Core.Models.Validation.ValidationIssueSeverity value, System.Text.Json.JsonSerializerOptions options) { }
     }
-    public class InstantiationValidationResult
+    public sealed class InstantiationValidationResult : System.IEquatable<Altinn.App.Core.Models.Validation.InstantiationValidationResult>
     {
         public InstantiationValidationResult() { }
         public string? CustomTextKey { get; set; }
@@ -5267,10 +5169,6 @@ namespace Altinn.App.Core.Models.Validation
         [Newtonsoft.Json.JsonProperty(PropertyName="customTextParameters")]
         [System.Text.Json.Serialization.JsonPropertyName("customTextParameters")]
         public System.Collections.Generic.Dictionary<string, string>? CustomTextParameters { get; set; }
-        [Newtonsoft.Json.JsonProperty(PropertyName="customTextParams")]
-        [System.Obsolete("Use customTextParameters instead")]
-        [System.Text.Json.Serialization.JsonPropertyName("customTextParams")]
-        public System.Collections.Generic.List<string>? CustomTextParams { get; set; }
         [Newtonsoft.Json.JsonProperty(PropertyName="dataElementId")]
         [System.Text.Json.Serialization.JsonPropertyName("dataElementId")]
         public string? DataElementId { get; set; }
@@ -5288,11 +5186,6 @@ namespace Altinn.App.Core.Models.Validation
         [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonNumberEnumConverter<Altinn.App.Core.Models.Validation.ValidationIssueSeverity>?))]
         [System.Text.Json.Serialization.JsonPropertyName("severity")]
         public required Altinn.App.Core.Models.Validation.ValidationIssueSeverity Severity { get; set; }
-        [Newtonsoft.Json.JsonProperty(PropertyName="source")]
-        [System.Obsolete("Source is set automatically by the validation service. Setting it explicitly will" +
-            " be an error in v9")]
-        [System.Text.Json.Serialization.JsonPropertyName("source")]
-        public string? Source { get; set; }
     }
     public static class ValidationIssueCodes
     {
@@ -5348,10 +5241,6 @@ namespace Altinn.App.Core.Models.Validation
         [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
         [System.Text.Json.Serialization.JsonPropertyName("customTextParameters")]
         public System.Collections.Generic.Dictionary<string, string>? CustomTextParameters { get; set; }
-        [System.Obsolete("Use customTextParameters instead")]
-        [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-        [System.Text.Json.Serialization.JsonPropertyName("customTextParams")]
-        public System.Collections.Generic.List<string>? CustomTextParams { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("dataElementId")]
         public string? DataElementId { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("description")]

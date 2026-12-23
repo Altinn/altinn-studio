@@ -191,7 +191,7 @@ internal sealed class SigningService(
         catch (Exception e) when (!SigningFailures.IsTransient(e))
         {
             // Retrying will not make the sender resolvable. The signees can still sign without the message.
-            _logger.LogError(e, "Failed to look up party for service owner. No signee will be notified.");
+            _logger.LogWarning(e, "Failed to look up party for service owner. No signee will be notified");
             foreach (SigneeContext signeeContext in pending)
             {
                 RecordCallToSignFailure(signeeContext, "The service owner's party could not be resolved.");
@@ -231,7 +231,11 @@ internal sealed class SigningService(
             {
                 // Retrying will not change the answer, and the signee can still sign without the message. A
                 // transient failure fails the step instead, so the workflow engine retries it with the same keys.
-                _logger.LogError(e, "Correspondence send failed: {Exception}", e.Message);
+                _logger.LogWarning(
+                    e,
+                    "Could not send the call to sign to signee {altinn.party.id}",
+                    signingParty.PartyId
+                );
                 RecordCallToSignFailure(
                     signeeContext,
                     e is ConfigurationException ? "Correspondence configuration error." : "Correspondence send failed."
@@ -494,7 +498,11 @@ internal sealed class SigningService(
         {
             // Revocation failure shouldn't block the process from progressing past task end/abandon.
             // Any remaining delegated rights can be cleaned up by a later run or out-of-band.
-            _logger.LogError(ex, "Failed to revoke delegated signee rights for task {TaskId}.", taskId);
+            _logger.LogWarning(
+                ex,
+                "Failed to revoke delegated signee rights for task {altinn.process.task.id}",
+                taskId
+            );
         }
     }
 
@@ -522,7 +530,6 @@ internal sealed class SigningService(
         }
         catch (Exception e)
         {
-            _logger.LogError(e, "Failed to look up party for instance owner.");
             throw new SigningException("Failed to lookup party information for instance owner.", e);
         }
     }

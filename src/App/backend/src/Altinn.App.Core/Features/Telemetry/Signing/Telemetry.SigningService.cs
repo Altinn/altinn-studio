@@ -1,6 +1,4 @@
-using System.ComponentModel.DataAnnotations;
 using System.Diagnostics;
-using NetEscapades.EnumGenerators;
 using static Altinn.App.Core.Features.Telemetry.NotifySigneesConst;
 using static Altinn.App.Core.Features.Telemetry.ServiceOwnerPartyConst;
 
@@ -25,43 +23,42 @@ partial class Telemetry
     internal void RecordGetServiceOwnerParty(ServiceOwnerPartyResult result) =>
         _counters[MetricNameGetServiceOwnerParty].Add(1, Outcome(failed: result == ServiceOwnerPartyResult.Error));
 
-    internal Activity? StartAssignSigneesActivity() =>
-        LibraryActivitySource.StartActivity("SigningService.AssignSignees");
+    internal Activity? StartAssignSigneesActivity() => LibraryActivitySource.StartActivity("signing.assign_signees");
 
-    internal Activity? StartReadSigneesActivity() => LibraryActivitySource.StartActivity("SigningService.ReadSignees");
+    internal Activity? StartReadSigneesActivity() => LibraryActivitySource.StartActivity("signing.read_signees");
 
     internal Activity? StartReadAuthorizedSigneesActivity() =>
-        LibraryActivitySource.StartActivity("SigningService.ReadAuthorizedSignees");
+        LibraryActivitySource.StartActivity("signing.read_authorized_signees");
 
     internal Activity? StartRemoveSigneeStateActivity() =>
-        LibraryActivitySource.StartActivity("SigningService.RemoveSigneeState");
+        LibraryActivitySource.StartActivity("signing.remove_signee_state");
 
     internal Activity? StartRemoveAllSignaturesActivity(string dataType)
     {
-        Activity? activity = LibraryActivitySource.StartActivity("SigningService.RemoveAllSignatures");
+        Activity? activity = LibraryActivitySource.StartActivity("signing.remove_all_signatures");
         activity?.SetTag(Labels.DataType, dataType);
         return activity;
     }
 
     internal Activity? StartAbortRuntimeDelegatedSigningActivity(string taskId)
     {
-        Activity? activity = LibraryActivitySource.StartActivity("SigningService.AbortRuntimeDelegatedSigning");
+        Activity? activity = LibraryActivitySource.StartActivity("signing.abort_runtime_delegated_signing");
         activity?.SetTag(Labels.TaskId, taskId);
         return activity;
     }
 
     internal Activity? StartRevokeSigneeRightsOnTaskEndActivity(string taskId)
     {
-        Activity? activity = LibraryActivitySource.StartActivity("SigningService.RevokeSigneeRightsOnTaskEnd");
+        Activity? activity = LibraryActivitySource.StartActivity("signing.revoke_signee_rights_on_task_end");
         activity?.SetTag(Labels.TaskId, taskId);
         return activity;
     }
 
     internal Activity? StartGetServiceOwnerPartyActivity() =>
-        LibraryActivitySource.StartActivity("SigningService.GetServiceOwnerParty");
+        LibraryActivitySource.StartActivity("signing.get_service_owner_party");
 
     internal Activity? StartGetInstanceOwnerPartyActivity() =>
-        LibraryActivitySource.StartActivity("SigningService.GetInstanceOwnerParty");
+        LibraryActivitySource.StartActivity("signing.get_instance_owner_party");
 
     internal static class ServiceOwnerPartyConst
     {
@@ -69,13 +66,9 @@ partial class Telemetry
             "signing.service_owner_party_lookups"
         );
 
-        [EnumExtensions(MetadataSource = MetadataSource.DisplayAttribute)]
         internal enum ServiceOwnerPartyResult
         {
-            [Display(Name = "success")]
             Success,
-
-            [Display(Name = "error")]
             Error,
         }
     }
@@ -84,13 +77,9 @@ partial class Telemetry
     {
         internal static readonly string MetricNameNotifySignees = Metrics.CreateLibName("signing.signee_notifications");
 
-        [EnumExtensions(MetadataSource = MetadataSource.DisplayAttribute)]
         internal enum NotifySigneesResult
         {
-            [Display(Name = "success")]
             Success,
-
-            [Display(Name = "error")]
             Error,
         }
     }

@@ -22,7 +22,13 @@ on:
 
 permissions:
   contents: read
-  packages: write
+
+# A push run replaces the previous push run of this workflow, with the environments it still has waiting
+# for approval, so an older commit cannot be deployed after a newer one. Manual runs and re-runs are left
+# alone, so re-running a job of a replaced run takes that build further.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'push' && github.run_attempt == 1 && github.ref || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   docker-build-push:
@@ -49,7 +55,9 @@ jobs:
         uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3.7.0
 
       - name: Log in to GHCR
-        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
 
       # Ubuntu 26.04 runners give BuildKit RUN steps a stacked AppArmor label (docker-default//&unconfined), and
       # the docker-default profile then denies signals between a container's own processes. .NET's GC relies on
@@ -66,6 +74,7 @@ jobs:
             --cache-from "type=registry,ref=${IMAGE_BASE}:buildcache" \
             --cache-to "type=registry,ref=${IMAGE_BASE}:buildcache,mode=max" \
             -f src/Runtime/kubernetes-wrapper/src/Dockerfile \
+            --build-arg BUILD_VERSION="${SHA}" \
             -t "${IMAGE_BASE}:${SHA}"
 
       - name: Push docker image
@@ -97,10 +106,9 @@ jobs:
           echo "config-repo=ghcr.io/altinn/altinn-studio/kubernetes-wrapper-repo:${SHA}" >> "$GITHUB_OUTPUT"
 
       - name: Log in to GHCR
-        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-
-      - name: Setup Flux CLI
-        uses: fluxcd/flux2/action@889be9d6cc8afa8ed639e1e1ba4ab678e3b38d8c # v2.9.4
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
 
       - name: Patch base with image tag
         working-directory: src/Runtime/kubernetes-wrapper/infra/kustomize
@@ -114,14 +122,10 @@ jobs:
           yq -i '.metadata.annotations["altinn.studio/image-tag"] = env(IMAGE_TAG)' runtime/overlay/image-annotation-patch.yaml
 
       - name: Push config artifact
-        working-directory: src/Runtime/kubernetes-wrapper/infra/kustomize
-        run: |
-          flux push artifact oci://${{ steps.vars.outputs.config-repo }} \
-            --provider=generic \
-            --reproducible \
-            --path="." \
-            --source="$(git config --get remote.origin.url)" \
-            --revision="$(git branch --show-current)/$(git rev-parse HEAD)"
+        uses: $/.github/actions/flux-artifact
+        with:
+          artifact: ${{ steps.vars.outputs.config-repo }}
+          path: src/Runtime/kubernetes-wrapper/infra/kustomize
 
   construct-studio-environments-array:
     uses: ./.github/workflows/template-studio-construct-environments.yaml
@@ -150,15 +154,15 @@ jobs:
       packages: write
     steps:
       - name: Log in to GHCR
-        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-
-      - name: Setup Flux CLI
-        uses: fluxcd/flux2/action@889be9d6cc8afa8ed639e1e1ba4ab678e3b38d8c # v2.9.4
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
 
       - name: Tag config artifact for studio environment
-        run: |
-          flux tag artifact oci://${{ needs.push-config-artifact.outputs.config-repo }} \
-            --tag "${{ matrix.environment }}"
+        uses: $/.github/actions/flux-artifact
+        with:
+          artifact: ${{ needs.push-config-artifact.outputs.config-repo }}
+          tags: ${{ matrix.environment }}
 
   tag-runtime-artifacts:
     needs:
@@ -175,12 +179,12 @@ jobs:
       packages: write
     steps:
       - name: Log in to GHCR
-        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-
-      - name: Setup Flux CLI
-        uses: fluxcd/flux2/action@889be9d6cc8afa8ed639e1e1ba4ab678e3b38d8c # v2.9.4
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
 
       - name: Tag config artifact for runtime ring
-        run: |
-          flux tag artifact oci://${{ needs.push-config-artifact.outputs.config-repo }} \
-            --tag "${{ matrix.ring }}"
+        uses: $/.github/actions/flux-artifact
+        with:
+          artifact: ${{ needs.push-config-artifact.outputs.config-repo }}
+          tags: ${{ matrix.ring }}

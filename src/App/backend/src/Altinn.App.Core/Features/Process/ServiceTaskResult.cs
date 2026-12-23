@@ -47,10 +47,14 @@ public abstract record ServiceTaskResult : ServiceTaskReplyResult
     /// with backoff. A failed attempt saves nothing.
     /// </summary>
     /// <param name="errorMessage">Human-readable error message describing the failure.</param>
-    public static new ServiceTaskResult FailedRetryable(string errorMessage)
+    /// <param name="exception">
+    /// The exception behind the failure, if any. The runtime logs the failure once, with it: at error level for a
+    /// permanent failure and as a warning for a retryable one, so a handler need not log it.
+    /// </param>
+    public static new ServiceTaskResult FailedRetryable(string errorMessage, Exception? exception = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(errorMessage);
-        return new FailedServiceTaskResult(errorMessage, FailureKind.Retryable);
+        return new FailedServiceTaskResult(errorMessage, FailureKind.Retryable, exception);
     }
 
     /// <summary>
@@ -58,10 +62,14 @@ public abstract record ServiceTaskResult : ServiceTaskReplyResult
     /// attempt saves nothing, and an open reply address stays open, so a resume runs the step again.
     /// </summary>
     /// <param name="errorMessage">Human-readable error message describing the failure.</param>
-    public static new ServiceTaskResult FailedPermanent(string errorMessage)
+    /// <param name="exception">
+    /// The exception behind the failure, if any. The runtime logs the failure once, with it: at error level for a
+    /// permanent failure and as a warning for a retryable one, so a handler need not log it.
+    /// </param>
+    public static new ServiceTaskResult FailedPermanent(string errorMessage, Exception? exception = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(errorMessage);
-        return new FailedServiceTaskResult(errorMessage, FailureKind.Permanent);
+        return new FailedServiceTaskResult(errorMessage, FailureKind.Permanent, exception);
     }
 }
 
@@ -120,10 +128,11 @@ public sealed record DeferredServiceTaskResult : ServiceTaskResult
 /// </summary>
 public sealed record FailedServiceTaskResult : ServiceTaskResult
 {
-    internal FailedServiceTaskResult(string errorMessage, FailureKind kind)
+    internal FailedServiceTaskResult(string errorMessage, FailureKind kind, Exception? exception)
     {
         ErrorMessage = errorMessage;
         Kind = kind;
+        Exception = exception;
     }
 
     /// <summary>
@@ -135,4 +144,9 @@ public sealed record FailedServiceTaskResult : ServiceTaskResult
     /// Whether the step runs again.
     /// </summary>
     public FailureKind Kind { get; }
+
+    /// <summary>
+    /// The exception behind the failure, if one was given.
+    /// </summary>
+    public Exception? Exception { get; }
 }

@@ -483,8 +483,19 @@ func TestRenderRoutes(t *testing.T) {
 	values := renderedValuesOf(t, `{"apiVersion":"altinn.studio/v1","kind":"App","spec":{"routes":`+
 		`{"paths":["/api/"]}}}`, deployed)
 
-	routes, _ := values["ingressRoute"].(map[string]any)["routes"].([]any)
-	got := routes[0].(map[string]any)["match"]
+	ingressRoute, ok := values["ingressRoute"].(map[string]any)
+	if !ok {
+		t.Fatalf("the values have no ingressRoute: %v", values)
+	}
+	routes, ok := ingressRoute["routes"].([]any)
+	if !ok || len(routes) == 0 {
+		t.Fatalf("the ingressRoute has no routes: %v", ingressRoute)
+	}
+	route, ok := routes[0].(map[string]any)
+	if !ok {
+		t.Fatalf("the first route is %v", routes[0])
+	}
+	got := route["match"]
 	want := "Host(`ttd.apps.tt02.altinn.no`)&&PathPrefix(`/ttd/some-app/`)||" +
 		"Host(`ttd.apps.tt02.altinn.no`)&&Path(`/ttd/some-app`)||" +
 		"Host(`ttd.apps.tt02.altinn.no`)&&PathPrefix(`/api/`)||" +

@@ -1,4 +1,5 @@
 using Altinn.App.Core.Features.Maskinporten;
+using KS.Fiks.IO.Client.Amqp;
 using Microsoft.Extensions.Logging;
 using ExternalFiksIOClient = KS.Fiks.IO.Client.FiksIOClient;
 using ExternalFiksIOConfiguration = KS.Fiks.IO.Client.Configuration.FiksIOConfiguration;
@@ -17,9 +18,13 @@ internal sealed class FiksIOClientFactory : IFiksIOClientFactory
         _maskinportenClient = maskinportenClient;
     }
 
-    public async Task<IExternalFiksIOClient> CreateClient(ExternalFiksIOConfiguration fiksConfiguration) =>
+    public async Task<IExternalFiksIOClient> CreateClient(
+        ExternalFiksIOConfiguration fiksConfiguration,
+        IAmqpWatcher watcher
+    ) =>
         await ExternalFiksIOClient.CreateAsync(
             configuration: fiksConfiguration,
+            amqpWatcher: watcher,
             maskinportenClient: new FiksIOMaskinportenClient(_maskinportenClient),
             loggerFactory: _loggerFactory
         );

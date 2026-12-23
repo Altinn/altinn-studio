@@ -58,67 +58,79 @@ func NewMetrics() (*Metrics, error) { //nolint:funlen // Instrument creation is 
 	out := &Metrics{}
 	if err := mk(
 		&out.ReconcileDuration,
-		"runner_org_sync.reconcile.duration",
+		"altinn.runner_org_sync.reconcile.duration",
 		"End-to-end reconcile run duration.",
 		"s",
 	); err != nil {
 		return nil, err
 	}
-	if err := mc(&out.ReconcileRuns, "runner_org_sync.reconcile.runs", "Reconcile run count by outcome."); err != nil {
+	if err := mc(
+		&out.ReconcileRuns,
+		"altinn.runner_org_sync.reconcile.runs",
+		"Reconcile run count by outcome.",
+	); err != nil {
 		return nil, err
 	}
-	if err := mg(&out.OrgsDiscovered, "runner_org_sync.orgs.discovered", "Orgs returned by the CDN."); err != nil {
+	if err := mg(
+		&out.OrgsDiscovered,
+		"altinn.runner_org_sync.orgs.discovered",
+		"Orgs returned by the CDN.",
+	); err != nil {
 		return nil, err
 	}
 	if err := mg(
 		&out.OrgsDesired,
-		"runner_org_sync.orgs.desired",
+		"altinn.runner_org_sync.orgs.desired",
 		"Orgs after environment + whitelist filter.",
 	); err != nil {
 		return nil, err
 	}
-	if err := mc(&out.OrgsFiltered, "runner_org_sync.orgs.filtered", "Orgs filtered out, by reason."); err != nil {
+	if err := mc(
+		&out.OrgsFiltered,
+		"altinn.runner_org_sync.orgs.filtered",
+		"Orgs filtered out, by reason.",
+	); err != nil {
 		return nil, err
 	}
 	if err := mc(
 		&out.SecretsCreated,
-		"runner_org_sync.secrets.created",
+		"altinn.runner_org_sync.secrets.created",
 		"Per-org Secrets created this run.",
 	); err != nil {
 		return nil, err
 	}
 	if err := mc(
 		&out.SecretsDeleted,
-		"runner_org_sync.secrets.deleted",
+		"altinn.runner_org_sync.secrets.deleted",
 		"Per-org Secrets deleted this run.",
 	); err != nil {
 		return nil, err
 	}
 	if err := mc(
 		&out.SecretsSkipped,
-		"runner_org_sync.secrets.skipped",
+		"altinn.runner_org_sync.secrets.skipped",
 		"Per-org Secrets left untouched (already existed).",
 	); err != nil {
 		return nil, err
 	}
 	if err := mc(
 		&out.OrgReconcileErrors,
-		"runner_org_sync.org.reconcile_errors",
+		"altinn.runner_org_sync.org.reconcile_errors",
 		"Per-org reconcile failures by stage.",
 	); err != nil {
 		return nil, err
 	}
 	if err := mc(
 		&out.ConfigMapApplied,
-		"runner_org_sync.configmap.applied",
-		"ConfigMap apply attempts by changed=true|false.",
+		"altinn.runner_org_sync.configmap.applied",
+		"ConfigMap apply attempts, by whether they changed it.",
 	); err != nil {
 		return nil, err
 	}
 	if err := mc(
 		&out.KedaSecretApplied,
-		"runner_org_sync.keda_secret.applied",
-		"KEDA PAT Secret apply attempts by changed=true|false and success=true|false.",
+		"altinn.runner_org_sync.keda_secret.applied",
+		"KEDA PAT Secret apply attempts, by whether they changed it, with error.type when they failed.",
 	); err != nil {
 		return nil, err
 	}
@@ -130,5 +142,5 @@ func (m *Metrics) RecordFiltered(ctx context.Context, reason string, n int) {
 	if n <= 0 {
 		return
 	}
-	m.OrgsFiltered.Add(ctx, int64(n), metric.WithAttributes(attribute.String("reason", reason)))
+	m.OrgsFiltered.Add(ctx, int64(n), metric.WithAttributes(attribute.String(FilterReason, reason)))
 }

@@ -14,6 +14,8 @@ public interface IFiksArkivPayloadGenerator
 {
     /// <summary>
     /// Generates the content of a Fiks Arkiv message request.
+    /// The step fails permanently unless the result contains exactly one <c>arkivmelding.xml</c>
+    /// and all file names are unique and accepted by the Fiks IO package format.
     /// </summary>
     /// <param name="taskId">The task which triggered the sending.</param>
     /// <param name="recipient">The recipient of this message.</param>

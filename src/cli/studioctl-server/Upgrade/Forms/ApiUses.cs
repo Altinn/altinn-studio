@@ -263,7 +263,7 @@ internal static class ApiUses
         }
     }
 
-    /// <summary>The names of types of the app library of the names.</summary>
+    /// <summary>The names of types of the app library of the names, also where one is an attribute.</summary>
     public static IEnumerable<ApiUse> LibraryTypes(
         CompilationUnitSyntax root,
         SemanticModel semantics,
@@ -274,9 +274,18 @@ internal static class ApiUses
             : from name in root.DescendantNodes().OfType<SimpleNameSyntax>()
             where
                 names.Contains(name.Identifier.Text)
-                && semantics.GetSymbolInfo(name).Symbol is INamedTypeSymbol type
+                && NamedType(semantics.GetSymbolInfo(name).Symbol) is { } type
                 && AppLibrary.Declares(type)
             select new ApiUse(name, name.Identifier.Text);
+
+    // The name of an attribute is bound to its constructor.
+    private static INamedTypeSymbol? NamedType(ISymbol? symbol) =>
+        symbol switch
+        {
+            INamedTypeSymbol type => type,
+            IMethodSymbol { MethodKind: MethodKind.Constructor } constructor => constructor.ContainingType,
+            _ => null,
+        };
 
     /// <summary>
     /// The calls of methods of the app library of the names, of a type of a name when one is given, and that the

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Microsoft.Extensions.Logging;
 
 namespace Altinn.App.Core.Features;
 
@@ -6,22 +7,19 @@ partial class Telemetry
 {
     internal Activity? StartGetPartyListForPartyIds(IReadOnlyList<int> partyIds)
     {
-        var activity = LibraryActivitySource.StartActivity("RegisterClient.GetPartyListForPartyIds");
-        if (activity is not null && partyIds is not null)
-        {
-            var now = DateTimeOffset.UtcNow;
-            ActivityTagsCollection tags = new([new("altinn.register.party_ids.count", partyIds.Count)]);
-            if (partyIds.Count <= 10)
-            {
-                for (int i = 0; i < partyIds.Count; i++)
-                {
-                    var partyId = partyIds[i];
-                    tags.Add(new($"party_ids.{i}.value", partyId));
-                }
-            }
-
-            activity.AddEvent(new ActivityEvent("data", now, tags));
-        }
+        var activity = LibraryActivitySource.StartActivity("register.get_parties_by_id");
+        activity?.SetTag(InternalLabels.PartyIdCount, partyIds.Count);
+        if (_registerEvents.IsEnabled(LogLevel.Information))
+            LogEvent(
+                _registerEvents,
+                4,
+                "altinn.register.parties",
+                "Looking up parties",
+                [
+                    new(InternalLabels.PartyIdCount, partyIds.Count),
+                    new("altinn.register.party_ids.values", partyIds.Count <= 10 ? partyIds.ToArray() : null),
+                ]
+            );
         return activity;
     }
 }

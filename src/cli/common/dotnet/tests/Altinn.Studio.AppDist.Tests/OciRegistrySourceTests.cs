@@ -1,3 +1,5 @@
+using System.Formats.Tar;
+using System.IO.Compression;
 using System.Text;
 
 namespace Altinn.Studio.AppDist.Tests;
@@ -72,6 +74,20 @@ public sealed class OciRegistrySourceTests
             Source(handler).FetchLayer("4", AppDistLayer.Schemas, CancellationToken.None)
         );
         Assert.Contains("unsafe path", ex.Message, StringComparison.Ordinal);
+    }
+
+    // From .NET 11 the tar reader refuses a header of more than 1 MiB, which is an archive it cannot read.
+    [Fact]
+    public async Task FetchLayer_HeaderLargerThanTheTarReaderReadsThrows()
+    {
+        var handler = new FakeRegistry();
+        var blob = TarGzWithComment("schemas/json/a.json", "{}", new string('x', 2 << 20));
+        handler.SetManifest("4", (SchemasMediaType, handler.AddBlob(blob), blob.Length));
+
+        var ex = await Assert.ThrowsAsync<AppDistArtifactException>(() =>
+            Source(handler).FetchLayer("4", AppDistLayer.Schemas, CancellationToken.None)
+        );
+        Assert.Contains("not a valid tar+gzip archive", ex.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -247,5 +263,25 @@ public sealed class OciRegistrySourceTests
     public void RepositoryWithoutHost_Throws()
     {
         Assert.Throws<ArgumentException>(() => new OciRegistrySource(new HttpClient(), "no-slash"));
+    }
+
+    private static byte[] TarGzWithComment(string path, string content, string comment)
+    {
+        using var buffer = new MemoryStream();
+        using (var gzip = new GZipStream(buffer, CompressionMode.Compress, leaveOpen: true))
+        using (var writer = new TarWriter(gzip))
+        {
+            writer.WriteEntry(
+                new PaxTarEntry(
+                    TarEntryType.RegularFile,
+                    path,
+                    new Dictionary<string, string> { ["comment"] = comment }
+                )
+                {
+                    DataStream = new MemoryStream(Encoding.UTF8.GetBytes(content)),
+                }
+            );
+        }
+        return buffer.ToArray();
     }
 }

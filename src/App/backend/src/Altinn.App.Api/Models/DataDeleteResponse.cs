@@ -7,7 +7,7 @@ namespace Altinn.App.Api.Models;
 /// <summary>
 /// Response object for POST to /org/app/instances/{instanceOwnerPartyId:int}/{instanceGuid:guid}/data/{dataType}
 /// </summary>
-public class DataDeleteResponse
+internal class DataDeleteResponse
 {
     /// <summary>
     /// The instance with updated data

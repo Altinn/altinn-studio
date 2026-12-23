@@ -198,7 +198,10 @@ internal sealed class FiksArkivConfigResolver : IFiksArkivConfigResolver
     private static Guid? ParseGuid(object? data) =>
         Guid.TryParse($"{data}", out var parsedGuid)
             ? parsedGuid
-            : throw new FiksArkivException($"Could not parse recipient account from data binding: {data}");
+            // The value is form data, so it stays out of the message.
+            : throw new FiksArkivException(
+                "Could not parse recipient account from data binding: the value is not a GUID"
+            );
 
     private static string? ParseMetadataString(object? data, string paramName) =>
         (data as string).EnsureNotEmpty($"{nameof(FiksArkivMetadataSettings)}.{paramName}");
@@ -315,11 +318,11 @@ internal sealed class FiksArkivConfigResolver : IFiksArkivConfigResolver
         }
         catch (Exception e)
         {
-            _logger.LogError(
+            // Handled: the shipment carries on with the identifiers recorded on the instance.
+            _logger.LogWarning(
                 e,
-                "Could not retrieve party information for {PartyId}: {Exception}",
-                instance?.InstanceOwner?.PartyId,
-                e
+                "Could not retrieve party information for instance owner {altinn.instance.owner.party.id}",
+                instance?.InstanceOwner?.PartyId
             );
         }
 

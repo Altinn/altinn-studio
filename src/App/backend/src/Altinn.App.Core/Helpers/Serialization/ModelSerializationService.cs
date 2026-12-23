@@ -4,7 +4,6 @@ using System.Text.Json;
 using System.Xml;
 using System.Xml.Serialization;
 using Altinn.App.Core.Features;
-using Altinn.App.Core.Infrastructure.Clients.Storage;
 using Altinn.App.Core.Internal.AppModel;
 using Altinn.App.Core.Models.Result;
 using Altinn.Platform.Storage.Interface.Models;
@@ -55,25 +54,6 @@ public sealed class ModelSerializationService
                 $"Unsupported content type {dataElement.ContentType} on data element {dataElement.Id}"
             ),
         };
-    }
-
-    /// <summary>
-    /// Serialize an object to binary data for storage, respecting classRef and content type in dataType
-    /// </summary>
-    /// <param name="model">The object to serialize (must match the classRef in DataType)</param>
-    /// <param name="dataType">The data type</param>
-    /// <returns>the binary data and the content type (currently only application/xml, but likely also json in the future)</returns>
-    /// <exception cref="InvalidOperationException">If the classRef in dataType does not match type of the model</exception>
-    [Obsolete("SerializeToStorage needs a DataElement parameter to support json in storage")]
-    public (ReadOnlyMemory<byte> data, string contentType) SerializeToStorage(object model, DataType dataType)
-    {
-        if (DataClient.TypeAllowsJson(dataType))
-        {
-            throw new InvalidOperationException(
-                $"Data type {dataType.Id} allows application/json and must use SerializeToStorage with DataElement specified"
-            );
-        }
-        return SerializeToStorage(model, dataType, null);
     }
 
     /// <summary>
@@ -177,7 +157,6 @@ public sealed class ModelSerializationService
             {
                 // XML deserialization can throw a variety of exceptions,
                 // all of which should result in a 400 response
-                // The actual exception is logged by the DeserializeXml method
                 var message = e.InnerException is null ? e.Message : $"{e.Message} {e.InnerException.Message}";
                 return new ProblemDetails()
                 {
@@ -227,16 +206,8 @@ public sealed class ModelSerializationService
     public object DeserializeJson(ReadOnlySpan<byte> data, Type modelType)
     {
         using var activity = _telemetry?.StartDeserializeFromJsonActivity(modelType);
-        try
-        {
-            return JsonSerializer.Deserialize(data.RemoveBom(), modelType, _jsonSerializerOptions)
-                ?? throw new JsonException("Json deserialization returned null");
-        }
-        catch (Exception ex)
-        {
-            activity?.AddException(ex);
-            throw;
-        }
+        return JsonSerializer.Deserialize(data.RemoveBom(), modelType, _jsonSerializerOptions)
+            ?? throw new JsonException("Json deserialization returned null");
     }
 
     /// <summary>
@@ -245,36 +216,28 @@ public sealed class ModelSerializationService
     public object DeserializeXml(ReadOnlySpan<byte> data, Type modelType)
     {
         using var activity = _telemetry?.StartDeserializeFromXmlActivity(modelType);
+        // convert to UTF16 string as it seems to be preferred by the XmlTextReader
+        // and aligns with previous implementation
+        string streamContent = Encoding.UTF8.GetString(data.RemoveBom());
+        if (string.IsNullOrWhiteSpace(streamContent))
+        {
+            throw new ArgumentException("No XML content read from stream");
+        }
         try
         {
-            // convert to UTF16 string as it seems to be preferred by the XmlTextReader
-            // and aligns with previous implementation
-            string streamContent = Encoding.UTF8.GetString(data.RemoveBom());
-            if (string.IsNullOrWhiteSpace(streamContent))
-            {
-                throw new ArgumentException("No XML content read from stream");
-            }
-            try
-            {
-                using XmlTextReader xmlTextReader = new XmlTextReader(new StringReader(streamContent));
-                XmlSerializer serializer = _xmlSerializer.GetSerializer(modelType);
+            using XmlTextReader xmlTextReader = new XmlTextReader(new StringReader(streamContent));
+            XmlSerializer serializer = _xmlSerializer.GetSerializer(modelType);
 
-                return serializer.Deserialize(xmlTextReader)
-                    ?? throw new InvalidOperationException("Deserialization returned null");
-            }
-            catch (InvalidOperationException)
-            {
-                using XmlTextReader xmlTextReader = new XmlTextReader(new StringReader(streamContent));
-                XmlSerializer serializer = _xmlSerializer.GetSerializerIgnoreNamespace(modelType);
-
-                return serializer.Deserialize(xmlTextReader)
-                    ?? throw new InvalidOperationException("Deserialization returned null");
-            }
+            return serializer.Deserialize(xmlTextReader)
+                ?? throw new InvalidOperationException("Deserialization returned null");
         }
-        catch (Exception ex)
+        catch (InvalidOperationException)
         {
-            activity?.AddException(ex);
-            throw;
+            using XmlTextReader xmlTextReader = new XmlTextReader(new StringReader(streamContent));
+            XmlSerializer serializer = _xmlSerializer.GetSerializerIgnoreNamespace(modelType);
+
+            return serializer.Deserialize(xmlTextReader)
+                ?? throw new InvalidOperationException("Deserialization returned null");
         }
     }
 

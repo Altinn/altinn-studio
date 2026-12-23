@@ -14,11 +14,6 @@ public sealed class StartAssistantWorkflowRequest
     public required string Goal { get; init; }
 
     /// <summary>
-    /// The branch that the assistant works on.
-    /// </summary>
-    public required string Branch { get; init; }
-
-    /// <summary>
     /// Whether the assistant can change the app, or only answer.
     /// </summary>
     public bool AllowAppChanges { get; init; }

@@ -6,7 +6,22 @@
       IdFormat: W3C,
       Tags: [
         {
+          altinn.app_lib.save.duration: <duration>
+        },
+        {
+          altinn.instance.changed_data_elements.count: 1
+        },
+        {
           altinn.organization.number: 310702641
+        },
+        {
+          altinn.process.outcome: success
+        },
+        {
+          altinn.process.to.task.id: Task_1
+        },
+        {
+          altinn.process.to.task.type: data
         },
         {
           altinn.user.authentication.level: 3
@@ -124,7 +139,7 @@
       HasParent: false
     },
     {
-      Name: PrefillService.PrefillDataModelWithId,
+      Name: prefill.prefill_model,
       IdFormat: W3C,
       Tags: [
         {
@@ -134,9 +149,8 @@
       HasParent: true
     },
     {
-      Name: Process.Callback,
+      Name: process.callback,
       IdFormat: W3C,
-      Status: Ok,
       Tags: [
         {
           altinn.instance.guid: Guid_5
@@ -148,9 +162,8 @@
       HasParent: true
     },
     {
-      Name: Process.Callback,
+      Name: process.callback,
       IdFormat: W3C,
-      Status: Ok,
       Tags: [
         {
           altinn.instance.guid: Guid_5
@@ -162,9 +175,8 @@
       HasParent: true
     },
     {
-      Name: Process.Callback,
+      Name: process.callback,
       IdFormat: W3C,
-      Status: Ok,
       Tags: [
         {
           altinn.instance.guid: Guid_5
@@ -176,9 +188,8 @@
       HasParent: true
     },
     {
-      Name: Process.Callback,
+      Name: process.callback,
       IdFormat: W3C,
-      Status: Ok,
       Tags: [
         {
           altinn.instance.guid: Guid_5
@@ -190,9 +201,8 @@
       HasParent: true
     },
     {
-      Name: Process.Callback,
+      Name: process.callback,
       IdFormat: W3C,
-      Status: Ok,
       Tags: [
         {
           altinn.instance.guid: Guid_5
@@ -204,7 +214,7 @@
       HasParent: true
     },
     {
-      Name: Process.GenerateChangeEvent,
+      Name: process.generate_change_event,
       IdFormat: W3C,
       Tags: [
         {
@@ -214,33 +224,7 @@
       HasParent: true
     },
     {
-      Name: Process.Start,
-      IdFormat: W3C,
-      Status: Ok,
-      Events: [
-        {
-          Name: change,
-          Timestamp: DateTimeOffset_1,
-          Tags: [
-            {
-              events: [
-                Type=process_StartEvent DataId=,
-                Type=process_StartTask DataId=
-              ]
-            },
-            {
-              to.started: DateTime_1
-            },
-            {
-              to.task.name: Utfylling
-            }
-          ]
-        }
-      ],
-      HasParent: true
-    },
-    {
-      Name: ProcessNavigator.GetNextTask,
+      Name: process.get_next_task,
       IdFormat: W3C,
       Tags: [
         {
@@ -250,97 +234,23 @@
       HasParent: true
     },
     {
-      Name: ProcessReader.GetAllFlowElements,
+      Name: process.start,
       IdFormat: W3C,
+      Tags: [
+        {
+          altinn.instance.guid: Guid_5
+        },
+        {
+          altinn.process.to.task.id: Task_1
+        },
+        {
+          altinn.process.to.task.type: data
+        }
+      ],
       HasParent: true
     },
     {
-      Name: ProcessReader.GetEndEventIds,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetEndEvents,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetEndEvents,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetExclusiveGateways,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetNextElements,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetProcessTaskIds,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetProcessTaskIds,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetProcessTasks,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetProcessTasks,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetProcessTasks,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetSequenceFlows,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetStartEventIds,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetStartEvents,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetStartEvents,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.IsEndEvent,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.IsProcessTask,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.IsProcessTask,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: SerializationService.DeserializeXml,
+      Name: serialization.deserialize_xml,
       IdFormat: W3C,
       Tags: [
         {
@@ -350,7 +260,7 @@
       HasParent: true
     },
     {
-      Name: SerializationService.SerializeXml,
+      Name: serialization.serialize_xml,
       IdFormat: W3C,
       Tags: [
         {
@@ -360,7 +270,7 @@
       HasParent: true
     },
     {
-      Name: SerializationService.SerializeXml,
+      Name: serialization.serialize_xml,
       IdFormat: W3C,
       Tags: [
         {

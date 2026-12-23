@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
@@ -301,15 +302,11 @@ public class DataController_PutTests : ApiTestBase
         Assert.Equal(expectedDescription, responseObject?.Detail);
         Assert.Equal(StatusCodes.Status400BadRequest, responseObject?.Status);
 
-        telemetrySnapshot
-            .Activities.Should()
-            .ContainSingle(a => a.Name == "SerializationService.DeserializeJson")
-            .Which.Events.Should()
-            .ContainSingle(e => e.Name == "exception")
-            .Which.Tags.Should()
-            .ContainSingle(t => t.Key == "exception.type")
-            .Which.Value.Should()
-            .Be("System.Text.Json.JsonException");
+        Assert.NotNull(telemetrySnapshot.Activities);
+        var activity = Assert.Single(telemetrySnapshot.Activities, a => a.Name == "serialization.deserialize_json");
+        Assert.Equal(ActivityStatusCode.Unset, activity.Status);
+        Assert.Empty(activity.Events);
+        Assert.DoesNotContain(activity.Tags, t => t.Key == "error.type");
 
         TestData.DeleteInstanceAndData(org, app, instanceOwnerPartyId, instanceId);
     }

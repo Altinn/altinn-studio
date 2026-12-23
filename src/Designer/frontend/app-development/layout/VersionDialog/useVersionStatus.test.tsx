@@ -47,4 +47,13 @@ describe('useVersionStatus', () => {
       maxBackendVersion: NEXT_V9_VERSION,
     });
   });
+
+  it.each([
+    { frontendVersion: MAXIMUM_SUPPORTED_FRONTEND_VERSION.toString(), backendVersion: null },
+    { frontendVersion: null, backendVersion: MAXIMUM_SUPPORTED_BACKEND_VERSION.toString() },
+  ])('does not count an unknown version as old: %o', (version) => {
+    mockUseFeatureFlag.mockReturnValue(false);
+
+    expect(useVersionStatus(version)).toMatchObject({ isUnsupported: false, isOutdated: false });
+  });
 });

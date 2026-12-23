@@ -52,33 +52,60 @@ internal sealed class FailedWorkflowEngineCommandResult : WorkflowEngineCommandR
 {
     public readonly string ErrorMessage;
     public readonly string ExceptionType;
+
+    /// <summary>The reason code the failure was given, if any.</summary>
+    public readonly string? ReasonCode;
     public readonly bool NonRetryable;
     public readonly Exception? Exception;
 
-    public bool ServiceOwnerAuthorizationDenied => ServiceOwnerAuthorizationDiagnostics.IsForbidden(Exception);
+    /// <summary>
+    /// Whether the exception is the failure itself. Otherwise it is only the cause of a failure that a handler or a
+    /// service task returned, and doesn't change what that failure means.
+    /// </summary>
+    public readonly bool ExceptionEscaped;
+
+    public bool ServiceOwnerAuthorizationDenied =>
+        ExceptionEscaped && ServiceOwnerAuthorizationDiagnostics.IsForbidden(Exception);
 
     public static FailedWorkflowEngineCommandResult Retryable(Exception exception) =>
-        new(exception.Message, exception.GetType().Name, nonRetryable: false, exception);
+        Retryable(exception, exception.Message);
 
     public static FailedWorkflowEngineCommandResult Retryable(Exception exception, string errorMessage) =>
-        new(errorMessage, exception.GetType().Name, nonRetryable: false, exception);
+        new(
+            errorMessage,
+            exception.GetType().Name,
+            reasonCode: null,
+            nonRetryable: false,
+            exception,
+            exceptionEscaped: true
+        );
 
-    public static FailedWorkflowEngineCommandResult Retryable(string errorMessage, string? exceptionType = null) =>
-        new(errorMessage, exceptionType, nonRetryable: false);
+    public static FailedWorkflowEngineCommandResult Retryable(
+        string errorMessage,
+        string? reasonCode = null,
+        Exception? exception = null
+    ) => new(errorMessage, reasonCode ?? exception?.GetType().Name, reasonCode, nonRetryable: false, exception);
 
-    public static FailedWorkflowEngineCommandResult Permanent(string errorMessage, string? exceptionType = null) =>
-        new(errorMessage, exceptionType, nonRetryable: true);
+    public static FailedWorkflowEngineCommandResult Permanent(
+        string errorMessage,
+        string? reasonCode = null,
+        Exception? exception = null
+    ) => new(errorMessage, reasonCode ?? exception?.GetType().Name, reasonCode, nonRetryable: true, exception);
 
     private FailedWorkflowEngineCommandResult(
         string errorMessage,
         string? exceptionType,
+        string? reasonCode,
         bool nonRetryable,
-        Exception? exception = null
+        Exception? exception,
+        bool exceptionEscaped = false
     )
     {
         ErrorMessage = errorMessage;
         ExceptionType = exceptionType ?? "Not specified";
+        ReasonCode = reasonCode;
         NonRetryable = nonRetryable;
         Exception = exception;
+        ExceptionEscaped = exceptionEscaped;
     }
 }

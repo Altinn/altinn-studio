@@ -478,8 +478,8 @@ BEHAVIORS = (
     *_per_template(
         "commits-an-app",
         "build",
-        text="The build commits an app instead of stopping to ask",
-        checks="A session branch exists after the workflow. Without one, the comment keeps what the assistant said.",
+        text="The build saves an app instead of stopping to ask",
+        checks="The final message has a change set. Without one, the comment keeps what the assistant said.",
         blind=(
             "A question can be the right answer to an unclear goal, and this score cannot tell a good question from a "
             "refusal. Read the comment. The other build scores leave out a build without an app."
@@ -500,7 +500,10 @@ BEHAVIORS = (
         "app-builds",
         "build",
         text="The generated app builds",
-        checks="dotnet build in Release, with the analyzers of the app library, in the SDK image of its Dockerfile.",
+        checks=(
+            "dotnet build in Release, with the analyzers of the app library, in the build stage image of the app's "
+            "Dockerfile for v8, or of Studio's default for v9."
+        ),
         blind="The v8 library has almost no analyzers. The build does not run the app or the rest of its Dockerfile.",
         evaluator="bench_app_builds",
         fix=Fix(

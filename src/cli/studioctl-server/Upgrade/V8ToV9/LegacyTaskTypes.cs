@@ -41,7 +41,8 @@ internal sealed class LegacyTaskTypes : IMigration
                         Finding.Changed(
                             "process.legacyDataTaskType",
                             $"Gave task '{before.Id}' in {file.Path} the task type data, which is what it was in v7. v8 ran it with no type, and v9 does not start with a task that has none. In v9 a user with write access can move an instance on from a data task, which v8 refused for this task. Check that data is the type you want.",
-                            [where]
+                            [where],
+                            needsReview: true
                         )
                     );
                 }

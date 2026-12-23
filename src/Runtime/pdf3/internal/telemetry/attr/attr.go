@@ -55,10 +55,9 @@ const (
 
 // Configuration read from the environment.
 const (
-	ConfigEnvVar     = prefix + "config.env_var"
-	ConfigValue      = prefix + "config.value"
-	ConfigDefault    = prefix + "config.default"
-	ConfigEnableWith = prefix + "config.enable_with"
+	ConfigEnvVar  = prefix + "config.env_var"
+	ConfigValue   = prefix + "config.value"
+	ConfigDefault = prefix + "config.default"
 )
 
 // The PDF request: the page to print and how. The URL is the page's, not the HTTP request's,

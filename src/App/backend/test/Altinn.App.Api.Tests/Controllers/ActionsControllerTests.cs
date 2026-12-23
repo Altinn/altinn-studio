@@ -10,6 +10,7 @@ using Altinn.App.Api.Tests.Data.apps.tdd.task_action.config.models;
 using Altinn.App.Core.Constants;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Internal.Data;
+using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Process;
 using Altinn.App.Core.Models.UserAction;
 using Altinn.App.Core.Models.Validation;
@@ -457,36 +458,36 @@ public class ActionsControllerTests : ApiTestBase
             .Should()
             .Contain("Her kommer det data fra backend");
 
-        // Run buttonId "updateObsolete"
-        using var updateObsoleteContent = JsonContent.Create(new { action = "fill", buttonId = "updateObsolete" });
-        using HttpResponseMessage updateObsoleteResponse = await client.PostAsync(
+        // Run buttonId "replace"
+        using var replaceContent = JsonContent.Create(new { action = "fill", buttonId = "replace" });
+        using HttpResponseMessage replaceResponse = await client.PostAsync(
             $"/{org}/{app}/instances/{instanceOwner}/{instanceGuid}/actions",
-            updateObsoleteContent
+            replaceContent
         );
-        var parsedUpdateObsoleteResponse = await VerifyStatusAndDeserialize<UserActionResponse>(
-            updateObsoleteResponse,
+        var parsedReplaceResponse = await VerifyStatusAndDeserialize<UserActionResponse>(
+            replaceResponse,
             HttpStatusCode.OK
         );
-        parsedUpdateObsoleteResponse.ClientActions.Should().BeEmpty();
-        parsedUpdateObsoleteResponse.Instance.Should().NotBeNull();
-        parsedUpdateObsoleteResponse.Instance.Id.Should().Be($"{instanceOwner}/{instanceGuid}");
-        var updatedObsoleteDataElement = parsedUpdateObsoleteResponse.Instance.Data.Should().ContainSingle().Which;
-        var updatedObsoleteSchemeElement = parsedUpdateObsoleteResponse
+        parsedReplaceResponse.ClientActions.Should().BeEmpty();
+        parsedReplaceResponse.Instance.Should().NotBeNull();
+        parsedReplaceResponse.Instance.Id.Should().Be($"{instanceOwner}/{instanceGuid}");
+        var replacedDataElement = parsedReplaceResponse.Instance.Data.Should().ContainSingle().Which;
+        var replacedSchemeElement = parsedReplaceResponse
             .UpdatedDataModels.Should()
             .HaveCount(1)
-            .And.ContainKey(updatedObsoleteDataElement.Id)
+            .And.ContainKey(replacedDataElement.Id)
             .WhoseValue.Should()
             .BeOfType<JsonElement>()
             .Which;
-        var updatedObsoleteScheme =
-            updatedObsoleteSchemeElement.Deserialize<Scheme>(_jsonSerializerOptions)
+        var replacedScheme =
+            replacedSchemeElement.Deserialize<Scheme>(_jsonSerializerOptions)
             ?? throw new Exception("Failed to deserialize Scheme");
-        updatedObsoleteScheme.description.Should().Be("Obsolete data");
+        replacedScheme.description.Should().Be("Replaced data");
 
         TestData
             .GetDataElementBlobContnet(org, app, instanceOwner, instanceGuid, Guid.Parse(updatedDataElement.Id))
             .Should()
-            .Contain("Obsolete data");
+            .Contain("Replaced data");
 
         // Run buttonId "delete"
         using var deleteContent = JsonContent.Create(new { action = "fill", buttonId = "delete" });
@@ -784,13 +785,12 @@ public class FillAction : IUserAction
 
                 data.TestCustomButtonReadOnlyInput = "Her kommer det data fra backend";
                 break;
-            case "updateObsolete":
+            case "replace":
                 var dataElement = context.Instance.Data.Single();
-                var obsoleteData = await _dataClient.GetFormData<Scheme>(context.Instance, dataElement);
-                obsoleteData.description = "Obsolete data";
-                var result = UserActionResult.SuccessResult(new List<ClientAction>());
-                result.AddUpdatedDataModel(dataElement.Id, obsoleteData);
-                return result;
+                var replacement = await _dataClient.GetFormData<Scheme>(context.Instance, dataElement);
+                replacement.description = "Replaced data";
+                await context.DataMutator.ReplaceFormData(new DataElementIdentifier(dataElement.Id), replacement);
+                break;
             case "delete":
                 var elementToDelete = context.DataMutator.GetDataElementsForType("Scheme").First();
                 context.DataMutator.RemoveDataElement(elementToDelete);

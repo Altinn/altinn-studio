@@ -5,6 +5,7 @@ using Altinn.App.Clients.Fiks.FiksArkiv;
 using Altinn.App.Clients.Fiks.FiksArkiv.Models;
 using Altinn.App.Clients.Fiks.FiksIO;
 using Altinn.App.Clients.Fiks.FiksIO.Models;
+using Altinn.App.Clients.Fiks.Tests.FiksIO;
 using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Process;
@@ -287,9 +288,7 @@ public class FiksArkivServiceTaskTest
         };
         var dataMutator = InstanceDataMutatorMockFactory(CreateInstance());
         var sender = FailingSenderMockFactory(
-            new KS.Fiks.IO.Send.Client.Exceptions.FiksIOSendUnexpectedResponseException(
-                "Send failed with status code NotFound"
-            )
+            await RealFiksIO.SendFailure(recipientKey: RealFiksIO.CatalogAnswer.NotFound)
         );
         await using var fixture = TestFixture.Create(
             services =>
@@ -321,9 +320,7 @@ public class FiksArkivServiceTaskTest
             : new FiksArkivSettings();
         var dataMutator = InstanceDataMutatorMockFactory(CreateInstance());
         var sender = FailingSenderMockFactory(
-            new KS.Fiks.IO.Send.Client.Exceptions.FiksIOSendUnexpectedResponseException(
-                "Send failed with status code NotFound"
-            )
+            await RealFiksIO.SendFailure(recipientKey: RealFiksIO.CatalogAnswer.NotFound)
         );
         await using var fixture = TestFixture.Create(
             services =>
@@ -356,7 +353,7 @@ public class FiksArkivServiceTaskTest
         };
         var dataMutator = InstanceDataMutatorMockFactory(CreateInstance());
         var sender = FailingSenderMockFactory(
-            new KS.Fiks.IO.Send.Client.Exceptions.FiksIOSendUnauthorizedException("credentials refused")
+            await RealFiksIO.SendFailure(sendStatus: System.Net.HttpStatusCode.Unauthorized)
         );
         await using var fixture = TestFixture.Create(
             services =>
@@ -374,6 +371,69 @@ public class FiksArkivServiceTaskTest
         Assert.Contains("integration credentials", failed.ErrorMessage);
         Assert.Contains("resume the workflow", failed.ErrorMessage);
         sender.Verify();
+    }
+
+    private const string RefusedFilenameReason =
+        "has a file name Fiks IO refuses: missing, `.`, `..`, `mimetype`, `META-INF`, over 65,535 UTF-8 bytes, "
+        + "or containing `\\`, a drive prefix or a character XML cannot hold.";
+
+    [Theory]
+    [InlineData(false, "Payload 2 " + RefusedFilenameReason, "arkivmelding.xml", null)]
+    [InlineData(false, "Payload 3 repeats the file name of an earlier payload.", "arkivmelding.xml", "a.pdf", "a.pdf")]
+    [InlineData(true, "Payload 2 repeats the file name of an earlier payload.", "arkivmelding.xml", "arkivmelding.xml")]
+    [InlineData(true, "Payload 2 " + RefusedFilenameReason, "arkivmelding.xml", "private\0name.pdf")]
+    [InlineData(true, "Payload 1 " + RefusedFilenameReason, "private\0name.pdf")]
+    [InlineData(false, "The payload generator must supply arkivmelding.xml.", "a.pdf")]
+    public async Task SendToArchive_InvalidGeneratedFilenames_FailPermanentlyBeforeSavingOrSending(
+        bool customClient,
+        string reason,
+        params string?[] filenames
+    )
+    {
+        var dataMutator = InstanceDataMutatorMockFactory(CreateInstance());
+        AllowAnyBinaryDataElement(dataMutator);
+        var client = new Mock<IFiksIOClient>();
+        var resolver = new Mock<IFiksArkivConfigResolver>();
+        resolver
+            .Setup(x => x.GetRecipient(dataMutator.Object, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new FiksArkivRecipient(Guid.NewGuid(), "id", "archive", null));
+        var generator = new Mock<IFiksArkivPayloadGenerator>();
+        generator
+            .Setup(x =>
+                x.GeneratePayload(
+                    It.IsAny<string>(),
+                    It.IsAny<FiksArkivRecipient>(),
+                    It.IsAny<string>(),
+                    It.IsAny<DateTimeOffset>(),
+                    dataMutator.Object,
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(filenames.Select(name => new FiksIOMessagePayload(name!, Stream.Null)));
+        await using var fixture = TestFixture.Create(services =>
+        {
+            services.AddFiksArkiv();
+            services.AddSingleton(resolver.Object);
+            if (customClient)
+                services.AddSingleton(client.Object);
+            services.AddSingleton(generator.Object);
+        });
+
+        ServiceTaskResult result = await Send(fixture)(CreateContext(dataMutator.Object), ReplyAddressFactory());
+
+        var failed = Assert.IsType<FailedServiceTaskResult>(result);
+        Assert.Equal(FailureKind.Permanent, failed.Kind);
+        Assert.Equal(
+            $"The generated payloads cannot be sent to Fiks Arkiv. Fix the payload generator before resuming the workflow. {reason}",
+            failed.ErrorMessage
+        );
+        Assert.Equal(reason, failed.Exception?.Message);
+        Assert.DoesNotContain(
+            dataMutator.Invocations,
+            call => call.Method.Name == nameof(IInstanceDataMutator.AddBinaryDataElement)
+        );
+        client.VerifyNoOtherCalls();
+        fixture.FiksIOClientFactoryMock.VerifyNoOtherCalls();
     }
 
     [Fact]

@@ -187,7 +187,8 @@ internal sealed class RuntimeConfigurationCheck(
             }
 
             logger.LogError(
-                "A change to the runtime configuration is not applied, and the app keeps the values it read before. {Problems}",
+                "A change to the runtime configuration is not applied, and the app keeps the values it read before: "
+                    + "{altinn.failure.reason}",
                 requirements.Describe(changed)
             );
             return false;

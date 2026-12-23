@@ -22,13 +22,10 @@ public class ProcessReaderTests
     }
 
     [Fact]
-    public async Task IsStartEvent_returns_true_when_element_is_StartEvent()
+    public void IsStartEvent_returns_true_when_element_is_StartEvent()
     {
-        TelemetrySink telemetrySink = new();
-        IProcessReader pr = ProcessTestUtils.SetupProcessReader("simple-gateway.bpmn", null, telemetrySink);
+        IProcessReader pr = ProcessTestUtils.SetupProcessReader("simple-gateway.bpmn");
         pr.IsStartEvent("StartEvent").Should().BeTrue();
-
-        await Verify(telemetrySink.GetSnapshot());
     }
 
     [Fact]

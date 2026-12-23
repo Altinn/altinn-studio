@@ -45,11 +45,13 @@ sealed class ProjectFileWriter
     }
 
     /// <summary>
-    /// Removes every <c>None</c> and <c>Content</c> item that includes or updates exactly one file in the project's
-    /// folder, and an item group that is left with nothing in it. Returns whether the file had one.
+    /// Removes every <c>None</c> and <c>Content</c> item that includes or updates exactly the given file or pattern, and
+    /// an item group that is left with nothing in it. Returns whether the project had one.
     /// </summary>
     /// <param name="fileName">
-    /// The name of the file, in any case. An item that writes it after <c>.\</c> or <c>./</c> names it too.
+    /// The file or pattern as written relative to the project's folder, such as <c>a.cer</c> or <c>**/RuleHandler.js</c>,
+    /// in any case and with either separator. An item that writes it after <c>./</c> names it too. A pattern is compared
+    /// as text, not expanded.
     /// </param>
     public bool RemoveFileItems(string fileName)
     {
@@ -95,7 +97,11 @@ sealed class ProjectFileWriter
     /// </summary>
     /// <param name="packageId">The ID of the package, in any case, as NuGet reads it.</param>
     /// <param name="version">The version to write.</param>
-    public bool SetPackageReferenceVersion(string packageId, string version)
+    public bool SetPackageReferenceVersion(string packageId, string version) =>
+        SetPackageReferenceVersion(packageId, version, null);
+
+    /// <summary>Sets the version and optionally changes the package ID, keeping the reference's metadata.</summary>
+    public bool SetPackageReferenceVersion(string packageId, string version, string? replacementId)
     {
         SerializationCompat.ThrowIfNull(packageId, nameof(packageId));
         SerializationCompat.ThrowIfNull(version, nameof(version));
@@ -104,13 +110,19 @@ sealed class ProjectFileWriter
         {
             if (
                 _removed.Contains(reference)
-                || !string.Equals(Include(reference), packageId, StringComparison.OrdinalIgnoreCase)
+                || IncludeAttribute(reference) is not { } include
+                || !string.Equals(include.Value.Trim(), packageId, StringComparison.OrdinalIgnoreCase)
             )
             {
                 continue;
             }
 
             found = true;
+            if (replacementId is not null)
+            {
+                _edit.Xml.SetValue(include, replacementId);
+            }
+
             SetVersion(reference, version);
         }
 
@@ -484,13 +496,13 @@ sealed class ProjectFileWriter
                 continue;
             }
 
-            string name = attribute.Value.Trim();
-            if (name.StartsWith(".\\", StringComparison.Ordinal) || name.StartsWith("./", StringComparison.Ordinal))
+            string name = attribute.Value.Trim().Replace('\\', '/');
+            if (name.StartsWith("./", StringComparison.Ordinal))
             {
                 name = name.Substring(2);
             }
 
-            if (string.Equals(name, fileName, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(name, fileName.Replace('\\', '/'), StringComparison.OrdinalIgnoreCase))
             {
                 return true;
             }
@@ -499,13 +511,15 @@ sealed class ProjectFileWriter
         return false;
     }
 
-    private static string? Include(XmlSourceElement item)
+    private static string? Include(XmlSourceElement item) => IncludeAttribute(item)?.Value.Trim();
+
+    private static XmlSourceAttribute? IncludeAttribute(XmlSourceElement item)
     {
         foreach (XmlSourceAttribute attribute in item.Attributes)
         {
             if (string.Equals(attribute.LocalName, "Include", StringComparison.OrdinalIgnoreCase))
             {
-                return attribute.Value.Trim();
+                return attribute;
             }
         }
 

@@ -25,9 +25,8 @@ public class PlatformHttpExceptionTests
         Assert.Equal("Internal Server Error", exception.Response.ReasonPhrase);
         Assert.Equal("Error details", exception.Response.Content);
         Assert.False(exception.Response.ContentTruncated);
-        Assert.Contains("500", exception.Message);
-        Assert.Contains("Internal Server Error", exception.Message);
-        Assert.Contains("Error details", exception.Message);
+        Assert.Equal("500 - Internal Server Error", exception.Message);
+        Assert.Equal("500 - Internal Server Error - Error details", exception.ClientDetail);
     }
 
     [Fact]
@@ -68,7 +67,8 @@ public class PlatformHttpExceptionTests
 
         Assert.True(exception.Response.ContentTruncated);
         Assert.Equal(PlatformHttpResponse.MaxCapturedContentLength, exception.Response.Content.Length);
-        Assert.Contains("[truncated]", exception.Message);
+        Assert.EndsWith("[truncated]", exception.ClientDetail);
+        Assert.DoesNotContain("x", exception.Message);
     }
 
     [Fact]
@@ -80,7 +80,7 @@ public class PlatformHttpExceptionTests
 
         Assert.False(exception.Response.ContentTruncated);
         Assert.Equal(10 * 1024, exception.Response.Content.Length);
-        Assert.DoesNotContain("[truncated]", exception.Message);
+        Assert.DoesNotContain("[truncated]", exception.ClientDetail);
     }
 
     [Fact]

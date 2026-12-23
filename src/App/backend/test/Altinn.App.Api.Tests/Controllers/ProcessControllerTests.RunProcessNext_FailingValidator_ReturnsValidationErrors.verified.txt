@@ -1,7 +1,7 @@
 ﻿{
   Activities: [
     {
-      Name: Authorization.Service.AuthorizeAction,
+      Name: authorization.authorize_action,
       IdFormat: W3C,
       Tags: [
         {
@@ -20,7 +20,7 @@
       HasParent: true
     },
     {
-      Name: InstanceDataAccessor.RemoveHiddenDataForValidation,
+      Name: data.remove_hidden_for_validation,
       IdFormat: W3C,
       HasParent: true
     },
@@ -29,6 +29,9 @@
       Kind: Server,
       IdFormat: W3C,
       Tags: [
+        {
+          altinn.app_lib.validation.duration: <duration>
+        },
         {
           altinn.instance.guid: Guid_1
         },
@@ -40,6 +43,9 @@
         },
         {
           altinn.problem.title: Validation failed for task
+        },
+        {
+          altinn.process.outcome: validation_failed
         },
         {
           altinn.user.authentication.in_altinn_portal: true
@@ -61,6 +67,9 @@
         },
         {
           altinn.user.party.id: 500600
+        },
+        {
+          altinn.validation.total_issue_count: 1
         },
         {
           enduser.id: 1337
@@ -96,9 +105,8 @@
       HasParent: false
     },
     {
-      Name: Process.Next,
+      Name: process.next,
       IdFormat: W3C,
-      Status: Error,
       Tags: [
         {
           altinn.instance.guid: Guid_1
@@ -110,51 +118,7 @@
       HasParent: true
     },
     {
-      Name: Process.Next,
-      IdFormat: W3C,
-      Status: Error,
-      Tags: [
-        {
-          altinn.instance.guid: Guid_1
-        },
-        {
-          altinn.process.error.type: Conflict
-        }
-      ],
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetAltinnTaskExtension,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetAltinnTaskExtension,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetAltinnTaskExtension,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetFlowElement,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetFlowElement,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetFlowElement,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: SerializationService.DeserializeXml,
+      Name: serialization.deserialize_xml,
       IdFormat: W3C,
       Tags: [
         {
@@ -164,7 +128,7 @@
       HasParent: true
     },
     {
-      Name: Validation.RunValidator,
+      Name: validation.run_validator,
       IdFormat: W3C,
       Tags: [
         {
@@ -183,7 +147,7 @@
       HasParent: true
     },
     {
-      Name: Validation.RunValidator,
+      Name: validation.run_validator,
       IdFormat: W3C,
       Tags: [
         {
@@ -202,7 +166,7 @@
       HasParent: true
     },
     {
-      Name: Validation.RunValidator,
+      Name: validation.run_validator,
       IdFormat: W3C,
       Tags: [
         {
@@ -221,7 +185,7 @@
       HasParent: true
     },
     {
-      Name: Validation.RunValidator,
+      Name: validation.run_validator,
       IdFormat: W3C,
       Tags: [
         {
@@ -240,7 +204,7 @@
       HasParent: true
     },
     {
-      Name: Validation.RunValidator,
+      Name: validation.run_validator,
       IdFormat: W3C,
       Tags: [
         {
@@ -259,7 +223,7 @@
       HasParent: true
     },
     {
-      Name: Validation.RunValidator,
+      Name: validation.run_validator,
       IdFormat: W3C,
       Tags: [
         {
@@ -278,7 +242,7 @@
       HasParent: true
     },
     {
-      Name: Validation.RunValidator,
+      Name: validation.run_validator,
       IdFormat: W3C,
       Tags: [
         {
@@ -297,7 +261,7 @@
       HasParent: true
     },
     {
-      Name: Validation.ValidateInstanceAtTask,
+      Name: validation.validate_instance_at_task,
       IdFormat: W3C,
       Tags: [
         {

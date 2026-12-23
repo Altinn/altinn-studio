@@ -130,6 +130,10 @@ A service task's stage, an external stage's send and its `onTimeout` return a `S
 | `Defer(delay, reason?)`                         | The step runs again after the delay. See [Waiting](#waiting-defer-and-wait-budgets).                                                                                                   |
 | `FailedRetryable(msg)` / `FailedPermanent(msg)` | The handler saves no changes. The engine retries with backoff for `FailedRetryable` and stops for `FailedPermanent`.                                                                   |
 
+A failure can carry the exception behind it, as in `FailedRetryable(msg, exception)`. The app libraries log each
+failure once, with that exception: as an error when it is permanent, and as a warning when the engine retries it. A
+handler that returns a failure doesn't log it too.
+
 An external stage's reply handler returns a `ServiceTaskReplyResult`, which is the same vocabulary plus
 `AwaitNextReply()`. `ServiceTaskResult` derives from it, so a reply handler can return either. Each factory returns
 its own declaring type, so write `ServiceTaskReplyResult.Completed()` in a reply handler that returns
@@ -240,9 +244,9 @@ serviceTaskType, payload, idempotencyKey)`, doing no work of its own beyond deco
   forwarded as a reference.
 - Resolve the forwarder **per message from a scope** — injecting this transient into a singleton
   subscriber pins its HttpClient.
-- On failure, branch on `ServiceTaskReplyForwardException.Outcome` per case rather than on `IsTransient`
-  alone, so every verdict is stated: only `EngineUnavailable` and `SigningUnavailable` can succeed on a
-  re-forward; `Unroutable`, `Late`, `PayloadTooLarge`, `TooManyReplies` and `Rejected` never will.
+- Use `ServiceTaskReplyForwardException.IsTransient` to decide whether to retry. Only `EngineUnavailable`
+  and `SigningUnavailable` can succeed on a later attempt. Check `Outcome` when different refusals need
+  different handling.
 - The payload the handler receives round-trips byte-for-byte, but remains **untrusted** content chosen
   outside the platform: validate defensively, and fail permanently on a message the handler cannot understand.
 

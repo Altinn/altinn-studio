@@ -15,14 +15,14 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/attribute"
-	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/trace"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
+
+	commontelemetry "altinn.studio/common/telemetry"
 
 	"altinn.studio/runner-org-sync/internal/cdn"
 	"altinn.studio/runner-org-sync/internal/config"
@@ -35,50 +35,68 @@ import (
 
 const (
 	telemetryShutdownTimeout = 10 * time.Second
-	serviceName              = "runner-org-sync"
+
+	// The error.type of a run that failed before producing a complete report, and of a failed
+	// apply of the KEDA Secret.
+	reconcileErrorType  = "reconcile"
+	kedaSecretErrorType = "apply_keda_secret" //nolint:gosec // An error.type value, not a credential.
 )
 
 func main() {
 	if err := run(); err != nil {
-		slog.Error("fatal", "err", err.Error())
 		os.Exit(1)
 	}
 }
 
-func run() error { //nolint:funlen // Main wires dependencies and emits run telemetry in one place.
+// run logs its own fatal error, so that one after telemetry is configured is exported before the
+// deferred shutdown stops the exporters.
+func run() error {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 
 	cfg, err := config.Load()
 	if err != nil {
-		return fmt.Errorf("config: %w", err)
+		err = fmt.Errorf("config: %w", err)
+		slog.Error("fatal", telemetry.Error, err)
+		return err
 	}
 
-	shutdown, err := telemetry.ConfigureOTel(ctx, serviceName)
+	shutdown, err := telemetry.ConfigureOTel(ctx)
 	if err != nil {
-		return fmt.Errorf("telemetry init: %w", err)
+		err = fmt.Errorf("telemetry init: %w", err)
+		slog.Error("fatal", telemetry.Error, err)
+		return err
 	}
 	defer func() {
 		sctx, scancel := context.WithTimeout(context.Background(), telemetryShutdownTimeout)
 		defer scancel()
 		if shutdownErr := shutdown(sctx); shutdownErr != nil {
-			slog.Warn("telemetry shutdown returned error", "err", shutdownErr.Error())
+			slog.Warn("telemetry shutdown returned error", telemetry.Error, shutdownErr)
 		}
 	}()
 
+	if err := reconcileOnce(ctx, cfg); err != nil {
+		slog.ErrorContext(ctx, "fatal", telemetry.Error, err)
+		return err
+	}
+	return nil
+}
+
+// reconcileOnce wires the dependencies and runs one reconcile with its telemetry. It returns an
+// error only when it can't start the run; a failed run is reported through telemetry.
+func reconcileOnce(ctx context.Context, cfg config.Config) error {
 	metrics, err := telemetry.NewMetrics()
 	if err != nil {
 		return fmt.Errorf("telemetry metrics: %w", err)
 	}
 
-	runID := uuid.NewString()
-	logger := slog.With("run_id", runID, "service", serviceName)
+	logger := slog.Default()
 
 	pat, patSource, err := loadSecretFromKV(ctx, cfg.GiteaPATOverride, cfg.KeyVaultName, cfg.KeyVaultSecretName)
 	if err != nil {
 		return fmt.Errorf("load admin PAT: %w", err)
 	}
-	logger.Info("pat.loaded", "scope", "admin", "source", string(patSource), "len", len(pat))
+	logger.InfoContext(ctx, "pat.loaded", telemetry.PATScope, "admin", telemetry.PATSource, string(patSource))
 
 	kedaPAT, kedaPATSource, err := loadSecretFromKV(
 		ctx,
@@ -89,7 +107,7 @@ func run() error { //nolint:funlen // Main wires dependencies and emits run tele
 	if err != nil {
 		return fmt.Errorf("load KEDA PAT: %w", err)
 	}
-	logger.Info("pat.loaded", "scope", "keda", "source", string(kedaPATSource), "len", len(kedaPAT))
+	logger.InfoContext(ctx, "pat.loaded", telemetry.PATScope, "keda", telemetry.PATSource, string(kedaPATSource))
 
 	k8sClient, err := buildK8sClient()
 	if err != nil {
@@ -112,38 +130,21 @@ func run() error { //nolint:funlen // Main wires dependencies and emits run tele
 		return fmt.Errorf("build reconciler: %w", err)
 	}
 
-	ctx, span := telemetry.Tracer().Start(ctx, "runner_org_sync.reconcile",
-		trace.WithAttributes(attribute.String("run_id", runID)),
-	)
+	// The run's entry span: the counts and the outcome go on it, and failures for a service owner
+	// are WARN records in its context.
+	ctx, span := telemetry.Tracer().Start(ctx, "runner_org_sync.reconcile")
 	defer span.End()
 
-	logger.Info("reconcile.start")
 	start := time.Now()
 	report, runErr := rec.Run(ctx)
 	duration := time.Since(start)
 
 	emitMetrics(ctx, metrics, report, duration)
-	addSpanEvents(span, report)
-
-	if len(report.Desired) > 0 {
-		logger.Info("orgs.kept", "count", len(report.Desired), "orgs", report.Desired)
-	}
+	span.SetAttributes(reportAttributes(report)...)
 	for _, f := range report.FailedOrgs {
-		logger.Warn("org.reconcile.failed",
-			"org", f.Org, "stage", f.Stage, "err", f.Err.Error())
+		logger.WarnContext(ctx, "org.reconcile.failed",
+			telemetry.ServiceOwner, f.Org, telemetry.ErrorType, f.Stage, telemetry.Error, f.Err)
 	}
-
-	logger.Info("reconcile.end",
-		"duration_ms", duration.Milliseconds(),
-		"outcome", string(report.Outcome),
-		"discovered", report.Discovered,
-		"desired", len(report.Desired),
-		"created", len(report.SecretsCreated),
-		"deleted", len(report.SecretsDeleted),
-		"skipped", len(report.SecretsSkipped),
-		"failed", len(report.FailedOrgs),
-		"configmap_changed", report.ConfigMapChanged,
-	)
 
 	// Independent of the per-org reconcile — runs even when its outcome is
 	// "partial" or fatal because the KEDA Secret has its own lifecycle.
@@ -151,20 +152,15 @@ func run() error { //nolint:funlen // Main wires dependencies and emits run tele
 	applyKedaSecret(ctx, namespaceClient, cfg, kedaPAT, metrics, logger)
 
 	if runErr != nil {
-		span.RecordError(runErr)
-		span.SetStatus(codes.Error, runErr.Error())
-		logger.Error("reconcile.failed", "err", runErr.Error())
+		commontelemetry.SetError(span, reconcileErrorType, runErr)
+		logger.ErrorContext(ctx, "reconcile.failed", telemetry.ErrorType, reconcileErrorType, telemetry.Error, runErr)
 		// A failed tick is not a failed CronJob. Keep the failure outcome in
 		// telemetry, then let the deferred span end and exporter shutdown run.
 		return nil
 	}
 
-	if report.Outcome == reconcile.OutcomePartial {
-		// Continue-on-partial: still exit 0; metric + WARN log carries the signal.
-		span.SetStatus(codes.Ok, "partial")
-	} else {
-		span.SetStatus(codes.Ok, "success")
-	}
+	// A partial run leaves the span's status unset: the outcome attribute, the metric and a WARN
+	// record for each failed service owner carry it.
 	return nil
 }
 
@@ -207,25 +203,19 @@ func applyKedaSecret(
 	metrics *telemetry.Metrics,
 	logger *slog.Logger,
 ) {
-	span := trace.SpanFromContext(ctx)
 	changed, err := namespaceClient.ApplyOpaqueSecret(ctx, cfg.KedaPATSecretName, cfg.KedaPATSecretKey, value)
-	metrics.KedaSecretApplied.Add(ctx, 1, metric.WithAttributes(
-		attribute.Bool("changed", changed),
-		attribute.Bool("success", err == nil),
-	))
+	attributes := []attribute.KeyValue{attribute.Bool(telemetry.Changed, changed)}
 	if err != nil {
-		logger.Warn("keda.secret.apply.failed", "err", err.Error(), "secret", cfg.KedaPATSecretName)
-		span.AddEvent("keda.secret.apply.failed", trace.WithAttributes(
-			attribute.String("secret", cfg.KedaPATSecretName),
-			attribute.String("err", err.Error()),
-		))
+		attributes = append(attributes, attribute.String(telemetry.ErrorType, kedaSecretErrorType))
+	}
+	metrics.KedaSecretApplied.Add(ctx, 1, metric.WithAttributes(attributes...))
+	if err != nil {
+		logger.WarnContext(ctx, "keda.secret.apply.failed",
+			telemetry.Secret, cfg.KedaPATSecretName, telemetry.ErrorType, kedaSecretErrorType, telemetry.Error, err)
 		return
 	}
-	span.AddEvent("keda.secret.applied", trace.WithAttributes(
-		attribute.String("secret", cfg.KedaPATSecretName),
-		attribute.Bool("changed", changed),
-	))
-	logger.Info("keda.secret.applied", "secret", cfg.KedaPATSecretName, "changed", changed)
+	trace.SpanFromContext(ctx).SetAttributes(attribute.Bool(telemetry.KedaSecretChanged, changed))
+	logger.InfoContext(ctx, "keda.secret.applied", telemetry.Secret, cfg.KedaPATSecretName, telemetry.Changed, changed)
 }
 
 // buildK8sClient returns a clientset that prefers in-cluster config and
@@ -258,7 +248,7 @@ func buildK8sClient() (kubernetes.Interface, error) {
 }
 
 func emitMetrics(ctx context.Context, m *telemetry.Metrics, r reconcile.Report, d time.Duration) {
-	outcomeAttr := attribute.String("outcome", string(r.Outcome))
+	outcomeAttr := attribute.String(telemetry.Outcome, string(r.Outcome))
 	m.ReconcileDuration.Record(ctx, d.Seconds(), metric.WithAttributes(outcomeAttr))
 	m.ReconcileRuns.Add(ctx, 1, metric.WithAttributes(outcomeAttr))
 	m.OrgsDiscovered.Record(ctx, int64(r.Discovered))
@@ -267,40 +257,36 @@ func emitMetrics(ctx context.Context, m *telemetry.Metrics, r reconcile.Report, 
 	m.RecordFiltered(ctx, reconcile.FilterReasonWhitelist, len(r.FilteredWhitelist))
 
 	for _, org := range r.SecretsCreated {
-		m.SecretsCreated.Add(ctx, 1, metric.WithAttributes(attribute.String("org", org)))
+		m.SecretsCreated.Add(ctx, 1, metric.WithAttributes(attribute.String(telemetry.ServiceOwner, org)))
 	}
 	for _, org := range r.SecretsDeleted {
-		m.SecretsDeleted.Add(ctx, 1, metric.WithAttributes(attribute.String("org", org)))
+		m.SecretsDeleted.Add(ctx, 1, metric.WithAttributes(attribute.String(telemetry.ServiceOwner, org)))
 	}
 	m.SecretsSkipped.Add(ctx, int64(len(r.SecretsSkipped)))
 
 	for _, f := range r.FailedOrgs {
 		m.OrgReconcileErrors.Add(ctx, 1, metric.WithAttributes(
-			attribute.String("org", f.Org),
-			attribute.String("stage", f.Stage),
+			attribute.String(telemetry.ServiceOwner, f.Org),
+			attribute.String(telemetry.ErrorType, f.Stage),
 		))
 	}
 
 	m.ConfigMapApplied.Add(ctx, 1, metric.WithAttributes(
-		attribute.Bool("changed", r.ConfigMapChanged),
+		attribute.Bool(telemetry.Changed, r.ConfigMapChanged),
 	))
 }
 
-func addSpanEvents(span trace.Span, r reconcile.Report) {
-	for _, org := range r.SecretsCreated {
-		span.AddEvent("org.secret.created", trace.WithAttributes(attribute.String("org", org)))
-	}
-	for _, org := range r.SecretsDeleted {
-		span.AddEvent("org.secret.deleted", trace.WithAttributes(attribute.String("org", org)))
-	}
-	for _, org := range r.SecretsSkipped {
-		span.AddEvent("org.skipped", trace.WithAttributes(attribute.String("org", org)))
-	}
-	for _, f := range r.FailedOrgs {
-		span.AddEvent("org.reconcile.failed", trace.WithAttributes(
-			attribute.String("org", f.Org),
-			attribute.String("stage", f.Stage),
-			attribute.String("err", f.Err.Error()),
-		))
+// reportAttributes summarizes a run on its span. Which service owners changed is in the
+// Secrets themselves and in the metrics, and each failure is a WARN record.
+func reportAttributes(r reconcile.Report) []attribute.KeyValue {
+	return []attribute.KeyValue{
+		attribute.String(telemetry.Outcome, string(r.Outcome)),
+		attribute.Int(telemetry.OrgsDiscovered, r.Discovered),
+		attribute.Int(telemetry.OrgsDesired, len(r.Desired)),
+		attribute.Int(telemetry.SecretsCreated, len(r.SecretsCreated)),
+		attribute.Int(telemetry.SecretsDeleted, len(r.SecretsDeleted)),
+		attribute.Int(telemetry.SecretsSkipped, len(r.SecretsSkipped)),
+		attribute.Int(telemetry.OrgsFailed, len(r.FailedOrgs)),
+		attribute.Bool(telemetry.ConfigMapChanged, r.ConfigMapChanged),
 	}
 }

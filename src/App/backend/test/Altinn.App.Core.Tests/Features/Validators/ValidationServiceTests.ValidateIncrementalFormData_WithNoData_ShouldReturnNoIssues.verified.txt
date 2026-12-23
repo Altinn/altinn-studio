@@ -1,25 +1,17 @@
 ﻿{
   Activities: [
     {
-      Name: Validation.ValidateIncremental,
+      Name: validation.validate_incremental,
       IdFormat: W3C,
       Tags: [
+        {
+          altinn.instance.changed_data_elements.count: 0
+        },
         {
           altinn.process.task.id: Task_1
         },
         {
           altinn.validation.total_issue_count: 0
-        }
-      ],
-      Events: [
-        {
-          Name: ChangedDataElements,
-          Timestamp: DateTimeOffset_1,
-          Tags: [
-            {
-              ChangedDataElements.count: 0
-            }
-          ]
         }
       ],
       HasParent: false

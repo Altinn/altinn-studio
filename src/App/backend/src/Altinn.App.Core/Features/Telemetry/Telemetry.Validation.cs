@@ -1,6 +1,6 @@
 using System.Diagnostics;
 using Altinn.App.Core.Models;
-using static Altinn.App.Core.Features.Telemetry.Validation;
+using Microsoft.Extensions.Logging;
 
 namespace Altinn.App.Core.Features;
 
@@ -15,7 +15,7 @@ partial class Telemetry
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(taskId);
 
-        var activity = LibraryActivitySource.StartActivity($"{Prefix}.ValidateInstanceAtTask");
+        var activity = LibraryActivitySource.StartActivity("validation.validate_instance_at_task");
         activity?.SetTaskId(taskId);
         return activity;
     }
@@ -25,33 +25,32 @@ partial class Telemetry
         ArgumentException.ThrowIfNullOrWhiteSpace(taskId);
         ArgumentNullException.ThrowIfNull(changes);
 
-        var activity = LibraryActivitySource.StartActivity($"{Prefix}.ValidateIncremental");
+        var activity = LibraryActivitySource.StartActivity("validation.validate_incremental");
         activity?.SetTaskId(taskId);
-        // Log the IDs of the elements that have changed together with their data type
-        var changesPrefix = "ChangedDataElements";
-        var now = DateTimeOffset.UtcNow;
-
-        var allChanges = changes.AllChanges;
-
-        ActivityTagsCollection tags = new([new($"{changesPrefix}.count", allChanges.Count)]);
-        for (var i = 0; i < allChanges.Count; i++)
-        {
-            var change = allChanges[i];
-            tags.Add(new($"{changesPrefix}.{i}.Id", change.DataElementIdentifier.Id));
-        }
-        activity?.AddEvent(new ActivityEvent(changesPrefix, now, tags));
+        var changesToValidate = changes.AllChanges;
+        activity?.SetTag(InternalLabels.ChangedDataElementsCount, changesToValidate.Count);
+        if (_validationEvents.IsEnabled(LogLevel.Information))
+            LogEvent(
+                _validationEvents,
+                5,
+                "altinn.validation.changed_data_elements",
+                "Validating changed data elements",
+                [
+                    new(Labels.TaskId, taskId),
+                    new(InternalLabels.ChangedDataElementsCount, changesToValidate.Count),
+                    new(
+                        "altinn.instance.changed_data_elements.ids",
+                        changesToValidate.Select(c => c.DataElementIdentifier.Id).ToArray()
+                    ),
+                ]
+            );
         return activity;
     }
 
     internal Activity? StartRunValidatorActivity(IValidator validator) =>
         ActivitySource
-            .StartActivity($"{Prefix}.RunValidator")
+            .StartActivity("validation.run_validator")
             ?.SetTag(InternalLabels.ValidatorType, validator.GetType().Name)
             .SetTag(InternalLabels.ValidatorSource, validator.ValidationSource)
             .SetTag(InternalLabels.ValidatorRemoveHiddenData, validator.ShouldRunAfterRemovingHiddenData);
-
-    internal static class Validation
-    {
-        internal const string Prefix = "Validation";
-    }
 }

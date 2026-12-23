@@ -22,31 +22,6 @@ public class ReadHookUserAnalyzerTests
         """;
 
     [Fact]
-    public async Task Reports_GetUserContext_In_ProcessDataRead()
-    {
-        var diagnostics = await Analyze(
-            Usings
-                + """
-                public sealed class Processor(UserHelper userHelper, IHttpContextAccessor accessor) : IDataProcessor
-                {
-                    public async Task ProcessDataRead(Instance instance, Guid? dataId, object data, string? language)
-                    {
-                        var context = await userHelper.GetUserContext(accessor.HttpContext!);
-                    }
-
-                    public Task ProcessDataWrite(Instance instance, Guid? dataId, object data, object? previousData, string? language) =>
-                        Task.CompletedTask;
-                }
-                """
-        );
-
-        var diagnostic = Assert.Single(diagnostics);
-        Assert.Equal(Diagnostics.Authorization.ReadHookRequiresUser.Id, diagnostic.Id);
-        Assert.Equal(DiagnosticSeverity.Warning, diagnostic.Severity);
-        Assert.Contains("'Processor.ProcessDataRead' calls UserHelper.GetUserContext", diagnostic.GetMessage());
-    }
-
-    [Fact]
     public async Task Reports_A_Cast_To_User_In_Options_Providers_And_Generic_Processors()
     {
         var diagnostics = await Analyze(
@@ -107,8 +82,7 @@ public class ReadHookUserAnalyzerTests
         var diagnostics = await Analyze(
             Usings
                 + """
-                public sealed class Processor(UserHelper userHelper, IAuthenticationContext auth, IHttpContextAccessor accessor)
-                    : IDataProcessor
+                public sealed class Processor(IAuthenticationContext auth) : IDataProcessor
                 {
                     public Task ProcessDataRead(Instance instance, Guid? dataId, object data, string? language)
                     {
@@ -117,10 +91,10 @@ public class ReadHookUserAnalyzerTests
                         return Task.CompletedTask;
                     }
 
-                    public async Task ProcessDataWrite(Instance instance, Guid? dataId, object data, object? previousData, string? language)
+                    public Task ProcessDataWrite(Instance instance, Guid? dataId, object data, object? previousData, string? language)
                     {
-                        var context = await userHelper.GetUserContext(accessor.HttpContext!);
                         var user = (Authenticated.User)auth.Current;
+                        return Task.CompletedTask;
                     }
                 }
                 """
@@ -203,7 +177,7 @@ public class ReadHookUserAnalyzerTests
     private static async Task<IReadOnlyList<Diagnostic>> Analyze(string source, bool isAltinnApp = true)
     {
         // Load the assemblies the snippets use, so they are among the references.
-        _ = typeof(Altinn.App.Core.Helpers.UserHelper).Assembly;
+        _ = typeof(Altinn.App.Core.Features.Auth.Authenticated).Assembly;
         _ = typeof(Altinn.Platform.Storage.Interface.Models.Instance).Assembly;
         _ = typeof(Microsoft.AspNetCore.Http.HttpContext).Assembly;
         _ = typeof(Microsoft.AspNetCore.Http.IHttpContextAccessor).Assembly;

@@ -1,28 +1,4 @@
-"""`verify_changes` — validate files modified this session.
-
-Dispatches each changed file to the appropriate in-process validator
-(from `agents.altinn`) based on its path:
-
-  * `App/ui/**/layouts/*.json` → layout schema validation
-  * `App/config/texts/resource.*.json` → text-resource validation
-  * any other `.json` → JSON parseability only
-  * anything else (`.cs`, `.xml`, …) → noted, no automated check
-
-Successful verification records the file in `ctx.extras["verified_files"]`
-so `commit_session_branch` can refuse to commit any changed file that
-hasn't been verified since its last edit (the set is reset whenever a
-file is edited or written — see `utils.repo_files.mark_changed`).
-
-Only the errors that the session caused stop the commit.  A check that
-returns findings goes through `_compare_with_start`, which does the check
-on disk and at the start commit of the session.  An error that the start
-commit also has is old: the result shows it in `old_errors` and does not
-fail.  Only the text resource check and the text key check return
-findings.  The other checks fail for each error.
-
-Validation runs in-process — no network round-trip except the (cached)
-v8 schema fetches from altinncdn.no.  v9 schemas are read from disk.
-"""
+"""`verify_changes`: validate the files that the turn changed."""
 
 from __future__ import annotations
 
@@ -75,13 +51,13 @@ class VerifyChangesTool(WriteTool[VerifyChangesArgs]):
         "`{passed, checked_files, notes, old_errors}` where notes list "
         "per-file outcomes, warnings and the errors to fix.\n\n"
         "`old_errors` lists errors in text resources and text keys that the "
-        "app already had when this session started.  They don't block the "
-        "commit, and you don't fix them unless the user asks: name them in "
+        "app already had before this request.  They don't block the "
+        "save, and you don't fix them unless the user asks: name them in "
         "your final message instead.  The other checks have no `old_errors`: "
         "they fail on every error in the files you changed, including ones "
         "that were there before, so fix what the notes report.\n\n"
-        "WHEN to call: between your last edit and `commit_session_branch`.  "
-        "Always.  `commit_session_branch` refuses to run if any changed "
+        "WHEN to call: between your last edit and `save_changes`.  "
+        "Always.  `save_changes` refuses to run if any changed "
         "file has not been verified since its last edit.\n\n"
         "ON FAILURE: the notes point at specific files and rules.  Do a "
         "targeted `edit_file` to address each issue, then call "
@@ -106,7 +82,7 @@ class VerifyChangesTool(WriteTool[VerifyChangesArgs]):
         passed = all(result.passed for result in results)
 
         # Only mark files verified-passed on the assertion that *this whole
-        # run* passed.  A partial-pass would let the model commit some
+        # run* passed.  A partial-pass would let the model save some
         # files while others still fail — refuse the easy short-circuit.
         if passed:
             verified_set: set[str] = ctx.extras.setdefault("verified_files", set())
@@ -158,14 +134,7 @@ def _verify_files(ctx: LoopContext, changed: list[str]) -> list[_Result]:
 def _compare_with_start(
     ctx: LoopContext, check: Callable[[AppFiles], list[Finding]], file_path: str | None = None
 ) -> _Result:
-    """Do the check on the app on disk, and on the app at the start commit of the session.
-
-    A finding that the start commit also has is old.  All other findings are
-    new, and only new findings make the check fail.  If the start commit is
-    unknown, each finding is new.  The check must read the app only through
-    its `AppFiles`.  `file_path` goes before each finding, for a check whose
-    locations are in that file.
-    """
+    """Do the check on disk and at the start commit, and fail only for findings that the start commit does not have."""
     repo = Path(ctx.repo_path)
     findings = check(WorkingTreeFiles(repo))
     at_start = check(CommitFiles(repo, ctx.start_commit)) if findings and ctx.start_commit else []
@@ -208,7 +177,7 @@ def _verify_one(ctx: LoopContext, file_path: str) -> _Result:
     if file_path.endswith(".json"):
         return _Result(*_basic_json_check(file_path, full_path))
     # Non-JSON file (.cs, .xml, .razor, …): no automated validator wired
-    # in.  Don't fail commit on these — flag for the model's awareness.
+    # in.  Don't fail the save on these — flag for the model's awareness.
     return _Result(True, [f"{file_path}: no automated validator for this file type"])
 
 
@@ -396,7 +365,7 @@ def _check_forbidden_new_files(ctx: LoopContext, changed: list[str]) -> _Result:
         f"{file_path}: {replacement}"
         for file_path in changed
         if (replacement := ctx.app_version_profile.forbidden_file(file_path))
-        and not git_ops.exists_in_head(ctx.repo_path, file_path)
+        and not git_ops.exists_at(ctx.repo_path, ctx.start_commit_or_head, file_path)
     ]
     return _Result(not notes, notes)
 

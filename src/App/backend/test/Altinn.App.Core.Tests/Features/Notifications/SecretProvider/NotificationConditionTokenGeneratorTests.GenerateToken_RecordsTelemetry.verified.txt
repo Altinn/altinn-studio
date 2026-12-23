@@ -1,11 +1,11 @@
 ﻿{
   Activities: [
     {
-      Name: Notifications.Condition.GenerateToken,
+      Name: notification.generate_condition_token,
       IdFormat: W3C,
       Tags: [
         {
-          altinn.notification.order.id: Guid_1
+          altinn.instance.guid: Guid_1
         }
       ],
       HasParent: false

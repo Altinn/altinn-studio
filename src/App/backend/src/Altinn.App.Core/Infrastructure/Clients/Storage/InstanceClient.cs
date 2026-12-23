@@ -110,7 +110,6 @@ internal sealed class InstanceClient : IInstanceClient, IInstanceClientWithStora
         }
         else
         {
-            _logger.LogError($"Unable to fetch instance with instance id {instanceId}");
             throw await PlatformHttpException.Create(response, cancellationToken);
         }
     }
@@ -210,7 +209,6 @@ internal sealed class InstanceClient : IInstanceClient, IInstanceClientWithStora
         }
         else
         {
-            _logger.LogError("Unable to query instances from Platform Storage");
             throw await PlatformHttpException.Create(response, cancellationToken);
         }
     }
@@ -253,7 +251,6 @@ internal sealed class InstanceClient : IInstanceClient, IInstanceClientWithStora
         }
         else
         {
-            _logger.LogError($"Unable to update instance process with instance id {instance.Id}");
             throw await PlatformHttpException.Create(response, cancellationToken);
         }
     }
@@ -320,7 +317,6 @@ internal sealed class InstanceClient : IInstanceClient, IInstanceClientWithStora
         }
         else
         {
-            _logger.LogError($"Unable to update instance process with instance id {instance.Id}");
             throw await PlatformHttpException.Create(response, cancellationToken);
         }
     }
@@ -371,7 +367,6 @@ internal sealed class InstanceClient : IInstanceClient, IInstanceClientWithStora
             return CreateInstanceResult(createdInstance, response);
         }
 
-        _logger.LogError("Creating an instance failed with status code {StatusCode}", response.StatusCode);
         throw await PlatformHttpException.Create(response, cancellationToken);
     }
 
@@ -442,8 +437,11 @@ internal sealed class InstanceClient : IInstanceClient, IInstanceClientWithStora
             return CreateInstanceResult(instance, response).Instance;
         }
 
-        _logger.LogError(
-            $"Could not update read status for instance {instanceOwnerPartyId}/{instanceGuid}. Request failed with status code {response.StatusCode}"
+        _logger.LogWarning(
+            "Could not update read status for instance {altinn.instance.owner.party.id}/{altinn.instance.guid}. Request failed with status code {http.response.status_code}",
+            instanceOwnerPartyId,
+            instanceGuid,
+            (int)response.StatusCode
         );
 #nullable disable
         return null;

@@ -69,6 +69,10 @@ internal static class InstanceMutationsControllerFactory
             httpContext.Request.Headers[name] = value;
         }
 
+        Mock.Get(authorization)
+            .Setup(service => service.IsCalledByApp(It.IsAny<Instance>()))
+            .Returns<Instance>(instance => org is not null && org == instance.Org);
+
         return new InstanceMutationsController(
             storage.DataRepository,
             Mock.Of<IBlobRepository>(),
@@ -83,13 +87,7 @@ internal static class InstanceMutationsControllerFactory
             settings,
             authorization,
             Mock.Of<IAuthorizationService>(),
-            new ProcessAuthorizer(
-                authorization,
-                Mock.Of<IClaimsPrincipalProvider>(provider =>
-                    provider.GetUser() == httpContext.User
-                ),
-                settings
-            )
+            new ProcessAuthorizer(authorization, settings)
         )
         {
             ControllerContext = new ControllerContext { HttpContext = httpContext },

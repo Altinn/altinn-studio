@@ -923,66 +923,6 @@ public class DataClientTests
         );
     }
 
-    [Theory]
-    [MemberData(nameof(AuthenticationTestCases))]
-    public async Task GetFormData_MethodProduceValidPlatformRequest_ReturnedFormIsValid(
-        AuthenticationTestCase? testCase
-    )
-    {
-        // Arrange
-        HttpRequestMessage? platformRequest = null;
-
-        await using var fixture = Fixture.Create(
-            (request, cancellationToken) =>
-            {
-                platformRequest = request;
-
-                HttpResponseMessage response = new()
-                {
-                    Content = new StringContent(
-                        """
-                        <?xml version="1.0"?>
-                        <Skjema xmlns="urn:no:altinn:skjema:v1" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" skjemanummer="1472" spesifikasjonsnummer="9812" blankettnummer="AFP-01" tittel="Arbeidsgiverskjema AFP" gruppeid="8818">
-                            <Foretak-grp-8820 gruppeid="8820">
-                                <EnhetNavnEndring-datadef-31 orid="31">Test Test 123</EnhetNavnEndring-datadef-31>
-                            </Foretak-grp-8820>
-                        </Skjema>
-                        """,
-                        new MediaTypeHeaderValue("application/xml")
-                    ),
-                };
-
-                return Task.FromResult(response);
-            }
-        );
-
-        Guid dataElementGuid = Guid.NewGuid();
-        var instanceIdentifier = new InstanceIdentifier(323413, Guid.NewGuid());
-        Uri expectedUri = new Uri(
-            $"{ApiStorageEndpoint}instances/{instanceIdentifier}/data/{dataElementGuid}",
-            UriKind.RelativeOrAbsolute
-        );
-
-        // Act
-        object response = await fixture.DataClient.GetFormData(
-            instanceIdentifier.InstanceGuid,
-            typeof(SkjemaWithNamespace),
-            "org",
-            "app",
-            323413,
-            dataElementGuid,
-            authenticationMethod: testCase?.AuthenticationMethod
-        );
-
-        // Assert
-        var actual = response as SkjemaWithNamespace;
-        Assert.NotNull(actual);
-        Assert.NotNull(actual.Foretakgrp8820);
-        Assert.NotNull(actual.Foretakgrp8820.EnhetNavnEndringdatadef31);
-
-        AssertHttpRequest(platformRequest, expectedUri, HttpMethod.Get, expectedAuth: testCase?.ExpectedToken);
-    }
-
     [Fact]
     public async Task InsertBinaryData_PlatformRespondNotOk_ThrowsPlatformException()
     {
@@ -1584,8 +1524,6 @@ public class DataClientTests
             UriKind.RelativeOrAbsolute
         );
         var response = await ((IDataClient)fixture.DataClient).GetBinaryDataList(
-            "ttd",
-            "app",
             instanceIdentifier.InstanceOwnerPartyId,
             instanceIdentifier.InstanceGuid,
             authenticationMethod: testCase?.AuthenticationMethod,
@@ -1642,8 +1580,6 @@ public class DataClientTests
 
         var actual = await Assert.ThrowsAsync<PlatformHttpException>(async () =>
             await ((IDataClient)fixture.DataClient).GetBinaryDataList(
-                "ttd",
-                "app",
                 instanceIdentifier.InstanceOwnerPartyId,
                 instanceIdentifier.InstanceGuid,
                 authenticationMethod: null,
@@ -1754,8 +1690,6 @@ public class DataClientTests
             UriKind.RelativeOrAbsolute
         );
         var result = await ((IDataClient)fixture.DataClient).DeleteData(
-            "ttd",
-            "app",
             instanceIdentifier.InstanceOwnerPartyId,
             instanceIdentifier.InstanceGuid,
             dataGuid,
@@ -1765,137 +1699,6 @@ public class DataClientTests
         invocations.Should().Be(1);
         AssertHttpRequest(platformRequest, expectedUri, HttpMethod.Delete, expectedAuth: testCase?.ExpectedToken);
         result.Should().BeTrue();
-    }
-
-    [Theory]
-    [MemberData(nameof(AuthenticationTestCases))]
-    public async Task UpdateData_serializes_and_updates_formdata(AuthenticationTestCase? testCase)
-    {
-        ExampleModel exampleModel = new ExampleModel() { Name = "Test", Age = 22 };
-        var instanceIdentifier = new InstanceIdentifier("501337/d3f3250d-705c-4683-a215-e05ebcbe6071");
-        var dataGuid = new Guid("67a5ef12-6e38-41f8-8b42-f91249ebcec0");
-        HttpRequestMessage? platformRequest = null;
-        int invocations = 0;
-
-        await using var fixture = Fixture.Create(
-            async (request, cancellationToken) =>
-            {
-                invocations++;
-                platformRequest = request;
-                await Task.CompletedTask;
-                return new HttpResponseMessage() { StatusCode = HttpStatusCode.OK };
-            }
-        );
-
-        var expectedUri = new Uri(
-            $"{ApiStorageEndpoint}instances/{instanceIdentifier}/data/{dataGuid}",
-            UriKind.RelativeOrAbsolute
-        );
-        await fixture.DataClient.UpdateData(
-            exampleModel,
-            instanceIdentifier.InstanceGuid,
-            exampleModel.GetType(),
-            "ttd",
-            "app",
-            instanceIdentifier.InstanceOwnerPartyId,
-            dataGuid,
-            authenticationMethod: testCase?.AuthenticationMethod
-        );
-        invocations.Should().Be(1);
-        AssertHttpRequest(
-            platformRequest,
-            expectedUri,
-            HttpMethod.Put,
-            null,
-            "application/xml",
-            expectedAuth: testCase?.ExpectedToken
-        );
-    }
-
-    [Fact]
-    public async Task UpdateData_throws_error_if_serilization_fails()
-    {
-        object exampleModel = new ExampleModel()
-        {
-            Name = "Test",
-            Age = 22,
-            ShouldError = true,
-        };
-        var instanceIdentifier = new InstanceIdentifier("501337/d3f3250d-705c-4683-a215-e05ebcbe6071");
-        var dataGuid = new Guid("67a5ef12-6e38-41f8-8b42-f91249ebcec0");
-        int invocations = 0;
-
-        await using var fixture = Fixture.Create(
-            async (request, cancellationToken) =>
-            {
-                invocations++;
-                await Task.CompletedTask;
-                return new HttpResponseMessage() { StatusCode = HttpStatusCode.OK };
-            }
-        );
-
-        await Assert.ThrowsAsync<TargetInvocationException>(async () =>
-            await fixture.DataClient.UpdateData(
-                exampleModel,
-                instanceIdentifier.InstanceGuid,
-                exampleModel.GetType(),
-                "ttd",
-                "app",
-                instanceIdentifier.InstanceOwnerPartyId,
-                dataGuid
-            )
-        );
-        invocations.Should().Be(0);
-    }
-
-    [Theory]
-    [MemberData(nameof(AuthenticationTestCases))]
-    public async Task UpdateData_throws_platformhttpexception_if_platform_request_fails(
-        AuthenticationTestCase? testCase
-    )
-    {
-        object exampleModel = new ExampleModel() { Name = "Test", Age = 22 };
-        var instanceIdentifier = new InstanceIdentifier("501337/d3f3250d-705c-4683-a215-e05ebcbe6071");
-        var dataGuid = new Guid("67a5ef12-6e38-41f8-8b42-f91249ebcec0");
-        HttpRequestMessage? platformRequest = null;
-        int invocations = 0;
-
-        await using var fixture = Fixture.Create(
-            async (request, cancellationToken) =>
-            {
-                invocations++;
-                platformRequest = request;
-                await Task.CompletedTask;
-                return new HttpResponseMessage() { StatusCode = HttpStatusCode.InternalServerError };
-            }
-        );
-
-        var expectedUri = new Uri(
-            $"{ApiStorageEndpoint}instances/{instanceIdentifier}/data/{dataGuid}",
-            UriKind.RelativeOrAbsolute
-        );
-        var result = await Assert.ThrowsAsync<PlatformHttpException>(async () =>
-            await fixture.DataClient.UpdateData(
-                exampleModel,
-                instanceIdentifier.InstanceGuid,
-                typeof(ExampleModel),
-                "ttd",
-                "app",
-                instanceIdentifier.InstanceOwnerPartyId,
-                dataGuid,
-                authenticationMethod: testCase?.AuthenticationMethod
-            )
-        );
-        invocations.Should().Be(1);
-        AssertHttpRequest(
-            platformRequest,
-            expectedUri,
-            HttpMethod.Put,
-            null,
-            "application/xml",
-            expectedAuth: testCase?.ExpectedToken
-        );
-        result.Response.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
     }
 
     [Theory]

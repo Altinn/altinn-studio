@@ -12,7 +12,7 @@ namespace Altinn.App.Api.Infrastructure.Filters;
 /// <summary>
 /// Represents a class that can perform request forgery checking.
 /// </summary>
-public class ValidateAntiforgeryTokenIfAuthCookieAuthorizationFilter : IAsyncAuthorizationFilter, IAntiforgeryPolicy
+internal class ValidateAntiforgeryTokenIfAuthCookieAuthorizationFilter : IAsyncAuthorizationFilter, IAntiforgeryPolicy
 {
     private readonly IAntiforgery _antiforgery;
     private readonly AppSettings _settings;

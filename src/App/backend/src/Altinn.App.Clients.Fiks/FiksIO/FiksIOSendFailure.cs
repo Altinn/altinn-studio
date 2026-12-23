@@ -1,3 +1,4 @@
+using Altinn.App.Clients.Fiks.Exceptions;
 using KS.Fiks.IO.Send.Client.Exceptions;
 
 namespace Altinn.App.Clients.Fiks.FiksIO;
@@ -9,9 +10,9 @@ namespace Altinn.App.Clients.Fiks.FiksIO;
 /// Maskinporten refusal heals under key rollover or clock skew). Second, who remediates a deterministic
 /// failure: a <em>case-level</em> one (<see cref="IsRecipientNotFound"/> — the recipient comes from the
 /// instance's own data) ends the task down <c>errorHandling</c>, while an <em>app-level</em> one
-/// (<see cref="IsCredentialsRefused"/> — an operations problem no citizen action helps) fails the workflow
-/// as a plain permanent stage failure, leaving the reply address open so a resume after the fix re-runs the
-/// send and its answers arrive as usual. Misclassifying either way is harmful: a false "deterministic"
+/// (<see cref="IsCredentialsRefused"/>, <see cref="IsMessageRefused"/> — problems no citizen action helps) fails
+/// the workflow as a plain permanent stage failure, leaving the reply address open so a resume after the fix
+/// re-runs the send and its answers arrive as usual. Misclassifying either way is harmful: a false "deterministic"
 /// ends the task or fails over a passing outage, and ending the task over an app-level failure closes the reply
 /// address the resumed send's answers would need.
 /// </summary>
@@ -24,10 +25,18 @@ internal static class FiksIOSendFailure
     public static bool IsCredentialsRefused(Exception exception) => exception is FiksIOSendUnauthorizedException;
 
     /// <summary>
-    /// The recipient account does not exist (an unexpected response naming status code NotFound).
+    /// The recipient account cannot be sent to: the catalog has no public key for it, or the account id is empty.
     /// Case-level: the address came from the instance's own data, so the task ends.
     /// </summary>
     public static bool IsRecipientNotFound(Exception exception) =>
-        exception is FiksIOSendUnexpectedResponseException unexpectedResponse
-        && unexpectedResponse.Message.Contains("status code notfound", StringComparison.OrdinalIgnoreCase);
+        exception is FiksIOSendPublicKeyNotFoundException or ArgumentException { ParamName: EmptyRecipientParamName };
+
+    /// <summary>
+    /// The app cannot package the generated payloads for Fiks IO.
+    /// The app owner must fix the payload generator before resuming the workflow.
+    /// </summary>
+    public static bool IsMessageRefused(Exception exception) => exception is FiksIOPayloadException;
+
+    // The parameter the Fiks IO catalog lookup names when the recipient account id is empty.
+    private const string EmptyRecipientParamName = "receiverAccountId";
 }

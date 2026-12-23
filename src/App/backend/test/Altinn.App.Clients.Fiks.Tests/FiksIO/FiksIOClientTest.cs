@@ -3,15 +3,12 @@ using Altinn.App.Clients.Fiks.Exceptions;
 using Altinn.App.Clients.Fiks.Extensions;
 using Altinn.App.Clients.Fiks.FiksIO;
 using Altinn.App.Clients.Fiks.FiksIO.Models;
+using KS.Fiks.IO.Client.Amqp;
 using KS.Fiks.IO.Client.Models;
 using KS.Fiks.IO.Client.Send;
-using KS.Fiks.IO.Crypto.Models;
-using KS.Fiks.IO.Send.Client.Models;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Configuration.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
 using RabbitMQ.Client.Events;
 using ExternalFiksIOConfiguration = KS.Fiks.IO.Client.Configuration.FiksIOConfiguration;
@@ -41,9 +38,11 @@ public class FiksIOClientTest
 
         fixture.HostEnvironmentMock.Setup(x => x.EnvironmentName).Returns(environment);
         fixture
-            .FiksIOClientFactoryMock.Setup(x => x.CreateClient(It.IsAny<ExternalFiksIOConfiguration>()))
+            .FiksIOClientFactoryMock.Setup(x =>
+                x.CreateClient(It.IsAny<ExternalFiksIOConfiguration>(), It.IsAny<IAmqpWatcher>())
+            )
             .ReturnsAsync(
-                (ExternalFiksIOConfiguration config) =>
+                (ExternalFiksIOConfiguration config, IAmqpWatcher _) =>
                 {
                     capturedConfig = config;
                     return externalFiksIOClientMock.Object;
@@ -52,10 +51,10 @@ public class FiksIOClientTest
             .Verifiable(Times.Once);
 
         // Act
-        var result = await ((FiksIOClient)fixture.FiksIOClient).InitializeFiksIOClient();
+        await fixture.FiksIOClient.Reconnect();
 
         // Assert
-        Assert.Same(externalFiksIOClientMock.Object, result);
+        Assert.Same(externalFiksIOClientMock.Object, fixture.FiksIOClient.GetUnderlyingFiksIOClient());
         Assert.NotNull(capturedConfig);
         fixture.FiksIOClientFactoryMock.Verify();
 
@@ -67,8 +66,8 @@ public class FiksIOClientTest
 
     [Theory]
     [InlineData(1, "https://custom-api.fiks.test", "amqp://custom-amqp.fiks.test")]
-    [InlineData(2, "http://custom-api.fiks.test", "ignored://custom-amqp.fiks.test")]
-    [InlineData(3, "https://custom-api.fiks.test:1234", "amqp://custom-amqp.fiks.test:1234")]
+    [InlineData(2, "https://custom-api.fiks.test:443", "ignored://custom-amqp.fiks.test")]
+    [InlineData(3, "https://custom-api.fiks.test", "amqp://custom-amqp.fiks.test:1234")]
     public async Task InitialiseFiksIOClient_CallsCreateClientWithCorrectPayload_Custom(
         int testId,
         string apiHost,
@@ -97,9 +96,11 @@ public class FiksIOClientTest
         );
 
         fixture
-            .FiksIOClientFactoryMock.Setup(x => x.CreateClient(It.IsAny<ExternalFiksIOConfiguration>()))
+            .FiksIOClientFactoryMock.Setup(x =>
+                x.CreateClient(It.IsAny<ExternalFiksIOConfiguration>(), It.IsAny<IAmqpWatcher>())
+            )
             .ReturnsAsync(
-                (ExternalFiksIOConfiguration config) =>
+                (ExternalFiksIOConfiguration config, IAmqpWatcher _) =>
                 {
                     capturedConfig = config;
                     return externalFiksIOClientMock.Object;
@@ -108,10 +109,10 @@ public class FiksIOClientTest
             .Verifiable(Times.Once);
 
         // Act
-        var result = await ((FiksIOClient)fixture.FiksIOClient).InitializeFiksIOClient();
+        await fixture.FiksIOClient.Reconnect();
 
         // Assert
-        Assert.Same(externalFiksIOClientMock.Object, result);
+        Assert.Same(externalFiksIOClientMock.Object, fixture.FiksIOClient.GetUnderlyingFiksIOClient());
         Assert.NotNull(capturedConfig);
         fixture.FiksIOClientFactoryMock.Verify();
 
@@ -122,7 +123,7 @@ public class FiksIOClientTest
     }
 
     [Fact]
-    public async Task InitialiseFiksIOClient_DisposesAndSubscribesToEvents()
+    public async Task Reconnect_DisposesAndSubscribesToEvents()
     {
         // Arrange
         var externalFiksIOClientMock = new Mock<KS.Fiks.IO.Client.IFiksIOClient>();
@@ -132,7 +133,9 @@ public class FiksIOClientTest
         });
 
         fixture
-            .FiksIOClientFactoryMock.Setup(x => x.CreateClient(It.IsAny<ExternalFiksIOConfiguration>()))
+            .FiksIOClientFactoryMock.Setup(x =>
+                x.CreateClient(It.IsAny<ExternalFiksIOConfiguration>(), It.IsAny<IAmqpWatcher>())
+            )
             .ReturnsAsync(externalFiksIOClientMock.Object)
             .Verifiable(Times.Exactly(2));
         externalFiksIOClientMock.Setup(x => x.DisposeAsync()).Verifiable(Times.Once);
@@ -148,7 +151,7 @@ public class FiksIOClientTest
 
         // Act
         await fixture.FiksIOClient.OnMessageReceived(_ => Task.CompletedTask);
-        await ((FiksIOClient)fixture.FiksIOClient).InitializeFiksIOClient();
+        await fixture.FiksIOClient.Reconnect();
 
         // Assert
         fixture.FiksIOClientFactoryMock.Verify();
@@ -156,7 +159,7 @@ public class FiksIOClientTest
     }
 
     [Fact]
-    public async Task InitialiseFiksIOClient_WhenCreatingTheReplacementFails_KeepsTheExistingClient()
+    public async Task Reconnect_WhenCreatingTheReplacementFails_KeepsTheExistingClient()
     {
         // Arrange
         var existingClientMock = new Mock<KS.Fiks.IO.Client.IFiksIOClient>();
@@ -166,7 +169,9 @@ public class FiksIOClientTest
         });
 
         fixture
-            .FiksIOClientFactoryMock.SetupSequence(x => x.CreateClient(It.IsAny<ExternalFiksIOConfiguration>()))
+            .FiksIOClientFactoryMock.SetupSequence(x =>
+                x.CreateClient(It.IsAny<ExternalFiksIOConfiguration>(), It.IsAny<IAmqpWatcher>())
+            )
             .ReturnsAsync(existingClientMock.Object)
             .ThrowsAsync(new FiksIOException("Maskinporten token could not be retrieved"));
 
@@ -174,10 +179,10 @@ public class FiksIOClientTest
         existingClientMock.Setup(x => x.DisposeAsync()).Verifiable(Times.Never);
         existingClientMock.Setup(x => x.IsOpenAsync()).ReturnsAsync(true);
 
-        await fixture.FiksIOClient.InitializeFiksIOClient();
+        await fixture.FiksIOClient.Reconnect();
 
         // Act
-        await Assert.ThrowsAsync<FiksIOException>(() => fixture.FiksIOClient.InitializeFiksIOClient());
+        await Assert.ThrowsAsync<FiksIOException>(() => fixture.FiksIOClient.Reconnect());
 
         // Assert
         Assert.Same(existingClientMock.Object, fixture.FiksIOClient.GetUnderlyingFiksIOClient());
@@ -186,7 +191,7 @@ public class FiksIOClientTest
     }
 
     [Fact]
-    public async Task InitialiseFiksIOClient_WhenRetiringTheOldClientFails_StillReturnsTheReplacement()
+    public async Task Reconnect_WhenRetiringTheOldClientFails_KeepsTheReplacement()
     {
         // Arrange
         var existingClientMock = new Mock<KS.Fiks.IO.Client.IFiksIOClient>();
@@ -197,179 +202,540 @@ public class FiksIOClientTest
         });
 
         fixture
-            .FiksIOClientFactoryMock.SetupSequence(x => x.CreateClient(It.IsAny<ExternalFiksIOConfiguration>()))
+            .FiksIOClientFactoryMock.SetupSequence(x =>
+                x.CreateClient(It.IsAny<ExternalFiksIOConfiguration>(), It.IsAny<IAmqpWatcher>())
+            )
             .ReturnsAsync(existingClientMock.Object)
             .ReturnsAsync(replacementClientMock.Object);
         existingClientMock.Setup(x => x.DisposeAsync()).Throws(new FiksIOException("Connection already faulted"));
 
-        await fixture.FiksIOClient.InitializeFiksIOClient();
+        await fixture.FiksIOClient.Reconnect();
 
         // Act
-        var result = await fixture.FiksIOClient.InitializeFiksIOClient();
+        await fixture.FiksIOClient.Reconnect();
 
         // Assert
-        Assert.Same(replacementClientMock.Object, result);
         Assert.Same(replacementClientMock.Object, fixture.FiksIOClient.GetUnderlyingFiksIOClient());
     }
 
-    [Fact]
-    public async Task SendMessage_WithValidRequest_ReturnsSuccessResponse()
+    private static FiksIOMessageRequest Request() =>
+        new(Guid.NewGuid(), "test.message.type", Guid.NewGuid(), [], CorrelationId: "correlation-id-123");
+
+    [Theory]
+    [InlineData("Production", null, "https://api.fiks.ks.no")]
+    [InlineData("Development", null, "https://api.fiks.test.ks.no")]
+    [InlineData("Production", "https://custom-api.fiks.test:443", "https://custom-api.fiks.test")]
+    public async Task FirstSend_UsesTheConfiguredCatalogAndSendApiWithoutAmqp(
+        string environment,
+        string? host,
+        string authority
+    )
     {
-        // Arrange
-        var externalFiksIOClientMock = new Mock<KS.Fiks.IO.Client.IFiksIOClient>(MockBehavior.Strict);
-        var fixture = TestFixture.Create(services => services.AddFiksIOClient());
-        var (messageRequest, messageResponse) = MessageRequestAndResponseFactory();
-        MeldingRequest? capturedRequest = null;
-
-        fixture
-            .FiksIOClientFactoryMock.Setup(x => x.CreateClient(It.IsAny<ExternalFiksIOConfiguration>()))
-            .ReturnsAsync(externalFiksIOClientMock.Object);
-        externalFiksIOClientMock
-            .Setup(x => x.Send(It.IsAny<MeldingRequest>(), It.IsAny<IList<IPayload>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(
-                (MeldingRequest request, IList<IPayload> _, CancellationToken _) =>
-                {
-                    capturedRequest = request;
-                    return messageResponse;
-                }
-            )
-            .Verifiable(Times.Once);
-
-        // Act
-        var result = await fixture.FiksIOClient.SendMessage(messageRequest);
-
-        // Assert
-        Assert.NotNull(result);
-        Assert.NotNull(capturedRequest);
-        Assert.Equal(fixture.FiksIOClient.AccountSettings.AccountId, capturedRequest.AvsenderKontoId);
-        Assert.Equal(messageRequest.MessageType, capturedRequest.MeldingType);
-        Assert.Equal(messageRequest.Recipient, capturedRequest.MottakerKontoId);
-        Assert.Equal(messageRequest.CorrelationId, capturedRequest.KlientKorrelasjonsId.FromUrlSafeBase64());
-        externalFiksIOClientMock.Verify();
-    }
-
-    [Fact]
-    public async Task SendMessage_WhenClientNullOrNotOpen_InitializesNewClient()
-    {
-        // Arrange
-        var externalFiksIOClientMock1 = new Mock<KS.Fiks.IO.Client.IFiksIOClient>();
-        var externalFiksIOClientMock2 = new Mock<KS.Fiks.IO.Client.IFiksIOClient>();
-        var fixture = TestFixture.Create(services => services.AddFiksIOClient());
-        var (messageRequest, messageResponse) = MessageRequestAndResponseFactory();
-
-        externalFiksIOClientMock1.Setup(x => x.IsOpenAsync()).ReturnsAsync(false).Verifiable(Times.Once);
-        externalFiksIOClientMock1
-            .Setup(x => x.Send(It.IsAny<MeldingRequest>(), It.IsAny<IList<IPayload>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(messageResponse)
-            .Verifiable(Times.Once);
-        externalFiksIOClientMock2.Setup(x => x.IsOpenAsync()).ReturnsAsync(true).Verifiable(Times.Once);
-        externalFiksIOClientMock2
-            .Setup(x => x.Send(It.IsAny<MeldingRequest>(), It.IsAny<IList<IPayload>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(messageResponse)
-            .Verifiable(Times.Exactly(2));
-        fixture
-            .FiksIOClientFactoryMock.SetupSequence(x => x.CreateClient(It.IsAny<ExternalFiksIOConfiguration>()))
-            .ReturnsAsync(externalFiksIOClientMock1.Object)
-            .ReturnsAsync(externalFiksIOClientMock2.Object);
-
-        // Act
-        await fixture.FiksIOClient.SendMessage(messageRequest);
-        await fixture.FiksIOClient.SendMessage(messageRequest);
-        await fixture.FiksIOClient.SendMessage(messageRequest);
-
-        // Assert
-        externalFiksIOClientMock1.Verify();
-        externalFiksIOClientMock2.Verify();
-        fixture.FiksIOClientFactoryMock.Verify();
-    }
-
-    [Fact]
-    public async Task SendMessage_WhenSendFails_MakesOneAttemptAndThrowsWithLogging()
-    {
-        // One attempt per call: retries belong to the caller — the workflow engine's step ladder for the
-        // Fiks Arkiv task, or whatever policy a standalone consumer wraps the client in.
-        var externalFiksIOClientMock = new Mock<KS.Fiks.IO.Client.IFiksIOClient>();
-        var loggerMock = new Mock<ILogger<FiksIOClient>>();
-        var fixture = TestFixture.Create(services =>
+        var api = new RealFiksIO();
+        await using var fixture = api.CreateFixture(services =>
+            services.PostConfigure<FiksIOSettings>(settings => settings.ApiHost = host)
+        );
+        fixture.HostEnvironmentMock.Setup(x => x.EnvironmentName).Returns(environment);
+        var request = Request() with
         {
-            services.AddFiksIOClient();
-            services.AddSingleton(loggerMock.Object);
-        });
+            InReplyToMessage = Guid.NewGuid(),
+            MessageLifetime = TimeSpan.FromDays(1),
+            Payload = [new FiksIOMessagePayload("a.txt", "content"u8.ToArray())],
+        };
 
-        var (request, _) = MessageRequestAndResponseFactory();
-        var expectedException = new InvalidOperationException("Test send failure");
+        var result = await fixture.FiksIOClient.SendMessage(request);
 
-        fixture
-            .FiksIOClientFactoryMock.Setup(x => x.CreateClient(It.IsAny<ExternalFiksIOConfiguration>()))
-            .ReturnsAsync(externalFiksIOClientMock.Object);
+        fixture.FiksIOClientFactoryMock.VerifyNoOtherCalls();
+        Assert.Equal([authority, authority], api.Requests.Select(uri => uri.GetLeftPart(UriPartial.Authority)));
+        Assert.Equal(TestHelpers.DefaultFiksIOSettings.AccountId, result.Sender);
+        Assert.Equal(request.MessageType, result.MessageType);
+        Assert.Equal(request.Recipient, result.Recipient);
+        Assert.Equal(request.CorrelationId, result.CorrelationId);
+        Assert.Equal(request.SendersReference, result.SendersReference);
+        Assert.Equal(request.InReplyToMessage, result.InReplyToMessage);
+        Assert.Equal(request.MessageLifetime, result.MessageLifetime);
+        Assert.Equal(("a.txt", "content"), Assert.Single(await api.DecryptSentPackage()));
+    }
 
-        externalFiksIOClientMock.Setup(x => x.IsOpenAsync()).ReturnsAsync(true);
-        externalFiksIOClientMock
-            .Setup(x => x.Send(It.IsAny<MeldingRequest>(), It.IsAny<IList<IPayload>>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(expectedException)
-            .Verifiable(Times.Once);
+    [Fact]
+    public async Task Send_AfterDisposal_Throws()
+    {
+        await using var fixture = new RealFiksIO().CreateFixture();
+        await fixture.FiksIOClient.DisposeAsync();
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => fixture.FiksIOClient.SendMessage(Request()));
+    }
 
-        // Act
-        var thrownException = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+    [Fact]
+    public async Task Send_WhenRefused_MakesOneAttemptAndLeavesLoggingToTheCaller()
+    {
+        var api = new RealFiksIO { SendStatus = System.Net.HttpStatusCode.Unauthorized };
+        var logger = new Mock<ILogger<FiksIOClient>>();
+        await using var fixture = api.CreateFixture(services => services.AddSingleton(logger.Object));
+        var request = Request();
+        await Assert.ThrowsAsync<KS.Fiks.IO.Send.Client.Exceptions.FiksIOSendUnauthorizedException>(() =>
             fixture.FiksIOClient.SendMessage(request)
         );
+        Assert.Single(api.Requests);
+        logger.Verify(
+            x =>
+                x.Log(
+                    It.IsIn(LogLevel.Warning, LogLevel.Error, LogLevel.Critical),
+                    It.IsAny<EventId>(),
+                    It.IsAny<It.IsAnyType>(),
+                    It.IsAny<Exception>(),
+                    It.IsAny<Func<It.IsAnyType, Exception?, string>>()
+                ),
+            Times.Never
+        );
+    }
 
-        // Assert
-        Assert.Same(expectedException, thrownException);
-        externalFiksIOClientMock.Verify();
-        loggerMock.Verify(
-            TestHelpers.MatchLogEntry(
-                LogLevel.Error,
-                $"Failed to send message {request.MessageType}:{request.SendersReference}",
-                loggerMock.Object
-            ),
+    [Fact]
+    public async Task Send_CancellationReachesTheHttpRequest()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var api = new RealFiksIO { OnPost = cancellation.Cancel };
+        await using var fixture = api.CreateFixture();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            fixture.FiksIOClient.SendMessage(Request(), cancellation.Token)
+        );
+    }
+
+    [Fact]
+    public async Task Listener_ChildTaskCanReconnectAfterTheListenerReturns()
+    {
+        await using var fixture = TestFixture.Create(services => services.AddFiksIOClient());
+        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task? child = null;
+        var deliver = await Subscribe(
+            fixture,
+            _ =>
+            {
+                child = Task.Run(async () =>
+                {
+                    await start.Task;
+                    await fixture.FiksIOClient.Reconnect();
+                });
+                return Task.CompletedTask;
+            }
+        );
+
+        await deliver();
+        start.SetResult();
+        await child!.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal(2, fixture.FiksIOClientFactoryMock.Invocations.Count);
+    }
+
+    [Fact]
+    public async Task FirstSubscription_ReplacesAnOpenConnectionCreatedByReconnect()
+    {
+        await using var fixture = TestFixture.Create(services => services.AddFiksIOClient());
+        var first = new Mock<KS.Fiks.IO.Client.IFiksIOClient>();
+        first.Setup(x => x.IsOpenAsync()).ReturnsAsync(true);
+        fixture
+            .FiksIOClientFactoryMock.Setup(x =>
+                x.CreateClient(It.IsAny<ExternalFiksIOConfiguration>(), It.IsAny<IAmqpWatcher>())
+            )
+            .ReturnsAsync(first.Object);
+        await fixture.FiksIOClient.Reconnect();
+
+        var replacement = new Mock<KS.Fiks.IO.Client.IFiksIOClient>();
+        await Subscribe(fixture, _ => Task.CompletedTask, client: replacement);
+
+        first.Verify(x => x.DisposeAsync(), Times.Once);
+        Assert.Same(replacement.Object, fixture.FiksIOClient.GetUnderlyingFiksIOClient());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Send_DuringReconnect_WorkerAndListenerUseCurrentCredentialsWithoutWaitingForAmqp(
+        bool replacementReady
+    )
+    {
+        var api = new RealFiksIO();
+        await using var fixture = api.CreateFixture();
+        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var listener = new TaskCompletionSource<FiksIOMessageResponse>(
+            TaskCreationOptions.RunContinuationsAsynchronously
+        );
+        var deliver = await Subscribe(
+            fixture,
+            async _ =>
+            {
+                await start.Task;
+                listener.SetResult(await fixture.FiksIOClient.SendMessage(Request()));
+            }
+        );
+        await deliver();
+        var replacement = new TaskCompletionSource<KS.Fiks.IO.Client.IFiksIOClient>(
+            TaskCreationOptions.RunContinuationsAsynchronously
+        );
+        fixture
+            .FiksIOClientFactoryMock.Setup(x =>
+                x.CreateClient(It.IsAny<ExternalFiksIOConfiguration>(), It.IsAny<IAmqpWatcher>())
+            )
+            .Returns(replacement.Task);
+        var rotated = TestHelpers.DefaultFiksIOSettings with
+        {
+            AccountId = Guid.NewGuid(),
+            IntegrationPassword = "rotated",
+        };
+        if (replacementReady)
+            replacement.SetResult(Mock.Of<KS.Fiks.IO.Client.IFiksIOClient>());
+        fixture.ReloadFiksIOSettings(rotated);
+        var reconnecting = fixture.FiksIOClient.Reconnect();
+        try
+        {
+            var result = await fixture.FiksIOClient.SendMessage(Request()).WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(rotated.AccountId, result.Sender);
+            Assert.Equal(rotated.IntegrationPassword, api.IntegrationPassword);
+        }
+        finally
+        {
+            if (!replacementReady)
+                replacement.SetResult(Mock.Of<KS.Fiks.IO.Client.IFiksIOClient>());
+            start.SetResult();
+        }
+        var reply = await listener.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await reconnecting.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(rotated.AccountId, reply.Sender);
+        Assert.Equal(rotated.IntegrationPassword, api.IntegrationPassword);
+    }
+
+    [Fact]
+    public async Task Send_AfterSettingsChange_UsesNewCredentialsWithoutReconnecting()
+    {
+        var api = new RealFiksIO();
+        await using var fixture = api.CreateFixture();
+        var connected = new Mock<KS.Fiks.IO.Client.IFiksIOClient>();
+        connected.Setup(x => x.IsOpenAsync()).ReturnsAsync(true);
+        var deliver = await Subscribe(
+            fixture,
+            async _ => await fixture.FiksIOClient.SendMessage(Request()),
+            client: connected
+        );
+
+        fixture.ReloadFiksIOSettings(TestHelpers.DefaultFiksIOSettings with { IntegrationPassword = "rotated" });
+        await deliver();
+        await fixture.FiksIOClient.WaitForDelivery().WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal("rotated", api.IntegrationPassword);
+        Assert.Single(fixture.FiksIOClientFactoryMock.Invocations);
+        Assert.False(await fixture.FiksIOClient.IsHealthy());
+    }
+
+    [Fact]
+    public async Task ChannelShutdown_SkipsADeliveryQueuedBehindTheRunningListener()
+    {
+        await using var fixture = TestFixture.Create(services => services.AddFiksIOClient());
+        var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int calls = 0;
+        var deliver = await Subscribe(
+            fixture,
+            async message =>
+            {
+                calls++;
+                await message.Responder.Ack();
+                await finish.Task;
+            }
+        );
+
+        await deliver();
+        await deliver();
+        await FirstWatcher(fixture)
+            .HandleChannelShutdown(
+                this,
+                new ShutdownEventArgs(RabbitMQ.Client.ShutdownInitiator.Peer, 320, "channel closed")
+            );
+        finish.SetResult();
+        await fixture.FiksIOClient.WaitForDelivery().WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(1, calls);
+    }
+
+    [Fact]
+    public async Task Dispose_IgnoresLateDeliveries()
+    {
+        await using var fixture = TestFixture.Create(services => services.AddFiksIOClient());
+        var listener = new Mock<Func<FiksIOReceivedMessage, Task>>();
+        var deliver = await Subscribe(fixture, listener.Object);
+        await fixture.FiksIOClient.DisposeAsync();
+
+        await deliver();
+        await fixture.FiksIOClient.WaitForDelivery().WaitAsync(TimeSpan.FromSeconds(5));
+        listener.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task ListenerFailure_BeforeSettlement_LogsAndRequeuesAfterBackoff()
+    {
+        var time = new FakeTimeProvider();
+        var logger = new Mock<ILogger<FiksIOClient>>();
+        await using var fixture = TestFixture.Create(services =>
+        {
+            services.AddFiksIOClient();
+            services.AddSingleton(logger.Object);
+            services.AddSingleton<TimeProvider>(time);
+        });
+        var responder = new Mock<ISvarSender>();
+        var deliver = await Subscribe(fixture, _ => throw new IOException(), responder.Object);
+
+        await deliver();
+        responder.VerifyNoOtherCalls();
+        time.Advance(TimeSpan.FromSeconds(5));
+        await fixture.FiksIOClient.WaitForDelivery().WaitAsync(TimeSpan.FromSeconds(5));
+
+        responder.Verify(x => x.RejectWithRequeueAsync(), Times.Once);
+        responder.VerifyNoOtherCalls();
+        Assert.Single(fixture.FiksIOClientFactoryMock.Invocations);
+        logger.Verify(
+            TestHelpers.MatchLogEntry(LogLevel.Error, "Fiks IO message listener failed", logger.Object),
             Times.Once
         );
     }
 
-    [Fact]
-    public async Task UpdatedSettingsObject_TriggersReinitializationOfFiksIOClient()
+    [Theory]
+    [InlineData("ack")]
+    [InlineData("nack")]
+    [InlineData("reject")]
+    public async Task ListenerFailure_AfterSettlement_DoesNotAnswerTwiceOrReconnect(string answer)
     {
-        // Arrange
-        Action<FiksIOSettings, string?>? capturedCallback = null;
-        var optionsMock = new Mock<IOptionsMonitor<FiksIOSettings>>();
-        var externalFiksIOClientMock1 = new Mock<KS.Fiks.IO.Client.IFiksIOClient>();
-        var externalFiksIOClientMock2 = new Mock<KS.Fiks.IO.Client.IFiksIOClient>();
-        var fixture = TestFixture.Create(
-            services =>
+        await using var fixture = TestFixture.Create(services => services.AddFiksIOClient());
+        var responder = new Mock<ISvarSender>();
+        var deliver = await Subscribe(
+            fixture,
+            async message =>
             {
-                services.AddFiksIOClient();
-                services.AddSingleton(optionsMock.Object);
+                var copy = message.Responder with { };
+                await (
+                    answer switch
+                    {
+                        "ack" => copy.Ack(),
+                        "nack" => copy.Nack(),
+                        _ => copy.RejectWithRequeue(),
+                    }
+                );
+                throw new IOException();
             },
-            useDefaultFiksIOSettings: false
+            responder.Object
         );
 
-        fixture
-            .FiksIOClientFactoryMock.SetupSequence(x => x.CreateClient(It.IsAny<ExternalFiksIOConfiguration>()))
-            .ReturnsAsync(externalFiksIOClientMock1.Object)
-            .ReturnsAsync(externalFiksIOClientMock2.Object);
-        externalFiksIOClientMock1.Setup(x => x.DisposeAsync()).Verifiable(Times.Once);
-        externalFiksIOClientMock2.Setup(x => x.DisposeAsync()).Verifiable(Times.Never);
-        optionsMock.Setup(x => x.CurrentValue).Returns(() => TestHelpers.DefaultFiksIOSettings);
-        optionsMock
-            .Setup(x => x.OnChange(It.IsAny<Action<FiksIOSettings, string?>>()))
-            .Callback(
-                (Action<FiksIOSettings, string?> callback) =>
-                {
-                    capturedCallback = callback;
-                }
+        await deliver();
+        await fixture.FiksIOClient.WaitForDelivery().WaitAsync(TimeSpan.FromSeconds(2));
+
+        Assert.Single(responder.Invocations);
+        Assert.False(FirstWatcher(fixture).NeedsReconnect);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ListenerFailure_FailedSettlement_MarksTheSubscriptionUnhealthyWithoutAnsweringAgain(bool fallback)
+    {
+        var time = new FakeTimeProvider();
+        await using var fixture = TestFixture.Create(services =>
+        {
+            services.AddFiksIOClient();
+            services.AddSingleton<TimeProvider>(time);
+        });
+        var responder = new Mock<ISvarSender>();
+        responder.Setup(x => x.AckAsync()).ThrowsAsync(new IOException());
+        responder.Setup(x => x.RejectWithRequeueAsync()).Throws(new IOException());
+        var deliver = await Subscribe(
+            fixture,
+            m => fallback ? throw new IOException() : m.Responder.Ack(),
+            responder.Object
+        );
+
+        await deliver();
+        time.Advance(TimeSpan.FromSeconds(5));
+        await fixture.FiksIOClient.WaitForDelivery().WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Single(responder.Invocations);
+        Assert.True(FirstWatcher(fixture).NeedsReconnect);
+        Assert.Single(fixture.FiksIOClientFactoryMock.Invocations);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PendingAckFailure_RequiresReconnectOnlyIfTheDeliveryIsStillLive(bool channelLost)
+    {
+        await using var fixture = TestFixture.Create(services => services.AddFiksIOClient());
+        var responder = new Mock<ISvarSender>();
+        var ack = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        responder.Setup(x => x.AckAsync()).Returns(ack.Task);
+        Task? answering = null;
+        var deliver = await Subscribe(
+            fixture,
+            message =>
+            {
+                answering = message.Responder.Ack();
+                throw new IOException();
+            },
+            responder.Object
+        );
+
+        await deliver();
+        await fixture.FiksIOClient.WaitForDelivery().WaitAsync(TimeSpan.FromSeconds(2));
+        var watcher = FirstWatcher(fixture);
+        if (channelLost)
+            await watcher.HandleChannelShutdown(
+                this,
+                new ShutdownEventArgs(RabbitMQ.Client.ShutdownInitiator.Peer, 320, "channel closed")
             );
 
-        // Act
-        await fixture.FiksIOClient.InitializeFiksIOClient(); // triggers first creation
-        capturedCallback?.Invoke(TestHelpers.DefaultFiksIOSettings, null!);
+        ack.SetException(new IOException());
+        await Assert.ThrowsAsync<IOException>(() => answering!);
+        Assert.Equal(!channelLost, watcher.NeedsReconnect);
 
-        // Assert
-        fixture.FiksIOClientFactoryMock.Verify();
-        externalFiksIOClientMock1.Verify();
-        externalFiksIOClientMock2.Verify();
-        fixture.AppMetadataMock.VerifyGet(x => x.ApplicationMetadata, Times.Exactly(2));
-        Assert.Same(externalFiksIOClientMock2.Object, fixture.FiksIOClient.GetUnderlyingFiksIOClient());
+        responder.Verify(x => x.AckAsync(), Times.Once);
+        responder.VerifyNoOtherCalls();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ListenerFailure_DuringBackoff_ChannelLossOrDisposalSkipsRequeue(bool dispose)
+    {
+        var time = new FakeTimeProvider();
+        await using var fixture = TestFixture.Create(services =>
+        {
+            services.AddFiksIOClient();
+            services.AddSingleton<TimeProvider>(time);
+        });
+        var responder = new Mock<ISvarSender>();
+        var deliver = await Subscribe(fixture, _ => throw new IOException(), responder.Object);
+        await deliver();
+
+        if (dispose)
+            await fixture.FiksIOClient.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+        else
+            await FirstWatcher(fixture)
+                .HandleChannelShutdown(
+                    this,
+                    new ShutdownEventArgs(RabbitMQ.Client.ShutdownInitiator.Peer, 320, "channel closed")
+                );
+        await fixture.FiksIOClient.WaitForDelivery().WaitAsync(TimeSpan.FromSeconds(5));
+
+        responder.VerifyNoOtherCalls();
+        Assert.False(FirstWatcher(fixture).NeedsReconnect);
+    }
+
+    [Theory]
+    [InlineData("reconnect")]
+    [InlineData("subscribe")]
+    [InlineData("dispose")]
+    public async Task Listener_RejectsLifecycleChangesThatWouldWaitForItself(string operation)
+    {
+        await using var fixture = TestFixture.Create(services => services.AddFiksIOClient());
+        var client = fixture.FiksIOClient;
+        var result = new TaskCompletionSource<Exception?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var deliver = await Subscribe(
+            fixture,
+            async message =>
+            {
+                await message.Responder.Ack();
+                result.SetResult(
+                    await Record.ExceptionAsync(async () =>
+                    {
+                        Task change = operation switch
+                        {
+                            "reconnect" => client.Reconnect(),
+                            "subscribe" => client.OnMessageReceived(_ => Task.CompletedTask),
+                            "dispose" => client.DisposeAsync().AsTask(),
+                            _ => throw new ArgumentOutOfRangeException(nameof(operation)),
+                        };
+                        await change.WaitAsync(TimeSpan.FromSeconds(2));
+                    })
+                );
+            }
+        );
+
+        await deliver();
+        Assert.IsType<InvalidOperationException>(await result.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+    }
+
+    private static async Task<Func<Task>> Subscribe(
+        TestFixture fixture,
+        Func<FiksIOReceivedMessage, Task> listener,
+        ISvarSender? responder = null,
+        Mock<KS.Fiks.IO.Client.IFiksIOClient>? client = null
+    )
+    {
+        client ??= new Mock<KS.Fiks.IO.Client.IFiksIOClient>();
+        fixture
+            .FiksIOClientFactoryMock.Setup(x =>
+                x.CreateClient(It.IsAny<ExternalFiksIOConfiguration>(), It.IsAny<IAmqpWatcher>())
+            )
+            .ReturnsAsync(client.Object);
+        await fixture.FiksIOClient.OnMessageReceived(listener);
+        var handler = Assert.IsType<Func<MottattMeldingArgs, Task>>(client.Invocations.Single().Arguments[0]);
+        return () =>
+            handler(new MottattMeldingArgs(Mock.Of<IMottattMelding>(), responder ?? Mock.Of<ISvarSender>()))
+                .WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
+    public async Task Reconnect_WaitsForTheCurrentDeliveryAndIgnoresLateDeliveriesFromTheRetiredClient()
+    {
+        await using var fixture = TestFixture.Create(services => services.AddFiksIOClient());
+        var first = new Mock<KS.Fiks.IO.Client.IFiksIOClient>();
+        var replacement = new Mock<KS.Fiks.IO.Client.IFiksIOClient>();
+        fixture
+            .FiksIOClientFactoryMock.SetupSequence(x =>
+                x.CreateClient(It.IsAny<ExternalFiksIOConfiguration>(), It.IsAny<IAmqpWatcher>())
+            )
+            .ReturnsAsync(first.Object)
+            .ReturnsAsync(replacement.Object);
+        var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await fixture.FiksIOClient.OnMessageReceived(async message =>
+        {
+            await finish.Task;
+            await message.Responder.Ack();
+        });
+        var handler = Assert.IsType<Func<MottattMeldingArgs, Task>>(first.Invocations.Single().Arguments[0]);
+        var responder = new Mock<ISvarSender>();
+        var args = new MottattMeldingArgs(Mock.Of<IMottattMelding>(), responder.Object);
+        var delivery = handler(args);
+        var reconnect = fixture.FiksIOClient.Reconnect();
+        try
+        {
+            first.Verify(x => x.DisposeAsync(), Times.Never);
+        }
+        finally
+        {
+            finish.SetResult();
+        }
+
+        await Task.WhenAll(delivery, reconnect).WaitAsync(TimeSpan.FromSeconds(10));
+        first.Verify(x => x.DisposeAsync(), Times.Once);
+        await handler(args);
+        responder.Verify(x => x.AckAsync(), Times.Once);
+    }
+
+    private static FiksIOAmqpWatcher FirstWatcher(TestFixture fixture) =>
+        Assert.IsType<FiksIOAmqpWatcher>(fixture.FiksIOClientFactoryMock.Invocations[0].Arguments[1]);
+
+    [Fact]
+    public async Task Reconnect_WhenResubscribingFails_AnOpenConnectionStillNeedsRecovery()
+    {
+        await using var fixture = TestFixture.Create(services => services.AddFiksIOClient());
+        var client = new Mock<KS.Fiks.IO.Client.IFiksIOClient>();
+        client.Setup(x => x.IsOpenAsync()).ReturnsAsync(true);
+        fixture
+            .FiksIOClientFactoryMock.Setup(x =>
+                x.CreateClient(It.IsAny<ExternalFiksIOConfiguration>(), It.IsAny<IAmqpWatcher>())
+            )
+            .ReturnsAsync(client.Object);
+        await fixture.FiksIOClient.OnMessageReceived(_ => Task.CompletedTask);
+        client
+            .Setup(x => x.NewSubscriptionAsync(It.IsAny<Func<MottattMeldingArgs, Task>>(), null))
+            .ThrowsAsync(new IOException());
+
+        await Assert.ThrowsAsync<IOException>(fixture.FiksIOClient.Reconnect);
+
+        Assert.False(await fixture.FiksIOClient.IsHealthy());
     }
 
     [Fact]
@@ -377,7 +743,6 @@ public class FiksIOClientTest
     {
         // Arrange
         Func<MottattMeldingArgs, Task>? capturedInternalMessageReceivedHandler = null;
-        Func<ConsumerEventArgs, Task>? capturedInternalSubscriptionCancelledHandler = null;
         FiksIOReceivedMessage? capturedReceivedMessage = null;
         Func<FiksIOReceivedMessage, Task> messageListener = x =>
         {
@@ -389,7 +754,9 @@ public class FiksIOClientTest
         var fixture = TestFixture.Create(services => services.AddFiksIOClient());
 
         fixture
-            .FiksIOClientFactoryMock.Setup(x => x.CreateClient(It.IsAny<ExternalFiksIOConfiguration>()))
+            .FiksIOClientFactoryMock.Setup(x =>
+                x.CreateClient(It.IsAny<ExternalFiksIOConfiguration>(), It.IsAny<IAmqpWatcher>())
+            )
             .ReturnsAsync(externalFiksIOClientMock.Object);
 
         externalFiksIOClientMock
@@ -403,7 +770,6 @@ public class FiksIOClientTest
                 (Func<MottattMeldingArgs, Task> onReceived, Func<ConsumerEventArgs, Task> onCancelled) =>
                 {
                     capturedInternalMessageReceivedHandler = onReceived;
-                    capturedInternalSubscriptionCancelledHandler = onCancelled;
 
                     return Task.CompletedTask;
                 }
@@ -425,32 +791,8 @@ public class FiksIOClientTest
         // Assert
         Assert.NotNull(capturedReceivedMessage);
         Assert.NotNull(capturedInternalMessageReceivedHandler);
-        Assert.NotNull(capturedInternalSubscriptionCancelledHandler);
         Assert.Equal("0810fb93-c0a8-4d51-9587-80619fbe6b21", capturedReceivedMessage.Message.MessageId.ToString());
         svarSenderMock.Verify();
-    }
-
-    private static (FiksIOMessageRequest, SendtMelding) MessageRequestAndResponseFactory()
-    {
-        var request = new FiksIOMessageRequest(
-            Recipient: Guid.NewGuid(),
-            MessageType: "test.message.type",
-            SendersReference: Guid.NewGuid(),
-            CorrelationId: "correlation-id-123",
-            Payload: []
-        );
-
-        var expectedExternalResult = SendtMelding.FromSentMessageApiModel(
-            new SendtMeldingApiModel
-            {
-                MeldingId = Guid.NewGuid(),
-                MeldingType = request.MessageType,
-                AvsenderKontoId = Guid.NewGuid(),
-                MottakerKontoId = request.Recipient,
-            }
-        );
-
-        return (request, expectedExternalResult);
     }
 
     private sealed record FiksIOConfigurationExtract

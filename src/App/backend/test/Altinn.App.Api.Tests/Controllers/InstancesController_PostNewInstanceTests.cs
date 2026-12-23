@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -371,6 +372,43 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
         TestData.DeleteInstanceAndData(org, app, instanceId);
     }
 
+    [Fact]
+    public async Task PostNewInstance_Simplified_CalculatesTheCreatedData_WhenTheDataTypeRequiresAnActionTheCallbackLacks()
+    {
+        string org = "tdd";
+        string app = "contributer-restriction";
+        int instanceOwnerPartyId = 501337;
+        OverrideServicesForThisTest = services =>
+        {
+            services.AddSingleton(
+                AppFilesMutationHook.ApplicationMetadata(appMetadata =>
+                    appMetadata.DataTypes.Single(dt => dt.Id == "default").ActionRequiredToRead = "secretRead"
+                )
+            );
+        };
+        HttpClient client = GetRootedClient(org, app);
+        string token = TestAuthentication.GetUserToken(userId: 1337, partyId: instanceOwnerPartyId);
+
+        var (createResponseParsed, _) = await InstancesControllerFixture.CreateInstanceSimplified(
+            org,
+            app,
+            instanceOwnerPartyId,
+            client,
+            token,
+            new Dictionary<string, string> { { "melding.name", "TestName" } }
+        );
+        var instanceId = createResponseParsed.Id;
+        var dataGuid = Assert.Single(createResponseParsed.Data).Id;
+
+        var readDataElementResponse = await client.GetAsync($"/{org}/{app}/instances/{instanceId}/data/{dataGuid}");
+        Assert.Equal(HttpStatusCode.OK, readDataElementResponse.StatusCode);
+        var readDataElementResponseParsed = JsonSerializer.Deserialize<Skjema>(
+            await readDataElementResponse.Content.ReadAsStringAsync()
+        )!;
+        Assert.Equal("Hello TestName", readDataElementResponseParsed.Melding!.CalculatedFixedValue);
+        TestData.DeleteInstanceAndData(org, app, instanceId);
+    }
+
     [Theory]
     [InlineData("en", "en")]
     [InlineData(null, "nn")]
@@ -534,6 +572,7 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
             app,
             configureServices: services =>
             {
+                services.AddTelemetrySink(additionalActivitySources: source => source.Name == "Microsoft.AspNetCore");
                 services.RemoveAll<IWorkflowEngineClient>();
                 services.AddSingleton<IWorkflowEngineClient>(
                     new RejectingWorkflowEngineClient(HttpStatusCode.TooManyRequests)
@@ -581,6 +620,7 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
         storedInstance.Status?.IsHardDeleted.Should().BeTrue();
 
         TestData.DeleteInstanceAndData(org, app, instanceId);
+        await AssertRejectedStartTelemetry("failed", ActivityStatusCode.Error);
     }
 
     [Fact]
@@ -594,6 +634,7 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
             app,
             configureServices: services =>
             {
+                services.AddTelemetrySink(additionalActivitySources: source => source.Name == "Microsoft.AspNetCore");
                 services.RemoveAll<IWorkflowEngineClient>();
                 services.AddSingleton<IWorkflowEngineClient>(
                     new RejectingWorkflowEngineClient(HttpStatusCode.Conflict)
@@ -637,6 +678,20 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
         storedInstance.Status?.IsHardDeleted.Should().NotBe(true);
 
         TestData.DeleteInstanceAndData(org, app, instanceId);
+        await AssertRejectedStartTelemetry("conflict", ActivityStatusCode.Unset);
+    }
+
+    private async Task AssertRejectedStartTelemetry(string outcome, ActivityStatusCode expectedStatus)
+    {
+        var snapshot = await GetTelemetrySnapshot(numberOfActivities: 1, numberOfMetrics: 0);
+        Assert.NotNull(snapshot.Activities);
+        var request = Assert.Single(snapshot.Activities, a => a.Kind == ActivityKind.Server);
+        var start = Assert.Single(snapshot.Activities, a => a.Name == "process.start");
+        Assert.Equal(outcome, Assert.Single(request.Tags, tag => tag.Key == "altinn.process.outcome").Value);
+        Assert.Equal(expectedStatus, request.Status);
+        Assert.Equal(expectedStatus, start.Status);
+        Assert.DoesNotContain(request.Tags, tag => tag.Key == "altinn.process.to.task.id");
+        Assert.DoesNotContain(start.Tags, tag => tag.Key == "altinn.process.to.task.id");
     }
 
     [Fact]
@@ -1052,13 +1107,11 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase
 
         var telemetrySnapshot = await GetTelemetrySnapshot(numberOfActivities: 1, numberOfMetrics: 0);
 
-        var activity = Assert.Single(
-            telemetrySnapshot.Activities!,
-            a => a.Name == "SerializationService.DeserializeXml"
-        );
-        var activityEvent = Assert.Single(activity.Events, e => e.Name == "exception");
-        var tag = Assert.Single(activityEvent.Tags, t => t.Key == "exception.type");
-        Assert.Equal("System.InvalidOperationException", tag.Value);
+        Assert.NotNull(telemetrySnapshot.Activities);
+        var activity = Assert.Single(telemetrySnapshot.Activities, a => a.Name == "serialization.deserialize_xml");
+        Assert.Equal(ActivityStatusCode.Unset, activity.Status);
+        Assert.Empty(activity.Events);
+        Assert.DoesNotContain(activity.Tags, t => t.Key == "error.type");
     }
 
     [Fact]
@@ -2573,7 +2626,6 @@ public class FilenameValidatorStub : IFileValidator
         {
             ValidationIssue error = new()
             {
-                Source = ValidationIssueSources.File,
                 Code = ValidationIssueCodes.DataElementCodes.InvalidFileNameFormat,
                 Severity = ValidationIssueSeverity.Error,
                 Description = $"Invalid filename: '{filename}' has a disallowed extension '{extension}'.",

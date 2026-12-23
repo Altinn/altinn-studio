@@ -592,6 +592,15 @@ sealed record FormsAppLibrary
         return false;
     }
 
+    /// <summary>The regular package ID for an Altinn.App package, including a pull request build.</summary>
+    public static string? FindBaseName(string? packageId) =>
+        FindName(packageId) switch
+        {
+            ApiPackageName + ExperimentalSuffix => ApiPackageName,
+            CorePackageName + ExperimentalSuffix => CorePackageName,
+            var name => name,
+        };
+
     /// <summary>
     /// Returns the name in <see cref="PackageNames"/> that a package ID is, in that casing, or <c>null</c> when the ID
     /// is not an Altinn.App package. NuGet compares package IDs without regard to case.

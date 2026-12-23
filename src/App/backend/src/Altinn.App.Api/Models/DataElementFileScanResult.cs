@@ -7,7 +7,7 @@ namespace Altinn.App.Api.Models;
 /// <summary>
 /// File scan result for an individual data element.
 /// </summary>
-public class DataElementFileScanResult
+internal class DataElementFileScanResult
 {
     /// <summary>
     /// Gets or sets the data element id

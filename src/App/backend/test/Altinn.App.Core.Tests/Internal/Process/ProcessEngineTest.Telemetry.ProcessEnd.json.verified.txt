@@ -1,7 +1,7 @@
 ﻿{
   Activities: [
     {
-      Name: Process.End,
+      Name: process.end,
       IdFormat: W3C,
       Tags: [
         {
@@ -11,7 +11,7 @@
       HasParent: true
     },
     {
-      Name: Process.GenerateChangeEvent,
+      Name: process.generate_change_event,
       IdFormat: W3C,
       Tags: [
         {
@@ -24,7 +24,7 @@
       HasParent: true
     },
     {
-      Name: Process.MoveToNext,
+      Name: process.move_to_next,
       IdFormat: W3C,
       Tags: [
         {
@@ -34,52 +34,20 @@
       HasParent: true
     },
     {
-      Name: Process.Next,
+      Name: process.next,
       IdFormat: W3C,
-      Status: Ok,
       Tags: [
         {
           altinn.instance.guid: Guid_1
-        }
-      ],
-      Events: [
+        },
         {
-          Name: change,
-          Timestamp: DateTimeOffset_1,
-          Tags: [
-            {},
-            {},
-            {},
-            {},
-            {}
-          ]
+          altinn.process.from.task.id: Task_2
+        },
+        {
+          altinn.process.from.task.type: confirmation
         }
       ],
       HasParent: false
-    },
-    {
-      Name: Process.Next,
-      IdFormat: W3C,
-      Status: Ok,
-      Tags: [
-        {
-          altinn.instance.guid: Guid_1
-        }
-      ],
-      Events: [
-        {
-          Name: change,
-          Timestamp: DateTimeOffset_2,
-          Tags: [
-            {},
-            {},
-            {},
-            {},
-            {}
-          ]
-        }
-      ],
-      HasParent: true
     }
   ]
 }

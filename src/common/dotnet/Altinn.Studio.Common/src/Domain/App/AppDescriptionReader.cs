@@ -468,7 +468,7 @@ sealed class AppDescriptionReader : IAppSourceReader
         }
 
         string file = path.FileName;
-        int dot = file.LastIndexOf('.');
+        int dot = file.LastIndexOf('.', StringComparison.Ordinal);
         return dot > 0 ? file.Substring(0, dot) : file;
     }
 
@@ -716,7 +716,7 @@ sealed class AppDescriptionReader : IAppSourceReader
                 return null;
             }
 
-            int slash = directory.LastIndexOf('/');
+            int slash = directory.LastIndexOf('/', StringComparison.Ordinal);
             directory = slash < 0 ? string.Empty : directory.Substring(0, slash);
         }
     }

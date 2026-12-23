@@ -307,9 +307,11 @@ internal sealed class TranslationService : ITranslationService
         catch (Exception e)
         {
             // Errors getting data from the data model should not break text resource rendering
-            _logger.LogError(
+            _logger.LogWarning(
                 e,
-                "Error getting value for text resource variable with dataSource '{DataSource}' and key '{Key}'. In text resource with id = {TextResourceId}",
+                "Error getting value for text resource variable with dataSource "
+                    + "'{altinn.text_resource.variable.data_source}' and key '{altinn.text_resource.variable.key}'. "
+                    + "In text resource with id = {altinn.text_resource.id}",
                 dataSource,
                 path,
                 textResourceId
@@ -337,7 +339,8 @@ internal sealed class TranslationService : ITranslationService
         {
             // TODO: Detect bigger cycles?
             _logger.LogWarning(
-                "Text resource variable with dataSource 'text' cannot reference itself. In text resource with id = {TextResourceId}",
+                "Text resource variable with dataSource 'text' cannot reference itself. In text resource with id = "
+                    + "{altinn.text_resource.id}",
                 textResourceId
             );
             return null;
@@ -350,7 +353,8 @@ internal sealed class TranslationService : ITranslationService
     private string? LogNotSupportedInContext(string textResourceId, string dataSource)
     {
         _logger.LogWarning(
-            "Text resource variable with dataSource '{DataSource}' is not supported in this context. In text resource with id = {TextResourceId}",
+            "Text resource variable with dataSource '{altinn.text_resource.variable.data_source}' is not supported in "
+                + "this context. In text resource with id = {altinn.text_resource.id}",
             dataSource,
             textResourceId
         );
@@ -360,7 +364,9 @@ internal sealed class TranslationService : ITranslationService
     private string? LogUnsupportedDataSource(string textResourceId, string dataSource)
     {
         _logger.LogWarning(
-            "Text resource variable with dataSource '{DataSource}' is not supported. Only 'dataModel.*', instanceContext, applicationSettings, text and customTextParameters is supported. In text resource with id = {TextResourceId}",
+            "Text resource variable with dataSource '{altinn.text_resource.variable.data_source}' is not supported. "
+                + "Only 'dataModel.*', instanceContext, applicationSettings, text and customTextParameters is "
+                + "supported. In text resource with id = {altinn.text_resource.id}",
             dataSource,
             textResourceId
         );

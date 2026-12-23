@@ -21,6 +21,20 @@ function setWorkflowStopAtRunId(stmts, workflow, runId) {
 
 function initDb(dbPath = DB_PATH) {
   const db = new DatabaseSync(dbPath);
+
+  // The database only caches what GitHub holds. One from before jobs had a finish time is emptied, so
+  // that the next sync reads every run again.
+  const jobColumns = db.prepare("SELECT name FROM pragma_table_info('jobs')").all();
+  if (jobColumns.length > 0 && !jobColumns.some((column) => column.name === 'completed_at')) {
+    db.exec(`
+      BEGIN;
+      DROP TABLE jobs;
+      DROP TABLE IF EXISTS sync_state;
+      DROP TABLE IF EXISTS run_attempts;
+      COMMIT;
+    `);
+  }
+
   db.exec(`
     CREATE TABLE IF NOT EXISTS jobs (
       job_id INTEGER PRIMARY KEY,
@@ -35,6 +49,9 @@ function initDb(dbPath = DB_PATH) {
       job_conclusion TEXT,
       run_created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
+      -- When the job itself finished. A run that waits for approval keeps its updated_at while its
+      -- jobs finish.
+      completed_at TEXT,
       can_approve INTEGER,
       pr_number INTEGER
     );
@@ -53,23 +70,6 @@ function initDb(dbPath = DB_PATH) {
       needs_jobs INTEGER NOT NULL
     );
   `);
-
-  // Migration for existing databases
-  try {
-    db.exec('ALTER TABLE jobs ADD COLUMN pr_number INTEGER');
-  } catch {
-    /* column already exists */
-  }
-
-  if (!db.prepare("SELECT 1 FROM pragma_table_info('run_attempts') WHERE name = 'needs_jobs'").get()) {
-    db.exec(`
-      BEGIN;
-      ALTER TABLE run_attempts ADD COLUMN needs_jobs INTEGER NOT NULL DEFAULT 0;
-      UPDATE run_attempts SET needs_jobs = 1
-      WHERE NOT EXISTS (SELECT 1 FROM jobs WHERE jobs.run_id = run_attempts.run_id);
-      COMMIT;
-    `);
-  }
 
   return prepareStatements(db);
 }
@@ -110,8 +110,8 @@ function latestPendingRunsQuery(statuses) {
 function prepareStatements(db) {
   return {
     upsertJob: db.prepare(`
-      INSERT INTO jobs (job_id, run_id, workflow, env, sha, full_sha, title, run_url, job_status, job_conclusion, run_created_at, updated_at, pr_number)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO jobs (job_id, run_id, workflow, env, sha, full_sha, title, run_url, job_status, job_conclusion, run_created_at, updated_at, completed_at, pr_number)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(job_id) DO UPDATE SET
         run_id = excluded.run_id,
         workflow = excluded.workflow,
@@ -124,6 +124,7 @@ function prepareStatements(db) {
         job_conclusion = excluded.job_conclusion,
         run_created_at = excluded.run_created_at,
         updated_at = excluded.updated_at,
+        completed_at = excluded.completed_at,
         pr_number = excluded.pr_number
       WHERE excluded.updated_at >= jobs.updated_at
     `),
@@ -138,14 +139,22 @@ function prepareStatements(db) {
       INSERT INTO sync_state (key, value) VALUES (?, ?)
       ON CONFLICT(key) DO UPDATE SET value = excluded.value
     `),
+    // What an environment runs is the deployment that finished there last. A late approval or a re-run
+    // can make that an older run than the newest one deployed there.
     getCurrent: db.prepare(`
-      SELECT sha, full_sha, title, run_url, run_id, job_status, job_conclusion, updated_at, pr_number
+      SELECT sha, full_sha, title, run_url, run_id, job_status, job_conclusion, updated_at, completed_at, pr_number
+      FROM jobs
+      WHERE workflow = ? AND env = ? AND job_status = 'completed' AND job_conclusion = 'success'
+      ORDER BY completed_at DESC, run_id DESC LIMIT 1
+    `),
+    getNewestDeployed: db.prepare(`
+      SELECT sha, full_sha, title, run_url, run_id, job_status, job_conclusion, updated_at, completed_at, pr_number
       FROM jobs
       WHERE workflow = ? AND env = ? AND job_status = 'completed' AND job_conclusion = 'success'
       ORDER BY run_id DESC LIMIT 1
     `),
     getNext: db.prepare(`
-      SELECT sha, full_sha, title, run_url, run_id, job_status, job_conclusion, updated_at, can_approve, pr_number
+      SELECT sha, full_sha, title, run_url, run_id, job_status, job_conclusion, updated_at, completed_at, can_approve, pr_number
       FROM jobs
       WHERE workflow = ? AND env = ?
         AND (

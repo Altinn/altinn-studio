@@ -120,9 +120,11 @@ internal class InternalPatchService
             int? actualVersion = dataAccessor.StorageVersions.ProcessStateVersion;
             if (actualVersion is null)
             {
+                var instanceIdentifier = new InstanceIdentifier(instance);
                 _logger.LogDebug(
-                    "Skipping expected process-state version admission check for instance {InstanceId} because the current version is unavailable",
-                    instance.Id
+                    "Skipping expected process-state version admission check for instance {altinn.instance.owner.party.id}/{altinn.instance.guid} because the current version is unavailable",
+                    instanceIdentifier.InstanceOwnerPartyId,
+                    instanceIdentifier.InstanceGuid
                 );
             }
             else if (expectedVersion != actualVersion.Value)
@@ -293,7 +295,7 @@ internal class InternalPatchService
                     // Don't run IDataProcessor on created or deleted data elements for backwards compatibility
                     continue;
                 }
-                using var processWriteActivity = _telemetry?.StartDataProcessWriteActivity(dataProcessor);
+                using var processWriteActivity = _telemetry?.StartDataProcessWriteActivity();
                 try
                 {
                     await dataProcessor.ProcessDataWrite(
@@ -315,7 +317,7 @@ internal class InternalPatchService
         var dataWriteProcessors = _appImplementationFactory.GetAll<IDataWriteProcessor>();
         foreach (var dataWriteProcessor in dataWriteProcessors)
         {
-            using var processWriteActivity = _telemetry?.StartDataProcessWriteActivity(dataWriteProcessor);
+            using var processWriteActivity = _telemetry?.StartDataProcessWriteActivity();
             try
             {
                 await dataWriteProcessor.ProcessDataWrite(dataMutator, taskId, changes, language);

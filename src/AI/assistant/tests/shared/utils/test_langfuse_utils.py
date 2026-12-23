@@ -15,38 +15,9 @@ from shared.utils import langfuse_utils
 from shared.utils.langfuse_utils import (
     _PropagatedAttributesProcessor,
     delete_score,
-    get_trace_developer,
     propagate_span_attributes,
 )
 from shared.utils.pii_masking import session_masker
-
-
-def _client_with_root(*rows):
-    client = MagicMock()
-    client.api.observations.get_many.return_value = SimpleNamespace(data=list(rows))
-    return client
-
-
-class TestGetTraceDeveloper:
-    def test_reads_the_developer_from_the_root_observation(self):
-        client = _client_with_root(SimpleNamespace(metadata={"developer": "ola"}))
-        with patch.object(langfuse_utils, "get_langfuse_client", return_value=client):
-            assert get_trace_developer("trace-1") == "ola"
-
-        kwargs = client.api.observations.get_many.call_args.kwargs
-        assert kwargs["trace_id"] == "trace-1"
-        assert kwargs["is_root_observation"] is True
-        assert "metadata" in kwargs["fields"].split(",")
-
-    def test_a_trace_without_a_root_observation_has_no_developer(self):
-        with patch.object(langfuse_utils, "get_langfuse_client", return_value=_client_with_root()):
-            assert get_trace_developer("trace-1") is None
-
-    def test_a_failed_lookup_has_no_developer(self):
-        client = MagicMock()
-        client.api.observations.get_many.side_effect = RuntimeError("unavailable")
-        with patch.object(langfuse_utils, "get_langfuse_client", return_value=client):
-            assert get_trace_developer("trace-1") is None
 
 
 class TestDeleteScore:

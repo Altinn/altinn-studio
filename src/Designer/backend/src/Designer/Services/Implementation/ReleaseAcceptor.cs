@@ -97,7 +97,7 @@ public sealed class ReleaseAcceptor : IReleaseAcceptor
             await using var tar = new TarReader(counted);
             int entries = 0;
             int read = 0;
-            while (await tar.GetNextEntryAsync(copyData: false, cancellationToken) is { } entry)
+            while (await NextEntry(tar, cancellationToken) is { } entry)
             {
                 if (++entries > MaxEntries)
                 {
@@ -215,6 +215,20 @@ public sealed class ReleaseAcceptor : IReleaseAcceptor
         return slash == app.Length && name.StartsWith(app, StringComparison.OrdinalIgnoreCase)
             ? name.Substring(slash + 1)
             : null;
+    }
+
+    // From .NET 11 the tar reader refuses a PAX or GNU header of more than 1 MiB before it reads one, and says so with
+    // an InvalidOperationException, which is an archive that cannot be read as any other.
+    private static async ValueTask<TarEntry?> NextEntry(TarReader tar, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await tar.GetNextEntryAsync(copyData: false, cancellationToken);
+        }
+        catch (InvalidOperationException e)
+        {
+            throw new InvalidDataException(e.Message, e);
+        }
     }
 
     private static async Task<byte[]> Content(TarEntry entry, CancellationToken cancellationToken)

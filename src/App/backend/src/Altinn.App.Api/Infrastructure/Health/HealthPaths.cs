@@ -1,7 +1,5 @@
-using Altinn.App.Api.Extensions;
 using Altinn.App.Core.Internal.ProvisionedSecrets;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
-using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 
@@ -78,23 +76,8 @@ internal static class HealthPaths
     /// <param name="app">The app.</param>
     internal static void UseProbes(IApplicationBuilder app)
     {
-        // Probes are not traffic: the trace instrumentation leaves them out, and this keeps them out of the request
-        // metrics, whatever middleware the app adds.
-        app.Use(
-            (context, next) =>
-            {
-                if (ServiceCollectionExtensions.IsProbe(context.Request))
-                {
-                    var metrics = context.Features.Get<IHttpMetricsTagsFeature>();
-                    if (metrics is not null)
-                    {
-                        metrics.MetricsDisabled = true;
-                    }
-                }
-
-                return next(context);
-            }
-        );
+        // Probes are not traffic: the shared telemetry setup, whose middleware runs before this, keeps them out of
+        // traces and request metrics.
         app.UseHealthChecks(Startup, Runs(check => check.Tags.Contains(StartupTag)));
         app.UseHealthChecks(
             Ready,

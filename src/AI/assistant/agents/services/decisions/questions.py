@@ -1,9 +1,9 @@
-"""What the decision model is asked about each request. The model reads the context, then answers each
-question with the probability that it holds."""
+"""The questions about each request, which the decision model answers with a probability."""
 
 CONTEXT = (
     "You judge one request to Studio Assistant, an AI agent that develops Altinn apps by editing files in "
-    "one app repository. A developer reviews the agent's session branch before it is merged.\n\n"
+    "one app repository. The changes go into the developer's working copy, and the developer reviews them "
+    "before committing them.\n\n"
     "The developer's own files are the layouts, data models, texts, the BPMN process, options, the "
     "authorization policy and the app's code. Changing any of them is routine. So is what the app does when "
     "it runs, such as calling external APIs, getting Maskinporten tokens as the app's own service owner, or "
