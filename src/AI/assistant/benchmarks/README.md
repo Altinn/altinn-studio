@@ -35,7 +35,7 @@ the goal.
 The rubric in `expectedOutput` holds what the goal asks for: field titles, values and rights. A check finds a field
 by its title, so two runs can use different IDs and paths. [app_checks.py](app_checks.py) gives one score for each
 skill. A score is the share of its checks that pass, and its comment names each check that fails.
-[app_model.py](app_model.py) knows where v8 and v9 keep each part, as the skills' version files say. The structural
+[app_model.py](app_model.py) knows where v8 and v9 keep each part, as the skills say. The structural
 scores in [evaluators.py](evaluators.py), such as the page count, come with the skill scores. A build that saves no
 changes gets `bench_built` 0, with what the assistant said in its comment, and no other scores.
 

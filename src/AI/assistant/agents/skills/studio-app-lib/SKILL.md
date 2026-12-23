@@ -3,120 +3,48 @@ name: studio-app-lib
 description: "Custom C# in an Altinn app through the Altinn.App.Core interfaces: which one to implement for instantiation, data processing, validation, options, actions, gateways, signing, payment, process tasks and hooks, and how to register it."
 ---
 
-## App version
-
-The major version of the `Altinn.App.Api` package (or `Altinn.App.Api.Experimental`) in `App/App.csproj` is the
-app's version. Before you change
-anything, read [references/v8.md](references/v8.md) for a v8 app or [references/v9.md](references/v9.md) for a v9 app.
+Put the class in `App/logic/` and register it in `RegisterCustomAppServices` in `App/Program.cs`, such as
+`services.AddTransient<IDataWriteProcessor, MyProcessor>();`. The app never runs a class that is not registered, and for
+most interfaces nothing warns about it.
 
 ## Choose the interface
 
-The interfaces below are in `Altinn.App.Core`. `Altinn.App.Api` hosts the app and has none for apps to implement.
-The names are the same in v8 and v9, in the namespace `Altinn.App.Core.Features` unless the row says otherwise.
-Process hooks and service tasks differ between the versions, so the version file has them.
-
-| Job | Interface | Connects through |
+| Job | Interface | Runs for |
 | --- | --- | --- |
-| Set data when the app creates an instance | `IInstantiationProcessor` | Runs for every new instance |
-| Decide whether the user may create an instance | `IInstantiationValidator` | Runs for every new instance |
-| Change data when the user saves | `IDataWriteProcessor` | Gets the task ID and the changed data elements |
-| Change data when the app reads it, before the user sees it | `IDataProcessor` (`ProcessDataRead`) | Runs for every form data read |
-| Validate the form data of one data type | `IFormDataValidator` | `DataType`: a data type ID in `applicationmetadata.json` |
-| Validate data elements of one type, such as attachments | `IDataElementValidator` | `DataType` |
-| Validate a task before it ends | `ITaskValidator` | `TaskId`: a task ID in `process.bpmn` |
-| Validate across data types | `IValidator` | `TaskId`, or `*` for every task |
-| Read facts from an uploaded file, such as its real file type | File analyzer, named in the version file | `Id`: listed in the data type's `enabledFileAnalysers` |
-| Accept or reject an uploaded file from those facts | `IFileValidator` (`.Validation`) | `Id`: listed in the data type's `enabledFileValidators` |
-| Options computed in code | `IAppOptionsProvider` | `Id`: the component's `optionsId` |
-| Options that depend on the instance | `IInstanceAppOptionsProvider` | `Id`, and `"secure": true` on the component |
-| Rows for the List component | `IDataListProvider`, `IInstanceDataListProvider` | `Id`: the component's `dataListId` |
-| Server action that a button runs | `IUserAction` | `Id`: the action on the task, in the policy and on the CustomButton |
-| A rule for an action beyond the policy | `IUserActionAuthorizer` | The action and task given when you register it |
-| Choose the flow out of an exclusive gateway | `IProcessExclusiveGateway` | `GatewayId`: the gateway's ID in `process.bpmn` |
-| Decide at runtime who signs | `ISigneeProvider` (`.Signing`) | `Id`: `<altinn:signeeProviderId>` on the signing task |
-| Compute what the user pays | `IOrderDetailsCalculator` (`.Payment`) | One per app, used by every payment task |
-| Use another payment provider than Nets Easy | `IPaymentProcessor` (`.Payment.Processors`) | `PaymentProcessorId`: the ID the order details name |
-| A task type of your own that users complete | `IProcessTask` (`Altinn.App.Core.Internal.Process.ProcessTasks`) | `Type`: `<altinn:taskType>` on a `bpmn:task` |
-| Work the app does on its own in the process | `IServiceTask`, in the namespace the version file names | `Type`: `<altinn:taskType>` on a `bpmn:serviceTask` |
-| Run code when a task starts, ends or is abandoned, or when the process ends | process hooks | See the version file |
+| Set data in a new instance | `IInstantiationProcessor` | every new form data element, also a new subform entry, so check the type of the data |
+| Refuse a new instance | `IInstantiationValidator` | every new instance |
+| Change data when the user saves | `IDataWriteProcessor` | every save |
+| Validate form data or attachments | `IFormDataValidator`, `IDataElementValidator` | `DataType` |
+| Validate a task, or across data types | `ITaskValidator`, `IValidator` | `TaskId` |
+| Options from code | `IAppOptionsProvider`, `IInstanceAppOptionsProvider` | `Id` is the `optionsId` |
+| Rows for `List` | `IDataListProvider`, `IInstanceDataListProvider` | `Id` is the `dataListId` |
+| Server action of a button | `IUserAction` | `Id` is the action in the task, the policy and the button |
+| Choose the way out of a gateway | `IProcessExclusiveGateway` | `GatewayId`, if no flow of the gateway has a condition |
+| Decide who signs | `ISigneeProvider` | `Id` is the `signeeProviderId` |
+| Compute a payment | `IOrderDetailsCalculator` | every payment task |
+| Work without a user in the process | `IServiceTask` | `Type` is the `taskType` |
+| Show data from another system | `IExternalApiClient` | `Id` in the `externalApi` expression |
+| Run code when a task starts or ends, or the process ends | v8: `IProcessTaskStart`, `IProcessTaskEnd`, `IProcessEnd`. v9: `IOnTaskStartingHandler`, `IOnTaskEndingHandler`, `IOnProcessEndedHandler` | v8: every task, so check the task ID. v9: the tasks in `ShouldRunForTask`, and the end of the process |
 
-Some of these connections have rules of their own:
+- Read the signature on the docs page of the interface, for the app's version. In v8 many methods end in `Async`. In v9
+  they do not. On a computer with the app's NuGet packages, `Altinn.App.Core.xml` in the package has every signature.
+- v8: `IProcessExclusiveGateway` has two `FilterAsync` methods. The build asks only for the old one, but write both. Put
+  the logic in `(List<SequenceFlow>, Instance, IInstanceDataAccessor, ProcessGatewayInformation)`, and let the other one
+  throw.
+- v8: `IProcessEnd` has `Task End(Instance instance, List<InstanceEvent>? events)`.
+- v9 runs hooks and service tasks again when they fail, so a second run must do no harm.
+- Do not use `IPageOrder`, `IPdfFormatter` or `IInstanceValidator`, also when a v8 page recommends them. Hide pages with
+  an expression.
+- v8: `IServiceTask` needs `Altinn.App.Core` 8.9.0, `CustomTextParameters` 8.7.0, `ISigneeProvider` and `IProcessEnd`
+  8.6.0, and `IDataWriteProcessor` and `IValidator` 8.5.0.
 
-- An `IProcessExclusiveGateway` runs only when none of the gateway's outgoing flows has a condition. With a condition
-  on any flow, the app evaluates the conditions instead. The `studio-process` skill covers gateways.
-- A server action needs the action on the task in `process.bpmn` (the `studio-process` skill) and a policy rule that
-  gives it (the `studio-policy` skill). The button is a CustomButton with an action of type `ServerAction` (the
-  `studio-layouts` skill).
-- Users move the process on from an `IProcessTask` of your own only with a policy action named after its `Type`.
-  Service tasks differ between the versions.
-- `IInstanceValidator` is obsolete in both versions. Use the validators in the table.
-- When a user uploads a file to a data type, the app runs the analyzers that the data type's `enabledFileAnalysers` in
-  `applicationmetadata.json` names, then the validators in its `enabledFileValidators`, which get the analyzers'
-  results. The `Altinn.FileAnalyzers` package has a ready-made check of the real file type, registered with
-  `AddMimeTypeValidation()`. Use its 8.x release in a v8 app and its 9.x release in a v9 app.
+## Docs
 
-## Text in messages from C#
-
-`ValidationIssue` and `InstantiationValidationResult` take a text key in `CustomTextKey` and the values for its
-variables in `CustomTextParameters`. The `studio-validation` skill and the C# validation page in the version file
-show the text resource that goes with them. `CustomTextParams`, a list, is obsolete, and the app frontend ignores it.
-
-## Register the implementation
-
-The templates for both versions have `RegisterCustomAppServices` at the top of `App/Program.cs`. Add one line per
-interface the class implements:
-
-```csharp
-void RegisterCustomAppServices(IServiceCollection services, IConfiguration config, IWebHostEnvironment env)
-{
-    services.AddTransient<IDataWriteProcessor, MyDataWriteProcessor>();
-    services.AddTransient<IServiceTask, MyServiceTask>();
-}
-```
-
-- The app does not find classes by itself. A class you do not register never runs, and the build does not warn.
-- Register under the interface the table names. A service task is registered as `IServiceTask`, not `IProcessTask`.
-- Register as transient, as the docs do. Inject what the class needs through its constructor, such as
-  `IAppMetadata`, `IAppResources` or `IDataClient`.
-- `IUserActionAuthorizer` is the exception. Register it with one of the `AddTransientUserActionAuthorizerFor...`
-  methods, which take the action and task it applies to.
-- Altinn.Codelists, eFormidling, Fiks Arkiv and Maskinporten have their own registration methods. Their skills
-  cover them.
-- Leave the code below the comment `Unless you are sure what you are doing` as it is. The one exception is
-  `builder.AddAzureKeyVaultAsConfigProvider()` for secrets, which goes there. The `studio-app-settings` skill
-  says where.
-- Add a `using` for the interface's namespace, unless `App/App.csproj` already has a `<Using>` for it.
-- Put the classes under `App/logic/`, as the docs and test apps do.
-
-## Get the exact signature
-
-Members change between versions, and some changed within v8. Hand-written copies, in the docs or in earlier answers,
-go stale. Read the signature from the package version that `App/App.csproj` references:
-
-- The package ships XML docs next to the assembly. Once NuGet has fetched the package, they are in its packages
-  folder, by default `~/.nuget/packages/altinn.app.core/<version>/lib/<framework>/Altinn.App.Core.xml`. Search it
-  for `T:` and the interface name, then for `M:` and the interface name for its members.
-- In an IDE, go to the interface's definition.
-- The source at the release tag, linked in the version file.
-
-Implement the members without a default body. Several interfaces have members with defaults, such as
-`ValidationSource` or `NoIncrementalValidation`. Override those only when you need another value. A class that
-misses one does not compile.
-
-## When another skill owns the topic
-
-- Prefill in code, and checking prefill from query parameters: the `studio-prefill` skill.
-- Hiding and validation that an expression can do without C#: the `studio-expressions` skill. Which
-  validation mechanism to use, and where a C# validator's messages show: the `studio-validation` skill.
-- Option lists and how a component uses them: the `studio-code-lists` skill.
-- Signing and payment end to end: the `studio-signing` and `studio-payment` skills.
-- eFormidling, Fiks Arkiv and external APIs (`IExternalApiClient`): the `studio-integrations` skill.
-
-## Before you finish
-
-- `RegisterCustomAppServices` registers each new class under every interface it implements.
-- Every ID in the class matches the file that names it, character for character: `DataType`, `TaskId`, `Id`,
-  `GatewayId` and `Type`.
-- The policy gives every action and task type the code depends on.
-- Each class implements every member without a default body, with the signature from the package version the app
-  references. No class implements an obsolete interface, such as `IInstanceValidator`, or calls an obsolete member.
+- v8: [validators](https://docs.altinn.studio/nb/altinn-studio/v8/reference/logic/validation/csharp/),
+  [data processing](https://docs.altinn.studio/nb/altinn-studio/v9/develop-a-service/data/dataprocessing/) (the v9 page,
+  because `IDataWriteProcessor` is the same and the v8 page shows an old interface),
+  [server actions](https://docs.altinn.studio/nb/altinn-studio/v8/reference/ux/components/custombutton/),
+  [hooks](https://docs.altinn.studio/nb/altinn-studio/v8/reference/configuration/process/pre-post-hooks/),
+  [service tasks](https://docs.altinn.studio/nb/altinn-studio/v8/guides/development/service-tasks/custom/)
+- v9:
+  [every interface, with a link to its page](https://docs.altinn.studio/nb/altinn-studio/v9/develop-a-service/reference/extension-points/)
