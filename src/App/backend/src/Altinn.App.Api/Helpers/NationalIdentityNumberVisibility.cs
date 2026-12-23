@@ -31,25 +31,23 @@ internal sealed class NationalIdentityNumberVisibility
     }
 
     /// <summary>
-    /// <p>Whether the full number is visible: for everyone when the app sets
-    /// <see cref="Application.ShowFullNationalIdentityNumber"/>, and otherwise only for the app's own service owner and
-    /// the app itself.</p>
-    /// <p>A PDF render often calls with the service owner's token, so there the setting decides alone, and the PDF
-    /// shows the number as the instance owner sees it.</p>
+    /// Whether the full number is visible in the response to the current request. The first rule that applies decides.
     /// </summary>
     public bool IsFullNumberVisible()
     {
+        // 1: The app shows the full number to everyone, in PDFs too
         if (_appMetadata.ApplicationMetadata.ShowFullNationalIdentityNumber is true)
         {
             return true;
         }
 
+        // 2: Otherwise a PDF is always masked: the token belongs to whoever renders it, not to those who will read it
         if (_httpContextAccessor.HttpContext?.IsPdfRender() is true)
         {
             return false;
         }
 
-        // A service owner token may belong to another organization than the one that owns the app
+        // 3: Otherwise only the app itself and its own service owner see the full number, not other service owners
         return _authenticationContext.Current switch
         {
             Authenticated.App => true,
