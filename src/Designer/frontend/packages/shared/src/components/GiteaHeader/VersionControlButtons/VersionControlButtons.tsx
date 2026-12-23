@@ -31,7 +31,8 @@ export const VersionControlButtons = ({
     >
       <div className={classes.headerStyling}>
         <FetchChangesPopover />
-        <ShareChangesButton />
+        {/* The key keeps the description of the changes from following the user to another repository. */}
+        <ShareChangesButton key={`${owner}/${repoName}`} />
         <BranchDropdown />
       </div>
     </VersionControlButtonsContextProvider>

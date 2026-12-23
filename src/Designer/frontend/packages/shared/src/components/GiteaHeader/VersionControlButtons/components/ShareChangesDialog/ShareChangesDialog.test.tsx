@@ -104,6 +104,15 @@ describe('ShareChangesDialog', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it('lets a click outside the dialog close it', async () => {
+    renderShareChangesDialog();
+    await findDescriptionField();
+
+    expect(
+      screen.getByRole('dialog', { name: textMock('sync_header.changes_to_share') }),
+    ).toHaveAttribute('closedby', 'any');
+  });
+
   it('closes when merge conflict mode becomes active', async () => {
     const user = userEvent.setup();
     const onClose = vi.fn();
