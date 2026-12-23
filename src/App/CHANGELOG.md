@@ -12,7 +12,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Fixed
 
-- After going from one instance to another without reloading the page, the app shows the owner of the instance that is open, and saves and uploads update that instance, not the first one. ([#22766](https://github.com/Altinn/altinn-studio/pull/22766))
+- After going from one instance to another without reloading the page, the app shows the owner and the latest changes of the instance that is open, not of the first one. Only what the page showed was wrong, not what was saved. ([#22766](https://github.com/Altinn/altinn-studio/pull/22766))
 
 ## [9.0.0-preview.20] - 2026-12-22
 
