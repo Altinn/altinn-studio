@@ -4,6 +4,8 @@ using Altinn.Studio.Common.Domain.App;
 
 namespace Altinn.Studio.Cli.Upgrade.V8ToV9;
 
+internal sealed record PdfTaskPlan(string TaskId, string PdfDataTypeId);
+
 /// <summary>
 /// Replaces the deprecated v8 <c>enablePdfCreation</c> flag with explicit <c>pdf</c> service tasks in
 /// <c>process.bpmn</c>, gives tasks with a custom PDF layout (<c>pages.pdfLayoutName</c>) a layout set of their own
@@ -115,8 +117,9 @@ internal sealed class PdfServiceTasks : IMigration
                 var rewrite = PdfProcessPlanner.InsertPdfServiceTasks(
                     processFile,
                     graph,
-                    [.. tasks.Where(t => !blockedTasks.Contains(t.TaskId))],
-                    pdfTaskUis.Keys.ToHashSet(StringComparer.Ordinal)
+                    [.. tasks.Where(t => !blockedTasks.Contains(t.TaskId)).Select(t => t.TaskId)],
+                    pdfTaskUis.Keys.ToHashSet(StringComparer.Ordinal),
+                    ServiceTaskGatewayPinning.ReportUnreadableSettingsOnce(run, uiIndex.FindModelForTask)
                 );
 
                 PdfUiPlanner.WritePlannedFolders(run, uiFiles, rewrite.InsertedTasks, pdfTaskUis, uiIndex);
@@ -246,7 +249,7 @@ internal sealed class PdfServiceTasks : IMigration
             _ = writer.RemoveEnablePdfCreation(entry);
     }
 
-    private static (List<(string TaskId, string DataTypeId)> Tasks, Dictionary<string, Finding> Uncertain) PlanPdfTasks(
+    private static (List<PdfTaskPlan> Tasks, Dictionary<string, Finding> Uncertain) PlanPdfTasks(
         MigrationRun run,
         AppPath metadataPath,
         ValueList<TaskRequiringPdf> tasksRequiringPdf,
@@ -254,7 +257,7 @@ internal sealed class PdfServiceTasks : IMigration
         PdfUiIndex uiIndex
     )
     {
-        var tasks = new List<(string TaskId, string DataTypeId)>();
+        var tasks = new List<PdfTaskPlan>();
         var uncertain = new Dictionary<string, Finding>(StringComparer.Ordinal);
 
         foreach (var task in tasksRequiringPdf)
@@ -295,10 +298,10 @@ internal sealed class PdfServiceTasks : IMigration
                 );
             }
 
-            var gatewayDataType =
-                uiIndex.FindDataTypeForTask(task.TaskId)
+            var pdfDataType =
+                uiIndex.FindModelForTask(task.TaskId).DataTypeId
                 ?? creations.First(c => c.Creation != DataElementCreation.None).Id;
-            tasks.Add((task.TaskId, gatewayDataType));
+            tasks.Add(new PdfTaskPlan(task.TaskId, pdfDataType));
         }
 
         return (tasks, uncertain);

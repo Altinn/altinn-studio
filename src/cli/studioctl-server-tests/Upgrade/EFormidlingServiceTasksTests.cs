@@ -343,7 +343,7 @@ public sealed class EFormidlingServiceTasksTests
     }
 
     [Fact]
-    public async Task LegacyPdfTaskOnTheSignBranch_EFormidlingFollowsIt()
+    public async Task LegacyPdfTaskOnTheSignBranch_EFormidlingFollowsItAndPreservesItsModel()
     {
         var app = TestApp
             .Empty()
@@ -354,6 +354,7 @@ public sealed class EFormidlingServiceTasksTests
                     Task("Task_1", "signing"),
                     Gateway("Gateway_1"),
                     ServiceTask("PdfTask_Task_1", "pdf"),
+                    Gateway("AfterPdf"),
                     EndEvent("EndEvent_1"),
                     StartEvent("StartEvent_1"),
                     Flow("Flow_start", "StartEvent_1", "Task_1"),
@@ -370,10 +371,13 @@ public sealed class EFormidlingServiceTasksTests
                         "StartEvent_1",
                         """["equals",["gatewayAction"],"reject"]"""
                     ),
-                    Flow("Flow_end", "PdfTask_Task_1", "EndEvent_1")
+                    Flow("Flow_end", "PdfTask_Task_1", "AfterPdf"),
+                    ConditionalFlow("Check", "AfterPdf", "EndEvent_1", """["dataModel","done"]""")
                 )
             )
-            .WithFile(Settings, GateJson(enabled: true));
+            .WithFile(Settings, GateJson(enabled: true))
+            .WithFile("App/ui/Task_1/Settings.json", """{"defaultDataType":"original"}""")
+            .WithFile("App/ui/PdfTask_Task_1/Settings.json", """{"defaultDataType":"receipt"}""");
 
         var run = await UpgradeRun.Of(app, new EFormidlingServiceTasks());
         var process = ProcessOf(run);
@@ -383,9 +387,11 @@ public sealed class EFormidlingServiceTasksTests
         Assert.Equal("StartEvent_1", ElementById(process, "Flow_reject")?.Attribute("targetRef")?.Value);
         Assert.Equal("EFormidlingTask_Task_1", ElementById(process, "Flow_end")?.Attribute("targetRef")?.Value);
         Assert.Equal(
-            "EndEvent_1",
-            ElementById(process, "Flow_EFormidlingTask_Task_1_to_EndEvent_1")?.Attribute("targetRef")?.Value
+            "AfterPdf",
+            ElementById(process, "Flow_EFormidlingTask_Task_1_to_AfterPdf")?.Attribute("targetRef")?.Value
         );
+        var gateway = RequireById(process, "AfterPdf");
+        Assert.Equal("receipt", gateway.Descendants().Single(e => e.Name.LocalName == "connectedDataTypeId").Value);
     }
 
     [Fact]
@@ -786,8 +792,8 @@ public sealed class EFormidlingServiceTasksTests
     [InlineData("""{ "DefaultDataType": "second" }""", null)]
     [InlineData(null, """{ "sets": [{ "id": "form", "dataType": "second", "tasks": ["Task_1"] }] }""")]
     [InlineData(
-        """{ "defaultDataType": "second" }""",
-        """{ "sets": [{ "id": "form", "dataType": "first", "tasks": ["Task_1"] }] }"""
+        """{ "defaultDataType": "first" }""",
+        """{ "sets": [{ "id": "form", "dataType": "second", "tasks": ["Task_1"] }] }"""
     )]
     [InlineData("{}", """{ "sets": [{ "id": "form", "dataType": "second", "tasks": ["Task_1"] }] }""")]
     [InlineData(
@@ -806,7 +812,7 @@ public sealed class EFormidlingServiceTasksTests
 
         Assert.Equal("second", PinnedDataType(run));
         var warning = Assert.Single(run.Step(Id).Findings, f => f.Code == "eformidling.pinnedGatewayModel");
-        Assert.Contains("the data model of the task's UI settings", warning.Message, StringComparison.Ordinal);
+        Assert.Contains("now has <altinn:connectedDataTypeId>second", warning.Message, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -823,29 +829,77 @@ public sealed class EFormidlingServiceTasksTests
         Assert.Equal(file, Assert.Single(unreadable.Evidence).Path.Value);
     }
 
-    [Fact]
-    public async Task Gateway_ReportsAmbiguousTaskSettingsWithoutChoosingABinding()
+    [Theory]
+    [InlineData("{}", "second")]
+    [InlineData("""{"defaultDataType":"first","DefaultDataType":"second"}""", null)]
+    public async Task SharedGateways_UseTheOtherTasksModelOnlyWhenTheSourceModelIsAbsent(
+        string settings,
+        string? expected
+    )
     {
+        const string path = "App/ui/Task_1/Settings.json";
         var app = AppWithGatewayAfterTask1("first", "second")
-            .WithFile("App/ui/Task_1/Settings.json", """{ "defaultDataType": "first", "DefaultDataType": "second" }""");
+            .WithFile(
+                ProcessPath,
+                Process(
+                    Task("Task_1", "data"),
+                    Task("Task_2", "data"),
+                    Gateway("Gateway_1"),
+                    Gateway("Gateway_2"),
+                    EndEvent("End"),
+                    Flow("F1", "Task_1", "Gateway_1"),
+                    Flow("F2", "Task_2", "Gateway_1"),
+                    ConditionalFlow("F3", "Gateway_1", "Gateway_2", """["dataModel","a"]"""),
+                    ConditionalFlow("F4", "Gateway_2", "End", """["dataModel","b"]""")
+                )
+            )
+            .WithFile(path, settings)
+            .WithFile("App/ui/Task_2/Settings.json", """{"defaultDataType":"second"}""");
 
         var run = await UpgradeRun.Of(app, new EFormidlingServiceTasks());
 
-        Assert.Null(PinnedDataType(run));
-        Assert.Contains(run.Step(Id).Findings, f => f.Code == "process.unreadableModelSettings");
-        Assert.Contains(run.Step(Id).Findings, f => f.Code == "eformidling.unknownGatewayModel");
+        var process = ProcessOf(run);
+        foreach (var gateway in new[] { "Gateway_1", "Gateway_2" })
+        {
+            var binding = RequireById(process, gateway)
+                .Descendants()
+                .SingleOrDefault(e => e.Name.LocalName == "connectedDataTypeId");
+            Assert.Equal(expected, binding?.Value);
+        }
+
+        var findings = run.Step(Id).Findings;
+        if (expected is null)
+        {
+            var warning = Assert.Single(findings, f => f.Code == "process.unreadableModelSettings");
+            Assert.Equal(path, Assert.Single(warning.Evidence).Path.Value);
+            Assert.Contains(findings, f => f.Code == "eformidling.unknownGatewayModel");
+        }
+        else
+        {
+            Assert.Contains(
+                findings,
+                f =>
+                    f.Code == "eformidling.pinnedGatewayModel"
+                    && f.Message.Contains("no UI model for [Task_1]", StringComparison.Ordinal)
+            );
+        }
     }
 
-    [Fact]
-    public async Task Gateway_WithNoDataModelInTheTasksUiSettings_IsLeftToTheDeveloper()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("""{"sets":[{"id":"form","tasks":["Task_1"]}]}""")]
+    public async Task Gateway_WithNoDataModelInTheTasksUiSettings_IsLeftToTheDeveloper(string? layoutSets)
     {
         var app = AppWithGatewayAfterTask1("first", "second");
+        if (layoutSets is not null)
+            app = app.WithFile(AppPaths.LayoutSets, layoutSets)
+                .WithFile("App/ui/Task_1/Settings.json", """{"defaultDataType":"first"}""");
 
         var run = await UpgradeRun.Of(app, new EFormidlingServiceTasks());
 
         Assert.Null(PinnedDataType(run));
         var warning = Assert.Single(run.Step(Id).Findings, f => f.Code == "eformidling.unknownGatewayModel");
-        Assert.Contains("so nothing was pinned", warning.Message, StringComparison.Ordinal);
+        Assert.Contains("can fail", warning.Message, StringComparison.Ordinal);
     }
 
     [Fact]

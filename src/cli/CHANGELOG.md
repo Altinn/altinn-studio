@@ -39,6 +39,10 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 - `studioctl app upgrade` no longer warns "No instances of MSBuild could be detected" when the .NET 11 SDK is the only one installed. It compiles the app again, so the C# migrations leave less for you to check. ([#22702](https://github.com/Altinn/altinn-studio/pull/22702))
 
+### Fixed
+
+- `studioctl app upgrade v9` preserves the UI data model for gateway conditions when adding PDF or eFormidling tasks. Check the paths listed in warnings, especially when incoming tasks use different models or lack one. ([#21572](https://github.com/Altinn/altinn-studio/pull/21572))
+
 ## [0.1.0-preview.37] - 2026-12-18
 
 ### Added
