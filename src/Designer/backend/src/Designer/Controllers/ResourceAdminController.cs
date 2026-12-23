@@ -1134,9 +1134,4 @@ public class ResourceAdminController : ControllerBase
         }
         return new ResourceVersionInfo() { Environment = env, Version = version };
     }
-
-    private string GetRepositoryName(string org)
-    {
-        return string.Format("{0}-resources", org);
-    }
 }

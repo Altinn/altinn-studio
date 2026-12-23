@@ -5,6 +5,7 @@ using System.IO.Compression;
 using System.Linq;
 using System.Net;
 using System.Threading.Tasks;
+using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 using Altinn.Studio.Designer.Clients.Interfaces;
 using Altinn.Studio.Designer.Configuration;
@@ -190,11 +191,11 @@ public class RepositoryController : ControllerBase
         string? targetOrg
     )
     {
-        if (!string.IsNullOrWhiteSpace(targetOrg) && !AltinnRegexes.AltinnOrganizationNameRegex().IsMatch(targetOrg))
+        if (!string.IsNullOrWhiteSpace(targetOrg) && !Guard.IsValidOrganization(targetOrg))
         {
             return (false, BadRequest($"{targetOrg} is not a valid name for an organization."));
         }
-        if (!AppName.TryParse(targetRepository, out _))
+        if (!IsNameForNewApp(targetOrg ?? org, targetRepository))
         {
             return (false, BadRequest($"{targetRepository} is an invalid repository name."));
         }
@@ -221,6 +222,11 @@ public class RepositoryController : ControllerBase
         return (true, null);
     }
 
+    // The owner may be a user, whose apps have no AppIdentifier, so the name and the kind are checked instead.
+    private static bool IsNameForNewApp(string owner, string? repository) =>
+        AppName.TryParse(repository, out AppName app)
+        && RepositoryIdentifier.KindOf(owner, app.Value) == RepositoryKind.App;
+
     /// <summary>
     /// List all repos for an organization
     /// </summary>
@@ -244,7 +250,7 @@ public class RepositoryController : ControllerBase
     [Route("create-app")]
     public async Task<ActionResult<RepositoryModel>> CreateApp([FromBody] CreateAppRequest request)
     {
-        if (!AppName.TryParse(request.Repository, out _))
+        if (!IsNameForNewApp(request.Org, request.Repository))
         {
             return BadRequest($"{request.Repository} is an invalid repository name.");
         }

@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Designer.Enums;
 using Altinn.Studio.Designer.Factories;
 using Altinn.Studio.Designer.Infrastructure.GitRepository;
@@ -95,16 +96,16 @@ public class AltinnGitRepositoryTests
         );
     }
 
-    [Fact]
-    public async Task RepositoryType_SettingsExists_ShouldUseThat()
+    [Theory]
+    [InlineData("ttd-datamodels", RepositoryKind.DataModels)]
+    [InlineData("hvem-er-hvem", RepositoryKind.App)]
+    public void Kind_IsDecidedByTheName(string repository, RepositoryKind kind)
     {
-        var altinnGitRepository = GetTestRepository("ttd", "ttd-datamodels", "testUser");
-
-        Assert.Equal(AltinnRepositoryType.Datamodels, await altinnGitRepository.GetRepositoryType());
+        Assert.Equal(kind, GetTestRepository("ttd", repository, "testUser").Kind);
     }
 
     [Fact]
-    public async Task RepositoryType_SettingsDontExists_ShouldUseAppAsDefault()
+    public async Task GetAltinnStudioSettings_WithoutSettings_CreatesThemForAnApp()
     {
         var org = "ttd";
         var sourceRepository = "hvem-er-hvem";
@@ -116,29 +117,8 @@ public class AltinnGitRepositoryTests
         try
         {
             var altinnGitRepository = GetTestRepository(org, targetRepository, developer);
-            Assert.Equal(AltinnRepositoryType.App, await altinnGitRepository.GetRepositoryType());
+            Assert.Equal(AltinnRepositoryType.App, (await altinnGitRepository.GetAltinnStudioSettings()).RepoType);
             Assert.True(altinnGitRepository.FileExistsByRelativePath(Path.Combine(".altinnstudio", "settings.json")));
-        }
-        finally
-        {
-            TestDataHelper.DeleteAppRepository(org, targetRepository, developer);
-        }
-    }
-
-    [Fact]
-    public async Task RepositoryType_SettingsDontExistAndNameOnlyEndsWithDatamodels_ShouldUseApp()
-    {
-        var org = "ttd";
-        var sourceRepository = "hvem-er-hvem";
-        var developer = "testUser";
-        var targetRepository = TestDataHelper.GenerateTestRepoName("-datamodels");
-
-        await TestDataHelper.CopyRepositoryForTest(org, sourceRepository, developer, targetRepository);
-
-        try
-        {
-            var altinnGitRepository = GetTestRepository(org, targetRepository, developer);
-            Assert.Equal(AltinnRepositoryType.App, await altinnGitRepository.GetRepositoryType());
         }
         finally
         {

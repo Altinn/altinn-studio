@@ -62,7 +62,6 @@ export enum RepositoryType {
   DataModels = 'DataModels',
   Resources = 'Resources',
   OrgLibrary = 'OrgLibrary',
-  Unknown = 'Unknown',
 }
 
 export interface IContentStatus {

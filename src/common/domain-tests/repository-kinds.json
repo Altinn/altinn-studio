@@ -1,0 +1,19 @@
+{
+  "app": [
+    "ttd/apps-test",
+    "ttd/ttd",
+    "ttd/ttd-app",
+    "ttd/my-content",
+    "ttd/my-datamodels",
+    "ttd/my-resources",
+    "ttd/ttd-my-content",
+    "ttd/ttd-contents",
+    "ttd/ttdcontent",
+    "ttd/ttd-ttd-content",
+    "ttd/digdir-content",
+    "ttd/content"
+  ],
+  "dataModels": ["ttd/ttd-datamodels", "brg2/brg2-datamodels"],
+  "content": ["ttd/ttd-content", "brg2/brg2-content"],
+  "resources": ["ttd/ttd-resources", "brg2/brg2-resources"]
+}

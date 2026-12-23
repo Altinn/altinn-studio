@@ -12,6 +12,7 @@ using System.Xml;
 using System.Xml.Linq;
 using System.Xml.Schema;
 using Altinn.Platform.Storage.Interface.Models;
+using Altinn.Studio.Common.Domain;
 using Altinn.Studio.DataModeling.Converter.Csharp;
 using Altinn.Studio.DataModeling.Converter.Interfaces;
 using Altinn.Studio.DataModeling.Converter.Json;
@@ -159,9 +160,7 @@ public class SchemaModelService : ISchemaModelService
             return;
         }
 
-        var repositoryType = await altinnAppGitRepository.GetRepositoryType();
-
-        if (repositoryType == AltinnRepositoryType.Datamodels)
+        if (altinnAppGitRepository.Kind == RepositoryKind.DataModels)
         {
             // Data models repository - save JSON and update XSD
             await altinnAppGitRepository.WriteTextByRelativePathAsync(
@@ -316,7 +315,7 @@ public class SchemaModelService : ISchemaModelService
         );
 
         // A data models repository has no generated C# classes to compare against.
-        if (await altinnAppGitRepository.GetRepositoryType() == AltinnRepositoryType.Datamodels)
+        if (altinnAppGitRepository.Kind == RepositoryKind.DataModels)
         {
             return false;
         }
@@ -396,8 +395,7 @@ public class SchemaModelService : ISchemaModelService
         JsonSchema jsonSchema = GenerateJsonSchemaFromXsd(xsdMemoryStream);
         string serializedJsonContent = SerializeJson(jsonSchema);
 
-        AltinnRepositoryType altinnRepositoryType = await altinnAppGitRepository.GetRepositoryType();
-        if (altinnRepositoryType == AltinnRepositoryType.Datamodels)
+        if (altinnAppGitRepository.Kind == RepositoryKind.DataModels)
         {
             await altinnAppGitRepository.WriteTextByRelativePathAsync(
                 Path.ChangeExtension(fileNameWithExtension, "schema.json"),
@@ -448,8 +446,7 @@ public class SchemaModelService : ISchemaModelService
         JsonSchema jsonSchema = GenerateJsonSchemaFromXsd(xsdMemoryStream);
         string serializedJsonContent = SerializeJson(jsonSchema);
 
-        AltinnRepositoryType altinnRepositoryType = await altinnAppGitRepository.GetRepositoryType();
-        if (altinnRepositoryType == AltinnRepositoryType.Datamodels)
+        if (altinnAppGitRepository.Kind == RepositoryKind.DataModels)
         {
             await altinnAppGitRepository.WriteTextByRelativePathAsync(
                 relativeFilePath,
@@ -566,7 +563,7 @@ public class SchemaModelService : ISchemaModelService
         // on the parameter does not apply if null is actually passed in.
         relativeDirectory ??= string.Empty;
 
-        if (await altinnGitRepository.GetRepositoryType() == AltinnRepositoryType.Datamodels)
+        if (altinnGitRepository.Kind == RepositoryKind.DataModels)
         {
             var uri = GetSchemaUri(
                 altinnRepoEditingContext.Org,
@@ -636,7 +633,7 @@ public class SchemaModelService : ISchemaModelService
             altinnRepoEditingContext.Developer
         );
 
-        if (await altinnGitRepository.GetRepositoryType() == AltinnRepositoryType.App)
+        if (altinnGitRepository.Kind == RepositoryKind.App)
         {
             var altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
                 altinnRepoEditingContext.Org,

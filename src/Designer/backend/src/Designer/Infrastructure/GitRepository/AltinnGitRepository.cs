@@ -6,6 +6,7 @@ using System.Text.Json.Serialization;
 using System.Threading.Tasks;
 using System.Xml;
 using System.Xml.Schema;
+using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Designer.Enums;
 using Altinn.Studio.Designer.Helpers;
 using Altinn.Studio.Designer.Models;
@@ -70,14 +71,13 @@ public class AltinnGitRepository : GitRepository, IAltinnGitRepository
     public string Developer { get; private set; }
 
     /// <summary>
-    /// Gets the repository type.
+    /// What the repository holds, which its name decides.
     /// </summary>
-    /// <returns>The repository type, see <see cref="AltinnRepositoryType"/></returns>
-    public async Task<AltinnRepositoryType> GetRepositoryType()
-    {
-        var settings = await GetAltinnStudioSettings();
-        return settings.RepoType;
-    }
+    public RepositoryKind Kind => RepositoryIdentifier.KindOf(Org, Repository);
+
+    // What the settings file calls the kind. It has names for two of them, and nothing here reads it.
+    private AltinnRepositoryType SettingsRepoType =>
+        Kind == RepositoryKind.DataModels ? AltinnRepositoryType.Datamodels : AltinnRepositoryType.App;
 
     /// <summary>
     /// Saves the AltinnStudioSettings to disk.
@@ -153,11 +153,7 @@ public class AltinnGitRepository : GitRepository, IAltinnGitRepository
 
     private async Task<AltinnStudioSettings> CreateNewAltinnStudioSettings()
     {
-        AltinnStudioSettings settings = new()
-        {
-            RepoType = IsDatamodelsRepo() ? AltinnRepositoryType.Datamodels : AltinnRepositoryType.App,
-            UseNullableReferenceTypes = false,
-        };
+        AltinnStudioSettings settings = new() { RepoType = SettingsRepoType, UseNullableReferenceTypes = false };
 
         await WriteObjectByRelativePathAsync(STUDIO_SETTINGS_FILEPATH, settings, true);
 
@@ -183,9 +179,7 @@ public class AltinnGitRepository : GitRepository, IAltinnGitRepository
 
         if (altinnStudioSettings.RepoType == AltinnRepositoryType.Unknown)
         {
-            altinnStudioSettings.RepoType = IsDatamodelsRepo()
-                ? AltinnRepositoryType.Datamodels
-                : AltinnRepositoryType.App;
+            altinnStudioSettings.RepoType = SettingsRepoType;
             shouldSave = true;
         }
 
@@ -258,15 +252,5 @@ public class AltinnGitRepository : GitRepository, IAltinnGitRepository
         }
 
         return xsd;
-    }
-
-    // Ideally this class should not know anything about app or datamodel differences.
-    // The Altinn Studio settings is shared between the repository types and is in fact
-    // where this knowledge is placed (RepoType), but in the case of a missing settings
-    // file we either need this "hack" or migrate old repositories when it's opened to
-    // include new files and/or settings added after the repository was crated.
-    private bool IsDatamodelsRepo()
-    {
-        return RepositoryNames.KindOf(Org, Repository) == RepositoryKind.DataModels;
     }
 }

@@ -326,10 +326,16 @@ public class SchemaModelServiceTests
         var org = "ttd";
         var sourceRepository = "ttd-datamodels";
         var developer = "testUser";
-        var targetRepository = TestDataHelper.GenerateTestRepoName();
-        var editingContext = AltinnRepoEditingContext.FromOrgRepoDeveloper(org, targetRepository, developer);
+        (string targetOrg, string targetRepository) = TestDataHelper.GenerateTestDataModelsRepoName();
+        var editingContext = AltinnRepoEditingContext.FromOrgRepoDeveloper(targetOrg, targetRepository, developer);
 
-        await TestDataHelper.CopyRepositoryForTest(org, sourceRepository, developer, targetRepository);
+        string orgPath = await TestDataHelper.CopyOrgForTest(
+            developer,
+            org,
+            sourceRepository,
+            targetOrg,
+            targetRepository
+        );
         try
         {
             // Act
@@ -343,7 +349,7 @@ public class SchemaModelServiceTests
         }
         finally
         {
-            TestDataHelper.DeleteAppRepository(org, targetRepository, developer);
+            TestDataHelper.DeleteDirectory(orgPath);
         }
     }
 

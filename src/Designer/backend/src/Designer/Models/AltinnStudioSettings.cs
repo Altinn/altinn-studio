@@ -11,7 +11,7 @@ namespace Altinn.Studio.Designer.Models;
 public class AltinnStudioSettings
 {
     /// <summary>
-    /// The type of Altinn repository ie. if this an app or data-models repository.
+    /// Whether the repository holds an app or data models. Designer writes it, but goes by the name of the repository.
     /// </summary>
     [JsonPropertyName("repoType")]
     public AltinnRepositoryType RepoType { get; set; }

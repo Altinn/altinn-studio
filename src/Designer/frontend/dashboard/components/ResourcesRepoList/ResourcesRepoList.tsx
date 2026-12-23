@@ -1,6 +1,8 @@
 import React from 'react';
 import classes from './ResourcesRepoList.module.css';
 import { RESOURCEADM_BASENAME } from 'app-shared/constants';
+import { RepositoryType } from 'app-shared/types/global';
+import { getSharedRepositoryName } from 'app-shared/utils/repository';
 import { useSelectedContext } from 'dashboard/hooks/useSelectedContext';
 import { FilterableResourceTable } from 'resourceadm/components/FilterableResourceTable';
 import { useGetResourceListQuery } from 'resourceadm/hooks/queries/useGetResourceListQuery';
@@ -26,7 +28,7 @@ export const ResourcesRepoList = ({
 }: ResourcesRepoListProps): React.ReactNode => {
   const { t } = useTranslation();
   const selectedContext = useSelectedContext();
-  const repo = `${selectedContext}-resources`;
+  const repo = getSharedRepositoryName(selectedContext, RepositoryType.Resources);
 
   const uid = getUidFilter({
     selectedContext,

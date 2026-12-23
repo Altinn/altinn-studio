@@ -6,6 +6,7 @@ package app
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"altinn.studio/common/domain/serviceowner"
@@ -21,6 +22,8 @@ const (
 var (
 	// ErrInvalidName means a value doesn't follow the rule for apps' names.
 	ErrInvalidName = errors.New("not a valid app name")
+	// ErrNotAnApp means a value names a repository that a service owner's apps share, such as ttd/ttd-content.
+	ErrNotAnApp = errors.New("a repository that apps share, not an app")
 	// ErrInvalidRelease means a value isn't an app's Helm release, <org>-<app>.
 	ErrInvalidRelease = errors.New("not an app's release")
 )
@@ -82,10 +85,25 @@ func (n *Name) UnmarshalText(text []byte) error {
 	return nil
 }
 
-// ID identifies an app as org/app, such as ttd/apps-test.
+// sharedSuffixes are what the names of the repositories a service owner's apps share add to its code: its data
+// models, its content and its resources. An app's name may end in one too, so only the full name decides.
+var sharedSuffixes = [...]string{"-datamodels", "-content", "-resources"}
+
+// ID identifies an app as org/app, such as ttd/apps-test. NewID and ParseRelease make one, and refuse the repositories
+// that a service owner's apps share, as AppIdentifier in Altinn.Studio.Common does.
 type ID struct {
 	Org  serviceowner.Code
 	Name Name
+}
+
+// NewID returns the ID of the app with a name and a service owner, or ErrNotAnApp when they name a repository that the
+// service owner's apps share.
+func NewID(org serviceowner.Code, name Name) (ID, error) {
+	id := ID{Org: org, Name: name}
+	if suffix, ok := strings.CutPrefix(name.String(), org.String()); ok && slices.Contains(sharedSuffixes[:], suffix) {
+		return ID{}, fmt.Errorf("%w: %q", ErrNotAnApp, id)
+	}
+	return id, nil
 }
 
 // ParseRelease returns the app whose Helm release is release, <org>-<app>, such as ttd-apps-test. A service owner's
@@ -103,7 +121,11 @@ func ParseRelease(release string) (ID, error) {
 	if err != nil {
 		return ID{}, fmt.Errorf("%w %q: %w", ErrInvalidRelease, release, err)
 	}
-	return ID{Org: code, Name: appName}, nil
+	id, err := NewID(code, appName)
+	if err != nil {
+		return ID{}, fmt.Errorf("%w %q: %w", ErrInvalidRelease, release, err)
+	}
+	return id, nil
 }
 
 // MustParseRelease returns the app whose Helm release is release, and panics when it isn't an app's. It is for

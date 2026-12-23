@@ -10,10 +10,10 @@ namespace Altinn.Studio.Common.Domain;
 /// A code that parses only has the form of one. Whether a service owner has it is what a
 /// <see cref="ServiceOwnerRegistry"/> answers, with a <see cref="ServiceOwner"/>. A code identifies one service
 /// owner, and a service owner can have several codes. In Altinn Studio, the same place in a repository's name holds
-/// the repository owner, an organization or a user there, which need not be a service owner's code.
+/// the <see cref="RepositoryOwner"/>, an organization or a user there, which need not be a service owner's code.
 /// A code is lower-case letters and digits, as every code in the service owner registry is, and as the host name of
 /// a service owner's cluster needs. It has up to the 40 characters that Gitea, which holds the repositories, allows
-/// an organization. Designer's rule for a repository owner is wider.
+/// an organization.
 /// It is a struct, so <c>default</c> is an instance that no parsing produced. Reading its value throws.
 /// </remarks>
 #if ALTINN_STUDIO_COMMON_PUBLIC
