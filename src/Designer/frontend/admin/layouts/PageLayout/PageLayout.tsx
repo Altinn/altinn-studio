@@ -16,8 +16,8 @@ export const PageLayout = () => {
   const navigate = useNavigate();
   const ownerMatch = useMatch(`/${RoutePaths.Owner}/*`);
   const subPath = ownerMatch?.params['*'] || '';
-  const owner = ownerMatch?.params.owner;
-  const { isPending: isUserPending, isError: isUserError } = useUserQuery();
+  const ownerInPath = ownerMatch?.params.owner;
+  const { data: currentUser, isPending: isUserPending, isError: isUserError } = useUserQuery();
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -35,6 +35,9 @@ export const PageLayout = () => {
     return <StudioPageError />;
   }
 
+  // The platform pages belong to no owner, so the header gets the user's own context there. Otherwise it
+  // would take the page's path for an organization and link to it.
+  const owner = ownerInPath === RoutePaths.Platform ? currentUser.login : ownerInPath;
   const buildPath = (username: string) => (subPath ? `/${username}/${subPath}` : `/${username}`);
 
   return (
