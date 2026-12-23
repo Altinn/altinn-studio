@@ -2,9 +2,9 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Studio.Designer.Configuration;
-using Altinn.Studio.Designer.Middleware.UserRequestSynchronization.Abstractions;
 using Altinn.Studio.Designer.Scheduling;
 using Altinn.Studio.Designer.Services.Interfaces;
+using Altinn.Studio.Designer.Services.Locking;
 using Moq;
 using Quartz;
 using Xunit;
@@ -40,9 +40,9 @@ public class AppInactivityUndeployAppJobTests
         Assert.Contains("Unsupported environment", exception.Message);
         lockService.Verify(
             l =>
-                l.AcquireOrgWideLockAsync(
+                l.LockOrg(
                     It.IsAny<Altinn.Studio.Designer.Models.AltinnOrgContext>(),
-                    It.IsAny<TimeSpan?>(),
+                    It.IsAny<TimeSpan>(),
                     It.IsAny<CancellationToken>()
                 ),
             Times.Never

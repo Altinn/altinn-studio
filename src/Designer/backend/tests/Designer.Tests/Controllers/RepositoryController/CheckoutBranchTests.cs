@@ -3,11 +3,12 @@ using System.Net;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Studio.Designer.Enums;
-using Altinn.Studio.Designer.Exceptions;
 using Altinn.Studio.Designer.Models;
-using Altinn.Studio.Designer.Services.Interfaces;
+using Altinn.Studio.Designer.Models.Checkouts;
+using Altinn.Studio.Designer.Services.Interfaces.Checkouts;
 using Designer.Tests.Controllers.ApiTests;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
@@ -20,7 +21,7 @@ public class CheckoutBranchTests
     : DesignerEndpointsTestsBase<CheckoutBranchTests>,
         IClassFixture<WebApplicationFactory<Program>>
 {
-    private readonly Mock<ISourceControl> _sourceControlMock = new Mock<ISourceControl>();
+    private readonly Mock<IRepoCheckout> _checkoutMock = new Mock<IRepoCheckout>();
     private static string VersionPrefix => "/designer/api/repos";
     private const string TestUser = "testUser";
     private const string TestAuthHandlerTokenValue = "test-access-token-for-git-operations";
@@ -31,7 +32,7 @@ public class CheckoutBranchTests
     protected override void ConfigureTestServices(IServiceCollection services)
     {
         base.ConfigureTestServices(services);
-        services.AddSingleton(_sourceControlMock.Object);
+        services.AddSingleton(_checkoutMock.Object);
     }
 
     [Theory]
@@ -51,9 +52,9 @@ public class CheckoutBranchTests
                 TestAuthHandlerTokenValue
             );
 
-        _sourceControlMock
-            .Setup(x => x.CheckoutBranchWithValidation(authenticatedContext, branchName))
-            .Returns(expectedRepoStatus);
+        _checkoutMock
+            .Setup(x => x.SwitchBranch(authenticatedContext, branchName, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SwitchResult.Switched(expectedRepoStatus));
 
         var request = new CheckoutBranchRequest { BranchName = branchName };
         using var content = new StringContent(
@@ -71,7 +72,10 @@ public class CheckoutBranchTests
         Assert.NotNull(responseContent);
         Assert.Equal(branchName, responseContent.CurrentBranch);
         Assert.Equal(RepositoryStatus.Ok, responseContent.RepositoryStatus);
-        _sourceControlMock.Verify(x => x.CheckoutBranchWithValidation(authenticatedContext, branchName), Times.Once);
+        _checkoutMock.Verify(
+            x => x.SwitchBranch(authenticatedContext, branchName, It.IsAny<CancellationToken>()),
+            Times.Once
+        );
     }
 
     [Theory]
@@ -93,25 +97,17 @@ public class CheckoutBranchTests
                 TestAuthHandlerTokenValue
             );
 
-        var uncommittedFiles = new List<UncommittedFile>
-        {
-            new UncommittedFile { FilePath = "src/file1.cs", Status = "Modified" },
-            new UncommittedFile { FilePath = "src/file2.cs", Status = "Added" },
-        };
+        SwitchResult blocked = new SwitchResult.UncommittedChanges(
+            currentBranch,
+            [
+                new RepositoryContent { FilePath = "src/file1.cs", FileStatus = FileStatus.ModifiedInWorkdir },
+                new RepositoryContent { FilePath = "src/file2.cs", FileStatus = FileStatus.NewInWorkdir },
+            ]
+        );
 
-        var errorDetails = new UncommittedChangesError
-        {
-            Message = $"You have uncommitted changes in branch '{currentBranch}'",
-            CurrentBranch = currentBranch,
-            TargetBranch = targetBranch,
-            UncommittedFiles = uncommittedFiles,
-        };
-
-        var exception = new UncommittedChangesException(errorDetails);
-
-        _sourceControlMock
-            .Setup(x => x.CheckoutBranchWithValidation(authenticatedContext, targetBranch))
-            .Throws(exception);
+        _checkoutMock
+            .Setup(x => x.SwitchBranch(authenticatedContext, targetBranch, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(blocked);
 
         var request = new CheckoutBranchRequest { BranchName = targetBranch };
         using var content = new StringContent(
@@ -131,7 +127,10 @@ public class CheckoutBranchTests
         Assert.Equal(currentBranch, responseContent.CurrentBranch);
         Assert.Equal(targetBranch, responseContent.TargetBranch);
         Assert.Equal(2, responseContent.UncommittedFiles.Count);
-        _sourceControlMock.Verify(x => x.CheckoutBranchWithValidation(authenticatedContext, targetBranch), Times.Once);
+        _checkoutMock.Verify(
+            x => x.SwitchBranch(authenticatedContext, targetBranch, It.IsAny<CancellationToken>()),
+            Times.Once
+        );
     }
 
     [Theory]
@@ -155,8 +154,13 @@ public class CheckoutBranchTests
 
         // Assert
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        _sourceControlMock.Verify(
-            x => x.CheckoutBranchWithValidation(It.IsAny<AltinnAuthenticatedRepoEditingContext>(), It.IsAny<string>()),
+        _checkoutMock.Verify(
+            x =>
+                x.SwitchBranch(
+                    It.IsAny<AltinnAuthenticatedRepoEditingContext>(),
+                    It.IsAny<string>(),
+                    It.IsAny<CancellationToken>()
+                ),
             Times.Never
         );
     }
@@ -177,11 +181,15 @@ public class CheckoutBranchTests
                 TestAuthHandlerTokenValue
             );
 
-        _sourceControlMock
+        _checkoutMock
             .Setup(x =>
-                x.CheckoutBranchWithValidation(It.IsAny<AltinnAuthenticatedRepoEditingContext>(), It.IsAny<string>())
+                x.SwitchBranch(
+                    It.IsAny<AltinnAuthenticatedRepoEditingContext>(),
+                    It.IsAny<string>(),
+                    It.IsAny<CancellationToken>()
+                )
             )
-            .Throws(new LibGit2Sharp.NotFoundException("Branch not found"));
+            .ThrowsAsync(new LibGit2Sharp.NotFoundException("Branch not found"));
 
         var request = new CheckoutBranchRequest { BranchName = branchName };
         using var content = new StringContent(
@@ -195,6 +203,9 @@ public class CheckoutBranchTests
 
         // Assert
         Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
-        _sourceControlMock.Verify(x => x.CheckoutBranchWithValidation(authenticatedContext, branchName), Times.Once);
+        _checkoutMock.Verify(
+            x => x.SwitchBranch(authenticatedContext, branchName, It.IsAny<CancellationToken>()),
+            Times.Once
+        );
     }
 }

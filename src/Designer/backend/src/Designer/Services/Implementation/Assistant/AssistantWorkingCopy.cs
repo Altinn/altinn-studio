@@ -7,10 +7,10 @@ using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Studio.Designer.Configuration;
 using Altinn.Studio.Designer.Helpers;
-using Altinn.Studio.Designer.Middleware.UserRequestSynchronization.Abstractions;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Models.Assistant;
 using Altinn.Studio.Designer.Services.Interfaces.Assistant;
+using Altinn.Studio.Designer.Services.Locking;
 using Microsoft.Extensions.Options;
 
 namespace Altinn.Studio.Designer.Services.Implementation.Assistant;
@@ -64,11 +64,7 @@ internal sealed class AssistantWorkingCopy(
     )
     {
         // The same lock as the requests that change the working copy, such as a commit or a file save.
-        await using var _ = await lockService.AcquireRepoUserWideLockAsync(
-            editingContext,
-            s_lockTimeout,
-            cancellationToken
-        );
+        await using var _ = await lockService.LockCheckout(editingContext, s_lockTimeout, cancellationToken);
         string root = RepositoryPath(editingContext);
         using var repo = new LibGit2Sharp.Repository(root);
         if (repo.Head.FriendlyName != branch)

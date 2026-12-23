@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
@@ -18,6 +18,7 @@ using Altinn.Studio.Designer.ModelBinding.Constants;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.RepositoryClient.Model;
 using Altinn.Studio.Designer.Services.Interfaces;
+using Altinn.Studio.Designer.Services.Interfaces.Checkouts;
 using Altinn.Studio.Designer.TypedHttpClients.ResourceRegistryOptions;
 using Altinn.Studio.PolicyAdmin;
 using Altinn.Studio.PolicyAdmin.Models;
@@ -42,7 +43,7 @@ public class ResourceAdminController : ControllerBase
     private readonly IOrgService _orgService;
     private readonly IResourceRegistry _resourceRegistry;
     private readonly IResourceEnvironmentsService _resourceEnvironmentsService;
-    private readonly ISourceControl _sourceControl;
+    private readonly IFolderHistoryReader _folderHistoryReader;
     private readonly ILogger<ResourceAdminController> _logger;
 
     /// <summary>
@@ -60,7 +61,7 @@ public class ResourceAdminController : ControllerBase
         IResourceRegistry resourceRegistry,
         IResourceEnvironmentsService resourceEnvironmentsService,
         IEnvironmentsService environmentsService,
-        ISourceControl sourceControl,
+        IFolderHistoryReader folderHistoryReader,
         ILogger<ResourceAdminController> logger
     )
     {
@@ -72,7 +73,7 @@ public class ResourceAdminController : ControllerBase
         _orgService = orgService;
         _resourceRegistry = resourceRegistry;
         _resourceEnvironmentsService = resourceEnvironmentsService;
-        _sourceControl = sourceControl;
+        _folderHistoryReader = folderHistoryReader;
         _logger = logger;
     }
 
@@ -590,7 +591,7 @@ public class ResourceAdminController : ControllerBase
             repository,
             AuthenticationHelper.GetDeveloperUserName(HttpContext)
         );
-        Dictionary<string, FolderHistory> historyByFolder = _sourceControl.GetTopLevelFolderHistory(
+        Dictionary<string, FolderHistory> historyByFolder = _folderHistoryReader.ReadTopLevelFolders(
             editingContext,
             cancellationToken
         );

@@ -1,4 +1,4 @@
-﻿#nullable disable
+#nullable disable
 using System.Net;
 using Altinn.Studio.Designer.Exceptions.SourceControl;
 using Altinn.Studio.Designer.TypedHttpClients.Exceptions;
@@ -80,13 +80,18 @@ public class GitExceptionFilterAttribute : HandledExceptionFilterAttribute
             };
         }
 
-        if (context.Exception is Exceptions.UncommittedChangesException uncommittedChangesException)
+        if (context.Exception is CheckoutBusyException)
         {
-            context.Result = new ObjectResult(uncommittedChangesException.ErrorDetails)
+            context.Result = new ObjectResult(
+                ProblemDetailsUtils.GenerateProblemDetails(
+                    context.Exception,
+                    GitErrorCodes.CheckoutBusy,
+                    HttpStatusCode.Conflict
+                )
+            )
             {
                 StatusCode = (int)HttpStatusCode.Conflict,
             };
-            context.ExceptionHandled = true;
         }
     }
 }

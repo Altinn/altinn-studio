@@ -2,8 +2,6 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
-using System.Security.Cryptography;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Studio.Designer.Clients.Interfaces;
@@ -11,26 +9,21 @@ using Altinn.Studio.Designer.Constants;
 using Altinn.Studio.Designer.Exceptions.OrgLibrary;
 using Altinn.Studio.Designer.Helpers;
 using Altinn.Studio.Designer.Infrastructure.GitRepository;
-using Altinn.Studio.Designer.Middleware.UserRequestSynchronization.Abstractions;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Models.Dto;
 using Altinn.Studio.Designer.Services.Interfaces;
 using Altinn.Studio.Designer.Services.Interfaces.Organisation;
-using LibGit2Sharp;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Altinn.Studio.Designer.Services.Implementation.Organisation;
 
 public class OrgLibraryService(
     IGiteaClient giteaClient,
-    ISourceControl sourceControl,
+    IOrgLibraryPublisher publisher,
     IAltinnGitRepositoryFactory altinnGitRepositoryFactory,
-    ISharedContentClient sharedContentClient,
-    ILockService lockService
+    ISharedContentClient sharedContentClient
 ) : IOrgLibraryService
 {
-    private static readonly TimeSpan s_lockWaitTimeout = TimeSpan.FromSeconds(30);
-
     private const string DefaultCommitMessage = "Update shared resources.";
     private const string JsonExtension = ".json";
 
@@ -130,102 +123,13 @@ public class OrgLibraryService(
             AltinnAuthenticatedRepoEditingContext.FromOrgRepoDeveloperToken(org, repository, developer, token);
 
         ValidateCommitMessage(request.CommitMessage);
-        // The route names no repository, so the request middleware doesn't take the clone's lock.
-        await using var _ = await lockService.AcquireRepoUserWideLockAsync(
-            authenticatedContext.RepoEditingContext,
-            s_lockWaitTimeout,
+        await publisher.Publish(
+            authenticatedContext,
+            request.BaseCommitSha,
+            request.CommitMessage ?? DefaultCommitMessage,
+            writeToken => UpdateFiles(authenticatedContext.RepoEditingContext, request, writeToken),
             cancellationToken
         );
-        sourceControl.CloneIfNotExists(authenticatedContext);
-
-        string latestCommitSha = await giteaClient.GetLatestCommitOnBranch(
-            authenticatedContext.Org,
-            authenticatedContext.Repo,
-            General.DefaultBranch,
-            cancellationToken
-        );
-
-        sourceControl.CheckoutRepoOnBranch(authenticatedContext.RepoEditingContext, General.DefaultBranch);
-        RepoStatus pullStatus = sourceControl.PullRemoteChanges(authenticatedContext);
-        if (pullStatus.RepositoryStatus != Enums.RepositoryStatus.Ok)
-        {
-            // Committing now would build on an outdated clone, or commit conflict markers.
-            throw new NonFastForwardException(
-                $"Could not update {authenticatedContext.Org}/{authenticatedContext.Repo} from Gitea: {pullStatus.RepositoryStatus}."
-            );
-        }
-
-        if (latestCommitSha == request.BaseCommitSha)
-        {
-            await HandleCommit(authenticatedContext.RepoEditingContext, request, cancellationToken);
-        }
-        else
-        {
-            await HandleDivergentCommit(authenticatedContext, request, cancellationToken);
-        }
-        bool pushOk = sourceControl.Push(authenticatedContext);
-        if (!pushOk)
-        {
-            throw new InvalidOperationException(
-                $"Push failed for {authenticatedContext.Org}/{authenticatedContext.Repo}. Remote rejected the update."
-            );
-        }
-    }
-
-    internal async Task HandleCommit(
-        AltinnRepoEditingContext editingContext,
-        UpdateSharedResourceRequest request,
-        CancellationToken cancellationToken = default
-    )
-    {
-        await UpdateFiles(editingContext, request, cancellationToken);
-        sourceControl.CommitToLocalRepo(editingContext, request.CommitMessage ?? DefaultCommitMessage);
-    }
-
-    internal async Task HandleDivergentCommit(
-        AltinnAuthenticatedRepoEditingContext authenticatedContext,
-        UpdateSharedResourceRequest request,
-        CancellationToken cancellationToken = default
-    )
-    {
-        AltinnRepoEditingContext editingContext = authenticatedContext.RepoEditingContext;
-        string branchName = GenerateBranchNameWithHashSuffix(editingContext);
-
-        sourceControl.DeleteLocalBranchIfExists(editingContext, branchName);
-        sourceControl.DeleteRemoteBranchIfExists(authenticatedContext, branchName);
-
-        sourceControl.CreateLocalBranch(editingContext, branchName, request.BaseCommitSha);
-        sourceControl.CheckoutRepoOnBranch(editingContext, branchName);
-
-        await UpdateFiles(editingContext, request, cancellationToken);
-        sourceControl.CommitToLocalRepo(editingContext, request.CommitMessage ?? DefaultCommitMessage);
-
-        RebaseWithConflictHandling(authenticatedContext, branchName);
-        sourceControl.CheckoutRepoOnBranch(editingContext, General.DefaultBranch);
-        sourceControl.MergeBranchIntoHead(editingContext, branchName);
-        sourceControl.DeleteLocalBranchIfExists(editingContext, branchName);
-    }
-
-    internal void RebaseWithConflictHandling(
-        AltinnAuthenticatedRepoEditingContext authenticatedContext,
-        string branchName
-    )
-    {
-        RebaseResult rebaseResult = sourceControl.RebaseOntoDefaultBranch(authenticatedContext.RepoEditingContext);
-        if (rebaseResult.Status == RebaseStatus.Conflicts)
-        {
-            sourceControl.PublishBranch(authenticatedContext, branchName);
-            throw new NonFastForwardException(
-                "Rebase onto latest commit on default branch failed during divergent commit handling."
-            );
-        }
-    }
-
-    internal static string GenerateBranchNameWithHashSuffix(AltinnRepoEditingContext editingContext)
-    {
-        byte[] hashBytes = MD5.HashData(Encoding.UTF8.GetBytes(editingContext.Developer));
-        string hashSuffix = Convert.ToHexString(hashBytes)[..5];
-        return $"{editingContext.Developer}-{hashSuffix}-MergeConflict";
     }
 
     internal async Task<List<FileSystemObject>> GetDirectoryContent(

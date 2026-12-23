@@ -13,10 +13,12 @@ using Altinn.Studio.Designer.Configuration;
 using Altinn.Studio.Designer.Enums;
 using Altinn.Studio.Designer.Factories;
 using Altinn.Studio.Designer.Models;
+using Altinn.Studio.Designer.Models.Checkouts;
 using Altinn.Studio.Designer.Repository.Models.AppScope;
 using Altinn.Studio.Designer.RepositoryClient.Model;
 using Altinn.Studio.Designer.Services.Implementation;
 using Altinn.Studio.Designer.Services.Interfaces;
+using Altinn.Studio.Designer.Services.Interfaces.Checkouts;
 using Altinn.Studio.Designer.TypedHttpClients.AltinnStorage;
 using Designer.Tests.Mocks;
 using Designer.Tests.Utils;
@@ -487,23 +489,57 @@ public class RepositoryServiceTests
     }
 
     [Fact]
-    public async Task DeleteRepository_SourceControlServiceIsCalled()
+    public async Task DeleteRepository_DeletesTheCheckoutAndTheRepositoryInGitea()
     {
-        // Arrange
-        string developer = "testUser";
-        string org = "ttd";
-        string repository = "apps-test";
+        Mock<IRepoCheckout> checkout = new();
+        Mock<IGiteaClient> giteaClient = new();
+        RepositoryService sut = GetServiceForTest("testUser", checkout.Object, giteaClient: giteaClient.Object);
 
-        Mock<ISourceControl> mock = new();
-        mock.Setup(m => m.DeleteRepository(It.IsAny<AltinnRepoEditingContext>())).Returns(Task.CompletedTask);
+        await sut.DeleteRepository("ttd", "apps-test");
 
-        RepositoryService sut = GetServiceForTest(developer, mock.Object);
+        AltinnRepoEditingContext context = AltinnRepoEditingContext.FromOrgRepoDeveloper(
+            "ttd",
+            "apps-test",
+            "testUser"
+        );
+        checkout.Verify(c => c.Delete(context, It.IsAny<CancellationToken>()), Times.Once);
+        giteaClient.Verify(g => g.DeleteRepository("ttd", "apps-test"), Times.Once);
+    }
 
-        // Act
-        await sut.DeleteRepository(org, repository);
+    [Fact]
+    public async Task CreateRepository_WhenItCannotBeShared_DeletesTheRepositoryAndThrows()
+    {
+        string repositoryName = TestDataHelper.GenerateTestRepoName();
+        Mock<IRepoCheckout> checkout = new();
+        checkout
+            .Setup(c =>
+                c.Share(
+                    It.IsAny<AltinnAuthenticatedRepoEditingContext>(),
+                    It.IsAny<string>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(new ShareResult.Rejected("protected branch"));
+        RepositoryService sut = GetServiceForTest("testUser", checkout.Object);
+        try
+        {
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                sut.CreateService(
+                    "ttd",
+                    new ServiceConfiguration { RepositoryName = repositoryName, ServiceName = repositoryName },
+                    [],
+                    TestAppTemplate()
+                )
+            );
+        }
+        finally
+        {
+            TestDataHelper.DeleteDirectory(
+                TestDataHelper.GetTestDataRepositoryDirectory("ttd", repositoryName, "testUser")
+            );
+        }
 
-        // Assert
-        mock.VerifyAll();
+        checkout.Verify(c => c.Delete(It.IsAny<AltinnRepoEditingContext>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -750,9 +786,10 @@ public class RepositoryServiceTests
 
     private static RepositoryService GetServiceForTest(
         string developer,
-        ISourceControl sourceControlMock = null,
+        IRepoCheckout checkout = null,
         ICustomTemplateService customTemplateServiceMock = null,
-        IAppScopesService appScopesServiceMock = null
+        IAppScopesService appScopesServiceMock = null,
+        IGiteaClient giteaClient = null
     )
     {
         HttpContext ctx = GetHttpContextForTestUser(developer);
@@ -760,7 +797,7 @@ public class RepositoryServiceTests
         Mock<IHttpContextAccessor> httpContextAccessorMock = new();
         httpContextAccessorMock.Setup(s => s.HttpContext).Returns(ctx);
 
-        sourceControlMock ??= new ISourceControlMock();
+        checkout ??= new IRepoCheckoutMock();
         customTemplateServiceMock ??= new Mock<ICustomTemplateService>().Object;
         string unitTestFolder = Path.GetDirectoryName(
             new Uri(typeof(RepositoryServiceTests).Assembly.Location).LocalPath
@@ -799,7 +836,7 @@ public class RepositoryServiceTests
             new Mock<ILogger<AltinnStorageAppMetadataClient>>().Object
         );
 
-        IGiteaClient giteaClientMock = new IGiteaClientMock();
+        IGiteaClient giteaClientMock = giteaClient ?? new IGiteaClientMock();
         ApplicationMetadataService applicationInformationService = new(
             new Mock<ILogger<ApplicationMetadataService>>().Object,
             altinnStorageAppMetadataClient,
@@ -832,7 +869,7 @@ public class RepositoryServiceTests
             generalSettings,
             httpContextAccessorMock.Object,
             giteaClientMock,
-            sourceControlMock,
+            checkout,
             new Mock<ILogger<RepositoryService>>().Object,
             altinnGitRepositoryFactory,
             applicationInformationService,

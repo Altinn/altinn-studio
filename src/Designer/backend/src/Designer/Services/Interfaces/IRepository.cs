@@ -56,13 +56,6 @@ public interface IRepository
     );
 
     /// <summary>
-    /// Deletes the local repository for the user and makes a new clone of the repo
-    /// </summary>
-    /// <param name="altinnRepoEditingContext">An <see cref="AltinnRepoEditingContext"/>.</param>
-    /// <returns>True if the reset was successful, otherwise false.</returns>
-    Task<bool> ResetLocalRepository(AltinnRepoEditingContext altinnRepoEditingContext);
-
-    /// <summary>
     /// Saves policy to git repository
     /// </summary>
     /// <param name="org">The org</param>

@@ -24,19 +24,6 @@ public class EndpointNameSyncEligibilityEvaluator : IRepoUserSyncEligibilityEval
     >
     {
         {
-            TrimmedControllerName(nameof(RepositoryController)),
-            GenerateFrozenSet(
-                nameof(RepositoryController.RepoStatus),
-                nameof(RepositoryController.RepoDiff),
-                nameof(RepositoryController.Pull),
-                nameof(RepositoryController.ResetLocalRepository),
-                nameof(RepositoryController.CommitAndPushRepo),
-                nameof(RepositoryController.DeleteBranch),
-                nameof(RepositoryController.CheckoutBranch),
-                nameof(RepositoryController.DiscardLocalChanges)
-            )
-        },
-        {
             TrimmedControllerName(nameof(AppDevelopmentController)),
             GenerateFrozenSet(
                 nameof(AppDevelopmentController.DeleteFormLayout),

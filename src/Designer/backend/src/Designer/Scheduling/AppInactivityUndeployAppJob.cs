@@ -4,9 +4,9 @@ using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Studio.Common.Telemetry;
 using Altinn.Studio.Designer.Configuration;
-using Altinn.Studio.Designer.Middleware.UserRequestSynchronization.Abstractions;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Services.Interfaces;
+using Altinn.Studio.Designer.Services.Locking;
 using Altinn.Studio.Designer.Telemetry;
 using Quartz;
 
@@ -65,9 +65,9 @@ public class AppInactivityUndeployAppJob : IJob
             activity.SetTargetEnvironment(environment);
 
             var orgContext = AltinnOrgContext.FromOrg(org);
-            await using var _ = await _synchronizationLockService.AcquireOrgWideLockAsync(
+            await using var _ = await _synchronizationLockService.LockOrg(
                 orgContext,
-                timeout: null,
+                Timeout.InfiniteTimeSpan,
                 cancellationToken
             );
             await _deploymentService.UndeploySystemAsync(

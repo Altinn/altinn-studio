@@ -4,6 +4,7 @@ using System.IO.Compression;
 using System.Linq;
 using System.Security.Claims;
 using System.Text.Json.Nodes;
+using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Studio.Designer.Configuration;
 using Altinn.Studio.Designer.Controllers;
@@ -15,6 +16,7 @@ using Altinn.Studio.Designer.Models.Dto;
 using Altinn.Studio.Designer.Services.Implementation;
 using Altinn.Studio.Designer.Services.Implementation.Organisation;
 using Altinn.Studio.Designer.Services.Interfaces;
+using Altinn.Studio.Designer.Services.Interfaces.Checkouts;
 using Designer.Tests.TestAttributes;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -129,7 +131,7 @@ public sealed class RepositoryFileAccessTests : IDisposable
     }
 
     [SkipOnOsPlatformsFact("WINDOWS")]
-    public void RepositoryController_FullZip_ExcludesLinksAndGitMetadata()
+    public async Task RepositoryController_FullZip_ExcludesLinksAndGitMetadata()
     {
         File.WriteAllText(Path.Join(_root, "marker.txt"), "synthetic marker");
         File.CreateSymbolicLink(Path.Join(_repositoryPath, "link.txt"), Path.Join(_root, "marker.txt"));
@@ -137,11 +139,11 @@ public sealed class RepositoryFileAccessTests : IDisposable
         Directory.CreateDirectory(Path.Join(_repositoryPath, ".git"));
         File.WriteAllText(Path.Join(_repositoryPath, ".git/config"), "private metadata");
         File.WriteAllText(Path.Join(_repositoryPath, "app.txt"), "normal content");
-        var controller = new RepositoryController(null, null, _service, null, null, null, null)
+        var controller = new RepositoryController(null, null, _service, null, null, null)
         {
             ControllerContext = new ControllerContext { HttpContext = _http },
         };
-        var result = Assert.IsType<FileStreamResult>(controller.ContentsZip("ttd", "test-app", true));
+        var result = Assert.IsType<FileStreamResult>(await controller.ContentsZip("ttd", "test-app", true));
         using var stream = result.FileStream;
         using var archive = new ZipArchive(stream, ZipArchiveMode.Read);
         Assert.Equal("app.txt", Assert.Single(archive.Entries).FullName);
@@ -153,7 +155,7 @@ public sealed class RepositoryFileAccessTests : IDisposable
         string path = _factory.GetRepositoryPath("ttd", "ttd-content", "testUser");
         Directory.CreateDirectory(Path.Join(path, ".git"));
         File.WriteAllText(Path.Join(path, ".git/config"), "original");
-        var service = new OrgLibraryService(null, null, _factory, null, null);
+        var service = new OrgLibraryService(null, null, _factory, null);
         await Assert.ThrowsAsync<ArgumentException>(() =>
             service.UpdateFile("ttd", "testUser", new FileMetadata(".git/config", "replacement"))
         );
@@ -167,20 +169,20 @@ public sealed class RepositoryFileAccessTests : IDisposable
     }
 
     [SkipOnOsPlatformsFact("WINDOWS")]
-    public void RepositoryController_ChangesZip_RejectsLinkedFiles()
+    public async Task RepositoryController_ChangesZip_RejectsLinkedFiles()
     {
         string marker = Path.Join(_root, "marker.txt");
         File.WriteAllText(marker, "synthetic marker");
         File.CreateSymbolicLink(Path.Join(_repositoryPath, "link.txt"), marker);
-        var sourceControl = new Mock<ISourceControl>();
-        sourceControl
-            .Setup(service => service.Status(It.IsAny<AltinnRepoEditingContext>()))
-            .Returns([new RepositoryContent { FilePath = "link.txt" }]);
-        var controller = new RepositoryController(null, sourceControl.Object, _service, null, null, null, null)
+        var checkout = new Mock<IRepoCheckout>();
+        checkout
+            .Setup(c => c.ChangedFiles(It.IsAny<AltinnRepoEditingContext>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new RepositoryContent { FilePath = "link.txt" }]);
+        var controller = new RepositoryController(null, checkout.Object, _service, null, null, null)
         {
             ControllerContext = new ControllerContext { HttpContext = _http },
         };
-        Assert.Throws<ArgumentException>(() => controller.ContentsZip("ttd", "test-app", false));
+        await Assert.ThrowsAsync<ArgumentException>(() => controller.ContentsZip("ttd", "test-app", false));
     }
 
     [Fact]

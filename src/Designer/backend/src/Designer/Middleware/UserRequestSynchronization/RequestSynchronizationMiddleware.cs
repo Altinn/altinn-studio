@@ -3,6 +3,7 @@ using System;
 using System.Threading.Tasks;
 using Altinn.Studio.Designer.Middleware.UserRequestSynchronization.Abstractions;
 using Altinn.Studio.Designer.Models;
+using Altinn.Studio.Designer.Services.Locking;
 using Microsoft.AspNetCore.Http;
 
 namespace Altinn.Studio.Designer.Middleware.UserRequestSynchronization;
@@ -29,13 +30,7 @@ public class RequestSynchronizationMiddleware
     {
         if (orgWideRequestSyncEvaluator.TryEvaluateShouldSyncRequest(httpContext, out AltinnOrgContext orgContext))
         {
-            await using (
-                await synchronizationLockService.AcquireOrgWideLockAsync(
-                    orgContext,
-                    _waitTimeout,
-                    httpContext.RequestAborted
-                )
-            )
+            await using (await synchronizationLockService.LockOrg(orgContext, _waitTimeout, httpContext.RequestAborted))
             {
                 await _next(httpContext);
                 return;
@@ -50,11 +45,7 @@ public class RequestSynchronizationMiddleware
         )
         {
             await using (
-                await synchronizationLockService.AcquireRepoUserWideLockAsync(
-                    editingContext,
-                    _waitTimeout,
-                    httpContext.RequestAborted
-                )
+                await synchronizationLockService.LockCheckout(editingContext, _waitTimeout, httpContext.RequestAborted)
             )
             {
                 await _next(httpContext);

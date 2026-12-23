@@ -6,12 +6,10 @@ using System.Linq;
 using System.Threading.Tasks;
 using Altinn.Studio.Designer.Clients.Interfaces;
 using Altinn.Studio.Designer.Configuration;
-using Altinn.Studio.Designer.Constants;
 using Altinn.Studio.Designer.Factories;
 using Altinn.Studio.Designer.Infrastructure.GitRepository;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.RepositoryClient.Model;
-using Altinn.Studio.Designer.Services.Interfaces;
 using Altinn.Studio.Designer.Services.Interfaces.GitOps;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -25,7 +23,7 @@ namespace Altinn.Studio.Designer.Services.Implementation.GitOps;
 public class GitRepoGitOpsConfigurationManager(
     [FromKeyedServices("bot-auth")] IGiteaClient giteaClient,
     IGitOpsManifestsRenderer gitOpsManifestsRenderer,
-    ISourceControl sourceControl,
+    IGitOpsClone gitOpsClone,
     TimeProvider timeProvider,
     GitOpsSettings gitOpsSettings,
     ILogger<GitRepoGitOpsConfigurationManager> logger
@@ -64,7 +62,7 @@ public class GitRepoGitOpsConfigurationManager(
         {
             DeleteLocalRepositoryIfExists(context);
             await EnsureRemoteRepositoryExists(context);
-            sourceControl.CloneRemoteRepository(gitOpsAuthenticatedContext, LocalRepositoryPath(context));
+            gitOpsClone.Clone(gitOpsAuthenticatedContext, LocalRepositoryPath(context));
         }
 
         await EnsureBaseManifests(context);
@@ -144,7 +142,7 @@ public class GitRepoGitOpsConfigurationManager(
 
         try
         {
-            sourceControl.ResetToRemoteBranch(gitOpsAuthenticatedContext, General.DefaultBranch, repoPath);
+            gitOpsClone.ResetToRemote(gitOpsAuthenticatedContext, repoPath);
             return true;
         }
         catch (Exception ex)
@@ -315,9 +313,8 @@ public class GitRepoGitOpsConfigurationManager(
                 gitOpsSettings.BotPersonalAccessToken,
                 mustUseTokenAuth: true
             );
-        sourceControl.CommitAndPushChanges(
+        gitOpsClone.CommitAndPush(
             authenticatedContext,
-            General.DefaultBranch,
             repository.RepositoryDirectory,
             $"Update GitOps configuration for environment {environment}"
         );

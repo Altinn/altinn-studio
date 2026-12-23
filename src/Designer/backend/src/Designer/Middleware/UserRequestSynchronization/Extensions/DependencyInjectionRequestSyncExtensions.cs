@@ -8,6 +8,7 @@ using Altinn.Studio.Designer.Middleware.UserRequestSynchronization.RepoUserWide;
 using Altinn.Studio.Designer.Middleware.UserRequestSynchronization.RepoUserWide.Services;
 using Altinn.Studio.Designer.Middleware.UserRequestSynchronization.Services;
 using Altinn.Studio.Designer.Models;
+using Altinn.Studio.Designer.Services.Locking;
 using Medallion.Threading;
 using Medallion.Threading.Postgres;
 using Microsoft.Extensions.Configuration;

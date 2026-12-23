@@ -23,8 +23,10 @@ using Altinn.Studio.Designer.Helpers.Extensions;
 using Altinn.Studio.Designer.Infrastructure.GitRepository;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Models.App;
+using Altinn.Studio.Designer.Models.Checkouts;
 using Altinn.Studio.Designer.RepositoryClient.Model;
 using Altinn.Studio.Designer.Services.Interfaces;
+using Altinn.Studio.Designer.Services.Interfaces.Checkouts;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
@@ -50,7 +52,7 @@ public class RepositoryService : IRepository
     private readonly GeneralSettings _generalSettings;
     private readonly IHttpContextAccessor _httpContextAccessor;
     private readonly IGiteaClient _giteaClient;
-    private readonly ISourceControl _sourceControl;
+    private readonly IRepoCheckout _checkout;
     private readonly ILogger _logger;
     private readonly IAltinnGitRepositoryFactory _altinnGitRepositoryFactory;
     private readonly IApplicationMetadataService _applicationMetadataService;
@@ -72,7 +74,7 @@ public class RepositoryService : IRepository
     /// <param name="generalSettings">The current general settings</param>
     /// <param name="httpContextAccessor">the http context accessor</param>
     /// <param name="giteaClient">The gitea client</param>
-    /// <param name="sourceControl">the source control</param>
+    /// <param name="checkout">The developer's checkouts of repositories</param>
     /// <param name="logger">The logger</param>
     /// <param name="altinnGitRepositoryFactory">Factory class that knows how to create types of <see cref="AltinnGitRepository"/></param>
     /// <param name="applicationMetadataService">The service for handling the application metadata file</param>
@@ -86,7 +88,7 @@ public class RepositoryService : IRepository
         GeneralSettings generalSettings,
         IHttpContextAccessor httpContextAccessor,
         IGiteaClient giteaClient,
-        ISourceControl sourceControl,
+        IRepoCheckout checkout,
         ILogger<RepositoryService> logger,
         IAltinnGitRepositoryFactory altinnGitRepositoryFactory,
         IApplicationMetadataService applicationMetadataService,
@@ -101,7 +103,7 @@ public class RepositoryService : IRepository
         _generalSettings = generalSettings;
         _httpContextAccessor = httpContextAccessor;
         _giteaClient = giteaClient;
-        _sourceControl = sourceControl;
+        _checkout = checkout;
         _logger = logger;
         _altinnGitRepositoryFactory = altinnGitRepositoryFactory;
         _applicationMetadataService = applicationMetadataService;
@@ -305,20 +307,12 @@ public class RepositoryService : IRepository
                 developer,
                 token
             );
-        string repoPath = _settings.GetServicePath(org, serviceConfig.RepositoryName, developer);
         var options = new CreateRepoOption(serviceConfig.RepositoryName);
 
         RepositoryClient.Model.Repository repository = await CreateRemoteRepository(org, options);
 
         if (repository != null && repository.RepositoryCreatedStatus == HttpStatusCode.Created)
         {
-            if (Directory.Exists(repoPath))
-            {
-                FireDeletionOfLocalRepo(org, serviceConfig.RepositoryName, developer);
-            }
-
-            _sourceControl.CloneRemoteRepository(authenticatedContext);
-
             ModelMetadata metadata = new()
             {
                 Org = org,
@@ -328,6 +322,7 @@ public class RepositoryService : IRepository
 
             try
             {
+                await _checkout.Reset(authenticatedContext);
                 // This creates all files
                 CreateServiceMetadata(metadata, appTemplate);
                 await ApplyCustomTemplates(org, serviceConfig.RepositoryName, developer, templates);
@@ -340,13 +335,7 @@ public class RepositoryService : IRepository
                     serviceConfig.ServiceName
                 );
 
-                CommitInfo commitInfo = new()
-                {
-                    Org = org,
-                    Repository = serviceConfig.RepositoryName,
-                    Message = "App created",
-                };
-                _sourceControl.PushChangesForRepository(authenticatedContext, commitInfo);
+                await ShareNewApp(authenticatedContext, "App created");
                 await _appScopesService.AddDefaultMaskinportenScopesAsync(
                     AltinnRepoEditingContext.FromOrgRepoDeveloper(org, serviceConfig.RepositoryName, developer)
                 );
@@ -427,33 +416,12 @@ public class RepositoryService : IRepository
             return repository;
         }
 
-        string targetRepositoryPath = _settings.GetServicePath(targetOrg, targetRepository, developer);
-
-        if (Directory.Exists(targetRepositoryPath))
-        {
-            FireDeletionOfLocalRepo(targetOrg, targetRepository, developer);
-        }
-
-        _sourceControl.CloneRemoteRepository(sourceContext, targetRepositoryPath);
+        await _checkout.ResetTo(targetContext, sourceContext);
         var targetAppRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
             targetOrg,
             targetRepository,
             developer
         );
-
-        // Git metadata must not be writable through the working-tree file API.
-        string gitConfigPath = Path.Join(targetRepositoryPath, ".git", "config");
-        if (SymbolicLinkHelper.PassesThroughLink(targetRepositoryPath, gitConfigPath))
-        {
-            throw new ArgumentException("Git configuration must not be a symbolic link.");
-        }
-        using (var configuration = LibGit2Sharp.Configuration.BuildFrom(gitConfigPath))
-        {
-            string remoteUrl = configuration
-                .Get<string>("remote.origin.url")
-                .Value.Replace($"repos/{org}/{sourceRepository}.git", $"repos/{targetOrg}/{targetRepository}.git");
-            configuration.Set("remote.origin.url", remoteUrl, LibGit2Sharp.ConfigurationLevel.Local);
-        }
 
         ApplicationMetadata appMetadata = await targetAppRepository.GetApplicationMetadata();
         appMetadata.Id = $"{targetOrg}/{targetRepository}";
@@ -472,41 +440,19 @@ public class RepositoryService : IRepository
             await targetAppRepository.SaveAppMetadataConfig(serviceConfig);
         }
 
-        CommitInfo commitInfo = new()
-        {
-            Org = targetOrg,
-            Repository = targetRepository,
-            Message = $"App cloned from {sourceRepository} {DateTime.Now.Date.ToShortDateString()}",
-        };
-        _sourceControl.PushChangesForRepository(targetContext, commitInfo);
+        await ShareNewApp(targetContext, $"App cloned from {sourceRepository} {DateTime.Now.Date.ToShortDateString()}");
 
         return repository;
     }
 
-    /// <inheritdoc />
-    public async Task<bool> ResetLocalRepository(AltinnRepoEditingContext altinnRepoEditingContext)
+    private async Task ShareNewApp(AltinnAuthenticatedRepoEditingContext app, string message)
     {
-        string repoPath = _settings.GetServicePath(
-            altinnRepoEditingContext.Org,
-            altinnRepoEditingContext.Repo,
-            altinnRepoEditingContext.Developer
-        );
-        string token = await _httpContextAccessor.HttpContext.GetDeveloperAppTokenAsync();
-        AltinnAuthenticatedRepoEditingContext authenticatedContext =
-            AltinnAuthenticatedRepoEditingContext.FromEditingContext(altinnRepoEditingContext, token);
-
-        if (Directory.Exists(repoPath))
+        // Callers delete the app they are creating when this throws.
+        ShareResult result = await _checkout.Share(app, message);
+        if (result is not ShareResult.Shared)
         {
-            FireDeletionOfLocalRepo(
-                altinnRepoEditingContext.Org,
-                altinnRepoEditingContext.Repo,
-                altinnRepoEditingContext.Developer
-            );
-            _sourceControl.CloneRemoteRepository(authenticatedContext);
-            return true;
+            throw new InvalidOperationException($"Could not push the new app {app.Org}/{app.Repo} to Gitea: {result}");
         }
-
-        return false;
     }
 
     /// <summary>
@@ -1010,7 +956,8 @@ public class RepositoryService : IRepository
             repository,
             developer
         );
-        await _sourceControl.DeleteRepository(altinnRepoEditingContext);
+        await _checkout.Delete(altinnRepoEditingContext);
+        await _giteaClient.DeleteRepository(org, repository);
     }
 
     public async Task<bool> SavePolicy(string org, string repo, string resourceId, XacmlPolicy xacmlPolicy)
@@ -1086,42 +1033,5 @@ public class RepositoryService : IRepository
             useAsync: true
         );
         await sourceStream.WriteAsync(encodedText.AsMemory(0, encodedText.Length));
-    }
-
-    private void FireDeletionOfLocalRepo(string org, string repo, string developer)
-    {
-        string origRepo = _settings.GetServicePath(org, repo, developer);
-        if (!Directory.Exists(origRepo))
-        {
-            return;
-        }
-        // Rename the folder to be deleted. This operation should be much faster than delete.
-        string deletePath = _settings.GetServicePath(
-            org,
-            $"{repo}_SCHEDULED_FOR_DELETE_{DateTime.Now.Ticks}",
-            developer
-        );
-        Directory.Move(origRepo, deletePath);
-
-        // Run deletion task in background. It's not a critical issue if it fails.
-        Task.Run(() =>
-        {
-            try
-            {
-                // On windows platform the deletion fail due to hidden files.
-                var directory = new DirectoryInfo(deletePath) { Attributes = FileAttributes.Normal };
-
-                foreach (var info in directory.GetFileSystemInfos("*", SearchOption.AllDirectories))
-                {
-                    info.Attributes = FileAttributes.Normal;
-                }
-
-                directory.Delete(true);
-            }
-            catch (Exception exception)
-            {
-                _logger.LogWarning(exception, "Failed to delete repository {Repo} for org {Org}.", repo, org);
-            }
-        });
     }
 }

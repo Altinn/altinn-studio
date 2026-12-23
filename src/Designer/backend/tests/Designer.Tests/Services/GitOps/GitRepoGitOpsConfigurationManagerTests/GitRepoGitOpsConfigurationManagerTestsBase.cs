@@ -61,7 +61,7 @@ public class GitRepoGitOpsConfigurationManagerTestsBase<T> : FluentTestsBase<T>,
         new(
             new IGiteaClientMock(),
             GitOpsManifestsRenderer,
-            new ISourceControlMock(),
+            new IGitOpsCloneMock(),
             new FakeTimeProvider(),
             new GitOpsSettings
             {
