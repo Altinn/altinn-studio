@@ -1,5 +1,5 @@
 import type { Build } from 'app-shared/types/Build';
-import type { BuildAppStatus } from 'app-shared/types/AppStatus';
+import type { ReleaseAppStatus } from 'app-shared/types/AppStatus';
 
 export interface AppRelease {
   id: string;
@@ -11,7 +11,7 @@ export interface AppRelease {
   targetCommitish: string;
   branch?: string;
   buildInputs?: AppReleaseBuildInputs;
-  appStatus?: BuildAppStatus;
+  appStatus?: ReleaseAppStatus;
   createdBy: string;
   created: string;
   build: Build;

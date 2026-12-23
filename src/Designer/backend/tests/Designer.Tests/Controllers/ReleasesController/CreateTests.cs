@@ -91,6 +91,7 @@ public class CreateTests
     [Theory]
     [InlineData("UnderDevelopment", AppStatus.UnderDevelopment)]
     [InlineData("Completed", AppStatus.Completed)]
+    [InlineData("Deprecated", AppStatus.Deprecated)]
     [InlineData(null, null)]
     public async Task Create_PassesAppStatusToReleaseService(string appStatus, AppStatus? expectedAppStatus)
     {
@@ -101,7 +102,6 @@ public class CreateTests
     }
 
     [Theory]
-    [InlineData("Deprecated")]
     [InlineData("Withdrawn")]
     public async Task Create_WithAppStatusThatAReleaseCannotCarry_ReturnsBadRequest(string appStatus)
     {
