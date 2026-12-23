@@ -12,6 +12,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Xml.Serialization;
 using Altinn.App.Core.Internal.Process.Elements;
+using Altinn.Studio.Common.Domain.App;
 using Altinn.Studio.Designer.Configuration;
 using Altinn.Studio.Designer.Exceptions.AppDevelopment;
 using Altinn.Studio.Designer.Helpers;
@@ -23,6 +24,7 @@ using Microsoft.AspNetCore.Http;
 using NuGet.Versioning;
 using JsonSerializer = System.Text.Json.JsonSerializer;
 using LayoutSets = Altinn.Studio.Designer.Models.LayoutSets;
+using TextResource = Altinn.Studio.Designer.Models.TextResource;
 
 namespace Altinn.Studio.Designer.Infrastructure.GitRepository;
 
@@ -482,6 +484,10 @@ public class AltinnAppGitRepository : AltinnGitRepository
     }
 
     /// <summary>Returns the app's Altinn.App package version, or <c>null</c> when it cannot be determined.</summary>
+    /// <remarks>
+    /// A version stated in a project file comes first, even on a reference whose condition is false. An app that gets
+    /// Altinn.App through another package can tell Studio its version that way.
+    /// </remarks>
     public SemanticVersion GetAppLibVersion() =>
         FindFiles(["*.csproj"])
             .Select(file =>
@@ -493,7 +499,31 @@ public class AltinnAppGitRepository : AltinnGitRepository
                     ? version
                     : null
             )
-            .FirstOrDefault(v => v is not null);
+            .FirstOrDefault(v => v is not null)
+        ?? ResolveAppLibVersion();
+
+    // Resolves a version that no project file states, such as one from Directory.Packages.props or a property.
+    private SemanticVersion ResolveAppLibVersion()
+    {
+        var reader = new AppDescriptionReader();
+        foreach (string file in FindFiles(["*.csproj", AppPaths.BuildPropsName, AppPaths.PackagesPropsName]))
+        {
+            string relativePath = Path.GetRelativePath(RepositoryDirectory, file)
+                .Replace(Path.DirectorySeparatorChar, '/');
+            if (AppPath.TryParse(relativePath, out AppPath path) && reader.Needs(path))
+            {
+                reader.Read(path, File.ReadAllBytes(file));
+            }
+        }
+
+        FormsAppLibrary library = reader.Build() switch
+        {
+            AppDescription.FormsApp.LibraryV8OrEarlier app => app.Library,
+            AppDescription.FormsApp.LibraryV9OrLater app => app.Library,
+            _ => null,
+        };
+        return library?.SemanticVersion is { } version ? SemanticVersion.Parse(version.Value) : null;
+    }
 
     /// <summary>
     /// Gets all layout names for a specific layout set

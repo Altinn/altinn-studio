@@ -107,6 +107,41 @@ public class GetAppVersionTests
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
+    [Fact]
+    public async Task GetAppVersion_GivenCentralPackageVersion_ShouldReturnIt()
+    {
+        string targetRepository = TestDataHelper.GenerateTestRepoName();
+        await CopyRepositoryForTest("ttd", "empty-app", "testUser", targetRepository);
+        await AddCsProjToRepo("App/App.csproj", "Templates/AppCsprojTemplateWithCentralVersions.txt");
+        await AddCsProjToRepo("Directory.Packages.props", "Templates/DirectoryPackagesProps.txt");
+
+        using var response = await HttpClient.GetAsync(VersionPrefix("ttd", targetRepository));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var responseVersion = await response.Content.ReadAsAsync<VersionResponse>();
+        Assert.Equal("8.12.19", responseVersion.BackendVersion.ToString());
+    }
+
+    [Fact]
+    public async Task GetAppVersion_GivenAppLibThroughAnotherPackage_ShouldReturnOnlyFrontendVersion()
+    {
+        string targetRepository = TestDataHelper.GenerateTestRepoName();
+        await CopyRepositoryForTest("ttd", "empty-app", "testUser", targetRepository);
+        await AddCsProjToRepo("App/App.csproj", "Templates/AppCsprojTemplateWithoutAppLib.txt");
+        await AddFrontendIndexToRepo(
+            "App/views/Home/Index.cshtml",
+            "Templates/Index.cshtml.txt",
+            new() { { "[[frontendVersion]]", "4" } }
+        );
+
+        using var response = await HttpClient.GetAsync(VersionPrefix("ttd", targetRepository));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var responseVersion = await response.Content.ReadAsAsync<VersionResponse>();
+        Assert.Null(responseVersion.BackendVersion);
+        Assert.Equal("4", responseVersion.FrontendVersion);
+    }
+
     [Theory]
     [InlineData("ttd", "empty-app")]
     public async Task GetAppVersion_NotGivenCsprojFile_ShouldReturn404(string org, string app)
