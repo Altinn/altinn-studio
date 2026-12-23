@@ -1,11 +1,13 @@
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Xml.Serialization;
 
 namespace Altinn.App.SourceGenerator.Integration.Tests.Models;
 
 /// <summary>
 /// A data model where storing as XML and reading back changes values: initializers, ShouldSerialize methods,
-/// setters with side effects, nil and [XmlText] values and lists.
+/// Specified members, [DefaultValue], setters with side effects, nil and [XmlText] values, [XmlIgnore] properties
+/// set by other setters, and lists that drop null items.
 /// </summary>
 public class XmlStorage
 {
@@ -76,6 +78,41 @@ public class XmlStorage
     public List<string>? OmittedList { get; set; } = ["new"];
 
     public bool ShouldSerializeOmittedList() => false;
+
+    [XmlElement("flatRow")]
+    public List<XmlStorageChild>? FlatRows { get; set; }
+
+    [XmlElement("flatValue")]
+    public List<string>? FlatValues { get; set; }
+
+    [DefaultValue("default")]
+    public string? WithDefault { get; set; } = "new";
+
+    public int Number { get; set; } = 3;
+
+    [XmlIgnore]
+    public bool NumberSpecified { get; set; }
+
+    public XmlStorageDecimal? Amount { get; set; }
+}
+
+/// <summary>
+/// Studio's XmlTextValueNullableHack, with an attribute that is not fixed, so the parent has no ShouldSerialize method
+/// </summary>
+public class XmlStorageDecimal
+{
+    [XmlAttribute("unit")]
+    public string? Unit { get; set; }
+
+    [XmlIgnore]
+    public decimal? valueNullable { get; set; }
+
+    [XmlText]
+    public decimal value
+    {
+        get => valueNullable ?? default;
+        set => valueNullable = value;
+    }
 }
 
 public class XmlStorageChild

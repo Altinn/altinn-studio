@@ -478,6 +478,23 @@ public class ObjectUtils_XmlSerializationTests(ITestOutputHelper _output)
         model.Counter.Number.Should().Be(0);
     }
 
+    public class WithStringList
+    {
+        public List<string>? Values { get; set; }
+    }
+
+    [Fact]
+    public void PrepareForStorage_ReplacesInvalidXmlCharsInStringLists()
+    {
+        var model = new WithStringList { Values = ["a\u0001b", "ok"] };
+
+        ObjectUtils.PrepareModelForXmlStorage(model);
+
+        // Without the replacement, XmlSerializer throws on the invalid character
+        model.Values.Should().Equal("a\uFFFDb", "ok");
+        new ModelSerializationService(new Mock<IAppModel>().Object).SerializeToXml(model);
+    }
+
     [Theory]
     [InlineData("application/xml", null, "application/xml")]
     [InlineData("application/json", null, "application/json")]

@@ -92,6 +92,12 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_XmlStora
             "InitializedElements" => GetRecursive(model.InitializedElements, path, literalIndex, nextOffset),
             "Rows" => GetRecursive(model.Rows, path, literalIndex, nextOffset),
             "OmittedList" => GetRecursive(model.OmittedList, path, literalIndex, nextOffset),
+            "FlatRows" => GetRecursive(model.FlatRows, path, literalIndex, nextOffset),
+            "FlatValues" => GetRecursive(model.FlatValues, path, literalIndex, nextOffset),
+            "WithDefault" when nextOffset is -1 && literalIndex is -1 => model.WithDefault,
+            "Number" when nextOffset is -1 && literalIndex is -1 => model.Number,
+            "NumberSpecified" when nextOffset is -1 && literalIndex is -1 => model.NumberSpecified,
+            "Amount" when literalIndex is -1 => GetRecursive(model.Amount, path, nextOffset),
             // _ => throw new global::Altinn.App.Core.Helpers.DataModel.DataModelException($"{path} is not a valid path."),
             _ => null,
         };
@@ -174,6 +180,27 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_XmlStora
 
         var item = model[literalIndex];
         return GetRecursive(item, path, offset);
+    }
+
+    private static object? GetRecursive(
+        global::Altinn.App.SourceGenerator.Integration.Tests.Models.XmlStorageDecimal? model,
+        global::System.ReadOnlySpan<char> path,
+        int offset
+    )
+    {
+        if (model is null || offset == -1)
+        {
+            return model;
+        }
+
+        return ParseSegment(path, offset, out int nextOffset, out int literalIndex) switch
+        {
+            "Unit" when nextOffset is -1 && literalIndex is -1 => model.Unit,
+            "valueNullable" when nextOffset is -1 && literalIndex is -1 => model.valueNullable,
+            "value" when nextOffset is -1 && literalIndex is -1 => model.value,
+            // _ => throw new global::Altinn.App.Core.Helpers.DataModel.DataModelException($"{path} is not a valid path."),
+            _ => null,
+        };
     }
 
     #endregion Getters
@@ -409,6 +436,96 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_XmlStora
                     nextOffset,
                     value
                 );
+            case "FlatRows" when nextOffset is -1 && literalIndex is -1:
+            {
+                // csharpier-ignore
+                if (value.TryDeserialize<global::System.Collections.Generic.List<global::Altinn.App.SourceGenerator.Integration.Tests.Models.XmlStorageChild>?>(out var result_FlatRows))
+                {
+                    model.FlatRows = result_FlatRows;
+                    return true;
+                }
+                return false;
+            }
+            case "FlatRows":
+                return SetRecursive_WithListCreation_Altinn_App_SourceGenerator_Integration_Tests_Models_XmlStorage_FlatRows(
+                    model,
+                    path,
+                    literalIndex,
+                    nextOffset,
+                    value
+                );
+            case "FlatValues" when nextOffset is -1 && literalIndex is -1:
+            {
+                // csharpier-ignore
+                if (value.TryDeserialize<global::System.Collections.Generic.List<string>?>(out var result_FlatValues))
+                {
+                    model.FlatValues = result_FlatValues;
+                    return true;
+                }
+                return false;
+            }
+            case "FlatValues":
+                return SetRecursive_WithListCreation_Altinn_App_SourceGenerator_Integration_Tests_Models_XmlStorage_FlatValues(
+                    model,
+                    path,
+                    literalIndex,
+                    nextOffset,
+                    value
+                );
+            case "WithDefault" when nextOffset is -1 && literalIndex is -1:
+                if (value.TryDeserialize<string?>(out var result_WithDefault))
+                {
+                    model.WithDefault = result_WithDefault;
+                    return true;
+                }
+                return false;
+            case "Number" when nextOffset is -1 && literalIndex is -1:
+            {
+                // csharpier-ignore
+                if (value.ValueKind is global::System.Text.Json.JsonValueKind.Null or global::System.Text.Json.JsonValueKind.Undefined)
+                {
+                    model.Number = new global::Altinn.App.SourceGenerator.Integration.Tests.Models.XmlStorage().Number;
+                    return true;
+                }
+                if (value.TryDeserialize<int>(out var result_Number))
+                {
+                    model.Number = result_Number;
+                    return true;
+                }
+                return false;
+            }
+            case "NumberSpecified" when nextOffset is -1 && literalIndex is -1:
+            {
+                // csharpier-ignore
+                if (value.ValueKind is global::System.Text.Json.JsonValueKind.Null or global::System.Text.Json.JsonValueKind.Undefined)
+                {
+                    model.NumberSpecified = default;
+                    return true;
+                }
+                if (value.TryDeserialize<bool>(out var result_NumberSpecified))
+                {
+                    model.NumberSpecified = result_NumberSpecified;
+                    return true;
+                }
+                return false;
+            }
+            case "Amount" when nextOffset is -1 && literalIndex is -1:
+            {
+                // csharpier-ignore
+                if (value.TryDeserialize<global::Altinn.App.SourceGenerator.Integration.Tests.Models.XmlStorageDecimal?>(out var result_Amount))
+                {
+                    model.Amount = result_Amount;
+                    return true;
+                }
+                return false;
+            }
+            case "Amount" when literalIndex is -1:
+                return SetRecursive_WithObjectCreation_Altinn_App_SourceGenerator_Integration_Tests_Models_XmlStorage_Amount(
+                    model,
+                    path,
+                    nextOffset,
+                    value
+                );
             default:
                 return false;
         }
@@ -494,6 +611,41 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_XmlStora
     {
         model.OmittedList ??= new();
         return SetRecursive(model.OmittedList, path, literalIndex, nextOffset, value);
+    }
+
+    private static bool SetRecursive_WithListCreation_Altinn_App_SourceGenerator_Integration_Tests_Models_XmlStorage_FlatRows(
+        global::Altinn.App.SourceGenerator.Integration.Tests.Models.XmlStorage model,
+        global::System.ReadOnlySpan<char> path,
+        int literalIndex,
+        int nextOffset,
+        global::Altinn.App.Core.Internal.Expressions.ExpressionValue value
+    )
+    {
+        model.FlatRows ??= new();
+        return SetRecursive(model.FlatRows, path, literalIndex, nextOffset, value);
+    }
+
+    private static bool SetRecursive_WithListCreation_Altinn_App_SourceGenerator_Integration_Tests_Models_XmlStorage_FlatValues(
+        global::Altinn.App.SourceGenerator.Integration.Tests.Models.XmlStorage model,
+        global::System.ReadOnlySpan<char> path,
+        int literalIndex,
+        int nextOffset,
+        global::Altinn.App.Core.Internal.Expressions.ExpressionValue value
+    )
+    {
+        model.FlatValues ??= new();
+        return SetRecursive(model.FlatValues, path, literalIndex, nextOffset, value);
+    }
+
+    private static bool SetRecursive_WithObjectCreation_Altinn_App_SourceGenerator_Integration_Tests_Models_XmlStorage_Amount(
+        global::Altinn.App.SourceGenerator.Integration.Tests.Models.XmlStorage model,
+        global::System.ReadOnlySpan<char> path,
+        int nextOffset,
+        global::Altinn.App.Core.Internal.Expressions.ExpressionValue value
+    )
+    {
+        model.Amount ??= new();
+        return SetRecursive(model.Amount, path, nextOffset, value);
     }
 
     private static bool SetRecursive(
@@ -606,6 +758,54 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_XmlStora
         return SetRecursive(item, path, offset, value);
     }
 
+    private static bool SetRecursive(
+        global::Altinn.App.SourceGenerator.Integration.Tests.Models.XmlStorageDecimal? model,
+        global::System.ReadOnlySpan<char> path,
+        int offset,
+        global::Altinn.App.Core.Internal.Expressions.ExpressionValue value
+    )
+    {
+        if (model is null || offset == -1)
+        {
+            return false;
+        }
+
+        switch (ParseSegment(path, offset, out int nextOffset, out int literalIndex))
+        {
+            case "Unit" when nextOffset is -1 && literalIndex is -1:
+                if (value.TryDeserialize<string?>(out var result_Unit))
+                {
+                    model.Unit = result_Unit;
+                    return true;
+                }
+                return false;
+            case "valueNullable" when nextOffset is -1 && literalIndex is -1:
+                if (value.TryDeserialize<decimal?>(out var result_valueNullable))
+                {
+                    model.valueNullable = result_valueNullable;
+                    return true;
+                }
+                return false;
+            case "value" when nextOffset is -1 && literalIndex is -1:
+            {
+                // csharpier-ignore
+                if (value.ValueKind is global::System.Text.Json.JsonValueKind.Null or global::System.Text.Json.JsonValueKind.Undefined)
+                {
+                    model.value = new global::Altinn.App.SourceGenerator.Integration.Tests.Models.XmlStorageDecimal().value;
+                    return true;
+                }
+                if (value.TryDeserialize<decimal>(out var result_value))
+                {
+                    model.value = result_value;
+                    return true;
+                }
+                return false;
+            }
+            default:
+                return false;
+        }
+    }
+
     #endregion Setters
     #region AddRow
 
@@ -700,6 +900,33 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_XmlStora
                 }
                 return false;
             }
+            case "FlatRows" when nextOffset is -1 && literalIndex is -1:
+            {
+                // csharpier-ignore
+                if (value.TryDeserialize<global::Altinn.App.SourceGenerator.Integration.Tests.Models.XmlStorageChild>(out var result_FlatRows))
+                {
+                    model.FlatRows ??= new();
+                    model.FlatRows.Add(result_FlatRows!);
+                    return true;
+                }
+                return false;
+            }
+            case "FlatRows" when literalIndex is not -1:
+                return AddRowRecursive(model.FlatRows, path, literalIndex, nextOffset, value);
+            case "FlatValues" when nextOffset is -1 && literalIndex is -1:
+            {
+                // csharpier-ignore
+                if (value.TryDeserialize<string>(out var result_FlatValues))
+                {
+                    model.FlatValues ??= new();
+                    model.FlatValues.Add(result_FlatValues!);
+                    return true;
+                }
+                return false;
+            }
+            case "Amount" when literalIndex is -1 && nextOffset is not -1:
+                model.Amount ??= new();
+                return AddRowRecursive(model.Amount, path, nextOffset, value);
             default:
                 return false;
         }
@@ -761,6 +988,25 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_XmlStora
         }
         var item = model[literalIndex];
         return AddRowRecursive(item, path, offset, value);
+    }
+
+    private static bool AddRowRecursive(
+        global::Altinn.App.SourceGenerator.Integration.Tests.Models.XmlStorageDecimal? model,
+        global::System.ReadOnlySpan<char> path,
+        int offset,
+        global::Altinn.App.Core.Internal.Expressions.ExpressionValue value
+    )
+    {
+        if (model is null || offset == -1)
+        {
+            return false;
+        }
+
+        switch (ParseSegment(path, offset, out int nextOffset, out int literalIndex))
+        {
+            default:
+                return false;
+        }
     }
 
     #endregion AddRow
@@ -1120,6 +1366,136 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_XmlStora
                     return;
                 }
                 return;
+            case "FlatRows":
+                segment.CopyTo(buffer.Slice(bufferOffset));
+                bufferOffset += 8;
+
+                if (literalIndex != -1)
+                {
+                    // Copy index from path to buffer
+                    buffer[bufferOffset++] = '[';
+                    if (!literalIndex.TryFormat(buffer[bufferOffset..], out int charsWritten))
+                    {
+                        throw new global::System.ArgumentException(
+                            $"Buffer too small to write index for {path}."
+                        );
+                    }
+
+                    bufferOffset += charsWritten;
+                    buffer[bufferOffset++] = ']';
+                    rowIndexes = default;
+                }
+                else if (rowIndexes.Length >= 1)
+                {
+                    // Write index from rowIndexes to buffer
+                    buffer[bufferOffset++] = '[';
+                    if (!rowIndexes[0].TryFormat(buffer[bufferOffset..], out int charsWritten))
+                    {
+                        throw new global::System.ArgumentException(
+                            $"Buffer too small to write index for {path}."
+                        );
+                    }
+                    bufferOffset += charsWritten;
+                    buffer[bufferOffset++] = ']';
+                    rowIndexes = rowIndexes.Slice(1);
+                }
+                else if (pathOffset == -1)
+                {
+                    // No more segments in the path, and the last part is valid in a list
+                    // without index (e.g. "model.listProperty" is valid, but "model.listProperty.val" needs an index)
+                    return;
+                }
+                else
+                {
+                    // No index to write, but there are more segments in the path
+                    // thus the path is not valid
+                    bufferOffset = 0;
+                    return;
+                }
+                if (pathOffset != -1)
+                {
+                    AddIndexToPathRecursive_Altinn_App_SourceGenerator_Integration_Tests_Models_XmlStorageChild(
+                        path,
+                        pathOffset,
+                        rowIndexes,
+                        buffer,
+                        ref bufferOffset
+                    );
+                }
+                return;
+            case "FlatValues":
+                segment.CopyTo(buffer.Slice(bufferOffset));
+                bufferOffset += 10;
+
+                if (literalIndex != -1)
+                {
+                    // Copy index from path to buffer
+                    buffer[bufferOffset++] = '[';
+                    if (!literalIndex.TryFormat(buffer[bufferOffset..], out int charsWritten))
+                    {
+                        throw new global::System.ArgumentException(
+                            $"Buffer too small to write index for {path}."
+                        );
+                    }
+
+                    bufferOffset += charsWritten;
+                    buffer[bufferOffset++] = ']';
+                    rowIndexes = default;
+                }
+                else if (rowIndexes.Length >= 1)
+                {
+                    // Write index from rowIndexes to buffer
+                    buffer[bufferOffset++] = '[';
+                    if (!rowIndexes[0].TryFormat(buffer[bufferOffset..], out int charsWritten))
+                    {
+                        throw new global::System.ArgumentException(
+                            $"Buffer too small to write index for {path}."
+                        );
+                    }
+                    bufferOffset += charsWritten;
+                    buffer[bufferOffset++] = ']';
+                    rowIndexes = rowIndexes.Slice(1);
+                }
+                else if (pathOffset == -1)
+                {
+                    // No more segments in the path, and the last part is valid in a list
+                    // without index (e.g. "model.listProperty" is valid, but "model.listProperty.val" needs an index)
+                    return;
+                }
+                else
+                {
+                    // No index to write, but there are more segments in the path
+                    // thus the path is not valid
+                    bufferOffset = 0;
+                    return;
+                }
+                return;
+            case "WithDefault":
+                segment.CopyTo(buffer.Slice(bufferOffset));
+                bufferOffset += 11;
+                return;
+            case "Number":
+                segment.CopyTo(buffer.Slice(bufferOffset));
+                bufferOffset += 6;
+                return;
+            case "NumberSpecified":
+                segment.CopyTo(buffer.Slice(bufferOffset));
+                bufferOffset += 15;
+                return;
+            case "Amount":
+                segment.CopyTo(buffer.Slice(bufferOffset));
+                bufferOffset += 6;
+                if (pathOffset != -1)
+                {
+                    AddIndexToPathRecursive_Altinn_App_SourceGenerator_Integration_Tests_Models_XmlStorageDecimal(
+                        path,
+                        pathOffset,
+                        rowIndexes,
+                        buffer,
+                        ref bufferOffset
+                    );
+                }
+                return;
             default:
                 bufferOffset = 0;
                 return;
@@ -1176,6 +1552,39 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_XmlStora
         }
     }
 
+    private void AddIndexToPathRecursive_Altinn_App_SourceGenerator_Integration_Tests_Models_XmlStorageDecimal(
+        global::System.ReadOnlySpan<char> path,
+        int pathOffset,
+        global::System.ReadOnlySpan<int> rowIndexes,
+        global::System.Span<char> buffer,
+        ref int bufferOffset
+    )
+    {
+        if (bufferOffset > 0)
+        {
+            buffer[bufferOffset++] = '.';
+        }
+        var segment = ParseSegment(path, pathOffset, out pathOffset, out int literalIndex);
+        switch (segment)
+        {
+            case "Unit":
+                segment.CopyTo(buffer.Slice(bufferOffset));
+                bufferOffset += 4;
+                return;
+            case "valueNullable":
+                segment.CopyTo(buffer.Slice(bufferOffset));
+                bufferOffset += 13;
+                return;
+            case "value":
+                segment.CopyTo(buffer.Slice(bufferOffset));
+                bufferOffset += 5;
+                return;
+            default:
+                bufferOffset = 0;
+                return;
+        }
+    }
+
     #endregion AddIndexToPath
     #region Copy
 
@@ -1219,6 +1628,12 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_XmlStora
             InitializedElements = CopyRecursive(data.InitializedElements),
             Rows = CopyRecursive(data.Rows),
             OmittedList = CopyRecursive(data.OmittedList),
+            FlatRows = CopyRecursive(data.FlatRows),
+            FlatValues = CopyRecursive(data.FlatValues),
+            WithDefault = data.WithDefault,
+            Number = data.Number,
+            NumberSpecified = data.NumberSpecified,
+            Amount = CopyRecursive(data.Amount),
         };
     }
 
@@ -1294,6 +1709,25 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_XmlStora
         }
 
         return result;
+    }
+
+    [return: global::System.Diagnostics.CodeAnalysis.NotNullIfNotNull("data")]
+    private static global::Altinn.App.SourceGenerator.Integration.Tests.Models.XmlStorageDecimal? CopyRecursive(
+        global::Altinn.App.SourceGenerator.Integration.Tests.Models.XmlStorageDecimal? data
+    )
+    {
+        if (data is null)
+        {
+            return null;
+        }
+
+        return new()
+        {
+            // Initialize properties
+            Unit = data.Unit,
+            valueNullable = data.valueNullable,
+            value = data.value,
+        };
     }
 
     #endregion Copy
@@ -1397,6 +1831,36 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_XmlStora
             case "OmittedList":
                 RemoveRecursive(model.OmittedList, path, nextOffset, literalIndex);
                 break;
+            case "FlatRows" when (nextOffset is -1) && (literalIndex is -1):
+                model.FlatRows = default;
+                break;
+            case "FlatRows":
+                RemoveRecursive(model.FlatRows, path, nextOffset, literalIndex);
+                break;
+            case "FlatValues" when (nextOffset is -1) && (literalIndex is -1):
+                model.FlatValues = default;
+                break;
+            case "FlatValues":
+                RemoveRecursive(model.FlatValues, path, nextOffset, literalIndex);
+                break;
+            case "WithDefault" when (nextOffset is -1) && (literalIndex is -1):
+                model.WithDefault = default;
+                break;
+            case "Number" when (nextOffset is -1) && (literalIndex is -1):
+            {
+                // csharpier-ignore
+                model.Number = new global::Altinn.App.SourceGenerator.Integration.Tests.Models.XmlStorage().Number;
+                break;
+            }
+            case "NumberSpecified" when (nextOffset is -1) && (literalIndex is -1):
+                model.NumberSpecified = default;
+                break;
+            case "Amount" when (nextOffset is -1) && (literalIndex is -1):
+                model.Amount = default;
+                break;
+            case "Amount":
+                RemoveRecursive(model.Amount, path, nextOffset);
+                break;
             default:
                 // throw new ArgumentException("{path} is not a valid path.");
                 return;
@@ -1489,6 +1953,36 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_XmlStora
         {
             var item = model[index];
             RemoveRecursive(item, path, offset);
+        }
+    }
+
+    private static void RemoveRecursive(
+        global::Altinn.App.SourceGenerator.Integration.Tests.Models.XmlStorageDecimal? model,
+        global::System.ReadOnlySpan<char> path,
+        int offset
+    )
+    {
+        if (model is null)
+        {
+            return;
+        }
+        switch (ParseSegment(path, offset, out int nextOffset, out int literalIndex))
+        {
+            case "Unit" when (nextOffset is -1) && (literalIndex is -1):
+                model.Unit = default;
+                break;
+            case "valueNullable" when (nextOffset is -1) && (literalIndex is -1):
+                model.valueNullable = default;
+                break;
+            case "value" when (nextOffset is -1) && (literalIndex is -1):
+            {
+                // csharpier-ignore
+                model.value = new global::Altinn.App.SourceGenerator.Integration.Tests.Models.XmlStorageDecimal().value;
+                break;
+            }
+            default:
+                // throw new ArgumentException("{path} is not a valid path.");
+                return;
         }
     }
 
@@ -1756,6 +2250,82 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_XmlStora
 //       "TypeName": "string",
 //       "IsJsonValueType": true,
 //       "ListType": "global::System.Collections.Generic.List<string>",
+//     },
+//     {
+//       "JsonName": "FlatRows",
+//       "CSharpName": "FlatRows",
+//       "IsNullable": false,
+//       "TypeName": "global::Altinn.App.SourceGenerator.Integration.Tests.Models.XmlStorageChild",
+//       "IsJsonValueType": false,
+//       "ListType": "global::System.Collections.Generic.List<global::Altinn.App.SourceGenerator.Integration.Tests.Models.XmlStorageChild>",
+//       "Properties": [
+//         {
+//           "JsonName": "Value",
+//           "CSharpName": "Value",
+//           "IsNullable": true,
+//           "TypeName": "string",
+//           "IsJsonValueType": true,
+//         }
+//       ]
+//     },
+//     {
+//       "JsonName": "FlatValues",
+//       "CSharpName": "FlatValues",
+//       "IsNullable": false,
+//       "TypeName": "string",
+//       "IsJsonValueType": true,
+//       "ListType": "global::System.Collections.Generic.List<string>",
+//     },
+//     {
+//       "JsonName": "WithDefault",
+//       "CSharpName": "WithDefault",
+//       "IsNullable": true,
+//       "TypeName": "string",
+//       "IsJsonValueType": true,
+//     },
+//     {
+//       "JsonName": "Number",
+//       "CSharpName": "Number",
+//       "IsNullable": false,
+//       "TypeName": "int",
+//       "IsJsonValueType": true,
+//     },
+//     {
+//       "JsonName": "NumberSpecified",
+//       "CSharpName": "NumberSpecified",
+//       "IsNullable": false,
+//       "TypeName": "bool",
+//       "IsJsonValueType": true,
+//     },
+//     {
+//       "JsonName": "Amount",
+//       "CSharpName": "Amount",
+//       "IsNullable": true,
+//       "TypeName": "global::Altinn.App.SourceGenerator.Integration.Tests.Models.XmlStorageDecimal",
+//       "IsJsonValueType": false,
+//       "Properties": [
+//         {
+//           "JsonName": "Unit",
+//           "CSharpName": "Unit",
+//           "IsNullable": true,
+//           "TypeName": "string",
+//           "IsJsonValueType": true,
+//         },
+//         {
+//           "JsonName": "valueNullable",
+//           "CSharpName": "valueNullable",
+//           "IsNullable": true,
+//           "TypeName": "decimal",
+//           "IsJsonValueType": true,
+//         },
+//         {
+//           "JsonName": "value",
+//           "CSharpName": "value",
+//           "IsNullable": false,
+//           "TypeName": "decimal",
+//           "IsJsonValueType": true,
+//         }
+//       ]
 //     }
 //   ]
 // }

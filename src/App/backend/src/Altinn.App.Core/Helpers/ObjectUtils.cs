@@ -1,5 +1,7 @@
 using System.Collections;
+using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
@@ -82,11 +84,18 @@ public static partial class ObjectUtils
     ///   leaves out the items a new object has in it. A stored list keeps its items, although XmlSerializer reads them
     ///   into the list a new object has, after any items from an initializer. Adding those items here would also store
     ///   them, so that each round trip adds them again and serializing the same model would not give the same XML
+    /// * Remove null items from a stored list that XmlSerializer does not write as `xsi:nil`, which is a list with
+    ///   `[XmlElement]` or `[XmlArrayItem(IsNullable = false)]` of a reference type
     /// * Ensure that all string properties with `[XmlTextAttribute]` that are empty or whitespace are set to null
+    /// * Replace characters that XML can not hold in strings, also in `List&lt;string&gt;`, with U+FFFD
     /// * If a class has `[XmlTextAttribute]` and no value, set the parent property to null (if the other properties has [BindNever] attribute)
     /// * If a property is left out of the XML, set it to the value it has in a new object, because deserialization never
-    ///   calls its setter. That is when its `ShouldSerialize{PropertyName}` method returns false, or when it is null and
-    ///   not written as `xsi:nil`, as nullable value types and `[XmlElement(IsNullable = true)]` properties are
+    ///   calls its setter. That is when its `ShouldSerialize{PropertyName}` method returns false, its `{PropertyName}Specified`
+    ///   member is false, it equals its `[DefaultValue]`, or it is null and not written as `xsi:nil`, as nullable value
+    ///   types and `[XmlElement(IsNullable = true)]` properties are
+    /// * In a class with `[XmlIgnore]` properties, give them the value they have in a new object and then set each
+    ///   property that is written again, in the order XmlSerializer reads them, because deserialization starts from a
+    ///   new object and calls those setters. That is how `valueNullable` gets the value of `[XmlText] value`
     /// </remarks>
     /// <param name="model">The object to mutate</param>
     /// <param name="depth">Remaining recursion depth. To prevent infinite recursion we stop prepeation after this depth. (default matches json serialization)</param>
@@ -175,6 +184,8 @@ public static partial class ObjectUtils
                 ResetIfLeftOutOfXml(model, prop, methodInfos, GetNewInstance);
             }
         }
+
+        ReplayDeserializationSetters(model, type, methodInfos, GetNewInstance);
     }
 
     // Regex copied from: https://stackoverflow.com/a/961504
@@ -208,12 +219,34 @@ public static partial class ObjectUtils
             }
         }
 
-        if (!ShouldSerializeReturnsFalse(model, prop, methodInfos))
+        if (!IsLeftOutByMember(model, prop, methodInfos))
         {
-            if (list is null && prop.CanWrite)
+            if (list is null)
             {
-                // XmlSerializer never reads a list back as null
-                prop.SetValue(model, Activator.CreateInstance(prop.PropertyType));
+                if (prop.CanWrite)
+                {
+                    // XmlSerializer never reads a list back as null
+                    prop.SetValue(model, Activator.CreateInstance(prop.PropertyType));
+                }
+                return;
+            }
+
+            var keepsNullItems = KeepsNullItemsThroughXml(prop);
+            for (var i = list.Count - 1; i >= 0; i--)
+            {
+                switch (list[i])
+                {
+                    case null when !keepsNullItems:
+                        list.RemoveAt(i);
+                        break;
+                    case string s:
+                        var replaced = XmlInvalidCharsRegex().Replace(s, "\uFFFD");
+                        if (replaced != s)
+                        {
+                            list[i] = replaced;
+                        }
+                        break;
+                }
             }
             return;
         }
@@ -238,7 +271,11 @@ public static partial class ObjectUtils
         }
     }
 
-    private static bool ShouldSerializeReturnsFalse(object model, PropertyInfo prop, MethodInfo[] methodInfos)
+    /// <summary>
+    /// Whether the model's own members leave the property out of the XML: `ShouldSerialize{Name}()` returns false or
+    /// the `{Name}Specified` property or field is false.
+    /// </summary>
+    private static bool IsLeftOutByMember(object model, PropertyInfo prop, MethodInfo[] methodInfos)
     {
         string methodName = $"ShouldSerialize{prop.Name}";
 
@@ -246,7 +283,89 @@ public static partial class ObjectUtils
             .Where(m => m.Name == methodName && m.GetParameters().Length == 0 && m.ReturnType == typeof(bool))
             .SingleElement();
 
-        return shouldSerializeMethod?.Invoke(model, null) is false;
+        return shouldSerializeMethod?.Invoke(model, null) is false || GetSpecified(model, prop) is false;
+    }
+
+    /// <summary>
+    /// The value of the public `{Name}Specified` bool property or field that XmlSerializer reads to decide whether to
+    /// write the property, or null when there is none.
+    /// </summary>
+    private static bool? GetSpecified(object model, PropertyInfo prop)
+    {
+        var type = model.GetType();
+        var name = $"{prop.Name}Specified";
+        if (
+            type.GetProperty(name, BindingFlags.Instance | BindingFlags.Public)
+                is { PropertyType: var propertyType, CanRead: true } specifiedProperty
+            && propertyType == typeof(bool)
+            && specifiedProperty.GetIndexParameters().Length == 0
+        )
+        {
+            return (bool?)specifiedProperty.GetValue(model);
+        }
+        if (type.GetField(name, BindingFlags.Instance | BindingFlags.Public) is { FieldType: var fieldType } field)
+        {
+            return fieldType == typeof(bool) ? (bool?)field.GetValue(model) : null;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Sets the `{Name}Specified` member to true, as XmlSerializer does when it reads the property
+    /// </summary>
+    private static void SetSpecified(object model, PropertyInfo prop)
+    {
+        var type = model.GetType();
+        var name = $"{prop.Name}Specified";
+        if (type.GetProperty(name, BindingFlags.Instance | BindingFlags.Public) is { } specifiedProperty)
+        {
+            if (
+                specifiedProperty.PropertyType == typeof(bool)
+                && specifiedProperty.CanWrite
+                && specifiedProperty.GetIndexParameters().Length == 0
+                && specifiedProperty.GetValue(model) is false
+            )
+            {
+                specifiedProperty.SetValue(model, true);
+            }
+        }
+        else if (
+            type.GetField(name, BindingFlags.Instance | BindingFlags.Public) is { } field
+            && field.FieldType == typeof(bool)
+            && !field.IsInitOnly
+        )
+        {
+            field.SetValue(model, true);
+        }
+    }
+
+    /// <summary>
+    /// Whether the value equals the property's <see cref="DefaultValueAttribute"/>, which XmlSerializer does not write
+    /// </summary>
+    private static bool EqualsDefaultValueAttribute(PropertyInfo prop, object? value)
+    {
+        if (value is null || prop.GetCustomAttribute<DefaultValueAttribute>() is not { Value: { } defaultValue })
+        {
+            return false;
+        }
+
+        var type = Nullable.GetUnderlyingType(prop.PropertyType) ?? prop.PropertyType;
+        if (defaultValue.GetType() != type)
+        {
+            try
+            {
+                // XmlSerializer converts the default value to the type of the property
+                defaultValue = type.IsEnum
+                    ? Enum.ToObject(type, defaultValue)
+                    : Convert.ChangeType(defaultValue, type, CultureInfo.InvariantCulture);
+            }
+            catch (Exception e)
+                when (e is InvalidCastException or FormatException or OverflowException or ArgumentException)
+            {
+                return false;
+            }
+        }
+        return Equals(value, defaultValue);
     }
 
     /// <summary>
@@ -260,16 +379,88 @@ public static partial class ObjectUtils
         Func<object?> getNewInstance
     )
     {
-        var leftOut =
-            ShouldSerializeReturnsFalse(model, prop, methodInfos)
-            || (prop.GetValue(model) is null && !KeepsNullThroughXml(prop));
-        if (!prop.CanWrite || !leftOut)
+        if (!prop.CanWrite || !IsLeftOutOfXml(model, prop, methodInfos))
         {
             return false;
         }
 
         SetToNewObjectValue(model, prop, getNewInstance);
         return true;
+    }
+
+    /// <summary>
+    /// Whether XmlSerializer leaves the property out of the XML, so that reading it back never calls its setter
+    /// </summary>
+    private static bool IsLeftOutOfXml(object model, PropertyInfo prop, MethodInfo[] methodInfos)
+    {
+        if (IsLeftOutByMember(model, prop, methodInfos))
+        {
+            return true;
+        }
+        var value = prop.GetValue(model);
+        return value is null ? !KeepsNullThroughXml(prop) : EqualsDefaultValueAttribute(prop, value);
+    }
+
+    /// <summary>
+    /// Deserialization starts from a new object and calls the setter of each property it reads. When the class has
+    /// <c>[XmlIgnore]</c> properties, which are not read, their value after reading the XML back is the value in a new
+    /// object, changed by the setters of the properties that are read, such as <c>[XmlText] value</c> setting
+    /// <c>valueNullable</c>. This gives them that value. Classes without <c>[XmlIgnore]</c> properties are left as
+    /// they are, since setting the written values again would change nothing but run setters.
+    /// </summary>
+    private static void ReplayDeserializationSetters(
+        object model,
+        Type type,
+        MethodInfo[] methodInfos,
+        Func<object?> getNewInstance
+    )
+    {
+        var properties = type.GetProperties(BindingFlags.Instance | BindingFlags.Public)
+            .Where(p => p.CanRead && p.CanWrite && p.GetIndexParameters().Length == 0)
+            .ToList();
+        var ignored = properties.Where(p => p.IsDefined(typeof(XmlIgnoreAttribute))).ToList();
+        if (ignored.Count == 0)
+        {
+            return;
+        }
+
+        // Read the written values before the [XmlIgnore] properties change, since getters can depend on them
+        var written = properties
+            .Where(p =>
+                !p.IsDefined(typeof(XmlIgnoreAttribute))
+                && !(p.PropertyType.IsGenericType && p.PropertyType.GetGenericTypeDefinition() == typeof(List<>))
+                && !IsLeftOutOfXml(model, p, methodInfos)
+            )
+            .OrderBy(XmlReadOrder)
+            .Select(p => (Property: p, Value: p.GetValue(model)))
+            .ToList();
+
+        foreach (var prop in ignored)
+        {
+            SetToNewObjectValue(model, prop, getNewInstance);
+        }
+
+        foreach (var (prop, value) in written)
+        {
+            prop.SetValue(model, value);
+            SetSpecified(model, prop);
+        }
+    }
+
+    /// <summary>
+    /// The order XmlSerializer reads properties in: attributes first, then elements and text by their
+    /// <c>Order</c>, or as declared, with the members of base classes first
+    /// </summary>
+    private static (int, int, int, int) XmlReadOrder(PropertyInfo prop)
+    {
+        var isAttribute = prop.IsDefined(typeof(XmlAttributeAttribute)) ? 0 : 1;
+        var order = prop.GetCustomAttributes<XmlElementAttribute>().Select(a => a.Order).DefaultIfEmpty(-1).Max();
+        var depth = 0;
+        for (var t = prop.DeclaringType?.BaseType; t is not null; t = t.BaseType)
+        {
+            depth++;
+        }
+        return (isAttribute, order, depth, prop.MetadataToken);
     }
 
     /// <summary>
@@ -301,6 +492,28 @@ public static partial class ObjectUtils
         Nullable.GetUnderlyingType(prop.PropertyType) is not null
         || prop.IsDefined(typeof(XmlIgnoreAttribute))
         || prop.GetCustomAttributes<XmlElementAttribute>().Any(a => a.IsNullable);
+
+    /// <summary>
+    /// Whether XmlSerializer writes a null item in the list as <c>xsi:nil</c>, so that it is read back. A list with
+    /// <c>[XmlElement]</c> writes its items as elements of the parent, and leaves null items out unless
+    /// <c>IsNullable = true</c>. Other lists write them as <c>xsi:nil</c> unless <c>[XmlArrayItem(IsNullable = false)]</c>.
+    /// Items of nullable value types are always written as <c>xsi:nil</c>.
+    /// </summary>
+    private static bool KeepsNullItemsThroughXml(PropertyInfo prop)
+    {
+        var itemType = prop.PropertyType.GetGenericArguments()[0];
+        if (Nullable.GetUnderlyingType(itemType) is not null)
+        {
+            return true;
+        }
+        var elementAttributes = prop.GetCustomAttributes<XmlElementAttribute>().ToList();
+        if (elementAttributes.Count > 0)
+        {
+            return elementAttributes.Any(a => a.IsNullable);
+        }
+        var arrayItemAttributes = prop.GetCustomAttributes<XmlArrayItemAttribute>().ToList();
+        return arrayItemAttributes.Count == 0 || arrayItemAttributes.Any(a => a.IsNullable);
+    }
 
     /// <summary>
     /// Creates an instance of the type with its public parameterless constructor, when it has one and no required

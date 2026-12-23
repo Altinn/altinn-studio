@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.Json;
+using System.Xml;
 using System.Xml.Serialization;
 using Altinn.App.Core.Helpers.Serialization;
 using Altinn.App.Core.Internal.AppModel;
@@ -16,7 +18,8 @@ namespace Altinn.App.SourceGenerator.Integration.Tests.UnitTest;
 
 /// <summary>
 /// PrepareModelForXmlStorage must leave the model as storing it as XML and reading it back would. Each case compares
-/// it with a real XmlSerializer round trip, for both the reflection and the source generated wrapper.
+/// it with a real XmlSerializer round trip, with the writer and reader settings storage uses, for both the reflection
+/// and the source generated wrapper.
 /// </summary>
 public class TestPrepareModelForXmlStorage
 {
@@ -42,6 +45,19 @@ public class TestPrepareModelForXmlStorage
                 InitializedElements = null,
                 Rows = null,
                 OmittedList = null,
+                WithDefault = null,
+                Amount = null,
+            },
+        ["left out by Specified, DefaultValue and nil"] = () =>
+            new XmlStorage
+            {
+                Note = "note",
+                WithDefault = "default",
+                Number = 7,
+                NumberSpecified = false,
+                Amount = new() { Unit = "kr" },
+                FlatRows = [null!],
+                FlatValues = [null!],
             },
         ["empty"] = () =>
             new XmlStorage
@@ -58,6 +74,9 @@ public class TestPrepareModelForXmlStorage
                 InitializedElements = [],
                 Rows = [],
                 OmittedList = [],
+                FlatRows = [],
+                FlatValues = [],
+                WithDefault = "",
             },
     };
 
@@ -80,6 +99,12 @@ public class TestPrepareModelForXmlStorage
             InitializedElements = ["edited"],
             Rows = [new() { Value = "edited" }],
             OmittedList = ["edited"],
+            FlatRows = [null!, new() { Value = "edited" }],
+            FlatValues = [null!, " edited\r\nline\r", "  "],
+            WithDefault = "edited",
+            Number = 7,
+            NumberSpecified = true,
+            Amount = new() { Unit = "kr", valueNullable = 5 },
         };
 
     public static TheoryData<string, bool> Cases()
@@ -100,18 +125,25 @@ public class TestPrepareModelForXmlStorage
 
     private static XmlStorage XmlRoundTrip(XmlStorage model) => Deserialize(Serialize(model));
 
+    // Writes as ModelSerializationService does, without preparing the model
     private static byte[] Serialize(XmlStorage model)
     {
+        var settings = new XmlWriterSettings
+        {
+            Encoding = new UTF8Encoding(false),
+            NewLineHandling = NewLineHandling.None,
+        };
         using var stream = new MemoryStream();
-        new XmlSerializer(typeof(XmlStorage)).Serialize(stream, model);
+        using (var writer = XmlWriter.Create(stream, settings))
+        {
+            new XmlSerializer(typeof(XmlStorage)).Serialize(writer, model);
+        }
         return stream.ToArray();
     }
 
-    private static XmlStorage Deserialize(ReadOnlySpan<byte> xml)
-    {
-        using var stream = new MemoryStream(xml.ToArray());
-        return (XmlStorage)new XmlSerializer(typeof(XmlStorage)).Deserialize(stream)!;
-    }
+    // Reads as storage does, which keeps line breaks and whitespace that XmlSerializer.Deserialize(Stream) normalizes
+    private static XmlStorage Deserialize(ReadOnlySpan<byte> xml) =>
+        (XmlStorage)new ModelSerializationService(new Mock<IAppModel>().Object).DeserializeXml(xml, typeof(XmlStorage));
 
     /// <summary>
     /// What storage does: prepare the model and write it
