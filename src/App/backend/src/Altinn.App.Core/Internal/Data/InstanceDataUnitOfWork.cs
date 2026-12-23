@@ -791,15 +791,30 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
     internal async Task SaveChanges(DataElementChanges changes)
     {
         using var activity = _telemetry?.StartSaveChanges(changes);
-        await SaveAggregate(
-            changes,
-            workflowOwned: false,
-            _defaultAuthenticationMethod,
-            GetTaskBoundWritePreconditions(),
-            expectedProcessStatus: null,
-            callerResult: null,
-            CancellationToken.None
-        );
+        try
+        {
+            await SaveAggregate(
+                changes,
+                workflowOwned: false,
+                _defaultAuthenticationMethod,
+                GetTaskBoundWritePreconditions(),
+                expectedProcessStatus: null,
+                callerResult: null,
+                CancellationToken.None
+            );
+        }
+        // Losing to a concurrent change is an expected outcome, answered as a conflict.
+        catch (Exception e)
+            when (e
+                    is not (
+                        InstanceStateConflictException
+                        or PlatformHttpException { StatusCode: HttpStatusCode.Conflict }
+                    )
+            )
+        {
+            activity?.Errored(e);
+            throw;
+        }
     }
 
     // A verdict alone must reach Storage even when the handler changed no data.
@@ -925,6 +940,7 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
             );
         }
 
+        using var timer = RequestSpanSummary.Current?.TimeSave();
         InstanceMutationWithStorageMetadata result;
         try
         {
@@ -961,6 +977,7 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
             return new WorkflowAggregateSaveOutcome(WorkflowAggregateSaveKind.Replayed, result.CallerResult);
         }
 
+        RequestSpanSummary.Current?.RecordChanges(changes.AllChanges.Count);
         ApplyAggregateMutationResult(changes, mutationPlan, result);
         RecordCommittedProcessChange(_stagedProcessStateChange);
         ClearStagedInstanceMutations();

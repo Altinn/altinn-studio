@@ -47,9 +47,12 @@ internal sealed class ProcessEngineAuthorizer : IProcessEngineAuthorizer
     {
         if (instance.Process.CurrentTask is null)
         {
+            var (instanceOwnerPartyId, instanceGuid) = InstanceLogIds.Of(instance);
             _logger.LogError(
-                "Instance {InstanceId} has no current task. The process must be started before process next can be authorized.",
-                instance.Id
+                "Instance {altinn.instance.owner.party.id}/{altinn.instance.guid} has no current task. The process "
+                    + "must be started before process next can be authorized.",
+                instanceOwnerPartyId,
+                instanceGuid
             );
             return false;
         }
@@ -71,7 +74,8 @@ internal sealed class ProcessEngineAuthorizer : IProcessEngineAuthorizer
             );
 
             _logger.LogInformation(
-                "Process next was performed with action: {SanitizedAction}. Authorization result: {IsPerformedActionAuthorized}.",
+                "Process next was performed with action: {altinn.process.action}. Authorization result: "
+                    + "{altinn.authorization.authorized}.",
                 LogSanitizer.Sanitize(action),
                 isPerformedActionAuthorized
             );
@@ -109,10 +113,11 @@ internal sealed class ProcessEngineAuthorizer : IProcessEngineAuthorizer
             }
         }
 
+        // The actions follow from the task type
         _logger.LogInformation(
-            "Authorizing process next for task type {AltinnTaskType} with action(s) [{Actions}]. Authorization result: {IsAnyActionAuthorized}.",
+            "Authorizing process next for task type {altinn.process.task.type} with the actions that task type "
+                + "allows. Authorization result: {altinn.authorization.authorized}.",
             altinnTaskType,
-            string.Join(",", actionsThatAllowProcessNextForTaskType),
             isAnyActionAuthorized
         );
 

@@ -22,7 +22,7 @@ namespace Altinn.App.Api.Controllers;
 [AutoValidateAntiforgeryTokenIfAuthCookie]
 [ApiController]
 [Route("{org}/{app}/instances/{instanceOwnerPartyId:int}/{instanceGuid:guid}/payment")]
-public class PaymentController : ControllerBase
+internal class PaymentController : ControllerBase
 {
     private readonly IInstanceClient _instanceClient;
     private readonly IProcessReader _processReader;
@@ -138,7 +138,7 @@ public class PaymentController : ControllerBase
 
                 _logger.LogInformation(
                     ex,
-                    "Storing payment status failed for task {TaskId} (the process likely advanced concurrently). Returning read-only status.",
+                    "Storing payment status failed for task {altinn.process.task.id} (the process likely advanced concurrently). Returning read-only status.",
                     LogSanitizer.Sanitize(finalTaskId)
                 );
                 paymentInformation = await _paymentService.CheckPaymentStatus(
@@ -264,7 +264,8 @@ public class PaymentController : ControllerBase
         }
 
         _logger.LogInformation(
-            "Received valid Nets webhook callback for instance {InstanceGuid} for {Payment}",
+            "Received valid Nets webhook callback for instance {altinn.instance.owner.party.id}/{altinn.instance.guid} for payment {altinn.payment.id}",
+            instanceOwnerPartyId,
             instanceGuid,
             webhookPayload.Data.PaymentId
         );
@@ -281,7 +282,8 @@ public class PaymentController : ControllerBase
         if (instance.Process?.CurrentTask?.ElementId == null)
         {
             _logger.LogWarning(
-                "Instance has no current task. Cannot process Nets webhook callback for instance {InstanceGuid}",
+                "Instance has no current task. Cannot process Nets webhook callback for instance {altinn.instance.owner.party.id}/{altinn.instance.guid}",
+                instanceOwnerPartyId,
                 instanceGuid
             );
             return BadRequest("Instance has no current task");
@@ -294,9 +296,10 @@ public class PaymentController : ControllerBase
         if (paymentConfiguration == null)
         {
             _logger.LogInformation(
-                "Payment configuration not found in AltinnTaskExtension for task {CurrentTask}. Cannot process Nets webhook callback for instance {InstanceId}. Likely the callback is for an old payment.",
+                "Payment configuration not found in AltinnTaskExtension for task {altinn.process.task.id}. Cannot process Nets webhook callback for instance {altinn.instance.owner.party.id}/{altinn.instance.guid}. Likely the callback is for an old payment.",
                 instance.Process.CurrentTask?.ElementId,
-                instance.Id
+                instanceOwnerPartyId,
+                instanceGuid
             );
             // If the current task is not a payment task, just log and return OK with a ProblemDetails that nets ignore, but might be logged.
             return Ok(

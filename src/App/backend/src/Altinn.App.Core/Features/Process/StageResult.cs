@@ -43,10 +43,14 @@ public abstract record StageResult
     /// A failed attempt saves nothing: the retry starts from exactly the state this attempt received.
     /// </summary>
     /// <param name="errorMessage">Human-readable error message describing the failure.</param>
-    public static StageResult FailedRetryable(string errorMessage)
+    /// <param name="exception">
+    /// The exception behind the failure, if any. The runtime logs the failure once, with it: at error level for a
+    /// permanent failure and as a warning for a retryable one, so a handler need not log it.
+    /// </param>
+    public static StageResult FailedRetryable(string errorMessage, Exception? exception = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(errorMessage);
-        return new FailedStageResult(errorMessage, FailureKind.Retryable);
+        return new FailedStageResult(errorMessage, FailureKind.Retryable, exception);
     }
 
     /// <summary>
@@ -56,10 +60,14 @@ public abstract record StageResult
     /// resume re-runs this stage from exactly the state this attempt received.
     /// </summary>
     /// <param name="errorMessage">Human-readable error message describing the failure.</param>
-    public static StageResult FailedPermanent(string errorMessage)
+    /// <param name="exception">
+    /// The exception behind the failure, if any. The runtime logs the failure once, with it: at error level for a
+    /// permanent failure and as a warning for a retryable one, so a handler need not log it.
+    /// </param>
+    public static StageResult FailedPermanent(string errorMessage, Exception? exception = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(errorMessage);
-        return new FailedStageResult(errorMessage, FailureKind.Permanent);
+        return new FailedStageResult(errorMessage, FailureKind.Permanent, exception);
     }
 }
 
@@ -100,10 +108,11 @@ public sealed record DeferredStageResult : StageResult
 /// </summary>
 public sealed record FailedStageResult : StageResult
 {
-    internal FailedStageResult(string errorMessage, FailureKind kind)
+    internal FailedStageResult(string errorMessage, FailureKind kind, Exception? exception)
     {
         ErrorMessage = errorMessage;
         Kind = kind;
+        Exception = exception;
     }
 
     /// <summary>
@@ -115,4 +124,9 @@ public sealed record FailedStageResult : StageResult
     /// Whether the stage runs again.
     /// </summary>
     public FailureKind Kind { get; }
+
+    /// <summary>
+    /// The exception behind the failure, if one was given.
+    /// </summary>
+    public Exception? Exception { get; }
 }

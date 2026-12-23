@@ -66,7 +66,10 @@ internal sealed class ScopeAuthorizationMiddleware(RequestDelegate _next)
             var endpointObj = context.GetEndpoint();
             if (endpointObj is not RouteEndpoint routeEndpoint)
             {
-                logger.LogError("Invalid endpoint type: {EndpointType}", endpointObj?.GetType().FullName);
+                logger.LogError(
+                    "Invalid endpoint type: {altinn.authorization.scope.endpoint.type}",
+                    endpointObj?.GetType().FullName
+                );
                 await _next(context);
                 return;
             }
@@ -100,7 +103,11 @@ internal sealed class ScopeAuthorizationMiddleware(RequestDelegate _next)
                         await translationService.TranslateTextKeyLenient(errorMessageTextResourceKey, lang)
                         ?? "Insufficient scope";
 
-                    logger.LogWarning("User does not have required scope for endpoint '{Endpoint}'", apiEndpoint);
+                    logger.LogWarning(
+                        "User does not have required scope for endpoint {http.request.method} {http.route}",
+                        apiEndpoint.Method,
+                        apiEndpoint.Route
+                    );
 
                     context.Response.StatusCode = 403;
                     await context.Response.WriteAsJsonAsync(
@@ -117,7 +124,11 @@ internal sealed class ScopeAuthorizationMiddleware(RequestDelegate _next)
                 }
                 else
                 {
-                    logger.LogDebug("User has required scope for endpoint '{Endpoint}'", apiEndpoint);
+                    logger.LogDebug(
+                        "User has required scope for endpoint {http.request.method} {http.route}",
+                        apiEndpoint.Method,
+                        apiEndpoint.Route
+                    );
                 }
             }
         }
@@ -255,14 +266,14 @@ internal sealed class ScopeAuthorizationService(
 
             _initialization.TrySetResult();
             _logger.LogInformation(
-                "Scope authorization initialized. Processed {EndpointCount} endpoints",
+                "Scope authorization initialized. Processed {altinn.authorization.scope.endpoints.count} endpoints",
                 _metadataLookup?.Count ?? 0
             );
         }
         catch (Exception ex)
         {
+            // The host logs a failure at startup, and ASP.NET Core logs it for each request that awaits it.
             _initialization.TrySetException(ex);
-            _logger.LogError(ex, "Failed to initialize scope authorization service");
             throw;
         }
 
@@ -282,7 +293,7 @@ internal sealed class ScopeAuthorizationService(
                 if (IsMvcInertEndpoint(endpointObj))
                 {
                     _logger.LogDebug(
-                        "Skipping non-routable MVC inert endpoint {DisplayName} during scope authorization initialization",
+                        "Skipping non-routable MVC inert endpoint {altinn.authorization.scope.endpoint.name} during scope authorization initialization",
                         endpointObj.DisplayName
                     );
                     continue;
@@ -490,6 +501,10 @@ internal readonly struct ApiEndpoint : IEquatable<ApiEndpoint>
     private readonly string _route;
 
     public RouteEndpoint Endpoint => _endpoint;
+
+    public string Method => _method;
+
+    public string Route => _route;
 
     public ApiEndpoint(RouteEndpoint endpoint, string method)
     {

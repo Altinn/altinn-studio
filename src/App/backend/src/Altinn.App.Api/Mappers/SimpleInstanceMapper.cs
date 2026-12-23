@@ -6,7 +6,7 @@ namespace Altinn.App.Api.Mappers;
 /// <summary>
 /// Mapper for simple instances.
 /// </summary>
-public static class SimpleInstanceMapper
+internal static class SimpleInstanceMapper
 {
     /// <summary>
     /// Maps an instance to a simple instance object

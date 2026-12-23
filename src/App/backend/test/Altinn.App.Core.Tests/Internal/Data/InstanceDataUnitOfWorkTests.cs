@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -13,6 +14,7 @@ using Altinn.App.Core.Internal.Texts;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Process;
 using Altinn.App.Core.Models.Validation;
+using Altinn.App.Tests.Common;
 using Altinn.App.Tests.Common.Fixtures;
 using Altinn.App.Tests.Common.Mocks;
 using Altinn.Platform.Storage.Interface.Enums;
@@ -494,6 +496,47 @@ public sealed class InstanceDataUnitOfWorkTests
 
         Assert.Same(storageException, actual);
         Assert.Equal(HttpStatusCode.ServiceUnavailable, actual.Response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.PreconditionFailed, false)]
+    [InlineData(HttpStatusCode.Conflict, false)]
+    [InlineData(HttpStatusCode.ServiceUnavailable, true)]
+    public async Task SaveChanges_MarksTheSpanOnlyWhenTheSaveReallyFailed(HttpStatusCode storageStatus, bool isError)
+    {
+        var dataClientMock = new Mock<IDataClientWithStorageMetadata>(MockBehavior.Strict);
+        Mock<IInstanceMutationClient> mutationClientMock = dataClientMock.As<IInstanceMutationClient>();
+        mutationClientMock
+            .Setup(x =>
+                x.CommitInstanceMutationWithStorageMetadata(
+                    It.IsAny<int>(),
+                    It.IsAny<Guid>(),
+                    It.IsAny<StorageInstanceMutationRequest>(),
+                    It.IsAny<IReadOnlyDictionary<string, StorageInstanceMutationContent>>(),
+                    It.IsAny<StorageAuthenticationMethod?>(),
+                    It.IsAny<StorageWritePreconditions?>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ThrowsAsync(CreatePlatformException(storageStatus));
+        DataType dataType = CreateBinaryDataType("payment");
+        using var telemetry = new TelemetrySink();
+        InstanceDataUnitOfWork unitOfWork = CreateStorageWriteUnitOfWork(
+            dataClientMock.Object,
+            mutationClientMock.Object,
+            CreateApplicationMetadata([dataType]),
+            [],
+            telemetry: telemetry.Object
+        );
+        unitOfWork.AddBinaryDataElement(dataType.Id, "application/json", "payment.json", "content"u8.ToArray());
+
+        await Assert.ThrowsAnyAsync<Exception>(() =>
+            unitOfWork.SaveChanges(unitOfWork.GetDataElementChanges(initializeAltinnRowId: false))
+        );
+
+        Activity span = Assert.Single(telemetry.CapturedActivities, a => a.OperationName == "data.save_changes");
+        Assert.Equal(isError ? ActivityStatusCode.Error : ActivityStatusCode.Unset, span.Status);
+        Assert.Equal(isError ? typeof(PlatformHttpException).FullName : null, span.GetTagItem("error.type"));
     }
 
     [Fact]
@@ -4000,7 +4043,8 @@ public sealed class InstanceDataUnitOfWorkTests
         IInstanceMutationClient mutationClient,
         ApplicationMetadata appMetadata,
         IReadOnlyList<DataElement> dataElements,
-        StorageVersionMetadata? storageVersionMetadata = null
+        StorageVersionMetadata? storageVersionMetadata = null,
+        Telemetry? telemetry = null
     )
     {
         const int instanceOwnerPartyId = 123456;
@@ -4030,7 +4074,8 @@ public sealed class InstanceDataUnitOfWorkTests
             Mock.Of<IAppResources>(),
             Options.Create(new FrontEndSettings()),
             taskId: "Task_1",
-            language: null
+            language: null,
+            telemetry: telemetry
         );
     }
 

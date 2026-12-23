@@ -70,7 +70,6 @@ internal sealed record TestFixture(
     Mock<IFiksIOClientFactory> FiksIOClientFactoryMock
 ) : IAsyncDisposable
 {
-    public IConfigurationRoot ConfigurationRoot => (IConfigurationRoot)App.Configuration;
     public FiksIOClient FiksIOClient => (FiksIOClient)App.Services.GetRequiredService<IFiksIOClient>();
     public FiksIOSettings FiksIOSettings => App.Services.GetRequiredService<IOptions<FiksIOSettings>>().Value;
     public FiksArkivSettings FiksArkivSettings => App.Services.GetRequiredService<IOptions<FiksArkivSettings>>().Value;
@@ -230,6 +229,9 @@ internal sealed record TestFixture(
             mockFiksIOClientFactory ? fiksIOClientFactoryMock : null!
         );
     }
+
+    public void ReloadFiksIOSettings(FiksIOSettings settings) =>
+        ((IConfigurationBuilder)App.Configuration).AddJsonStream(GetJsonStream("FiksIOSettings", settings));
 
     private static Stream GetJsonStream(string key, object data)
     {

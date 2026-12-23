@@ -14,14 +14,14 @@ partial class Telemetry
     internal Activity? StartNotificationConditionTokenGenerateActivity(Guid instanceGuid)
     {
         var activity = LibraryActivitySource.StartActivity("notification.generate_condition_token");
-        activity?.SetTag(InternalLabels.NotificationOrderId, instanceGuid);
+        activity?.SetInstanceId(instanceGuid);
         return activity;
     }
 
     internal Activity? StartNotificationConditionValidateActivity(Guid instanceGuid)
     {
         var activity = LibraryActivitySource.StartActivity("notification.validate_condition_code");
-        activity?.SetTag(InternalLabels.NotificationOrderId, instanceGuid);
+        activity?.SetInstanceId(instanceGuid);
         return activity;
     }
 

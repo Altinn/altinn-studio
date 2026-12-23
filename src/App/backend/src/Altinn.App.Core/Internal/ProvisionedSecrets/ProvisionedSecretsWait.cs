@@ -21,6 +21,11 @@ internal sealed class ProvisionedSecretsWait(
     private readonly IProvisionedSecretRule[] _rules = [.. rules];
 
     /// <summary>
+    /// The directory the files are read from.
+    /// </summary>
+    public string Directory => secrets.Directory;
+
+    /// <summary>
     /// Whether the app waits for <paramref name="file"/>: it is deployed, and the file is not there.
     /// </summary>
     /// <param name="file">One of the files in <see cref="ProvisionedSecretFiles.All"/>.</param>

@@ -3,7 +3,7 @@ namespace Altinn.App.Api.Models;
 /// <summary>
 /// Represents the response from the API when fetching organizations the user is authorized to sign on behalf of.
 /// </summary>
-public record SigningAuthorizedOrganizationsResponse
+internal record SigningAuthorizedOrganizationsResponse
 {
     /// <summary>
     /// The list of authorized organizations.
@@ -14,7 +14,7 @@ public record SigningAuthorizedOrganizationsResponse
 /// <summary>
 /// Represents the details of an authorized organization.
 /// </summary>
-public record AuthorizedOrganizationDetails
+internal record AuthorizedOrganizationDetails
 {
     /// <summary>
     /// The organization number.

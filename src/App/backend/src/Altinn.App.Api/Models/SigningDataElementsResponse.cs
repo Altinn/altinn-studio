@@ -5,7 +5,7 @@ namespace Altinn.App.Api.Models;
 /// <summary>
 /// Response that contains the data elements that should be signed.
 /// </summary>
-public class SigningDataElementsResponse
+internal class SigningDataElementsResponse
 {
     /// <summary>
     /// The data elements that should be signed.

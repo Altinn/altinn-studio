@@ -366,7 +366,8 @@ public class InstancesController_CopyInstanceTests
         Assert.IsType<ObjectResult>(actual);
         ObjectResult objectResult = (ObjectResult)actual;
         Assert.Equal(403, objectResult.StatusCode);
-        Assert.Same(instantiationValidationResult, objectResult.Value);
+        var response = Assert.IsType<InstantiationValidationResult>(objectResult.Value);
+        Assert.False(response.Valid);
 
         fixture.Mock<IAppMetadata>().VerifyAll();
         fixture.Mock<IPDP>().VerifyAll();
@@ -449,7 +450,9 @@ public class InstancesController_CopyInstanceTests
         // Assert
         ObjectResult objectResult = Assert.IsType<ObjectResult>(actual);
         Assert.Equal(403, objectResult.StatusCode);
-        Assert.Same(copyInstanceValidationResult, objectResult.Value);
+        var response = Assert.IsType<InstantiationValidationResult>(objectResult.Value);
+        Assert.False(response.Valid);
+        Assert.Equal("Copy not allowed", response.Message);
 
         fixture.Mock<IAppMetadata>().VerifyAll();
         fixture.Mock<IPDP>().VerifyAll();

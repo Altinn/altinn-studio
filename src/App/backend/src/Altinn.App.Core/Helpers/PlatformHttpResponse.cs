@@ -115,16 +115,23 @@ public sealed record PlatformHttpResponse
     }
 
     /// <summary>
-    /// Renders the snapshot the way it appears in an exception message: <c>"404 - Not Found - {body}"</c>.
+    /// Renders the snapshot the way it appears in an exception message: <c>"404 - Not Found"</c>.
     /// </summary>
-    internal string BuildMessage()
+    /// <remarks>
+    /// The body stays out of the message, because exceptions are logged with their message and the body can
+    /// contain personal data. It is on <see cref="Content"/>.
+    /// </remarks>
+    internal string BuildMessage() => $"{(int)StatusCode} - {ReasonPhrase}";
+
+    /// <summary>
+    /// Renders the snapshot with its body for a client of the app's API: <c>"404 - Not Found - {body}"</c>.
+    /// </summary>
+    internal string BuildClientDetail()
     {
-        var builder = new StringBuilder()
-            .Append((int)StatusCode)
-            .Append(" - ")
-            .Append(ReasonPhrase)
-            .Append(" - ")
-            .Append(Content);
+        if (Content.Length == 0)
+            return BuildMessage();
+
+        var builder = new StringBuilder().Append(BuildMessage()).Append(" - ").Append(Content);
 
         if (ContentTruncated)
             builder.Append("… [truncated]");

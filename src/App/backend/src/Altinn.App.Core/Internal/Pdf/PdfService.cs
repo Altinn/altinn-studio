@@ -230,7 +230,7 @@ internal sealed class PdfService : IPdfService
         }
         catch (TimeZoneNotFoundException e)
         {
-            _logger.LogWarning($"Could not find timezone Europe/Oslo. Defaulting to UTC. {e.Message}");
+            _logger.LogWarning(e, "Could not find timezone Europe/Oslo. Defaulting to UTC.");
         }
 
         DateTimeOffset now = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, timeZone);

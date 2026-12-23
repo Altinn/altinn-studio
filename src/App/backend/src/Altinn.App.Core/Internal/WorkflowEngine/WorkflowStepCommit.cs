@@ -66,7 +66,7 @@ internal sealed class WorkflowStepCommit(ILogger logger)
         }
         catch (PlatformHttpException ex) when (ServiceOwnerAuthorizationDiagnostics.IsForbidden(ex))
         {
-            return new StepOutcome.StorageForbidden(LookupRejection);
+            return new StepOutcome.StorageForbidden(LookupRejection, ex);
         }
         finally
         {
@@ -81,10 +81,12 @@ internal sealed class WorkflowStepCommit(ILogger logger)
             return null;
 
         logger.LogInformation(
-            "Using the save committed by an earlier attempt. CommandKey: {CommandKey}, Instance: {InstanceId}, Task: {TaskId}.",
+            "Using the save committed by an earlier attempt of {altinn.process.callback.command} in task "
+                + "{altinn.process.task.id} of instance {altinn.instance.owner.party.id}/{altinn.instance.guid}.",
             run.CommandKey,
-            run.InstanceId,
-            run.TaskId
+            run.TaskId,
+            run.InstanceId.InstanceOwnerPartyId,
+            run.InstanceId.InstanceGuid
         );
 
         if (executed is DecidedWorkflowEngineCommandResult decided)
@@ -116,19 +118,23 @@ internal sealed class WorkflowStepCommit(ILogger logger)
             if (outcome.Kind == WorkflowAggregateSaveKind.NothingToSave)
             {
                 logger.LogDebug(
-                    "Workflow callback had no Storage mutation to save. CommandKey: {CommandKey}, Instance: {InstanceId}, Task: {TaskId}.",
+                    "Workflow callback {altinn.process.callback.command} had no Storage mutation to save in task "
+                        + "{altinn.process.task.id} of instance {altinn.instance.owner.party.id}/{altinn.instance.guid}.",
                     run.CommandKey,
-                    run.InstanceId,
-                    run.TaskId
+                    run.TaskId,
+                    run.InstanceId.InstanceOwnerPartyId,
+                    run.InstanceId.InstanceGuid
                 );
             }
             else if (outcome.Kind == WorkflowAggregateSaveKind.Replayed)
             {
                 logger.LogInformation(
-                    "Storage replayed workflow callback mutation. CommandKey: {CommandKey}, Instance: {InstanceId}, Task: {TaskId}.",
+                    "Storage replayed the mutation of workflow callback {altinn.process.callback.command} in task "
+                        + "{altinn.process.task.id} of instance {altinn.instance.owner.party.id}/{altinn.instance.guid}.",
                     run.CommandKey,
-                    run.InstanceId,
-                    run.TaskId
+                    run.TaskId,
+                    run.InstanceId.InstanceOwnerPartyId,
+                    run.InstanceId.InstanceGuid
                 );
             }
         }
@@ -146,7 +152,7 @@ internal sealed class WorkflowStepCommit(ILogger logger)
         }
         catch (PlatformHttpException ex) when (ServiceOwnerAuthorizationDiagnostics.IsForbidden(ex))
         {
-            return new StepOutcome.StorageForbidden(SaveRejection);
+            return new StepOutcome.StorageForbidden(SaveRejection, ex);
         }
 
         return decided is null ? new StepOutcome.Done(result) : Derive(decided.Derive, decided.Verdict, outcome, run);
@@ -167,13 +173,17 @@ internal sealed class WorkflowStepCommit(ILogger logger)
         if (decided is not null && saved.Kind == WorkflowAggregateSaveKind.Replayed && committed != decided)
         {
             logger.LogInformation(
-                "Following committed verdict {CommittedKind} instead of {OwnKind}. Actions differ: {ActionsDiffer}. CommandKey: {CommandKey}, Instance: {InstanceId}, Task: {TaskId}.",
+                "Following committed verdict {altinn.process.service_task.verdict.committed} instead of "
+                    + "{altinn.process.service_task.verdict.own}. Actions differ: "
+                    + "{altinn.process.service_task.verdict.actions_differ}. Callback {altinn.process.callback.command} "
+                    + "in task {altinn.process.task.id} of instance {altinn.instance.owner.party.id}/{altinn.instance.guid}.",
                 ServiceTaskVerdictFormat.KindOf(committed),
                 ServiceTaskVerdictFormat.KindOf(decided),
                 (committed as ServiceTaskVerdict.EndTask)?.Action != (decided as ServiceTaskVerdict.EndTask)?.Action,
                 run.CommandKey,
-                run.InstanceId,
-                run.TaskId
+                run.TaskId,
+                run.InstanceId.InstanceOwnerPartyId,
+                run.InstanceId.InstanceGuid
             );
         }
 
@@ -204,18 +214,30 @@ internal sealed class WorkflowStepCommit(ILogger logger)
         Exception? handlerFailure,
         StepRun run
     ) =>
+        // The handler's exception, if it failed, is the failure the read led to
         logger.Log(
             outcome == ReadFailureOutcome.NoMatchingSave ? LogLevel.Error : LogLevel.Warning,
-            "Storage returned {ReadStatus} for data element {DataElementId}. Outcome: {ReadFailureOutcome}. CommandKey: {CommandKey}, Instance: {InstanceId}, Task: {TaskId}. Handler exception: {HandlerExceptionType} {HandlerStackTrace}",
-            readFailure.StatusCode,
-            readFailure.Element.Id,
-            outcome,
+            handlerFailure,
+            "Storage returned {http.response.status_code} for data element {altinn.data.guid}, settled as "
+                + "{altinn.process.callback.read_failure.outcome}, in callback {altinn.process.callback.command} in "
+                + "task {altinn.process.task.id} of instance {altinn.instance.owner.party.id}/{altinn.instance.guid}.",
+            (int)readFailure.StatusCode,
+            readFailure.Element.Guid,
+            ToAttributeValue(outcome),
             run.CommandKey,
-            run.InstanceId,
             run.TaskId,
-            handlerFailure?.GetType().Name,
-            handlerFailure is null ? null : new StackTrace(handlerFailure, fNeedFileInfo: false).ToString()
+            run.InstanceId.InstanceOwnerPartyId,
+            run.InstanceId.InstanceGuid
         );
+
+    private static string ToAttributeValue(ReadFailureOutcome outcome) =>
+        outcome switch
+        {
+            ReadFailureOutcome.FollowsCommittedSave => "follows_committed_save",
+            ReadFailureOutcome.NoMatchingSave => "no_matching_save",
+            ReadFailureOutcome.LookupFailed => "lookup_failed",
+            _ => throw new UnreachableException($"Unknown read failure outcome: {outcome}"),
+        };
 
     private static FailedWorkflowEngineCommandResult CommittedVerdictFailure(
         string commandKey,
@@ -300,5 +322,5 @@ internal abstract record StepOutcome
     internal sealed record CallerResultForbidden(InstanceMutationCallerResultForbiddenException Exception)
         : StepOutcome;
 
-    internal sealed record StorageForbidden(string Rejection) : StepOutcome;
+    internal sealed record StorageForbidden(string Rejection, Exception Exception) : StepOutcome;
 }

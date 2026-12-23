@@ -298,7 +298,7 @@ namespace Altinn.App.Clients.Fiks.FiksIO.Models
     {
         public System.Threading.Tasks.Task Ack() { }
         public System.Threading.Tasks.Task Nack() { }
-        public System.Threading.Tasks.Task NackWithRequeue() { }
+        public System.Threading.Tasks.Task RejectWithRequeue() { }
         public System.Threading.Tasks.Task<Altinn.App.Clients.Fiks.FiksIO.Models.FiksIOMessageResponse> Respond(string messageType, System.Guid? sendersReference = default, System.Threading.CancellationToken cancellationToken = default) { }
         public System.Threading.Tasks.Task<Altinn.App.Clients.Fiks.FiksIO.Models.FiksIOMessageResponse> Respond(string messageType, System.Collections.Generic.IEnumerable<Altinn.App.Clients.Fiks.FiksIO.Models.FiksIOMessagePayload> payload, System.Guid? sendersReference = default, System.Threading.CancellationToken cancellationToken = default) { }
     }

@@ -97,8 +97,8 @@ internal sealed class AuthorizationClient : IAuthorizationClient
             if (response.StatusCode != System.Net.HttpStatusCode.OK)
             {
                 _logger.LogError(
-                    "Unable to retrieve party list. Access Management responded with status code {StatusCode}",
-                    response.StatusCode
+                    "Unable to retrieve party list. Access Management responded with status code {http.response.status_code}",
+                    (int)response.StatusCode
                 );
                 return null;
             }
@@ -112,7 +112,7 @@ internal sealed class AuthorizationClient : IAuthorizationClient
         }
         catch (Exception e)
         {
-            _logger.LogError("Unable to retrieve party list. An error occurred {ErrorMessage}", e.Message);
+            _logger.LogError(e, "Unable to retrieve party list");
         }
 
         return null;
@@ -157,7 +157,7 @@ internal sealed class AuthorizationClient : IAuthorizationClient
         if (response?.Response == null)
         {
             _logger.LogWarning(
-                "Authorization of action {Action} for party {PartyId} and instance {InstanceGuid} in task {TaskId} got no decision",
+                "Authorization of action {altinn.authorization.action} for instance {altinn.instance.owner.party.id}/{altinn.instance.guid} in task {altinn.process.task.id} got no decision",
                 action,
                 instanceIdentifier.IsNoInstance ? null : instanceIdentifier.InstanceOwnerPartyId,
                 instanceIdentifier.IsNoInstance ? null : instanceIdentifier.InstanceGuid,
@@ -185,8 +185,8 @@ internal sealed class AuthorizationClient : IAuthorizationClient
         {
             string? instanceId = instance.Id;
             _logger.LogWarning(
-                "Authorization of actions {Actions} for party {PartyId} and instance {InstanceGuid} in task {TaskId} got no decision",
-                string.Join(", ", actions),
+                "Authorization of {altinn.authorization.actions.count} actions for instance {altinn.instance.owner.party.id}/{altinn.instance.guid} in task {altinn.process.task.id} got no decision",
+                actions.Count,
                 instance.InstanceOwner?.PartyId,
                 instanceId?[(instanceId.IndexOf('/', StringComparison.Ordinal) + 1)..],
                 instance.Process?.CurrentTask?.ElementId

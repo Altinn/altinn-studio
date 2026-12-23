@@ -39,7 +39,7 @@ namespace Altinn.App.Api.Controllers;
 [AutoValidateAntiforgeryTokenIfAuthCookie]
 [ApiController]
 [Route("{org}/{app}/instances/{instanceOwnerPartyId:int}/{instanceGuid:guid}/data")]
-public class DataController : ControllerBase
+internal class DataController : ControllerBase
 {
     private readonly ILogger<DataController> _logger;
     private readonly IDataClient _dataClient;
@@ -408,12 +408,7 @@ public class DataController : ControllerBase
         }
         catch (PlatformHttpException e)
         {
-            return new ProblemDetails()
-            {
-                Title = "Platform error",
-                Detail = e.Message,
-                Status = (int)e.Response.StatusCode,
-            };
+            return PlatformProblem(e, "Platform error");
         }
     }
 
@@ -508,6 +503,11 @@ public class DataController : ControllerBase
         }
         catch (ServiceException e)
         {
+            if ((int)e.StatusCode >= StatusCodes.Status500InternalServerError)
+            {
+                _logger.LogError(e, "Data request failed with status {http.response.status_code}", (int)e.StatusCode);
+            }
+
             return StatusCode((int)e.StatusCode, e.Message);
         }
     }
@@ -849,21 +849,30 @@ public class DataController : ControllerBase
         }
     }
 
-    private ObjectResult ExceptionResponse(Exception exception, string message)
+    private ProblemDetails PlatformProblem(PlatformHttpException exception, string title)
     {
-        _logger.LogError(exception, message);
-
-        if (exception is PlatformHttpException phe)
+        LogPlatformFailure(exception);
+        return new ProblemDetails()
         {
-            return StatusCode((int)phe.Response.StatusCode, phe.Message);
-        }
+            Title = title,
+            Detail = exception.ClientDetail,
+            Status = (int)exception.Response.StatusCode,
+        };
+    }
 
-        if (exception is ServiceException se)
+    private ObjectResult PlatformFailure(PlatformHttpException exception)
+    {
+        LogPlatformFailure(exception);
+        return StatusCode((int)exception.Response.StatusCode, exception.ClientDetail);
+    }
+
+    private void LogPlatformFailure(PlatformHttpException exception)
+    {
+        int statusCode = (int)exception.Response.StatusCode;
+        if (statusCode >= StatusCodes.Status500InternalServerError)
         {
-            return StatusCode((int)se.StatusCode, se.Message);
+            _logger.LogError(exception, "Data request failed with status {http.response.status_code}", statusCode);
         }
-
-        return StatusCode(StatusCodes.Status500InternalServerError, $"{message}");
     }
 
     /// <summary>
@@ -990,6 +999,7 @@ public class DataController : ControllerBase
         }
         catch (PlatformHttpException exception) when (exception.Response.StatusCode is HttpStatusCode.Conflict)
         {
+            var instanceIdentifier = new InstanceIdentifier(instance);
             Instance? refreshedInstance = null;
             try
             {
@@ -1007,8 +1017,9 @@ public class DataController : ControllerBase
             {
                 _logger.LogWarning(
                     refreshException,
-                    "Could not refresh instance {InstanceId} after row-id persistence conflict.",
-                    instance.Id
+                    "Could not refresh instance {altinn.instance.owner.party.id}/{altinn.instance.guid} after row-id persistence conflict",
+                    instanceIdentifier.InstanceOwnerPartyId,
+                    instanceIdentifier.InstanceGuid
                 );
             }
 
@@ -1018,9 +1029,9 @@ public class DataController : ControllerBase
             }
 
             _logger.LogInformation(
-                "Skipping row-id persistence for {InstanceId} because the refreshed process status is {ProcessStatus}.",
-                instance.Id,
-                refreshedInstance.Process?.Status
+                "Skipping row-id persistence for instance {altinn.instance.owner.party.id}/{altinn.instance.guid} because its process is no longer idle",
+                instanceIdentifier.InstanceOwnerPartyId,
+                instanceIdentifier.InstanceGuid
             );
         }
     }
@@ -1059,7 +1070,6 @@ public class DataController : ControllerBase
         }
 
         var contentDispositionHeader = ContentDispositionHeaderValue.Parse(headerValues.ToString());
-        _logger.LogInformation("Content-Disposition: {ContentDisposition}", headerValues.ToString());
 
         var (bytes, actualLength) = await Request.ReadBodyAsByteArray(
             dataType.MaxSize * 1024 * 1024 ?? REQUEST_SIZE_LIMIT
@@ -1210,7 +1220,7 @@ public class DataController : ControllerBase
                     Status = StatusCodes.Status409Conflict,
                 }
             ),
-            _ => ExceptionResponse(e, defaultMessage),
+            _ => PlatformFailure(e),
         };
     }
 
@@ -1287,12 +1297,7 @@ public class DataController : ControllerBase
         }
         catch (PlatformHttpException e)
         {
-            return new ProblemDetails()
-            {
-                Title = "Instance Not Found",
-                Detail = e.Message,
-                Status = (int)e.Response.StatusCode,
-            };
+            return PlatformProblem(e, "Instance Not Found");
         }
     }
 
@@ -1369,12 +1374,7 @@ public class DataController : ControllerBase
         }
         catch (PlatformHttpException e)
         {
-            return new ProblemDetails()
-            {
-                Title = "Instance Not Found",
-                Detail = e.Message,
-                Status = (int)e.Response.StatusCode,
-            };
+            return PlatformProblem(e, "Instance Not Found");
         }
     }
 
@@ -1428,12 +1428,7 @@ public class DataController : ControllerBase
         }
         catch (PlatformHttpException e)
         {
-            return new ProblemDetails()
-            {
-                Title = "Instance Not Found",
-                Detail = e.Message,
-                Status = (int)e.Response.StatusCode,
-            };
+            return PlatformProblem(e, "Instance Not Found");
         }
     }
 }

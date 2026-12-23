@@ -79,10 +79,7 @@ internal sealed class AppFilesPoller : BackgroundService
         }
         catch (ApplicationConfigException e) when (scan is not null)
         {
-            _logger.LogWarning(
-                "App files changed on disk, but the previous version is kept in memory. {Message}",
-                e.Message
-            );
+            _logger.LogWarning(e, "App files changed on disk, but the previous version is kept in memory.");
             _failedStamps = scan.Stamps;
             return ReloadOutcome.Failed;
         }

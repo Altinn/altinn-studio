@@ -6674,16 +6674,6 @@
                 "schema": {
                   "$ref": "#/components/schemas/SigningStateResponse"
                 }
-              },
-              "application/xml": {
-                "schema": {
-                  "$ref": "#/components/schemas/SigningStateResponse"
-                }
-              },
-              "text/xml": {
-                "schema": {
-                  "$ref": "#/components/schemas/SigningStateResponse"
-                }
               }
             }
           },
@@ -6827,16 +6817,6 @@
                 }
               },
               "text/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SigningAuthorizedOrganizationsResponse"
-                }
-              },
-              "application/xml": {
-                "schema": {
-                  "$ref": "#/components/schemas/SigningAuthorizedOrganizationsResponse"
-                }
-              },
-              "text/xml": {
                 "schema": {
                   "$ref": "#/components/schemas/SigningAuthorizedOrganizationsResponse"
                 }
@@ -7013,16 +6993,6 @@
                 }
               },
               "text/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SigningDataElementsResponse"
-                }
-              },
-              "application/xml": {
-                "schema": {
-                  "$ref": "#/components/schemas/SigningDataElementsResponse"
-                }
-              },
-              "text/xml": {
                 "schema": {
                   "$ref": "#/components/schemas/SigningDataElementsResponse"
                 }
