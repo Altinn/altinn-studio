@@ -58,6 +58,11 @@ Submited
 @paths src/Runtime/localtest/** src/platform/storage/src/Storage/Controllers/InstanceEventsController.cs
 submited
 
+# AsicEncrypter, the KS.Fiks.IO.Crypto class
+@identifiers AsicEncrypter
+@paths src/App/backend/src/Altinn.App.Clients.Fiks/**
+Encrypter
+
 # ChangableElement, the base class of the models in Altinn.Platform.Storage.Interface
 @identifiers ChangableElement
 @paths src/platform/storage/**
