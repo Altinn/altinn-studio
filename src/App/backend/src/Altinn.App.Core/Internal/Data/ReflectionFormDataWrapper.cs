@@ -203,6 +203,12 @@ internal class ReflectionFormDataWrapper : IFormDataWrapper
             return null;
         }
 
+        if (childModel is byte[])
+        {
+            // A byte[] is one value, so the path can neither index it nor continue into it
+            return groupIndex is null && index == keys.Length - 1 ? childModel : null;
+        }
+
         // Strings are enumerable in C#, and a byte[] is a value stored as one base64 string
         // Other enumerable types is treated as a collection
         if (!(childModel is not string and not byte[] && childModel is System.Collections.IEnumerable childModelList))
@@ -420,6 +426,12 @@ internal class ReflectionFormDataWrapper : IFormDataWrapper
                 currentProp.SetValue(currentModel, childModel);
             }
 
+            if (childModel is byte[])
+            {
+                // A byte[] is one value, so the path cannot continue into it
+                return null;
+            }
+
             // Strings are enumerable in C#, and a byte[] is a value stored as one base64 string
             // Other enumerable types is treated as a collection
             if (
@@ -513,6 +525,12 @@ internal class ReflectionFormDataWrapper : IFormDataWrapper
         }
         else
         {
+            if (childType == typeof(byte[]))
+            {
+                // A byte[] is one value, so the path ends there, as in the generated wrapper
+                ret.Add(key);
+                return;
+            }
             if (groupIndex is not null)
             {
                 throw new DataModelException("Index on non indexable property");

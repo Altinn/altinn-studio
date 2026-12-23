@@ -100,7 +100,10 @@ public static class SourceReaderUtils
                     var (collectionValueProperty, isValueNullable) = UnwrapNullable(
                         collectionTypeSymbol.TypeArguments[0]
                     );
-                    if (collectionValueProperty is IArrayTypeSymbol itemArray && !IsByteArray(itemArray))
+                    if (
+                        (collectionValueProperty is IArrayTypeSymbol itemArray && !IsByteArray(itemArray))
+                        || IsCollection(collectionValueProperty, symbols)
+                    )
                     {
                         // The model tree has no node for a collection in a collection
                         throw ArrayNotSupported(unwrappedTypeSymbol);
@@ -122,7 +125,10 @@ public static class SourceReaderUtils
             case IArrayTypeSymbol { Rank: 1 } arrayTypeSymbol:
             {
                 var (elementType, isElementNullable) = UnwrapNullable(arrayTypeSymbol.ElementType);
-                if (elementType is IArrayTypeSymbol)
+                if (
+                    elementType is IArrayTypeSymbol
+                    || (collectionTypeSymbols is not null && IsCollection(elementType, collectionTypeSymbols))
+                )
                 {
                     // The model tree has no node for a collection in a collection
                     throw ArrayNotSupported(arrayTypeSymbol);
@@ -146,9 +152,16 @@ public static class SourceReaderUtils
     private static bool IsByteArray(IArrayTypeSymbol arrayTypeSymbol) =>
         arrayTypeSymbol is { Rank: 1, ElementType.SpecialType: SpecialType.System_Byte };
 
+    /// <summary>
+    /// A list or another collection, which the model tree cannot hold as the item of a collection
+    /// </summary>
+    private static bool IsCollection(ITypeSymbol typeSymbol, CollectionTypeSymbols symbols) =>
+        typeSymbol is INamedTypeSymbol namedTypeSymbol
+        && GetGenericTypeOrInterface(namedTypeSymbol, symbols.ICollectionOfT) is not null;
+
     private static NotSupportedException ArrayNotSupported(ITypeSymbol typeSymbol) =>
         new(
-            $"Multi-dimensional arrays, and arrays in an array or a list, are not supported (a byte[] in a list is). Type: {typeSymbol.ToDisplayString(_format)}"
+            $"Multi-dimensional arrays, and arrays or lists in an array or a list, are not supported (a byte[] in a list is). Type: {typeSymbol.ToDisplayString(_format)}"
         );
 
     private static INamedTypeSymbol? GetGenericTypeOrInterface(

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Text.Json.Serialization;
 
 namespace Altinn.App.SourceGenerator.Integration.Tests.Models;
@@ -23,6 +24,19 @@ public class WithArrays
 
     [JsonPropertyName("rows")]
     public ArrayRow?[]? Rows { get; set; }
+
+    // An enum is one value, so the copy copies the array without copying each item
+    public ArrayChoice[]? Choices { get; set; }
+
+    public ArrayChoice?[]? OptionalChoices { get; set; }
+
+    public List<ArrayChoice>? ChoiceList { get; set; }
+}
+
+public enum ArrayChoice
+{
+    First,
+    Second,
 }
 
 public class ArrayRow

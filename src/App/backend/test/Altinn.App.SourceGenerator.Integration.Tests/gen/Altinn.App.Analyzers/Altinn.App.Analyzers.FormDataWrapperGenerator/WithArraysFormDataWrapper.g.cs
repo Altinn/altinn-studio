@@ -81,6 +81,9 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_WithArra
             "OptionalNumbers" => GetRecursive(model.OptionalNumbers, path, literalIndex, nextOffset),
             "Attachment" when nextOffset is -1 && literalIndex is -1 => model.Attachment,
             "rows" => GetRecursive(model.Rows, path, literalIndex, nextOffset),
+            "Choices" => GetRecursive(model.Choices, path, literalIndex, nextOffset),
+            "OptionalChoices" => GetRecursive(model.OptionalChoices, path, literalIndex, nextOffset),
+            "ChoiceList" => GetRecursive(model.ChoiceList, path, literalIndex, nextOffset),
             // _ => throw new global::Altinn.App.Core.Helpers.DataModel.DataModelException($"{path} is not a valid path."),
             _ => null,
         };
@@ -232,6 +235,66 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_WithArra
         return GetRecursive(item, path, offset);
     }
 
+    private static object? GetRecursive(
+        global::Altinn.App.SourceGenerator.Integration.Tests.Models.ArrayChoice[]? model,
+        global::System.ReadOnlySpan<char> path,
+        int literalIndex,
+        int offset
+    )
+    {
+        if (literalIndex == -1)
+        {
+            return model;
+        }
+
+        if (model is null || literalIndex < 0 || literalIndex >= model.Length)
+        {
+            return null;
+        }
+
+        return model[literalIndex];
+    }
+
+    private static object? GetRecursive(
+        global::Altinn.App.SourceGenerator.Integration.Tests.Models.ArrayChoice?[]? model,
+        global::System.ReadOnlySpan<char> path,
+        int literalIndex,
+        int offset
+    )
+    {
+        if (literalIndex == -1)
+        {
+            return model;
+        }
+
+        if (model is null || literalIndex < 0 || literalIndex >= model.Length)
+        {
+            return null;
+        }
+
+        return model[literalIndex];
+    }
+
+    private static object? GetRecursive(
+        global::System.Collections.Generic.List<global::Altinn.App.SourceGenerator.Integration.Tests.Models.ArrayChoice>? model,
+        global::System.ReadOnlySpan<char> path,
+        int literalIndex,
+        int offset
+    )
+    {
+        if (literalIndex == -1)
+        {
+            return model;
+        }
+
+        if (model is null || literalIndex < 0 || literalIndex >= model.Count)
+        {
+            return null;
+        }
+
+        return model[literalIndex];
+    }
+
     #endregion Getters
     #region Setters
 
@@ -349,6 +412,60 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_WithArra
                     nextOffset,
                     value
                 );
+            case "Choices" when nextOffset is -1 && literalIndex is -1:
+            {
+                // csharpier-ignore
+                if (value.TryDeserialize<global::Altinn.App.SourceGenerator.Integration.Tests.Models.ArrayChoice[]?>(out var result_Choices))
+                {
+                    model.Choices = result_Choices;
+                    return true;
+                }
+                return false;
+            }
+            case "Choices":
+                return SetRecursive_WithListCreation_Altinn_App_SourceGenerator_Integration_Tests_Models_WithArrays_Choices(
+                    model,
+                    path,
+                    literalIndex,
+                    nextOffset,
+                    value
+                );
+            case "OptionalChoices" when nextOffset is -1 && literalIndex is -1:
+            {
+                // csharpier-ignore
+                if (value.TryDeserialize<global::Altinn.App.SourceGenerator.Integration.Tests.Models.ArrayChoice?[]?>(out var result_OptionalChoices))
+                {
+                    model.OptionalChoices = result_OptionalChoices;
+                    return true;
+                }
+                return false;
+            }
+            case "OptionalChoices":
+                return SetRecursive_WithListCreation_Altinn_App_SourceGenerator_Integration_Tests_Models_WithArrays_OptionalChoices(
+                    model,
+                    path,
+                    literalIndex,
+                    nextOffset,
+                    value
+                );
+            case "ChoiceList" when nextOffset is -1 && literalIndex is -1:
+            {
+                // csharpier-ignore
+                if (value.TryDeserialize<global::System.Collections.Generic.List<global::Altinn.App.SourceGenerator.Integration.Tests.Models.ArrayChoice>?>(out var result_ChoiceList))
+                {
+                    model.ChoiceList = result_ChoiceList;
+                    return true;
+                }
+                return false;
+            }
+            case "ChoiceList":
+                return SetRecursive_WithListCreation_Altinn_App_SourceGenerator_Integration_Tests_Models_WithArrays_ChoiceList(
+                    model,
+                    path,
+                    literalIndex,
+                    nextOffset,
+                    value
+                );
             default:
                 return false;
         }
@@ -416,6 +533,50 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_WithArra
         }
 
         return SetRecursive(model.Rows, path, literalIndex, nextOffset, value);
+    }
+
+    private static bool SetRecursive_WithListCreation_Altinn_App_SourceGenerator_Integration_Tests_Models_WithArrays_Choices(
+        global::Altinn.App.SourceGenerator.Integration.Tests.Models.WithArrays model,
+        global::System.ReadOnlySpan<char> path,
+        int literalIndex,
+        int nextOffset,
+        global::Altinn.App.Core.Internal.Expressions.ExpressionValue value
+    )
+    {
+        if (model.Choices is null)
+        {
+            return false;
+        }
+
+        return SetRecursive(model.Choices, path, literalIndex, nextOffset, value);
+    }
+
+    private static bool SetRecursive_WithListCreation_Altinn_App_SourceGenerator_Integration_Tests_Models_WithArrays_OptionalChoices(
+        global::Altinn.App.SourceGenerator.Integration.Tests.Models.WithArrays model,
+        global::System.ReadOnlySpan<char> path,
+        int literalIndex,
+        int nextOffset,
+        global::Altinn.App.Core.Internal.Expressions.ExpressionValue value
+    )
+    {
+        if (model.OptionalChoices is null)
+        {
+            return false;
+        }
+
+        return SetRecursive(model.OptionalChoices, path, literalIndex, nextOffset, value);
+    }
+
+    private static bool SetRecursive_WithListCreation_Altinn_App_SourceGenerator_Integration_Tests_Models_WithArrays_ChoiceList(
+        global::Altinn.App.SourceGenerator.Integration.Tests.Models.WithArrays model,
+        global::System.ReadOnlySpan<char> path,
+        int literalIndex,
+        int nextOffset,
+        global::Altinn.App.Core.Internal.Expressions.ExpressionValue value
+    )
+    {
+        model.ChoiceList ??= new();
+        return SetRecursive(model.ChoiceList, path, literalIndex, nextOffset, value);
     }
 
     private static bool SetRecursive(
@@ -739,6 +900,90 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_WithArra
         return SetRecursive(item, path, offset, value);
     }
 
+    private static bool SetRecursive(
+        global::Altinn.App.SourceGenerator.Integration.Tests.Models.ArrayChoice[]? model,
+        global::System.ReadOnlySpan<char> path,
+        int literalIndex,
+        int offset,
+        global::Altinn.App.Core.Internal.Expressions.ExpressionValue value
+    )
+    {
+        if (model is null || literalIndex < 0)
+        {
+            return false;
+        }
+        if (model.Length <= literalIndex)
+        {
+            return false;
+        }
+        if (offset != -1)
+        {
+            return false;
+        }
+        if (value.TryDeserialize<global::Altinn.App.SourceGenerator.Integration.Tests.Models.ArrayChoice>(out var result))
+        {
+            model[literalIndex] = result!;
+            return true;
+        }
+        return false;
+    }
+
+    private static bool SetRecursive(
+        global::Altinn.App.SourceGenerator.Integration.Tests.Models.ArrayChoice?[]? model,
+        global::System.ReadOnlySpan<char> path,
+        int literalIndex,
+        int offset,
+        global::Altinn.App.Core.Internal.Expressions.ExpressionValue value
+    )
+    {
+        if (model is null || literalIndex < 0)
+        {
+            return false;
+        }
+        if (model.Length <= literalIndex)
+        {
+            return false;
+        }
+        if (offset != -1)
+        {
+            return false;
+        }
+        if (value.TryDeserialize<global::Altinn.App.SourceGenerator.Integration.Tests.Models.ArrayChoice?>(out var result))
+        {
+            model[literalIndex] = result;
+            return true;
+        }
+        return false;
+    }
+
+    private static bool SetRecursive(
+        global::System.Collections.Generic.List<global::Altinn.App.SourceGenerator.Integration.Tests.Models.ArrayChoice>? model,
+        global::System.ReadOnlySpan<char> path,
+        int literalIndex,
+        int offset,
+        global::Altinn.App.Core.Internal.Expressions.ExpressionValue value
+    )
+    {
+        if (model is null || literalIndex < 0)
+        {
+            return false;
+        }
+        if (model.Count <= literalIndex)
+        {
+            return false;
+        }
+        if (offset != -1)
+        {
+            return false;
+        }
+        if (value.TryDeserialize<global::Altinn.App.SourceGenerator.Integration.Tests.Models.ArrayChoice>(out var result))
+        {
+            model[literalIndex] = result!;
+            return true;
+        }
+        return false;
+    }
+
     #endregion Setters
     #region AddRow
 
@@ -816,6 +1061,39 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_WithArra
             }
             case "rows" when literalIndex is not -1:
                 return AddRowRecursive(model.Rows, path, literalIndex, nextOffset, value);
+            case "Choices" when nextOffset is -1 && literalIndex is -1:
+            {
+                // csharpier-ignore
+                if (value.TryDeserialize<global::Altinn.App.SourceGenerator.Integration.Tests.Models.ArrayChoice>(out var result_Choices))
+                {
+                    // csharpier-ignore
+                    model.Choices = AddArrayRow(model.Choices, result_Choices!);
+                    return true;
+                }
+                return false;
+            }
+            case "OptionalChoices" when nextOffset is -1 && literalIndex is -1:
+            {
+                // csharpier-ignore
+                if (value.TryDeserialize<global::Altinn.App.SourceGenerator.Integration.Tests.Models.ArrayChoice?>(out var result_OptionalChoices))
+                {
+                    // csharpier-ignore
+                    model.OptionalChoices = AddArrayRow(model.OptionalChoices, result_OptionalChoices);
+                    return true;
+                }
+                return false;
+            }
+            case "ChoiceList" when nextOffset is -1 && literalIndex is -1:
+            {
+                // csharpier-ignore
+                if (value.TryDeserialize<global::Altinn.App.SourceGenerator.Integration.Tests.Models.ArrayChoice>(out var result_ChoiceList))
+                {
+                    model.ChoiceList ??= new();
+                    model.ChoiceList.Add(result_ChoiceList!);
+                    return true;
+                }
+                return false;
+            }
             default:
                 return false;
         }
@@ -1183,6 +1461,147 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_WithArra
                     );
                 }
                 return;
+            case "Choices":
+                segment.CopyTo(buffer.Slice(bufferOffset));
+                bufferOffset += 7;
+
+                if (literalIndex != -1)
+                {
+                    // Copy index from path to buffer
+                    buffer[bufferOffset++] = '[';
+                    if (!literalIndex.TryFormat(buffer[bufferOffset..], out int charsWritten))
+                    {
+                        throw new global::System.ArgumentException(
+                            $"Buffer too small to write index for {path}."
+                        );
+                    }
+
+                    bufferOffset += charsWritten;
+                    buffer[bufferOffset++] = ']';
+                    rowIndexes = default;
+                }
+                else if (rowIndexes.Length >= 1)
+                {
+                    // Write index from rowIndexes to buffer
+                    buffer[bufferOffset++] = '[';
+                    if (!rowIndexes[0].TryFormat(buffer[bufferOffset..], out int charsWritten))
+                    {
+                        throw new global::System.ArgumentException(
+                            $"Buffer too small to write index for {path}."
+                        );
+                    }
+                    bufferOffset += charsWritten;
+                    buffer[bufferOffset++] = ']';
+                    rowIndexes = rowIndexes.Slice(1);
+                }
+                else if (pathOffset == -1)
+                {
+                    // No more segments in the path, and the last part is valid in a list
+                    // without index (e.g. "model.listProperty" is valid, but "model.listProperty.val" needs an index)
+                    return;
+                }
+                else
+                {
+                    // No index to write, but there are more segments in the path
+                    // thus the path is not valid
+                    bufferOffset = 0;
+                    return;
+                }
+                return;
+            case "OptionalChoices":
+                segment.CopyTo(buffer.Slice(bufferOffset));
+                bufferOffset += 15;
+
+                if (literalIndex != -1)
+                {
+                    // Copy index from path to buffer
+                    buffer[bufferOffset++] = '[';
+                    if (!literalIndex.TryFormat(buffer[bufferOffset..], out int charsWritten))
+                    {
+                        throw new global::System.ArgumentException(
+                            $"Buffer too small to write index for {path}."
+                        );
+                    }
+
+                    bufferOffset += charsWritten;
+                    buffer[bufferOffset++] = ']';
+                    rowIndexes = default;
+                }
+                else if (rowIndexes.Length >= 1)
+                {
+                    // Write index from rowIndexes to buffer
+                    buffer[bufferOffset++] = '[';
+                    if (!rowIndexes[0].TryFormat(buffer[bufferOffset..], out int charsWritten))
+                    {
+                        throw new global::System.ArgumentException(
+                            $"Buffer too small to write index for {path}."
+                        );
+                    }
+                    bufferOffset += charsWritten;
+                    buffer[bufferOffset++] = ']';
+                    rowIndexes = rowIndexes.Slice(1);
+                }
+                else if (pathOffset == -1)
+                {
+                    // No more segments in the path, and the last part is valid in a list
+                    // without index (e.g. "model.listProperty" is valid, but "model.listProperty.val" needs an index)
+                    return;
+                }
+                else
+                {
+                    // No index to write, but there are more segments in the path
+                    // thus the path is not valid
+                    bufferOffset = 0;
+                    return;
+                }
+                return;
+            case "ChoiceList":
+                segment.CopyTo(buffer.Slice(bufferOffset));
+                bufferOffset += 10;
+
+                if (literalIndex != -1)
+                {
+                    // Copy index from path to buffer
+                    buffer[bufferOffset++] = '[';
+                    if (!literalIndex.TryFormat(buffer[bufferOffset..], out int charsWritten))
+                    {
+                        throw new global::System.ArgumentException(
+                            $"Buffer too small to write index for {path}."
+                        );
+                    }
+
+                    bufferOffset += charsWritten;
+                    buffer[bufferOffset++] = ']';
+                    rowIndexes = default;
+                }
+                else if (rowIndexes.Length >= 1)
+                {
+                    // Write index from rowIndexes to buffer
+                    buffer[bufferOffset++] = '[';
+                    if (!rowIndexes[0].TryFormat(buffer[bufferOffset..], out int charsWritten))
+                    {
+                        throw new global::System.ArgumentException(
+                            $"Buffer too small to write index for {path}."
+                        );
+                    }
+                    bufferOffset += charsWritten;
+                    buffer[bufferOffset++] = ']';
+                    rowIndexes = rowIndexes.Slice(1);
+                }
+                else if (pathOffset == -1)
+                {
+                    // No more segments in the path, and the last part is valid in a list
+                    // without index (e.g. "model.listProperty" is valid, but "model.listProperty.val" needs an index)
+                    return;
+                }
+                else
+                {
+                    // No index to write, but there are more segments in the path
+                    // thus the path is not valid
+                    bufferOffset = 0;
+                    return;
+                }
+                return;
             default:
                 bufferOffset = 0;
                 return;
@@ -1401,6 +1820,9 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_WithArra
             OptionalNumbers = CopyRecursive(data.OptionalNumbers),
             Attachment = (byte[])data.Attachment?.Clone()!,
             Rows = CopyRecursive(data.Rows),
+            Choices = CopyRecursive(data.Choices),
+            OptionalChoices = CopyRecursive(data.OptionalChoices),
+            ChoiceList = CopyRecursive(data.ChoiceList),
         };
     }
 
@@ -1519,6 +1941,52 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_WithArra
         return result;
     }
 
+    [return: global::System.Diagnostics.CodeAnalysis.NotNullIfNotNull("list")]
+    // csharpier-ignore
+    private static global::Altinn.App.SourceGenerator.Integration.Tests.Models.ArrayChoice[]? CopyRecursive(
+        global::Altinn.App.SourceGenerator.Integration.Tests.Models.ArrayChoice[]? list
+    )
+    {
+        if (list is null)
+        {
+            return null!;
+        }
+        return (global::Altinn.App.SourceGenerator.Integration.Tests.Models.ArrayChoice[])list.Clone();
+    }
+
+    [return: global::System.Diagnostics.CodeAnalysis.NotNullIfNotNull("list")]
+    // csharpier-ignore
+    private static global::Altinn.App.SourceGenerator.Integration.Tests.Models.ArrayChoice?[]? CopyRecursive(
+        global::Altinn.App.SourceGenerator.Integration.Tests.Models.ArrayChoice?[]? list
+    )
+    {
+        if (list is null)
+        {
+            return null!;
+        }
+        return (global::Altinn.App.SourceGenerator.Integration.Tests.Models.ArrayChoice?[])list.Clone();
+    }
+
+    [return: global::System.Diagnostics.CodeAnalysis.NotNullIfNotNull("list")]
+    private static global::System.Collections.Generic.List<global::Altinn.App.SourceGenerator.Integration.Tests.Models.ArrayChoice>? CopyRecursive(
+        global::System.Collections.Generic.List<global::Altinn.App.SourceGenerator.Integration.Tests.Models.ArrayChoice>? list
+    )
+    {
+        if (list is null)
+        {
+            return null!;
+        }
+        // csharpier-ignore
+        global::System.Collections.Generic.List<global::Altinn.App.SourceGenerator.Integration.Tests.Models.ArrayChoice> result = new (list.Count);
+
+        foreach (var item in list)
+        {
+            result.Add(item);
+        }
+
+        return result;
+    }
+
     #endregion Copy
     #region Remove
 
@@ -1590,6 +2058,32 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_WithArra
                 break;
             case "rows":
                 RemoveRecursive(model.Rows, path, nextOffset, literalIndex);
+                break;
+            case "Choices" when (nextOffset is -1) && (literalIndex is -1):
+                model.Choices = default;
+                break;
+            case "Choices" when nextOffset is -1:
+                // csharpier-ignore
+                model.Choices = RemoveArrayRow(model.Choices, literalIndex);
+                break;
+            case "Choices":
+                RemoveRecursive(model.Choices, path, nextOffset, literalIndex);
+                break;
+            case "OptionalChoices" when (nextOffset is -1) && (literalIndex is -1):
+                model.OptionalChoices = default;
+                break;
+            case "OptionalChoices" when nextOffset is -1:
+                // csharpier-ignore
+                model.OptionalChoices = RemoveArrayRow(model.OptionalChoices, literalIndex);
+                break;
+            case "OptionalChoices":
+                RemoveRecursive(model.OptionalChoices, path, nextOffset, literalIndex);
+                break;
+            case "ChoiceList" when (nextOffset is -1) && (literalIndex is -1):
+                model.ChoiceList = default;
+                break;
+            case "ChoiceList":
+                RemoveRecursive(model.ChoiceList, path, nextOffset, literalIndex);
                 break;
             default:
                 // throw new ArgumentException("{path} is not a valid path.");
@@ -1783,6 +2277,69 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_WithArra
         {
             var item = model[index];
             RemoveRecursive(item, path, offset);
+        }
+    }
+
+    private static void RemoveRecursive(
+        global::Altinn.App.SourceGenerator.Integration.Tests.Models.ArrayChoice[]? model,
+        global::System.ReadOnlySpan<char> path,
+        int offset,
+        int index
+    )
+    {
+        if (model is null)
+        {
+            return;
+        }
+        if (index < 0 || index >= model.Length)
+        {
+            return;
+        }
+        if (offset == -1)
+        {
+            return;
+        }
+    }
+
+    private static void RemoveRecursive(
+        global::Altinn.App.SourceGenerator.Integration.Tests.Models.ArrayChoice?[]? model,
+        global::System.ReadOnlySpan<char> path,
+        int offset,
+        int index
+    )
+    {
+        if (model is null)
+        {
+            return;
+        }
+        if (index < 0 || index >= model.Length)
+        {
+            return;
+        }
+        if (offset == -1)
+        {
+            return;
+        }
+    }
+
+    private static void RemoveRecursive(
+        global::System.Collections.Generic.List<global::Altinn.App.SourceGenerator.Integration.Tests.Models.ArrayChoice>? model,
+        global::System.ReadOnlySpan<char> path,
+        int offset,
+        int index
+    )
+    {
+        if (model is null)
+        {
+            return;
+        }
+        if (index < 0 || index >= model.Count)
+        {
+            return;
+        }
+        if (offset == -1)
+        {
+            model.RemoveAt(index);
         }
     }
 
@@ -2074,6 +2631,30 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_WithArra
 //           ]
 //         }
 //       ]
+//     },
+//     {
+//       "JsonName": "Choices",
+//       "CSharpName": "Choices",
+//       "IsNullable": false,
+//       "TypeName": "global::Altinn.App.SourceGenerator.Integration.Tests.Models.ArrayChoice",
+//       "IsJsonValueType": true,
+//       "ListType": "global::Altinn.App.SourceGenerator.Integration.Tests.Models.ArrayChoice[]",
+//     },
+//     {
+//       "JsonName": "OptionalChoices",
+//       "CSharpName": "OptionalChoices",
+//       "IsNullable": true,
+//       "TypeName": "global::Altinn.App.SourceGenerator.Integration.Tests.Models.ArrayChoice",
+//       "IsJsonValueType": true,
+//       "ListType": "global::Altinn.App.SourceGenerator.Integration.Tests.Models.ArrayChoice?[]",
+//     },
+//     {
+//       "JsonName": "ChoiceList",
+//       "CSharpName": "ChoiceList",
+//       "IsNullable": false,
+//       "TypeName": "global::Altinn.App.SourceGenerator.Integration.Tests.Models.ArrayChoice",
+//       "IsJsonValueType": true,
+//       "ListType": "global::System.Collections.Generic.List<global::Altinn.App.SourceGenerator.Integration.Tests.Models.ArrayChoice>",
 //     }
 //   ]
 // }

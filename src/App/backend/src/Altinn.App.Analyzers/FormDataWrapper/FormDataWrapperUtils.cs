@@ -153,8 +153,11 @@ public static class FormDataWrapperUtils
             return null;
         }
 
-        // If this is a JSON value type, we do not want to explore its properties
-        if (IsJsonValueType(namedTypeSymbol.ContainingNamespace?.ToDisplayString(), namedTypeSymbol.Name))
+        // If this is a JSON value type, we do not want to explore its properties. An enum is one value too.
+        if (
+            namedTypeSymbol.TypeKind == TypeKind.Enum
+            || IsJsonValueType(namedTypeSymbol.ContainingNamespace?.ToDisplayString(), namedTypeSymbol.Name)
+        )
         {
             return null;
         }

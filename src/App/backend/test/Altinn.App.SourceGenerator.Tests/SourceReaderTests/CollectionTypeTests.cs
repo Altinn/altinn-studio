@@ -103,6 +103,8 @@ public class CollectionTypeTests
     [InlineData("string[,]")]
     [InlineData("System.Collections.Generic.List<int[]>")]
     [InlineData("System.Collections.Generic.List<string[]?>")]
+    [InlineData("System.Collections.Generic.List<int>[]")]
+    [InlineData("System.Collections.Generic.List<System.Collections.Generic.List<int>>")]
     public void CreateRootSymbolNode_ThrowsForNestedAndMultiDimensionalArrays(string type)
     {
         var source = $$"""
@@ -117,7 +119,7 @@ public class CollectionTypeTests
         var exception = Assert.Throws<ModelNotSupportedException>(() =>
             FormDataWrapperUtils.CreateRootSymbolNode("TestClass", compilation, [])
         );
-        Assert.Contains("arrays in an array or a list, are not supported", exception.Message);
+        Assert.Contains("arrays or lists in an array or a list, are not supported", exception.Message);
     }
 
     private static Compilation CreateCompilation(string source)

@@ -22,6 +22,9 @@ public class TestArrays
             Numbers = [1, 2, 3],
             OptionalNumbers = [1, null, 3],
             Attachment = [1, 2],
+            Choices = [ArrayChoice.Second, ArrayChoice.First],
+            OptionalChoices = [null, ArrayChoice.Second],
+            ChoiceList = [ArrayChoice.Second],
             Rows =
             [
                 new()
@@ -60,6 +63,10 @@ public class TestArrays
     [InlineData("OptionalNumbers[1]")]
     [InlineData("Attachment")]
     [InlineData("Attachment[0]")]
+    [InlineData("Attachment.Length")]
+    [InlineData("Choices[0]")]
+    [InlineData("OptionalChoices[1]")]
+    [InlineData("ChoiceList[0]")]
     [InlineData("rows")]
     [InlineData("rows[0]")]
     [InlineData("rows[0].Name")]
@@ -102,6 +109,7 @@ public class TestArrays
     [InlineData("rows[9].Name", "\"x\"", false)]
     [InlineData("rows[2].Tags[0]", "\"x\"", false)] // a null array is not created, as the index is not in it
     [InlineData("Attachment[0]", "1", false)] // a byte[] is a value
+    [InlineData("Attachment.Length", "5", false)]
     public void Set(string path, string json, bool expected)
     {
         var generatedModel = CreateModel();
@@ -294,6 +302,8 @@ public class TestArrays
     [InlineData("rows[2].Tags", new[] { 0, 1 }, "rows[2].Tags")]
     [InlineData("tags", new[] { 3 }, "tags[3]")]
     [InlineData("Attachment", new[] { 3 }, "Attachment")]
+    [InlineData("Attachment[0]", new int[0], "Attachment")] // a byte[] is one value, so the path ends there
+    [InlineData("Attachment.Length", new int[0], "Attachment")]
     [InlineData("rows.Name", new int[0], null)]
     public void AddIndexToPath(string path, int[] indexes, string? expected)
     {

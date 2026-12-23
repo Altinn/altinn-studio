@@ -26,9 +26,11 @@ public static partial class ObjectUtils
             );
         }
 
-        if (type.Namespace?.StartsWith("System", StringComparison.Ordinal) == true)
+        if (type.IsArray || type.Namespace?.StartsWith("System", StringComparison.Ordinal) == true)
         {
-            return; // System.DateTime.Now causes infinite recursion, and we shuldn't recurse into system types anyway.
+            // System.DateTime.Now causes infinite recursion, and we shuldn't recurse into system types anyway.
+            // An array's SyncRoot is the array itself, and the rows of an array are handled as list rows.
+            return;
         }
 
         foreach (var prop in type.GetProperties(BindingFlags.Instance | BindingFlags.Public))
@@ -225,9 +227,11 @@ public static partial class ObjectUtils
             );
         }
         var type = model.GetType();
-        if (type.Namespace?.StartsWith("System", StringComparison.Ordinal) == true)
+        if (type.IsArray || type.Namespace?.StartsWith("System", StringComparison.Ordinal) == true)
         {
-            return isModified; // System.DateTime.Now causes infinite recursion, and we shuldn't recurse into system types anyway.
+            // System.DateTime.Now causes infinite recursion, and we shuldn't recurse into system types anyway.
+            // An array's SyncRoot is the array itself, and the rows of an array are handled as list rows.
+            return isModified;
         }
 
         foreach (var prop in type.GetProperties())
