@@ -479,6 +479,46 @@ public class ObjectUtils_XmlSerializationTests(ITestOutputHelper _output)
         model.Counter.Number.Should().Be(0);
     }
 
+    public class NotStoredChild
+    {
+        public string? Status { get; set; } = "new";
+
+        public bool ShouldSerializeStatus() => false;
+
+        public List<string>? Items { get; set; }
+    }
+
+    public class WithPropertiesNotStored
+    {
+        [XmlIgnore]
+        public NotStoredChild? Ignored { get; set; }
+
+        [XmlIgnore]
+        public List<NotStoredChild?>? IgnoredList { get; set; }
+
+        public NotStoredChild GetOnly { get; } = new();
+    }
+
+    [Fact]
+    public void PrepareForStorage_LeavesPropertiesThatAreNotStoredAsTheyAre()
+    {
+        var model = new WithPropertiesNotStored
+        {
+            Ignored = new() { Status = "edited" },
+            IgnoredList = [null],
+        };
+        model.GetOnly.Status = "edited";
+
+        ObjectUtils.PrepareModelForXmlStorage(model);
+
+        // XmlSerializer writes none of them, so storing and reading back can't change them
+        model.Ignored.Status.Should().Be("edited");
+        model.Ignored.Items.Should().BeNull();
+        model.IgnoredList.Should().Equal([null]);
+        model.GetOnly.Status.Should().Be("edited");
+        model.GetOnly.Items.Should().BeNull();
+    }
+
     public class WithStringList
     {
         public List<string>? Values { get; set; }

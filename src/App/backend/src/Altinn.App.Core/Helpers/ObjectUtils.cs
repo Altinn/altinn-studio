@@ -94,7 +94,8 @@ public static partial class ObjectUtils
     ///   calls its setter. That is when its `ShouldSerialize{PropertyName}` method returns false, its `{PropertyName}Specified`
     ///   member is false, it equals its `[DefaultValue]`, or it is null and not written as `xsi:nil`, as nullable value
     ///   types and `[XmlElement(IsNullable = true)]` properties are
-    /// * Properties with `[XmlIgnore]` are not stored, so they keep their value
+    /// * Properties that are not stored keep their value, and the objects in them are not prepared: those with
+    ///   `[XmlIgnore]`, and those other than lists without a public setter, which XmlSerializer does not write
     /// </remarks>
     /// <param name="model">The object to mutate</param>
     /// <param name="depth">Remaining recursion depth. To prevent infinite recursion we stop prepeation after this depth. (default matches json serialization)</param>
@@ -129,6 +130,12 @@ public static partial class ObjectUtils
 
         foreach (var prop in metadata.Properties)
         {
+            if (!prop.IsStored)
+            {
+                // Not in the XML, so storing and reading back leave its value in memory as it is
+                continue;
+            }
+
             if (prop.IsList)
             {
                 PrepareListForXmlStorage(model, prop, GetNewInstance, depth);
@@ -219,8 +226,11 @@ public static partial class ObjectUtils
         /// <summary>Whether the property is a <see cref="List{T}"/></summary>
         public required bool IsList { get; init; }
 
-        /// <summary>Whether the property has <c>[XmlIgnore]</c>, so that it is not stored</summary>
-        public required bool IsXmlIgnore { get; init; }
+        /// <summary>
+        /// Whether XmlSerializer writes the property: it has no <c>[XmlIgnore]</c>, and it is a list or has a public
+        /// setter. XmlSerializer adds a get-only list's items to the list, but leaves out other get-only properties.
+        /// </summary>
+        public required bool IsStored { get; init; }
 
         public required bool IsXmlText { get; init; }
 
@@ -283,7 +293,7 @@ public static partial class ObjectUtils
             {
                 Property = prop,
                 IsList = isList,
-                IsXmlIgnore = prop.IsDefined(typeof(XmlIgnoreAttribute)),
+                IsStored = !prop.IsDefined(typeof(XmlIgnoreAttribute)) && (isList || prop.SetMethod is not null),
                 IsXmlText = prop.IsDefined(typeof(XmlTextAttribute)),
                 HasPublicSetter = prop.SetMethod is not null,
                 ShouldSerialize = shouldSerializeMethods.GetValueOrDefault($"ShouldSerialize{prop.Name}"),
@@ -350,15 +360,11 @@ public static partial class ObjectUtils
             || SpecifiedField?.GetValue(model) is false;
 
         /// <summary>
-        /// Whether XmlSerializer leaves the property out of the XML, so that reading it back never calls its setter.
-        /// An <c>[XmlIgnore]</c> property is never written, but it is not stored either, so it keeps its value.
+        /// Whether XmlSerializer leaves the property out of the XML, so that reading it back never calls its setter
         /// </summary>
         public bool IsLeftOutOfXml(object model, object? value) =>
-            !IsXmlIgnore
-            && (
-                IsLeftOutByMember(model)
-                || (value is null ? !KeepsNull : DefaultValue is not null && Equals(value, DefaultValue))
-            );
+            IsLeftOutByMember(model)
+            || (value is null ? !KeepsNull : DefaultValue is not null && Equals(value, DefaultValue));
     }
 
     /// <summary>
@@ -382,12 +388,6 @@ public static partial class ObjectUtils
                     PrepareModelForXmlStorage(item, depth - 1);
                 }
             }
-        }
-
-        if (prop.IsXmlIgnore)
-        {
-            // Not stored, so it keeps its items
-            return;
         }
 
         if (!prop.IsLeftOutByMember(model))
