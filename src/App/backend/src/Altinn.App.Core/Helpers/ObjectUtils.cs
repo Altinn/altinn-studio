@@ -222,22 +222,11 @@ public static partial class ObjectUtils
 
         public static XmlTypeMetadata Create(Type type)
         {
-            var shouldSerializeMethods = type.GetMethods()
-                .Where(m =>
-                    m.Name.StartsWith("ShouldSerialize", StringComparison.Ordinal)
-                    && m.GetParameters().Length == 0
-                    && m.ReturnType == typeof(bool)
-                )
-                .GroupBy(m => m.Name, StringComparer.Ordinal)
-                // An overloaded name is ambiguous, so it is not used
-                .Where(g => g.Count() == 1)
-                .ToDictionary(g => g.Key, g => g.Single(), StringComparer.Ordinal);
-
             return new XmlTypeMetadata
             {
                 Properties = type.GetProperties(BindingFlags.Instance | BindingFlags.Public)
                     .Where(p => p.GetIndexParameters().Length == 0)
-                    .Select(p => XmlPropertyMetadata.Create(type, p, shouldSerializeMethods))
+                    .Select(p => XmlPropertyMetadata.Create(type, p))
                     .ToArray(),
             };
         }
@@ -301,11 +290,7 @@ public static partial class ObjectUtils
         /// </summary>
         public required bool KeepsNullItems { get; init; }
 
-        public static XmlPropertyMetadata Create(
-            Type type,
-            PropertyInfo prop,
-            Dictionary<string, MethodInfo> shouldSerializeMethods
-        )
+        public static XmlPropertyMetadata Create(Type type, PropertyInfo prop)
         {
             var isList =
                 prop.PropertyType.IsGenericType && prop.PropertyType.GetGenericTypeDefinition() == typeof(List<>);
@@ -350,7 +335,7 @@ public static partial class ObjectUtils
                 IsStored = !prop.IsDefined(typeof(XmlIgnoreAttribute)) && (isList || prop.SetMethod is not null),
                 IsXmlText = prop.IsDefined(typeof(XmlTextAttribute)),
                 HasPublicSetter = prop.SetMethod is not null,
-                ShouldSerialize = shouldSerializeMethods.GetValueOrDefault($"ShouldSerialize{prop.Name}"),
+                ShouldSerialize = GetShouldSerialize(prop),
                 SpecifiedProperty = specifiedProperty,
                 SpecifiedField = specifiedField,
                 DefaultValue = GetDefaultValue(prop),
@@ -362,6 +347,17 @@ public static partial class ObjectUtils
                 KeepsNullItems = itemType is not null && KeepsNullItemsThroughXml(prop, itemType, elementAttributes),
             };
         }
+
+        /// <summary>
+        /// The <c>ShouldSerialize{Name}()</c> method, found as XmlSerializer finds it: the public parameterless one,
+        /// seen from the type that declares the property. A method hidden with <c>new</c> in a derived type is not
+        /// used, while an override is, since the call is virtual.
+        /// </summary>
+        private static MethodInfo? GetShouldSerialize(PropertyInfo prop) =>
+            prop.DeclaringType?.GetMethod($"ShouldSerialize{prop.Name}", Type.EmptyTypes) is { } method
+            && method.ReturnType == typeof(bool)
+                ? method
+                : null;
 
         private static bool KeepsNullItemsThroughXml(
             PropertyInfo prop,
@@ -390,8 +386,13 @@ public static partial class ObjectUtils
             {
                 return null;
             }
+            if (Nullable.GetUnderlyingType(prop.PropertyType) is not null)
+            {
+                // XmlSerializer writes a nullable value type even when it equals the default
+                return null;
+            }
 
-            var type = Nullable.GetUnderlyingType(prop.PropertyType) ?? prop.PropertyType;
+            var type = prop.PropertyType;
             if (defaultValue.GetType() == type)
             {
                 return defaultValue;
@@ -448,7 +449,7 @@ public static partial class ObjectUtils
             {
                 if (item is not null)
                 {
-                    PrepareModelForXmlStorage(item, depth - 1);
+                    PrepareItem(item, depth - 1);
                 }
             }
         }
@@ -526,7 +527,7 @@ public static partial class ObjectUtils
                     }
                     break;
                 case var item:
-                    PrepareModelForXmlStorage(item, depth - 1);
+                    PrepareItem(item, depth - 1);
                     break;
             }
         }
@@ -549,6 +550,43 @@ public static partial class ObjectUtils
             }
         }
         prop.Property.SetValue(model, items);
+    }
+
+    /// <summary>
+    /// Prepares an item of a list or an array. An item that is itself a list or an array, as in <c>T[][]</c> or
+    /// <c>List&lt;List&lt;T&gt;&gt;</c>, has its items prepared. Its null items are kept, since XmlSerializer writes
+    /// them as <c>xsi:nil</c>.
+    /// </summary>
+    private static void PrepareItem(object item, int depth)
+    {
+        if (item is not IList nested || item is byte[])
+        {
+            PrepareModelForXmlStorage(item, depth);
+            return;
+        }
+        if (depth < 0)
+        {
+            throw new Exception($"Recursion depth exceeded. {item.GetType().Name} is nested too deep.");
+        }
+
+        for (var i = 0; i < nested.Count; i++)
+        {
+            switch (nested[i])
+            {
+                case null:
+                    break;
+                case string s:
+                    var replaced = XmlInvalidCharsRegex().Replace(s, "\uFFFD");
+                    if (replaced != s)
+                    {
+                        nested[i] = replaced;
+                    }
+                    break;
+                case var child:
+                    PrepareItem(child, depth - 1);
+                    break;
+            }
+        }
     }
 
     /// <summary>
