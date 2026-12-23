@@ -80,6 +80,9 @@ internal static class CopyGenerator
                     {
                         { ListType: not null } =>
                             $"            {property.CSharpName} = CopyRecursive(data.{property.CSharpName}),\n",
+                        // An array can change in place, so the copy gets its own, as with the copy through JSON
+                        { Properties.Count: 0, TypeName: "byte[]" } =>
+                            $"            {property.CSharpName} = (byte[])data.{property.CSharpName}?.Clone()!,\n",
                         { Properties.Count: 0 } => $"            {property.CSharpName} = data.{property.CSharpName},\n",
                         _ => $"            {property.CSharpName} = CopyRecursive(data.{property.CSharpName}),\n",
                     }

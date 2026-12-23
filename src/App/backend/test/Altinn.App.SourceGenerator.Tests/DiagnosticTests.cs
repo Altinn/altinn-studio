@@ -118,6 +118,35 @@ public class DiagnosticTests
     }
 
     [Fact]
+    public async Task ModelNotSupported()
+    {
+        var source = """
+            #nullable enable
+            namespace Altinn.App.SourceGenerator.Tests;
+
+            public class WithArray
+            {
+                public string[]? Tags { get; set; }
+
+                public byte[]? Vedlegg { get; set; }
+            }
+            """;
+        var applicationMetadata = """
+            {
+                "id": "ttd/source-generator-test",
+                "dataTypes": [
+                    { "id": "array", "appLogic": { "classRef": "Altinn.App.SourceGenerator.Tests.WithArray" } },
+                    { "id": "form", "appLogic": { "classRef": "Altinn.App.SourceGenerator.Tests.Skjema" } }
+                ]
+            }
+
+            """;
+
+        var diagnostics = await RunFormDataWrapperAnalyzer([Source, source], applicationMetadata);
+        await Verify(diagnostics);
+    }
+
+    [Fact]
     public async Task RunJsonError()
     {
         var applicationMetadata = """

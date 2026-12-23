@@ -206,6 +206,57 @@ public class FullTests(ITestOutputHelper output)
         await Verify(RunFormDataWrapper([syntax], applicationMetadata));
     }
 
+    [Fact]
+    public void ModelWithAnArray_LeavesOutOnlyThatModelsWrapper()
+    {
+        var source = """
+            #nullable enable
+            namespace Altinn.App.SourceGenerator.Tests;
+
+            public class Skjema
+            {
+                public string? Navn { get; set; }
+
+                // Stored as one base64 string, so a value like a string
+                public byte[]? Vedlegg { get; set; }
+
+                public Rad? Rad { get; set; }
+            }
+
+            public class Rad
+            {
+                public byte[]? Innhold { get; set; }
+            }
+
+            public class WithArray
+            {
+                public string[]? Tags { get; set; }
+            }
+            """;
+        var syntax = CSharpSyntaxTree.ParseText(source, path: "models/Models.cs");
+        var applicationMetadata = """
+            {
+                "id": "ttd/source-generator-test",
+                "dataTypes": [
+                    { "id": "array", "appLogic": { "classRef": "Altinn.App.SourceGenerator.Tests.WithArray" } },
+                    { "id": "form", "appLogic": { "classRef": "Altinn.App.SourceGenerator.Tests.Skjema" } }
+                ]
+            }
+            """;
+
+        var runResult = RunFormDataWrapper([syntax], applicationMetadata);
+
+        var result = Assert.Single(runResult.Results);
+        Assert.Null(result.Exception);
+        Assert.Empty(runResult.Diagnostics);
+        var generated = Assert.Single(result.GeneratedSources);
+        Assert.Equal("SkjemaFormDataWrapper.g.cs", generated.HintName);
+        var code = generated.SourceText.ToString();
+        Assert.Contains("\"Vedlegg\" when nextOffset is -1 && literalIndex is -1 => model.Vedlegg,", code);
+        Assert.Contains("\"Innhold\" when nextOffset is -1 && literalIndex is -1 => model.Innhold,", code);
+        Assert.Contains("Vedlegg = (byte[])data.Vedlegg?.Clone()!,", code);
+    }
+
     private GeneratorDriverRunResult RunFormDataWrapper(SyntaxTree[] sources, string applicationMetadata)
     {
         var currentAssembly = Assembly.GetAssembly(typeof(Skjema));

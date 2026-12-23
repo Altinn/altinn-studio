@@ -27,6 +27,9 @@ public class Skjema
 
     [JsonPropertyName("eierAdresse")]
     public Adresse? EierAdresse { get; set; }
+
+    [JsonPropertyName("vedlegg")]
+    public byte[]? Vedlegg { get; set; }
 }
 
 public class SkjemaInnhold

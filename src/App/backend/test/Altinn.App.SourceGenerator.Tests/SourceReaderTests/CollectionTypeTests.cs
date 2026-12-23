@@ -38,6 +38,47 @@ public class CollectionTypeTests
         Assert.Equal(expectedIndexable, property.IsIndexableList);
     }
 
+    [Fact]
+    public void CreateRootSymbolNode_ReadsAByteArrayAsAValue()
+    {
+        var source = """
+            public class TestClass
+            {
+                public byte[]? Bytes { get; set; }
+            }
+            """;
+
+        var compilation = CreateCompilation(source);
+        var rootNode = FormDataWrapperUtils.CreateRootSymbolNode("TestClass", compilation, []);
+
+        var property = Assert.Single(rootNode?.Properties ?? []);
+        Assert.Null(property.ListType);
+        Assert.True(property.IsJsonValueType);
+        Assert.Equal("byte[]", property.TypeName);
+    }
+
+    [Theory]
+    [InlineData("string[]")]
+    [InlineData("int[]")]
+    [InlineData("byte[][]")]
+    [InlineData("byte[,]")]
+    public void CreateRootSymbolNode_ThrowsForOtherArrays(string type)
+    {
+        var source = $$"""
+            public class TestClass
+            {
+                public {{type}} Values { get; set; }
+            }
+            """;
+
+        var compilation = CreateCompilation(source);
+
+        var exception = Assert.Throws<NotSupportedException>(() =>
+            FormDataWrapperUtils.CreateRootSymbolNode("TestClass", compilation, [])
+        );
+        Assert.Contains("Array types are not supported", exception.Message);
+    }
+
     private static Compilation CreateCompilation(string source)
     {
         var syntaxTree = CSharpSyntaxTree.ParseText(source);

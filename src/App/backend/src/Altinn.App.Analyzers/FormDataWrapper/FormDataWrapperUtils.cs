@@ -185,7 +185,15 @@ public static class FormDataWrapperUtils
                     $"Properties with an init or non-public accessor are not supported. Property: {property.ToDisplayString()}"
                 );
             }
-            var propertyTypeInfo = SourceReaderUtils.GetTypeFromProperty(property.Type, collectionTypeSymbols);
+            SourceReaderUtils.PropertyTypeInfo propertyTypeInfo;
+            try
+            {
+                propertyTypeInfo = SourceReaderUtils.GetTypeFromProperty(property.Type, collectionTypeSymbols);
+            }
+            catch (NotSupportedException e)
+            {
+                throw new NotSupportedException($"{e.Message}. Property: {property.ToDisplayString()}", e);
+            }
 
             var cSharpName = property.Name;
             var jsonName = SourceReaderUtils.GetJsonName(property) ?? cSharpName;

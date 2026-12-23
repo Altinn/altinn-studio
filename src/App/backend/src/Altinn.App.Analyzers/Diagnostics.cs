@@ -43,6 +43,15 @@ public static class Diagnostics
             "Application metadata error",
             "Error in applicationmetadata.json: {0}"
         );
+
+        // '{0}' is the model's class, '{1}' says what in it the generator cannot read.
+        public static readonly DiagnosticDescriptor ModelNotSupported = Warning(
+            "ALTINNAPP0003",
+            Category.Metadata,
+            "Data model is not supported by the generated form data wrapper",
+            "No form data wrapper is generated for {0}, so the app reads and writes its data through reflection, "
+                + "which is slower: {1}"
+        );
     }
 
     public static class Contracts

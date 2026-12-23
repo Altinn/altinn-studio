@@ -36,7 +36,17 @@ public class FormDataWrapperGenerator : IIncrementalGenerator
     {
         var (classFullName, compilation) = tuple;
 
-        return FormDataWrapperUtils.CreateRootSymbolNode(classFullName, compilation, []);
+        try
+        {
+            return FormDataWrapperUtils.CreateRootSymbolNode(classFullName, compilation, []);
+        }
+        catch (NotSupportedException)
+        {
+            // Roslyn drops all of a generator's output when it throws, so one model the generator cannot read would
+            // take the wrappers of the other models with it. FormDataWrapperAnalyzer reports why this one has none,
+            // and the app reads and writes it through ReflectionFormDataWrapper.
+            return null;
+        }
     }
 
     private static void GenerateFromNode(SourceProductionContext context, ModelPathNode? node)

@@ -4,7 +4,7 @@ namespace Altinn.App.Analyzers.FormDataWrapper;
 public class FormDataWrapperAnalyzer : DiagnosticAnalyzer
 {
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics =>
-        [Diagnostics.FormDataWrapperGenerator.AppMetadataError];
+        [Diagnostics.FormDataWrapperGenerator.AppMetadataError, Diagnostics.FormDataWrapperGenerator.ModelNotSupported];
 
     public override void Initialize(AnalysisContext context)
     {
@@ -56,11 +56,28 @@ public class FormDataWrapperAnalyzer : DiagnosticAnalyzer
             )
         )
         {
-            var modelPathNode = FormDataWrapperUtils.CreateRootSymbolNode(
-                classFullName,
-                compilationContext.Compilation,
-                diagnostics
-            );
+            ModelPathNode? modelPathNode;
+            try
+            {
+                modelPathNode = FormDataWrapperUtils.CreateRootSymbolNode(
+                    classFullName,
+                    compilationContext.Compilation,
+                    diagnostics
+                );
+            }
+            catch (NotSupportedException e)
+            {
+                // FormDataWrapperGenerator leaves out the wrapper for this model, and only this one
+                diagnostics.Add(
+                    Diagnostic.Create(
+                        Diagnostics.FormDataWrapperGenerator.ModelNotSupported,
+                        classLocation,
+                        classFullName,
+                        e.Message
+                    )
+                );
+                continue;
+            }
             if (modelPathNode is null)
             {
                 diagnostics.Add(

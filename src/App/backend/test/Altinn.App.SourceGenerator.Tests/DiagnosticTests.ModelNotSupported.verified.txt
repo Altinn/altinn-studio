@@ -1,0 +1,17 @@
+﻿[
+  {
+    Location: C:\temp\config\applicationmetadata.json: (3,51)-(3,95),
+    Message: No form data wrapper is generated for Altinn.App.SourceGenerator.Tests.WithArray, so the app reads and writes its data through reflection, which is slower: Array types are not supported, use List<T> instead. Type: string[]. Property: Altinn.App.SourceGenerator.Tests.WithArray.Tags,
+    Severity: Warning,
+    WarningLevel: 1,
+    Descriptor: {
+      Id: ALTINNAPP0003,
+      Title: Data model is not supported by the generated form data wrapper,
+      HelpLink: https://docs.altinn.studio/nb/altinn-studio/v9/develop-a-service/reference/analysis/rules/altinnapp0003,
+      MessageFormat: No form data wrapper is generated for {0}, so the app reads and writes its data through reflection, which is slower: {1},
+      Category: Metadata,
+      DefaultSeverity: Warning,
+      IsEnabledByDefault: true
+    }
+  }
+]

@@ -79,6 +79,7 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_SkjemaFo
             "skjemaversjon" when nextOffset is -1 && literalIndex is -1 => model.Skjemaversjon,
             "skjemainnhold" => GetRecursive(model.Skjemainnhold, path, literalIndex, nextOffset),
             "eierAdresse" when literalIndex is -1 => GetRecursive(model.EierAdresse, path, nextOffset),
+            "vedlegg" when nextOffset is -1 && literalIndex is -1 => model.Vedlegg,
             // _ => throw new global::Altinn.App.Core.Helpers.DataModel.DataModelException($"{path} is not a valid path."),
             _ => null,
         };
@@ -336,6 +337,13 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_SkjemaFo
                     nextOffset,
                     value
                 );
+            case "vedlegg" when nextOffset is -1 && literalIndex is -1:
+                if (value.TryDeserialize<byte[]?>(out var result_Vedlegg))
+                {
+                    model.Vedlegg = result_Vedlegg;
+                    return true;
+                }
+                return false;
             default:
                 return false;
         }
@@ -1185,6 +1193,10 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_SkjemaFo
                     );
                 }
                 return;
+            case "vedlegg":
+                segment.CopyTo(buffer.Slice(bufferOffset));
+                bufferOffset += 7;
+                return;
             default:
                 bufferOffset = 0;
                 return;
@@ -1593,6 +1605,7 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_SkjemaFo
             Skjemaversjon = data.Skjemaversjon,
             Skjemainnhold = CopyRecursive(data.Skjemainnhold),
             EierAdresse = CopyRecursive(data.EierAdresse),
+            Vedlegg = (byte[])data.Vedlegg?.Clone()!,
         };
     }
 
@@ -1803,6 +1816,9 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_SkjemaFo
                 break;
             case "eierAdresse":
                 RemoveRecursive(model.EierAdresse, path, nextOffset);
+                break;
+            case "vedlegg" when (nextOffset is -1) && (literalIndex is -1):
+                model.Vedlegg = default;
                 break;
             default:
                 // throw new ArgumentException("{path} is not a valid path.");
@@ -2454,6 +2470,13 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_SkjemaFo
 //           "ListType": "global::System.Collections.Generic.List<string>",
 //         }
 //       ]
+//     },
+//     {
+//       "JsonName": "vedlegg",
+//       "CSharpName": "Vedlegg",
+//       "IsNullable": true,
+//       "TypeName": "byte[]",
+//       "IsJsonValueType": true,
 //     }
 //   ]
 // }

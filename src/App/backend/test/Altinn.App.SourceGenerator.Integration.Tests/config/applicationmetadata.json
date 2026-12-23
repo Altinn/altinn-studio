@@ -30,6 +30,12 @@
             "appLogic": {
                 "classRef": "Altinn.App.SourceGenerator.Integration.Tests.Models.CalculationTestModel"
             }
+        },
+        {
+            "id": "withArrays",
+            "appLogic": {
+                "classRef": "Altinn.App.SourceGenerator.Integration.Tests.Models.WithArrays"
+            }
         }
     ],
     "partyTypesAllowed": {}

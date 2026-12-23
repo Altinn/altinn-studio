@@ -13,6 +13,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 ### Fixed
 
 - After going from one instance to another without reloading the page, the app shows the owner and the latest changes of the instance that is open, not of the first one. Only what the page showed was wrong, not what was saved. ([#22766](https://github.com/Altinn/altinn-studio/pull/22766))
+- A data model with an array property, other than `byte[]`, no longer stops the app from generating form data wrappers for all its data models. Only that model goes without one and is read through reflection, and the new warning `ALTINNAPP0003` names the property. Use `List<T>` to get a generated wrapper for it. `byte[]` properties work in generated wrappers.
 
 ## [9.0.0-preview.20] - 2026-12-22
 

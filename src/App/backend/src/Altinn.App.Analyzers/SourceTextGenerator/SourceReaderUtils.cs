@@ -109,12 +109,13 @@ public static class SourceReaderUtils
                 }
 
                 break;
+            // System.Text.Json and XmlSerializer store byte[] as one base64 string, so it is a value, not a list
+            case IArrayTypeSymbol { Rank: 1, ElementType.SpecialType: SpecialType.System_Byte }:
+                break;
             case IArrayTypeSymbol arrayTypeSymbol:
-                // Arrays have never been supported in data models.
-                // Just ignore them for now.
-                // return (UnwrapNullable(arrayTypeSymbol.ElementType), arrayTypeSymbol);
+                // The generated code adds and removes rows, which an array cannot do in place
                 throw new NotSupportedException(
-                    $"Array types are not supported. Type: {arrayTypeSymbol.ToDisplayString(_format)}"
+                    $"Array types are not supported, use List<T> instead. Type: {arrayTypeSymbol.ToDisplayString(_format)}"
                 );
         }
 

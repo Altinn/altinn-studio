@@ -7,6 +7,7 @@ Rule ID | Category | Severity | Notes
 --------|----------|----------|-------
 ALTINNAPP0001 | General | Warning | Project not found
 ALTINNAPP0002 | Metadata | Warning | Error in applicationmetadata.json
+ALTINNAPP0003 | Metadata | Warning | Data model is not supported by the generated form data wrapper
 ALTINNAPP9999 | General | Warning | Unknown error
 ALTINNAPP0500 | CodeSmells | Warning | CodeSmells
 ALTINNAPP0502 | CodeSmells | Error | Async method returns void

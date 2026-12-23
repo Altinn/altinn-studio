@@ -1,0 +1,53 @@
+using System;
+using Altinn.App.Core.Internal.Data;
+using Altinn.App.Core.Internal.Expressions;
+using Altinn.App.SourceGenerator.Integration.Tests.Models;
+using Xunit;
+
+namespace Altinn.App.SourceGenerator.Integration.Tests.UnitTest;
+
+public class TestUnsupportedModel
+{
+    [Fact]
+    public void Create_GivesTheReflectionWrapperForAModelWithAnArray()
+    {
+        var model = new WithArrays { Note = "note", Tags = ["a", "b"] };
+
+        var wrapper = FormDataWrapperFactory.Create(model, null!, null);
+
+        Assert.IsType<ReflectionFormDataWrapper>(wrapper);
+        Assert.Equal("note", wrapper.Get("Note"));
+        Assert.Equal("b", wrapper.Get("Tags[1]"));
+    }
+
+    [Fact]
+    public void Create_StillGivesTheGeneratedWrapperForTheOtherModels()
+    {
+        Assert.IsType<Altinn_App_SourceGenerator_Integration_Tests_Models_SkjemaFormDataWrapper>(
+            FormDataWrapperFactory.Create(new Skjema(), null!, null)
+        );
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ByteArray_IsAValue(bool reflection)
+    {
+        byte[] bytes = [1, 2, 3];
+        var model = new Skjema { Vedlegg = bytes };
+        IFormDataWrapper wrapper = reflection
+            ? new ReflectionFormDataWrapper(model, null!, null)
+            : new Altinn_App_SourceGenerator_Integration_Tests_Models_SkjemaFormDataWrapper(model, null!);
+
+        Assert.Same(bytes, wrapper.Get("vedlegg"));
+        var copy = wrapper.Copy().BackingData<Skjema>().Vedlegg;
+        Assert.Equal(bytes, copy);
+        Assert.NotSame(bytes, copy);
+
+        Assert.True(wrapper.Set("vedlegg", ExpressionValue.FromObject(Convert.ToBase64String([4, 5]))));
+        Assert.Equal([4, 5], model.Vedlegg);
+
+        wrapper.RemoveField("vedlegg");
+        Assert.Null(model.Vedlegg);
+    }
+}
