@@ -65,11 +65,22 @@ public sealed class ModelSerializationService
     /// <param name="dataElement">The existing data element to preserve content type</param>
     /// <returns>the binary data and the content type (application/xml or application/json)</returns>
     /// <exception cref="InvalidOperationException">If the classRef in dataType does not match type of the model</exception>
+    /// <exception cref="ArgumentException">If the model is an <see cref="IFormDataWrapper"/></exception>
     public (ReadOnlyMemory<byte> data, string contentType) SerializeToStorage(
         object model,
         DataType dataType,
         DataElement? dataElement
-    ) => SerializeToStorage(FormDataWrapperFactory.Create(model, dataType, dataElement));
+    )
+    {
+        if (model is IFormDataWrapper)
+        {
+            throw new ArgumentException(
+                $"The model is an {nameof(IFormDataWrapper)}. Use {nameof(SerializeToStorage)}({nameof(IFormDataWrapper)}), which takes the data type and data element from the wrapper.",
+                nameof(model)
+            );
+        }
+        return SerializeToStorage(FormDataWrapperFactory.Create(model, dataType, dataElement));
+    }
 
     /// <summary>
     /// Serialize form data to binary data for storage, respecting the classRef and content type of its data type, and
