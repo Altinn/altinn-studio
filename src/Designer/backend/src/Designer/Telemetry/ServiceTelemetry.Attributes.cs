@@ -71,6 +71,23 @@ internal static partial class ServiceTelemetry
             public const string WindowDays = Prefix + "window_days";
         }
 
+        public static class PublishedApps
+        {
+            private const string Prefix = "altinn.designer.published_apps.";
+
+            public const string AppCount = Prefix + "app_count";
+            public const string Attempt = Prefix + "attempt";
+            public const string EnvironmentCountedCount = Prefix + "environment_counted_count";
+            public const string EnvironmentFailedCount = Prefix + "environment_failed_count";
+            public const string EnvironmentRemovedCount = Prefix + "environment_removed_count";
+            public const string EnvironmentSkippedCount = Prefix + "environment_skipped_count";
+            public const string RetryScheduled = Prefix + "retry_scheduled";
+            public const string ServiceOwnerCount = Prefix + "service_owner_count";
+            public const string ServiceOwnerFailedCount = Prefix + "service_owner_failed_count";
+            public const string TimedOut = Prefix + "timed_out";
+            public const string TimeoutSeconds = Prefix + "timeout_seconds";
+        }
+
         public static class AppDeploy
         {
             private const string Prefix = "altinn.designer.app_deploy.";
