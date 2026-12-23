@@ -88,6 +88,52 @@ describe('TextRow', () => {
     expect(editButton).not.toBeInTheDocument();
   });
 
+  test('confirms text key edits with the save button', async () => {
+    const user = userEvent.setup();
+    const updateEntryId = vi.fn();
+    renderTextRow({ updateEntryId });
+
+    await user.click(
+      screen.getByRole('button', {
+        name: textMock('text_editor.toggle_edit_mode', { textKey }),
+      }),
+    );
+    const idInput = screen.getByRole('textbox', {
+      name: textMock('text_editor.key.edit', { textKey }),
+    });
+    await user.clear(idInput);
+    await user.type(idInput, 'updated-key');
+    await user.click(screen.getByRole('button', { name: textMock('general.save') }));
+
+    expect(updateEntryId).toHaveBeenCalledWith({ oldId: textKey, newId: 'updated-key' });
+    expect(
+      screen.getByRole('button', {
+        name: textMock('text_editor.toggle_edit_mode', { textKey: 'updated-key' }),
+      }),
+    ).toBeInTheDocument();
+  });
+
+  test('cancels text key edits and restores the original value', async () => {
+    const user = userEvent.setup();
+    const updateEntryId = vi.fn();
+    renderTextRow({ updateEntryId });
+
+    await user.click(
+      screen.getByRole('button', {
+        name: textMock('text_editor.toggle_edit_mode', { textKey }),
+      }),
+    );
+    const idInput = screen.getByRole('textbox', {
+      name: textMock('text_editor.key.edit', { textKey }),
+    });
+    await user.clear(idInput);
+    await user.type(idInput, 'discarded-key');
+    await user.click(screen.getByRole('button', { name: textMock('general.cancel') }));
+
+    expect(updateEntryId).not.toHaveBeenCalled();
+    expect(screen.getByText(textKey)).toBeInTheDocument();
+  });
+
   test('that the user is warned if an illegal character is used', async () => {
     const user = userEvent.setup();
     const updateEntryId = vi.fn();
