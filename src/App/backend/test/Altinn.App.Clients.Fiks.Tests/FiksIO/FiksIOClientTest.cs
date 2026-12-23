@@ -247,6 +247,7 @@ public class FiksIOClientTest
 
         fixture.FiksIOClientFactoryMock.VerifyNoOtherCalls();
         Assert.Equal([authority, authority], api.Requests.Select(uri => uri.GetLeftPart(UriPartial.Authority)));
+        Assert.Contains($"/kontoer/{request.Recipient}/", api.Requests[0].AbsolutePath);
         Assert.Equal(TestHelpers.DefaultFiksIOSettings.AccountId, result.Sender);
         Assert.Equal(request.MessageType, result.MessageType);
         Assert.Equal(request.Recipient, result.Recipient);
@@ -255,6 +256,18 @@ public class FiksIOClientTest
         Assert.Equal(request.InReplyToMessage, result.InReplyToMessage);
         Assert.Equal(request.MessageLifetime, result.MessageLifetime);
         Assert.Equal(("a.txt", "content"), Assert.Single(await api.DecryptSentPackage()));
+    }
+
+    [Fact]
+    public async Task Send_SignsEveryPackageWithTheSameKeyInTheWholeProcess()
+    {
+        var request = Request() with { Payload = [new FiksIOMessagePayload("a.txt", "content"u8.ToArray())] };
+        RealFiksIO[] clients = [new(), new()];
+
+        foreach (var client in clients)
+            await client.Send(request);
+
+        Assert.Equal(clients[0].VerifySentPackageSignature(), clients[1].VerifySentPackageSignature());
     }
 
     [Fact]
