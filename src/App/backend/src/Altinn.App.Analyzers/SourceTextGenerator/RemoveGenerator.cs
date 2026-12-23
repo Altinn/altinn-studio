@@ -169,6 +169,17 @@ internal static class RemoveGenerator
                 // altinnRowId isn't nullable, and it is set on its own schedule.
                 continue;
             }
+            if (child.IsNotSupported)
+            {
+                builder.Append(
+                    $$"""
+                                case "{{child.JsonName}}":
+                                    {{child.ThrowNotSupported("                ")}};
+
+                    """
+                );
+                continue;
+            }
 
             var defaultValue = modelPathNode.DefaultValueOf(child);
             if (defaultValue == "default")

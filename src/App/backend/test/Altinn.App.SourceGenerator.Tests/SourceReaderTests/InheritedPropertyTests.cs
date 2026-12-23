@@ -81,9 +81,13 @@ public class InheritedPropertyTests
     }
 
     [Theory]
-    [InlineData("public string Code { get; init; }")]
-    [InlineData("[JsonInclude] public string Code { get; private set; }")]
-    public void CreateRootSymbolNode_ThrowsForAPropertyWithFormDataTheGeneratedCodeCannotAssign(string property)
+    [InlineData("public string Code { get; init; }", null, "an init accessor")]
+    [InlineData("[JsonInclude] public string Code { get; private set; }", "global::Parent", "a non-public accessor")]
+    public void CreateRootSymbolNode_MarksAPropertyWithFormDataTheGeneratedCodeCannotAssignAsNotSupported(
+        string property,
+        string? reflectionTypeName,
+        string reason
+    )
     {
         var source = $$"""
             using System.Text.Json.Serialization;
@@ -96,9 +100,20 @@ public class InheritedPropertyTests
             public class TestClass : Parent { }
             """;
 
-        var exception = Assert.Throws<ModelNotSupportedException>(() => DescribeProperties(source));
+        var compilation = CreateCompilation("App", source);
+        List<Diagnostic> diagnostics = [];
+        var rootNode = FormDataWrapperUtils.CreateRootSymbolNode("TestClass", compilation, diagnostics);
 
-        Assert.EndsWith("Property: Parent.Code", exception.Message);
+        var node = Assert.Single(rootNode?.Properties ?? []);
+        Assert.True(node.IsNotSupported);
+        Assert.Equal("string", node.TypeName);
+        Assert.Equal(reflectionTypeName, node.ReflectionTypeName);
+        Assert.StartsWith(
+            "Parent.Code is not supported by the generated form data wrapper (ALTINNAPP0003)",
+            node.NotSupportedMessage
+        );
+        Assert.Contains(reason, node.NotSupportedMessage);
+        Assert.Equal("ALTINNAPP0003", Assert.Single(diagnostics).Id);
     }
 
     [Fact]

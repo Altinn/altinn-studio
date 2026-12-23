@@ -128,7 +128,17 @@ internal static class AddRowGenerator
         );
         foreach (var child in modelPathNode.Properties)
         {
-            if (child.ListType != null)
+            if (child.IsNotSupported)
+            {
+                builder.Append(
+                    $$"""
+                                case "{{child.JsonName}}":
+                                    {{child.ThrowNotSupported("                ")}};
+
+                    """
+                );
+            }
+            else if (child.ListType != null)
             {
                 if (child.IsArray)
                 {

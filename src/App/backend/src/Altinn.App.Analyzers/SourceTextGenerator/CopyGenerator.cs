@@ -65,19 +65,31 @@ internal static class CopyGenerator
         }
         else
         {
+            // Generated code cannot call an accessor of these, so they are copied after the object is created
+            var reflectionProperties = node.Properties.Where(p => p.ReflectionTypeName is not null).ToList();
             builder.Append(
-                """
-                        return new()
-                        {
-                            // Initialize properties
+                reflectionProperties.Count == 0
+                    ? """
+                            return new()
+                            {
+                                // Initialize properties
 
-                """
+                    """
+                    : $$"""
+                            var result = new {{node.TypeName}}()
+                            {
+                                // Initialize properties
+
+                    """
             );
-            foreach (var property in node.Properties)
+            foreach (var property in node.Properties.Where(p => p.ReflectionTypeName is null))
             {
                 builder.Append(
                     property switch
                     {
+                        // Not supported by the generated code, so copied through JSON as the reflection wrapper does
+                        { IsNotSupported: true } =>
+                            $"            {property.CSharpName} = CopyThroughJson(data.{property.CSharpName})!,\n",
                         { ListType: not null } =>
                             $"            {property.CSharpName} = CopyRecursive(data.{property.CSharpName}),\n",
                         // An array can change in place, so the copy gets its own, as with the copy through JSON
@@ -89,7 +101,26 @@ internal static class CopyGenerator
                 );
             }
 
-            builder.Append("        };\n    }\n");
+            if (reflectionProperties.Count == 0)
+            {
+                builder.Append("        };\n    }\n");
+            }
+            else
+            {
+                builder.Append("        };\n");
+                foreach (var property in reflectionProperties)
+                {
+                    var field = NotSupportedGenerator.PropertyInfoField(node, property);
+                    builder.Append(
+                        $$"""
+                                // csharpier-ignore
+                                {{field}}.SetValue(result, CopyThroughJson(({{property.TypeNameWithNullable}}){{field}}.GetValue(data))!);
+
+                        """
+                    );
+                }
+                builder.Append("        return result;\n    }\n");
+            }
         }
 
         foreach (var recursiveChild in node.Properties.Where(c => c.ListType is not null || !c.IsJsonValueType))

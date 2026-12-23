@@ -111,6 +111,8 @@ internal static class GetterGenerator
             builder.Append(
                 child switch
                 {
+                    { IsNotSupported: true } =>
+                        $"            \"{child.JsonName}\" => {child.ThrowNotSupported("            ")},\n",
                     { ListType: not null } =>
                         $"            \"{child.JsonName}\" => GetRecursive(model.{child.CSharpName}, path, literalIndex, nextOffset),\n",
                     { Properties.Count: 0 } =>

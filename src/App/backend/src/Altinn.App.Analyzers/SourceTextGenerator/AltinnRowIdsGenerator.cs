@@ -68,7 +68,24 @@ internal static class AltinnRowIdsGenerator
 
         foreach (var child in property.Children)
         {
-            if (child.IsRowId)
+            if (child.Node.IsNotSupported)
+            {
+                // The generated code does not read the value, so reflection does, as in the reflection wrapper
+                var value = child.Node.ReflectionTypeName is null
+                    ? $"dataModel.{child.Node.CSharpName}"
+                    : $"{NotSupportedGenerator.PropertyInfoField(property.Node, child.Node)}.GetValue(dataModel)";
+                // The block lets csharpier-ignore apply, as type names can be longer than the line width
+                builder.Append(
+                    $$"""
+                            {
+                                // csharpier-ignore
+                                SetAltinnRowIdsThroughReflection({{value}}, initialize);
+                            }
+
+                    """
+                );
+            }
+            else if (child.IsRowId)
             {
                 builder.Append(
                     $$"""
@@ -124,7 +141,7 @@ internal static class AltinnRowIdsGenerator
 
         foreach (var child in property.Children)
         {
-            if (!child.IsRowId)
+            if (!child.IsRowId && !child.Node.IsNotSupported)
                 GenerateSetAltinnRowIds(builder, child, classes);
         }
     }
@@ -139,7 +156,8 @@ internal static class AltinnRowIdsGenerator
     {
         var children = node.Properties.Select(GetListProperties).OfType<PropertyWithListChildren>().ToList();
         var isAltinnRowId = node.IsAltinnRowId();
-        if (children.Count == 0 && !isAltinnRowId)
+        // A property that is not supported may hold rows with an AltinnRowId
+        if (children.Count == 0 && !isAltinnRowId && !node.IsNotSupported)
         {
             return null;
         }

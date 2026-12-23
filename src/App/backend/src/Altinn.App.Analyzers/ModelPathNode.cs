@@ -42,6 +42,62 @@ public record ModelPathNode
     }
 
     /// <summary>
+    /// A property that the generated code does not read into the model tree (ALTINNAPP0003). Paths into it throw
+    /// <see cref="NotSupportedException"/> with <paramref name="notSupportedMessage"/>, and Copy and the AltinnRowId
+    /// methods handle its value as a whole.
+    /// </summary>
+    /// <remarks>
+    /// <paramref name="typeName"/> is the declared type of the property, without the nullable annotation.
+    /// <paramref name="reflectionTypeName"/> is the type that declares the property, when generated code cannot call
+    /// one of its accessors and reads and writes it through reflection.
+    /// </remarks>
+    public static ModelPathNode NotSupported(
+        string cSharpName,
+        string jsonName,
+        string typeName,
+        bool isNullable,
+        string notSupportedMessage,
+        string? reflectionTypeName
+    ) =>
+        new(cSharpName, jsonName, typeName, isNullable)
+        {
+            NotSupportedMessage = notSupportedMessage,
+            ReflectionTypeName = reflectionTypeName,
+        };
+
+    /// <summary>
+    /// Why the generated code does not support this property, as the message of the exception that paths into it
+    /// throw. Null for a supported property.
+    /// </summary>
+    public string? NotSupportedMessage { get; private init; }
+
+    public bool IsNotSupported => NotSupportedMessage is not null;
+
+    /// <summary>
+    /// For a property that is not supported: the type that declares it, when generated code reads and writes it
+    /// through reflection, because it cannot call one of its accessors
+    /// </summary>
+    public string? ReflectionTypeName { get; private init; }
+
+    /// <summary>
+    /// An expression that throws the exception for a path into this property, which is not supported, laid out as
+    /// csharpier does for a line that starts with <paramref name="indent"/>
+    /// </summary>
+    public string ThrowNotSupported(string indent) =>
+        $"throw new global::System.NotSupportedException(\n{indent}    \""
+        + NotSupportedMessage?.Replace("\\", "\\\\").Replace("\"", "\\\"")
+        + $"\"\n{indent})";
+
+    /// <summary>
+    /// Whether this node or a node under it is a property that is not supported
+    /// </summary>
+    public bool ContainsNotSupported() => ContainsNotSupported(new HashSet<string>(StringComparer.Ordinal));
+
+    private bool ContainsNotSupported(HashSet<string> visitedTypes) =>
+        IsNotSupported
+        || (visitedTypes.Add(TypeName) && Properties.Any(property => property.ContainsNotSupported(visitedTypes)));
+
+    /// <summary>
     /// The full type name with safe characters for C# identifier name
     /// </summary>
     public string Name =>

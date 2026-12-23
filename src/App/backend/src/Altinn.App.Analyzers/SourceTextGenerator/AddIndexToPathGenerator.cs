@@ -75,6 +75,17 @@ internal static class AddIndexToPathGenerator
 
         foreach (var child in node.Properties)
         {
+            if (child.IsNotSupported)
+            {
+                builder.Append(
+                    $$"""
+                                case "{{child.JsonName}}":
+                                    {{child.ThrowNotSupported("                ")}};
+
+                    """
+                );
+                continue;
+            }
             builder.Append(
                 $$"""
                             case "{{child.JsonName}}":

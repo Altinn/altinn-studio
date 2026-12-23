@@ -17,7 +17,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 ### Fixed
 
 - After going from one instance to another without reloading the page, the app shows the owner and the latest changes of the instance that is open, not of the first one. Only what the page showed was wrong, not what was saved. ([#22766](https://github.com/Altinn/altinn-studio/pull/22766))
-- A data model with a property the generated form data wrapper cannot handle, such as an array of arrays, no longer stops the app from generating wrappers for its other data models. That model is read through reflection, and the new warning `ALTINNAPP0003` names the property.
+- A data model with a property the generated form data wrapper cannot handle, such as an array of arrays, still gets a generated wrapper, and so do the app's other data models. The new warning `ALTINNAPP0003` names the property. Copies of the data keep its value, but reading, setting or removing data at a path into it throws `NotSupportedException`.
 
 ## [9.0.0-preview.20] - 2026-12-22
 

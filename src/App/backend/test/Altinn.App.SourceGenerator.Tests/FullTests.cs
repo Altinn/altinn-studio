@@ -207,7 +207,7 @@ public class FullTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void ModelWithAJaggedArray_LeavesOutOnlyThatModelsWrapper()
+    public void ModelWithAJaggedArray_GetsAWrapperWhereOnlyThatPropertyIsNotSupported()
     {
         var source = """
             #nullable enable
@@ -228,9 +228,16 @@ public class FullTests(ITestOutputHelper output)
                 public byte[]? Innhold { get; set; }
             }
 
-            public class WithArray
+            public class Jagged
             {
+                public string? Navn { get; set; }
+
                 public string[][]? Tags { get; set; }
+
+                public string? Init { get; init; }
+
+                [System.Text.Json.Serialization.JsonInclude]
+                public Rad? Hidden { get; private set; }
             }
             """;
         var syntax = CSharpSyntaxTree.ParseText(source, path: "models/Models.cs");
@@ -238,7 +245,7 @@ public class FullTests(ITestOutputHelper output)
             {
                 "id": "ttd/source-generator-test",
                 "dataTypes": [
-                    { "id": "array", "appLogic": { "classRef": "Altinn.App.SourceGenerator.Tests.WithArray" } },
+                    { "id": "array", "appLogic": { "classRef": "Altinn.App.SourceGenerator.Tests.Jagged" } },
                     { "id": "form", "appLogic": { "classRef": "Altinn.App.SourceGenerator.Tests.Skjema" } }
                 ]
             }
@@ -249,12 +256,28 @@ public class FullTests(ITestOutputHelper output)
         var result = Assert.Single(runResult.Results);
         Assert.Null(result.Exception);
         Assert.Empty(runResult.Diagnostics);
-        var generated = Assert.Single(result.GeneratedSources);
-        Assert.Equal("SkjemaFormDataWrapper.g.cs", generated.HintName);
-        var code = generated.SourceText.ToString();
-        Assert.Contains("\"Vedlegg\" when nextOffset is -1 && literalIndex is -1 => model.Vedlegg,", code);
-        Assert.Contains("\"Innhold\" when nextOffset is -1 && literalIndex is -1 => model.Innhold,", code);
-        Assert.Contains("Vedlegg = (byte[])data.Vedlegg?.Clone()!,", code);
+        Assert.Equal(
+            ["JaggedFormDataWrapper.g.cs", "SkjemaFormDataWrapper.g.cs"],
+            result.GeneratedSources.Select(s => s.HintName).Order()
+        );
+        var skjema = result
+            .GeneratedSources.Single(s => s.HintName == "SkjemaFormDataWrapper.g.cs")
+            .SourceText.ToString();
+        Assert.Contains("\"Vedlegg\" when nextOffset is -1 && literalIndex is -1 => model.Vedlegg,", skjema);
+        Assert.Contains("\"Innhold\" when nextOffset is -1 && literalIndex is -1 => model.Innhold,", skjema);
+        Assert.Contains("Vedlegg = (byte[])data.Vedlegg?.Clone()!,", skjema);
+        Assert.DoesNotContain("NotSupportedException", skjema);
+        var jagged = result
+            .GeneratedSources.Single(s => s.HintName == "JaggedFormDataWrapper.g.cs")
+            .SourceText.ToString();
+        Assert.Contains("\"Navn\" when nextOffset is -1 && literalIndex is -1 => model.Navn,", jagged);
+        Assert.Contains(
+            "\"Tags\" => throw new global::System.NotSupportedException(\n                \"Altinn.App.SourceGenerator.Tests.Jagged.Tags is not supported",
+            jagged
+        );
+        Assert.Contains("Tags = CopyThroughJson(data.Tags)!,", jagged);
+        Assert.Contains("Init = CopyThroughJson(data.Init)!,", jagged);
+        Assert.Contains("_property_Altinn_App_SourceGenerator_Tests_Jagged_Hidden.SetValue(result,", jagged);
     }
 
     [Fact]

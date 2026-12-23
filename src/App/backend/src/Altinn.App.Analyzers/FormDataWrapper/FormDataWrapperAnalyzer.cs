@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace Altinn.App.Analyzers.FormDataWrapper;
 
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
@@ -56,30 +58,12 @@ public class FormDataWrapperAnalyzer : DiagnosticAnalyzer
             )
         )
         {
-            ModelPathNode? modelPathNode;
-            try
-            {
-                modelPathNode = FormDataWrapperUtils.CreateRootSymbolNode(
-                    classFullName,
-                    compilationContext.Compilation,
-                    diagnostics
-                );
-            }
-            catch (NotSupportedException e)
-            {
-                // FormDataWrapperGenerator leaves out the wrapper for this model, and only this one
-                diagnostics.Add(
-                    Diagnostic.Create(
-                        Diagnostics.FormDataWrapperGenerator.ModelNotSupported,
-                        // On the property, where #pragma can suppress it, or else on the model in applicationmetadata.json
-                        (e as ModelNotSupportedException)?.Location
-                            ?? classLocation,
-                        classFullName,
-                        e.Message
-                    )
-                );
-                continue;
-            }
+            var modelPathNode = FormDataWrapperUtils.CreateRootSymbolNode(
+                classFullName,
+                compilationContext.Compilation,
+                diagnostics,
+                classLocation
+            );
             if (modelPathNode is null)
             {
                 diagnostics.Add(
@@ -92,9 +76,24 @@ public class FormDataWrapperAnalyzer : DiagnosticAnalyzer
             }
         }
 
-        foreach (var diagnostic in diagnostics)
+        // Models that share a type have the same diagnostic for a property in it
+        foreach (var diagnostic in diagnostics.Distinct(DiagnosticComparer.Instance))
         {
             compilationContext.ReportDiagnostic(diagnostic);
         }
+    }
+
+    private sealed class DiagnosticComparer : IEqualityComparer<Diagnostic>
+    {
+        public static readonly DiagnosticComparer Instance = new();
+
+        public bool Equals(Diagnostic? x, Diagnostic? y) =>
+            x is not null
+            && y is not null
+            && x.Id == y.Id
+            && x.Location == y.Location
+            && x.GetMessage(CultureInfo.InvariantCulture) == y.GetMessage(CultureInfo.InvariantCulture);
+
+        public int GetHashCode(Diagnostic obj) => obj.Location.GetHashCode();
     }
 }

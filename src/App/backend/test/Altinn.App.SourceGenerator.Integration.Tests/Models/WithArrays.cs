@@ -64,15 +64,39 @@ public class ArrayRowAddress
 }
 
 /// <summary>
-/// The generator cannot read an array in an array, so this model has no generated wrapper (ALTINNAPP0003), and the
-/// others still do
+/// The generated wrapper does not support the properties between the pragmas (ALTINNAPP0003): paths into them throw,
+/// and Copy copies them through JSON. Paths to the other properties work.
 /// </summary>
 public class WithJaggedArray
 {
     public string? Note { get; set; }
 
-    // This model has no generated wrapper on purpose
+    [JsonPropertyName("rows")]
+    public List<JaggedCell>? Rows { get; set; }
+
 #pragma warning disable ALTINNAPP0003
     public string[][]? Matrix { get; set; }
+
+    [JsonPropertyName("grid")]
+    public List<List<JaggedCell>>? Grid { get; set; }
+
+    public JaggedCell[][]? CellMatrix { get; set; }
+
+    public JaggedCell? Fixed { get; init; }
+
+    [JsonInclude]
+    public List<JaggedCell>? Hidden { get; private set; }
 #pragma warning restore ALTINNAPP0003
+
+    public void SetHidden(List<JaggedCell>? hidden) => Hidden = hidden;
+}
+
+public class JaggedCell
+{
+    [JsonPropertyName("altinnRowId")]
+    public Guid AltinnRowId { get; set; }
+
+    public string? Value { get; set; }
+
+    public List<string>? Tags { get; set; }
 }

@@ -40,11 +40,12 @@ public class FormDataWrapperGenerator : IIncrementalGenerator
         {
             return FormDataWrapperUtils.CreateRootSymbolNode(classFullName, compilation, []);
         }
-        catch (NotSupportedException)
+        catch (Exception e) when (e is not OperationCanceledException)
         {
-            // Roslyn drops all of a generator's output when it throws, so one model the generator cannot read would
-            // take the wrappers of the other models with it. FormDataWrapperAnalyzer reports why this one has none,
-            // and the app reads and writes it through ReflectionFormDataWrapper.
+            // Roslyn drops all of a generator's output when it throws (CS8785), so a model the generator cannot
+            // read would take the wrappers of the other models with it. Reading the model gives a property it cannot
+            // handle a node that throws NotSupportedException, so this is a safety net, and the app reads and writes
+            // such a model through ReflectionFormDataWrapper.
             return null;
         }
     }

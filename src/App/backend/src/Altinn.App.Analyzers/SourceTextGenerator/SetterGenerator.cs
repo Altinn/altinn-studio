@@ -171,7 +171,17 @@ internal static class SetterGenerator
         );
         foreach (var child in modelPathNode.Properties)
         {
-            if (child.ListType != null)
+            if (child.IsNotSupported)
+            {
+                builder.Append(
+                    $$"""
+                                case "{{child.JsonName}}":
+                                    {{child.ThrowNotSupported("                ")}};
+
+                    """
+                );
+            }
+            else if (child.ListType != null)
             {
                 // List property - replace the whole list, or ensure list is created and has elements
                 AppendSetWholeValue(builder, child, child.ListTypeWithNullable, child.IsNullableList);

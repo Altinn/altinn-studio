@@ -1,0 +1,44 @@
+﻿[
+  {
+    Location: /*
+{
+    public string[][]? Tags { get; set; }
+                       ^^^^
+
+*/
+ \Altinn\ttd\altinn-app-frontend\models\Models1.cs: (7,23)-(7,27),
+    Message: Property Altinn.App.SourceGenerator.Tests.WithArray.Tags is not supported by the generated form data wrapper, and paths into it throw NotSupportedException: Multi-dimensional arrays, and arrays or lists in an array or a list, are not supported (a byte[] in a list is). Type: string[][],
+    Severity: Warning,
+    WarningLevel: 1,
+    Descriptor: {
+      Id: ALTINNAPP0003,
+      Title: Property is not supported by the generated form data wrapper,
+      HelpLink: https://docs.altinn.studio/nb/altinn-studio/v9/develop-a-service/reference/analysis/rules/altinnapp0003,
+      MessageFormat: Property {0} is not supported by the generated form data wrapper, and paths into it throw NotSupportedException: {1},
+      Category: Metadata,
+      DefaultSeverity: Warning,
+      IsEnabledByDefault: true
+    }
+  },
+  {
+    Location: /*
+
+    public List<List<string>>? Rader { get; set; }
+                               ^^^^^
+}
+*/
+ \Altinn\ttd\altinn-app-frontend\models\Models1.cs: (13,31)-(13,36),
+    Message: Property Altinn.App.SourceGenerator.Tests.WithArray.Rader is not supported by the generated form data wrapper, and paths into it throw NotSupportedException: Multi-dimensional arrays, and arrays or lists in an array or a list, are not supported (a byte[] in a list is). Type: global::System.Collections.Generic.List<global::System.Collections.Generic.List<string>>,
+    Severity: Warning,
+    WarningLevel: 1,
+    Descriptor: {
+      Id: ALTINNAPP0003,
+      Title: Property is not supported by the generated form data wrapper,
+      HelpLink: https://docs.altinn.studio/nb/altinn-studio/v9/develop-a-service/reference/analysis/rules/altinnapp0003,
+      MessageFormat: Property {0} is not supported by the generated form data wrapper, and paths into it throw NotSupportedException: {1},
+      Category: Metadata,
+      DefaultSeverity: Warning,
+      IsEnabledByDefault: true
+    }
+  }
+]
