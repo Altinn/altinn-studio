@@ -121,6 +121,7 @@ public static class ServiceRegistration
         services.AddSingleton(_ => AppContractResources.Read(typeof(ReleaseAcceptor).Assembly));
         services.AddTransient<IReleaseAcceptor, ReleaseAcceptor>();
         services.AddTransient<IDeploymentService, DeploymentService>();
+        services.AddTransient<IDeployWarningsService, DeployWarningsService>();
         services.AddTransient<AppRuntime>();
         services.AddTransient<IAppScopesService, AppScopesService>();
         services.AddTransient<IAppSettingsService, AppSettingsService>();
