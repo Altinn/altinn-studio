@@ -66,6 +66,17 @@ public class AltinnAppGitRepository : AltinnGitRepository
 
     private static readonly string[] s_appLibPackageNames = ["Altinn.App.Api", "Altinn.App.Api.Experimental"];
 
+    // The app's project and the files MSBuild imports into it. The version is read often and repositories are on a
+    // network disk, so it must not take a search of the whole repository.
+    private static readonly string[] s_appLibVersionFiles =
+    [
+        "App/*.csproj",
+        "App/" + AppPaths.BuildPropsName,
+        "App/" + AppPaths.PackagesPropsName,
+        AppPaths.BuildPropsName,
+        AppPaths.PackagesPropsName,
+    ];
+
     private JsonNode _initialLayout;
     private JsonNode _initialLayoutSettings;
 
@@ -488,25 +499,32 @@ public class AltinnAppGitRepository : AltinnGitRepository
     /// A version stated in a project file comes first, even on a reference whose condition is false. An app that gets
     /// Altinn.App through another package can tell Studio its version that way.
     /// </remarks>
-    public SemanticVersion GetAppLibVersion() =>
-        FindFiles(["*.csproj"])
-            .Select(file =>
-                PackageVersionHelper.TryGetPackageVersionFromCsprojFile(
-                    file,
-                    s_appLibPackageNames,
-                    out SemanticVersion version
+    public SemanticVersion GetAppLibVersion()
+    {
+        if (!DirectoryExistsByRelativePath("App"))
+        {
+            return null;
+        }
+
+        return FindFiles(["App/*.csproj"], recursive: false)
+                .Select(file =>
+                    PackageVersionHelper.TryGetPackageVersionFromCsprojFile(
+                        file,
+                        s_appLibPackageNames,
+                        out SemanticVersion version
+                    )
+                        ? version
+                        : null
                 )
-                    ? version
-                    : null
-            )
-            .FirstOrDefault(v => v is not null)
-        ?? ResolveAppLibVersion();
+                .FirstOrDefault(v => v is not null)
+            ?? ResolveAppLibVersion();
+    }
 
     // Resolves a version that no project file states, such as one from Directory.Packages.props or a property.
     private SemanticVersion ResolveAppLibVersion()
     {
         var reader = new AppDescriptionReader();
-        foreach (string file in FindFiles(["*.csproj", AppPaths.BuildPropsName, AppPaths.PackagesPropsName]))
+        foreach (string file in FindFiles(s_appLibVersionFiles, recursive: false))
         {
             string relativePath = Path.GetRelativePath(RepositoryDirectory, file)
                 .Replace(Path.DirectorySeparatorChar, '/');
