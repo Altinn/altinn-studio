@@ -5,6 +5,8 @@ import { ApiErrorCodes } from 'app-shared/enums/ApiErrorCodes';
 
 const releaseRefusedCodes: (string | undefined)[] = [
   ApiErrorCodes.AppSpecInvalid,
+  ApiErrorCodes.AppStatusInvalid,
+  ApiErrorCodes.AppStatusMissing,
   ApiErrorCodes.DockerfileMissing,
   ApiErrorCodes.RuntimeVersionUnclear,
 ];

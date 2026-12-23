@@ -47,13 +47,6 @@ public class CreateReleaseRequestViewModel : IValidatableObject
     public string Branch { get; set; }
 
     /// <summary>
-    /// App status to commit to applicationmetadata.json before building. The release is then built from that commit.
-    /// When omitted, the status already in the repository is kept.
-    /// </summary>
-    [JsonProperty("appStatus")]
-    public AppStatus? AppStatus { get; set; }
-
-    /// <summary>
     /// Determines if this instance of the model is valid.
     /// </summary>
     /// <param name="validationContext">The current context of the validation check</param>
@@ -65,15 +58,6 @@ public class CreateReleaseRequestViewModel : IValidatableObject
         if (Branch is not null && !AltinnRegexes.AltinnBranchNameRegex().IsMatch(Branch))
         {
             issues.Add(new ValidationResult("Branch name is invalid.", new[] { nameof(Branch) }));
-        }
-        if (AppStatus?.IsReleaseStatus() == false)
-        {
-            issues.Add(
-                new ValidationResult(
-                    $"App status must be one of {string.Join(", ", AppStatusExtensions.ReleaseStatuses)}.",
-                    new[] { nameof(AppStatus) }
-                )
-            );
         }
 
         if (string.IsNullOrEmpty(TagName))

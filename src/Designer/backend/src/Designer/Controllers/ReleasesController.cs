@@ -93,7 +93,7 @@ public class ReleasesController : ControllerBase
 
         try
         {
-            return Created(string.Empty, await _releaseService.CreateAsync(release, createRelease.AppStatus));
+            return Created(string.Empty, await _releaseService.CreateAsync(release));
         }
         catch (ReleaseRefusedException ex)
         {
