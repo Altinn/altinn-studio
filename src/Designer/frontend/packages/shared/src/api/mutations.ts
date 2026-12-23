@@ -50,6 +50,7 @@ import {
   processEditorPath,
   selectedMaskinportenScopesPath,
   appSettingsPath,
+  appStatusPath,
   createInstancePath,
   previewSessionInstancesPath,
   previewSessionsPath,
@@ -140,6 +141,8 @@ import type { ImportCodeListResponse } from 'app-shared/types/api/ImportCodeList
 import type { UpdateSharedResourcesRequest } from 'app-shared/types/api/UpdateSharedResourcesRequest';
 import type { PublishCodeListPayload } from 'app-shared/types/api/PublishCodeListPayload';
 import type { AppSettings } from 'app-shared/types/AppSettings';
+import type { AppStatusResponse } from 'app-shared/types/api/AppStatusResponse';
+import type { SetAppStatusPayload } from 'app-shared/types/api/SetAppStatusPayload';
 import type { AddUserApiKeyRequest } from 'app-shared/types/api/AddUserApiKeyRequest';
 import type { AddUserApiKeyResponse } from 'app-shared/types/api/AddUserApiKeyResponse';
 import type { StudioctlAuthCallback } from 'app-shared/types/api/StudioctlAuth';
@@ -255,6 +258,7 @@ export const updateProcessDataTypes = (org: string, app: string, dataTypesChange
 // Maskinporten
 export const updateSelectedMaskinportenScopes = (org: string, app: string, appScopesUpsertRequest: MaskinportenScopes) => put(selectedMaskinportenScopesPath(org, app), appScopesUpsertRequest);
 export const updateAppSettings = (org: string, app: string, payload: AppSettings) => put(appSettingsPath(org, app), payload);
+export const updateAppStatus = (org: string, app: string, payload: SetAppStatusPayload) => put<AppStatusResponse, SetAppStatusPayload>(appStatusPath(org, app), payload);
 
 // Organization library
 export const updateSharedResources = async (org: string, payload: UpdateSharedResourcesRequest): Promise<void> => put(orgLibraryUpdatePath(org), payload);
