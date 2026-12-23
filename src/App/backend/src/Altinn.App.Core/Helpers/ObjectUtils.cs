@@ -128,7 +128,9 @@ public static partial class ObjectUtils
             if (!newInstanceCreated)
             {
                 newInstanceCreated = true;
-                TryCreateInstance(type, out newInstance);
+                // XmlSerializer reads back through the public parameterless constructor, also for a type with
+                // required members, which only the compiler enforces
+                newInstance = type.GetConstructor(Type.EmptyTypes) is not null ? Activator.CreateInstance(type) : null;
             }
             return newInstance;
         }
@@ -497,6 +499,12 @@ public static partial class ObjectUtils
             initialItems is null ? list.Count > 0 : !list.Cast<object?>().SequenceEqual(initialItems.Cast<object?>())
         )
         {
+            if (prop.Property.CanWrite)
+            {
+                // A new list, since another property, which is written, can hold the same one
+                prop.Property.SetValue(model, initialItems ?? Activator.CreateInstance(prop.Property.PropertyType));
+                return;
+            }
             list.Clear();
             foreach (var item in initialItems ?? Array.Empty<object?>())
             {

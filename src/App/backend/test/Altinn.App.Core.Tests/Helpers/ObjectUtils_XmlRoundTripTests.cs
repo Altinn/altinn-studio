@@ -365,4 +365,37 @@ public class ObjectUtils_XmlRoundTripTests(ITestOutputHelper output)
     [Fact]
     public void RoundTrip_DefaultNullableDecimalTyped() =>
         AssertMatchesRoundTrip(() => new DefaultNullableDecimalTyped { Value = 1.5m });
+
+    public class SharedListModel
+    {
+        public List<string> LeftOut { get; set; } = [];
+
+        public bool ShouldSerializeLeftOut() => false;
+
+        public List<string>? Written { get; set; }
+    }
+
+    [Fact]
+    public void RoundTrip_ListLeftOutSharedWithAWrittenList()
+    {
+        var model = new SharedListModel();
+        model.LeftOut.Add("payload");
+        model.Written = model.LeftOut;
+
+        ObjectUtils.PrepareModelForXmlStorage(model);
+
+        model.LeftOut.Should().BeEmpty();
+        model.Written.Should().Equal("payload");
+    }
+
+    public class WithRequiredMember
+    {
+        public required string? Name { get; set; }
+
+        public Leaf? Child { get; set; } = new() { Text = "initial" };
+    }
+
+    [Fact]
+    public void RoundTrip_TypeWithRequiredMembers() =>
+        AssertMatchesRoundTrip(() => new WithRequiredMember { Name = "x", Child = null });
 }
