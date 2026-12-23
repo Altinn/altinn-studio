@@ -134,19 +134,16 @@ public sealed class ModelSerializationService
     /// </summary>
     /// <remarks>
     /// Changes the object with <see cref="IFormDataWrapper.PrepareModelForXmlStorage"/> of the wrapper registered for
-    /// its type before writing it, so that it matches what reading the XML back gives.
+    /// its type before writing it, so that it matches what reading the XML back gives. A model that is an
+    /// <see cref="IFormDataWrapper"/> is serialized as one.
     /// </remarks>
     /// <param name="model">The object to serialize</param>
     /// <returns>The bytes of the serialized xml in UTF8 encoding</returns>
-    /// <exception cref="ArgumentException">If the model is an <see cref="IFormDataWrapper"/></exception>
     public ReadOnlyMemory<byte> SerializeToXml(object model)
     {
-        if (model is IFormDataWrapper)
+        if (model is IFormDataWrapper formData)
         {
-            throw new ArgumentException(
-                $"The model is an {nameof(IFormDataWrapper)}. Use {nameof(SerializeToXml)}({nameof(IFormDataWrapper)}).",
-                nameof(model)
-            );
+            return SerializeToXml(formData);
         }
         return SerializeToXml(
             FormDataWrapperFactory.Create(model, new DataType { Id = model.GetType().Name }, dataElement: null)

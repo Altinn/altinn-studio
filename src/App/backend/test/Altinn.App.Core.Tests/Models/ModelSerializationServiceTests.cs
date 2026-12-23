@@ -153,15 +153,14 @@ public class ModelSerializationServiceTests
     }
 
     [Fact]
-    public void SerializeToXml_ThrowsOnWrapperPassedAsModel()
+    public void SerializeToXml_SerializesWrapperPassedAsModel()
     {
-        var dataType = CreateDataType(["application/xml"]);
-        object wrapper = FormDataWrapperFactory.Create(new TestDataModel(), dataType, null);
+        var model = new TestDataModel { Name = "Test", Value = 42 };
+        object wrapper = FormDataWrapperFactory.Create(model, CreateDataType(["application/xml"]), null);
 
-        var exception = Assert.Throws<ArgumentException>(() => _sut.SerializeToXml(wrapper));
+        var data = _sut.SerializeToXml(wrapper);
 
-        Assert.Equal("model", exception.ParamName);
-        Assert.Contains(nameof(IFormDataWrapper), exception.Message);
+        Assert.Equal(_sut.SerializeToXml(model).ToArray(), data.ToArray());
     }
 
     [Fact]
