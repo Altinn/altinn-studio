@@ -110,6 +110,8 @@ public class GetAppVersionTests
     [Theory]
     [InlineData("Directory.Packages.props", "8.12.19")]
     [InlineData("Directory.Build.props", "9.0.0")]
+    [InlineData("App/Directory.Packages.props", "8.12.19")]
+    [InlineData("App/Directory.Build.props", "9.0.0")]
     public async Task GetAppVersion_GivenCentralPackageVersion_ShouldReturnIt(string propsFile, string version)
     {
         string targetRepository = TestDataHelper.GenerateTestRepoName();
@@ -126,6 +128,23 @@ public class GetAppVersionTests
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var responseVersion = await response.Content.ReadAsAsync<VersionResponse>();
         Assert.Equal(version, responseVersion.BackendVersion.ToString());
+    }
+
+    [Fact]
+    public async Task GetAppVersion_GivenVersionOnlyInAnotherProject_ShouldReturn404()
+    {
+        string targetRepository = TestDataHelper.GenerateTestRepoName();
+        await CopyRepositoryForTest("ttd", "empty-app", "testUser", targetRepository);
+        await AddCsProjToRepo("App/App.csproj", "Templates/AppCsprojTemplateWithoutAppLib.txt");
+        await AddCsProjToRepo(
+            "App.Tests/App.Tests.csproj",
+            "Templates/AppCsprojTemplate.txt",
+            new() { { "[[appLibVersion]]", "8.0.0" } }
+        );
+
+        using var response = await HttpClient.GetAsync(VersionPrefix("ttd", targetRepository));
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
     [Fact]
