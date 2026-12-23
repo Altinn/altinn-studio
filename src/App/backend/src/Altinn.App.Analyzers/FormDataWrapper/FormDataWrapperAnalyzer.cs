@@ -58,24 +58,14 @@ public class FormDataWrapperAnalyzer : DiagnosticAnalyzer
             )
         )
         {
-            ModelPathNode? modelPathNode;
-            var modelDiagnostics = new List<Diagnostic>();
-            try
-            {
-                modelPathNode = FormDataWrapperUtils.CreateRootSymbolNode(
-                    classFullName,
-                    compilationContext.Compilation,
-                    modelDiagnostics,
-                    classLocation
-                );
-            }
-            catch (Exception e) when (e is not OperationCanceledException)
-            {
-                // FormDataWrapperGenerator fails for this model too, and reports it as ALTINNAPP0004. Catching it here
-                // keeps the diagnostics for the other models.
-                continue;
-            }
-            diagnostics.AddRange(modelDiagnostics);
+            // Not caught: a bug that throws here is reported by Roslyn as AD0001, with the stack trace, as well as by
+            // FormDataWrapperGenerator as ALTINNAPP0004
+            var modelPathNode = FormDataWrapperUtils.CreateRootSymbolNode(
+                classFullName,
+                compilationContext.Compilation,
+                diagnostics,
+                classLocation
+            );
             if (modelPathNode is null)
             {
                 diagnostics.Add(
