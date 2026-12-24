@@ -7,7 +7,6 @@ import type { User } from 'app-shared/types/Repository';
 import { SelectedContextType } from '../../enums/SelectedContextType';
 import type { ServicesContextProps } from 'app-shared/contexts/ServicesContext';
 import { repository, searchRepositoryResponse } from 'app-shared/mocks/mocks';
-import { DATA_MODEL_REPO_IDENTIFIER } from '../../constants';
 import { renderWithProviders } from 'dashboard/testing/mocks';
 import { createQueryClientMock } from 'app-shared/mocks/queryClientMock';
 import { QueryKey } from 'app-shared/types/QueryKey';
@@ -64,7 +63,7 @@ describe('Dashboard', () => {
       expect.objectContaining({ excludeNonAppRepos: true, includeArchived: true }),
     );
     expect(searchRepos).toHaveBeenCalledWith(
-      expect.objectContaining({ keyword: DATA_MODEL_REPO_IDENTIFIER, includeArchived: true }),
+      expect.objectContaining({ keyword: '-datamodels', includeArchived: true }),
     );
   });
 
@@ -142,7 +141,7 @@ describe('Dashboard', () => {
   });
 
   it('should display data model list with one item', async () => {
-    const appName = DATA_MODEL_REPO_IDENTIFIER;
+    const appName = '-datamodels';
     const dataModelsRepository = {
       ...repository,
       full_name: `ttd/${appName}`,

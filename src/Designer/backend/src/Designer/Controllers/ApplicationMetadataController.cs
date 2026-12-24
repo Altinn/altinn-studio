@@ -1,8 +1,13 @@
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Studio.Designer.Filters;
+using Altinn.Studio.Designer.Helpers;
+using Altinn.Studio.Designer.Infrastructure.GitRepository;
+using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Models.App;
 using Altinn.Studio.Designer.Services.Interfaces;
+using Altinn.Studio.Designer.Services.Interfaces.Checkouts;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -18,14 +23,17 @@ namespace Altinn.Studio.Designer.Controllers;
 public class ApplicationMetadataController : ControllerBase
 {
     private readonly IApplicationMetadataService _applicationMetadataService;
+    private readonly IRepoCheckout _checkout;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ApplicationMetadataController"/> class.
     /// </summary>
     /// <param name="applicationMetadataService">The application metadata service</param>
-    public ApplicationMetadataController(IApplicationMetadataService applicationMetadataService)
+    /// <param name="checkout">Holds the lock on the checkout while its files change.</param>
+    public ApplicationMetadataController(IApplicationMetadataService applicationMetadataService, IRepoCheckout checkout)
     {
         _applicationMetadataService = applicationMetadataService;
+        _checkout = checkout;
     }
 
     /// <summary>
@@ -56,16 +64,19 @@ public class ApplicationMetadataController : ControllerBase
     /// <param name="org">Unique identifier of the organization responsible for the app.</param>
     /// <param name="app">Application identifier which is unique within an organization.</param>
     /// <param name="applicationMetadata">The application metadata</param>
+    /// <param name="cancellationToken">A <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
     /// <returns>The updated application metadata</returns>
     [HttpPut]
     [UseSystemTextJson]
     public async Task<ActionResult> UpdateApplicationMetadata(
         string org,
         string app,
-        [FromBody] ApplicationMetadata applicationMetadata
+        [FromBody] ApplicationMetadata applicationMetadata,
+        CancellationToken cancellationToken = default
     )
     {
-        await _applicationMetadataService.UpdateApplicationMetaDataLocally(org, app, applicationMetadata);
+        await using IRepoEdit<IAppFiles> edit = await Edit(org, app, cancellationToken);
+        await _applicationMetadataService.UpdateApplicationMetaDataLocally(edit.Files, applicationMetadata);
         ApplicationMetadata updatedApplicationMetadata =
             await _applicationMetadataService.GetApplicationMetadataFromRepository(org, app);
         return Ok(updatedApplicationMetadata);
@@ -76,11 +87,17 @@ public class ApplicationMetadataController : ControllerBase
     /// </summary>
     /// <param name="org">Unique identifier of the organization responsible for the app.</param>
     /// <param name="app">Application identifier which is unique within an organization.</param>
+    /// <param name="cancellationToken">A <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
     /// <returns>The created application metadata</returns>
     [HttpPost]
     [UseSystemTextJson]
-    public async Task<ActionResult> CreateApplicationMetadata(string org, string app)
+    public async Task<ActionResult> CreateApplicationMetadata(
+        string org,
+        string app,
+        CancellationToken cancellationToken = default
+    )
     {
+        await using IRepoEdit<IAppFiles> edit = await Edit(org, app, cancellationToken);
         bool applicationMetadataAlreadyExists = _applicationMetadataService.ApplicationMetadataExistsInRepository(
             org,
             app
@@ -90,7 +107,7 @@ public class ApplicationMetadataController : ControllerBase
             return Conflict("ApplicationMetadata already exists.");
         }
 
-        await _applicationMetadataService.CreateApplicationMetadata(org, app, app);
+        await _applicationMetadataService.CreateApplicationMetadata(edit.Files, app);
         ApplicationMetadata createdApplication = await _applicationMetadataService.GetApplicationMetadataFromRepository(
             org,
             app
@@ -109,18 +126,21 @@ public class ApplicationMetadataController : ControllerBase
     /// <param name="applicationMetadata">the application meta data to be updated</param>
     /// <param name="org">Unique identifier of the organization responsible for the app.</param>
     /// <param name="app">Application identifier which is unique within an organization.</param>
+    /// <param name="cancellationToken">A <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
     /// <returns></returns>
     [HttpPost]
     [Route("attachment-component")]
     public async Task<ActionResult> AddMetadataForAttachment(
         [FromBody] dynamic applicationMetadata,
         string org,
-        string app
+        string app,
+        CancellationToken cancellationToken = default
     )
     {
         try
         {
-            await _applicationMetadataService.AddMetadataForAttachment(org, app, applicationMetadata.ToString());
+            await using IRepoEdit<IAppFiles> edit = await Edit(org, app, cancellationToken);
+            await _applicationMetadataService.AddMetadataForAttachment(edit.Files, applicationMetadata.ToString());
             return Ok("Metadata saved");
         }
         catch (IOException)
@@ -135,18 +155,21 @@ public class ApplicationMetadataController : ControllerBase
     /// <param name="applicationMetadata">the application meta data to be updated</param>
     /// <param name="org">Unique identifier of the organization responsible for the app.</param>
     /// <param name="app">Application identifier which is unique within an organization.</param>
+    /// <param name="cancellationToken">A <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
     /// <returns></returns>
     [HttpPut]
     [Route("attachment-component")]
     public async Task<ActionResult> UpdateMetadataForAttachment(
         [FromBody] dynamic applicationMetadata,
         string org,
-        string app
+        string app,
+        CancellationToken cancellationToken = default
     )
     {
         try
         {
-            await _applicationMetadataService.UpdateMetadataForAttachment(org, app, applicationMetadata.ToString());
+            await using IRepoEdit<IAppFiles> edit = await Edit(org, app, cancellationToken);
+            await _applicationMetadataService.UpdateMetadataForAttachment(edit.Files, applicationMetadata.ToString());
             return Ok("Metadata updated");
         }
         catch (IOException)
@@ -161,14 +184,21 @@ public class ApplicationMetadataController : ControllerBase
     /// <param name="org">Unique identifier of the organization responsible for the app.</param>
     /// <param name="app">Application identifier which is unique within an organization.</param>
     /// <param name="id">the id of the component</param>
+    /// <param name="cancellationToken">A <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
     /// <returns></returns>
     [HttpDelete]
     [Route("attachment-component")]
-    public async Task<ActionResult> DeleteMetadataForAttachment(string org, string app, [FromBody] string id)
+    public async Task<ActionResult> DeleteMetadataForAttachment(
+        string org,
+        string app,
+        [FromBody] string id,
+        CancellationToken cancellationToken = default
+    )
     {
         try
         {
-            await _applicationMetadataService.DeleteMetadataForAttachment(org, app, id);
+            await using IRepoEdit<IAppFiles> edit = await Edit(org, app, cancellationToken);
+            await _applicationMetadataService.DeleteMetadataForAttachment(edit.Files, id);
             return Ok("Metadata deleted");
         }
         catch (IOException)
@@ -176,4 +206,14 @@ public class ApplicationMetadataController : ControllerBase
             return BadRequest("Could not delete metadata");
         }
     }
+
+    private Task<IRepoEdit<IAppFiles>> Edit(string org, string app, CancellationToken cancellationToken) =>
+        _checkout.Edit<IAppFiles>(
+            AltinnRepoEditingContext.FromOrgRepoDeveloper(
+                org,
+                app,
+                AuthenticationHelper.GetDeveloperUserName(HttpContext)
+            ),
+            cancellationToken
+        );
 }

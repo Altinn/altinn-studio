@@ -28,7 +28,7 @@ public class PersistGitOpsConfigurationTests
 
     private async Task RepositoryHasChanges()
     {
-        await AltinnGitRepository.WriteTextByRelativePathAsync("somefile.txt", "some content");
+        await AltinnGitRepository.WriteTextByRelativePath("somefile.txt", "some content");
     }
 
     private void ShouldCompleteSuccessfully()

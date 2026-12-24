@@ -2,7 +2,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Studio.Designer.Configuration;
-using Altinn.Studio.Designer.Middleware.UserRequestSynchronization.Abstractions;
+using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Scheduling;
 using Altinn.Studio.Designer.Services.Interfaces;
 using Moq;
@@ -17,12 +17,7 @@ public class AppInactivityUndeployAppJobTests
     public async Task Execute_WithUnsupportedEnvironment_ShouldThrowAndSkipUndeploy()
     {
         var deploymentService = new Mock<IDeploymentService>();
-        var lockService = new Mock<ILockService>();
-        var job = new AppInactivityUndeployAppJob(
-            deploymentService.Object,
-            lockService.Object,
-            new SchedulingSettings()
-        );
+        var job = new AppInactivityUndeployAppJob(deploymentService.Object, new SchedulingSettings());
 
         var mergedJobDataMap = new JobDataMap
         {
@@ -38,15 +33,6 @@ public class AppInactivityUndeployAppJobTests
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => job.Execute(context.Object));
 
         Assert.Contains("Unsupported environment", exception.Message);
-        lockService.Verify(
-            l =>
-                l.AcquireOrgWideLockAsync(
-                    It.IsAny<Altinn.Studio.Designer.Models.AltinnOrgContext>(),
-                    It.IsAny<TimeSpan?>(),
-                    It.IsAny<CancellationToken>()
-                ),
-            Times.Never
-        );
         deploymentService.Verify(
             d =>
                 d.UndeploySystemAsync(

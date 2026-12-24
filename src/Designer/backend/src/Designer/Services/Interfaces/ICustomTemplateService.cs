@@ -1,5 +1,6 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.Threading.Tasks;
+using Altinn.Studio.Designer.Infrastructure.GitRepository;
 using Altinn.Studio.Designer.Models;
 
 namespace Altinn.Studio.Designer.Services.Interfaces;
@@ -25,14 +26,6 @@ public interface ICustomTemplateService
     /// </summary>
     /// <param name="templateOwner">The short name for the template owner</param>
     /// <param name="templateId">The ID of the template to apply</param>
-    /// <param name="org">The organization to apply the template to</param>
-    /// <param name="repo">The repository to apply the template to</param>
-    /// <param name="developer">The developer applying the template</param>
-    public Task ApplyTemplateToRepository(
-        string templateOwner,
-        string templateId,
-        string org,
-        string repo,
-        string developer
-    );
+    /// <param name="files">The files to change.</param>
+    public Task ApplyTemplateToRepository(string templateOwner, string templateId, IAppFiles files);
 }

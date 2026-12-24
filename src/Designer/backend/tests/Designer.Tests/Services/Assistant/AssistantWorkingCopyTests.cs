@@ -7,10 +7,10 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Studio.Designer.Configuration;
-using Altinn.Studio.Designer.Middleware.UserRequestSynchronization.Abstractions;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Models.Assistant;
 using Altinn.Studio.Designer.Services.Implementation.Assistant;
+using Altinn.Studio.Designer.Services.Locking;
 using Designer.Tests.Utils;
 using LibGit2Sharp;
 using Medallion.Threading;
@@ -50,9 +50,9 @@ public class AssistantWorkingCopyTests : IDisposable
 
         _lockServiceMock
             .Setup(l =>
-                l.AcquireRepoUserWideLockAsync(
+                l.LockCheckout(
                     It.IsAny<AltinnRepoEditingContext>(),
-                    It.IsAny<TimeSpan?>(),
+                    It.IsAny<TimeSpan>(),
                     It.IsAny<CancellationToken>()
                 )
             )

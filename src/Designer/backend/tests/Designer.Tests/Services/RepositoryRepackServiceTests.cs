@@ -5,10 +5,9 @@ using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Studio.Designer.Configuration;
 using Altinn.Studio.Designer.Infrastructure.GitRepository;
-using Altinn.Studio.Designer.Middleware.UserRequestSynchronization.Abstractions;
-using Altinn.Studio.Designer.Middleware.UserRequestSynchronization.Services;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Services.Implementation;
+using Altinn.Studio.Designer.Services.Locking;
 using Altinn.Studio.Designer.Services.Models;
 using LibGit2Sharp;
 using Medallion.Threading;
@@ -126,9 +125,9 @@ public sealed class RepositoryRepackServiceTests : IDisposable
         var lockService = new Mock<ILockService>();
         lockService
             .Setup(service =>
-                service.AcquireRepoUserWideLockAsync(
+                service.LockCheckout(
                     It.IsAny<AltinnRepoEditingContext>(),
-                    It.IsAny<TimeSpan?>(),
+                    It.IsAny<TimeSpan>(),
                     It.IsAny<CancellationToken>()
                 )
             )
@@ -156,14 +155,14 @@ public sealed class RepositoryRepackServiceTests : IDisposable
         var lockService = new Mock<ILockService>();
         lockService
             .Setup(service =>
-                service.AcquireRepoUserWideLockAsync(
+                service.LockCheckout(
                     It.IsAny<AltinnRepoEditingContext>(),
-                    It.IsAny<TimeSpan?>(),
+                    It.IsAny<TimeSpan>(),
                     It.IsAny<CancellationToken>()
                 )
             )
             .ReturnsAsync(
-                (AltinnRepoEditingContext context, TimeSpan? _, CancellationToken _) =>
+                (AltinnRepoEditingContext context, TimeSpan _, CancellationToken _) =>
                     context.Repo == "lock-lost" ? lostHandle.Object : heldHandle.Object
             );
         RepositoryRepackService service = CreateService(CreateSettings(), lockService.Object);

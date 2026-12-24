@@ -14,17 +14,14 @@ namespace Altinn.Studio.Designer.EventHandlers.ProcessDataTypeChanged;
 
 public class ProcessDataTypesChangedApplicationMetadataHandler : INotificationHandler<ProcessDataTypesChangedEvent>
 {
-    private readonly IAltinnGitRepositoryFactory _altinnGitRepositoryFactory;
     private readonly IFileSyncHandlerExecutor _fileSyncHandlerExecutor;
     private readonly IAppVersionService _appVersionService;
 
     public ProcessDataTypesChangedApplicationMetadataHandler(
-        IAltinnGitRepositoryFactory altinnGitRepositoryFactory,
         IFileSyncHandlerExecutor fileSyncHandlerExecutor,
         IAppVersionService appVersionService
     )
     {
-        _altinnGitRepositoryFactory = altinnGitRepositoryFactory;
         _fileSyncHandlerExecutor = fileSyncHandlerExecutor;
         _appVersionService = appVersionService;
     }
@@ -38,13 +35,7 @@ public class ProcessDataTypesChangedApplicationMetadataHandler : INotificationHa
             "App/config/applicationmetadata.json",
             async () =>
             {
-                var repository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
-                    notification.EditingContext.Org,
-                    notification.EditingContext.Repo,
-                    notification.EditingContext.Developer
-                );
-
-                var applicationMetadata = await repository.GetApplicationMetadata(cancellationToken);
+                var applicationMetadata = await notification.Files.GetApplicationMetadata(cancellationToken);
                 bool usesTaskIds = _appVersionService.IsV9App(notification.EditingContext);
 
                 if (
@@ -57,7 +48,7 @@ public class ProcessDataTypesChangedApplicationMetadataHandler : INotificationHa
                     )
                 )
                 {
-                    await repository.SaveApplicationMetadata(applicationMetadata);
+                    await notification.Files.SaveApplicationMetadata(applicationMetadata);
                     hasChanges = true;
                 }
 

@@ -16,6 +16,10 @@ public sealed class AppIdentifierTests
     [InlineData("", "apps-test", false)]
     [InlineData(null, "apps-test", false)]
     [InlineData("ttd", null, false)]
+    [InlineData("ttd", "ttd-datamodels", false)]
+    [InlineData("ttd", "ttd-content", false)]
+    [InlineData("ttd", "ttd-resources", false)]
+    [InlineData("ttd", "digdir-content", true)]
     public void TryParse_NeedsAServiceOwnerCodeAndAnAppName(string? org, string? app, bool valid)
     {
         Assert.Equal(valid, AppIdentifier.TryParse(org, app, out AppIdentifier id));
@@ -31,6 +35,10 @@ public sealed class AppIdentifierTests
     {
         Assert.Throws<System.ArgumentException>(() => AppIdentifier.Parse("ttd", "App"));
         Assert.Throws<System.ArgumentException>(() => AppIdentifier.Parse("", "app"));
+        Assert.Throws<System.ArgumentException>(() => AppIdentifier.Parse("ttd", "ttd-content"));
+        Assert.Throws<System.ArgumentException>(() =>
+            new AppIdentifier(ServiceOwnerCode.Parse("ttd"), AppName.Parse("ttd-content"))
+        );
     }
 
     [Fact]

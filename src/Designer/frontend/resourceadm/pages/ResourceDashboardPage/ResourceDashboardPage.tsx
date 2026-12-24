@@ -7,7 +7,8 @@ import { FilterableResourceTable } from '../../components/FilterableResourceTabl
 import { SearchBox } from '../../components/ResourceSearchBox';
 import { useGetResourceListQuery, useOrganizationsQuery } from '../../hooks/queries';
 import { NewResourceModal } from '../../components/NewResourceModal';
-import { getAppName } from '../../utils/stringUtils';
+import { RepositoryType } from 'app-shared/types/global';
+import { getSharedRepositoryName } from 'app-shared/utils/repository';
 import { useTranslation } from 'react-i18next';
 import { getResourceDashboardURL, getResourcePageURL } from '../../utils/urlUtils';
 import { getReposLabel } from 'dashboard/utils/repoUtils';
@@ -53,7 +54,7 @@ export const ResourceDashboardPage = (): React.JSX.Element => {
   // up as empty data rather than as an error.
   const { data: repoMetadata, isPending: isRepoMetadataPending } = useRepoMetadataQuery(
     org,
-    getAppName(org),
+    getSharedRepositoryName(org, RepositoryType.Resources),
     { hideDefaultError: true },
   );
   const repoIsMissing = !isRepoMetadataPending && !repoMetadata;

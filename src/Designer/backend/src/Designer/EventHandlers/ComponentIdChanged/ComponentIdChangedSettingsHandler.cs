@@ -11,27 +11,16 @@ namespace Altinn.Studio.Designer.EventHandlers.ComponentIdChanged;
 
 public class ComponentIdChangedSettingsHandler : INotificationHandler<ComponentIdChangedEvent>
 {
-    private readonly IAltinnGitRepositoryFactory _altinnGitRepositoryFactory;
     private readonly IFileSyncHandlerExecutor _fileSyncHandlerExecutor;
 
-    public ComponentIdChangedSettingsHandler(
-        IAltinnGitRepositoryFactory altinnGitRepositoryFactory,
-        IFileSyncHandlerExecutor fileSyncHandlerExecutor
-    )
+    public ComponentIdChangedSettingsHandler(IFileSyncHandlerExecutor fileSyncHandlerExecutor)
     {
-        _altinnGitRepositoryFactory = altinnGitRepositoryFactory;
         _fileSyncHandlerExecutor = fileSyncHandlerExecutor;
     }
 
     public async Task Handle(ComponentIdChangedEvent notification, CancellationToken cancellationToken)
     {
-        var repository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
-            notification.EditingContext.Org,
-            notification.EditingContext.Repo,
-            notification.EditingContext.Developer
-        );
-
-        JsonNode layoutSettings = await repository.GetLayoutSettingsAndCreateNewIfNotFound(
+        JsonNode layoutSettings = await notification.Files.GetLayoutSettingsJsonOrDefault(
             notification.LayoutSetName,
             cancellationToken
         );
@@ -45,7 +34,7 @@ public class ComponentIdChangedSettingsHandler : INotificationHandler<ComponentI
             {
                 if (TryChangeComponentId(layoutSettings, notification.OldComponentId, notification.NewComponentId))
                 {
-                    await repository.SaveLayoutSettings(notification.LayoutSetName, layoutSettings);
+                    await notification.Files.SaveLayoutSettings(notification.LayoutSetName, layoutSettings);
                     hasChanges = true;
                 }
 

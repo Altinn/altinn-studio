@@ -4,33 +4,34 @@ using Altinn.Studio.Designer.Infrastructure.GitRepository;
 namespace Altinn.Studio.Designer.Services.Interfaces;
 
 /// <summary>
-/// Interface for handling the creation of AltinnGitRepository instances.
+/// Opens the files of a checkout to read them. To write, use <see cref="Checkouts.IRepoCheckout.Edit{TFiles}"/>, which
+/// holds the lock on the checkout meanwhile.
 /// </summary>
 public interface IAltinnGitRepositoryFactory
 {
     /// <summary>
-    /// Creates an instance of <see cref="AltinnGitRepository"/>
+    /// Opens the files of a checkout of any repository.
     /// </summary>
     /// <param name="org">The organization owning the repository identified by its short name as defined in Gitea.</param>
     /// <param name="repository">The name of the repository as specified in Gitea.</param>
     /// <param name="developer">The user name of the developer working on the repository.</param>
-    AltinnGitRepository GetAltinnGitRepository(string org, string repository, string developer);
+    IRepoFilesReader GetAltinnGitRepository(string org, string repository, string developer);
 
     /// <summary>
-    /// Creates an instance of <see cref="AltinnAppGitRepository"/>
+    /// Opens the files of an app's checkout.
     /// </summary>
     /// <param name="org">The organization owning the repository identified by its short name as defined in Gitea.</param>
     /// <param name="repository">The name of the repository as specified in Gitea.</param>
     /// <param name="developer">The user name of the developer working on the repository.</param>
-    AltinnAppGitRepository GetAltinnAppGitRepository(string org, string repository, string developer);
+    IAppFilesReader GetAltinnAppGitRepository(string org, string repository, string developer);
 
     /// <summary>
-    /// Creates an instance of <see cref="AltinnOrgGitRepository"/>
+    /// Opens the files of a checkout of the repository an organization shares code lists and texts in.
     /// </summary>
     /// <param name="org">The organization owning the repository identified by its short name as defined in Gitea.</param>
     /// <param name="repository">The name of the repository as specified in Gitea.</param>
     /// <param name="developer">The user name of the developer working on the repository.</param>
-    AltinnOrgGitRepository GetAltinnOrgGitRepository(string org, string repository, string developer);
+    IContentFilesReader GetAltinnOrgGitRepository(string org, string repository, string developer);
 
     /// <summary>
     /// Gets the full path to a repository.

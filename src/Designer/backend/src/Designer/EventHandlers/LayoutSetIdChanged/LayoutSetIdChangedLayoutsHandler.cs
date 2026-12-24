@@ -34,7 +34,7 @@ public class LayoutSetIdChangedLayoutsHandler(
                     ),
                 ];
                 return await layoutReferenceUpdater.UpdateLayoutReferences(
-                    notification.EditingContext,
+                    notification.Files,
                     referencesToUpdate,
                     cancellationToken
                 );

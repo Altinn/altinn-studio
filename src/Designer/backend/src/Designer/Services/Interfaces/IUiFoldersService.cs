@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Studio.Designer.Enums;
+using Altinn.Studio.Designer.Infrastructure.GitRepository;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Models.Dto;
 
@@ -15,14 +16,14 @@ public interface IUiFoldersService
     );
 
     public Task<IEnumerable<UiFolderLayoutSetDto>> AddLayoutSet(
-        AltinnRepoEditingContext editingContext,
+        IAppFiles files,
         LayoutSetConfig newLayoutSet,
         TaskType? taskType,
         CancellationToken cancellationToken
     );
 
     public Task<IEnumerable<UiFolderLayoutSetDto>> UpdateLayoutSetName(
-        AltinnRepoEditingContext editingContext,
+        IAppFiles files,
         string oldLayoutSetName,
         string newLayoutSetName,
         CancellationToken cancellationToken
@@ -40,7 +41,7 @@ public interface IUiFoldersService
     );
 
     public Task<IEnumerable<UiFolderLayoutSetDto>> DeleteLayoutSet(
-        AltinnRepoEditingContext editingContext,
+        IAppFiles files,
         string layoutSetToDeleteId,
         CancellationToken cancellationToken
     );
@@ -66,19 +67,19 @@ public interface IUiFoldersService
     );
 
     public Task SaveGlobalValidationOnNavigation(
-        AltinnRepoEditingContext editingContext,
+        IAppFiles files,
         ValidationOnNavigation? config,
         CancellationToken cancellationToken
     );
 
     public Task SaveLayoutSetsValidationOnNavigation(
-        AltinnRepoEditingContext editingContext,
+        IAppFiles files,
         IEnumerable<ValidationOnNavigationDto> settings,
         CancellationToken cancellationToken
     );
 
     public Task SavePagesValidationOnNavigation(
-        AltinnRepoEditingContext editingContext,
+        IAppFiles files,
         IEnumerable<PageValidationOnNavigationDto> settings,
         CancellationToken cancellationToken
     );
@@ -89,7 +90,7 @@ public interface IUiFoldersService
     );
 
     public Task UpdateGlobalTaskNavigation(
-        AltinnRepoEditingContext editingContext,
+        IAppFiles files,
         IEnumerable<TaskNavigationGroupDto> taskNavigationGroupDtoList,
         CancellationToken cancellationToken
     );
@@ -97,11 +98,11 @@ public interface IUiFoldersService
     /// <summary>
     /// Update layout references
     /// </summary>
-    /// <param name="editingContext">An <see cref="AltinnRepoEditingContext"/>.</param>
+    /// <param name="files">The files to change.</param>
     /// <param name="referencesToUpdate">The references to update.</param>
     /// <param name="cancellationToken">An <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
     public Task<bool> UpdateLayoutReferences(
-        AltinnRepoEditingContext editingContext,
+        IAppFiles files,
         List<Reference> referencesToUpdate,
         CancellationToken cancellationToken
     );

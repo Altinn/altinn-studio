@@ -148,6 +148,7 @@ public class LookupTests
     [InlineData("TTD", "app", "1.0.0")]
     [InlineData("some-user", "app", "1.0.0")]
     [InlineData("ttd", "App", "1.0.0")]
+    [InlineData("ttd", "ttd-content", "1.0.0")]
     [InlineData("ttd", "app;drop", "1.0.0")]
     [InlineData("ttd", "app", "")]
     public async Task Lookup_InvalidItem_ReturnsBadRequest(string org, string app, string version)

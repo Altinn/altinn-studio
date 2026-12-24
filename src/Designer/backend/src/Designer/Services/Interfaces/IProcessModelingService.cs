@@ -1,8 +1,9 @@
-﻿#nullable disable
+#nullable disable
 using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
+using Altinn.Studio.Designer.Infrastructure.GitRepository;
 using Altinn.Studio.Designer.Models;
 
 namespace Altinn.Studio.Designer.Services.Interfaces;
@@ -12,40 +13,31 @@ public interface IProcessModelingService
     /// <summary>
     /// Saves the process definition file for a given app.
     /// </summary>
-    /// <param name="altinnRepoEditingContext">An <see cref="AltinnRepoEditingContext"/>.</param>
+    /// <param name="files">The files to change.</param>
     /// <param name="bpmnStream">A <see cref="Stream"/> that should be saved to process definition file.</param>
     /// <param name="cancellationToken">A <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
-    Task SaveProcessDefinitionAsync(
-        AltinnRepoEditingContext altinnRepoEditingContext,
-        Stream bpmnStream,
-        CancellationToken cancellationToken = default
-    );
+    Task SaveProcessDefinitionAsync(IAppFiles files, Stream bpmnStream, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Renames a task id in the process definition, updating the task element and every reference to it.
     /// </summary>
-    /// <param name="altinnRepoEditingContext">An <see cref="AltinnRepoEditingContext"/>.</param>
+    /// <param name="files">The files to change.</param>
     /// <param name="oldId">The current task id.</param>
     /// <param name="newId">The new task id.</param>
     /// <param name="cancellationToken">A <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
-    Task UpdateTaskId(
-        AltinnRepoEditingContext altinnRepoEditingContext,
-        string oldId,
-        string newId,
-        CancellationToken cancellationToken = default
-    );
+    Task UpdateTaskId(IAppFiles files, string oldId, string newId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Points every subform PDF task that names a UI folder in <c>subformUiFolder</c> to the folder's new name, or
     /// removes the reference when the folder is deleted, so the task asks for a folder instead of naming a missing one.
     /// </summary>
-    /// <param name="altinnRepoEditingContext">An <see cref="AltinnRepoEditingContext"/>.</param>
+    /// <param name="files">The files to change.</param>
     /// <param name="uiFolder">The UI folder that was renamed or deleted.</param>
     /// <param name="newUiFolder">The folder's new name, or null when it was deleted.</param>
     /// <param name="cancellationToken">A <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
     /// <returns>Whether the process definition changed.</returns>
     Task<bool> UpdateSubformUiFolder(
-        AltinnRepoEditingContext altinnRepoEditingContext,
+        IAppFiles files,
         string uiFolder,
         string newUiFolder,
         CancellationToken cancellationToken = default
@@ -62,14 +54,14 @@ public interface IProcessModelingService
     /// Adds a simple dataType to applicationMetadata.
     /// Used for adding a dataType when signing and payment tasks are added to the process.
     /// </summary>
-    /// <param name="altinnRepoEditingContext">An <see cref="AltinnRepoEditingContext"/>.</param>
+    /// <param name="files">The files to change.</param>
     /// <param name="dataTypeId">Id for the added data type</param>
     /// <param name="taskId">Id for the task that the data type is connected to</param>
     /// <param name="allowedContributors">Allowed allowed contributors</param>
     /// <param name="allowedContentTypes">Content types the data type accepts; defaults to <c>application/json</c> when not given.</param>
     /// <param name="cancellationToken">A <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
     Task AddDataTypeToApplicationMetadataAsync(
-        AltinnRepoEditingContext altinnRepoEditingContext,
+        IAppFiles files,
         string dataTypeId,
         string taskId,
         List<string> allowedContributors,
@@ -81,11 +73,11 @@ public interface IProcessModelingService
     /// Deletes a simple dataType from applicationMetadata.
     /// Used for deleting a dataType when signing and payment tasks are removed from the process.
     /// </summary>
-    /// <param name="altinnRepoEditingContext">An <see cref="AltinnRepoEditingContext"/>.</param>
+    /// <param name="files">The files to change.</param>
     /// <param name="dataTypeId">Id for the data type to remove</param>
     /// <param name="cancellationToken">A <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
     Task DeleteDataTypeFromApplicationMetadataAsync(
-        AltinnRepoEditingContext altinnRepoEditingContext,
+        IAppFiles files,
         string dataTypeId,
         CancellationToken cancellationToken = default
     );

@@ -149,24 +149,4 @@ public static class ServiceCollectionExtensions
         configuration.GetSection(sectionName).Bind(options);
         services.TryAddSingleton(typeof(TOption), _ => options);
     }
-
-    /// <summary>
-    /// Register all the services that implement or inherit from the marker interface.
-    /// </summary>
-    /// <param name="services">The <see cref="IServiceCollection"/> to add the service to.</param>
-    /// <typeparam name="TMarker">The marker type used to identify the services or settings to be registered.</typeparam>
-    /// <returns>A reference to this instance after the operation has completed.</returns>
-    public static IServiceCollection RegisterSingletonServicesByBaseType<TMarker>(this IServiceCollection services)
-    {
-        var typesToRegister = AltinnAssembliesScanner
-            .GetTypesAssignedFrom<TMarker>()
-            .Where(type => !type.IsInterface && !type.IsAbstract);
-
-        foreach (var serviceType in typesToRegister)
-        {
-            services.TryAddSingleton(typeof(TMarker), serviceType);
-        }
-
-        return services;
-    }
 }

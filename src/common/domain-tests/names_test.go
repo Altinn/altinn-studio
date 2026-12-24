@@ -3,6 +3,7 @@ package domaintests_test
 import (
 	"encoding/json"
 	"os"
+	"strings"
 	"testing"
 
 	"altinn.studio/common/domain/app"
@@ -55,6 +56,27 @@ func TestEnvironmentNames(t *testing.T) {
 		parsed, err := environment.Parse(value)
 		if err != nil || parsed.Name() != want.Name || parsed.RegistryName() != want.RegistryName {
 			t.Errorf("%q gives %q and %q, %v, want %+v", value, parsed.Name(), parsed.RegistryName(), err, want)
+		}
+	}
+}
+
+// Only the repositories with apps give an app's ID.
+func TestRepositoryKinds(t *testing.T) {
+	content, err := os.ReadFile("repository-kinds.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kinds map[string][]string
+	if err := json.Unmarshal(content, &kinds); err != nil || len(kinds["app"]) == 0 || len(kinds) != 4 {
+		t.Fatalf("read repository-kinds.json: %v", err)
+	}
+	for kind, repositories := range kinds {
+		for _, repository := range repositories {
+			owner, name, _ := strings.Cut(repository, "/")
+			id, err := app.NewID(serviceowner.MustParse(owner), app.MustParseName(name))
+			if isApp := err == nil; isApp != (kind == "app") {
+				t.Errorf("%q gives %q, %v, want an app: %t", repository, id, err, kind == "app")
+			}
 		}
 	}
 }

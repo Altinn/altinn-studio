@@ -109,7 +109,7 @@ public class RemoveAppFromGitOpsEnvironmentConfigurationTests
 
     private async Task EnvironmentKustomizationManifestShouldNotContainApp(string environment, string app)
     {
-        string envManifest = await AltinnGitRepository.ReadTextByRelativePathAsync(
+        string envManifest = await AltinnGitRepository.ReadTextByRelativePath(
             ManifestsPathHelper.EnvironmentManifests.KustomizationPath(environment)
         );
 
@@ -125,7 +125,7 @@ public class RemoveAppFromGitOpsEnvironmentConfigurationTests
 
     private async Task EnvironmentKustomizationShouldNotContainAnyApp(string environment)
     {
-        string envManifest = await AltinnGitRepository.ReadTextByRelativePathAsync(
+        string envManifest = await AltinnGitRepository.ReadTextByRelativePath(
             ManifestsPathHelper.EnvironmentManifests.KustomizationPath(environment)
         );
 

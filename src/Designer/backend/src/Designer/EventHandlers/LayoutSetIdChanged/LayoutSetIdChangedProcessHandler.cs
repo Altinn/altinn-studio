@@ -30,7 +30,7 @@ public class LayoutSetIdChangedProcessHandler(
             "App/config/process/process.bpmn",
             () =>
                 processModelingService.UpdateSubformUiFolder(
-                    notification.EditingContext,
+                    notification.Files,
                     notification.LayoutSetName,
                     notification.NewLayoutSetName,
                     cancellationToken

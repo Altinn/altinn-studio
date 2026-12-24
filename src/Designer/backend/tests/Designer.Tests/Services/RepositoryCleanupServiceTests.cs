@@ -5,11 +5,10 @@ using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Studio.Designer.Configuration;
-using Altinn.Studio.Designer.Middleware.UserRequestSynchronization.Abstractions;
-using Altinn.Studio.Designer.Middleware.UserRequestSynchronization.Services;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Services.Implementation;
 using Altinn.Studio.Designer.Services.Interfaces;
+using Altinn.Studio.Designer.Services.Locking;
 using Altinn.Studio.Designer.Services.Models;
 using Altinn.Studio.Designer.Telemetry;
 using Designer.Tests.TestAttributes;
@@ -97,9 +96,7 @@ public sealed class RepositoryCleanupServiceTests : IDisposable
         var handle = new Mock<IDistributedSynchronizationHandle>();
         var lockService = new Mock<ILockService>();
         lockService
-            .Setup(service =>
-                service.AcquireRepoUserWideLockAsync(context, It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>())
-            )
+            .Setup(service => service.LockCheckout(context, It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
             .Returns(() =>
             {
                 string modifiedWhileWaiting = Path.Combine(repositoryPath, "modified-while-waiting.json");

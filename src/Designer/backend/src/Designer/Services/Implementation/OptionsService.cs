@@ -29,7 +29,7 @@ public class OptionsService : IOptionsService
     /// <summary>
     /// Constructor
     /// </summary>
-    /// <param name="altinnGitRepositoryFactory">IAltinnGitRepository</param>
+    /// <param name="altinnGitRepositoryFactory">Opens the files of checkouts to read.</param>
     /// <param name="giteaContentLibraryService">IGiteaContentLibraryService</param>
     public OptionsService(
         IAltinnGitRepositoryFactory altinnGitRepositoryFactory,
@@ -135,18 +135,15 @@ public class OptionsService : IOptionsService
 
     /// <inheritdoc />
     public async Task<List<Option>> CreateOrOverwriteOptionsList(
-        string org,
-        string repo,
-        string developer,
+        IAppFiles files,
         string optionsListId,
         List<Option> payload,
         CancellationToken cancellationToken = default
     )
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(org, repo, developer);
 
-        string updatedOptionsString = await altinnAppGitRepository.CreateOrOverwriteOptionsList(
+        string updatedOptionsString = await files.CreateOrOverwriteOptionsList(
             optionsListId,
             payload,
             cancellationToken
@@ -158,9 +155,7 @@ public class OptionsService : IOptionsService
 
     /// <inheritdoc />
     public async Task<List<Option>> UploadNewOption(
-        string org,
-        string repo,
-        string developer,
+        IAppFiles files,
         string optionsListId,
         IFormFile payload,
         CancellationToken cancellationToken = default
@@ -183,22 +178,15 @@ public class OptionsService : IOptionsService
             );
         }
 
-        var altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(org, repo, developer);
-        await altinnAppGitRepository.CreateOrOverwriteOptionsList(
-            optionsListId,
-            deserializedOptions,
-            cancellationToken
-        );
+        await files.CreateOrOverwriteOptionsList(optionsListId, deserializedOptions, cancellationToken);
 
         return deserializedOptions;
     }
 
     /// <inheritdoc />
-    public void DeleteOptionsList(string org, string repo, string developer, string optionsListId)
+    public void DeleteOptionsList(IAppFiles files, string optionsListId)
     {
-        var altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(org, repo, developer);
-
-        altinnAppGitRepository.DeleteOptionsList(optionsListId);
+        files.DeleteOptionsList(optionsListId);
     }
 
     /// <inheritdoc />
@@ -225,25 +213,18 @@ public class OptionsService : IOptionsService
 
     /// <inheritdoc />
     public void UpdateOptionsListId(
-        AltinnRepoEditingContext altinnRepoEditingContext,
+        IAppFiles files,
         string optionsListId,
         string newOptionsListName,
         CancellationToken cancellationToken = default
     )
     {
-        AltinnAppGitRepository altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
-            altinnRepoEditingContext.Org,
-            altinnRepoEditingContext.Repo,
-            altinnRepoEditingContext.Developer
-        );
-        altinnAppGitRepository.UpdateOptionsListId($"{optionsListId}.json", $"{newOptionsListName}.json");
+        files.UpdateOptionsListId($"{optionsListId}.json", $"{newOptionsListName}.json");
     }
 
     /// <inheritdoc />
     public async Task<(List<OptionListData>, Dictionary<string, TextResource>)> ImportOptionListFromOrg(
-        string org,
-        string repo,
-        string developer,
+        IAppFiles files,
         string optionListId,
         bool overwriteTextResources,
         CancellationToken cancellationToken = default
@@ -251,64 +232,55 @@ public class OptionsService : IOptionsService
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        bool optionListExists = await OptionsListExists(org, repo, developer, optionListId, cancellationToken);
+        bool optionListExists = await OptionsListExists(
+            files.EditingContext.Org,
+            files.EditingContext.Repo,
+            files.EditingContext.Developer,
+            optionListId,
+            cancellationToken
+        );
         if (optionListExists)
         {
             throw new ConflictingFileNameException($"The options file {optionListId}.json already exists.");
         }
 
-        List<Option> importedCodeList = await CopyCodeListFromOrg(
-            org,
-            repo,
-            developer,
-            optionListId,
-            cancellationToken
-        );
+        List<Option> importedCodeList = await CopyCodeListFromOrg(files, optionListId, cancellationToken);
         Dictionary<string, TextResource> textResources = await CopyTextResourcesFromOrg(
-            org,
-            repo,
-            developer,
+            files,
             importedCodeList,
             overwriteTextResources,
             cancellationToken
         );
-        List<OptionListData> optionLists = await GetOptionLists(org, repo, developer, cancellationToken);
+        List<OptionListData> optionLists = await GetOptionLists(
+            files.EditingContext.Org,
+            files.EditingContext.Repo,
+            files.EditingContext.Developer,
+            cancellationToken
+        );
 
-        await SaveMetadataForImportedOptionList(org, repo, developer, optionListId);
+        await SaveMetadataForImportedOptionList(files, optionListId);
         return (optionLists, textResources);
     }
 
     private async Task<List<Option>> CopyCodeListFromOrg(
-        string org,
-        string repo,
-        string developer,
+        IAppFiles files,
         string optionListId,
         CancellationToken cancellationToken
     )
     {
-        List<Option> codeList = await _giteaContentLibraryService.GetCodeList(org, optionListId);
-        return await CreateOrOverwriteOptionsList(org, repo, developer, optionListId, codeList, cancellationToken);
+        List<Option> codeList = await _giteaContentLibraryService.GetCodeList(files.EditingContext.Org, optionListId);
+        return await CreateOrOverwriteOptionsList(files, optionListId, codeList, cancellationToken);
     }
 
     private async Task<Dictionary<string, TextResource>> CopyTextResourcesFromOrg(
-        string org,
-        string repo,
-        string developer,
+        IAppFiles files,
         List<Option> optionList,
         bool overwriteTextResources,
         CancellationToken cancellationToken
     )
     {
-        AltinnAppGitRepository altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
-            org,
-            repo,
-            developer
-        );
-        List<string> orgLanguageCodes = await _giteaContentLibraryService.GetLanguages(org);
-        Dictionary<string, TextResource> appTextResources = await RetrieveAppTextResources(
-            altinnAppGitRepository,
-            cancellationToken
-        );
+        List<string> orgLanguageCodes = await _giteaContentLibraryService.GetLanguages(files.EditingContext.Org);
+        Dictionary<string, TextResource> appTextResources = await RetrieveAppTextResources(files, cancellationToken);
 
         foreach (string orgLanguageCode in orgLanguageCodes)
         {
@@ -317,7 +289,7 @@ public class OptionsService : IOptionsService
                 orgLanguageCode
             );
             List<TextResourceElement> orgTextResourceElements = await RetrieveOrgTextResourceElements(
-                org,
+                files.EditingContext.Org,
                 orgLanguageCode,
                 optionList
             );
@@ -333,14 +305,14 @@ public class OptionsService : IOptionsService
             };
 
             appTextResources[orgLanguageCode] = mergedTextResources;
-            await altinnAppGitRepository.SaveText(orgLanguageCode, mergedTextResources);
+            await files.SaveText(orgLanguageCode, mergedTextResources);
         }
 
         return appTextResources;
     }
 
     private static async Task<Dictionary<string, TextResource>> RetrieveAppTextResources(
-        AltinnAppGitRepository altinnAppGitRepository,
+        IAppFilesReader altinnAppGitRepository,
         CancellationToken cancellationToken
     )
     {
@@ -438,22 +410,21 @@ public class OptionsService : IOptionsService
         return appTextResourceIds.Intersect(orgTextResourceIds).ToHashSet();
     }
 
-    private async Task SaveMetadataForImportedOptionList(string org, string repo, string developer, string optionListId)
+    private async Task SaveMetadataForImportedOptionList(IAppFiles files, string optionListId)
     {
-        var altinnGitRepository = _altinnGitRepositoryFactory.GetAltinnGitRepository(org, repo, developer);
-        var settings = await altinnGitRepository.GetAltinnStudioSettings();
+        var settings = await files.GetAltinnStudioSettings();
         var importMetadata = new ImportMetadata
         {
             ImportDate = $"{DateTime.UtcNow:yyyy-MM-ddTHH:mm:ss}",
-            ImportSource = ImportSourceName(org),
-            Version = await _giteaContentLibraryService.GetShaForCodeListFile(org, optionListId),
+            ImportSource = ImportSourceName(files.EditingContext.Org),
+            Version = await _giteaContentLibraryService.GetShaForCodeListFile(files.EditingContext.Org, optionListId),
         };
 
         settings.Imports ??= new ImportedResources();
         settings.Imports.CodeLists ??= new Dictionary<string, ImportMetadata>();
         settings.Imports.CodeLists[optionListId] = importMetadata;
 
-        await altinnGitRepository.SaveAltinnStudioSettings(settings);
+        await files.SaveAltinnStudioSettings(settings);
     }
 
     private static string ImportSourceName(string org)

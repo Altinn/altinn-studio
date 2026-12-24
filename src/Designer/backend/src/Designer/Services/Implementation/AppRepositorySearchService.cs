@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Designer.Clients.Interfaces;
 using Altinn.Studio.Designer.Enums;
 using Altinn.Studio.Designer.Helpers;
@@ -69,7 +70,7 @@ public class AppRepositorySearchService(IGiteaClient giteaClient) : IAppReposito
     private static SearchOptions SharedRepositorySearch(int ownerId, int page, bool includeArchived) =>
         new()
         {
-            Keyword = string.Join(',', RepositoryNames.SharedRepositorySuffixes),
+            Keyword = string.Join(',', RepositoryIdentifier.SharedSuffixes),
             UId = ownerId,
             Page = page,
             Limit = SharedRepositorySearchPageSize,
@@ -77,5 +78,5 @@ public class AppRepositorySearchService(IGiteaClient giteaClient) : IAppReposito
         };
 
     private static bool IsApp(RepositoryModel repository) =>
-        RepositoryNames.KindOf(repository.Owner.Login, repository.Name) == RepositoryKind.App;
+        RepositoryIdentifier.KindOf(repository.Owner.Login, repository.Name) == RepositoryKind.App;
 }

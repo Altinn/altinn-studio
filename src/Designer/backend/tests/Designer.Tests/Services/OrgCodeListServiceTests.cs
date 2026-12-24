@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using Altinn.Studio.Designer.Clients.Interfaces;
 using Altinn.Studio.Designer.Factories;
 using Altinn.Studio.Designer.Helpers;
+using Altinn.Studio.Designer.Infrastructure.GitRepository;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Models.Dto;
 using Altinn.Studio.Designer.Services.Implementation.Organisation;
@@ -75,7 +76,11 @@ public class OrgCodeListServiceTests : IDisposable
         var service = GetOrgCodeListService();
 
         // Act
-        var codeListData = await service.CreateCodeList(TargetOrg, Developer, CodeListId, newCodeList);
+        var codeListData = await service.CreateCodeList(
+            TestFiles.Open<IContentFiles>(TargetOrg, targetRepository, Developer),
+            CodeListId,
+            newCodeList
+        );
         List<Option>? codeList = codeListData.Find(e => e.Title == CodeListId)?.Data;
 
         // Assert
@@ -106,7 +111,11 @@ public class OrgCodeListServiceTests : IDisposable
         var service = GetOrgCodeListService();
 
         // Act
-        var codeListData = await service.UpdateCodeList(TargetOrg, Developer, CodeListId, newCodeList);
+        var codeListData = await service.UpdateCodeList(
+            TestFiles.Open<IContentFiles>(TargetOrg, targetRepository, Developer),
+            CodeListId,
+            newCodeList
+        );
         List<Option>? codeList = codeListData.Find(e => e.Title == CodeListId)?.Data;
 
         // Assert
@@ -134,7 +143,11 @@ public class OrgCodeListServiceTests : IDisposable
         var service = GetOrgCodeListService();
 
         // Act
-        service.UpdateCodeListId(TargetOrg, Developer, CodeListId, NewCodeListId);
+        service.UpdateCodeListId(
+            TestFiles.Open<IContentFiles>(TargetOrg, targetRepository, Developer),
+            CodeListId,
+            NewCodeListId
+        );
 
         // Assert
         string repositoryDir = TestDataHelper.GetTestDataRepositoryDirectory(TargetOrg, targetRepository, Developer);
@@ -168,7 +181,10 @@ public class OrgCodeListServiceTests : IDisposable
         var service = GetOrgCodeListService();
 
         // Act
-        List<OptionListData> codeListData = await service.UploadCodeList(TargetOrg, Developer, file);
+        List<OptionListData> codeListData = await service.UploadCodeList(
+            TestFiles.Open<IContentFiles>(TargetOrg, targetRepository, Developer),
+            file
+        );
         stream.Close();
         List<Option>? codeList = codeListData.Find(e => e.Title == CodeListId)?.Data;
 
@@ -196,7 +212,10 @@ public class OrgCodeListServiceTests : IDisposable
         var service = GetOrgCodeListService();
 
         // Act
-        var codeListData = await service.DeleteCodeList(TargetOrg, Developer, CodeListId);
+        var codeListData = await service.DeleteCodeList(
+            TestFiles.Open<IContentFiles>(TargetOrg, targetRepository, Developer),
+            CodeListId
+        );
 
         // Assert
         Assert.Equal(6, codeListData.Count);
@@ -214,7 +233,10 @@ public class OrgCodeListServiceTests : IDisposable
 
         // Act and assert
         await Assert.ThrowsAsync<LibGit2Sharp.NotFoundException>(async () =>
-            await service.DeleteCodeList(TargetOrg, Developer, CodeListId)
+            await service.DeleteCodeList(
+                TestFiles.Open<IContentFiles>(TargetOrg, targetRepository, Developer),
+                CodeListId
+            )
         );
     }
 

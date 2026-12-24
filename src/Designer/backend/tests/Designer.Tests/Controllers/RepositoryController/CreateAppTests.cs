@@ -50,6 +50,7 @@ public class CreateAppTests : DesignerEndpointsTestsBase<CreateAppTests>, IClass
     [Theory]
     [InlineData("2021-application")]
     [InlineData("claims--archive")]
+    [InlineData("ttd-content")]
     public async Task CreateApp_InvalidRepoName_BadRequest(string repository)
     {
         // Arrange

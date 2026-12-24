@@ -28,7 +28,7 @@ func TestParseRelease(t *testing.T) {
 			t.Errorf("ParseRelease(%q) = %q, %v, want %q", release, id, err, want)
 		}
 	}
-	for _, release := range []string{"", "ttd", "ttd-", "-app", "TTD-app", "ttd-ab", "ttd-datamodels", "ttd-App"} {
+	for _, release := range []string{"", "ttd", "ttd-", "-app", "TTD-app", "ttd-ab", "ttd-datamodels", "ttd-App", "ttd-ttd-content"} {
 		if id, err := ParseRelease(release); !errors.Is(err, ErrInvalidRelease) {
 			t.Errorf("ParseRelease(%q) = %q, %v, want ErrInvalidRelease", release, id, err)
 		}

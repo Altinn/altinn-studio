@@ -6,8 +6,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Studio.Designer.Configuration;
 using Altinn.Studio.Designer.Infrastructure.GitRepository;
-using Altinn.Studio.Designer.Middleware.UserRequestSynchronization.Abstractions;
 using Altinn.Studio.Designer.Services.Interfaces;
+using Altinn.Studio.Designer.Services.Locking;
 using Altinn.Studio.Designer.Services.Models;
 using Altinn.Studio.Designer.Telemetry;
 using Medallion.Threading;
@@ -158,7 +158,7 @@ internal sealed class RepositoryRepackService : IRepositoryRepackService
         IDistributedSynchronizationHandle repositoryLock;
         try
         {
-            repositoryLock = await _lockService.AcquireRepoUserWideLockAsync(
+            repositoryLock = await _lockService.LockCheckout(
                 repository.EditingContext,
                 _settings.LockTimeout,
                 cancellationToken

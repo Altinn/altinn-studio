@@ -32,8 +32,8 @@ public class GitRepositoryTests
         var filename = $"{Guid.NewGuid()}.json";
         try
         {
-            await gitRepository.WriteTextByRelativePathAsync(filename, expectedContent);
-            var actualContent = await gitRepository.ReadTextByRelativePathAsync(filename);
+            await gitRepository.WriteTextByRelativePath(filename, expectedContent);
+            var actualContent = await gitRepository.ReadTextByRelativePath(filename);
 
             Assert.Equal(expectedContent, actualContent);
         }
@@ -68,13 +68,13 @@ public class GitRepositoryTests
             repositoryDirectory
         );
 
-        var expectedContent = await gitRepository.ReadTextByRelativePathAsync(expectedFilePath);
+        var expectedContent = await gitRepository.ReadTextByRelativePath(expectedFilePath);
 
         var filename = $"{Guid.NewGuid()}.json";
         try
         {
-            await gitRepository.WriteTextByRelativePathAsync(filename, expectedContent);
-            var actualContent = await gitRepository.ReadTextByRelativePathAsync(filename);
+            await gitRepository.WriteTextByRelativePath(filename, expectedContent);
+            var actualContent = await gitRepository.ReadTextByRelativePath(filename);
 
             Assert.Equal(expectedContent, actualContent);
         }
@@ -94,7 +94,7 @@ public class GitRepositoryTests
         );
 
         await Assert.ThrowsAsync<ArgumentException>(async () =>
-            await gitRepository.WriteTextByRelativePathAsync(@"../should.not.exist", "some content")
+            await gitRepository.WriteTextByRelativePath(@"../should.not.exist", "some content")
         );
     }
 
@@ -110,7 +110,7 @@ public class GitRepositoryTests
         var relativeFileUrl = "test_this/does/not/exits/deleteme.txt";
         Assert.False(gitRepository.FileExistsByRelativePath(relativeFileUrl));
         var exception = await Assert.ThrowsAsync<DirectoryNotFoundException>(async () =>
-            await gitRepository.WriteTextByRelativePathAsync(relativeFileUrl, "this file should not be here", false)
+            await gitRepository.WriteTextByRelativePath(relativeFileUrl, "this file should not be here", false)
         );
         Assert.DoesNotContain(nameof(File.Delete), exception.StackTrace);
     }
@@ -134,7 +134,7 @@ public class GitRepositoryTests
 
         try
         {
-            await gitRepository.WriteTextByRelativePathAsync(relativeFileUrl, "this file should be here", true);
+            await gitRepository.WriteTextByRelativePath(relativeFileUrl, "this file should be here", true);
 
             Assert.True(gitRepository.FileExistsByRelativePath(relativeFileUrl));
         }
@@ -167,16 +167,16 @@ public class GitRepositoryTests
 
         try
         {
-            await gitRepository.WriteTextByRelativePathAsync(filename, "old content");
+            await gitRepository.WriteTextByRelativePath(filename, "old content");
             await using (Stream openForReading = gitRepository.OpenStreamByRelativePath(filename))
             {
-                await gitRepository.WriteTextByRelativePathAsync(filename, "new content");
+                await gitRepository.WriteTextByRelativePath(filename, "new content");
 
                 using var reader = new StreamReader(openForReading);
                 Assert.Equal("old content", await reader.ReadToEndAsync());
             }
 
-            Assert.Equal("new content", await gitRepository.ReadTextByRelativePathAsync(filename));
+            Assert.Equal("new content", await gitRepository.ReadTextByRelativePath(filename));
             Assert.Equal([filename], Directory.GetFiles(repositoryDirectory).Select(Path.GetFileName));
         }
         finally
@@ -214,10 +214,10 @@ public class GitRepositoryTests
 
         try
         {
-            await gitRepository.WriteTextByRelativePathAsync(filename, "old content");
+            await gitRepository.WriteTextByRelativePath(filename, "old content");
             File.SetUnixFileMode(Path.Combine(repositoryDirectory, filename), Executable);
 
-            await gitRepository.WriteTextByRelativePathAsync(filename, "new content");
+            await gitRepository.WriteTextByRelativePath(filename, "new content");
 
             Assert.Equal(Executable, File.GetUnixFileMode(Path.Combine(repositoryDirectory, filename)));
         }
@@ -244,16 +244,16 @@ public class GitRepositoryTests
 
         try
         {
-            await gitRepository.WriteTextByRelativePathAsync(filename, "old content");
+            await gitRepository.WriteTextByRelativePath(filename, "old content");
             var content = new PausingStream(Encoding.UTF8.GetBytes("new "), Encoding.UTF8.GetBytes("content"));
-            Task write = gitRepository.WriteStreamByRelativePathAsync(filename, content);
+            Task write = gitRepository.WriteStreamByRelativePath(filename, content);
             await content.Paused;
 
-            Assert.Equal("old content", await gitRepository.ReadTextByRelativePathAsync(filename));
+            Assert.Equal("old content", await gitRepository.ReadTextByRelativePath(filename));
 
             content.Resume();
             await write;
-            Assert.Equal("new content", await gitRepository.ReadTextByRelativePathAsync(filename));
+            Assert.Equal("new content", await gitRepository.ReadTextByRelativePath(filename));
         }
         finally
         {
@@ -278,15 +278,15 @@ public class GitRepositoryTests
 
         try
         {
-            await gitRepository.WriteTextByRelativePathAsync(filename, "old content");
+            await gitRepository.WriteTextByRelativePath(filename, "old content");
             var content = new PausingStream(Encoding.UTF8.GetBytes("new "), Encoding.UTF8.GetBytes("content"));
-            Task write = gitRepository.WriteStreamByRelativePathAsync(filename, content);
+            Task write = gitRepository.WriteStreamByRelativePath(filename, content);
             await content.Paused;
 
             content.Fail(new IOException("The request was aborted."));
 
             await Assert.ThrowsAsync<IOException>(() => write);
-            Assert.Equal("old content", await gitRepository.ReadTextByRelativePathAsync(filename));
+            Assert.Equal("old content", await gitRepository.ReadTextByRelativePath(filename));
             Assert.Equal([filename], Directory.GetFiles(repositoryDirectory).Select(Path.GetFileName));
         }
         finally
@@ -388,7 +388,7 @@ public class GitRepositoryTests
         using var repository = new RepositoryWithSymbolicLinks();
 
         await Assert.ThrowsAsync<ArgumentException>(() =>
-            repository.GitRepository.ReadTextByRelativePathAsync(relativePath)
+            repository.GitRepository.ReadTextByRelativePath(relativePath)
         );
     }
 
@@ -433,7 +433,7 @@ public class GitRepositoryTests
         using var repository = new RepositoryWithSymbolicLinks();
 
         await Assert.ThrowsAsync<ArgumentException>(() =>
-            repository.GitRepository.WriteTextByRelativePathAsync("App/linked-directory/target.txt", "overwritten")
+            repository.GitRepository.WriteTextByRelativePath("App/linked-directory/target.txt", "overwritten")
         );
         Assert.Equal(repository.LinkTarget.FileContent, File.ReadAllText(repository.LinkTarget.FilePath));
     }

@@ -16,6 +16,7 @@ using Altinn.Studio.Designer.Repository;
 using Altinn.Studio.Designer.Repository.Models;
 using Altinn.Studio.Designer.Services.Interfaces;
 using Altinn.Studio.Designer.Services.Interfaces.GitOps;
+using Altinn.Studio.Designer.Services.Locking;
 using Altinn.Studio.Designer.Services.Models;
 using Altinn.Studio.Designer.Telemetry;
 using Altinn.Studio.Designer.TypedHttpClients.AzureDevOps;
@@ -54,6 +55,7 @@ public class DeploymentService : IDeploymentService
     private readonly INotificationService _notificationService;
     private readonly IHostEnvironment _hostEnvironment;
     private readonly AppDeployMetrics _metrics;
+    private readonly ILockService _lockService;
 
     /// <summary>
     /// Constructor
@@ -75,6 +77,7 @@ public class DeploymentService : IDeploymentService
         INotificationService notificationService,
         IHostEnvironment hostEnvironment,
         AppDeployMetrics metrics,
+        ILockService lockService,
         GitOpsSettings gitOpsSettings = null
     )
     {
@@ -95,6 +98,7 @@ public class DeploymentService : IDeploymentService
         _notificationService = notificationService;
         _hostEnvironment = hostEnvironment;
         _metrics = metrics;
+        _lockService = lockService;
     }
 
     /// <inheritdoc/>
@@ -105,6 +109,11 @@ public class DeploymentService : IDeploymentService
     {
         var cancellationToken = _httpContext?.RequestAborted ?? CancellationToken.None;
         cancellationToken.ThrowIfCancellationRequested();
+        await using IAsyncDisposable _ = await LockOrg(
+            authenticatedContext.Org,
+            LockTimeouts.Request,
+            cancellationToken
+        );
 
         var traceContext = GetCurrentTraceContext();
         DeploymentEntity deploymentEntity = new();
@@ -225,6 +234,11 @@ public class DeploymentService : IDeploymentService
         return deploymentEntity;
     }
 
+    // An organization's deployments share its GitOps repository and the image that is published from it, so they are done
+    // one at a time.
+    private async Task<IAsyncDisposable> LockOrg(string org, TimeSpan timeout, CancellationToken cancellationToken) =>
+        await _lockService.LockOrg(AltinnOrgContext.FromOrg(org), timeout, cancellationToken);
+
     private static AppStatus GetDefaultAppStatus(string envName) =>
         IsProductionEnvironment(envName) ? AppStatus.Completed : AppStatus.UnderDevelopment;
 
@@ -295,6 +309,11 @@ public class DeploymentService : IDeploymentService
         CancellationToken cancellationToken = default
     )
     {
+        await using IAsyncDisposable _ = await LockOrg(
+            authenticatedContext.Org,
+            LockTimeouts.Request,
+            cancellationToken
+        );
         var (token, authHeaderName) = await GetDeployTokenAsync(authenticatedContext.Developer);
         await UndeployInternalAsync(
             authenticatedContext,
@@ -312,6 +331,8 @@ public class DeploymentService : IDeploymentService
         CancellationToken cancellationToken = default
     )
     {
+        // No user waits for this, so it waits for as long as its caller lets it.
+        await using IAsyncDisposable _ = await LockOrg(editingContext.Org, Timeout.InfiniteTimeSpan, cancellationToken);
         // Only the nightly undeploy of inactive apps undeploys on Designer's own behalf.
         await UndeployInternalAsync(
             editingContext,
@@ -533,6 +554,7 @@ public class DeploymentService : IDeploymentService
     )
     {
         cancellationToken.ThrowIfCancellationRequested();
+        await using IAsyncDisposable _ = await LockOrg(editingContext.Org, LockTimeouts.Request, cancellationToken);
         // NOTE: these codepaths are sensitive to leaving partial state/progress if the user/caller
         // cancels the request, but we prefer to atleast attempt the completion once we've started mutating some state
         // This particular multi-step process starts mutating state by queuing the ADO build

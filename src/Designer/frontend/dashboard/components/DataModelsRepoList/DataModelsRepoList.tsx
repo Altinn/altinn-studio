@@ -9,7 +9,8 @@ import { useSearchReposQuery } from 'dashboard/hooks/queries/useSearchReposQuery
 import { useSelectedContext } from 'dashboard/hooks/useSelectedContext';
 import { StudioHeading } from '@designer/components';
 import { useStarredReposQuery } from 'dashboard/hooks/queries';
-import { DATA_MODEL_REPO_IDENTIFIER } from '../../constants';
+import { RepositoryType } from 'app-shared/types/global';
+import { sharedRepositorySuffixes } from 'app-shared/utils/repository';
 import { TableSortStorageKey } from '../../types/TableSortStorageKey';
 
 type DataModelsReposListProps = {
@@ -34,7 +35,7 @@ export const DataModelsReposList = ({
   const { data: starredRepos = [], isPending: hasPendingStarredRepos } = useStarredReposQuery();
   const { data: dataModelRepos, isPending: hasPendingDataModels } = useSearchReposQuery({
     uid: uid as number,
-    keyword: DATA_MODEL_REPO_IDENTIFIER,
+    keyword: sharedRepositorySuffixes[RepositoryType.DataModels],
     includeArchived,
   });
 

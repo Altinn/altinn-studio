@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading.Tasks;
+using Altinn.Studio.Designer.Filters.Git;
 using Altinn.Studio.Designer.Models;
 using Designer.Tests.Controllers.ApiTests;
 using Designer.Tests.Utils;
@@ -54,6 +55,20 @@ public class UpdateTextsForKeysTests
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         string actualContent = GetTextResourceFileContent(org, targetRepository, developer, lang);
         Assert.True(JsonUtils.DeepEquals(JsonSerializer.Serialize(expectedResource, s_jsonOptions), actualContent));
+    }
+
+    [Fact]
+    public async Task UpdateTextsForKeys_InARepositoryThatIsNotAnApp_IsRefused()
+    {
+        using HttpResponseMessage response = await RunPutRequest(
+            "ttd",
+            "ttd-datamodels",
+            "nb",
+            new() { ["key"] = "text" }
+        );
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains(GitErrorCodes.WrongRepositoryKind, await response.Content.ReadAsStringAsync());
     }
 
     [Theory]

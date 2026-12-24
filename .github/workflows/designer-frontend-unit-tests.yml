@@ -5,6 +5,7 @@ on:
     types: [opened, reopened, synchronize, ready_for_review, converted_to_draft, closed]
     paths:
       - 'src/Designer/frontend/**'
+      - 'src/common/domain-tests/repository-kinds.json'
       - 'src/common/ts/layout-contract/**'
       - 'src/common/ts/http-client/**'
       - '!src/Designer/frontend/stats/**'

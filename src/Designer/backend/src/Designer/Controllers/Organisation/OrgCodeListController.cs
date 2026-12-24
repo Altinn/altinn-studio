@@ -5,9 +5,11 @@ using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Studio.Designer.Exceptions.CodeList;
 using Altinn.Studio.Designer.Helpers;
+using Altinn.Studio.Designer.Infrastructure.GitRepository;
 using Altinn.Studio.Designer.ModelBinding.Constants;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Models.Dto;
+using Altinn.Studio.Designer.Services.Interfaces.Checkouts;
 using Altinn.Studio.Designer.Services.Interfaces.Organisation;
 using LibGit2Sharp;
 using Microsoft.AspNetCore.Authorization;
@@ -28,16 +30,23 @@ public class OrgCodeListController : ControllerBase
 {
     private readonly IOrgCodeListService _orgCodeListService;
     private readonly ILogger<OrgCodeListController> _logger;
+    private readonly IRepoCheckout _checkout;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="OrgCodeListController"/> class.
     /// </summary>
     /// <param name="orgCodeListService">The CodeList service for organization level</param>
     /// <param name="logger">The logger</param>
-    public OrgCodeListController(IOrgCodeListService orgCodeListService, ILogger<OrgCodeListController> logger)
+    /// <param name="checkout">Holds the lock on the checkout while its files change.</param>
+    public OrgCodeListController(
+        IOrgCodeListService orgCodeListService,
+        ILogger<OrgCodeListController> logger,
+        IRepoCheckout checkout
+    )
     {
         _orgCodeListService = orgCodeListService;
         _logger = logger;
+        _checkout = checkout;
     }
 
     /// <summary>
@@ -124,9 +133,12 @@ public class OrgCodeListController : ControllerBase
         cancellationToken.ThrowIfCancellationRequested();
         string developer = AuthenticationHelper.GetDeveloperUserName(HttpContext);
 
+        await using IRepoEdit<IContentFiles> edit = await _checkout.Edit<IContentFiles>(
+            AltinnRepoEditingContext.FromOrgRepoDeveloper(org, RepositoryNames.Content(org), developer),
+            cancellationToken
+        );
         List<OptionListData> codeLists = await _orgCodeListService.CreateCodeList(
-            org,
-            developer,
+            edit.Files,
             codeListId,
             codeList,
             cancellationToken
@@ -157,9 +169,12 @@ public class OrgCodeListController : ControllerBase
         cancellationToken.ThrowIfCancellationRequested();
         string developer = AuthenticationHelper.GetDeveloperUserName(HttpContext);
 
+        await using IRepoEdit<IContentFiles> edit = await _checkout.Edit<IContentFiles>(
+            AltinnRepoEditingContext.FromOrgRepoDeveloper(org, RepositoryNames.Content(org), developer),
+            cancellationToken
+        );
         List<OptionListData> codeLists = await _orgCodeListService.UpdateCodeList(
-            org,
-            developer,
+            edit.Files,
             codeListId,
             codeList,
             cancellationToken
@@ -175,7 +190,7 @@ public class OrgCodeListController : ControllerBase
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
-    public ActionResult UpdateCodeListId(
+    public async Task<ActionResult> UpdateCodeListId(
         string org,
         [FromRoute] string codeListId,
         [FromBody] string newCodeListId,
@@ -187,7 +202,11 @@ public class OrgCodeListController : ControllerBase
 
         try
         {
-            _orgCodeListService.UpdateCodeListId(org, developer, codeListId, newCodeListId);
+            await using IRepoEdit<IContentFiles> edit = await _checkout.Edit<IContentFiles>(
+                AltinnRepoEditingContext.FromOrgRepoDeveloper(org, RepositoryNames.Content(org), developer),
+                cancellationToken
+            );
+            _orgCodeListService.UpdateCodeListId(edit.Files, codeListId, newCodeListId);
             return Ok();
         }
         catch (NotFoundException ex)
@@ -219,9 +238,12 @@ public class OrgCodeListController : ControllerBase
 
         try
         {
+            await using IRepoEdit<IContentFiles> edit = await _checkout.Edit<IContentFiles>(
+                AltinnRepoEditingContext.FromOrgRepoDeveloper(org, RepositoryNames.Content(org), developer),
+                cancellationToken
+            );
             List<OptionListData> codeLists = await _orgCodeListService.UploadCodeList(
-                org,
-                developer,
+                edit.Files,
                 file,
                 cancellationToken
             );
@@ -252,6 +274,10 @@ public class OrgCodeListController : ControllerBase
         cancellationToken.ThrowIfCancellationRequested();
         string developer = AuthenticationHelper.GetDeveloperUserName(HttpContext);
 
+        await using IRepoEdit<IContentFiles> edit = await _checkout.Edit<IContentFiles>(
+            AltinnRepoEditingContext.FromOrgRepoDeveloper(org, RepositoryNames.Content(org), developer),
+            cancellationToken
+        );
         bool codeListExists = await _orgCodeListService.CodeListExists(org, developer, codeListId, cancellationToken);
         if (!codeListExists)
         {
@@ -259,8 +285,7 @@ public class OrgCodeListController : ControllerBase
         }
 
         List<OptionListData> codeLists = await _orgCodeListService.DeleteCodeList(
-            org,
-            developer,
+            edit.Files,
             codeListId,
             cancellationToken
         );

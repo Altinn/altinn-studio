@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
 using System.IO;
@@ -38,7 +38,7 @@ public class OrgCodeListService : IOrgCodeListService
     /// <summary>
     /// Constructor
     /// </summary>
-    /// <param name="altinnGitRepositoryFactory">IAltinnGitRepository</param>
+    /// <param name="altinnGitRepositoryFactory">Opens the files of checkouts to read.</param>
     /// <param name="sharedContentClient">the shared content client</param>
     public OrgCodeListService(
         IAltinnGitRepositoryFactory altinnGitRepositoryFactory,
@@ -90,47 +90,41 @@ public class OrgCodeListService : IOrgCodeListService
 
     /// <inheritdoc />
     public async Task<List<OptionListData>> CreateCodeList(
-        string org,
-        string developer,
+        IContentFiles files,
         string codeListId,
         List<Option> codeList,
         CancellationToken cancellationToken = default
     )
     {
         cancellationToken.ThrowIfCancellationRequested();
-        string repo = RepositoryNames.Content(org);
-        AltinnOrgGitRepository altinnOrgGitRepository = _altinnGitRepositoryFactory.GetAltinnOrgGitRepository(
-            org,
-            repo,
-            developer
+
+        await files.CreateCodeList(codeListId, codeList, cancellationToken);
+
+        List<OptionListData> codeLists = await GetCodeLists(
+            files.EditingContext.Org,
+            files.EditingContext.Developer,
+            cancellationToken
         );
-
-        await altinnOrgGitRepository.CreateCodeList(codeListId, codeList, cancellationToken);
-
-        List<OptionListData> codeLists = await GetCodeLists(org, developer, cancellationToken);
         return codeLists;
     }
 
     /// <inheritdoc />
     public async Task<List<OptionListData>> UpdateCodeList(
-        string org,
-        string developer,
+        IContentFiles files,
         string codeListId,
         List<Option> codeList,
         CancellationToken cancellationToken = default
     )
     {
         cancellationToken.ThrowIfCancellationRequested();
-        string repo = RepositoryNames.Content(org);
-        AltinnOrgGitRepository altinnOrgGitRepository = _altinnGitRepositoryFactory.GetAltinnOrgGitRepository(
-            org,
-            repo,
-            developer
+
+        await files.UpdateCodeList(codeListId, codeList, cancellationToken);
+
+        List<OptionListData> codeLists = await GetCodeLists(
+            files.EditingContext.Org,
+            files.EditingContext.Developer,
+            cancellationToken
         );
-
-        await altinnOrgGitRepository.UpdateCodeList(codeListId, codeList, cancellationToken);
-
-        List<OptionListData> codeLists = await GetCodeLists(org, developer, cancellationToken);
         return codeLists;
     }
 
@@ -156,14 +150,12 @@ public class OrgCodeListService : IOrgCodeListService
 
     /// <inheritdoc />
     public async Task<List<OptionListData>> UploadCodeList(
-        string org,
-        string developer,
+        IContentFiles files,
         IFormFile payload,
         CancellationToken cancellationToken = default
     )
     {
         cancellationToken.ThrowIfCancellationRequested();
-        string repo = RepositoryNames.Content(org);
         string codeListId = Path.GetFileNameWithoutExtension(payload.FileName);
 
         List<Option>? deserializedCodeList = await JsonSerializer.DeserializeAsync<List<Option>>(
@@ -182,36 +174,32 @@ public class OrgCodeListService : IOrgCodeListService
             );
         }
 
-        AltinnOrgGitRepository altinnOrgGitRepository = _altinnGitRepositoryFactory.GetAltinnOrgGitRepository(
-            org,
-            repo,
-            developer
-        );
-        await altinnOrgGitRepository.CreateCodeList(codeListId, deserializedCodeList, cancellationToken);
+        await files.CreateCodeList(codeListId, deserializedCodeList, cancellationToken);
 
-        List<OptionListData> codeLists = await GetCodeLists(org, developer, cancellationToken);
+        List<OptionListData> codeLists = await GetCodeLists(
+            files.EditingContext.Org,
+            files.EditingContext.Developer,
+            cancellationToken
+        );
         return codeLists;
     }
 
     /// <inheritdoc />
     public async Task<List<OptionListData>> DeleteCodeList(
-        string org,
-        string developer,
+        IContentFiles files,
         string codeListId,
         CancellationToken cancellationToken = default
     )
     {
         cancellationToken.ThrowIfCancellationRequested();
-        string repo = RepositoryNames.Content(org);
-        AltinnOrgGitRepository altinnOrgGitRepository = _altinnGitRepositoryFactory.GetAltinnOrgGitRepository(
-            org,
-            repo,
-            developer
+
+        files.DeleteCodeList(codeListId, cancellationToken);
+
+        List<OptionListData> codeLists = await GetCodeLists(
+            files.EditingContext.Org,
+            files.EditingContext.Developer,
+            cancellationToken
         );
-
-        altinnOrgGitRepository.DeleteCodeList(codeListId, cancellationToken);
-
-        List<OptionListData> codeLists = await GetCodeLists(org, developer, cancellationToken);
         return codeLists;
     }
 
@@ -241,7 +229,7 @@ public class OrgCodeListService : IOrgCodeListService
     {
         cancellationToken.ThrowIfCancellationRequested();
         string repo = RepositoryNames.Content(org);
-        AltinnOrgGitRepository altinnOrgGitRepository = _altinnGitRepositoryFactory.GetAltinnOrgGitRepository(
+        IContentFilesReader altinnOrgGitRepository = _altinnGitRepositoryFactory.GetAltinnOrgGitRepository(
             org,
             repo,
             developer
@@ -252,16 +240,9 @@ public class OrgCodeListService : IOrgCodeListService
     }
 
     /// <inheritdoc />
-    public void UpdateCodeListId(string org, string developer, string codeListId, string newCodeListId)
+    public void UpdateCodeListId(IContentFiles files, string codeListId, string newCodeListId)
     {
-        string repo = RepositoryNames.Content(org);
-        AltinnOrgGitRepository altinnOrgGitRepository = _altinnGitRepositoryFactory.GetAltinnOrgGitRepository(
-            org,
-            repo,
-            developer
-        );
-
-        altinnOrgGitRepository.UpdateCodeListId(codeListId, newCodeListId);
+        files.UpdateCodeListId(codeListId, newCodeListId);
     }
 
     private async Task<List<Option>> GetCodeList(
@@ -273,7 +254,7 @@ public class OrgCodeListService : IOrgCodeListService
     {
         cancellationToken.ThrowIfCancellationRequested();
         string repo = RepositoryNames.Content(org);
-        AltinnOrgGitRepository altinnOrgGitRepository = _altinnGitRepositoryFactory.GetAltinnOrgGitRepository(
+        IContentFilesReader altinnOrgGitRepository = _altinnGitRepositoryFactory.GetAltinnOrgGitRepository(
             org,
             repo,
             developer

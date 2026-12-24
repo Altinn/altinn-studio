@@ -26,31 +26,26 @@ public class LayoutService(
         CancellationToken cancellationToken = default
     )
     {
-        AltinnAppGitRepository appRepository = altinnGitRepositoryFactory.GetAltinnAppGitRepository(
+        IAppFilesReader appRepository = altinnGitRepositoryFactory.GetAltinnAppGitRepository(
             editingContext.Org,
             editingContext.Repo,
             editingContext.Developer
         );
-        return await appRepository.GetLayoutSettings(layoutSetId, cancellationToken);
+        return await appRepository.GetLayoutSettingsOrDefault(layoutSetId, cancellationToken);
     }
 
-    public async Task CreatePage(AltinnRepoEditingContext editingContext, string layoutSetId, string pageId)
+    public async Task CreatePage(IAppFiles files, string layoutSetId, string pageId)
     {
-        AltinnAppGitRepository appRepository = altinnGitRepositoryFactory.GetAltinnAppGitRepository(
-            editingContext.Org,
-            editingContext.Repo,
-            editingContext.Developer
-        );
         // Validated before the existing page is rewritten, so a refused name leaves the set untouched.
-        appRepository.EnsureLayoutWriteIsAllowed(layoutSetId, pageId);
-        LayoutSettings layoutSettings = await appRepository.GetLayoutSettings(layoutSetId);
-        bool includeShowBackButton = !appVersionService.IsV9App(editingContext);
+        files.EnsureLayoutWriteIsAllowed(layoutSetId, pageId);
+        LayoutSettings layoutSettings = await files.GetLayoutSettingsOrDefault(layoutSetId);
+        bool includeShowBackButton = !appVersionService.IsV9App(files.EditingContext);
         if (layoutSettings.Pages is not PagesWithOrder pages)
         {
             throw new InvalidOperationException("Cannot add order page to layout using groups.");
         }
 
-        AltinnPageLayout pageLayout = new(appRepository.LayoutSchemaUrl);
+        AltinnPageLayout pageLayout = new(files.LayoutSchemaUrl);
         if (pages.Order.Count > 0)
         {
             pageLayout = pageLayout.WithNavigationButtons(includeShowBackButton);
@@ -58,44 +53,41 @@ public class LayoutService(
         if (pages.Order.Count == 1)
         {
             string layoutName = pages.Order.First();
-            JsonNode jsonNode = await appRepository.GetLayout(layoutSetId, layoutName);
+            JsonNode jsonNode = await files.GetLayout(layoutSetId, layoutName);
             AltinnPageLayout existingPage = new(jsonNode.AsObject());
             if (!existingPage.HasComponentOfType("NavigationButtons"))
             {
                 existingPage.WithNavigationButtons(includeShowBackButton);
-                await appRepository.SaveLayout(layoutSetId, layoutName, existingPage.Structure);
+                await files.SaveLayout(layoutSetId, layoutName, existingPage.Structure);
             }
         }
-        await appRepository.CreatePageLayoutFile(layoutSetId, pageId, pageLayout);
+        await files.CreatePageLayoutFile(layoutSetId, pageId, pageLayout);
 
         pages.Order.Add(pageId);
-        await appRepository.SaveLayoutSettings(layoutSetId, layoutSettings);
+        await files.SaveLayoutSettings(layoutSetId, layoutSettings);
 
-        LayoutSetConfig layoutSetConfig = await appDevelopmentService.GetLayoutSetConfig(editingContext, layoutSetId);
+        LayoutSetConfig layoutSetConfig = await appDevelopmentService.GetLayoutSetConfig(
+            files.EditingContext,
+            layoutSetId
+        );
         await mediatr.Publish(
             new LayoutPageAddedEvent
             {
-                EditingContext = editingContext,
+                Files = files,
                 LayoutName = pageId,
                 LayoutSetConfig = layoutSetConfig,
             }
         );
     }
 
-    public async Task DeletePage(AltinnRepoEditingContext editingContext, string layoutSetId, string pageId)
+    public async Task DeletePage(IAppFiles files, string layoutSetId, string pageId)
     {
-        AltinnAppGitRepository appRepository = altinnGitRepositoryFactory.GetAltinnAppGitRepository(
-            editingContext.Org,
-            editingContext.Repo,
-            editingContext.Developer
-        );
-
         // Published while the layout file is still there, since the cleanup of references reads it to find the
         // components on the page.
         await mediatr.Publish(
             new LayoutPageDeletedEvent
             {
-                EditingContext = editingContext,
+                Files = files,
                 LayoutName = pageId,
                 LayoutSetName = layoutSetId,
             }
@@ -103,12 +95,12 @@ public class LayoutService(
 
         // Settings.json can name a page without a layout file when the repository was edited outside Designer.
         // Removing the page from the settings is all there is left to do.
-        if (appRepository.LayoutFileExistsByExactName(layoutSetId, pageId))
+        if (files.LayoutFileExistsByExactName(layoutSetId, pageId))
         {
-            appRepository.DeleteLayout(layoutSetId, pageId);
+            files.DeleteLayout(layoutSetId, pageId);
         }
 
-        LayoutSettings layoutSettings = await appRepository.GetLayoutSettings(layoutSetId);
+        LayoutSettings layoutSettings = await files.GetLayoutSettingsOrDefault(layoutSetId);
         bool isPdfPage = false;
         if (layoutSettings.Pages is { } pages && pages.PdfLayoutName == pageId)
         {
@@ -134,33 +126,22 @@ public class LayoutService(
             groups.ForEach(group => group.Order.Remove(pageId));
             groups.RemoveAll(group => group.Order.Count == 0);
         }
-        await appRepository.SaveLayoutSettings(layoutSetId, layoutSettings);
+        await files.SaveLayoutSettings(layoutSetId, layoutSettings);
 
         if (lastPageName is not null)
         {
-            JsonNode lastLayout = await appRepository.GetLayout(layoutSetId, lastPageName);
+            JsonNode lastLayout = await files.GetLayout(layoutSetId, lastPageName);
             AltinnPageLayout lastPage = new(lastLayout.AsObject());
             lastPage.RemoveAllComponentsOfType("NavigationButtons");
-            await appRepository.SaveLayout(layoutSetId, lastPageName, lastPage.Structure);
+            await files.SaveLayout(layoutSetId, lastPageName, lastPage.Structure);
         }
     }
 
-    public async Task RenamePage(
-        AltinnRepoEditingContext editingContext,
-        string layoutSetId,
-        string pageId,
-        string newName
-    )
+    public async Task RenamePage(IAppFiles files, string layoutSetId, string pageId, string newName)
     {
-        AltinnAppGitRepository appRepository = altinnGitRepositoryFactory.GetAltinnAppGitRepository(
-            editingContext.Org,
-            editingContext.Repo,
-            editingContext.Developer
-        );
+        files.UpdateFormLayoutName(layoutSetId, pageId, newName);
 
-        appRepository.UpdateFormLayoutName(layoutSetId, pageId, newName);
-
-        LayoutSettings layoutSettings = await appRepository.GetLayoutSettings(layoutSetId);
+        LayoutSettings layoutSettings = await files.GetLayoutSettingsOrDefault(layoutSetId);
         switch (layoutSettings.Pages)
         {
             case PagesWithGroups pageWithGroups:
@@ -178,12 +159,12 @@ public class LayoutService(
                 throw new InvalidOperationException("Unsupported layout settings type.");
         }
 
-        await appRepository.SaveLayoutSettings(layoutSetId, layoutSettings);
+        await files.SaveLayoutSettings(layoutSetId, layoutSettings);
 
         await mediatr.Publish(
             new LayoutPageIdChangedEvent
             {
-                EditingContext = editingContext,
+                Files = files,
                 LayoutName = pageId,
                 NewLayoutName = newName,
                 LayoutSetName = layoutSetId,
@@ -201,15 +182,9 @@ public class LayoutService(
         order[index] = newName;
     }
 
-    public async Task UpdatePageOrder(AltinnRepoEditingContext editingContext, string layoutSetId, Pages pages)
+    public async Task UpdatePageOrder(IAppFiles files, string layoutSetId, Pages pages)
     {
-        AltinnAppGitRepository appRepository = altinnGitRepositoryFactory.GetAltinnAppGitRepository(
-            editingContext.Org,
-            editingContext.Repo,
-            editingContext.Developer
-        );
-
-        LayoutSettings layoutSettings = await appRepository.GetLayoutSettings(layoutSetId);
+        LayoutSettings layoutSettings = await files.GetLayoutSettingsOrDefault(layoutSetId);
         if (layoutSettings.Pages is not PagesWithOrder pagesWithOrder2)
         {
             throw new InvalidOperationException("Cannot update order in layout using groups.");
@@ -219,36 +194,27 @@ public class LayoutService(
             throw new InvalidOperationException("Cannot update order in layout using groups.");
         }
         pagesWithOrder2.Order = pagesWithOrder.Order;
-        await appRepository.SaveLayoutSettings(layoutSetId, layoutSettings);
+        await files.SaveLayoutSettings(layoutSetId, layoutSettings);
     }
 
     public async Task<bool> IsLayoutUsingPageGroups(AltinnRepoEditingContext editingContext, string layoutSetId)
     {
-        AltinnAppGitRepository appRepository = altinnGitRepositoryFactory.GetAltinnAppGitRepository(
+        IAppFilesReader appRepository = altinnGitRepositoryFactory.GetAltinnAppGitRepository(
             editingContext.Org,
             editingContext.Repo,
             editingContext.Developer
         );
-        LayoutSettings layoutSettings = await appRepository.GetLayoutSettings(layoutSetId);
+        LayoutSettings layoutSettings = await appRepository.GetLayoutSettingsOrDefault(layoutSetId);
         return layoutSettings.Pages is PagesWithGroups;
     }
 
-    public async Task UpdatePageGroups(
-        AltinnRepoEditingContext editingContext,
-        string layoutSetId,
-        PagesWithGroups pagesWithGroups
-    )
+    public async Task UpdatePageGroups(IAppFiles files, string layoutSetId, PagesWithGroups pagesWithGroups)
     {
-        ArgumentNullException.ThrowIfNull(editingContext);
+        ArgumentNullException.ThrowIfNull(files);
         ArgumentException.ThrowIfNullOrEmpty(layoutSetId);
         ArgumentNullException.ThrowIfNull(pagesWithGroups);
 
-        AltinnAppGitRepository appRepository = altinnGitRepositoryFactory.GetAltinnAppGitRepository(
-            editingContext.Org,
-            editingContext.Repo,
-            editingContext.Developer
-        );
-        LayoutSettings originalLayoutSettings = await appRepository.GetLayoutSettings(layoutSetId);
+        LayoutSettings originalLayoutSettings = await files.GetLayoutSettingsOrDefault(layoutSetId);
         if (originalLayoutSettings.Pages is not PagesWithGroups originalPagesWithGroups)
         {
             throw new InvalidOperationException("Cannot update page groups in layout using order.");
@@ -258,65 +224,62 @@ public class LayoutService(
         var deletedPages = originalOrder.Except(order).ToList();
         var createdPages = order.Except(originalOrder).ToList();
         // Validated before the first delete, so a refused name leaves the set untouched.
-        appRepository.EnsureLayoutWritesAreAllowed(layoutSetId, createdPages, deletedPages);
+        files.EnsureLayoutWritesAreAllowed(layoutSetId, createdPages, deletedPages);
         foreach (string pageId in deletedPages)
         {
             // Settings.json can list a page without a layout file when the repository was edited outside
             // Designer. Removing that page from the groups is all there is left to do.
-            if (appRepository.LayoutFileExistsByExactName(layoutSetId, pageId))
+            if (files.LayoutFileExistsByExactName(layoutSetId, pageId))
             {
-                appRepository.DeleteLayout(layoutSetId, pageId);
+                files.DeleteLayout(layoutSetId, pageId);
             }
             await mediatr.Publish(
                 new LayoutPageDeletedEvent
                 {
-                    EditingContext = editingContext,
+                    Files = files,
                     LayoutName = pageId,
                     LayoutSetName = layoutSetId,
                 }
             );
         }
-        LayoutSetConfig layoutSetConfig = await appDevelopmentService.GetLayoutSetConfig(editingContext, layoutSetId);
-        bool includeShowBackButton = !appVersionService.IsV9App(editingContext);
+        LayoutSetConfig layoutSetConfig = await appDevelopmentService.GetLayoutSetConfig(
+            files.EditingContext,
+            layoutSetId
+        );
+        bool includeShowBackButton = !appVersionService.IsV9App(files.EditingContext);
         foreach (string pageId in createdPages)
         {
             // A layout file can already exist for a page Settings.json does not list, for instance one whose
             // name in Settings.json differs only in case. Adding the page keeps the content of that file.
-            if (appRepository.LayoutFileExistsByExactName(layoutSetId, pageId))
+            if (files.LayoutFileExistsByExactName(layoutSetId, pageId))
             {
                 continue;
             }
-            AltinnPageLayout altinnPageLayout = new(appRepository.LayoutSchemaUrl);
+            AltinnPageLayout altinnPageLayout = new(files.LayoutSchemaUrl);
             if (originalOrder.Any())
             {
                 altinnPageLayout = altinnPageLayout.WithNavigationButtons(includeShowBackButton);
             }
-            await appRepository.CreatePageLayoutFile(layoutSetId, pageId, altinnPageLayout);
+            await files.CreatePageLayoutFile(layoutSetId, pageId, altinnPageLayout);
             await mediatr.Publish(
                 new LayoutPageAddedEvent
                 {
-                    EditingContext = editingContext,
+                    Files = files,
                     LayoutName = pageId,
                     LayoutSetConfig = layoutSetConfig,
                 }
             );
         }
         originalLayoutSettings.Pages = pagesWithGroups;
-        await appRepository.SaveLayoutSettings(layoutSetId, originalLayoutSettings);
+        await files.SaveLayoutSettings(layoutSetId, originalLayoutSettings);
     }
 
     /// <exception cref="InvalidOperationException">
     /// Thrown when layout already uses page groups
     /// </exception>
-    public async Task ConvertPagesToPageGroups(AltinnRepoEditingContext editingContext, string layoutSetId)
+    public async Task ConvertPagesToPageGroups(IAppFiles files, string layoutSetId)
     {
-        AltinnAppGitRepository appRepository = altinnGitRepositoryFactory.GetAltinnAppGitRepository(
-            editingContext.Org,
-            editingContext.Repo,
-            editingContext.Developer
-        );
-
-        LayoutSettings layoutSettings = await appRepository.GetLayoutSettings(layoutSetId);
+        LayoutSettings layoutSettings = await files.GetLayoutSettingsOrDefault(layoutSetId);
         if (layoutSettings.Pages is not PagesWithOrder pages)
         {
             throw new InvalidOperationException("Cannot convert layout to use page groups. Layout does not use order.");
@@ -326,7 +289,7 @@ public class LayoutService(
         Group group = new() { Order = pageOrder, Name = pageOrder.Count > 1 ? "Gruppe 1" : null };
         pagesWithGroups.Groups = [group];
         layoutSettings.Pages = pagesWithGroups;
-        await appRepository.SaveLayoutSettings(layoutSetId, layoutSettings);
+        await files.SaveLayoutSettings(layoutSetId, layoutSettings);
     }
 
     /// <exception cref="InvalidOperationException">
@@ -335,14 +298,9 @@ public class LayoutService(
     /// <exception cref="InvalidOperationException">
     /// Thrown if a group is in an invalid configuration
     /// </exception>
-    public async Task ConvertPageGroupsToPages(AltinnRepoEditingContext editingContext, string layoutSetId)
+    public async Task ConvertPageGroupsToPages(IAppFiles files, string layoutSetId)
     {
-        AltinnAppGitRepository appRepository = altinnGitRepositoryFactory.GetAltinnAppGitRepository(
-            editingContext.Org,
-            editingContext.Repo,
-            editingContext.Developer
-        );
-        LayoutSettings layoutSettings = await appRepository.GetLayoutSettings(layoutSetId);
+        LayoutSettings layoutSettings = await files.GetLayoutSettingsOrDefault(layoutSetId);
 
         if (layoutSettings.Pages is not PagesWithGroups pages)
         {
@@ -361,6 +319,6 @@ public class LayoutService(
             }
         }
         layoutSettings.Pages = pagesWithOrder;
-        await appRepository.SaveLayoutSettings(layoutSetId, layoutSettings);
+        await files.SaveLayoutSettings(layoutSetId, layoutSettings);
     }
 }

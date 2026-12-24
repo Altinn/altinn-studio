@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
@@ -14,10 +14,12 @@ using Altinn.Studio.Designer.Clients.Interfaces;
 using Altinn.Studio.Designer.Configuration;
 using Altinn.Studio.Designer.Enums;
 using Altinn.Studio.Designer.Helpers;
+using Altinn.Studio.Designer.Infrastructure.GitRepository;
 using Altinn.Studio.Designer.ModelBinding.Constants;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.RepositoryClient.Model;
 using Altinn.Studio.Designer.Services.Interfaces;
+using Altinn.Studio.Designer.Services.Interfaces.Checkouts;
 using Altinn.Studio.Designer.TypedHttpClients.ResourceRegistryOptions;
 using Altinn.Studio.PolicyAdmin;
 using Altinn.Studio.PolicyAdmin.Models;
@@ -42,8 +44,9 @@ public class ResourceAdminController : ControllerBase
     private readonly IOrgService _orgService;
     private readonly IResourceRegistry _resourceRegistry;
     private readonly IResourceEnvironmentsService _resourceEnvironmentsService;
-    private readonly ISourceControl _sourceControl;
+    private readonly IFolderHistoryReader _folderHistoryReader;
     private readonly ILogger<ResourceAdminController> _logger;
+    private readonly IRepoCheckout _checkout;
 
     /// <summary>
     /// Limits how many policies are fetched from the resource registry at the same time.
@@ -60,8 +63,9 @@ public class ResourceAdminController : ControllerBase
         IResourceRegistry resourceRegistry,
         IResourceEnvironmentsService resourceEnvironmentsService,
         IEnvironmentsService environmentsService,
-        ISourceControl sourceControl,
-        ILogger<ResourceAdminController> logger
+        IFolderHistoryReader folderHistoryReader,
+        ILogger<ResourceAdminController> logger,
+        IRepoCheckout checkout
     )
     {
         _giteaClient = giteaClient;
@@ -72,8 +76,9 @@ public class ResourceAdminController : ControllerBase
         _orgService = orgService;
         _resourceRegistry = resourceRegistry;
         _resourceEnvironmentsService = resourceEnvironmentsService;
-        _sourceControl = sourceControl;
+        _folderHistoryReader = folderHistoryReader;
         _logger = logger;
+        _checkout = checkout;
     }
 
     [HttpPost]
@@ -590,7 +595,7 @@ public class ResourceAdminController : ControllerBase
             repository,
             AuthenticationHelper.GetDeveloperUserName(HttpContext)
         );
-        Dictionary<string, FolderHistory> historyByFolder = _sourceControl.GetTopLevelFolderHistory(
+        Dictionary<string, FolderHistory> historyByFolder = _folderHistoryReader.ReadTopLevelFolders(
             editingContext,
             cancellationToken
         );
@@ -694,12 +699,18 @@ public class ResourceAdminController : ControllerBase
     )
     {
         resource.HasCompetentAuthority = await GetCompetentAuthorityFromOrg(org);
-        return _repository.UpdateServiceResource(org, id, resource);
+        await using IRepoEdit<IResourceFiles> edit = await Edit(org, cancellationToken);
+        return await _repository.UpdateServiceResource(edit.Files, id, resource);
     }
 
     [HttpPost]
     [Route("designer/api/{org}/resources/addexistingresource/{resourceId}/{env}")]
-    public async Task<ActionResult> AddExistingResource(string org, string resourceId, string env)
+    public async Task<ActionResult> AddExistingResource(
+        string org,
+        string resourceId,
+        string env,
+        CancellationToken cancellationToken = default
+    )
     {
         string repository = RepositoryNames.Resources(org);
         List<ServiceResource> allResources = await _resourceRegistry.GetServiceResourceList(
@@ -713,24 +724,30 @@ public class ResourceAdminController : ControllerBase
             return new StatusCodeResult(404);
         }
         resource.HasCompetentAuthority = await GetCompetentAuthorityFromOrg(org);
-        StatusCodeResult statusCodeResult = _repository.AddServiceResource(org, resource);
+        XacmlPolicy policy = await _resourceRegistry.GetResourcePolicy(resourceId, env);
+        await using IRepoEdit<IResourceFiles> edit = await Edit(org, cancellationToken);
+        StatusCodeResult statusCodeResult = await _repository.AddServiceResource(edit.Files, resource);
         if (statusCodeResult.StatusCode != (int)HttpStatusCode.Created)
         {
             return statusCodeResult;
         }
 
-        XacmlPolicy policy = await _resourceRegistry.GetResourcePolicy(resourceId, env);
         string resourceFileStructureName = ResourceAdminHelper.GetResourceFileStructureName(resourceId);
-        await _repository.SavePolicy(org, repository, resourceFileStructureName, policy);
+        await _repository.SavePolicy(edit.Files, resourceFileStructureName, policy);
         return Ok(resource);
     }
 
     [HttpPost]
     [Route("designer/api/{org}/resources/addresource")]
-    public async Task<StatusCodeResult> AddResource(string org, [FromBody] ServiceResource resource)
+    public async Task<StatusCodeResult> AddResource(
+        string org,
+        [FromBody] ServiceResource resource,
+        CancellationToken cancellationToken = default
+    )
     {
         resource.HasCompetentAuthority = await GetCompetentAuthorityFromOrg(org);
-        return _repository.AddServiceResource(org, resource);
+        await using IRepoEdit<IResourceFiles> edit = await Edit(org, cancellationToken);
+        return await _repository.AddServiceResource(edit.Files, resource);
     }
 
     [HttpGet]
@@ -1135,8 +1152,13 @@ public class ResourceAdminController : ControllerBase
         return new ResourceVersionInfo() { Environment = env, Version = version };
     }
 
-    private string GetRepositoryName(string org)
-    {
-        return string.Format("{0}-resources", org);
-    }
+    private Task<IRepoEdit<IResourceFiles>> Edit(string org, CancellationToken cancellationToken) =>
+        _checkout.Edit<IResourceFiles>(
+            AltinnRepoEditingContext.FromOrgRepoDeveloper(
+                org,
+                RepositoryNames.Resources(org),
+                AuthenticationHelper.GetDeveloperUserName(HttpContext)
+            ),
+            cancellationToken
+        );
 }

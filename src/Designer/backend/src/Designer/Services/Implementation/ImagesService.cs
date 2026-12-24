@@ -4,6 +4,7 @@ using System.IO;
 using System.Threading.Tasks;
 using Altinn.Studio.Designer.Exceptions.AppDevelopment;
 using Altinn.Studio.Designer.Helpers;
+using Altinn.Studio.Designer.Infrastructure.GitRepository;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Services.Interfaces;
 
@@ -16,7 +17,7 @@ public class ImagesService : IImagesService
     /// <summary>
     /// Constructor
     /// </summary>
-    /// <param name="altinnGitRepositoryFactory">IAltinnGitRepository</param>
+    /// <param name="altinnGitRepositoryFactory">Opens the files of checkouts to read.</param>
     public ImagesService(IAltinnGitRepositoryFactory altinnGitRepositoryFactory)
     {
         _altinnGitRepositoryFactory = altinnGitRepositoryFactory;
@@ -32,39 +33,24 @@ public class ImagesService : IImagesService
         return altinnAppGitRepository.GetAllImageFileNames();
     }
 
-    public async Task UploadImage(
-        AltinnRepoEditingContext altinnRepoEditingContext,
-        string imageName,
-        Stream imageStream,
-        bool overrideExisting
-    )
+    public async Task UploadImage(IAppFiles files, string imageName, Stream imageStream, bool overrideExisting)
     {
         if (!Guard.IsSafePathSegment(imageName))
         {
             throw new System.ArgumentException("An image name must be a single file name.", nameof(imageName));
         }
-        var altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
-            altinnRepoEditingContext.Org,
-            altinnRepoEditingContext.Repo,
-            altinnRepoEditingContext.Developer
-        );
-        bool imageExists = altinnAppGitRepository.DoesImageExist(imageName);
+        bool imageExists = files.DoesImageExist(imageName);
         if (imageExists && !overrideExisting)
         {
             throw new ConflictingFileNameException("An image with this name already exists.");
         }
         using MemoryStream imageMemoryStream = new MemoryStream();
         imageStream.CopyTo(imageMemoryStream);
-        await altinnAppGitRepository.SaveImageAsMemoryStream(imageMemoryStream, imageName);
+        await files.SaveImageAsMemoryStream(imageMemoryStream, imageName);
     }
 
-    public async Task DeleteImage(AltinnRepoEditingContext altinnRepoEditingContext, string imageFilePath)
+    public async Task DeleteImage(IAppFiles files, string imageFilePath)
     {
-        var altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
-            altinnRepoEditingContext.Org,
-            altinnRepoEditingContext.Repo,
-            altinnRepoEditingContext.Developer
-        );
-        await altinnAppGitRepository.DeleteImageByImageFilePath(imageFilePath);
+        await files.DeleteImageByImageFilePath(imageFilePath);
     }
 }

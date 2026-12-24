@@ -3,6 +3,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Studio.Designer.Configuration;
+using Altinn.Studio.Designer.Infrastructure.GitRepository;
 using Altinn.Studio.Designer.Models.App;
 
 namespace Altinn.Studio.Designer.Services.Interfaces;
@@ -22,10 +23,9 @@ public interface IApplicationMetadataService
     /// <summary>
     /// Sets the content of config.json file, which is the editable parts of application metadata in Altinn Studio
     /// </summary>
-    /// <param name="org">Organization</param>
-    /// <param name="app">Application</param>
+    /// <param name="files">The files to change.</param>
     /// <param name="serviceConfiguration">ServiceConfiguration</param>
-    public Task UpdateAppMetadataConfigAsync(string org, string app, ServiceConfiguration serviceConfiguration);
+    public Task UpdateAppMetadataConfigAsync(IAppFiles files, ServiceConfiguration serviceConfiguration);
 
     /// <summary>
     /// Registers the metadata of an app at a certain commitId in Storage
@@ -78,19 +78,17 @@ public interface IApplicationMetadataService
     /// <summary>
     /// Updates app title in application metadata
     /// </summary>
-    /// <param name="org">Unique identifier of the organization responsible for the app.</param>
-    /// <param name="app">Application identifier which is unique within an organization.</param>
+    /// <param name="files">The files to change.</param>
     /// <param name="languageId"> the language id</param>
     /// <param name="title"> new application title </param>
-    public Task UpdateAppTitleInAppMetadata(string org, string app, string languageId, string title);
+    public Task UpdateAppTitleInAppMetadata(IAppFiles files, string languageId, string title);
 
     /// <summary>
     /// Updates application metadata
     /// </summary>
-    /// <param name="org">Unique identifier of the organization responsible for the app.</param>
-    /// <param name="app">Application identifier which is unique within an organization.</param>
+    /// <param name="files">The files to change.</param>
     /// <param name="applicationMetadata">The application metadata to be updated</param>
-    public Task UpdateApplicationMetaDataLocally(string org, string app, ApplicationMetadata applicationMetadata);
+    public Task UpdateApplicationMetaDataLocally(IAppFiles files, ApplicationMetadata applicationMetadata);
 
     /// <summary>
     /// Returns the application metadata for an application.
@@ -111,41 +109,36 @@ public interface IApplicationMetadataService
     /// <summary>
     /// Adds a data type for an attachment component. File scanning is enabled unless the payload sets <c>enableFileScan</c>.
     /// </summary>
-    /// <param name="org">Unique identifier of the organization responsible for the app.</param>
-    /// <param name="app">Application identifier which is unique within an organization.</param>
+    /// <param name="files">The files to change.</param>
     /// <param name="applicationMetadata">the application metadata to be updated</param>
-    public Task AddMetadataForAttachment(string org, string app, string applicationMetadata);
+    public Task AddMetadataForAttachment(IAppFiles files, string applicationMetadata);
 
     /// <summary>
     /// update metadata for attachment
     /// </summary>
-    /// <param name="org">Unique identifier of the organization responsible for the app.</param>
-    /// <param name="app">Application identifier which is unique within an organization.</param>
+    /// <param name="files">The files to change.</param>
     /// <param name="applicationMetadata">the application metadata to be updated</param>
-    public Task UpdateMetadataForAttachment(string org, string app, string applicationMetadata);
+    public Task UpdateMetadataForAttachment(IAppFiles files, string applicationMetadata);
 
     /// <summary>
     /// Delete metadata for attachment component
     /// </summary>
-    /// <param name="org">Unique identifier of the organization responsible for the app.</param>
-    /// <param name="app">Application identifier which is unique within an organization.</param>
+    /// <param name="files">The files to change.</param>
     /// <param name="id">the id of the attachment component</param>
     /// <returns></returns>
-    public Task<bool> DeleteMetadataForAttachment(string org, string app, string id);
+    public Task<bool> DeleteMetadataForAttachment(IAppFiles files, string id);
 
     /// <summary>
     /// Creates the application metadata file
     /// </summary>
-    /// <param name="org">Unique identifier of the organization responsible for the app.</param>
-    /// <param name="app">Application identifier which is unique within an organization., e.g. "app-name-with-spaces".</param>
+    /// <param name="files">The files to change.</param>
     /// <param name="appTitle">The application title in default language (nb), e.g. "App name with spaces"</param>
-    public Task CreateApplicationMetadata(string org, string app, string appTitle);
+    public Task CreateApplicationMetadata(IAppFiles files, string appTitle);
 
     /// <summary>
     /// Sets the core properties of existing application metadata including organization, application ID, title, and audit fields.
     /// </summary>
-    /// <param name="org">Unique identifier of the organization responsible for the app.</param>
-    /// <param name="app">Application identifier which is unique within an organization.</param>
+    /// <param name="files">The files to change.</param>
     /// <param name="appTitle">The application title in default language (nb).</param>
-    public Task SetCoreProperties(string org, string app, string appTitle);
+    public Task SetCoreProperties(IAppFiles files, string appTitle);
 }
