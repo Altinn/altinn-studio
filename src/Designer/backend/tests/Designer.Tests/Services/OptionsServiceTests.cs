@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using Altinn.Studio.Designer.Exceptions.AppDevelopment;
 using Altinn.Studio.Designer.Factories;
 using Altinn.Studio.Designer.Helpers;
+using Altinn.Studio.Designer.Infrastructure.GitRepository;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Models.Dto;
 using Altinn.Studio.Designer.Services.Implementation;
@@ -139,9 +140,7 @@ public class OptionsServiceTests : IDisposable
         // Act
         var optionsService = GetOptionsServiceForTest();
         var updatedOptions = await optionsService.CreateOrOverwriteOptionsList(
-            Org,
-            targetRepository,
-            Developer,
+            TestFiles.Open<IAppFiles>(Org, targetRepository, Developer),
             OptionListId,
             newOptions
         );
@@ -176,9 +175,7 @@ public class OptionsServiceTests : IDisposable
         // Act
         var optionsService = GetOptionsServiceForTest();
         var updatedOptions = await optionsService.CreateOrOverwriteOptionsList(
-            Org,
-            targetRepository,
-            Developer,
+            TestFiles.Open<IAppFiles>(Org, targetRepository, Developer),
             ExistingOptionListId,
             newOptions
         );
@@ -206,7 +203,7 @@ public class OptionsServiceTests : IDisposable
 
         // Act
         var optionsService = GetOptionsServiceForTest();
-        optionsService.DeleteOptionsList(Org, targetRepository, Developer, OptionListId);
+        optionsService.DeleteOptionsList(TestFiles.Open<IAppFiles>(Org, targetRepository, Developer), OptionListId);
 
         // Assert
         Assert.True(true); // No exception thrown
@@ -226,7 +223,7 @@ public class OptionsServiceTests : IDisposable
         // Act and assert
         Assert.Throws<NotFoundException>(() =>
         {
-            optionsService.DeleteOptionsList(Org, targetRepository, Developer, OptionListId);
+            optionsService.DeleteOptionsList(TestFiles.Open<IAppFiles>(Org, targetRepository, Developer), OptionListId);
         });
     }
 
@@ -331,9 +328,7 @@ public class OptionsServiceTests : IDisposable
         var optionsService = GetOptionsServiceForTest();
         (List<OptionListData> optionListDataList, Dictionary<string, TextResource> textResources) =
             await optionsService.ImportOptionListFromOrg(
-                TargetOrgName,
-                targetAppRepository,
-                Developer,
+                TestFiles.Open<IAppFiles>(TargetOrgName, targetAppRepository, Developer),
                 OptionListId,
                 OverrideExistingTextResources
             );
@@ -396,9 +391,7 @@ public class OptionsServiceTests : IDisposable
         await Assert.ThrowsAsync<ConflictingFileNameException>(async () =>
         {
             await optionsService.ImportOptionListFromOrg(
-                TargetOrgName,
-                targetAppRepository,
-                Developer,
+                TestFiles.Open<IAppFiles>(TargetOrgName, targetAppRepository, Developer),
                 OptionListId,
                 OverrideExistingTextResources
             );

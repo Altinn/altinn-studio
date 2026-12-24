@@ -54,7 +54,7 @@ public class ApplicationMetadataService : IApplicationMetadataService
     /// </summary>
     /// <param name="logger">ILogger of type ApplicationMetadataService</param>
     /// <param name="storageAppMetadataClient">IAltinnStorageAppMetadataClient</param>
-    /// <param name="altinnGitRepositoryFactory">IAltinnGitRepository</param>
+    /// <param name="altinnGitRepositoryFactory">Opens the files of checkouts to read.</param>
     /// <param name="httpContextAccessor">The http context accessor</param>
     /// <param name="giteaClient">The gitea client</param>
     /// <param name="appVersionService">The app version service</param>
@@ -76,9 +76,9 @@ public class ApplicationMetadataService : IApplicationMetadataService
     }
 
     /// <inheritdoc/>
-    public async Task UpdateAppTitleInAppMetadata(string org, string app, string languageId, string title)
+    public async Task UpdateAppTitleInAppMetadata(IAppFiles files, string languageId, string title)
     {
-        ApplicationMetadata appMetadata = await GetApplicationMetadataFromRepository(org, app);
+        ApplicationMetadata appMetadata = await files.GetApplicationMetadata();
 
         Dictionary<string, string> titles = appMetadata.Title;
         if (titles.ContainsKey(languageId))
@@ -92,26 +92,21 @@ public class ApplicationMetadataService : IApplicationMetadataService
 
         appMetadata.Title = titles;
 
-        await UpdateApplicationMetaDataLocally(org, app, appMetadata);
+        await UpdateApplicationMetaDataLocally(files, appMetadata);
     }
 
     /// <inheritdoc/>
-    public async Task UpdateApplicationMetaDataLocally(string org, string app, ApplicationMetadata applicationMetadata)
+    public async Task UpdateApplicationMetaDataLocally(IAppFiles files, ApplicationMetadata applicationMetadata)
     {
         string developer = AuthenticationHelper.GetDeveloperUserName(_httpContextAccessor.HttpContext);
-        AltinnAppGitRepository altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
-            org,
-            app,
-            developer
-        );
-        await altinnAppGitRepository.SaveApplicationMetadata(applicationMetadata);
+        await files.SaveApplicationMetadata(applicationMetadata);
     }
 
     /// <inheritdic />
     public async Task<ServiceConfiguration> GetAppMetadataConfigAsync(string org, string app)
     {
         string developer = AuthenticationHelper.GetDeveloperUserName(_httpContextAccessor.HttpContext);
-        AltinnAppGitRepository altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
+        IAppFilesReader altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
             org,
             app,
             developer
@@ -129,28 +124,26 @@ public class ApplicationMetadataService : IApplicationMetadataService
     }
 
     /// <inheritdic />
-    public async Task UpdateAppMetadataConfigAsync(string org, string app, ServiceConfiguration serviceConfiguration)
+    public async Task UpdateAppMetadataConfigAsync(IAppFiles files, ServiceConfiguration serviceConfiguration)
     {
         string developer = AuthenticationHelper.GetDeveloperUserName(_httpContextAccessor.HttpContext);
-        AltinnAppGitRepository altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
-            org,
-            app,
-            developer
-        );
-        await altinnAppGitRepository.SaveAppMetadataConfig(serviceConfiguration);
+        await files.SaveAppMetadataConfig(serviceConfiguration);
     }
 
     /// <summary>
     /// Creates the application metadata file
     /// </summary>
-    /// <param name="org">Unique identifier of the organization responsible for the app.</param>
-    /// <param name="app">Application identifier which is unique within an organization., e.g. "app-name-with-spaces".</param>
+    /// <param name="files">The files to change.</param>
     /// <param name="appTitle">The application title in default language (nb), e.g. "App name with spaces"</param>
-    public async Task CreateApplicationMetadata(string org, string app, string appTitle)
+    public async Task CreateApplicationMetadata(IAppFiles files, string appTitle)
     {
         string developer = AuthenticationHelper.GetDeveloperUserName(_httpContextAccessor.HttpContext);
-        AltinnRepoEditingContext editingContext = AltinnRepoEditingContext.FromOrgRepoDeveloper(org, app, developer);
-        string id = ApplicationHelper.GetFormattedApplicationId(org, app);
+        AltinnRepoEditingContext editingContext = AltinnRepoEditingContext.FromOrgRepoDeveloper(
+            files.EditingContext.Org,
+            files.EditingContext.Repo,
+            developer
+        );
+        string id = ApplicationHelper.GetFormattedApplicationId(files.EditingContext.Org, files.EditingContext.Repo);
         DataType modelDataType = new()
         {
             Id = "model",
@@ -172,12 +165,12 @@ public class ApplicationMetadataService : IApplicationMetadataService
         {
             Id = id,
             VersionId = null,
-            Org = org,
+            Org = files.EditingContext.Org,
             Created = DateTime.UtcNow,
             CreatedBy = developer,
             LastChanged = DateTime.UtcNow,
             LastChangedBy = developer,
-            Title = new Dictionary<string, string> { { "nb", appTitle ?? app } },
+            Title = new Dictionary<string, string> { { "nb", appTitle ?? files.EditingContext.Repo } },
             DataTypes = new List<DataType>
             {
                 new()
@@ -190,36 +183,36 @@ public class ApplicationMetadataService : IApplicationMetadataService
             PartyTypesAllowed = new PartyTypesAllowed(),
         };
 
-        await UpdateApplicationMetaDataLocally(org, app, appMetadata);
+        await UpdateApplicationMetaDataLocally(files, appMetadata);
     }
 
     /// <inheritdoc/>
-    public async Task SetCoreProperties(string org, string app, string appTitle)
+    public async Task SetCoreProperties(IAppFiles files, string appTitle)
     {
         DateTime now = DateTime.UtcNow;
         string developer = AuthenticationHelper.GetDeveloperUserName(_httpContextAccessor.HttpContext);
 
-        var appMetadata = await GetApplicationMetadataFromRepository(org, app);
-        string id = ApplicationHelper.GetFormattedApplicationId(org, app);
+        var appMetadata = await files.GetApplicationMetadata();
+        string id = ApplicationHelper.GetFormattedApplicationId(files.EditingContext.Org, files.EditingContext.Repo);
 
-        appMetadata.Org = org;
+        appMetadata.Org = files.EditingContext.Org;
         appMetadata.Id = id;
-        appMetadata.Title = new Dictionary<string, string> { { "nb", appTitle ?? app } };
+        appMetadata.Title = new Dictionary<string, string> { { "nb", appTitle ?? files.EditingContext.Repo } };
         appMetadata.Created = now;
         appMetadata.CreatedBy = developer;
         appMetadata.LastChanged = now;
         appMetadata.LastChangedBy = developer;
-        await UpdateApplicationMetaDataLocally(org, app, appMetadata);
+        await UpdateApplicationMetaDataLocally(files, appMetadata);
     }
 
     /// <inheritdoc/>
-    public async Task AddMetadataForAttachment(string org, string app, string applicationMetadata)
+    public async Task AddMetadataForAttachment(IAppFiles files, string applicationMetadata)
     {
         DataType attachmentDataType = DeserializeNewAttachmentDataType(applicationMetadata);
-        ApplicationMetadata existingApplicationMetadata = await GetApplicationMetadataFromRepository(org, app);
+        ApplicationMetadata existingApplicationMetadata = await files.GetApplicationMetadata();
         existingApplicationMetadata.DataTypes.Add(attachmentDataType);
 
-        await UpdateApplicationMetaDataLocally(org, app, existingApplicationMetadata);
+        await UpdateApplicationMetaDataLocally(files, existingApplicationMetadata);
     }
 
     private static DataType DeserializeNewAttachmentDataType(string attachmentMetadataJson)
@@ -231,7 +224,7 @@ public class ApplicationMetadataService : IApplicationMetadataService
     }
 
     /// <inheritdoc/>
-    public async Task UpdateMetadataForAttachment(string org, string app, string applicationMetadata)
+    public async Task UpdateMetadataForAttachment(IAppFiles files, string applicationMetadata)
     {
         JObject attachmentMetadata = JObject.Parse(applicationMetadata);
         string attachmentId = attachmentMetadata.GetValue("id")?.Value<string>();
@@ -240,7 +233,7 @@ public class ApplicationMetadataService : IApplicationMetadataService
             throw new ArgumentException("Attachment metadata must contain an id.");
         }
 
-        ApplicationMetadata existingApplicationMetadata = await GetApplicationMetadataFromRepository(org, app);
+        ApplicationMetadata existingApplicationMetadata = await files.GetApplicationMetadata();
         DataType applicationForm =
             existingApplicationMetadata.DataTypes.FirstOrDefault(m => m.Id == attachmentId)
             ?? new DataType { EnableFileScan = GetEnableFileScanOrDefault(attachmentMetadata) };
@@ -262,9 +255,9 @@ public class ApplicationMetadataService : IApplicationMetadataService
         applicationForm.MinCount = attachmentMetadata.GetValue("minCount")?.Value<int?>() ?? 0;
         applicationForm.MaxSize = attachmentMetadata.GetValue("maxSize")?.Value<int?>();
 
-        await DeleteMetadataForAttachment(org, app, attachmentId);
+        await DeleteMetadataForAttachment(files, attachmentId);
         string metadataAsJson = JsonConvert.SerializeObject(applicationForm);
-        await AddMetadataForAttachment(org, app, metadataAsJson);
+        await AddMetadataForAttachment(files, metadataAsJson);
     }
 
     private static bool GetEnableFileScanOrDefault(JObject attachmentMetadata) =>
@@ -272,11 +265,11 @@ public class ApplicationMetadataService : IApplicationMetadataService
         ?? true;
 
     /// <inheritdoc/>
-    public async Task<bool> DeleteMetadataForAttachment(string org, string app, string id)
+    public async Task<bool> DeleteMetadataForAttachment(IAppFiles files, string id)
     {
         try
         {
-            ApplicationMetadata existingApplicationMetadata = await GetApplicationMetadataFromRepository(org, app);
+            ApplicationMetadata existingApplicationMetadata = await files.GetApplicationMetadata();
 
             if (existingApplicationMetadata.DataTypes != null)
             {
@@ -284,7 +277,7 @@ public class ApplicationMetadataService : IApplicationMetadataService
                 existingApplicationMetadata.DataTypes.Remove(removeForm);
             }
 
-            await UpdateApplicationMetaDataLocally(org, app, existingApplicationMetadata);
+            await UpdateApplicationMetaDataLocally(files, existingApplicationMetadata);
         }
         catch
         {
@@ -312,7 +305,7 @@ public class ApplicationMetadataService : IApplicationMetadataService
     public async Task<ApplicationMetadata> GetApplicationMetadataFromRepository(string org, string app)
     {
         string developer = AuthenticationHelper.GetDeveloperUserName(_httpContextAccessor.HttpContext);
-        AltinnAppGitRepository altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
+        IAppFilesReader altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
             org,
             app,
             developer
@@ -426,7 +419,7 @@ public class ApplicationMetadataService : IApplicationMetadataService
     public bool ApplicationMetadataExistsInRepository(string org, string app)
     {
         string developer = AuthenticationHelper.GetDeveloperUserName(_httpContextAccessor.HttpContext);
-        AltinnAppGitRepository altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
+        IAppFilesReader altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
             org,
             app,
             developer

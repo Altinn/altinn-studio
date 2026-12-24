@@ -17,6 +17,13 @@ internal sealed class LockService(IDistributedLockProvider lockProvider) : ILock
     ) => lockProvider.AcquireLockAsync($"org_wide_lock_{org.Org}".ToLowerInvariant(), timeout, cancellationToken);
 
     /// <inheritdoc/>
+    public ValueTask<IDistributedSynchronizationHandle> LockReleases(
+        AltinnRepoContext app,
+        TimeSpan timeout,
+        CancellationToken cancellationToken = default
+    ) => lockProvider.AcquireLockAsync($"releases_{app.Org}/{app.Repo}".ToLowerInvariant(), timeout, cancellationToken);
+
+    /// <inheritdoc/>
     public async ValueTask<IDistributedSynchronizationHandle> LockCheckout(
         AltinnRepoEditingContext repo,
         TimeSpan timeout,

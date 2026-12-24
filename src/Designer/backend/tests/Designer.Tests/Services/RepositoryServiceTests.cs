@@ -12,6 +12,7 @@ using Altinn.Studio.Designer.Clients.Interfaces;
 using Altinn.Studio.Designer.Configuration;
 using Altinn.Studio.Designer.Enums;
 using Altinn.Studio.Designer.Factories;
+using Altinn.Studio.Designer.Infrastructure.GitRepository;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Models.Checkouts;
 using Altinn.Studio.Designer.Repository.Models.AppScope;
@@ -520,6 +521,13 @@ public class RepositoryServiceTests
                 )
             )
             .ReturnsAsync(new ShareResult.Rejected("protected branch"));
+        checkout
+            .Setup(c => c.Edit<IAppFiles>(It.IsAny<AltinnRepoEditingContext>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(
+                (AltinnRepoEditingContext repo, CancellationToken _) => TestFiles.Edit(TestFiles.Open<IAppFiles>(repo))
+            );
+        string checkoutPath = TestDataHelper.GetTestDataRepositoryDirectory("ttd", repositoryName, "testUser");
+        Directory.CreateDirectory(checkoutPath);
         RepositoryService sut = GetServiceForTest("testUser", checkout.Object);
         try
         {
@@ -534,9 +542,7 @@ public class RepositoryServiceTests
         }
         finally
         {
-            TestDataHelper.DeleteDirectory(
-                TestDataHelper.GetTestDataRepositoryDirectory("ttd", repositoryName, "testUser")
-            );
+            TestDataHelper.DeleteDirectory(checkoutPath);
         }
 
         checkout.Verify(c => c.Delete(It.IsAny<AltinnRepoEditingContext>(), It.IsAny<CancellationToken>()), Times.Once);
@@ -557,7 +563,7 @@ public class RepositoryServiceTests
 
         Mock<ICustomTemplateService> customTemplateServiceMock = new();
         customTemplateServiceMock
-            .Setup(m => m.ApplyTemplateToRepository(templateOwner, templateId, org, repositoryName, developer))
+            .Setup(m => m.ApplyTemplateToRepository(templateOwner, templateId, FilesOf(org, repositoryName, developer)))
             .Returns(Task.CompletedTask);
 
         var repositoryService = GetServiceForTest(
@@ -583,7 +589,7 @@ public class RepositoryServiceTests
 
             // Assert
             customTemplateServiceMock.Verify(
-                m => m.ApplyTemplateToRepository(templateOwner, templateId, org, repositoryName, developer),
+                m => m.ApplyTemplateToRepository(templateOwner, templateId, FilesOf(org, repositoryName, developer)),
                 Times.Once
             );
         }
@@ -609,7 +615,11 @@ public class RepositoryServiceTests
         Mock<ICustomTemplateService> customTemplateServiceMock = new();
         customTemplateServiceMock
             .Setup(m =>
-                m.ApplyTemplateToRepository(It.IsAny<string>(), It.IsAny<string>(), org, repositoryName, developer)
+                m.ApplyTemplateToRepository(
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    FilesOf(org, repositoryName, developer)
+                )
             )
             .Returns(Task.CompletedTask);
 
@@ -638,26 +648,19 @@ public class RepositoryServiceTests
 
             // Assert
             customTemplateServiceMock.Verify(
-                m => m.ApplyTemplateToRepository("als", "template-1", org, repositoryName, developer),
+                m => m.ApplyTemplateToRepository("als", "template-1", FilesOf(org, repositoryName, developer)),
                 Times.Once
             );
             customTemplateServiceMock.Verify(
-                m => m.ApplyTemplateToRepository("als", "template-2", org, repositoryName, developer),
+                m => m.ApplyTemplateToRepository("als", "template-2", FilesOf(org, repositoryName, developer)),
                 Times.Once
             );
             customTemplateServiceMock.Verify(
-                m => m.ApplyTemplateToRepository("custom-org", "template-3", org, repositoryName, developer),
+                m => m.ApplyTemplateToRepository("custom-org", "template-3", FilesOf(org, repositoryName, developer)),
                 Times.Once
             );
             customTemplateServiceMock.Verify(
-                m =>
-                    m.ApplyTemplateToRepository(
-                        It.IsAny<string>(),
-                        It.IsAny<string>(),
-                        It.IsAny<string>(),
-                        It.IsAny<string>(),
-                        It.IsAny<string>()
-                    ),
+                m => m.ApplyTemplateToRepository(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IAppFiles>()),
                 Times.Exactly(3)
             );
         }
@@ -700,14 +703,7 @@ public class RepositoryServiceTests
 
             // Assert
             customTemplateServiceMock.Verify(
-                m =>
-                    m.ApplyTemplateToRepository(
-                        It.IsAny<string>(),
-                        It.IsAny<string>(),
-                        It.IsAny<string>(),
-                        It.IsAny<string>(),
-                        It.IsAny<string>()
-                    ),
+                m => m.ApplyTemplateToRepository(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IAppFiles>()),
                 Times.Never
             );
         }
@@ -783,6 +779,11 @@ public class RepositoryServiceTests
             Directory.Delete(gitFolder, true);
         }
     }
+
+    private static IAppFiles FilesOf(string org, string repo, string developer) =>
+        It.Is<IAppFiles>(files =>
+            files.EditingContext == AltinnRepoEditingContext.FromOrgRepoDeveloper(org, repo, developer)
+        );
 
     private static RepositoryService GetServiceForTest(
         string developer,
@@ -871,7 +872,6 @@ public class RepositoryServiceTests
             giteaClientMock,
             checkout,
             new Mock<ILogger<RepositoryService>>().Object,
-            altinnGitRepositoryFactory,
             applicationInformationService,
             textsService,
             resourceRegistryService,

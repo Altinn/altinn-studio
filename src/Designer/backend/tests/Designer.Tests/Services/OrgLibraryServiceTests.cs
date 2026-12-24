@@ -178,15 +178,11 @@ public class OrgLibraryServiceTests
 
         try
         {
-            Mock<IAltinnGitRepositoryFactory> mockFactory = new();
-            mockFactory
-                .Setup(f => f.GetAltinnGitRepository(org, "ttd-content", developer))
-                .Returns(new AltinnGitRepository(org, "ttd-content", developer, tempDir, repoPath));
-
-            OrgLibraryService service = Setup(overrideFactory: mockFactory);
+            AltinnOrgGitRepository files = new(org, "ttd-content", developer, tempDir, repoPath);
+            OrgLibraryService service = Setup();
 
             // Act
-            await service.UpdateFile(org, developer, fileMetadata);
+            await service.UpdateFile(files, fileMetadata);
 
             // Assert
             Assert.False(File.Exists(fullFilePath));
@@ -227,7 +223,7 @@ public class OrgLibraryServiceTests
                     ),
                     "base-sha",
                     expectedMessage,
-                    It.IsAny<Func<CancellationToken, Task>>(),
+                    It.IsAny<Func<IRepoFiles, CancellationToken, Task>>(),
                     It.IsAny<CancellationToken>()
                 ),
             Times.Once
@@ -236,13 +232,11 @@ public class OrgLibraryServiceTests
 
     private static OrgLibraryService Setup(
         Mock<IGiteaClient>? overrideGitea = null,
-        Mock<IAltinnGitRepositoryFactory>? overrideFactory = null,
         Mock<IOrgLibraryPublisher>? overridePublisher = null
     ) =>
         new(
             (overrideGitea ?? new()).Object,
             (overridePublisher ?? new()).Object,
-            (overrideFactory ?? new()).Object,
             new Mock<ISharedContentClient>().Object
         );
 }

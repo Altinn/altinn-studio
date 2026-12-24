@@ -1,10 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Studio.Designer.Events;
 using Altinn.Studio.Designer.Helpers;
+using Altinn.Studio.Designer.Infrastructure.GitRepository;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Services.Interfaces;
+using Altinn.Studio.Designer.Services.Interfaces.Checkouts;
 using LibGit2Sharp;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
@@ -29,36 +32,36 @@ namespace Altinn.Studio.Designer.Controllers;
 public class TextController : Controller
 {
     private readonly IWebHostEnvironment _hostingEnvironment;
-    private readonly IRepository _repository;
     private readonly IHttpContextAccessor _httpContextAccessor;
     private readonly ILogger _logger;
     private readonly ITextsService _textsService;
     private readonly IMediator _mediator;
+    private readonly IRepoCheckout _checkout;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="TextController"/> class.
     /// </summary>
     /// <param name="hostingEnvironment">The hosting environment service.</param>
-    /// <param name="repositoryService">The app repository service.</param>
     /// <param name="httpContextAccessor">The http context accessor.</param>
     /// <param name="logger">the log handler.</param>
     /// <param name="textsService">The texts service</param>
     /// <param name="mediator">the mediator.</param>
+    /// <param name="checkout">Holds the lock on the checkout while its files change.</param>
     public TextController(
         IWebHostEnvironment hostingEnvironment,
-        IRepository repositoryService,
         IHttpContextAccessor httpContextAccessor,
         ILogger<TextController> logger,
         ITextsService textsService,
-        IMediator mediator
+        IMediator mediator,
+        IRepoCheckout checkout
     )
     {
         _hostingEnvironment = hostingEnvironment;
-        _repository = repositoryService;
         _httpContextAccessor = httpContextAccessor;
         _logger = logger;
         _textsService = textsService;
         _mediator = mediator;
+        _checkout = checkout;
     }
 
     /// <summary>
@@ -106,6 +109,7 @@ public class TextController : Controller
     /// <param name="languageCode">The resource language id (for example <code>nb, en</code> )</param>
     /// <param name="org">Unique identifier of the organization responsible for the app.</param>
     /// <param name="app">Application identifier which is unique within an organization.</param>
+    /// <param name="cancellationToken">A <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
     /// <returns>A View with update status</returns>
     [HttpPost]
     [Route("language/{languageCode}")]
@@ -113,13 +117,18 @@ public class TextController : Controller
         [FromBody] TextResource jsonData,
         string languageCode,
         string org,
-        string app
+        string app,
+        CancellationToken cancellationToken = default
     )
     {
         try
         {
             string developer = AuthenticationHelper.GetDeveloperUserName(_httpContextAccessor.HttpContext);
-            await _textsService.SaveText(org, app, developer, jsonData, languageCode);
+            await using IRepoEdit<IAppFiles> edit = await _checkout.Edit<IAppFiles>(
+                AltinnRepoEditingContext.FromOrgRepoDeveloper(org, app, developer),
+                cancellationToken
+            );
+            await _textsService.SaveText(edit.Files, jsonData, languageCode);
             return Ok($"Text resource, resource.{languageCode}.json, was successfully saved.");
         }
         catch (ArgumentException e)
@@ -141,6 +150,7 @@ public class TextController : Controller
     /// <param name="app">Application identifier which is unique within an organization.</param>
     /// <param name="keysTexts">List of Key/Value pairs that should be updated or added if not present.</param>
     /// <param name="languageCode">The languageCode for the text resource file that is being edited.</param>
+    /// <param name="cancellationToken">A <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
     /// <remarks>Temporary method that should live until old text format is replaced by the new.</remarks>
     [HttpPut]
     [Route("language/{languageCode}")]
@@ -148,19 +158,18 @@ public class TextController : Controller
         string org,
         string app,
         [FromBody] Dictionary<string, string> keysTexts,
-        string languageCode
+        string languageCode,
+        CancellationToken cancellationToken = default
     )
     {
+        string developer = AuthenticationHelper.GetDeveloperUserName(_httpContextAccessor.HttpContext);
+        await using IRepoEdit<IAppFiles> edit = await _checkout.Edit<IAppFiles>(
+            AltinnRepoEditingContext.FromOrgRepoDeveloper(org, app, developer),
+            cancellationToken
+        );
         try
         {
-            string developer = AuthenticationHelper.GetDeveloperUserName(_httpContextAccessor.HttpContext);
-            TextResource textResource = await _textsService.UpdateTextsForKeys(
-                org,
-                app,
-                developer,
-                keysTexts,
-                languageCode
-            );
+            TextResource textResource = await _textsService.UpdateTextsForKeys(edit.Files, keysTexts, languageCode);
             return Ok(textResource);
         }
         catch (ArgumentException exception)
@@ -180,15 +189,25 @@ public class TextController : Controller
     /// <param name="org">Unique identifier of the organization responsible for the app.</param>
     /// <param name="app">Application identifier which is unique within an organization.</param>
     /// <param name="mutations">List of oldId: string, newId: string tuples to change or remove in all text-resource-files.</param>
+    /// <param name="cancellationToken">A <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
     /// <remarks>If the newId is empty or undefined it implies that it is going to be removed</remarks>
     /// <remarks>Temporary method that should live until old text format is replaced by the new.</remarks>
     [HttpPut("keys")]
-    public async Task<IActionResult> UpdateKeyNames(string org, string app, [FromBody] List<TextIdMutation> mutations)
+    public async Task<IActionResult> UpdateKeyNames(
+        string org,
+        string app,
+        [FromBody] List<TextIdMutation> mutations,
+        CancellationToken cancellationToken = default
+    )
     {
         bool mutationHasOccurred = false;
+        string developer = AuthenticationHelper.GetDeveloperUserName(_httpContextAccessor.HttpContext);
+        await using IRepoEdit<IAppFiles> edit = await _checkout.Edit<IAppFiles>(
+            AltinnRepoEditingContext.FromOrgRepoDeveloper(org, app, developer),
+            cancellationToken
+        );
         try
         {
-            string developer = AuthenticationHelper.GetDeveloperUserName(_httpContextAccessor.HttpContext);
             IList<string> langCodes = _textsService.GetLanguages(org, app, developer);
             foreach (string languageCode in langCodes)
             {
@@ -225,13 +244,10 @@ public class TextController : Controller
                 }
 
                 await _mediator.Publish(
-                    new LanguageTextsKeyChangedEvent
-                    {
-                        IdMutations = mutations,
-                        EditingContext = AltinnRepoEditingContext.FromOrgRepoDeveloper(org, app, developer),
-                    }
+                    new LanguageTextsKeyChangedEvent { IdMutations = mutations, Files = edit.Files },
+                    cancellationToken
                 );
-                await _textsService.SaveText(org, app, developer, textResourceObject, languageCode);
+                await _textsService.SaveText(edit.Files, textResourceObject, languageCode);
             }
         }
         catch (ArgumentException exception)
@@ -252,15 +268,23 @@ public class TextController : Controller
     /// <param name="org">Unique identifier of the organization responsible for the app.</param>
     /// <param name="app">Application identifier which is unique within an organization.</param>
     /// <param name="languageCode">The resource language id (for example <code>nb, en</code>)</param>
+    /// <param name="cancellationToken">A <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
     /// <returns>Deletes a language resource</returns>
     [HttpDelete]
     [Route("language/{languageCode}")]
-    public IActionResult DeleteLanguage(string org, string app, string languageCode)
+    public async Task<IActionResult> DeleteLanguage(
+        string org,
+        string app,
+        string languageCode,
+        CancellationToken cancellationToken = default
+    )
     {
         string developer = AuthenticationHelper.GetDeveloperUserName(_httpContextAccessor.HttpContext);
-        if (
-            _repository.DeleteLanguage(AltinnRepoEditingContext.FromOrgRepoDeveloper(org, app, developer), languageCode)
-        )
+        await using IRepoEdit<IAppFiles> edit = await _checkout.Edit<IAppFiles>(
+            AltinnRepoEditingContext.FromOrgRepoDeveloper(org, app, developer),
+            cancellationToken
+        );
+        if (edit.Files.DeleteText(languageCode))
         {
             return Ok($"Resources.{languageCode}.json was successfully deleted.");
         }

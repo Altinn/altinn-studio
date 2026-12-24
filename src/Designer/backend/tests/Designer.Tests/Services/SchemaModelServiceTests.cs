@@ -9,6 +9,7 @@ using System.Xml.Schema;
 using Altinn.Studio.DataModeling.Converter.Csharp;
 using Altinn.Studio.DataModeling.Json.Keywords;
 using Altinn.Studio.Designer.Factories;
+using Altinn.Studio.Designer.Infrastructure.GitRepository;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Services.Implementation;
 using Altinn.Studio.Designer.Services.Interfaces;
@@ -77,7 +78,10 @@ public class SchemaModelServiceTests
             var schemaToDelete = schemaFiles.First(s =>
                 s.FileName == "Kursdomene_HvemErHvem_M_2021-04-08_5742_34627_SERES.schema.json"
             );
-            await _schemaModelService.DeleteSchema(editingContext, schemaToDelete.RepositoryRelativeUrl);
+            await _schemaModelService.DeleteSchema(
+                TestFiles.Open<IDataModelFiles>(editingContext),
+                schemaToDelete.RepositoryRelativeUrl
+            );
 
             // Assert
             schemaFiles = _schemaModelService.GetSchemaFiles(editingContext);
@@ -119,7 +123,10 @@ public class SchemaModelServiceTests
 
             // Act
             var schemaToDelete = schemaFiles.First(s => s.FileName == $"{dataModelName}.schema.json");
-            await _schemaModelService.DeleteSchema(editingContext, schemaToDelete.RepositoryRelativeUrl);
+            await _schemaModelService.DeleteSchema(
+                TestFiles.Open<IDataModelFiles>(editingContext),
+                schemaToDelete.RepositoryRelativeUrl
+            );
 
             // Assert
             schemaFiles = _schemaModelService.GetSchemaFiles(editingContext);
@@ -157,7 +164,10 @@ public class SchemaModelServiceTests
             var schemaToDelete = schemaFiles.First(s =>
                 s.FileName == "Kursdomene_HvemErHvem_M_2021-04-08_5742_34627_SERES.schema.json"
             );
-            await _schemaModelService.DeleteSchema(editingContext, schemaToDelete.RepositoryRelativeUrl);
+            await _schemaModelService.DeleteSchema(
+                TestFiles.Open<IDataModelFiles>(editingContext),
+                schemaToDelete.RepositoryRelativeUrl
+            );
 
             // Assert
             schemaFiles = _schemaModelService.GetSchemaFiles(editingContext);
@@ -185,7 +195,7 @@ public class SchemaModelServiceTests
         try
         {
             await _schemaModelService.UpdateSchema(
-                editingContext,
+                TestFiles.Open<IDataModelFiles>(editingContext),
                 "App/models/HvemErHvem_SERES.schema.json",
                 @"{""properties"":{""rootType1"":{""$ref"":""#/definitions/rootType""}},""definitions"":{""rootType"":{""properties"":{""keyword"":{""type"":""string""}}}}}"
             );
@@ -221,14 +231,14 @@ public class SchemaModelServiceTests
         try
         {
             await _schemaModelService.UpdateSchema(
-                editingContext,
+                TestFiles.Open<IDataModelFiles>(editingContext),
                 "App/models/HvemErHvem_SERES.schema.json",
                 @"{""properties"":{""rootType1"":{""$ref"":""#/definitions/rootType""}},""definitions"":{""rootType"":{""properties"":{""keyword"":{""type"":""string""}}}}}"
             );
 
             // Act
             await _schemaModelService.UpdateSchema(
-                editingContext,
+                TestFiles.Open<IDataModelFiles>(editingContext),
                 "App/models/HvemErHvem_SERES.schema.json",
                 @"{""properties"":{""rootType1"":{""$ref"":""#/definitions/rootType""}},""definitions"":{""rootType"":{""properties"":{""renamedKeyword"":{""type"":""string""}}}}}",
                 saveOnly: true
@@ -263,7 +273,7 @@ public class SchemaModelServiceTests
         try
         {
             await _schemaModelService.UpdateSchema(
-                editingContext,
+                TestFiles.Open<IDataModelFiles>(editingContext),
                 "App/models/HvemErHvem_SERES.schema.json",
                 @"{""properties"":{""root"":{""$ref"":""#/definitions/rootType""}},""definitions"":{""rootType"":{""properties"":{""keyword"":{""type"":""string""}}}}}",
                 saveOnly: true
@@ -405,7 +415,7 @@ public class SchemaModelServiceTests
             var expectedSchemaUpdates =
                 @"{""properties"":{""rootType1"":{""$ref"":""#/definitions/rootType""}},""definitions"":{""rootType"":{""properties"":{""keyword"":{""type"":""string""}}}}}";
             await _schemaModelService.UpdateSchema(
-                editingContext,
+                TestFiles.Open<IDataModelFiles>(editingContext),
                 "App/models/HvemErHvem_SERES.schema.json",
                 expectedSchemaUpdates
             );
@@ -417,13 +427,13 @@ public class SchemaModelServiceTests
                 developer
             );
 
-            var updatedSchema = await altinnGitRepository.ReadTextByRelativePathAsync(
+            var updatedSchema = await altinnGitRepository.ReadTextByRelativePath(
                 "App/models/HvemErHvem_SERES.schema.json"
             );
             string serializedExpectedSchemaUpdates = FormatJsonString(updatedSchema);
             Assert.Equal(serializedExpectedSchemaUpdates, updatedSchema);
 
-            var xsd = await altinnGitRepository.ReadTextByRelativePathAsync("App/models/HvemErHvem_SERES.xsd");
+            var xsd = await altinnGitRepository.ReadTextByRelativePath("App/models/HvemErHvem_SERES.xsd");
 
             // Generated XSD included for reference
             // <?xml version="1.0"?>
@@ -475,7 +485,7 @@ public class SchemaModelServiceTests
                 )
             );
             await _schemaModelService.UpdateSchema(
-                editingContext,
+                TestFiles.Open<IDataModelFiles>(editingContext),
                 "App/models/Kursdomene_HvemErHvem_M_2021-04-08_5742_34627_SERES.schema.json",
                 updatedSchema
             );
@@ -514,12 +524,12 @@ public class SchemaModelServiceTests
             Assert.False(altinnGitRepository.FileExistsByRelativePath("App/models/HvemErHvem_SERES.metadata.json"));
 
             await _schemaModelService.UpdateSchema(
-                editingContext,
+                TestFiles.Open<IDataModelFiles>(editingContext),
                 "App/models/HvemErHvem_SERES.schema.json",
                 expectedUpdatedSchema
             );
             Assert.False(altinnGitRepository.FileExistsByRelativePath("App/models/HvemErHvem_SERES.metadata.json"));
-            var updatedSchema = await altinnGitRepository.ReadTextByRelativePathAsync(
+            var updatedSchema = await altinnGitRepository.ReadTextByRelativePath(
                 "App/models/HvemErHvem_SERES.schema.json"
             );
             string serializedExpectedSchemaUpdates = FormatJsonString(updatedSchema);
@@ -549,7 +559,7 @@ public class SchemaModelServiceTests
         var exception = await Assert.ThrowsAsync<CsharpCompilationException>(async () =>
         {
             await _schemaModelService.UpdateSchema(
-                editingContext,
+                TestFiles.Open<IDataModelFiles>(editingContext),
                 "App/models/HvemErHvem_SERES.schema.json",
                 invalidSchema
             );
@@ -581,7 +591,12 @@ public class SchemaModelServiceTests
             var schemaName = "SimpleInvalidNonSeresSchema";
             var fileName = $"{schemaName}.xsd";
 
-            Func<Task> action = () => _schemaModelService.BuildSchemaFromXsd(editingContext, fileName, xsdStream);
+            Func<Task> action = () =>
+                _schemaModelService.BuildSchemaFromXsd(
+                    TestFiles.Open<IDataModelFiles>(editingContext),
+                    fileName,
+                    xsdStream
+                );
 
             // Act/assert
             await Assert.ThrowsAsync<XmlSchemaException>(action);
@@ -614,7 +629,11 @@ public class SchemaModelServiceTests
             var relativeFilePath = $"{relativeDirectory}/{fileName}";
 
             // Act
-            await _schemaModelService.BuildSchemaFromXsd(editingContext, fileName, xsdStream);
+            await _schemaModelService.BuildSchemaFromXsd(
+                TestFiles.Open<IDataModelFiles>(editingContext),
+                fileName,
+                xsdStream
+            );
 
             // Assert
             var altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
@@ -659,7 +678,11 @@ public class SchemaModelServiceTests
             var relativeFilePath = $"{relativeDirectory}/{fileName}";
 
             // Act
-            await _schemaModelService.BuildSchemaFromXsd(editingContext, fileName, xsdStream);
+            await _schemaModelService.BuildSchemaFromXsd(
+                TestFiles.Open<IDataModelFiles>(editingContext),
+                fileName,
+                xsdStream
+            );
 
             // Assert
             var altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(

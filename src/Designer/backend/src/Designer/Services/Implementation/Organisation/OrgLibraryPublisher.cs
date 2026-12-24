@@ -4,6 +4,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Studio.Designer.Constants;
+using Altinn.Studio.Designer.Factories;
 using Altinn.Studio.Designer.Infrastructure.GitRepository;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Services.Implementation.Checkouts;
@@ -16,15 +17,19 @@ using RepositoryStatus = Altinn.Studio.Designer.Enums.RepositoryStatus;
 
 namespace Altinn.Studio.Designer.Services.Implementation.Organisation;
 
-internal sealed class OrgLibraryPublisher(CheckoutGit checkouts, GitRemote remote, ILockService lockService)
-    : IOrgLibraryPublisher
+internal sealed class OrgLibraryPublisher(
+    CheckoutGit checkouts,
+    GitRemote remote,
+    ILockService lockService,
+    AltinnGitRepositoryFactory files
+) : IOrgLibraryPublisher
 {
     /// <inheritdoc/>
     public async Task Publish(
         AltinnAuthenticatedRepoEditingContext repo,
         string? baseCommitSha,
         string message,
-        Func<CancellationToken, Task> writeFiles,
+        Func<IRepoFiles, CancellationToken, Task> writeFiles,
         CancellationToken cancellationToken = default
     )
     {
@@ -41,7 +46,7 @@ internal sealed class OrgLibraryPublisher(CheckoutGit checkouts, GitRemote remot
 
         if (GitRemote.BranchOnOrigin(git, General.DefaultBranch)?.Tip.Sha == baseCommitSha)
         {
-            await writeFiles(cancellationToken);
+            await writeFiles(files.Open(repo), cancellationToken);
             CommitChanges(git, repo, message);
         }
         else
@@ -60,7 +65,7 @@ internal sealed class OrgLibraryPublisher(CheckoutGit checkouts, GitRemote remot
         AltinnAuthenticatedRepoEditingContext repo,
         string? baseCommitSha,
         string message,
-        Func<CancellationToken, Task> writeFiles,
+        Func<IRepoFiles, CancellationToken, Task> writeFiles,
         CancellationToken cancellationToken
     )
     {
@@ -81,7 +86,7 @@ internal sealed class OrgLibraryPublisher(CheckoutGit checkouts, GitRemote remot
                 );
         git.CreateBranch(branchName, baseCommit);
         CheckoutGit.CheckOut(git, branchName);
-        await writeFiles(cancellationToken);
+        await writeFiles(files.Open(repo), cancellationToken);
         CommitChanges(git, repo, message);
         if (!TryRebaseOntoDefaultBranch(git, repo))
         {

@@ -105,7 +105,7 @@ public class AltinnGitRepositoryTests
     }
 
     [Fact]
-    public async Task GetAltinnStudioSettings_WithoutSettings_CreatesThemForAnApp()
+    public async Task GetAltinnStudioSettings_WithoutSettings_ReturnsThoseOfAnAppWithoutWritingThem()
     {
         var org = "ttd";
         var sourceRepository = "hvem-er-hvem";
@@ -118,7 +118,7 @@ public class AltinnGitRepositoryTests
         {
             var altinnGitRepository = GetTestRepository(org, targetRepository, developer);
             Assert.Equal(AltinnRepositoryType.App, (await altinnGitRepository.GetAltinnStudioSettings()).RepoType);
-            Assert.True(altinnGitRepository.FileExistsByRelativePath(Path.Combine(".altinnstudio", "settings.json")));
+            Assert.False(altinnGitRepository.FileExistsByRelativePath(Path.Combine(".altinnstudio", "settings.json")));
         }
         finally
         {

@@ -6,7 +6,6 @@ using Altinn.Studio.Common.Telemetry;
 using Altinn.Studio.Designer.Configuration;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Services.Interfaces;
-using Altinn.Studio.Designer.Services.Locking;
 using Altinn.Studio.Designer.Telemetry;
 using Quartz;
 
@@ -16,17 +15,11 @@ namespace Altinn.Studio.Designer.Scheduling;
 public class AppInactivityUndeployAppJob : IJob
 {
     private readonly IDeploymentService _deploymentService;
-    private readonly ILockService _synchronizationLockService;
     private readonly SchedulingSettings _schedulingSettings;
 
-    public AppInactivityUndeployAppJob(
-        IDeploymentService deploymentService,
-        ILockService synchronizationLockService,
-        SchedulingSettings schedulingSettings
-    )
+    public AppInactivityUndeployAppJob(IDeploymentService deploymentService, SchedulingSettings schedulingSettings)
     {
         _deploymentService = deploymentService;
-        _synchronizationLockService = synchronizationLockService;
         _schedulingSettings = schedulingSettings;
     }
 
@@ -64,12 +57,6 @@ public class AppInactivityUndeployAppJob : IJob
             activity.SetRepository(org, app);
             activity.SetTargetEnvironment(environment);
 
-            var orgContext = AltinnOrgContext.FromOrg(org);
-            await using var _ = await _synchronizationLockService.LockOrg(
-                orgContext,
-                Timeout.InfiniteTimeSpan,
-                cancellationToken
-            );
             await _deploymentService.UndeploySystemAsync(
                 AltinnRepoEditingContext.FromOrgRepoDeveloper(
                     org,

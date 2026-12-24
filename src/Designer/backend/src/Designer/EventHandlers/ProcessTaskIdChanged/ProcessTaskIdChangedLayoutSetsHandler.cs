@@ -12,27 +12,16 @@ namespace Altinn.Studio.Designer.EventHandlers.ProcessTaskIdChanged;
 
 public class ProcessTaskIdChangedLayoutSetsHandler : INotificationHandler<ProcessTaskIdChangedEvent>
 {
-    private readonly IAltinnGitRepositoryFactory _altinnGitRepositoryFactory;
     private readonly IFileSyncHandlerExecutor _fileSyncHandlerExecutor;
 
-    public ProcessTaskIdChangedLayoutSetsHandler(
-        IAltinnGitRepositoryFactory altinnGitRepositoryFactory,
-        IFileSyncHandlerExecutor fileSyncHandlerExecutor
-    )
+    public ProcessTaskIdChangedLayoutSetsHandler(IFileSyncHandlerExecutor fileSyncHandlerExecutor)
     {
-        _altinnGitRepositoryFactory = altinnGitRepositoryFactory;
         _fileSyncHandlerExecutor = fileSyncHandlerExecutor;
     }
 
     public async Task Handle(ProcessTaskIdChangedEvent notification, CancellationToken cancellationToken)
     {
-        var repository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
-            notification.EditingContext.Org,
-            notification.EditingContext.Repo,
-            notification.EditingContext.Developer
-        );
-
-        if (!repository.AppUsesLayoutSets())
+        if (!notification.Files.AppUsesLayoutSets())
         {
             return;
         }
@@ -45,10 +34,10 @@ public class ProcessTaskIdChangedLayoutSetsHandler : INotificationHandler<Proces
             {
                 bool hasChanged = false;
 
-                var layoutSets = await repository.GetLayoutSetsFile(cancellationToken);
+                var layoutSets = await notification.Files.GetLayoutSetsFile(cancellationToken);
                 if (TryChangeLayoutSetTaskIds(layoutSets, notification.OldId, notification.NewId))
                 {
-                    await repository.SaveLayoutSets(layoutSets);
+                    await notification.Files.SaveLayoutSets(layoutSets);
                     hasChanged = true;
                 }
 

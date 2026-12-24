@@ -16,7 +16,7 @@ namespace Altinn.Studio.Designer.Helpers;
 public static class LayoutReferenceUpdateHelper
 {
     public static async Task<bool> UpdateReferences(
-        AltinnAppGitRepository altinnAppGitRepository,
+        IAppFiles files,
         List<LayoutSetConfigDto>? layoutSets,
         List<Reference> referencesToUpdate,
         CancellationToken cancellationToken
@@ -48,10 +48,7 @@ public static class LayoutReferenceUpdateHelper
         {
             bool isLayoutSetDeleted = deletedLayoutsSetIds.Contains(layoutSet.Id);
 
-            Dictionary<string, JsonNode> layouts = await altinnAppGitRepository.GetFormLayouts(
-                layoutSet.Id,
-                cancellationToken
-            );
+            Dictionary<string, JsonNode> layouts = await files.GetFormLayouts(layoutSet.Id, cancellationToken);
 
             var deletedLayoutIdsFromCurrentLayoutSet = deletedLayouts
                 .Where(item => item.LayoutSetName == layoutSet.Id && string.IsNullOrEmpty(item.NewId))
@@ -268,7 +265,7 @@ public static class LayoutReferenceUpdateHelper
 
                 if (hasLayoutChanges)
                 {
-                    await altinnAppGitRepository.SaveLayout(layoutSet.Id, layout.Key, layout.Value, cancellationToken);
+                    await files.SaveLayout(layoutSet.Id, layout.Key, layout.Value, cancellationToken);
                     hasChanges = true;
                 }
             }
@@ -276,12 +273,7 @@ public static class LayoutReferenceUpdateHelper
 
         if (referencesToDelete.Count > 0)
         {
-            hasChanges |= await UpdateReferences(
-                altinnAppGitRepository,
-                layoutSets,
-                referencesToDelete,
-                cancellationToken
-            );
+            hasChanges |= await UpdateReferences(files, layoutSets, referencesToDelete, cancellationToken);
         }
 
         return hasChanges;

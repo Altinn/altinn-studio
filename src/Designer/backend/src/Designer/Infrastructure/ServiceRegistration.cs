@@ -31,9 +31,12 @@ using Altinn.Studio.Designer.Services.Interfaces.Checkouts;
 using Altinn.Studio.Designer.Services.Interfaces.GitOps;
 using Altinn.Studio.Designer.Services.Interfaces.Organisation;
 using Altinn.Studio.Designer.Services.Interfaces.Validation;
+using Altinn.Studio.Designer.Services.Locking;
 using Altinn.Studio.Designer.Services.Runtime;
 using Altinn.Studio.Designer.Telemetry;
 using Altinn.Studio.Designer.TypedHttpClients.ImageClient;
+using Medallion.Threading;
+using Medallion.Threading.Postgres;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -61,6 +64,7 @@ public static class ServiceRegistration
         services.AddTransient<IAppRepositorySearchService, AppRepositorySearchService>();
         services.AddTransient<ISchemaModelService, SchemaModelService>();
         services.AddTransient<IPrefillService, PrefillService>();
+        services.AddTransient<AltinnGitRepositoryFactory>();
         services.AddTransient<IAltinnGitRepositoryFactory, AltinnGitRepositoryFactory>();
         services.AddTransient<IBlobContainerClientFactory, AzureBlobContainerClientFactory>();
         services.AddTransient<IRepositoryCleanupService, RepositoryCleanupService>();
@@ -71,6 +75,14 @@ public static class ServiceRegistration
         services.AddTransient<IRepositoryRepackService, RepositoryRepackService>();
         services.AddSingleton<GitCommandLine>();
 
+        services.AddSingleton<IDistributedLockProvider>(_ =>
+        {
+            PostgreSQLSettings postgresSettings = configuration
+                .GetSection(nameof(PostgreSQLSettings))
+                .Get<PostgreSQLSettings>();
+            return new PostgresDistributedSynchronizationProvider(postgresSettings.FormattedConnectionString());
+        });
+        services.AddSingleton<ILockService, LockService>();
         services.AddTransient<GitRemote>();
         services.AddTransient<CheckoutGit>();
         services.AddTransient<IRepoCheckout, RepoCheckout>();

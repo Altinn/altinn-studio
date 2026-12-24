@@ -22,7 +22,7 @@ namespace Designer.Tests.Services.GitOps.GitRepoGitOpsConfigurationManagerTests;
 public class GitRepoGitOpsConfigurationManagerTestsBase<T> : FluentTestsBase<T>, IAsyncLifetime
     where T : GitRepoGitOpsConfigurationManagerTestsBase<T>
 {
-    protected IAltinnGitRepositoryFactory AltinnGitRepositoryFactory { get; private set; }
+    protected AltinnGitRepositoryFactory AltinnGitRepositoryFactory { get; private set; }
     protected AltinnGitRepository AltinnGitRepository =>
         AltinnGitRepositoryFactory.GetAltinnGitRepository(
             OrgEditingContext.Org,
@@ -111,7 +111,7 @@ public class GitRepoGitOpsConfigurationManagerTestsBase<T> : FluentTestsBase<T>,
     {
         foreach ((string filePath, string content) in manifests)
         {
-            await AltinnGitRepository.WriteTextByRelativePathAsync(filePath, content, true);
+            await AltinnGitRepository.WriteTextByRelativePath(filePath, content, true);
         }
     }
 
@@ -124,7 +124,7 @@ public class GitRepoGitOpsConfigurationManagerTestsBase<T> : FluentTestsBase<T>,
 
     protected async Task EnvironmentKustomizationManifestShouldContainApp(string environment, string app)
     {
-        string envManifest = await AltinnGitRepository.ReadTextByRelativePathAsync(
+        string envManifest = await AltinnGitRepository.ReadTextByRelativePath(
             ManifestsPathHelper.EnvironmentManifests.KustomizationPath(environment)
         );
 
@@ -133,7 +133,7 @@ public class GitRepoGitOpsConfigurationManagerTestsBase<T> : FluentTestsBase<T>,
 
     protected async Task EnvironmentKustomizationManifestShouldContainApps(string environment, params string[] apps)
     {
-        string envManifest = await AltinnGitRepository.ReadTextByRelativePathAsync(
+        string envManifest = await AltinnGitRepository.ReadTextByRelativePath(
             ManifestsPathHelper.EnvironmentManifests.KustomizationPath(environment)
         );
         // Consequence is that we're
@@ -145,7 +145,7 @@ public class GitRepoGitOpsConfigurationManagerTestsBase<T> : FluentTestsBase<T>,
 
     protected async Task EnvironmentKustomizationManifestShouldContainBaseResource(string environment)
     {
-        string envManifest = await AltinnGitRepository.ReadTextByRelativePathAsync(
+        string envManifest = await AltinnGitRepository.ReadTextByRelativePath(
             ManifestsPathHelper.EnvironmentManifests.KustomizationPath(environment)
         );
 

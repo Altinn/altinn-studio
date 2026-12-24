@@ -1,17 +1,13 @@
 #nullable disable
 using System.IO;
-using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading.Tasks;
-using System.Xml;
-using System.Xml.Schema;
 using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Designer.Enums;
 using Altinn.Studio.Designer.Helpers;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Services.Interfaces;
-using static Altinn.Studio.Designer.Infrastructure.GitRepository.AltinnAppGitRepository;
 
 namespace Altinn.Studio.Designer.Infrastructure.GitRepository;
 
@@ -23,9 +19,15 @@ namespace Altinn.Studio.Designer.Infrastructure.GitRepository;
 /// about folders and file names and can map them to their respective models.
 /// It should however only have methods that are shared between the different types of Altinn Repositories
 /// and not any methods that are specific to App or Datamodels repositories.</remarks>
-public class AltinnGitRepository : GitRepository, IAltinnGitRepository
+public class AltinnGitRepository : GitRepository, IRepoFiles
 {
     private const string STUDIO_SETTINGS_FILEPATH = ".altinnstudio/settings.json";
+
+    private static readonly JsonSerializerOptions s_settingsJsonOptions = new()
+    {
+        PropertyNameCaseInsensitive = true,
+        Converters = { new JsonStringEnumConverter() },
+    };
 
     private AltinnStudioSettings _altinnStudioSettings;
 
@@ -70,59 +72,31 @@ public class AltinnGitRepository : GitRepository, IAltinnGitRepository
     /// </summary>
     public string Developer { get; private set; }
 
-    /// <summary>
-    /// What the repository holds, which its name decides.
-    /// </summary>
+    /// <inheritdoc/>
+    public AltinnRepoEditingContext EditingContext =>
+        AltinnRepoEditingContext.FromOrgRepoDeveloper(Org, Repository, Developer);
+
+    /// <inheritdoc/>
     public RepositoryKind Kind => RepositoryIdentifier.KindOf(Org, Repository);
 
     // What the settings file calls the kind. It has names for two of them, and nothing here reads it.
     private AltinnRepositoryType SettingsRepoType =>
         Kind == RepositoryKind.DataModels ? AltinnRepositoryType.Datamodels : AltinnRepositoryType.App;
 
-    /// <summary>
-    /// Saves the AltinnStudioSettings to disk.
-    /// </summary>
-    /// <param name="altinnStudioSettings">The <see cref="AltinnStudioSettings"/> object to save. This will overwrite the existing file.</param>
+    /// <inheritdoc/>
     public async Task SaveAltinnStudioSettings(AltinnStudioSettings altinnStudioSettings)
     {
-        await WriteObjectByRelativePathAsync(STUDIO_SETTINGS_FILEPATH, altinnStudioSettings, true);
+        await WriteObjectByRelativePath(STUDIO_SETTINGS_FILEPATH, altinnStudioSettings, true);
     }
 
-    /// <summary>
-    /// Parses the filename and extracts the logical schema name.
-    /// </summary>
-    /// <param name="filePath">Filepath to the model - either Json Schema or Xsd.</param>
-    /// <returns>The logical schema name</returns>
-    public string GetSchemaName(string filePath)
-    {
-        var fileInfo = new FileInfo(filePath);
-
-        if (fileInfo.Extension.ToLower() == ".json" && fileInfo.Name.EndsWith(".schema.json"))
-        {
-            return fileInfo.Name.Remove(fileInfo.Name.ToLower().IndexOf(".schema.json"));
-        }
-        if (fileInfo.Extension.ToLower() == ".xsd")
-        {
-            return fileInfo.Name.Remove(fileInfo.Name.ToLower().IndexOf(".xsd"));
-        }
-
-        return string.Empty;
-    }
-
-    /// <summary>
-    /// Gets a <see cref="AltinnCoreFile"/> representation of a file. This does not load any
-    /// file contents but i do ensure the file exists ang gives some easy handles to file location and url
-    /// </summary>
-    /// <param name="relativeFilepath">The relative path to the file seen from the repository root.</param>
+    /// <inheritdoc/>
     public AltinnCoreFile GetAltinnCoreFileByRelativePath(string relativeFilepath)
     {
         string absoluteFilepath = GetAbsoluteFileOrDirectoryPathSanitized(relativeFilepath);
         return AltinnCoreFile.CreateFromPath(absoluteFilepath, RepositoryDirectory);
     }
 
-    /// <summary>
-    /// Gets the settings for this repository. This is the same as what can be found in .altinnstudio\settings.json
-    /// </summary>
+    /// <inheritdoc/>
     public async Task<AltinnStudioSettings> GetAltinnStudioSettings()
     {
         if (_altinnStudioSettings != null)
@@ -130,127 +104,20 @@ public class AltinnGitRepository : GitRepository, IAltinnGitRepository
             return _altinnStudioSettings;
         }
 
-        // AltinnStudioSettings doesn't always exists (earlier versions of the app template), so
-        // need some reasonable defaults.
-        if (!FileExistsByRelativePath(STUDIO_SETTINGS_FILEPATH))
+        // The settings file is missing, or lacks properties, in repositories from earlier versions of the app template.
+        // The defaults reach the file the next time the settings are saved.
+        AltinnStudioSettings settings = FileExistsByRelativePath(STUDIO_SETTINGS_FILEPATH)
+            ? JsonSerializer.Deserialize<AltinnStudioSettings>(
+                await ReadTextByRelativePath(STUDIO_SETTINGS_FILEPATH),
+                s_settingsJsonOptions
+            )
+            : new AltinnStudioSettings { UseNullableReferenceTypes = false };
+        if (settings.RepoType == AltinnRepositoryType.Unknown)
         {
-            _altinnStudioSettings = await CreateNewAltinnStudioSettings();
-        }
-        else
-        {
-            (AltinnStudioSettings altinnStudioSettings, bool needsSaving) = await MigrateExistingAltinnStudioSettings();
-
-            if (needsSaving)
-            {
-                await WriteObjectByRelativePathAsync(STUDIO_SETTINGS_FILEPATH, altinnStudioSettings);
-            }
-
-            _altinnStudioSettings = altinnStudioSettings;
+            settings.RepoType = SettingsRepoType;
         }
 
-        return _altinnStudioSettings;
-    }
-
-    private async Task<AltinnStudioSettings> CreateNewAltinnStudioSettings()
-    {
-        AltinnStudioSettings settings = new() { RepoType = SettingsRepoType, UseNullableReferenceTypes = false };
-
-        await WriteObjectByRelativePathAsync(STUDIO_SETTINGS_FILEPATH, settings, true);
-
+        _altinnStudioSettings = settings;
         return settings;
-    }
-
-    private async Task<(
-        AltinnStudioSettings AltinnStudioSettings,
-        bool NeedsSaving
-    )> MigrateExistingAltinnStudioSettings()
-    {
-        string altinnStudioSettingsJson = await ReadTextByRelativePathAsync(STUDIO_SETTINGS_FILEPATH);
-        AltinnStudioSettings altinnStudioSettings = JsonSerializer.Deserialize<AltinnStudioSettings>(
-            altinnStudioSettingsJson,
-            new JsonSerializerOptions()
-            {
-                PropertyNameCaseInsensitive = true,
-                Converters = { new JsonStringEnumConverter() },
-            }
-        );
-
-        bool shouldSave = JsonMissingAnyModelProperty<AltinnStudioSettings>(altinnStudioSettingsJson);
-
-        if (altinnStudioSettings.RepoType == AltinnRepositoryType.Unknown)
-        {
-            altinnStudioSettings.RepoType = SettingsRepoType;
-            shouldSave = true;
-        }
-
-        return (altinnStudioSettings, shouldSave);
-    }
-
-    private static bool JsonMissingAnyModelProperty<T>(string json)
-    {
-        PropertyInfo[] properties = typeof(T).GetProperties();
-        using JsonDocument jsonDocument = JsonDocument.Parse(json);
-        foreach (PropertyInfo property in properties)
-        {
-            string jsonName = property.GetCustomAttribute<JsonPropertyNameAttribute>()?.Name ?? property.Name;
-            if (jsonDocument.RootElement.TryGetProperty(jsonName, out _) is false)
-            {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /// <summary>
-    /// Saves the Json Schema file representing the application model to disk.
-    /// </summary>
-    /// <param name="jsonSchema">The Json Schema that should be persisted</param>
-    /// <param name="relativeFilePath">The relative file path of the json schema model</param>
-    /// <returns>A string containing the relative path to the file saved.</returns>
-    public virtual async Task<string> SaveJsonSchema(string jsonSchema, string relativeFilePath)
-    {
-        await WriteTextByRelativePathAsync(relativeFilePath, jsonSchema, true);
-
-        return relativeFilePath;
-    }
-
-    /// <summary>
-    /// Saves the Xsd to the disk.
-    /// </summary>
-    /// <param name="xsd">String representing the Xsd to be saved.</param>
-    /// <param name="filePath">The filename of the file to be saved excluding path.</param>
-    /// <returns>A string containing the relative path to the file saved.</returns>
-    public virtual async Task<string> SaveXsd(string xsd, string filePath)
-    {
-        await WriteTextByRelativePathAsync(filePath, xsd, true);
-        return filePath;
-    }
-
-    /// <summary>
-    /// Saves the Xsd to the disk.
-    /// </summary>
-    /// <param name="xmlSchema">Xml schema to be saved.</param>
-    /// <param name="fileName">The filename of the file to be saved excluding path.</param>
-    /// <returns>A string containing the relative path to the file saved.</returns>
-    public async Task<string> SaveXsd(XmlSchema xmlSchema, string fileName)
-    {
-        string xsd = await SerializeXsdToString(xmlSchema);
-        return await SaveXsd(xsd, fileName);
-    }
-
-    /// <summary>
-    /// Serializes the XSD to the text of its file.
-    /// </summary>
-    public static async Task<string> SerializeXsdToString(XmlSchema xmlSchema)
-    {
-        string xsd;
-        await using (var sw = new Utf8StringWriter())
-        await using (var xw = XmlWriter.Create(sw, new XmlWriterSettings { Indent = true, Async = true }))
-        {
-            xmlSchema.Write(xw);
-            xsd = sw.ToString();
-        }
-
-        return xsd;
     }
 }

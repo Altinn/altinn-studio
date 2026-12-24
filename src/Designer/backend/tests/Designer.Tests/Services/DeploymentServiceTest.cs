@@ -17,6 +17,7 @@ using Altinn.Studio.Designer.Repository.Models;
 using Altinn.Studio.Designer.Services.Implementation;
 using Altinn.Studio.Designer.Services.Interfaces;
 using Altinn.Studio.Designer.Services.Interfaces.GitOps;
+using Altinn.Studio.Designer.Services.Locking;
 using Altinn.Studio.Designer.Services.Models;
 using Altinn.Studio.Designer.Telemetry;
 using Altinn.Studio.Designer.TypedHttpClients.AzureDevOps;
@@ -41,6 +42,7 @@ namespace Designer.Tests.Services;
 public class DeploymentServiceTest : IDisposable
 {
     private readonly AppDeployMetricsRecorder _metrics = new();
+    private readonly Mock<ILockService> _lockService = new();
 
     public void Dispose() => _metrics.Dispose();
 
@@ -178,7 +180,8 @@ public class DeploymentServiceTest : IDisposable
             _apiKeyService.Object,
             _notificationService.Object,
             _hostEnvironment.Object,
-            _metrics.Metrics
+            _metrics.Metrics,
+            _lockService.Object
         );
 
         AltinnAuthenticatedRepoEditingContext authenticatedContext =
@@ -188,6 +191,7 @@ public class DeploymentServiceTest : IDisposable
         DeploymentEntity deploymentEntity = await deploymentService.CreateAsync(authenticatedContext, deploymentModel);
 
         // Assert
+        VerifyOrgLocked(org, LockTimeouts.Request);
         Assert.NotNull(deploymentEntity);
         Assert.NotNull(deploymentEntity.TagName);
         Assert.NotNull(deploymentEntity.EnvName);
@@ -311,7 +315,8 @@ public class DeploymentServiceTest : IDisposable
             _apiKeyService.Object,
             _notificationService.Object,
             _hostEnvironment.Object,
-            _metrics.Metrics
+            _metrics.Metrics,
+            _lockService.Object
         );
 
         AltinnAuthenticatedRepoEditingContext authenticatedContext =
@@ -399,7 +404,8 @@ public class DeploymentServiceTest : IDisposable
             _apiKeyService.Object,
             _notificationService.Object,
             _hostEnvironment.Object,
-            _metrics.Metrics
+            _metrics.Metrics,
+            _lockService.Object
         );
 
         AltinnAuthenticatedRepoEditingContext authenticatedContext =
@@ -489,7 +495,8 @@ public class DeploymentServiceTest : IDisposable
             _apiKeyService.Object,
             _notificationService.Object,
             _hostEnvironment.Object,
-            _metrics.Metrics
+            _metrics.Metrics,
+            _lockService.Object
         );
 
         AltinnAuthenticatedRepoEditingContext authenticatedContext =
@@ -599,7 +606,8 @@ public class DeploymentServiceTest : IDisposable
             _apiKeyService.Object,
             _notificationService.Object,
             _hostEnvironment.Object,
-            _metrics.Metrics
+            _metrics.Metrics,
+            _lockService.Object
         );
 
         AltinnAuthenticatedRepoEditingContext authenticatedContext =
@@ -702,7 +710,8 @@ public class DeploymentServiceTest : IDisposable
             _apiKeyService.Object,
             _notificationService.Object,
             _hostEnvironment.Object,
-            _metrics.Metrics
+            _metrics.Metrics,
+            _lockService.Object
         );
 
         AltinnAuthenticatedRepoEditingContext authenticatedContext =
@@ -748,7 +757,8 @@ public class DeploymentServiceTest : IDisposable
             _apiKeyService.Object,
             _notificationService.Object,
             _hostEnvironment.Object,
-            _metrics.Metrics
+            _metrics.Metrics,
+            _lockService.Object
         );
 
         // Act
@@ -856,7 +866,8 @@ public class DeploymentServiceTest : IDisposable
             _apiKeyService.Object,
             _notificationService.Object,
             _hostEnvironment.Object,
-            _metrics.Metrics
+            _metrics.Metrics,
+            _lockService.Object
         );
 
         AltinnAuthenticatedRepoEditingContext authenticatedContext =
@@ -1001,7 +1012,8 @@ public class DeploymentServiceTest : IDisposable
             _apiKeyService.Object,
             _notificationService.Object,
             _hostEnvironment.Object,
-            _metrics.Metrics
+            _metrics.Metrics,
+            _lockService.Object
         );
 
         AltinnAuthenticatedRepoEditingContext authenticatedContext =
@@ -1076,7 +1088,8 @@ public class DeploymentServiceTest : IDisposable
             _apiKeyService.Object,
             _notificationService.Object,
             _hostEnvironment.Object,
-            _metrics.Metrics
+            _metrics.Metrics,
+            _lockService.Object
         );
         var environment = AltinnEnvironment.FromName("tt02");
 
@@ -1253,7 +1266,8 @@ public class DeploymentServiceTest : IDisposable
             _apiKeyService.Object,
             _notificationService.Object,
             _hostEnvironment.Object,
-            _metrics.Metrics
+            _metrics.Metrics,
+            _lockService.Object
         );
 
         AltinnAuthenticatedRepoEditingContext authenticatedContext =
@@ -1329,7 +1343,8 @@ public class DeploymentServiceTest : IDisposable
             _apiKeyService.Object,
             _notificationService.Object,
             _hostEnvironment.Object,
-            _metrics.Metrics
+            _metrics.Metrics,
+            _lockService.Object
         );
 
         AltinnAuthenticatedRepoEditingContext authenticatedContext =
@@ -1433,7 +1448,8 @@ public class DeploymentServiceTest : IDisposable
             _apiKeyService.Object,
             _notificationService.Object,
             _hostEnvironment.Object,
-            _metrics.Metrics
+            _metrics.Metrics,
+            _lockService.Object
         );
 
         AltinnAuthenticatedRepoEditingContext authenticatedContext =
@@ -1527,7 +1543,8 @@ public class DeploymentServiceTest : IDisposable
             _apiKeyService.Object,
             _notificationService.Object,
             _hostEnvironment.Object,
-            _metrics.Metrics
+            _metrics.Metrics,
+            _lockService.Object
         );
 
         AltinnAuthenticatedRepoEditingContext authenticatedContext =
@@ -1623,7 +1640,8 @@ public class DeploymentServiceTest : IDisposable
             _apiKeyService.Object,
             _notificationService.Object,
             _hostEnvironment.Object,
-            _metrics.Metrics
+            _metrics.Metrics,
+            _lockService.Object
         );
 
         AltinnAuthenticatedRepoEditingContext authenticatedContext =
@@ -1755,7 +1773,8 @@ public class DeploymentServiceTest : IDisposable
             _apiKeyService.Object,
             _notificationService.Object,
             _hostEnvironment.Object,
-            _metrics.Metrics
+            _metrics.Metrics,
+            _lockService.Object
         );
 
         AltinnAuthenticatedRepoEditingContext authenticatedContext =
@@ -1895,7 +1914,8 @@ public class DeploymentServiceTest : IDisposable
             _apiKeyService.Object,
             _notificationService.Object,
             _hostEnvironment.Object,
-            _metrics.Metrics
+            _metrics.Metrics,
+            _lockService.Object
         );
 
         AltinnAuthenticatedRepoEditingContext authenticatedContext =
@@ -1975,6 +1995,7 @@ public class DeploymentServiceTest : IDisposable
         await service.UndeploySystemAsync(editingContext, environment);
 
         // Assert
+        VerifyOrgLocked("ttd", Timeout.InfiniteTimeSpan);
         _azureDevOpsBuildClient.Verify(
             client =>
                 client.QueueAsync(
@@ -2144,6 +2165,12 @@ public class DeploymentServiceTest : IDisposable
         _deploymentRepository.Verify(r => r.Create(It.IsAny<DeploymentEntity>()), Times.Never);
     }
 
+    private void VerifyOrgLocked(string org, TimeSpan timeout) =>
+        _lockService.Verify(
+            l => l.LockOrg(AltinnOrgContext.FromOrg(org), timeout, It.IsAny<CancellationToken>()),
+            Times.Once
+        );
+
     private DeploymentService CreateService() =>
         new(
             GetAzureDevOpsSettings(),
@@ -2161,7 +2188,8 @@ public class DeploymentServiceTest : IDisposable
             _apiKeyService.Object,
             _notificationService.Object,
             _hostEnvironment.Object,
-            _metrics.Metrics
+            _metrics.Metrics,
+            _lockService.Object
         );
 
     private void AssertQueued(string serviceOwner, string pipelineType, string environment, string trigger)
@@ -2211,6 +2239,7 @@ public class DeploymentServiceTest : IDisposable
             _notificationService.Object,
             _hostEnvironment.Object,
             _metrics.Metrics,
+            _lockService.Object,
             gitOpsSettings
         );
 

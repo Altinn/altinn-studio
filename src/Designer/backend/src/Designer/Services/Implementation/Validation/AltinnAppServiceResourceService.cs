@@ -21,7 +21,7 @@ public class AltinnAppServiceResourceService(IAltinnGitRepositoryFactory altinnG
 {
     public async Task<ServiceResource> GenerateServiceResourceFromApp(string org, string repo, string developer)
     {
-        AltinnAppGitRepository altinnAppGitRepository = altinnGitRepositoryFactory.GetAltinnAppGitRepository(
+        IAppFilesReader altinnAppGitRepository = altinnGitRepositoryFactory.GetAltinnAppGitRepository(
             org,
             repo,
             developer

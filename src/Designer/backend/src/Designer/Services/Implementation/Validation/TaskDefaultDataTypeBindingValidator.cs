@@ -31,7 +31,7 @@ public class TaskDefaultDataTypeBindingValidator(
             return new Dictionary<string, string[]>();
         }
 
-        AltinnAppGitRepository repository = altinnGitRepositoryFactory.GetAltinnAppGitRepository(
+        IAppFilesReader repository = altinnGitRepositoryFactory.GetAltinnAppGitRepository(
             editingContext.Org,
             editingContext.Repo,
             editingContext.Developer

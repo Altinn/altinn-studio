@@ -80,6 +80,20 @@ public class GitExceptionFilterAttribute : HandledExceptionFilterAttribute
             };
         }
 
+        if (context.Exception is RepositoryKindException)
+        {
+            context.Result = new ObjectResult(
+                ProblemDetailsUtils.GenerateProblemDetails(
+                    context.Exception,
+                    GitErrorCodes.WrongRepositoryKind,
+                    HttpStatusCode.BadRequest
+                )
+            )
+            {
+                StatusCode = (int)HttpStatusCode.BadRequest,
+            };
+        }
+
         if (context.Exception is CheckoutBusyException)
         {
             context.Result = new ObjectResult(

@@ -26,6 +26,19 @@ public interface ILockService
     );
 
     /// <summary>
+    /// Takes the lock for creating releases of an app.
+    /// </summary>
+    /// <param name="app">The app.</param>
+    /// <param name="timeout">How long to wait for the lock.</param>
+    /// <param name="cancellationToken">Stops the wait.</param>
+    /// <exception cref="TimeoutException">Something else held the lock the whole time.</exception>
+    ValueTask<IDistributedSynchronizationHandle> LockReleases(
+        AltinnRepoContext app,
+        TimeSpan timeout,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>
     /// Takes the lock on a developer's checkout. <see cref="Interfaces.Checkouts.IRepoCheckout"/> does so for its
     /// callers, so this is for code that works on the checkout in other ways.
     /// </summary>

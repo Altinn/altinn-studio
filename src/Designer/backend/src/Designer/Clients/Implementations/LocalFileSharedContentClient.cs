@@ -289,7 +289,7 @@ public class LocalFileSharedContentClient(ILogger<LocalFileSharedContentClient> 
             {
                 string relativePath = fileNameAndContent.Key;
                 string text = fileNameAndContent.Value;
-                await WriteTextByRelativePathAsync(relativePath, text, token);
+                await WriteTextByRelativePath(relativePath, text, token);
             }
         );
     }
@@ -363,7 +363,7 @@ public class LocalFileSharedContentClient(ILogger<LocalFileSharedContentClient> 
         }
     }
 
-    private async Task WriteTextByRelativePathAsync(
+    private async Task WriteTextByRelativePath(
         string relativePath,
         string text,
         CancellationToken cancellationToken = default

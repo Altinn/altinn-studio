@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Studio.Designer.Helpers;
+using Altinn.Studio.Designer.Infrastructure.GitRepository;
 using Altinn.Studio.Designer.Models;
+using Altinn.Studio.Designer.Services.Interfaces.Checkouts;
 using Altinn.Studio.Designer.Services.Interfaces.Organisation;
 using LibGit2Sharp;
 using Microsoft.AspNetCore.Authorization;
@@ -21,14 +23,17 @@ namespace Altinn.Studio.Designer.Controllers.Organisation;
 public class OrgTextController : ControllerBase
 {
     private readonly IOrgTextsService _orgTextsService;
+    private readonly IRepoCheckout _checkout;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="OrgTextController"/> class.
     /// </summary>
     /// <param name="orgTextsService">The texts service.</param>
-    public OrgTextController(IOrgTextsService orgTextsService)
+    /// <param name="checkout">Holds the lock on the checkout while its files change.</param>
+    public OrgTextController(IOrgTextsService orgTextsService, IRepoCheckout checkout)
     {
         _orgTextsService = orgTextsService;
+        _checkout = checkout;
     }
 
     /// <summary>
@@ -81,7 +86,11 @@ public class OrgTextController : ControllerBase
 
         try
         {
-            await _orgTextsService.SaveText(org, developer, jsonData, languageCode, cancellationToken);
+            await using IRepoEdit<IContentFiles> edit = await _checkout.Edit<IContentFiles>(
+                AltinnRepoEditingContext.FromOrgRepoDeveloper(org, RepositoryNames.Content(org), developer),
+                cancellationToken
+            );
+            await _orgTextsService.SaveText(edit.Files, jsonData, languageCode, cancellationToken);
             TextResource textResource = await _orgTextsService.GetText(org, developer, languageCode, cancellationToken);
             return Ok(textResource);
         }
@@ -115,7 +124,11 @@ public class OrgTextController : ControllerBase
 
         try
         {
-            await _orgTextsService.UpdateTextsForKeys(org, developer, keysTexts, languageCode, cancellationToken);
+            await using IRepoEdit<IContentFiles> edit = await _checkout.Edit<IContentFiles>(
+                AltinnRepoEditingContext.FromOrgRepoDeveloper(org, RepositoryNames.Content(org), developer),
+                cancellationToken
+            );
+            await _orgTextsService.UpdateTextsForKeys(edit.Files, keysTexts, languageCode, cancellationToken);
             TextResource textResource = await _orgTextsService.GetText(org, developer, languageCode, cancellationToken);
             return Ok(textResource);
         }

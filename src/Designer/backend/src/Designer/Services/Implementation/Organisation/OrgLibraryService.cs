@@ -20,7 +20,6 @@ namespace Altinn.Studio.Designer.Services.Implementation.Organisation;
 public class OrgLibraryService(
     IGiteaClient giteaClient,
     IOrgLibraryPublisher publisher,
-    IAltinnGitRepositoryFactory altinnGitRepositoryFactory,
     ISharedContentClient sharedContentClient
 ) : IOrgLibraryService
 {
@@ -127,7 +126,7 @@ public class OrgLibraryService(
             authenticatedContext,
             request.BaseCommitSha,
             request.CommitMessage ?? DefaultCommitMessage,
-            writeToken => UpdateFiles(authenticatedContext.RepoEditingContext, request, writeToken),
+            (files, writeToken) => UpdateFiles(files, request, writeToken),
             cancellationToken
         );
     }
@@ -177,7 +176,7 @@ public class OrgLibraryService(
     }
 
     internal async Task UpdateFiles(
-        AltinnRepoEditingContext editingContext,
+        IRepoFiles files,
         UpdateSharedResourceRequest request,
         CancellationToken cancellationToken
     )
@@ -188,46 +187,33 @@ public class OrgLibraryService(
             options,
             async (FileMetadata fileMetadata, CancellationToken token) =>
             {
-                await UpdateFile(editingContext.Org, editingContext.Developer, fileMetadata, token);
+                await UpdateFile(files, fileMetadata, token);
             }
         );
     }
 
     internal async Task UpdateFile(
-        string org,
-        string developer,
+        IRepoFiles files,
         FileMetadata fileMetadata,
         CancellationToken cancellationToken = default
     )
     {
         cancellationToken.ThrowIfCancellationRequested();
-        string repo = RepositoryNames.Content(org);
-        AltinnGitRepository altinnOrgGitRepository = altinnGitRepositoryFactory.GetAltinnGitRepository(
-            org,
-            repo,
-            developer
-        );
-
         ValidateFilePath(fileMetadata.Path);
 
         if (fileMetadata.Content is null)
         {
-            altinnOrgGitRepository.DeleteFileByRelativePath(fileMetadata.Path);
+            files.DeleteFileByRelativePath(fileMetadata.Path);
         }
         else if (fileMetadata.Encoding?.Equals("base64", StringComparison.OrdinalIgnoreCase) is true)
         {
             byte[] data = Convert.FromBase64String(fileMetadata.Content);
             using MemoryStream stream = new(data);
-            await altinnOrgGitRepository.WriteStreamByRelativePathAsync(
-                fileMetadata.Path,
-                stream,
-                createDirectory: true,
-                cancellationToken
-            );
+            await files.WriteStreamByRelativePath(fileMetadata.Path, stream, createDirectory: true, cancellationToken);
         }
         else
         {
-            await altinnOrgGitRepository.WriteTextByRelativePathAsync(
+            await files.WriteTextByRelativePath(
                 fileMetadata.Path,
                 fileMetadata.Content,
                 createDirectory: true,

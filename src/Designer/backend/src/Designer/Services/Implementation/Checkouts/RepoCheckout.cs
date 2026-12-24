@@ -4,6 +4,9 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Studio.Designer.Enums;
+using Altinn.Studio.Designer.Exceptions.SourceControl;
+using Altinn.Studio.Designer.Factories;
+using Altinn.Studio.Designer.Infrastructure.GitRepository;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Models.Checkouts;
 using Altinn.Studio.Designer.Services.Interfaces.Checkouts;
@@ -14,7 +17,8 @@ namespace Altinn.Studio.Designer.Services.Implementation.Checkouts;
 /// <summary>
 /// Holds the checkout's lock around the git operations of <see cref="CheckoutGit"/>.
 /// </summary>
-internal sealed class RepoCheckout(CheckoutGit git, ILockService lockService) : IRepoCheckout
+internal sealed class RepoCheckout(CheckoutGit git, ILockService lockService, AltinnGitRepositoryFactory files)
+    : IRepoCheckout
 {
     /// <inheritdoc/>
     public Task<RepoStatus> Status(
@@ -56,6 +60,28 @@ internal sealed class RepoCheckout(CheckoutGit git, ILockService lockService) : 
 
     /// <inheritdoc/>
     public CurrentBranchInfo CurrentBranch(AltinnRepoEditingContext repo) => git.CurrentBranch(repo);
+
+    /// <inheritdoc/>
+    public async Task<IRepoEdit<TFiles>> Edit<TFiles>(
+        AltinnRepoEditingContext repo,
+        CancellationToken cancellationToken = default
+    )
+        where TFiles : class, IRepoFiles
+    {
+        IAsyncDisposable handle = await lockService.LockCheckout(repo, LockTimeouts.Request, cancellationToken);
+        try
+        {
+            IRepoFiles opened = files.Open(repo);
+            return opened is TFiles typed
+                ? new RepoEdit<TFiles>(typed, handle)
+                : throw new RepositoryKindException($"{repo.Org}/{repo.Repo}", opened.Kind);
+        }
+        catch
+        {
+            await handle.DisposeAsync();
+            throw;
+        }
+    }
 
     /// <inheritdoc/>
     public Task<RepoStatus> Pull(
@@ -163,5 +189,13 @@ internal sealed class RepoCheckout(CheckoutGit git, ILockService lockService) : 
     {
         await using IAsyncDisposable _ = await lockService.LockCheckout(repo, LockTimeouts.Request, cancellationToken);
         return action();
+    }
+
+    private sealed class RepoEdit<TFiles>(TFiles files, IAsyncDisposable handle) : IRepoEdit<TFiles>
+        where TFiles : class, IRepoFiles
+    {
+        public TFiles Files { get; } = files;
+
+        public ValueTask DisposeAsync() => handle.DisposeAsync();
     }
 }

@@ -16,6 +16,7 @@ using Altinn.Studio.Common.Domain.App;
 using Altinn.Studio.Designer.Configuration;
 using Altinn.Studio.Designer.Exceptions.AppDevelopment;
 using Altinn.Studio.Designer.Helpers;
+using Altinn.Studio.Designer.Helpers.Extensions;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Models.App;
 using Altinn.Studio.Designer.TypedHttpClients.Exceptions;
@@ -34,9 +35,8 @@ namespace Altinn.Studio.Designer.Infrastructure.GitRepository;
 /// <remarks>This class knows that the repository is an Altinn application and hence knows
 /// about folders and file names and can map them to their respective models.
 /// It should however, not have any business logic.</remarks>
-public class AltinnAppGitRepository : AltinnGitRepository
+public class AltinnAppGitRepository : DataModelGitRepository, IAppFiles
 {
-    private const string ModelFolderPath = "App/models/";
     private const string ConfigFolderPath = "App/config/";
     private const string OptionsFolderPath = "App/options/";
     private const string LayoutsFolderName = "App/ui/";
@@ -44,13 +44,11 @@ public class AltinnAppGitRepository : AltinnGitRepository
     private const string LayoutsInSetFolderName = "layouts/";
     private const string LanguageResourceFolderName = "texts/";
     private const string ProcessDefinitionFolderPath = "App/config/process/";
-    private const string CshtmlPath = "App/views/Home/Index.cshtml";
 
     private const string ServiceConfigFilename = "config.json";
     private const string SettingsFilename = "Settings.json";
     private const string AppMetadataFilename = "applicationmetadata.json";
     private const string LayoutSetsFilename = "layout-sets.json";
-    private const string FooterFilename = "footer.json";
     private const string RuleHandlerFilename = "RuleHandler.js";
     private const string RuleConfigurationFilename = "RuleConfiguration.json";
     private const string ProcessDefinitionFilename = "process.bpmn";
@@ -59,8 +57,6 @@ public class AltinnAppGitRepository : AltinnGitRepository
         Path.Combine(ProcessDefinitionFolderPath, ProcessDefinitionFilename);
 
     private const string TextResourceFileNamePattern = "resource.??.json";
-    private const string SchemaFilePatternJson = "*.schema.json";
-    private const string SchemaFilePatternXsd = "*.xsd";
 
     public static readonly string InitialLayoutFileName = "Side1";
 
@@ -77,23 +73,25 @@ public class AltinnAppGitRepository : AltinnGitRepository
         AppPaths.PackagesPropsName,
     ];
 
-    private JsonNode _initialLayout;
-    private JsonNode _initialLayoutSettings;
-
-    public JsonNode InitialLayout =>
-        _initialLayout ??= new JsonObject
+    /// <inheritdoc/>
+    public JsonNode NewLayout() =>
+        new JsonObject
         {
             ["$schema"] = LayoutSchemaUrl,
             ["data"] = new JsonObject { ["layout"] = new JsonArray([]) },
         };
 
-    public JsonNode InitialLayoutSettings =>
-        _initialLayoutSettings ??= new JsonObject
+    /// <inheritdoc/>
+    public JsonNode NewLayoutSettings() => NewLayoutSettings([InitialLayoutFileName]);
+
+    private JsonObject NewLayoutSettings(IEnumerable<string> pageOrder) =>
+        new()
         {
             ["$schema"] = LayoutSettingsSchemaUrl,
-            ["pages"] = new JsonObject { ["order"] = new JsonArray([InitialLayoutFileName]) },
+            ["pages"] = new JsonObject { ["order"] = new JsonArray([.. pageOrder]) },
         };
 
+    /// <inheritdoc/>
     public string LayoutSchemaUrl => GetSchemaUrl("layout/layout.schema.v1.json");
 
     private string LayoutSettingsSchemaUrl => GetSchemaUrl("layout/layoutSettings.schema.v1.json");
@@ -142,14 +140,12 @@ public class AltinnAppGitRepository : AltinnGitRepository
     )
         : base(org, repository, developer, repositoriesRootDirectory, repositoryDirectory) { }
 
-    /// <summary>
-    /// Gets the application metadata.
-    /// </summary>
+    /// <inheritdoc/>
     public async Task<ApplicationMetadata> GetApplicationMetadata(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
         string appMetadataRelativeFilePath = Path.Combine(ConfigFolderPath, AppMetadataFilename);
-        string fileContent = await ReadTextByRelativePathAsync(appMetadataRelativeFilePath, cancellationToken);
+        string fileContent = await ReadTextByRelativePath(appMetadataRelativeFilePath, cancellationToken);
         ApplicationMetadata applicationMetaData = JsonSerializer.Deserialize<ApplicationMetadata>(
             fileContent,
             s_jsonOptions
@@ -166,12 +162,13 @@ public class AltinnAppGitRepository : AltinnGitRepository
         return JsonSerializer.Serialize(applicationMetadata, s_jsonOptions);
     }
 
+    /// <inheritdoc/>
     public async Task<ServiceConfiguration> GetServiceConfiguration(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
         string serviceConfigRelativeFilePath = ServiceConfigFilename;
 
-        string fileContent = await ReadTextByRelativePathAsync(serviceConfigRelativeFilePath, cancellationToken);
+        string fileContent = await ReadTextByRelativePath(serviceConfigRelativeFilePath, cancellationToken);
 
         ServiceConfiguration serviceConfig = JsonSerializer.Deserialize<ServiceConfiguration>(
             fileContent,
@@ -180,42 +177,36 @@ public class AltinnAppGitRepository : AltinnGitRepository
         return serviceConfig;
     }
 
+    /// <inheritdoc/>
     public bool ServiceConfigExists()
     {
         return FileExistsByRelativePath(ServiceConfigFilename);
     }
 
+    /// <inheritdoc/>
     public bool ApplicationMetadataExists()
     {
         string appMetadataRelativeFilePath = Path.Combine(ConfigFolderPath, AppMetadataFilename);
         return FileExistsByRelativePath(appMetadataRelativeFilePath);
     }
 
-    /// <summary>
-    /// Saves the application metadata file to disk.
-    /// </summary>
-    /// <param name="applicationMetadata">The updated application metadata to persist.</param>
+    /// <inheritdoc/>
     public async Task SaveApplicationMetadata(ApplicationMetadata applicationMetadata)
     {
         string metadataAsJson = SerializeApplicationMetadata(applicationMetadata);
         string appMetadataRelativeFilePath = Path.Combine(ConfigFolderPath, AppMetadataFilename);
-        await WriteTextByRelativePathAsync(appMetadataRelativeFilePath, metadataAsJson, true);
+        await WriteTextByRelativePath(appMetadataRelativeFilePath, metadataAsJson, true);
     }
 
-    /// <summary>
-    /// Saves config.json file to disk.
-    /// </summary>
-    /// <param name="serviceConfiguration">The updated config to persist.</param>
+    /// <inheritdoc/>
     public async Task SaveAppMetadataConfig(ServiceConfiguration serviceConfiguration)
     {
         string config = JsonSerializer.Serialize(serviceConfiguration, s_jsonOptions);
         string configRelativeFilePath = Path.Combine(ServiceConfigFilename);
-        await WriteTextByRelativePathAsync(configRelativeFilePath, config, true);
+        await WriteTextByRelativePath(configRelativeFilePath, config, true);
     }
 
-    /// <summary>
-    /// Saves config.json file to disk.
-    /// </summary>
+    /// <inheritdoc/>
     public async Task<ServiceConfiguration> GetAppMetadataConfig()
     {
         string serviceConfigFilePath = Path.Combine(ServiceConfigFilename);
@@ -223,113 +214,39 @@ public class AltinnAppGitRepository : AltinnGitRepository
         {
             throw new FileNotFoundException("Config file not found.");
         }
-        string fileContent = await ReadTextByRelativePathAsync(serviceConfigFilePath);
+        string fileContent = await ReadTextByRelativePath(serviceConfigFilePath);
         ServiceConfiguration config = JsonSerializer.Deserialize<ServiceConfiguration>(fileContent, s_jsonOptions);
         return config;
     }
 
-    /// <summary>
-    /// Deletes model metadata file as it is generated on the fly and does not need to be in the repo.
-    /// </summary>
-    /// <param name="modelMetadataFilePath">The full relative path to the model metadata</param>
-    public void DeleteModelMetadata(string modelMetadataFilePath)
-    {
-        if (FileExistsByRelativePath(modelMetadataFilePath))
-        {
-            string absolutePath = GetAbsoluteFileOrDirectoryPathSanitized(modelMetadataFilePath);
-            File.Delete(absolutePath);
-        }
-    }
-
-    /// <summary>
-    /// Saves the generated C# classes for the application model to disk.
-    /// </summary>
-    /// <param name="csharpClasses">All C# classes that should be persisted (in one file).</param>
-    /// <param name="modelName">The name of the model, will be used as filename.</param>
+    /// <inheritdoc/>
     public async Task SaveCSharpClasses(string csharpClasses, string modelName)
     {
         string csharpModelRelativeFilePath = Path.Combine(ModelFolderPath, $"{modelName}.cs");
-        await WriteTextByRelativePathAsync(csharpModelRelativeFilePath, csharpClasses, true);
+        await WriteTextByRelativePath(csharpModelRelativeFilePath, csharpClasses, true);
     }
 
-    /// <summary>
-    /// Saves the Json Schema file representing the application model to disk.
-    /// </summary>
-    /// <param name="jsonSchema">The Json Schema that should be persisted</param>
-    /// <param name="modelName">The name of the model without extensions. This will be used as filename.</param>
-    /// <returns>A string containing the relative path to the file saved.</returns>
-    public override async Task<string> SaveJsonSchema(string jsonSchema, string modelName)
-    {
-        string relativeFilePath = GetPathToModelJsonSchema(modelName);
-        await WriteTextByRelativePathAsync(relativeFilePath, jsonSchema, true);
-
-        return relativeFilePath;
-    }
-
-    /// <summary>
-    /// Saves the Xsd to the disk.
-    /// </summary>
-    /// <param name="xsdMemoryStream">Stream representing the Xsd to be saved.</param>
-    /// <param name="fileName">The filename of the file to be saved excluding path.</param>
-    /// <returns>A string containing the relative path to the file saved.</returns>
-    public async Task<string> SaveXsd(MemoryStream xsdMemoryStream, string fileName)
-    {
-        string filePath = Path.Combine(GetRelativeModelFolder(), fileName);
-        xsdMemoryStream.Position = 0;
-        await WriteStreamByRelativePathAsync(filePath, xsdMemoryStream, true);
-        xsdMemoryStream.Position = 0;
-
-        return filePath;
-    }
-
-    /// <summary>
-    /// Saves the Xsd to the disk.
-    /// </summary>
-    /// <param name="xsd">String representing the Xsd to be saved.</param>
-    /// <param name="fileName">The filename of the file to be saved excluding path.</param>
-    /// <returns>A string containing the relative path to the file saved.</returns>
-    public override async Task<string> SaveXsd(string xsd, string fileName)
-    {
-        string filePath = Path.Combine(ModelFolderPath, fileName);
-        await WriteTextByRelativePathAsync(filePath, xsd, true);
-
-        return filePath;
-    }
-
-    /// <summary>
-    /// Saves the image to the disk.
-    /// </summary>
-    /// <param name="image">Stream representing the image to be saved.</param>
-    /// <param name="imageFileName">The file name of the image to be saved.</param>
-    /// <returns>A string containing the relative path to the file saved.</returns>
+    /// <inheritdoc/>
     public async Task<string> SaveImageAsMemoryStream(MemoryStream image, string imageFileName)
     {
         string filePath = Path.Combine(ImagesFolderName, imageFileName);
         image.Position = 0;
-        await WriteStreamByRelativePathAsync(filePath, image, true);
+        await WriteStreamByRelativePath(filePath, image, true);
         image.Position = 0;
 
         return filePath;
     }
 
-    /// <summary>
-    /// Gets the folder where the data models are stored.
-    /// </summary>
-    /// <returns>A string with the relative path to the model folder within the app.</returns>
-    public string GetRelativeModelFolder()
-    {
-        return ModelFolderPath;
-    }
-
+    /// <inheritdoc/>
     public List<string> GetLanguages()
     {
-        List<string> languages = new();
         string pathToTexts = GetPathToTexts();
         if (!DirectoryExistsByRelativePath(pathToTexts))
         {
-            Directory.CreateDirectory(GetAbsoluteFileOrDirectoryPathSanitized(pathToTexts));
+            return [];
         }
 
+        List<string> languages = [];
         string[] directoryFiles = GetFilesByRelativeDirectory(pathToTexts, TextResourceFileNamePattern);
         foreach (string directoryFile in directoryFiles)
         {
@@ -343,13 +260,7 @@ public class AltinnAppGitRepository : AltinnGitRepository
         return languages;
     }
 
-    /// <summary>
-    /// Returns a specific text resource written in the old text format
-    /// based on language code from the application.
-    /// </summary>
-    /// <remarks>
-    /// Format of the dictionary is: &lt;textResourceElementId &lt;language, textResourceElement&gt;&gt;
-    /// </remarks>
+    /// <inheritdoc/>
     public async Task<TextResource> GetText(string language, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -358,33 +269,43 @@ public class AltinnAppGitRepository : AltinnGitRepository
         {
             throw new NotFoundException("Text resource file not found.");
         }
-        string fileContent = await ReadTextByRelativePathAsync(resourcePath, cancellationToken);
+        string fileContent = await ReadTextByRelativePath(resourcePath, cancellationToken);
         TextResource textResource = JsonSerializer.Deserialize<TextResource>(fileContent, s_jsonOptions);
 
         return textResource;
     }
 
+    /// <inheritdoc/>
     public async Task SaveText(string languageCode, TextResource jsonTexts)
     {
         string fileName = $"resource.{languageCode}.json";
         string textsFileRelativeFilePath = GetPathToJsonTextsFile(fileName);
         string texts = JsonSerializer.Serialize(jsonTexts, s_jsonOptions);
-        await WriteTextByRelativePathAsync(textsFileRelativeFilePath, texts);
+        await WriteTextByRelativePath(textsFileRelativeFilePath, texts, createDirectory: true);
     }
 
+    /// <inheritdoc/>
+    public bool DeleteText(string languageCode)
+    {
+        string textsFilePath = GetPathToJsonTextsFile($"resource.{languageCode.AsFileName()}.json");
+        if (!FileExistsByRelativePath(textsFilePath))
+        {
+            return false;
+        }
+
+        DeleteFileByRelativePath(textsFilePath);
+        return true;
+    }
+
+    /// <inheritdoc/>
     public async Task CreatePageLayoutFile(string layoutSetId, string pageId, AltinnPageLayout altinnPageLayout)
     {
         string layoutFilePath = GetPathToLayoutFile(layoutSetId, pageId);
         EnsureLayoutWriteIsAllowed(layoutSetId, pageId);
-        await WriteObjectByRelativePathAsync(layoutFilePath, altinnPageLayout.Structure, createDirectory: true);
+        await WriteObjectByRelativePath(layoutFilePath, altinnPageLayout.Structure, createDirectory: true);
     }
 
-    /// <summary>
-    /// Returns all the layouts for a specific layout set
-    /// </summary>
-    /// <param name="layoutSetName">The name of the layout set where the layout belong</param>
-    /// <param name="cancellationToken">A <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
-    /// <returns>A list of all layouts for a layout set</returns>
+    /// <inheritdoc/>
     public async Task<Dictionary<string, JsonNode>> GetFormLayouts(
         string layoutSetName,
         CancellationToken cancellationToken = default
@@ -403,13 +324,7 @@ public class AltinnAppGitRepository : AltinnGitRepository
         return formLayouts;
     }
 
-    /// <summary>
-    /// Returns the layout for a specific layout set
-    /// </summary>
-    /// <param name="layoutSetName">The name of the layout set where the layout belong</param>
-    /// <param name="layoutName">The name of layout file</param>
-    /// <param name="cancellationToken">A <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
-    /// <returns>The layout</returns>
+    /// <inheritdoc/>
     public async Task<JsonNode> GetLayout(
         string layoutSetName,
         string layoutName,
@@ -418,16 +333,11 @@ public class AltinnAppGitRepository : AltinnGitRepository
     {
         cancellationToken.ThrowIfCancellationRequested();
         string layoutFilePath = GetPathToLayoutFile(layoutSetName, layoutName);
-        string fileContent = await ReadTextByRelativePathAsync(layoutFilePath, cancellationToken);
+        string fileContent = await ReadTextByRelativePath(layoutFilePath, cancellationToken);
         return JsonNode.Parse(fileContent);
     }
 
-    /// <summary>
-    /// Returns the layout for a specific layout set
-    /// </summary>
-    /// <param name="layoutSetName">The name of the layout set where the layout belong</param>
-    /// <param name="layoutName">The name of layout file</param>
-    /// <returns>The layout</returns>
+    /// <inheritdoc/>
     public void DeleteLayout(string layoutSetName, string layoutName)
     {
         string layoutFilePath = GetPathToLayoutFile(layoutSetName, layoutName);
@@ -438,11 +348,7 @@ public class AltinnAppGitRepository : AltinnGitRepository
         DeleteFileByRelativePath(layoutFilePath);
     }
 
-    /// <summary>
-    /// Gets a list of all layout set names
-    /// <remarks>If app does not use layout set the default folder for layouts "layouts" will be returned</remarks>
-    /// </summary>
-    /// <returns>An array of all layout set names</returns>
+    /// <inheritdoc/>
     public string[] GetLayoutSetNames()
     {
         string layoutSetsRelativePath = Path.Combine(LayoutsFolderName);
@@ -451,9 +357,7 @@ public class AltinnAppGitRepository : AltinnGitRepository
         return layoutSetNames;
     }
 
-    /// <summary>
-    /// Change name of layout set folder by moving the content to a new folder
-    /// </summary>
+    /// <inheritdoc/>
     public void ChangeLayoutSetFolderName(
         string oldLayoutSetName,
         string newLayoutSetName,
@@ -466,9 +370,7 @@ public class AltinnAppGitRepository : AltinnGitRepository
         MoveDirectoryByRelativePath(currentDirectoryPath, newDirectoryPath);
     }
 
-    /// <summary>
-    /// Delete layout set folder
-    /// </summary>
+    /// <inheritdoc/>
     public void DeleteLayoutSetFolder(string oldLayoutSetName, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -481,12 +383,7 @@ public class AltinnAppGitRepository : AltinnGitRepository
         }
     }
 
-    /// <summary>
-    /// Check if app uses layout sets or not based on whether
-    /// the list of layout set names actually are layout set names
-    /// or only the default folder for layouts
-    /// </summary>
-    /// <returns>A boolean representing if the app uses layout sets or not</returns>
+    /// <inheritdoc/>
     public bool AppUsesLayoutSets()
     {
         string layoutSetJsonFilePath = Path.Combine(LayoutsFolderName, "layout-sets.json");
@@ -494,11 +391,7 @@ public class AltinnAppGitRepository : AltinnGitRepository
         return FileExistsByRelativePath(layoutSetJsonFilePath);
     }
 
-    /// <summary>Returns the app's Altinn.App package version, or <c>null</c> when it cannot be determined.</summary>
-    /// <remarks>
-    /// A version stated in a project file comes first, even on a reference whose condition is false. An app that gets
-    /// Altinn.App through another package can tell Studio its version that way.
-    /// </remarks>
+    /// <inheritdoc/>
     public SemanticVersion GetAppLibVersion()
     {
         if (!DirectoryExistsByRelativePath("App"))
@@ -543,14 +436,7 @@ public class AltinnAppGitRepository : AltinnGitRepository
         return SemanticVersion.TryParse(library?.SemanticVersion?.Value, out SemanticVersion version) ? version : null;
     }
 
-    /// <summary>
-    /// Gets all layout names for a specific layout set
-    /// </summary>
-    /// <param name="layoutSetName">The name of the layout set where the layout belong</param>
-    /// <returns>An array with the name of all layout files under the specific layout set</returns>
-    /// <exception cref="FileNotFoundException">
-    /// Thrown if a layout set is named and no layout set folder of exactly that name exists
-    /// </exception>
+    /// <inheritdoc/>
     public string[] GetLayoutNames(string layoutSetName)
     {
         EnsureSafeLayoutSetName(layoutSetName);
@@ -566,9 +452,7 @@ public class AltinnAppGitRepository : AltinnGitRepository
         return [.. GetFilesByRelativeDirectory(layoutsFolderPath).Select(Path.GetFileNameWithoutExtension)];
     }
 
-    /// <exception cref="FileNotFoundException">
-    /// Thrown if layoutSettings file is not found
-    /// </exception>
+    /// <inheritdoc/>
     public async Task<LayoutSettings> GetLayoutSettings(
         string layoutSetName,
         CancellationToken cancellationToken = default
@@ -579,18 +463,22 @@ public class AltinnAppGitRepository : AltinnGitRepository
         {
             throw new FileNotFoundException("Layout settings file not found.");
         }
-        string fileContent = await ReadTextByRelativePathAsync(layoutSettingsPath, cancellationToken);
+        string fileContent = await ReadTextByRelativePath(layoutSettingsPath, cancellationToken);
         LayoutSettings layoutSettings = JsonSerializer.Deserialize<LayoutSettings>(fileContent, s_jsonOptions);
         return layoutSettings;
     }
 
-    /// <summary>
-    /// Gets the Settings.json for a specific layout set
-    /// </summary>
-    /// <param name="layoutSetName">The name of the layout set where the layout belong</param>
-    /// <param name="cancellationToken">An <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
-    /// <returns>The content of Settings.json</returns>
-    public async Task<JsonNode> GetLayoutSettingsAndCreateNewIfNotFound(
+    /// <inheritdoc/>
+    public async Task<LayoutSettings> GetLayoutSettingsOrDefault(
+        string layoutSetName,
+        CancellationToken cancellationToken = default
+    ) =>
+        (await GetLayoutSettingsJsonOrDefault(layoutSetName, cancellationToken)).Deserialize<LayoutSettings>(
+            s_jsonOptions
+        );
+
+    /// <inheritdoc/>
+    public async Task<JsonNode> GetLayoutSettingsJsonOrDefault(
         string layoutSetName,
         CancellationToken cancellationToken = default
     )
@@ -598,68 +486,36 @@ public class AltinnAppGitRepository : AltinnGitRepository
         cancellationToken.ThrowIfCancellationRequested();
 
         string layoutSettingsPath = GetPathToLayoutSettings(layoutSetName);
-        if (!FileExistsByRelativePath(layoutSettingsPath))
+        if (FileExistsByRelativePath(layoutSettingsPath))
         {
-            await CreateLayoutSettings(layoutSetName);
-        }
-        string fileContent = await ReadTextByRelativePathAsync(layoutSettingsPath, cancellationToken);
-        var layoutSettings = JsonNode.Parse(fileContent);
-
-        return layoutSettings;
-    }
-
-    private async Task CreateLayoutSettings(string layoutSetName)
-    {
-        string[] layoutNames = MakePageOrder(GetLayoutNames(layoutSetName));
-        JsonNode layoutSettings = InitialLayoutSettings;
-        JsonArray layoutNamesArray = new JsonArray();
-        foreach (string name in layoutNames)
-        {
-            layoutNamesArray.Add(name);
-        }
-        layoutSettings["pages"]["order"] = layoutNamesArray;
-        await SaveLayoutSettings(layoutSetName, layoutSettings);
-    }
-
-    private static string[] MakePageOrder(string[] layoutNames)
-    {
-        List<string> layoutNamesWithoutFileEndings = new();
-        foreach (string layoutName in layoutNames)
-        {
-            layoutNamesWithoutFileEndings.Add(layoutName.Replace(".json", ""));
+            return JsonNode.Parse(await ReadTextByRelativePath(layoutSettingsPath, cancellationToken));
         }
 
-        return layoutNamesWithoutFileEndings.ToArray();
+        if (!DirectoryExistsByRelativePath(Path.GetDirectoryName(layoutSettingsPath)))
+        {
+            throw new FileNotFoundException("The app has no folder for the layout settings.");
+        }
+
+        return NewLayoutSettings(GetLayoutNames(layoutSetName).Select(name => name.Replace(".json", "")));
     }
 
-    /// <summary>
-    /// Saves the Settings.json for a specific layout set
-    /// </summary>
-    /// <param name="layoutSetName">The name of the layout set where the layout belong</param>
-    /// <param name="layoutSettings">The layout settings to be saved</param>
-    /// <returns>The content of Settings.json</returns>
+    /// <inheritdoc/>
     public async Task SaveLayoutSettings(string layoutSetName, JsonNode layoutSettings)
     {
         string layoutSettingsPath = GetPathToLayoutSettings(layoutSetName);
         string serializedLayoutSettings = layoutSettings.ToJsonString(s_jsonOptions);
-        await WriteTextByRelativePathAsync(layoutSettingsPath, serializedLayoutSettings);
+        await WriteTextByRelativePath(layoutSettingsPath, serializedLayoutSettings);
     }
 
+    /// <inheritdoc/>
     public async Task SaveLayoutSettings(string layoutSetName, LayoutSettings layoutSettings)
     {
         string layoutSettingsPath = GetPathToLayoutSettings(layoutSetName);
         string serializedLayoutSettings = JsonSerializer.Serialize<LayoutSettings>(layoutSettings, s_jsonOptions);
-        await WriteTextByRelativePathAsync(layoutSettingsPath, serializedLayoutSettings);
+        await WriteTextByRelativePath(layoutSettingsPath, serializedLayoutSettings);
     }
 
-    /// <summary>
-    /// Saves layout file to specific layout set. If layout set is null
-    /// it will be stored as if the app does not use layout sets, meaning under /App/ui/layouts/.
-    /// </summary>
-    /// <param name="layoutSetName">The name of the layout set where the layout belong</param>
-    /// <param name="layoutFileName">The name of layout file</param>
-    /// <param name="layout">The actual layout that is saved</param>
-    /// <param name="cancellationToken">An <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
+    /// <inheritdoc/>
     public async Task SaveLayout(
         string layoutSetName,
         string layoutFileName,
@@ -671,9 +527,10 @@ public class AltinnAppGitRepository : AltinnGitRepository
         string layoutFilePath = GetPathToLayoutFile(layoutSetName, layoutFileName);
         EnsureLayoutWriteIsAllowed(layoutSetName, layoutFileName);
         string serializedLayout = layout.ToJsonString(s_jsonOptions);
-        await WriteTextByRelativePathAsync(layoutFilePath, serializedLayout, true, cancellationToken);
+        await WriteTextByRelativePath(layoutFilePath, serializedLayout, true, cancellationToken);
     }
 
+    /// <inheritdoc/>
     public void UpdateFormLayoutName(string layoutSetName, string layoutName, string newLayoutName)
     {
         string currentFilePath = GetPathToLayoutFile(layoutSetName, layoutName);
@@ -693,13 +550,14 @@ public class AltinnAppGitRepository : AltinnGitRepository
         MoveFileByRelativePath(currentFilePath, newFilePath, newLayoutName);
     }
 
+    /// <inheritdoc/>
     public async Task<LayoutSets> GetLayoutSetsFile(CancellationToken cancellationToken = default)
     {
         if (AppUsesLayoutSets())
         {
             string layoutSetsFilePath = GetPathToLayoutSetsFile();
             cancellationToken.ThrowIfCancellationRequested();
-            string fileContent = await ReadTextByRelativePathAsync(layoutSetsFilePath, cancellationToken);
+            string fileContent = await ReadTextByRelativePath(layoutSetsFilePath, cancellationToken);
             LayoutSets layoutSetsFile = JsonSerializer.Deserialize<LayoutSets>(fileContent, s_jsonOptions);
             return layoutSetsFile;
         }
@@ -707,13 +565,14 @@ public class AltinnAppGitRepository : AltinnGitRepository
         throw new NoLayoutSetsFileFoundException("No layout set was found for this app");
     }
 
+    /// <inheritdoc/>
     public async Task SaveLayoutSets(LayoutSets layoutSets)
     {
         if (AppUsesLayoutSets())
         {
             string layoutSetsFilePath = GetPathToLayoutSetsFile();
             string layoutSetsString = JsonSerializer.Serialize(layoutSets, s_jsonOptions);
-            await WriteTextByRelativePathAsync(layoutSetsFilePath, layoutSetsString);
+            await WriteTextByRelativePath(layoutSetsFilePath, layoutSetsString);
         }
         else
         {
@@ -721,6 +580,7 @@ public class AltinnAppGitRepository : AltinnGitRepository
         }
     }
 
+    /// <inheritdoc/>
     public Task<IEnumerable<string>> GetUiFolders(CancellationToken cancellationToken = default)
     {
         string uiPath = LayoutsFolderName;
@@ -737,6 +597,7 @@ public class AltinnAppGitRepository : AltinnGitRepository
         return Task.FromResult(folders);
     }
 
+    /// <inheritdoc/>
     public async Task<UiSettings> GetGlobalSettingsFile(CancellationToken cancellationToken = default)
     {
         string globalSettingsFilePath = GetPathToGlobalSettingsFile();
@@ -745,79 +606,41 @@ public class AltinnAppGitRepository : AltinnGitRepository
         {
             return null;
         }
-        string fileContent = await ReadTextByRelativePathAsync(globalSettingsFilePath, cancellationToken);
+        string fileContent = await ReadTextByRelativePath(globalSettingsFilePath, cancellationToken);
         UiSettings globalSettingsFile = JsonSerializer.Deserialize<UiSettings>(fileContent, s_jsonOptions);
         return globalSettingsFile;
     }
 
+    /// <inheritdoc/>
     public async Task SaveGlobalSettingsFile(UiSettings globalSettings)
     {
         string globalSettingsFilePath = GetPathToGlobalSettingsFile();
         string globalSettingsString = JsonSerializer.Serialize(globalSettings, s_jsonOptions);
-        await WriteTextByRelativePathAsync(globalSettingsFilePath, globalSettingsString);
+        await WriteTextByRelativePath(globalSettingsFilePath, globalSettingsString);
     }
 
-    public async Task<FooterFile> GetFooter(CancellationToken cancellationToken = default)
-    {
-        string footerFilePath = GetPathToFooterFile();
-        cancellationToken.ThrowIfCancellationRequested();
-        string fileContent = await ReadTextByRelativePathAsync(footerFilePath, cancellationToken);
-        FooterFile footerFile = JsonSerializer.Deserialize<FooterFile>(fileContent, s_jsonOptions);
-        return footerFile;
-    }
-
-    /// <summary>
-    /// Gets the raw footer layout as a JsonNode (or null if there is no footer), preserving the authored
-    /// JSON exactly. The typed FooterFile does not round-trip enum values (icon) under System.Text.Json.
-    /// </summary>
-    public async Task<JsonNode> GetFooterAsJsonNode(CancellationToken cancellationToken = default)
-    {
-        string footerFilePath = GetPathToFooterFile();
-        if (!FileExistsByRelativePath(footerFilePath))
-        {
-            return null;
-        }
-        string fileContent = await ReadTextByRelativePathAsync(footerFilePath, cancellationToken);
-        return JsonNode.Parse(fileContent);
-    }
-
-    /// <summary>
-    /// Saves the RuleHandler.js for a specific layout set
-    /// </summary>
-    /// <param name="layoutSetName">The name of the layout set where the layout belong</param>
-    /// <param name="ruleHandler">The layout settings to be saved</param>
-    /// <returns>The content of Settings.json</returns>
+    /// <inheritdoc/>
     public async Task SaveRuleHandler(string layoutSetName, string ruleHandler)
     {
         string ruleHandlerPath = GetPathToRuleHandler(layoutSetName);
-        await WriteTextByRelativePathAsync(ruleHandlerPath, ruleHandler);
+        await WriteTextByRelativePath(ruleHandlerPath, ruleHandler);
     }
 
-    /// <summary>
-    /// Gets the RuleHandler.js for a specific layout set
-    /// </summary>
-    /// <param name="layoutSetName">The name of the layout set where the layout belong</param>
-    /// <param name="cancellationToken">A <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
-    /// <returns>The content of Settings.json</returns>
+    /// <inheritdoc/>
     public async Task<string> GetRuleHandler(string layoutSetName, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
         string ruleHandlerPath = GetPathToRuleHandler(layoutSetName);
         if (FileExistsByRelativePath(ruleHandlerPath))
         {
-            string ruleHandler = await ReadTextByRelativePathAsync(ruleHandlerPath, cancellationToken);
+            string ruleHandler = await ReadTextByRelativePath(ruleHandlerPath, cancellationToken);
             return ruleHandler;
         }
 
         throw new FileNotFoundException("Rule handler not found.");
     }
 
-    /// <summary>
-    /// Saves the RuleConfiguration.json for a specific layout set
-    /// </summary>
-    /// <param name="layoutSetName">The name of the layout set where the layout belong</param>
-    /// <param name="ruleConfiguration">The ruleConfiguration to be saved</param>
-    /// <param name="cancellationToken">A <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
+    /// <inheritdoc/>
     public async Task SaveRuleConfiguration(
         string layoutSetName,
         JsonNode ruleConfiguration,
@@ -827,77 +650,30 @@ public class AltinnAppGitRepository : AltinnGitRepository
         cancellationToken.ThrowIfCancellationRequested();
         string ruleConfigurationPath = GetPathToRuleConfiguration(layoutSetName);
         string serializedRuleConfiguration = ruleConfiguration.ToJsonString(s_jsonOptions);
-        await WriteTextByRelativePathAsync(
+        await WriteTextByRelativePath(
             ruleConfigurationPath,
             serializedRuleConfiguration,
             cancellationToken: cancellationToken
         );
     }
 
-    /// <summary>
-    /// Gets the RuleConfiguration.json for a specific layout set
-    /// </summary>
-    /// <param name="layoutSetName">The name of the layout set where the layout belong</param>
-    /// <param name="cancellationToken">A <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
-    /// <returns>The content of RuleConfiguration.json</returns>
-    public async Task<string> GetRuleConfigAndAddDataToRootIfNotAlreadyPresent(
-        string layoutSetName,
-        CancellationToken cancellationToken = default
-    )
+    /// <inheritdoc/>
+    public async Task<string> GetRuleConfiguration(string layoutSetName, CancellationToken cancellationToken = default)
     {
         string ruleConfigurationPath = GetPathToRuleConfiguration(layoutSetName);
-        if (FileExistsByRelativePath(ruleConfigurationPath))
+        if (!FileExistsByRelativePath(ruleConfigurationPath))
         {
-            string ruleConfiguration = await ReadTextByRelativePathAsync(ruleConfigurationPath, cancellationToken);
-            string fixedRuleConfig = await AddDataToRootOfRuleConfigIfNotPresent(
-                layoutSetName,
-                ruleConfiguration,
-                cancellationToken
-            );
-            return fixedRuleConfig;
-        }
-        throw new FileNotFoundException("Rule configuration not found.");
-    }
-
-    private async Task<string> AddDataToRootOfRuleConfigIfNotPresent(
-        string layoutSetName,
-        string ruleConfigData,
-        CancellationToken cancellationToken = default
-    )
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        JsonNode ruleConfig = JsonNode.Parse(ruleConfigData);
-        if (ruleConfig?["data"] == null)
-        {
-            JsonNode fixedRuleConfig = JsonNode.Parse("{\"data\":\"\"}");
-            fixedRuleConfig["data"] = ruleConfig;
-            await SaveRuleConfiguration(layoutSetName, fixedRuleConfig, cancellationToken);
-            return JsonSerializer.Serialize(fixedRuleConfig);
-        }
-        return ruleConfigData;
-    }
-
-    /// <summary>
-    /// Gets the cshtml file for the app
-    /// </summary>
-    /// <param name="cancellationToken">A <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
-    /// <returns>The content of Index.cshtml</returns>
-    public async Task<string> GetAppFrontendCshtml(CancellationToken cancellationToken = default)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        if (FileExistsByRelativePath(CshtmlPath))
-        {
-            string cshtml = await ReadTextByRelativePathAsync(CshtmlPath, cancellationToken);
-            return cshtml;
+            throw new FileNotFoundException("Rule configuration not found.");
         }
 
-        throw new FileNotFoundException("Index.cshtml was not found.");
+        string content = await ReadTextByRelativePath(ruleConfigurationPath, cancellationToken);
+        JsonNode ruleConfiguration = JsonNode.Parse(content);
+        return ruleConfiguration?["data"] is null
+            ? new JsonObject { ["data"] = ruleConfiguration }.ToJsonString()
+            : content;
     }
 
-    /// <summary>
-    /// Gets a list of file names from the Options folder representing the available options lists.
-    /// </summary>
-    /// <returns>A list of option list names.</returns>
+    /// <inheritdoc/>
     public string[] GetOptionsListIds()
     {
         if (!DirectoryExistsByRelativePath(OptionsFolderPath))
@@ -910,12 +686,7 @@ public class AltinnAppGitRepository : AltinnGitRepository
         return optionsListIds.ToArray();
     }
 
-    /// <summary>
-    /// Gets a specific options list with the provided id.
-    /// </summary>
-    /// <param name="optionsListId">The name of the options list to fetch.</param>
-    /// <param name="cancellationToken">A <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
-    /// <returns>The options list as a string.</returns>
+    /// <inheritdoc/>
     public async Task<string> GetOptionsList(string optionsListId, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -925,19 +696,12 @@ public class AltinnAppGitRepository : AltinnGitRepository
         {
             throw new NotFoundException($"Options file {optionsListId}.json was not found.");
         }
-        string fileContent = await ReadTextByRelativePathAsync(optionsFilePath, cancellationToken);
+        string fileContent = await ReadTextByRelativePath(optionsFilePath, cancellationToken);
 
         return fileContent;
     }
 
-    /// <summary>
-    /// Creates or overwrites the options list with the provided id.
-    /// If the options list already exists, it will be overwritten.
-    /// </summary>
-    /// <param name="optionsListId">The name of the options list to create.</param>
-    /// <param name="payload">The contents of the new options list as a string</param>
-    /// <param name="cancellationToken">A <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
-    /// <returns>The new options list as a string.</returns>
+    /// <inheritdoc/>
     public async Task<string> CreateOrOverwriteOptionsList(
         string optionsListId,
         List<Option> payload,
@@ -950,16 +714,13 @@ public class AltinnAppGitRepository : AltinnGitRepository
         string payloadString = JsonSerializer.Serialize(payload, serializeOptions);
 
         string optionsFilePath = Path.Combine(OptionsFolderPath, $"{optionsListId}.json");
-        await WriteTextByRelativePathAsync(optionsFilePath, payloadString, true, cancellationToken);
-        string fileContent = await ReadTextByRelativePathAsync(optionsFilePath, cancellationToken);
+        await WriteTextByRelativePath(optionsFilePath, payloadString, true, cancellationToken);
+        string fileContent = await ReadTextByRelativePath(optionsFilePath, cancellationToken);
 
         return fileContent;
     }
 
-    /// <summary>
-    /// Deletes the option list with the provided id.
-    /// </summary>
-    /// <param name="optionsListId">The name of the option list to create.</param>
+    /// <inheritdoc/>
     public void DeleteOptionsList(string optionsListId)
     {
         string optionsFilePath = Path.Combine(OptionsFolderPath, $"{optionsListId}.json");
@@ -971,11 +732,7 @@ public class AltinnAppGitRepository : AltinnGitRepository
         DeleteFileByRelativePath(optionsFilePath);
     }
 
-    /// <summary>
-    /// Updates the ID of the option list by updating file name.
-    /// </summary>
-    /// <param name="oldOptionsListFileName">The file name of the option list to change filename of.</param>
-    /// <param name="newOptionsListFileName">The new file name of the option list file.</param>
+    /// <inheritdoc/>
     public void UpdateOptionsListId(string oldOptionsListFileName, string newOptionsListFileName)
     {
         string currentFilePath = Path.Combine(OptionsFolderPath, oldOptionsListFileName);
@@ -983,12 +740,8 @@ public class AltinnAppGitRepository : AltinnGitRepository
         MoveFileByRelativePath(currentFilePath, newFilePath, newOptionsListFileName);
     }
 
-    /// <summary>
-    /// Saves the process definition file on disk.
-    /// </summary>
-    /// <param name="file">Stream of the file to be saved.</param>
-    /// <param name="cancellationToken">A <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
-    public async Task SaveProcessDefinitionFileAsync(Stream file, CancellationToken cancellationToken = default)
+    /// <inheritdoc/>
+    public async Task SaveProcessDefinitionFile(Stream file, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (file.Length > 1000_000)
@@ -997,9 +750,10 @@ public class AltinnAppGitRepository : AltinnGitRepository
         }
         await Guard.AssertValidXmlStreamAndRewindAsync(file);
 
-        await WriteStreamByRelativePathAsync(ProcessDefinitionFilePath, file, true, cancellationToken);
+        await WriteStreamByRelativePath(ProcessDefinitionFilePath, file, true, cancellationToken);
     }
 
+    /// <inheritdoc/>
     public Stream GetProcessDefinitionFile()
     {
         if (!FileExistsByRelativePath(ProcessDefinitionFilePath))
@@ -1016,6 +770,7 @@ public class AltinnAppGitRepository : AltinnGitRepository
         return processDefinition;
     }
 
+    /// <inheritdoc/>
     public Definitions GetProcessDefinitions()
     {
         using Stream processDefinitionStream = GetProcessDefinitionFile();
@@ -1025,22 +780,13 @@ public class AltinnAppGitRepository : AltinnGitRepository
         return definitions;
     }
 
-    /// <summary>
-    /// Checks if image already exists in wwwroot
-    /// </summary>
-    /// <param name="imageFilePath">The file path of the image from wwwroot</param>
-    /// <returns>A boolean indication if image exists</returns>
+    /// <inheritdoc/>
     public bool DoesImageExist(string imageFilePath)
     {
         return FileExistsByRelativePath(GetPathToImage(imageFilePath));
     }
 
-    /// <summary>
-    /// Delete specified image from App/wwwroot folder of local repo
-    /// </summary>
-    /// <param name="imageFilePath">The file path of the image</param>
-    /// <param name="cancellationToken">A <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
-    /// <returns>The image as stream</returns>
+    /// <inheritdoc/>
     public Task DeleteImageByImageFilePath(string imageFilePath, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -1049,10 +795,7 @@ public class AltinnAppGitRepository : AltinnGitRepository
         return Task.CompletedTask;
     }
 
-    /// <summary>
-    /// Gets all image filePathNames from App/wwwroot folder of local repo
-    /// </summary>
-    /// <returns>Array of file paths to all images in App/wwwroot</returns>
+    /// <inheritdoc/>
     public List<string> GetAllImageFileNames()
     {
         List<string> allFilePaths = new List<string>();
@@ -1085,51 +828,6 @@ public class AltinnAppGitRepository : AltinnGitRepository
         allFilePaths.AddRange(files);
 
         return allFilePaths;
-    }
-
-    /// <summary>
-    /// Finds all schema files in App/models directory.
-    /// </summary>
-    public IList<AltinnCoreFile> GetSchemaFiles(bool xsd = false)
-    {
-        string schemaFilesPattern = xsd ? SchemaFilePatternXsd : SchemaFilePatternJson;
-        string schemaFilesPath = Path.Combine(ModelFolderPath, schemaFilesPattern);
-        IEnumerable<string> schemaFiles;
-
-        try
-        {
-            schemaFiles = FindFiles(new[] { schemaFilesPath });
-        }
-        catch (DirectoryNotFoundException)
-        {
-            schemaFiles = new List<string>();
-        }
-
-        var altinnCoreSchemaFiles = MapFilesToAltinnCoreFiles(schemaFiles);
-
-        return altinnCoreSchemaFiles;
-    }
-
-    private List<AltinnCoreFile> MapFilesToAltinnCoreFiles(IEnumerable<string> schemaFiles)
-    {
-        List<AltinnCoreFile> altinnCoreSchemaFiles = new();
-
-        foreach (string file in schemaFiles)
-        {
-            altinnCoreSchemaFiles.Add(AltinnCoreFile.CreateFromPath(file, RepositoryDirectory));
-        }
-
-        return altinnCoreSchemaFiles;
-    }
-
-    /// <summary>
-    /// Gets the relative path to a json schema model.
-    /// </summary>
-    /// <param name="modelName">The name of the model without extensions.</param>
-    /// <returns>A string with the relative path to the model file, including file extension. </returns>
-    private string GetPathToModelJsonSchema(string modelName)
-    {
-        return Path.Combine(ModelFolderPath, $"{modelName}.schema.json");
     }
 
     private static string GetPathToTexts()
@@ -1202,18 +900,11 @@ public class AltinnAppGitRepository : AltinnGitRepository
         }
     }
 
-    /// <summary>
-    /// Applies the naming policy for new names to the layout set and layout a write would create, and
-    /// allows writes to ones that already exist whatever they are called. Writes nothing.
-    /// </summary>
+    /// <inheritdoc/>
     public void EnsureLayoutWriteIsAllowed(string layoutSetName, string layoutName) =>
         EnsureLayoutWritesAreAllowed(layoutSetName, [layoutName], []);
 
-    /// <summary>
-    /// Applies the naming policy for new names to the layouts a request creates after deleting the given
-    /// layouts, and to the UI folder they go in. A new name may not differ only in case from an existing
-    /// name, because a case-insensitive file system would write it over that one. Writes nothing.
-    /// </summary>
+    /// <inheritdoc/>
     public void EnsureLayoutWritesAreAllowed(
         string layoutSetName,
         IEnumerable<string> createdLayoutNames,
@@ -1246,17 +937,11 @@ public class AltinnAppGitRepository : AltinnGitRepository
         }
     }
 
-    /// <summary>
-    /// Determines whether a layout set folder of exactly this name exists. Matching by exact name makes a
-    /// case-insensitive file system behave like Linux.
-    /// </summary>
+    /// <inheritdoc/>
     public bool LayoutSetFolderExistsByExactName(string layoutSetName) =>
         GetLayoutSetFolderNames().Contains(layoutSetName, StringComparer.Ordinal);
 
-    /// <summary>
-    /// Determines whether the layout set holds a layout file of exactly this name. Matching by exact name
-    /// makes a case-insensitive file system behave like Linux.
-    /// </summary>
+    /// <inheritdoc/>
     public bool LayoutFileExistsByExactName(string layoutSetName, string layoutName) =>
         GetLayoutFileNames(layoutSetName).Contains(layoutName, StringComparer.Ordinal);
 
@@ -1318,11 +1003,6 @@ public class AltinnAppGitRepository : AltinnGitRepository
         return Path.Combine(LayoutsFolderName, SettingsFilename);
     }
 
-    private static string GetPathToFooterFile()
-    {
-        return Path.Combine(LayoutsFolderName, FooterFilename);
-    }
-
     private static string GetPathToRuleHandler(string layoutSetName)
     {
         layoutSetName = EnsureSafeLayoutSetName(layoutSetName);
@@ -1337,14 +1017,5 @@ public class AltinnAppGitRepository : AltinnGitRepository
         return string.IsNullOrEmpty(layoutSetName)
             ? Path.Combine(LayoutsFolderName, RuleConfigurationFilename)
             : Path.Combine(LayoutsFolderName, layoutSetName, RuleConfigurationFilename);
-    }
-
-    /// <summary>
-    /// String writer that ensures UTF8 is used.
-    /// </summary>
-    internal class Utf8StringWriter : StringWriter
-    {
-        /// <inheritdoc/>
-        public override Encoding Encoding => Encoding.UTF8;
     }
 }

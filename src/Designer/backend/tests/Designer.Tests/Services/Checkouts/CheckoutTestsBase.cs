@@ -8,6 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Studio.Designer.Configuration;
 using Altinn.Studio.Designer.Constants;
+using Altinn.Studio.Designer.Factories;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Services.Implementation.Checkouts;
 using Altinn.Studio.Designer.Services.Interfaces;
@@ -36,6 +37,7 @@ public abstract class CheckoutTestsBase : IDisposable
     internal GitRemote Remote { get; }
     internal CheckoutGit Git { get; }
     internal LockService Locks { get; }
+    internal AltinnGitRepositoryFactory Files { get; }
 
     protected CheckoutTestsBase()
     {
@@ -53,6 +55,7 @@ public abstract class CheckoutTestsBase : IDisposable
         Git = new CheckoutGit(Settings, Remote, NullLogger<CheckoutGit>.Instance);
         Locks = new LockService(new FileDistributedSynchronizationProvider(new DirectoryInfo(_lockDirectory)));
         TrackDirectory(_lockDirectory);
+        Files = new AltinnGitRepositoryFactory(Settings);
     }
 
     protected static DateTimeOffset HistoryTime(int hour) => new(2026, 1, 1, hour, 0, 0, TimeSpan.Zero);

@@ -21,7 +21,7 @@ public class OrgLibraryPublisherTests : CheckoutTestsBase
     private readonly string _collaboratorPath;
     private readonly string _initialCommit;
 
-    private OrgLibraryPublisher Publisher => new(Git, Remote, Locks);
+    private OrgLibraryPublisher Publisher => new(Git, Remote, Locks, Files);
 
     public OrgLibraryPublisherTests()
     {
@@ -71,7 +71,7 @@ public class OrgLibraryPublisherTests : CheckoutTestsBase
             _context,
             _initialCommit,
             "update",
-            _ =>
+            (_, _) =>
             {
                 sawTheirFile = File.Exists(Path.Join(_localPath, "theirs.json"));
                 WriteFile(_localPath, "mine.json", "{}");
@@ -136,7 +136,7 @@ public class OrgLibraryPublisherTests : CheckoutTestsBase
             _context,
             _initialCommit,
             "update",
-            async _ =>
+            async (_, _) =>
                 await Assert.ThrowsAsync<CheckoutBusyException>(async () =>
                     await Locks.LockCheckout(_context, TimeSpan.Zero)
                 )
@@ -150,7 +150,7 @@ public class OrgLibraryPublisherTests : CheckoutTestsBase
             _context,
             baseCommitSha,
             "update",
-            _ =>
+            (_, _) =>
             {
                 WriteFile(_localPath, filePath, content);
                 return Task.CompletedTask;

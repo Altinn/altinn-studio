@@ -54,7 +54,6 @@ public class RepositoryService : IRepository
     private readonly IGiteaClient _giteaClient;
     private readonly IRepoCheckout _checkout;
     private readonly ILogger _logger;
-    private readonly IAltinnGitRepositoryFactory _altinnGitRepositoryFactory;
     private readonly IApplicationMetadataService _applicationMetadataService;
     private readonly ITextsService _textsService;
     private readonly IResourceRegistry _resourceRegistryService;
@@ -76,7 +75,6 @@ public class RepositoryService : IRepository
     /// <param name="giteaClient">The gitea client</param>
     /// <param name="checkout">The developer's checkouts of repositories</param>
     /// <param name="logger">The logger</param>
-    /// <param name="altinnGitRepositoryFactory">Factory class that knows how to create types of <see cref="AltinnGitRepository"/></param>
     /// <param name="applicationMetadataService">The service for handling the application metadata file</param>
     /// <param name="textsService">The service for handling texts</param>
     /// <param name="resourceRegistryService">The service for publishing resource in the ResourceRegistry</param>
@@ -90,7 +88,6 @@ public class RepositoryService : IRepository
         IGiteaClient giteaClient,
         IRepoCheckout checkout,
         ILogger<RepositoryService> logger,
-        IAltinnGitRepositoryFactory altinnGitRepositoryFactory,
         IApplicationMetadataService applicationMetadataService,
         ITextsService textsService,
         IResourceRegistry resourceRegistryService,
@@ -105,7 +102,6 @@ public class RepositoryService : IRepository
         _giteaClient = giteaClient;
         _checkout = checkout;
         _logger = logger;
-        _altinnGitRepositoryFactory = altinnGitRepositoryFactory;
         _applicationMetadataService = applicationMetadataService;
         _textsService = textsService;
         _resourceRegistryService = resourceRegistryService;
@@ -121,7 +117,7 @@ public class RepositoryService : IRepository
     /// <param name="appTemplate">The app scaffold to copy the new application from</param>
     /// <returns>A boolean indicating if creation of service metadata went ok</returns>
     #region Service metadata
-    public bool CreateServiceMetadata(ModelMetadata serviceMetadata, AppTemplate appTemplate)
+    private bool CreateServiceMetadata(ModelMetadata serviceMetadata, AppTemplate appTemplate)
     {
         string developer = AuthenticationHelper.GetDeveloperUserName(_httpContextAccessor.HttpContext);
 
@@ -263,33 +259,6 @@ public class RepositoryService : IRepository
         return fileData;
     }
 
-    public bool DeleteLanguage(AltinnRepoEditingContext altinnRepoEditingContext, string id)
-    {
-        string filename =
-            _settings.GetLanguageResourcePath(
-                altinnRepoEditingContext.Org,
-                altinnRepoEditingContext.Repo,
-                altinnRepoEditingContext.Developer
-            ) + $"resource.{id.AsFileName()}.json";
-        filename = RepositoryFileAccess.Validate(
-            GetSafeRepositoryPath(
-                altinnRepoEditingContext.Org,
-                altinnRepoEditingContext.Repo,
-                altinnRepoEditingContext.Developer
-            ),
-            filename
-        );
-        bool deleted = false;
-
-        if (File.Exists(filename))
-        {
-            File.Delete(filename);
-            deleted = true;
-        }
-
-        return deleted;
-    }
-
     /// <inheritdoc/>
     public async Task<RepositoryClient.Model.Repository> CreateService(
         string org,
@@ -323,17 +292,15 @@ public class RepositoryService : IRepository
             try
             {
                 await _checkout.Reset(authenticatedContext);
-                // This creates all files
-                CreateServiceMetadata(metadata, appTemplate);
-                await ApplyCustomTemplates(org, serviceConfig.RepositoryName, developer, templates);
-                await _textsService.CreateLanguageResources(org, serviceConfig.RepositoryName, developer);
-                await CreateAltinnStudioSettings(org, serviceConfig.RepositoryName, developer, templates);
-
-                await _applicationMetadataService.SetCoreProperties(
-                    org,
-                    serviceConfig.RepositoryName,
-                    serviceConfig.ServiceName
-                );
+                await using (IRepoEdit<IAppFiles> edit = await _checkout.Edit<IAppFiles>(authenticatedContext))
+                {
+                    // This creates all files
+                    CreateServiceMetadata(metadata, appTemplate);
+                    await ApplyCustomTemplates(edit.Files, templates);
+                    await _textsService.CreateLanguageResources(edit.Files);
+                    await CreateAltinnStudioSettings(edit.Files, templates);
+                    await _applicationMetadataService.SetCoreProperties(edit.Files, serviceConfig.ServiceName);
+                }
 
                 await ShareNewApp(authenticatedContext, "App created");
                 await _appScopesService.AddDefaultMaskinportenScopesAsync(
@@ -351,40 +318,23 @@ public class RepositoryService : IRepository
         return repository;
     }
 
-    private async Task ApplyCustomTemplates(
-        string org,
-        string repositoryName,
-        string developer,
-        List<CustomTemplateReference> templates
-    )
+    private async Task ApplyCustomTemplates(IAppFiles files, List<CustomTemplateReference> templates)
     {
         foreach (CustomTemplateReference templateRef in templates)
         {
-            await _templateService.ApplyTemplateToRepository(
-                templateRef.Owner,
-                templateRef.Id,
-                org,
-                repositoryName,
-                developer
-            );
+            await _templateService.ApplyTemplateToRepository(templateRef.Owner, templateRef.Id, files);
         }
     }
 
-    private async Task CreateAltinnStudioSettings(
-        string org,
-        string repository,
-        string developer,
-        List<CustomTemplateReference> templates
-    )
+    private static async Task CreateAltinnStudioSettings(IAppFiles files, List<CustomTemplateReference> templates)
     {
-        var altinnGitRepository = _altinnGitRepositoryFactory.GetAltinnGitRepository(org, repository, developer);
         var settings = new AltinnStudioSettings()
         {
             RepoType = AltinnRepositoryType.App,
             UseNullableReferenceTypes = true,
             Templates = templates,
         };
-        await altinnGitRepository.SaveAltinnStudioSettings(settings);
+        await files.SaveAltinnStudioSettings(settings);
     }
 
     /// <inheritdoc/>
@@ -417,27 +367,24 @@ public class RepositoryService : IRepository
         }
 
         await _checkout.ResetTo(targetContext, sourceContext);
-        var targetAppRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
-            targetOrg,
-            targetRepository,
-            developer
-        );
-
-        ApplicationMetadata appMetadata = await targetAppRepository.GetApplicationMetadata();
-        appMetadata.Id = $"{targetOrg}/{targetRepository}";
-        appMetadata.Org = targetOrg;
-        appMetadata.CreatedBy = developer;
-        appMetadata.LastChangedBy = developer;
-        appMetadata.Created = DateTime.UtcNow;
-        appMetadata.LastChanged = appMetadata.Created;
-        await targetAppRepository.SaveApplicationMetadata(appMetadata);
-
-        if (targetAppRepository.ServiceConfigExists())
+        await using (IRepoEdit<IAppFiles> edit = await _checkout.Edit<IAppFiles>(targetContext))
         {
-            ServiceConfiguration serviceConfig = await targetAppRepository.GetServiceConfiguration();
-            serviceConfig.RepositoryName = targetAppRepository.Repository;
-            serviceConfig.ServiceName = targetAppRepository.Repository;
-            await targetAppRepository.SaveAppMetadataConfig(serviceConfig);
+            ApplicationMetadata appMetadata = await edit.Files.GetApplicationMetadata();
+            appMetadata.Id = $"{targetOrg}/{targetRepository}";
+            appMetadata.Org = targetOrg;
+            appMetadata.CreatedBy = developer;
+            appMetadata.LastChangedBy = developer;
+            appMetadata.Created = DateTime.UtcNow;
+            appMetadata.LastChanged = appMetadata.Created;
+            await edit.Files.SaveApplicationMetadata(appMetadata);
+
+            if (edit.Files.ServiceConfigExists())
+            {
+                ServiceConfiguration serviceConfig = await edit.Files.GetServiceConfiguration();
+                serviceConfig.RepositoryName = targetRepository;
+                serviceConfig.ServiceName = targetRepository;
+                await edit.Files.SaveAppMetadataConfig(serviceConfig);
+            }
         }
 
         await ShareNewApp(targetContext, $"App cloned from {sourceRepository} {DateTime.Now.Date.ToShortDateString()}");
@@ -665,16 +612,17 @@ public class RepositoryService : IRepository
         return serviceResourceList.Where(r => r != null).ToList();
     }
 
-    public ActionResult UpdateServiceResource(string org, string id, ServiceResource updatedResource)
+    public async Task<ActionResult> UpdateServiceResource(
+        IResourceFiles files,
+        string id,
+        ServiceResource updatedResource
+    )
     {
         if (updatedResource != null && id == updatedResource.Identifier)
         {
-            string repository = RepositoryNames.Resources(org);
-            List<FileSystemObject> resourceFiles = GetResourceFiles(org, repository);
-            string repopath = _settings.GetServicePath(
-                org,
-                repository,
-                AuthenticationHelper.GetDeveloperUserName(_httpContextAccessor.HttpContext)
+            List<FileSystemObject> resourceFiles = GetResourceFiles(
+                files.EditingContext.Org,
+                files.EditingContext.Repo
             );
             string resourceFileStructureName = ResourceAdminHelper.GetResourceFileStructureName(
                 updatedResource.Identifier
@@ -685,15 +633,7 @@ public class RepositoryService : IRepository
             {
                 if (resourceFile.Name == resourceFileName)
                 {
-                    string updatedResourceString = System.Text.Json.JsonSerializer.Serialize(
-                        updatedResource,
-                        _serializerOptions
-                    );
-                    string resourcePath = RepositoryFileAccess.Validate(
-                        repopath,
-                        Path.Join(repopath, resourceFile.Path)
-                    );
-                    File.WriteAllText(resourcePath, updatedResourceString);
+                    await files.SaveResource(resourceFile.Path, updatedResource);
                     return new StatusCodeResult(201);
                 }
             }
@@ -706,7 +646,7 @@ public class RepositoryService : IRepository
         return new StatusCodeResult(403);
     }
 
-    public StatusCodeResult AddServiceResource(string org, ServiceResource newResource)
+    public async Task<StatusCodeResult> AddServiceResource(IResourceFiles files, ServiceResource newResource)
     {
         try
         {
@@ -725,28 +665,22 @@ public class RepositoryService : IRepository
             {
                 return new StatusCodeResult(400);
             }
-            string repository = RepositoryNames.Resources(org);
-            if (!CheckIfResourceFileAlreadyExists(newResource.Identifier, org, repository))
+            if (
+                !CheckIfResourceFileAlreadyExists(
+                    newResource.Identifier,
+                    files.EditingContext.Org,
+                    files.EditingContext.Repo
+                )
+            )
             {
-                string repopath = _settings.GetServicePath(
-                    org,
-                    repository,
-                    AuthenticationHelper.GetDeveloperUserName(_httpContextAccessor.HttpContext)
-                );
-
                 string resourceFileStructureName = ResourceAdminHelper.GetResourceFileStructureName(
                     newResource.Identifier
                 );
 
-                string fullPathOfNewResource = Path.Combine(
-                    repopath,
-                    resourceFileStructureName,
-                    GetResourceFileName(resourceFileStructureName)
+                await files.SaveResource(
+                    Path.Join(resourceFileStructureName, GetResourceFileName(resourceFileStructureName)),
+                    newResource
                 );
-                string newResourceJson = System.Text.Json.JsonSerializer.Serialize(newResource, _serializerOptions);
-                fullPathOfNewResource = RepositoryFileAccess.Validate(repopath, fullPathOfNewResource);
-                Directory.CreateDirectory(Path.Combine(repopath, resourceFileStructureName));
-                File.WriteAllText(fullPathOfNewResource, newResourceJson);
 
                 return new StatusCodeResult(201);
             }
@@ -960,10 +894,8 @@ public class RepositoryService : IRepository
         await _giteaClient.DeleteRepository(org, repository);
     }
 
-    public async Task<bool> SavePolicy(string org, string repo, string resourceId, XacmlPolicy xacmlPolicy)
+    public async Task<bool> SavePolicy(IRepoFiles files, string resourceId, XacmlPolicy xacmlPolicy)
     {
-        string policyPath = GetPolicyPath(org, repo, resourceId);
-
         string xsd;
         await using (MemoryStream stream = new MemoryStream())
         await using (var xw = XmlWriter.Create(stream, new XmlWriterSettings { Indent = true, Async = true }))
@@ -973,7 +905,7 @@ public class RepositoryService : IRepository
             stream.Position = 0;
             xsd = Encoding.UTF8.GetString(stream.ToArray());
         }
-        await WriteTextAsync(policyPath, xsd);
+        await files.WriteTextByRelativePath(GetRelativePolicyPath(resourceId), xsd);
 
         return true;
     }
@@ -1004,14 +936,16 @@ public class RepositoryService : IRepository
             repo,
             AuthenticationHelper.GetDeveloperUserName(_httpContextAccessor.HttpContext)
         );
-        string policyPath = Path.Combine(localRepoPath, _generalSettings.AuthorizationPolicyTemplate);
-        if (!string.IsNullOrEmpty(resourceId))
-        {
-            policyPath = Path.Combine(localRepoPath, resourceId, resourceId + "_policy.xml");
-        }
-
-        return RepositoryFileAccess.Validate(localRepoPath, policyPath);
+        return RepositoryFileAccess.Validate(
+            localRepoPath,
+            Path.Combine(localRepoPath, GetRelativePolicyPath(resourceId))
+        );
     }
+
+    private string GetRelativePolicyPath(string resourceId) =>
+        string.IsNullOrEmpty(resourceId)
+            ? _generalSettings.AuthorizationPolicyTemplate
+            : Path.Combine(resourceId, resourceId + "_policy.xml");
 
     private string GetSafeRepositoryPath(string org, string repository, string developer)
     {
@@ -1019,19 +953,5 @@ public class RepositoryService : IRepository
             _settings.RepositoryLocation,
             _settings.GetServicePath(org, repository, developer)
         );
-    }
-
-    private static async Task WriteTextAsync(string absoluteFilePath, string text)
-    {
-        byte[] encodedText = Encoding.UTF8.GetBytes(text);
-        await using FileStream sourceStream = new(
-            absoluteFilePath,
-            FileMode.Create,
-            FileAccess.Write,
-            FileShare.None,
-            bufferSize: 4096,
-            useAsync: true
-        );
-        await sourceStream.WriteAsync(encodedText.AsMemory(0, encodedText.Length));
     }
 }

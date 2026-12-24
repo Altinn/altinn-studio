@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Authorization.ABAC.Xacml;
 using Altinn.Studio.Designer.Configuration;
+using Altinn.Studio.Designer.Infrastructure.GitRepository;
 using Altinn.Studio.Designer.Models;
 using Microsoft.AspNetCore.Mvc;
 
@@ -14,14 +15,6 @@ namespace Altinn.Studio.Designer.Services.Interfaces;
 /// </summary>
 public interface IRepository
 {
-    /// <summary>
-    /// Deletes the resource for a given language id
-    /// </summary>
-    /// <param name="altinnRepoEditingContext">An <see cref="AltinnRepoEditingContext"/>.</param>
-    /// <param name="id">The resource language id (for example <code>nb, en</code>)</param>
-    /// <returns>A boolean indicating if delete was ok</returns>
-    bool DeleteLanguage(AltinnRepoEditingContext altinnRepoEditingContext, string id);
-
     /// <summary>
     /// Creates a new app folder under the given <paramref name="org">org</paramref> and saves the
     /// given <paramref name="serviceConfig"/>
@@ -58,12 +51,11 @@ public interface IRepository
     /// <summary>
     /// Saves policy to git repository
     /// </summary>
-    /// <param name="org">The org</param>
-    /// <param name="repo">The app or resource repository</param>
+    /// <param name="files">The files of the app or the resource repository to change.</param>
     /// <param name="resourceId">The resourceId if resource repository</param>
     /// <param name="xacmlPolicy">The xacml policyh</param>
     /// <returns></returns>
-    Task<bool> SavePolicy(string org, string repo, string resourceId, XacmlPolicy xacmlPolicy);
+    Task<bool> SavePolicy(IRepoFiles files, string resourceId, XacmlPolicy xacmlPolicy);
 
     /// <summary>
     /// Gets a specific polic for an app or for a generic
@@ -123,19 +115,19 @@ public interface IRepository
     /// <summary>
     /// Update existing ServiceResource in repository
     /// </summary>
-    /// <param name="org">The organization which owns the repository</param>
+    /// <param name="files">The files to change.</param>
     /// <param name="id">The id of the resource that should be updated</param>
     /// <param name="updatedResource">The resource that is to be updated</param>
     /// <returns></returns>
-    ActionResult UpdateServiceResource(string org, string id, ServiceResource updatedResource);
+    Task<ActionResult> UpdateServiceResource(IResourceFiles files, string id, ServiceResource updatedResource);
 
     /// <summary>
     /// Add new ServiceResource to repository
     /// </summary>
-    /// <param name="org">The organization which owns the repository</param>
+    /// <param name="files">The files to change.</param>
     /// <param name="newResource">The new resource that is to be added to the repository</param>
     /// <returns>Status code result of resource creation request: 201 if success, or 409 or 400 on error</returns>
-    StatusCodeResult AddServiceResource(string org, ServiceResource newResource);
+    Task<StatusCodeResult> AddServiceResource(IResourceFiles files, ServiceResource newResource);
 
     /// <summary>
     /// Publishes a specific resource to the ResourceRegistry

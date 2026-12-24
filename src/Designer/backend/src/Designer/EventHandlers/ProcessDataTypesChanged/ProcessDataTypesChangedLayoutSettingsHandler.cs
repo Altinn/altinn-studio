@@ -14,17 +14,14 @@ namespace Altinn.Studio.Designer.EventHandlers.ProcessDataTypeChanged;
 
 public class ProcessDataTypesChangedLayoutSettingsHandler : INotificationHandler<ProcessDataTypesChangedEvent>
 {
-    private readonly IAltinnGitRepositoryFactory _altinnGitRepositoryFactory;
     private readonly IFileSyncHandlerExecutor _fileSyncHandlerExecutor;
     private readonly IAppVersionService _appVersionService;
 
     public ProcessDataTypesChangedLayoutSettingsHandler(
-        IAltinnGitRepositoryFactory altinnGitRepositoryFactory,
         IFileSyncHandlerExecutor fileSyncHandlerExecutor,
         IAppVersionService appVersionService
     )
     {
-        _altinnGitRepositoryFactory = altinnGitRepositoryFactory;
         _fileSyncHandlerExecutor = fileSyncHandlerExecutor;
         _appVersionService = appVersionService;
     }
@@ -43,13 +40,7 @@ public class ProcessDataTypesChangedLayoutSettingsHandler : INotificationHandler
                     return false;
                 }
 
-                AltinnAppGitRepository repository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
-                    notification.EditingContext.Org,
-                    notification.EditingContext.Repo,
-                    notification.EditingContext.Developer
-                );
-
-                LayoutSettings layoutSettings = await repository.GetLayoutSettings(
+                LayoutSettings layoutSettings = await notification.Files.GetLayoutSettings(
                     notification.ConnectedTaskId,
                     cancellationToken
                 );
@@ -61,7 +52,7 @@ public class ProcessDataTypesChangedLayoutSettingsHandler : INotificationHandler
                 }
 
                 layoutSettings.DefaultDataType = newDataType;
-                await repository.SaveLayoutSettings(notification.ConnectedTaskId, layoutSettings);
+                await notification.Files.SaveLayoutSettings(notification.ConnectedTaskId, layoutSettings);
                 return true;
             }
         );

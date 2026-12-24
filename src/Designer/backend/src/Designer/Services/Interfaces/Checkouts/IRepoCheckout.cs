@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Studio.Designer.Enums;
+using Altinn.Studio.Designer.Infrastructure.GitRepository;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Models.Checkouts;
 
@@ -45,6 +46,20 @@ public interface IRepoCheckout
     /// The checked out branch. It asks nothing of Gitea, and takes no lock, since it only reads which branch it is.
     /// </summary>
     CurrentBranchInfo CurrentBranch(AltinnRepoEditingContext repo);
+
+    /// <summary>
+    /// Starts a change to the files of the checkout. The lock is held until the edit is disposed, which must be before
+    /// other methods are called for the same checkout. Dispose it with <c>await using</c>.
+    /// </summary>
+    /// <typeparam name="TFiles">
+    /// The files to change: <see cref="IAppFiles"/>, <see cref="IDataModelFiles"/>, <see cref="IContentFiles"/>,
+    /// <see cref="IResourceFiles"/>, or <see cref="IRepoFiles"/> for any repository.
+    /// </typeparam>
+    /// <exception cref="Exceptions.SourceControl.RepositoryKindException">
+    /// The repository does not have such files.
+    /// </exception>
+    Task<IRepoEdit<TFiles>> Edit<TFiles>(AltinnRepoEditingContext repo, CancellationToken cancellationToken = default)
+        where TFiles : class, IRepoFiles;
 
     /// <summary>
     /// Brings the changes in Gitea into the checkout.

@@ -122,12 +122,12 @@ public class SchemaModelService : ISchemaModelService
             altinnRepoEditingContext.Developer
         );
 
-        return await altinnAppGitRepository.ReadTextByRelativePathAsync(relativeFilePath, cancellationToken);
+        return await altinnAppGitRepository.ReadTextByRelativePath(relativeFilePath, cancellationToken);
     }
 
     /// <inheritdoc/>
     public async Task UpdateSchema(
-        AltinnRepoEditingContext altinnRepoEditingContext,
+        IDataModelFiles files,
         string relativeFilePath,
         string jsonContent,
         bool saveOnly = false,
@@ -135,47 +135,32 @@ public class SchemaModelService : ISchemaModelService
     )
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
-            altinnRepoEditingContext.Org,
-            altinnRepoEditingContext.Repo,
-            altinnRepoEditingContext.Developer
-        );
-        var schemaFileName = altinnAppGitRepository.GetSchemaName(relativeFilePath);
+        var schemaFileName = files.GetSchemaName(relativeFilePath);
         var jsonSchema = JsonSchemaKeywords.FromText(jsonContent);
         var serializedJsonContent = SerializeJson(jsonSchema);
 
-        await altinnAppGitRepository.SaveJsonSchema(serializedJsonContent, schemaFileName);
+        await files.SaveJsonSchema(serializedJsonContent, schemaFileName);
 
-        altinnAppGitRepository.DeleteModelMetadata(relativeFilePath.Replace(".schema.json", ".metadata.json"));
+        files.DeleteModelMetadata(relativeFilePath.Replace(".schema.json", ".metadata.json"));
 
         if (saveOnly)
         {
             // Only save updated JSON schema - no model file generation
-            await altinnAppGitRepository.WriteTextByRelativePathAsync(
-                relativeFilePath,
-                serializedJsonContent,
-                true,
-                cancellationToken
-            );
+            await files.WriteTextByRelativePath(relativeFilePath, serializedJsonContent, true, cancellationToken);
             return;
         }
 
-        if (altinnAppGitRepository.Kind == RepositoryKind.DataModels)
+        if (files is not IAppFiles app)
         {
             // Data models repository - save JSON and update XSD
-            await altinnAppGitRepository.WriteTextByRelativePathAsync(
-                relativeFilePath,
-                serializedJsonContent,
-                true,
-                cancellationToken
-            );
-            await UpdateXsdFromJsonSchema(altinnAppGitRepository, jsonSchema, schemaFileName);
+            await files.WriteTextByRelativePath(relativeFilePath, serializedJsonContent, true, cancellationToken);
+            await UpdateXsdFromJsonSchema(files, jsonSchema, schemaFileName);
             return;
         }
 
-        ApplicationMetadata applicationMetadata = await altinnAppGitRepository.GetApplicationMetadata();
-        AltinnStudioSettings altinnStudioSettings = await altinnAppGitRepository.GetAltinnStudioSettings();
-        bool isV9OrNewer = _appVersionService.IsV9App(altinnRepoEditingContext);
+        ApplicationMetadata applicationMetadata = await app.GetApplicationMetadata();
+        AltinnStudioSettings altinnStudioSettings = await app.GetAltinnStudioSettings();
+        bool isV9OrNewer = _appVersionService.IsV9App(app.EditingContext);
         ModelMetadata modelMetadata = GetModelMetadataForCsharpGeneration(serializedJsonContent, jsonSchema);
         (string csharpClasses, XmlSchema xsd) = GenerateAppModelFiles(
             schemaFileName,
@@ -186,9 +171,9 @@ public class SchemaModelService : ISchemaModelService
             isV9OrNewer
         );
 
-        await altinnAppGitRepository.SaveCSharpClasses(csharpClasses, schemaFileName);
-        await altinnAppGitRepository.SaveApplicationMetadata(applicationMetadata);
-        await altinnAppGitRepository.SaveXsd(xsd, Path.ChangeExtension(schemaFileName, "xsd"));
+        await app.SaveCSharpClasses(csharpClasses, schemaFileName);
+        await app.SaveApplicationMetadata(applicationMetadata);
+        await app.SaveXsd(xsd, Path.ChangeExtension(schemaFileName, "xsd"));
     }
 
     /// <inheritdoc/>
@@ -212,7 +197,7 @@ public class SchemaModelService : ISchemaModelService
         return new GeneratedDatamodel(
             serializedJsonContent,
             csharpClasses,
-            await AltinnGitRepository.SerializeXsdToString(xsd),
+            await DataModelGitRepository.SerializeXsdToString(xsd),
             AltinnAppGitRepository.SerializeApplicationMetadata(applicationMetadata)
         );
     }
@@ -266,14 +251,10 @@ public class SchemaModelService : ISchemaModelService
         return (csharpClasses, xsd);
     }
 
-    private async Task UpdateXsdFromJsonSchema(
-        AltinnAppGitRepository altinnAppGitRepository,
-        JsonSchema jsonSchema,
-        string schemaFileName
-    )
+    private async Task UpdateXsdFromJsonSchema(IDataModelFiles files, JsonSchema jsonSchema, string schemaFileName)
     {
         XmlSchema xsd = _jsonSchemaToXmlSchemaConverter.Convert(jsonSchema);
-        await altinnAppGitRepository.SaveXsd(xsd, Path.ChangeExtension(schemaFileName, "xsd"));
+        await files.SaveXsd(xsd, Path.ChangeExtension(schemaFileName, "xsd"));
     }
 
     private ModelMetadata GetModelMetadataForCsharpGeneration(string jsonContent, JsonSchema jsonSchema)
@@ -295,7 +276,7 @@ public class SchemaModelService : ISchemaModelService
             altinnRepoEditingContext.Repo,
             altinnRepoEditingContext.Developer
         );
-        var jsonContent = await altinnAppGitRepository.ReadTextByRelativePathAsync(relativeFilePath, cancellationToken);
+        var jsonContent = await altinnAppGitRepository.ReadTextByRelativePath(relativeFilePath, cancellationToken);
         var jsonSchema = JsonSchemaKeywords.FromText(jsonContent);
         return GetModelMetadataForCsharpGeneration(jsonContent, jsonSchema);
     }
@@ -332,10 +313,7 @@ public class SchemaModelService : ISchemaModelService
             return true;
         }
 
-        string jsonContent = await altinnAppGitRepository.ReadTextByRelativePathAsync(
-            relativeFilePath,
-            cancellationToken
-        );
+        string jsonContent = await altinnAppGitRepository.ReadTextByRelativePath(relativeFilePath, cancellationToken);
         var jsonSchema = JsonSchemaKeywords.FromText(jsonContent);
         string expectedCsharpClasses;
         try
@@ -353,7 +331,7 @@ public class SchemaModelService : ISchemaModelService
         {
             return true;
         }
-        string storedCsharpClasses = await altinnAppGitRepository.ReadTextByRelativePathAsync(
+        string storedCsharpClasses = await altinnAppGitRepository.ReadTextByRelativePath(
             csharpModelPath,
             cancellationToken
         );
@@ -373,31 +351,26 @@ public class SchemaModelService : ISchemaModelService
     /// <remarks>
     /// This operation is using the new data modeling library.
     /// </remarks>
-    /// <param name="altinnRepoEditingContext">An <see cref="AltinnRepoEditingContext"/>.</param>
+    /// <param name="files">The files to change.</param>
     /// <param name="fileNameWithExtension">The name of the file being uploaded.</param>
     /// <param name="xsdStream">Stream representing the XSD.</param>
     /// <param name="cancellationToken">An <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
     public async Task<string> BuildSchemaFromXsd(
-        AltinnRepoEditingContext altinnRepoEditingContext,
+        IDataModelFiles files,
         string fileNameWithExtension,
         Stream xsdStream,
         CancellationToken cancellationToken = default
     )
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
-            altinnRepoEditingContext.Org,
-            altinnRepoEditingContext.Repo,
-            altinnRepoEditingContext.Developer
-        );
 
         MemoryStream xsdMemoryStream = GetXsdMemoryStream(xsdStream);
         JsonSchema jsonSchema = GenerateJsonSchemaFromXsd(xsdMemoryStream);
         string serializedJsonContent = SerializeJson(jsonSchema);
 
-        if (altinnAppGitRepository.Kind == RepositoryKind.DataModels)
+        if (files is not IAppFiles app)
         {
-            await altinnAppGitRepository.WriteTextByRelativePathAsync(
+            await files.WriteTextByRelativePath(
                 Path.ChangeExtension(fileNameWithExtension, "schema.json"),
                 serializedJsonContent,
                 true,
@@ -407,33 +380,22 @@ public class SchemaModelService : ISchemaModelService
         }
 
         /* From here repository is assumed to be for an app. Validate with a Directory.Exist check? */
-        await SaveModelFilesFromXsd(
-            altinnAppGitRepository,
-            fileNameWithExtension,
-            xsdMemoryStream,
-            jsonSchema,
-            serializedJsonContent
-        );
+        await SaveModelFilesFromXsd(app, fileNameWithExtension, xsdMemoryStream, jsonSchema, serializedJsonContent);
 
         return serializedJsonContent;
     }
 
     /// <inheritdoc/>
     public async Task<string> ReplaceSchemaFromXsd(
-        AltinnRepoEditingContext altinnRepoEditingContext,
+        IDataModelFiles files,
         string relativeFilePath,
         Stream xsdStream,
         CancellationToken cancellationToken = default
     )
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
-            altinnRepoEditingContext.Org,
-            altinnRepoEditingContext.Repo,
-            altinnRepoEditingContext.Developer
-        );
 
-        if (!altinnAppGitRepository.FileExistsByRelativePath(relativeFilePath))
+        if (!files.FileExistsByRelativePath(relativeFilePath))
         {
             throw new FileNotFoundException(
                 $"The data model {relativeFilePath} does not exist and cannot be replaced.",
@@ -441,33 +403,20 @@ public class SchemaModelService : ISchemaModelService
             );
         }
 
-        string schemaFileName = altinnAppGitRepository.GetSchemaName(relativeFilePath);
+        string schemaFileName = files.GetSchemaName(relativeFilePath);
         MemoryStream xsdMemoryStream = RenameXsdRootElement(GetXsdMemoryStream(xsdStream), schemaFileName);
         JsonSchema jsonSchema = GenerateJsonSchemaFromXsd(xsdMemoryStream);
         string serializedJsonContent = SerializeJson(jsonSchema);
 
-        if (altinnAppGitRepository.Kind == RepositoryKind.DataModels)
+        if (files is not IAppFiles app)
         {
-            await altinnAppGitRepository.WriteTextByRelativePathAsync(
-                relativeFilePath,
-                serializedJsonContent,
-                true,
-                cancellationToken
-            );
-            await UpdateXsdFromJsonSchema(altinnAppGitRepository, jsonSchema, schemaFileName);
+            await files.WriteTextByRelativePath(relativeFilePath, serializedJsonContent, true, cancellationToken);
+            await UpdateXsdFromJsonSchema(files, jsonSchema, schemaFileName);
             return serializedJsonContent;
         }
 
-        await SaveModelFilesFromXsd(
-            altinnAppGitRepository,
-            $"{schemaFileName}.xsd",
-            xsdMemoryStream,
-            jsonSchema,
-            serializedJsonContent
-        );
-        altinnAppGitRepository.DeleteModelMetadata(
-            Path.Combine(altinnAppGitRepository.GetRelativeModelFolder(), $"{schemaFileName}.metadata.json")
-        );
+        await SaveModelFilesFromXsd(app, $"{schemaFileName}.xsd", xsdMemoryStream, jsonSchema, serializedJsonContent);
+        files.DeleteModelMetadata(Path.Combine(files.GetRelativeModelFolder(), $"{schemaFileName}.metadata.json"));
 
         return serializedJsonContent;
     }
@@ -515,7 +464,7 @@ public class SchemaModelService : ISchemaModelService
     }
 
     private async Task SaveModelFilesFromXsd(
-        AltinnAppGitRepository altinnAppGitRepository,
+        IAppFiles files,
         string xsdFileNameWithExtension,
         MemoryStream xsdMemoryStream,
         JsonSchema jsonSchema,
@@ -524,15 +473,15 @@ public class SchemaModelService : ISchemaModelService
     {
         // Everything that can fail is done before the first file is written, so that a schema which
         // cannot be converted all the way leaves the existing model files untouched.
-        string schemaFileName = altinnAppGitRepository.GetSchemaName(xsdFileNameWithExtension);
+        string schemaFileName = files.GetSchemaName(xsdFileNameWithExtension);
         ModelMetadata modelMetadata = GetModelMetadataForCsharpGeneration(serializedJsonContent, jsonSchema);
         string csharpModelName = modelMetadata.GetRootElement().TypeName;
-        string csharpClasses = await GenerateCSharpClasses(altinnAppGitRepository, modelMetadata);
+        string csharpClasses = await GenerateCSharpClasses(files, modelMetadata);
 
-        await altinnAppGitRepository.SaveXsd(xsdMemoryStream, xsdFileNameWithExtension);
-        await altinnAppGitRepository.SaveJsonSchema(serializedJsonContent, schemaFileName);
-        await altinnAppGitRepository.SaveCSharpClasses(csharpClasses, schemaFileName);
-        await UpdateApplicationMetadata(altinnAppGitRepository, schemaFileName, csharpModelName);
+        await files.SaveXsd(xsdMemoryStream, xsdFileNameWithExtension);
+        await files.SaveJsonSchema(serializedJsonContent, schemaFileName);
+        await files.SaveCSharpClasses(csharpClasses, schemaFileName);
+        await UpdateApplicationMetadata(files, schemaFileName, csharpModelName);
     }
 
     private MemoryStream GetXsdMemoryStream(Stream xsdStream)
@@ -545,7 +494,7 @@ public class SchemaModelService : ISchemaModelService
 
     /// <inheritdoc/>
     public async Task<(string RelativePath, string JsonSchema)> CreateSchemaFromTemplate(
-        AltinnRepoEditingContext altinnRepoEditingContext,
+        IDataModelFiles files,
         string schemaAndModelName,
         string relativeDirectory = "",
         bool altinn2Compatible = false,
@@ -553,21 +502,16 @@ public class SchemaModelService : ISchemaModelService
     )
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var altinnGitRepository = _altinnGitRepositoryFactory.GetAltinnGitRepository(
-            altinnRepoEditingContext.Org,
-            altinnRepoEditingContext.Repo,
-            altinnRepoEditingContext.Developer
-        );
 
         // In case of null being passed in we default it to an empty string as the default value
         // on the parameter does not apply if null is actually passed in.
         relativeDirectory ??= string.Empty;
 
-        if (altinnGitRepository.Kind == RepositoryKind.DataModels)
+        if (files is not IAppFiles app)
         {
             var uri = GetSchemaUri(
-                altinnRepoEditingContext.Org,
-                altinnRepoEditingContext.Repo,
+                files.EditingContext.Org,
+                files.EditingContext.Repo,
                 schemaAndModelName,
                 relativeDirectory
             );
@@ -581,27 +525,16 @@ public class SchemaModelService : ISchemaModelService
                 Path.Combine(relativeDirectory, schemaAndModelName),
                 ".schema.json"
             );
-            await altinnGitRepository.WriteTextByRelativePathAsync(
-                relativeFilePath,
-                jsonSchema,
-                true,
-                cancellationToken
-            );
+            await files.WriteTextByRelativePath(relativeFilePath, jsonSchema, true, cancellationToken);
 
             return (relativeFilePath, jsonSchema);
         }
         else
         {
-            var altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
-                altinnRepoEditingContext.Org,
-                altinnRepoEditingContext.Repo,
-                altinnRepoEditingContext.Developer
-            );
-
-            var modelFolder = altinnAppGitRepository.GetRelativeModelFolder();
+            var modelFolder = files.GetRelativeModelFolder();
             var uri = GetSchemaUri(
-                altinnRepoEditingContext.Org,
-                altinnRepoEditingContext.Repo,
+                files.EditingContext.Org,
+                files.EditingContext.Repo,
                 schemaAndModelName,
                 modelFolder
             );
@@ -611,9 +544,9 @@ public class SchemaModelService : ISchemaModelService
 
             var jsonSchema = jsonTemplate.GetJsonString();
 
-            var relativePath = await altinnAppGitRepository.SaveJsonSchema(jsonSchema, schemaAndModelName);
+            var relativePath = await files.SaveJsonSchema(jsonSchema, schemaAndModelName);
 
-            await UpdateApplicationMetadata(altinnAppGitRepository, schemaAndModelName, schemaAndModelName);
+            await UpdateApplicationMetadata(app, schemaAndModelName, schemaAndModelName);
 
             return (relativePath, jsonSchema);
         }
@@ -621,39 +554,25 @@ public class SchemaModelService : ISchemaModelService
 
     /// <inheritdoc/>
     public async Task DeleteSchema(
-        AltinnRepoEditingContext altinnRepoEditingContext,
+        IDataModelFiles files,
         string relativeFilePath,
         CancellationToken cancellationToken = default
     )
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var altinnGitRepository = _altinnGitRepositoryFactory.GetAltinnGitRepository(
-            altinnRepoEditingContext.Org,
-            altinnRepoEditingContext.Repo,
-            altinnRepoEditingContext.Developer
-        );
 
-        if (altinnGitRepository.Kind == RepositoryKind.App)
+        if (files is IAppFiles app)
         {
-            var altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
-                altinnRepoEditingContext.Org,
-                altinnRepoEditingContext.Repo,
-                altinnRepoEditingContext.Developer
-            );
-            var altinnCoreFile = altinnAppGitRepository.GetAltinnCoreFileByRelativePath(relativeFilePath);
-            var schemaFileName = altinnAppGitRepository.GetSchemaName(relativeFilePath);
+            var altinnCoreFile = files.GetAltinnCoreFileByRelativePath(relativeFilePath);
+            var schemaFileName = files.GetSchemaName(relativeFilePath);
 
-            bool isV9OrNewer = _appVersionService.IsV9App(altinnRepoEditingContext);
-            await DeleteDatatypeFromApplicationMetadataAndLayoutSets(
-                altinnAppGitRepository,
-                schemaFileName,
-                isV9OrNewer
-            );
-            DeleteRelatedSchemaFiles(altinnAppGitRepository, schemaFileName, altinnCoreFile.Directory);
+            bool isV9OrNewer = _appVersionService.IsV9App(files.EditingContext);
+            await DeleteDatatypeFromApplicationMetadataAndLayoutSets(app, schemaFileName, isV9OrNewer);
+            DeleteRelatedSchemaFiles(files, schemaFileName, altinnCoreFile.Directory);
         }
         else
         {
-            altinnGitRepository.DeleteFileByRelativePath(relativeFilePath);
+            files.DeleteFileByRelativePath(relativeFilePath);
         }
     }
 
@@ -704,7 +623,7 @@ public class SchemaModelService : ISchemaModelService
     }
 
     private async Task<string> GenerateCSharpClasses(
-        AltinnAppGitRepository altinnAppGitRepository,
+        IAppFilesReader altinnAppGitRepository,
         ModelMetadata modelMetadata
     )
     {
@@ -730,24 +649,14 @@ public class SchemaModelService : ISchemaModelService
         );
     }
 
-    private async Task UpdateApplicationMetadata(
-        AltinnAppGitRepository altinnAppGitRepository,
-        string schemaFileName,
-        string csharpModelName
-    )
+    private async Task UpdateApplicationMetadata(IAppFiles files, string schemaFileName, string csharpModelName)
     {
-        ApplicationMetadata application = await altinnAppGitRepository.GetApplicationMetadata();
+        ApplicationMetadata application = await files.GetApplicationMetadata();
 
-        bool isV9OrNewer = _appVersionService.IsV9App(
-            AltinnRepoEditingContext.FromOrgRepoDeveloper(
-                altinnAppGitRepository.Org,
-                altinnAppGitRepository.Repository,
-                altinnAppGitRepository.Developer
-            )
-        );
+        bool isV9OrNewer = _appVersionService.IsV9App(files.EditingContext);
         UpdateApplicationWithAppLogicModel(application, schemaFileName, csharpModelName, isV9OrNewer);
 
-        await altinnAppGitRepository.SaveApplicationMetadata(application);
+        await files.SaveApplicationMetadata(application);
     }
 
     /// <summary>
@@ -818,16 +727,11 @@ public class SchemaModelService : ISchemaModelService
         );
     }
 
-    private static void DeleteRelatedSchemaFiles(
-        AltinnAppGitRepository altinnAppGitRepository,
-        string schemaFileName,
-        string directory
-    )
+    private static void DeleteRelatedSchemaFiles(IRepoFiles files, string schemaFileName, string directory)
     {
-        var files = GetRelatedSchemaFiles(schemaFileName, directory);
-        foreach (var file in files)
+        foreach (string file in GetRelatedSchemaFiles(schemaFileName, directory))
         {
-            altinnAppGitRepository.DeleteFileByAbsolutePath(file);
+            files.DeleteFileByAbsolutePath(file);
         }
     }
 
@@ -841,48 +745,45 @@ public class SchemaModelService : ISchemaModelService
     }
 
     private static async Task DeleteDatatypeFromApplicationMetadataAndLayoutSets(
-        AltinnAppGitRepository altinnAppGitRepository,
+        IAppFiles files,
         string id,
         bool isV9OrNewer
     )
     {
-        var applicationMetadata = await altinnAppGitRepository.GetApplicationMetadata();
+        var applicationMetadata = await files.GetApplicationMetadata();
 
         if (applicationMetadata.DataTypes != null)
         {
             DataType dataTypeToDelete = applicationMetadata.DataTypes.Find(m => m.Id == id);
             if (isV9OrNewer)
             {
-                await ClearDefaultDataTypeFromLayoutSettings(altinnAppGitRepository, id);
+                await ClearDefaultDataTypeFromLayoutSettings(files, id);
             }
-            else if (altinnAppGitRepository.AppUsesLayoutSets())
+            else if (files.AppUsesLayoutSets())
             {
-                await ClearDataTypeFromLayoutSets(altinnAppGitRepository, id);
+                await ClearDataTypeFromLayoutSets(files, id);
             }
             applicationMetadata.DataTypes.Remove(dataTypeToDelete);
-            await altinnAppGitRepository.SaveApplicationMetadata(applicationMetadata);
+            await files.SaveApplicationMetadata(applicationMetadata);
         }
     }
 
-    private static async Task ClearDataTypeFromLayoutSets(AltinnAppGitRepository altinnAppGitRepository, string id)
+    private static async Task ClearDataTypeFromLayoutSets(IAppFiles files, string id)
     {
-        LayoutSets layoutSets = await altinnAppGitRepository.GetLayoutSetsFile();
+        LayoutSets layoutSets = await files.GetLayoutSetsFile();
         layoutSets.Sets.FindAll(set => set.DataType == id).ForEach(set => set.DataType = null);
-        await altinnAppGitRepository.SaveLayoutSets(layoutSets);
+        await files.SaveLayoutSets(layoutSets);
     }
 
-    private static async Task ClearDefaultDataTypeFromLayoutSettings(
-        AltinnAppGitRepository altinnAppGitRepository,
-        string id
-    )
+    private static async Task ClearDefaultDataTypeFromLayoutSettings(IAppFiles files, string id)
     {
-        IEnumerable<string> uiFolders = await altinnAppGitRepository.GetUiFolders();
+        IEnumerable<string> uiFolders = await files.GetUiFolders();
         foreach (string layoutSetName in uiFolders)
         {
             LayoutSettings layoutSettings;
             try
             {
-                layoutSettings = await altinnAppGitRepository.GetLayoutSettings(layoutSetName);
+                layoutSettings = await files.GetLayoutSettings(layoutSetName);
             }
             catch (Exception e) when (e is FileNotFoundException or JsonException)
             {
@@ -895,7 +796,7 @@ public class SchemaModelService : ISchemaModelService
             }
 
             layoutSettings.DefaultDataType = null;
-            await altinnAppGitRepository.SaveLayoutSettings(layoutSetName, layoutSettings);
+            await files.SaveLayoutSettings(layoutSetName, layoutSettings);
         }
     }
 
@@ -920,16 +821,15 @@ public class SchemaModelService : ISchemaModelService
         return dataType;
     }
 
-    public async Task SetModelDataType(string org, string app, string modelId, DataType dataType)
+    public async Task SetModelDataType(IAppFiles files, string modelId, DataType dataType)
     {
         if (dataType.Id != modelId)
         {
             throw new ArgumentException("Provided modelId does not match the DataType's Id");
         }
-        ApplicationMetadata applicationMetadata =
-            await _applicationMetadataService.GetApplicationMetadataFromRepository(org, app);
+        ApplicationMetadata applicationMetadata = await files.GetApplicationMetadata();
         applicationMetadata.DataTypes.RemoveAll((dt) => dt.Id == dataType.Id);
         applicationMetadata.DataTypes.Add(dataType);
-        await _applicationMetadataService.UpdateApplicationMetaDataLocally(org, app, applicationMetadata);
+        await files.SaveApplicationMetadata(applicationMetadata);
     }
 }

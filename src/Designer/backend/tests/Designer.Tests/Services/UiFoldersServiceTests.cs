@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Studio.Designer.Factories;
+using Altinn.Studio.Designer.Infrastructure.GitRepository;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Models.Dto;
 using Altinn.Studio.Designer.Services.Implementation;
@@ -117,7 +118,7 @@ public class UiFoldersServiceTests : IDisposable
         DataTypeTaskBindingTestHelper.WriteTaskBinding(_testRepoPath, "myModel", "Task_1", ["Task_1", "Task_2"]);
 
         // Act
-        await service.DeleteLayoutSet(editingContext, "Task_1", CancellationToken.None);
+        await service.DeleteLayoutSet(TestFiles.Open<IAppFiles>(editingContext), "Task_1", CancellationToken.None);
 
         // Assert
         JsonObject dataType = DataTypeTaskBindingTestHelper.ReadDataType(_testRepoPath, "myModel");

@@ -6,15 +6,19 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using Altinn.Studio.Designer.Configuration;
 using Altinn.Studio.Designer.Constants;
 using Altinn.Studio.Designer.Enums;
 using Altinn.Studio.Designer.Exceptions.SourceControl;
+using Altinn.Studio.Designer.Factories;
+using Altinn.Studio.Designer.Infrastructure.GitRepository;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Models.Checkouts;
 using Altinn.Studio.Designer.Services.Implementation.Assistant;
 using Altinn.Studio.Designer.Services.Implementation.Checkouts;
 using Altinn.Studio.Designer.Services.Implementation.GitOps;
 using Altinn.Studio.Designer.Services.Implementation.Organisation;
+using Altinn.Studio.Designer.Services.Interfaces.Checkouts;
 using Designer.Tests.Utils;
 using LibGit2Sharp;
 using Xunit;
@@ -26,7 +30,7 @@ namespace Designer.Tests.Services.Checkouts;
 
 public class RepoCheckoutTests : CheckoutTestsBase
 {
-    private RepoCheckout Checkout => new(Git, Locks);
+    private RepoCheckout Checkout => new(Git, Locks, Files);
 
     [Fact]
     public async Task Share_AfterAssistantChanges_NamesTheAssistantAsCoAuthorOnce()
@@ -882,6 +886,48 @@ public class RepoCheckoutTests : CheckoutTestsBase
 
         await otherRequest.DisposeAsync();
         await Task.WhenAll(operations);
+    }
+
+    [Fact]
+    public async Task Edit_HoldsTheLockUntilItIsDisposed()
+    {
+        AltinnAuthenticatedRepoEditingContext context = CreateCheckout(
+            TestDataHelper.GenerateTestRepoName(),
+            out string localRepoPath,
+            out _
+        );
+        Task<List<RepositoryContent>> changedFiles;
+        await using (IRepoEdit<IAppFiles> edit = await Checkout.Edit<IAppFiles>(context))
+        {
+            changedFiles = Checkout.ChangedFiles(context);
+            await edit.Files.WriteTextByRelativePath("new.txt", "new");
+            await Task.Delay(200);
+            Assert.False(changedFiles.IsCompleted);
+        }
+
+        Assert.Equal("new", File.ReadAllText(Path.Join(localRepoPath, "new.txt")));
+        Assert.Equal("new.txt", Assert.Single(await changedFiles).FilePath);
+    }
+
+    [Theory]
+    [InlineData("ttd-content")]
+    [InlineData("ttd-datamodels")]
+    [InlineData("ttd-resources")]
+    public async Task Edit_OfAnotherKindOfRepository_ThrowsAndReleasesTheLock(string repository)
+    {
+        ServiceRepositorySettings settings = new()
+        {
+            RepositoryLocation = Directory.CreateTempSubdirectory("repositories").FullName,
+        };
+        TrackDirectory(settings.RepositoryLocation);
+        AltinnGitRepositoryFactory files = new(settings);
+        Directory.CreateDirectory(files.GetRepositoryPath(_org, repository, _developer));
+        RepoCheckout checkout = new(Git, Locks, files);
+        AltinnRepoEditingContext context = AltinnRepoEditingContext.FromOrgRepoDeveloper(_org, repository, _developer);
+
+        await Assert.ThrowsAsync<RepositoryKindException>(() => checkout.Edit<IAppFiles>(context));
+
+        await using IAsyncDisposable _ = await Locks.LockCheckout(context, TimeSpan.Zero);
     }
 
     [Fact]

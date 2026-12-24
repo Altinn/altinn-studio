@@ -330,7 +330,7 @@ public class GitRepoGitOpsConfigurationManager(
 
         foreach ((string manifestPath, string content) in manifests)
         {
-            await repository.WriteTextByRelativePathAsync(manifestPath, content, true);
+            await repository.WriteTextByRelativePath(manifestPath, content, true);
         }
     }
 
@@ -339,7 +339,7 @@ public class GitRepoGitOpsConfigurationManager(
         string kustomizationPath
     )
     {
-        string yamlContent = await repository.ReadTextByRelativePathAsync(kustomizationPath);
+        string yamlContent = await repository.ReadTextByRelativePath(kustomizationPath);
         var deserializer = new DeserializerBuilder().Build();
 
         using var reader = new StringReader(yamlContent);

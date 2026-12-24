@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading.Tasks;
 using Altinn.Studio.Designer.Factories;
+using Altinn.Studio.Designer.Infrastructure.GitRepository;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Services.Implementation.Organisation;
 using Designer.Tests.Utils;
@@ -71,7 +72,7 @@ public class OrgTextsServiceTests : IDisposable
         TextResource newTextResource = new() { Language = lang, Resources = newResourceElements };
 
         // Act
-        await service.SaveText(TargetOrg, Developer, newTextResource, lang);
+        await service.SaveText(TestFiles.Open<IContentFiles>(TargetOrg, targetRepo, Developer), newTextResource, lang);
 
         // Assert
         string actualContent = TestDataHelper.GetFileFromRepo(TargetOrg, targetRepo, Developer, RelativePath(lang));
@@ -97,7 +98,11 @@ public class OrgTextsServiceTests : IDisposable
         expectedTextResources.Resources.Find(e => e.Id == EditedId).Value = EditedValue;
 
         // Act
-        await service.UpdateTextsForKeys(TargetOrg, Developer, newTextIds, lang);
+        await service.UpdateTextsForKeys(
+            TestFiles.Open<IContentFiles>(TargetOrg, targetRepo, Developer),
+            newTextIds,
+            lang
+        );
 
         // Assert
         string actualContent = TestDataHelper.GetFileFromRepo(TargetOrg, targetRepo, Developer, RelativePath(lang));
@@ -127,7 +132,11 @@ public class OrgTextsServiceTests : IDisposable
         expectedTextResources.Resources.Add(expectedResourceElement);
 
         // Act
-        await service.UpdateTextsForKeys(TargetOrg, Developer, newTextIds, lang);
+        await service.UpdateTextsForKeys(
+            TestFiles.Open<IContentFiles>(TargetOrg, targetRepo, Developer),
+            newTextIds,
+            lang
+        );
 
         // Assert
         string actualContent = TestDataHelper.GetFileFromRepo(TargetOrg, targetRepo, Developer, RelativePath(lang));
@@ -157,7 +166,11 @@ public class OrgTextsServiceTests : IDisposable
         );
 
         // Act
-        await service.UpdateTextsForKeys(TargetOrg, Developer, newTextIds, lang);
+        await service.UpdateTextsForKeys(
+            TestFiles.Open<IContentFiles>(TargetOrg, targetRepo, Developer),
+            newTextIds,
+            lang
+        );
 
         // Assert
         string actualContent = TestDataHelper.GetFileFromRepo(TargetOrg, targetRepo, Developer, RelativePath(lang));
@@ -183,7 +196,11 @@ public class OrgTextsServiceTests : IDisposable
         Dictionary<string, string> keyValuePairToUpdate = new() { { TextElementId, TextElementValue } };
 
         // Act
-        await service.UpdateTextsForKeys(TargetOrg, Developer, keyValuePairToUpdate, lang);
+        await service.UpdateTextsForKeys(
+            TestFiles.Open<IContentFiles>(TargetOrg, targetRepo, Developer),
+            keyValuePairToUpdate,
+            lang
+        );
 
         // Assert
         string actualContent = TestDataHelper.GetFileFromRepo(TargetOrg, targetRepo, Developer, RelativePath(lang));

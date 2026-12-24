@@ -33,8 +33,7 @@ public class DeleteDatamodelTests
 
     protected override void ConfigureTestServices(IServiceCollection services)
     {
-        services.Configure<ServiceRepositorySettings>(c => c.RepositoryLocation = TestRepositoriesLocation);
-        services.AddSingleton<IGiteaClient, IGiteaClientMock>();
+        base.ConfigureTestServices(services);
         services.AddSingleton(_repositoryMock.Object);
     }
 

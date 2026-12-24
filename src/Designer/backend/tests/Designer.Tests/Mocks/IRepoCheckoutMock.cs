@@ -4,6 +4,7 @@ using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Studio.Designer.Enums;
+using Altinn.Studio.Designer.Infrastructure.GitRepository;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Models.Checkouts;
 using Altinn.Studio.Designer.Services.Interfaces.Checkouts;
@@ -40,6 +41,12 @@ public class IRepoCheckoutMock : IRepoCheckout
         await TestDataHelper.CopyDirectory(PathOf(repo), RemotePathOf(repo), true);
         return new ShareResult.Shared([]);
     }
+
+    public Task<IRepoEdit<TFiles>> Edit<TFiles>(
+        AltinnRepoEditingContext repo,
+        CancellationToken cancellationToken = default
+    )
+        where TFiles : class, IRepoFiles => Task.FromResult(TestFiles.Edit(TestFiles.Open<TFiles>(repo)));
 
     public Task Delete(AltinnRepoEditingContext repo, CancellationToken cancellationToken = default)
     {

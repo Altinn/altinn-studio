@@ -1,7 +1,10 @@
+using System;
 using System.IO;
+using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Designer.Configuration;
 using Altinn.Studio.Designer.Helpers.Extensions;
 using Altinn.Studio.Designer.Infrastructure.GitRepository;
+using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Services.Interfaces;
 
 namespace Altinn.Studio.Designer.Factories;
@@ -77,4 +80,51 @@ public class AltinnGitRepositoryFactory : IAltinnGitRepositoryFactory
         var repositoryDirectory = GetRepositoryPath(org, repository, developer);
         return new AltinnOrgGitRepository(org, repository, developer, _repositoriesRootDirectory, repositoryDirectory);
     }
+
+    /// <summary>
+    /// Opens the files of a checkout, as the type for what the repository holds. Only code that holds the checkout's
+    /// lock may write to them, so this is not on <see cref="IAltinnGitRepositoryFactory"/>.
+    /// </summary>
+    internal AltinnGitRepository Open(AltinnRepoEditingContext repo)
+    {
+        string directory = GetRepositoryPath(repo.Org, repo.Repo, repo.Developer);
+        return RepositoryIdentifier.KindOf(repo.Org, repo.Repo) switch
+        {
+            RepositoryKind.App => GetAltinnAppGitRepository(repo.Org, repo.Repo, repo.Developer),
+            RepositoryKind.Content => GetAltinnOrgGitRepository(repo.Org, repo.Repo, repo.Developer),
+            RepositoryKind.DataModels => new DataModelGitRepository(
+                repo.Org,
+                repo.Repo,
+                repo.Developer,
+                _repositoriesRootDirectory,
+                directory
+            ),
+            RepositoryKind.Resources => new ResourceGitRepository(
+                repo.Org,
+                repo.Repo,
+                repo.Developer,
+                _repositoriesRootDirectory,
+                directory
+            ),
+            RepositoryKind kind => throw new ArgumentOutOfRangeException(nameof(repo), kind, null),
+        };
+    }
+
+    IRepoFilesReader IAltinnGitRepositoryFactory.GetAltinnGitRepository(
+        string org,
+        string repository,
+        string developer
+    ) => GetAltinnGitRepository(org, repository, developer);
+
+    IAppFilesReader IAltinnGitRepositoryFactory.GetAltinnAppGitRepository(
+        string org,
+        string repository,
+        string developer
+    ) => GetAltinnAppGitRepository(org, repository, developer);
+
+    IContentFilesReader IAltinnGitRepositoryFactory.GetAltinnOrgGitRepository(
+        string org,
+        string repository,
+        string developer
+    ) => GetAltinnOrgGitRepository(org, repository, developer);
 }

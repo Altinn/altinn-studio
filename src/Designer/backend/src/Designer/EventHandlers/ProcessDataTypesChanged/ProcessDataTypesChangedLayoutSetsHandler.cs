@@ -13,17 +13,14 @@ namespace Altinn.Studio.Designer.EventHandlers.ProcessDataTypeChanged;
 
 public class ProcessDataTypesChangedLayoutSetsHandler : INotificationHandler<ProcessDataTypesChangedEvent>
 {
-    private readonly IAltinnGitRepositoryFactory _altinnGitRepositoryFactory;
     private readonly IFileSyncHandlerExecutor _fileSyncHandlerExecutor;
     private readonly IAppVersionService _appVersionService;
 
     public ProcessDataTypesChangedLayoutSetsHandler(
-        IAltinnGitRepositoryFactory altinnGitRepositoryFactory,
         IFileSyncHandlerExecutor fileSyncHandlerExecutor,
         IAppVersionService appVersionService
     )
     {
-        _altinnGitRepositoryFactory = altinnGitRepositoryFactory;
         _fileSyncHandlerExecutor = fileSyncHandlerExecutor;
         _appVersionService = appVersionService;
     }
@@ -37,22 +34,16 @@ public class ProcessDataTypesChangedLayoutSetsHandler : INotificationHandler<Pro
             "App/ui/layout-sets.json",
             async () =>
             {
-                var repository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
-                    notification.EditingContext.Org,
-                    notification.EditingContext.Repo,
-                    notification.EditingContext.Developer
-                );
-
                 SemanticVersion version = _appVersionService.GetAppLibVersion(notification.EditingContext);
-                if (!repository.AppUsesLayoutSets() || version != null && version.Major >= 9)
+                if (!notification.Files.AppUsesLayoutSets() || version != null && version.Major >= 9)
                 {
                     return hasChanges;
                 }
 
-                var layoutSets = await repository.GetLayoutSetsFile(cancellationToken);
+                var layoutSets = await notification.Files.GetLayoutSetsFile(cancellationToken);
                 if (TryChangeDataTypes(layoutSets, notification.NewDataTypes, notification.ConnectedTaskId))
                 {
-                    await repository.SaveLayoutSets(layoutSets);
+                    await notification.Files.SaveLayoutSets(layoutSets);
                     hasChanges = true;
                 }
 

@@ -19,7 +19,7 @@ public class OptionListReferenceService : IOptionListReferenceService
     private readonly List<OptionListReference> _optionListReferences;
     private readonly IAppDevelopmentService _appDevelopmentService;
     private readonly IAltinnGitRepositoryFactory _altinnGitRepositoryFactory;
-    private AltinnAppGitRepository _altinnAppGitRepository;
+    private IAppFilesReader _altinnAppGitRepository;
     private HashSet<string> _repoOptionListIds;
     private LayoutSetsModel _layoutSetsModel;
 

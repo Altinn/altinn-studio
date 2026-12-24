@@ -5,9 +5,11 @@ using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Studio.Designer.Exceptions.AppDevelopment;
 using Altinn.Studio.Designer.Helpers;
+using Altinn.Studio.Designer.Infrastructure.GitRepository;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Models.Dto;
 using Altinn.Studio.Designer.Services.Interfaces;
+using Altinn.Studio.Designer.Services.Interfaces.Checkouts;
 using LibGit2Sharp;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
@@ -27,6 +29,7 @@ public class OptionsController : ControllerBase
     private readonly IOptionsService _optionsService;
     private readonly IOptionListReferenceService _optionListReferenceService;
     private readonly IGiteaContentLibraryService _giteaContentLibraryService;
+    private readonly IRepoCheckout _checkout;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="OptionsController"/> class.
@@ -34,15 +37,18 @@ public class OptionsController : ControllerBase
     /// <param name="optionsService">The options service.</param>
     /// <param name="optionListReferenceService">The option list reference service.</param>
     /// <param name="giteaContentLibraryService">The gitea content library service for organization level.</param>
+    /// <param name="checkout">Holds the lock on the checkout while its files change.</param>
     public OptionsController(
         IOptionsService optionsService,
         IOptionListReferenceService optionListReferenceService,
-        IGiteaContentLibraryService giteaContentLibraryService
+        IGiteaContentLibraryService giteaContentLibraryService,
+        IRepoCheckout checkout
     )
     {
         _optionsService = optionsService;
         _optionListReferenceService = optionListReferenceService;
         _giteaContentLibraryService = giteaContentLibraryService;
+        _checkout = checkout;
     }
 
     /// <summary>
@@ -187,10 +193,12 @@ public class OptionsController : ControllerBase
         cancellationToken.ThrowIfCancellationRequested();
         string developer = AuthenticationHelper.GetDeveloperUserName(HttpContext);
 
+        await using IRepoEdit<IAppFiles> edit = await _checkout.Edit<IAppFiles>(
+            AltinnRepoEditingContext.FromOrgRepoDeveloper(org, repo, developer),
+            cancellationToken
+        );
         var newOptionsList = await _optionsService.CreateOrOverwriteOptionsList(
-            org,
-            repo,
-            developer,
+            edit.Files,
             optionsListId,
             payload,
             cancellationToken
@@ -212,7 +220,7 @@ public class OptionsController : ControllerBase
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [Route("change-name/{optionsListId}")]
-    public ActionResult UpdateOptionsListId(
+    public async Task<ActionResult> UpdateOptionsListId(
         string org,
         string repo,
         [FromRoute] string optionsListId,
@@ -225,7 +233,8 @@ public class OptionsController : ControllerBase
         var editingContext = AltinnRepoEditingContext.FromOrgRepoDeveloper(org, repo, developer);
         try
         {
-            _optionsService.UpdateOptionsListId(editingContext, optionsListId, newOptionsListId, cancellationToken);
+            await using IRepoEdit<IAppFiles> edit = await _checkout.Edit<IAppFiles>(editingContext, cancellationToken);
+            _optionsService.UpdateOptionsListId(edit.Files, optionsListId, newOptionsListId, cancellationToken);
         }
         catch (IOException exception)
         {
@@ -257,10 +266,12 @@ public class OptionsController : ControllerBase
 
         try
         {
+            await using IRepoEdit<IAppFiles> edit = await _checkout.Edit<IAppFiles>(
+                AltinnRepoEditingContext.FromOrgRepoDeveloper(org, repo, developer),
+                cancellationToken
+            );
             List<Option> newOptionsList = await _optionsService.UploadNewOption(
-                org,
-                repo,
-                developer,
+                edit.Files,
                 fileName,
                 file,
                 cancellationToken
@@ -303,7 +314,11 @@ public class OptionsController : ControllerBase
         );
         if (optionsListExists)
         {
-            _optionsService.DeleteOptionsList(org, repo, developer, optionsListId);
+            await using IRepoEdit<IAppFiles> edit = await _checkout.Edit<IAppFiles>(
+                AltinnRepoEditingContext.FromOrgRepoDeveloper(org, repo, developer),
+                cancellationToken
+            );
+            _optionsService.DeleteOptionsList(edit.Files, optionsListId);
         }
 
         return Ok($"The options file {optionsListId}.json has been deleted.");
@@ -333,11 +348,13 @@ public class OptionsController : ControllerBase
 
         try
         {
+            await using IRepoEdit<IAppFiles> edit = await _checkout.Edit<IAppFiles>(
+                AltinnRepoEditingContext.FromOrgRepoDeveloper(org, repo, developer),
+                cancellationToken
+            );
             (List<OptionListData> optionLists, Dictionary<string, TextResource> textResources) =
                 await _optionsService.ImportOptionListFromOrg(
-                    org,
-                    repo,
-                    developer,
+                    edit.Files,
                     optionListId,
                     overwriteTextResources,
                     cancellationToken

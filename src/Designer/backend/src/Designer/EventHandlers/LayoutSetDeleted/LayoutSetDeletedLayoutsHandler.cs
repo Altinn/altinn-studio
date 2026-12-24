@@ -29,7 +29,7 @@ public class LayoutSetDeletedLayoutsHandler(
                     new Reference(ReferenceType.LayoutSet, notification.LayoutSetName, notification.LayoutSetName),
                 ];
                 return await layoutReferenceUpdater.UpdateLayoutReferences(
-                    notification.EditingContext,
+                    notification.Files,
                     referencesToDelete,
                     cancellationToken
                 );

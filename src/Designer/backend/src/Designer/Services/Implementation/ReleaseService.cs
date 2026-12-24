@@ -18,6 +18,7 @@ using Altinn.Studio.Designer.Repository;
 using Altinn.Studio.Designer.Repository.Models;
 using Altinn.Studio.Designer.Repository.Models.AppScope;
 using Altinn.Studio.Designer.Services.Interfaces;
+using Altinn.Studio.Designer.Services.Locking;
 using Altinn.Studio.Designer.Services.Models;
 using Altinn.Studio.Designer.Telemetry;
 using Altinn.Studio.Designer.TypedHttpClients.AzureDevOps;
@@ -46,6 +47,7 @@ public class ReleaseService : IReleaseService
     private readonly GeneralSettings _generalSettings;
     private readonly IApiKeyService _apiKeyService;
     private readonly TimeProvider _timeProvider;
+    private readonly ILockService _lockService;
 
     /// <summary>
     /// Constructor
@@ -61,7 +63,8 @@ public class ReleaseService : IReleaseService
         AzureDevOpsSettings azureDevOpsOptions,
         GeneralSettings generalSettings,
         IApiKeyService apiKeyService,
-        TimeProvider timeProvider
+        TimeProvider timeProvider,
+        ILockService lockService
     )
     {
         _azureDevOpsSettings = azureDevOpsOptions;
@@ -75,6 +78,7 @@ public class ReleaseService : IReleaseService
         _generalSettings = generalSettings;
         _apiKeyService = apiKeyService;
         _timeProvider = timeProvider;
+        _lockService = lockService;
     }
 
     /// <inheritdoc/>
@@ -85,6 +89,12 @@ public class ReleaseService : IReleaseService
         cancellationToken.ThrowIfCancellationRequested();
         release.PopulateBaseProperties(release.Org, release.App, httpContext);
 
+        // From the check for an equal release until this one is stored, so that two requests cannot both pass it.
+        await using IAsyncDisposable _ = await _lockService.LockReleases(
+            AltinnRepoContext.FromOrgRepo(release.Org, release.App),
+            LockTimeouts.Request,
+            cancellationToken
+        );
         await ValidateUniquenessOfRelease(release, cancellationToken);
 
         if (appStatus is not null)
