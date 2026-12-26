@@ -73,7 +73,7 @@ internal static class AddIndexToPathGenerator
             """
         );
 
-        foreach (var child in node.Properties)
+        foreach (var child in node.Properties.Concat(node.CalculatedValues))
         {
             // An index on something that is not a list, or a path that goes on after a value, finds nothing
             var condition = child switch

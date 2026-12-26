@@ -384,6 +384,15 @@ internal class DataModelWrapper
             return false;
         }
 
+        // The API leaves the property out
+        if (
+            propertyInfo.GetCustomAttribute<System.Text.Json.Serialization.JsonIgnoreAttribute>(inherit: false) is
+            { Condition: System.Text.Json.Serialization.JsonIgnoreCondition.Always }
+        )
+        {
+            return false;
+        }
+
         var ca = propertyInfo.CustomAttributes;
 
         // Read [JsonPropertyName("propName")] from System.Text.Json

@@ -130,13 +130,15 @@ public static class FormDataWrapperUtils
 
         var collectionTypeSymbols = SourceReaderUtils.GetCollectionTypeSymbols(compilation);
         var propertyTypeInfo = SourceReaderUtils.GetTypeFromProperty(rootSymbol, collectionTypeSymbols);
+        var properties = GetNodeProperties(rootSymbol, compilation, diagnostics, collectionTypeSymbols, depth: 1);
 
         return new ModelPathNode(
             "",
             "",
             propertyTypeInfo.PropertyTypeString,
             propertyTypeInfo.IsNullable,
-            GetNodeProperties(rootSymbol, compilation, diagnostics, collectionTypeSymbols, depth: 1)
+            properties,
+            calculatedValues: GetCalculatedValues(rootSymbol, properties, compilation)
         );
     }
 
@@ -216,12 +218,81 @@ public static class FormDataWrapperUtils
                     isNonNullableValueType,
                     hasInitialValue: isNonNullableValueType
                         && canBeCreated
-                        && MayHaveInitialValue(property, namedTypeSymbol)
+                        && MayHaveInitialValue(property, namedTypeSymbol),
+                    calculatedValues: GetCalculatedValues(propertyTypeInfo.PropertyType, subProperties, compilation),
+                    isLeftOutOfWrittenJson: SourceReaderUtils.IsLeftOutOfWrittenJson(property)
                 )
             );
         }
         return nodeProperties.ToArray();
     }
+
+    /// <summary>
+    /// The values that the class calculates and the API writes. Other calculated properties, such as lists, are left out:
+    /// an app can have any type there, and none of them may stop its build.
+    /// </summary>
+    private static ModelPathNode[] GetCalculatedValues(
+        ITypeSymbol typeSymbol,
+        ModelPathNode[]? properties,
+        Compilation compilation
+    )
+    {
+        // Without properties to write, the generated code treats the object as a single value
+        if (properties is not { Length: > 0 } || typeSymbol is not INamedTypeSymbol { IsReferenceType: true } type)
+        {
+            return [];
+        }
+
+        var values = new List<ModelPathNode>();
+        var jsonNames = new HashSet<string>(properties.Select(property => property.JsonName), StringComparer.Ordinal);
+        foreach (var property in GetPropertiesIncludingInherited(type, compilation))
+        {
+            var jsonName = SourceReaderUtils.GetJsonName(property);
+            if (IsCalculatedValue(property, compilation) && IsPlainText(jsonName) && jsonNames.Add(jsonName))
+            {
+                var isKeyword = SyntaxFacts.IsReservedKeyword(SyntaxFacts.GetKeywordKind(property.Name));
+                var (valueType, isNullable) = SourceReaderUtils.UnwrapNullable(property.Type);
+                values.Add(
+                    new ModelPathNode(
+                        isKeyword ? $"@{property.Name}" : property.Name,
+                        jsonName,
+                        SourceReaderUtils.TypeSymbolToString(valueType),
+                        isNullable
+                    )
+                );
+            }
+        }
+        return values.ToArray();
+    }
+
+    private static bool IsCalculatedValue(IPropertySymbol property, Compilation compilation) =>
+        property
+            is {
+                IsStatic: false,
+                IsIndexer: false,
+                DeclaredAccessibility: Accessibility.Public,
+                GetMethod.DeclaredAccessibility: Accessibility.Public,
+            }
+        && (property.SetMethod is null || HasInaccessibleAccessor(property, compilation))
+        && !IsInSystemNamespace(property.ContainingType)
+        && SourceReaderUtils.UnwrapNullable(property.Type).UnwrappedSymbol is INamedTypeSymbol valueType
+        && (
+            IsJsonValueType(valueType.ContainingNamespace?.ToDisplayString(), valueType.Name)
+            || valueType.TypeKind is TypeKind.Enum
+        )
+        && !SourceReaderUtils.IsLeftOutOfWrittenJson(property)
+        && !SourceReaderUtils.HasBindNeverAttribute(property)
+        // Reading it from the generated code would be a warning or an error in the app's build
+        && !property
+            .GetAttributes()
+            .AddRange(property.GetMethod.GetAttributes())
+            .Any(attribute => attribute.AttributeClass is { Name: "ObsoleteAttribute" or "ExperimentalAttribute" });
+
+    /// <summary>The name can be written between quotes in the generated code</summary>
+    private static bool IsPlainText(string jsonName) =>
+        !jsonName.Any(character =>
+            character is '"' or '\\' || char.IsControl(character) || SyntaxFacts.IsNewLine(character)
+        );
 
     /// <summary>
     /// Generated code can write <c>new T()</c>: a class that is not abstract, has a parameterless constructor it can
