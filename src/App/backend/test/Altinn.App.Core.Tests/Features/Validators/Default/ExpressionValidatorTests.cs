@@ -90,6 +90,7 @@ public class ExpressionValidatorTests
         var translationService = new TranslationService(
             new AppIdentifier("org", "app"),
             _appResources.Object,
+            new AppFilesAccessor(new AppFiles()),
             FakeLoggerXunit.Get<TranslationService>(_output)
         );
 
@@ -160,6 +161,7 @@ public class ExpressionValidatorTests
         var translationService = new TranslationService(
             new AppIdentifier("org", "app"),
             _appResources.Object,
+            new AppFilesAccessor(new AppFiles()),
             FakeLoggerXunit.Get<TranslationService>(_output)
         );
         var dataModel = DynamicClassBuilder.DataObjectFromJsonDocument(

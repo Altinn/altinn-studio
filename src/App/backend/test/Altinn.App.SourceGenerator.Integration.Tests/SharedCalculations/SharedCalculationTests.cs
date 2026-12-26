@@ -93,6 +93,7 @@ public sealed class SharedCalculationTests(ITestOutputHelper output)
             new TranslationService(
                 new AppIdentifier("org", "app"),
                 appResources.Object,
+                new AppFilesAccessor(new AppFiles()),
                 NullLogger<TranslationService>.Instance
             ),
             wrapper switch

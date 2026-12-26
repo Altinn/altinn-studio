@@ -105,6 +105,7 @@ public class SigningCallToActionServiceTests(ITestOutputHelper output)
         TranslationService translationService = new(
             appIdentifier,
             appResourcesMock.Object,
+            new AppFilesAccessor(new AppFiles()),
             FakeLoggerXunit.Get<TranslationService>(output),
             appMetadataMock.Object
         );
@@ -197,6 +198,7 @@ public class SigningCallToActionServiceTests(ITestOutputHelper output)
         TranslationService translationService = new(
             appIdentifier,
             appResourcesMock.Object,
+            new AppFilesAccessor(new AppFiles()),
             FakeLoggerXunit.Get<TranslationService>(output),
             appMetadataMock.Object
         );
@@ -300,6 +302,7 @@ public class SigningCallToActionServiceTests(ITestOutputHelper output)
         TranslationService translationService = new(
             appIdentifier,
             appResourcesMock.Object,
+            new AppFilesAccessor(new AppFiles()),
             FakeLoggerXunit.Get<TranslationService>(output),
             appMetadataMock.Object
         );
@@ -403,6 +406,7 @@ public class SigningCallToActionServiceTests(ITestOutputHelper output)
         TranslationService translationService = new(
             appIdentifier,
             appResourcesMock.Object,
+            new AppFilesAccessor(new AppFiles()),
             FakeLoggerXunit.Get<TranslationService>(output),
             appMetadataMock.Object
         );
@@ -591,6 +595,7 @@ public class SigningCallToActionServiceTests(ITestOutputHelper output)
         TranslationService translationService = new(
             appIdentifier,
             SetupAppResourcesMock().Object,
+            new AppFilesAccessor(new AppFiles()),
             FakeLoggerXunit.Get<TranslationService>(output),
             appMetadataMock.Object
         );
@@ -645,6 +650,7 @@ public class SigningCallToActionServiceTests(ITestOutputHelper output)
         TranslationService translationService = new(
             appIdentifier,
             appResourcesMock.Object,
+            new AppFilesAccessor(new AppFiles()),
             FakeLoggerXunit.Get<TranslationService>(output),
             appMetadataMock.Object
         );
@@ -703,6 +709,7 @@ public class SigningCallToActionServiceTests(ITestOutputHelper output)
         TranslationService translationService = new(
             appIdentifier,
             mock.Object,
+            new AppFilesAccessor(new AppFiles()),
             FakeLoggerXunit.Get<TranslationService>(output),
             appMetadata: null
         );
@@ -755,6 +762,7 @@ public class SigningCallToActionServiceTests(ITestOutputHelper output)
         TranslationService translationService = new(
             appIdentifier,
             mock.Object,
+            new AppFilesAccessor(new AppFiles()),
             FakeLoggerXunit.Get<TranslationService>(output)
         );
         SigningCallToActionService service = SetupService(translationServiceOverride: translationService);

@@ -10,6 +10,11 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ## [Unreleased]
 
+### Changed
+
+- Validating a form with many missing required fields is faster and uses less memory. ([#22752](https://github.com/Altinn/altinn-studio/pull/22752))
+- Breaking: If your app registers its own `IAppResources`, `GetTexts` must return the same texts every time. The app libraries read each language once for texts such as validation messages and signing notifications, so texts that change while the app runs no longer reach them. ([#22752](https://github.com/Altinn/altinn-studio/pull/22752))
+
 ### Fixed
 
 - After going from one instance to another without reloading the page, the app shows the owner and the latest changes of the instance that is open, not of the first one. Only what the page showed was wrong, not what was saved. ([#22766](https://github.com/Altinn/altinn-studio/pull/22766))
