@@ -23,6 +23,8 @@ public class LayoutEvaluatorState
     private readonly TimeZoneInfo? _timeZone;
     private List<ComponentContext>? _rootContext;
 
+    private static readonly TimeZoneInfo _norwegianTime = FindTimeZoneOrUtc("Europe/Oslo");
+
     /// <summary>
     /// Constructor for LayoutEvaluatorState. Usually called via <see cref="LayoutEvaluatorStateInitializer" /> that can be fetched from dependency injection.
     /// </summary>
@@ -32,7 +34,7 @@ public class LayoutEvaluatorState
     /// <param name="frontEndSettings">The frontend settings for the current app</param>
     /// <param name="gatewayAction">The gateway action (only for gateways)</param>
     /// <param name="language">The language of the instance viewer</param>
-    /// <param name="timeZone">The timezone of the instance viewer</param>
+    /// <param name="timeZone">The timezone of the instance viewer, which is Norwegian time by default</param>
     public LayoutEvaluatorState(
         IInstanceDataAccessor dataAccessor,
         LayoutModel? componentModel,
@@ -50,7 +52,7 @@ public class LayoutEvaluatorState
         Instance = dataAccessor.Instance;
         _gatewayAction = gatewayAction;
         _language = language ?? dataAccessor.Language;
-        _timeZone = timeZone;
+        _timeZone = timeZone ?? _norwegianTime;
     }
 
     /// <summary>
@@ -102,6 +104,12 @@ public class LayoutEvaluatorState
     /// Gets the current timezone
     /// </summary>
     public TimeZoneInfo? GetTimeZone() => _timeZone;
+
+    /// <summary>
+    /// An app that brings its own image, such as Alpine, may have no time zone data. Its forms must still work.
+    /// </summary>
+    internal static TimeZoneInfo FindTimeZoneOrUtc(string id) =>
+        TimeZoneInfo.TryFindSystemTimeZoneById(id, out var timeZone) ? timeZone : TimeZoneInfo.Utc;
 
     /// <summary>
     /// Get a specific component context from the state relative to another contexts subform data element and row indexes.
