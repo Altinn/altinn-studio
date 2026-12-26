@@ -326,11 +326,7 @@ public class TestDataModel
 
         Assert.Null(modelHelper.AddIndexToPath("tull.sd", [2]));
 
-        modelHelper
-            .Invoking(m => m.AddIndexToPath("id[4]", [6]))
-            .Should()
-            .Throw<DataModelException>()
-            .WithMessage("Index on non indexable property");
+        Assert.Null(modelHelper.AddIndexToPath("id[4]", [6]));
     }
 
     [Fact]
@@ -362,19 +358,6 @@ public class TestDataModel
 
         // After we have used one index from context, we still respect explicit indexes
         modelHelper.AddIndexToPath("friends.friends[4].name", [10, 10]).Should().Be("friends[10].friends[4].name");
-    }
-
-    [Fact]
-    public void AddIndexes_WhenGivenIndexOnNonIndexableProperty_ThrowsError()
-    {
-        var modelHelper = new ReflectionFormDataWrapper(new Model { Id = 3 }, null!);
-
-        // Throws because id is not indexable
-        modelHelper
-            .Invoking(m => m.AddIndexToPath("id[0]", [1, 2, 3]))
-            .Should()
-            .Throw<DataModelException>()
-            .WithMessage("Index on non indexable property");
     }
 
     [Fact]

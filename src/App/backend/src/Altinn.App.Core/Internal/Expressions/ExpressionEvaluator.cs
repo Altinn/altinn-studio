@@ -5,7 +5,6 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Internal.Expressions.FunctionEvaluators;
-using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Expressions;
 using Altinn.App.Core.Models.Layout;
 
@@ -213,19 +212,7 @@ public static partial class ExpressionEvaluator
                 args
             ),
         };
-        return await DataModel(key, context.DataElementIdentifier, context.RowIndices, state);
-    }
-
-    private static async Task<ExpressionValue> DataModel(
-        ModelBinding key,
-        DataElementIdentifier? defaultDataElementIdentifier,
-        int[]? indexes,
-        LayoutEvaluatorState state
-    )
-    {
-        var data = await state.GetModelData(key, defaultDataElementIdentifier, indexes);
-
-        return ExpressionValue.FromObject(data);
+        return ExpressionValue.FromObject(await state.LookUpModelData(key, context));
     }
 
     private static async Task<ExpressionValue> Component(
@@ -278,7 +265,9 @@ public static partial class ExpressionEvaluator
             return ExpressionValue.Null;
         }
 
-        return await DataModel(binding, context.DataElementIdentifier, context.RowIndices, state);
+        return ExpressionValue.FromObject(
+            await state.GetModelData(binding, context.DataElementIdentifier, context.RowIndices)
+        );
     }
 
     private static int CountDataElements(ExpressionValue[] args, LayoutEvaluatorState state)

@@ -1369,11 +1369,11 @@ public sealed class Altinn_App_SourceGenerator_Tests_SkjemaFormDataWrapper
         var segment = ParseSegment(path, pathOffset, out pathOffset, out int literalIndex);
         switch (segment)
         {
-            case "skjemanummer":
+            case "skjemanummer" when literalIndex is -1 && pathOffset is -1:
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 12;
                 return;
-            case "skjemaversjon":
+            case "skjemaversjon" when literalIndex is -1 && pathOffset is -1:
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 13;
                 return;
@@ -1434,7 +1434,7 @@ public sealed class Altinn_App_SourceGenerator_Tests_SkjemaFormDataWrapper
                     );
                 }
                 return;
-            case "eierAdresse":
+            case "eierAdresse" when literalIndex is -1:
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 11;
                 if (pathOffset != -1)
@@ -1469,27 +1469,27 @@ public sealed class Altinn_App_SourceGenerator_Tests_SkjemaFormDataWrapper
         var segment = ParseSegment(path, pathOffset, out pathOffset, out int literalIndex);
         switch (segment)
         {
-            case "altinnRowId":
+            case "altinnRowId" when literalIndex is -1 && pathOffset is -1:
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 11;
                 return;
-            case "navn":
+            case "navn" when literalIndex is -1 && pathOffset is -1:
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 4;
                 return;
-            case "alder":
+            case "alder" when literalIndex is -1 && pathOffset is -1:
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 5;
                 return;
-            case "deltar":
+            case "deltar" when literalIndex is -1 && pathOffset is -1:
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 6;
                 return;
-            case "nonNullableInt":
+            case "nonNullableInt" when literalIndex is -1 && pathOffset is -1:
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 14;
                 return;
-            case "adresse":
+            case "adresse" when literalIndex is -1:
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 7;
                 if (pathOffset != -1)
@@ -1560,7 +1560,7 @@ public sealed class Altinn_App_SourceGenerator_Tests_SkjemaFormDataWrapper
                     );
                 }
                 return;
-            case "oldXmlValue":
+            case "oldXmlValue" when literalIndex is -1:
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 11;
                 if (pathOffset != -1)
@@ -1620,6 +1620,10 @@ public sealed class Altinn_App_SourceGenerator_Tests_SkjemaFormDataWrapper
                     bufferOffset = 0;
                     return;
                 }
+                if (pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                }
                 return;
             case "withListOfInt":
                 segment.CopyTo(buffer.Slice(bufferOffset));
@@ -1666,6 +1670,10 @@ public sealed class Altinn_App_SourceGenerator_Tests_SkjemaFormDataWrapper
                     // thus the path is not valid
                     bufferOffset = 0;
                     return;
+                }
+                if (pathOffset != -1)
+                {
+                    bufferOffset = 0;
                 }
                 return;
             case "withListOfNullableInt":
@@ -1714,6 +1722,10 @@ public sealed class Altinn_App_SourceGenerator_Tests_SkjemaFormDataWrapper
                     bufferOffset = 0;
                     return;
                 }
+                if (pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                }
                 return;
             case "withHashSetOfString":
                 segment.CopyTo(buffer.Slice(bufferOffset));
@@ -1761,6 +1773,10 @@ public sealed class Altinn_App_SourceGenerator_Tests_SkjemaFormDataWrapper
                     bufferOffset = 0;
                     return;
                 }
+                if (pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                }
                 return;
             case "withHashSetOfInt":
                 segment.CopyTo(buffer.Slice(bufferOffset));
@@ -1807,6 +1823,10 @@ public sealed class Altinn_App_SourceGenerator_Tests_SkjemaFormDataWrapper
                     // thus the path is not valid
                     bufferOffset = 0;
                     return;
+                }
+                if (pathOffset != -1)
+                {
+                    bufferOffset = 0;
                 }
                 return;
             case "hashSetAdresse":
@@ -1887,19 +1907,19 @@ public sealed class Altinn_App_SourceGenerator_Tests_SkjemaFormDataWrapper
         var segment = ParseSegment(path, pathOffset, out pathOffset, out int literalIndex);
         switch (segment)
         {
-            case "altinnRowId":
+            case "altinnRowId" when literalIndex is -1 && pathOffset is -1:
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 11;
                 return;
-            case "gate":
+            case "gate" when literalIndex is -1 && pathOffset is -1:
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 4;
                 return;
-            case "postnummer":
+            case "postnummer" when literalIndex is -1 && pathOffset is -1:
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 10;
                 return;
-            case "poststed":
+            case "poststed" when literalIndex is -1 && pathOffset is -1:
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 8;
                 return;
@@ -1949,6 +1969,10 @@ public sealed class Altinn_App_SourceGenerator_Tests_SkjemaFormDataWrapper
                     bufferOffset = 0;
                     return;
                 }
+                if (pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                }
                 return;
             default:
                 bufferOffset = 0;
@@ -1971,7 +1995,7 @@ public sealed class Altinn_App_SourceGenerator_Tests_SkjemaFormDataWrapper
         var segment = ParseSegment(path, pathOffset, out pathOffset, out int literalIndex);
         switch (segment)
         {
-            case "value":
+            case "value" when literalIndex is -1 && pathOffset is -1:
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 5;
                 return;

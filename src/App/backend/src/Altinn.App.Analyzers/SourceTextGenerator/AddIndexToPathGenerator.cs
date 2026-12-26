@@ -75,9 +75,16 @@ internal static class AddIndexToPathGenerator
 
         foreach (var child in node.Properties)
         {
+            // An index on something that is not a list, or a path that goes on after a value, finds nothing
+            var condition = child switch
+            {
+                { ListType: not null } => "",
+                { IsJsonValueType: true } => " when literalIndex is -1 && pathOffset is -1",
+                _ => " when literalIndex is -1",
+            };
             builder.Append(
                 $$"""
-                            case "{{child.JsonName}}":
+                            case "{{child.JsonName}}"{{condition}}:
                                 segment.CopyTo(buffer.Slice(bufferOffset));
                                 bufferOffset += {{child.JsonName.Length}};
 
@@ -133,6 +140,18 @@ internal static class AddIndexToPathGenerator
 
                     """
                 );
+                if (child.IsJsonValueType)
+                {
+                    builder.Append(
+                        """
+                                        if (pathOffset != -1)
+                                        {
+                                            bufferOffset = 0;
+                                        }
+
+                        """
+                    );
+                }
             }
             if (!child.IsJsonValueType)
             {

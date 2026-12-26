@@ -1,0 +1,126 @@
+{
+  "name": "Lists in a path, asked for in a row of a group in a group",
+  "context": {
+    "component": "childName",
+    "rowIndices": [1, 0],
+    "currentLayout": "Page1"
+  },
+  "layouts": {
+    "Page1": {
+      "$schema": "https://altinncdn.no/schemas/json/layout/layout.schema.v1.json",
+      "data": {
+        "layout": [
+          {
+            "id": "rows",
+            "type": "RepeatingGroup",
+            "dataModelBindings": {
+              "group": "rows"
+            },
+            "children": ["name", "children"]
+          },
+          {
+            "id": "name",
+            "type": "Input",
+            "dataModelBindings": {
+              "simpleBinding": "rows.name"
+            }
+          },
+          {
+            "id": "children",
+            "type": "RepeatingGroup",
+            "dataModelBindings": {
+              "group": "rows.children"
+            },
+            "children": ["childName"]
+          },
+          {
+            "id": "childName",
+            "type": "Input",
+            "dataModelBindings": {
+              "simpleBinding": "rows.children.name"
+            }
+          }
+        ]
+      }
+    }
+  },
+  "dataModels": [
+    {
+      "dataElement": {
+        "id": "00dd7417-5b4e-402a-bb73-007537071f1d",
+        "dataType": "default"
+      },
+      "data": {
+        "person": {
+          "name": "Kari",
+          "boat": {
+            "length": 12
+          }
+        },
+        "rows": [
+          {
+            "altinnRowId": "r0",
+            "name": "first",
+            "children": [
+              {
+                "altinnRowId": "r0c0",
+                "name": "a"
+              }
+            ]
+          },
+          {
+            "altinnRowId": "r1",
+            "name": "second",
+            "children": [
+              {
+                "altinnRowId": "r1c0",
+                "name": "b"
+              },
+              {
+                "altinnRowId": "r1c1",
+                "name": "c"
+              },
+              {
+                "altinnRowId": "r1c2",
+                "name": "d"
+              }
+            ]
+          }
+        ],
+        "others": [
+          {
+            "altinnRowId": "o0",
+            "name": "x"
+          },
+          {
+            "altinnRowId": "o1",
+            "name": "y"
+          },
+          {
+            "altinnRowId": "o2",
+            "name": "z"
+          }
+        ],
+        "numbers": [7, 8],
+        "empty": []
+      }
+    }
+  ],
+  "testCases": [
+    {
+      "name": "Length of another list",
+      "expression": ["dataModel", "others.length"],
+      "expects": 3
+    },
+    {
+      "name": "Length of the list that the row is in",
+      "expression": ["dataModel", "rows.children.length"],
+      "expects": null
+    },
+    {
+      "name": "Length of the list that the outer row is in",
+      "expression": ["dataModel", "rows.length"],
+      "expects": null
+    }
+  ]
+}

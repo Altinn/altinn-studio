@@ -712,7 +712,7 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Complain
                     );
                 }
                 return;
-            case "agent":
+            case "agent" when literalIndex is -1:
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 5;
                 if (pathOffset != -1)
@@ -726,7 +726,7 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Complain
                     );
                 }
                 return;
-            case "reference":
+            case "reference" when literalIndex is -1 && pathOffset is -1:
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 9;
                 return;
@@ -751,19 +751,19 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Complain
         var segment = ParseSegment(path, pathOffset, out pathOffset, out int literalIndex);
         switch (segment)
         {
-            case "role":
+            case "role" when literalIndex is -1 && pathOffset is -1:
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 4;
                 return;
-            case "altinnRowId":
+            case "altinnRowId" when literalIndex is -1 && pathOffset is -1:
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 11;
                 return;
-            case "name":
+            case "name" when literalIndex is -1 && pathOffset is -1:
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 4;
                 return;
-            case "contact":
+            case "contact" when literalIndex is -1:
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 7;
                 if (pathOffset != -1)
@@ -798,11 +798,11 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Complain
         var segment = ParseSegment(path, pathOffset, out pathOffset, out int literalIndex);
         switch (segment)
         {
-            case "email":
+            case "email" when literalIndex is -1 && pathOffset is -1:
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 5;
                 return;
-            case "sF_Phone":
+            case "sF_Phone" when literalIndex is -1 && pathOffset is -1:
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 8;
                 return;
@@ -827,15 +827,15 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Complain
         var segment = ParseSegment(path, pathOffset, out pathOffset, out int literalIndex);
         switch (segment)
         {
-            case "altinnRowId":
+            case "altinnRowId" when literalIndex is -1 && pathOffset is -1:
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 11;
                 return;
-            case "name":
+            case "name" when literalIndex is -1 && pathOffset is -1:
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 4;
                 return;
-            case "contact":
+            case "contact" when literalIndex is -1:
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 7;
                 if (pathOffset != -1)

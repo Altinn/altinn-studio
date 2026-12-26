@@ -1,0 +1,52 @@
+{
+  "$schema": "https://altinncdn.no/toolkits/altinn-app-frontend/4/schemas/json/layout/layout.schema.v1.json",
+  "data": {
+    "layout": [
+      {
+        "id": "asks-for-first-row",
+        "type": "Input",
+        "dataModelBindings": {
+          "simpleBinding": "askedForFirstRow"
+        },
+        "hidden": [
+          "equals",
+          [
+            "dataModel",
+            "children.0.name"
+          ],
+          null
+        ]
+      },
+      {
+        "id": "asks-for-length",
+        "type": "Input",
+        "dataModelBindings": {
+          "simpleBinding": "askedForLength"
+        },
+        "hidden": [
+          "lessThan",
+          [
+            "dataModel",
+            "children.length"
+          ],
+          1
+        ]
+      },
+      {
+        "id": "asks-for-index-on-object",
+        "type": "Input",
+        "dataModelBindings": {
+          "simpleBinding": "askedForIndexOnObject"
+        },
+        "hidden": [
+          "equals",
+          [
+            "dataModel",
+            "person[0].name"
+          ],
+          null
+        ]
+      }
+    ]
+  }
+}

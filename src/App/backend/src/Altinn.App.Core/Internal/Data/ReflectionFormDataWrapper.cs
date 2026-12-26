@@ -489,7 +489,9 @@ internal class ReflectionFormDataWrapper : IFormDataWrapper
         {
             if (groupIndex is not null)
             {
-                throw new DataModelException("Index on non indexable property");
+                // An index on something that is not a list finds nothing
+                ret.Clear();
+                return;
             }
 
             ret.Add(key);
