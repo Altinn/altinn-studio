@@ -18,6 +18,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 ### Fixed
 
 - After going from one instance to another without reloading the page, the app shows the owner and the latest changes of the instance that is open, not of the first one. Only what the page showed was wrong, not what was saved. ([#22766](https://github.com/Altinn/altinn-studio/pull/22766))
+- An app no longer stops with a stack overflow when a `hidden` or `hiddenRow` condition asks for a component that depends on the same condition, or when texts have each other as variables. ([#22774](https://github.com/Altinn/altinn-studio/pull/22774))
 
 ## [9.0.0-preview.20] - 2026-12-22
 

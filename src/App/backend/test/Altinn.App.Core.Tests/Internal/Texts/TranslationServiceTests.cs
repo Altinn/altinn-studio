@@ -27,6 +27,10 @@ public class TranslationServiceTests
                 {
                     Resources =
                     [
+                        TextWithText("in_itself", "in_itself"),
+                        TextWithText("in_each_other_a", "in_each_other_b"),
+                        TextWithText("in_each_other_b", "in_each_other_a"),
+                        TextWithText("twice", "text", "text"),
                         new TextResourceElement { Id = "text", Value = "bokmål" },
                         new TextResourceElement { Id = "text2", Value = "bokmål2" },
                         new TextResourceElement
@@ -68,6 +72,26 @@ public class TranslationServiceTests
         _services.AddSingleton<ITranslationService, TranslationService>();
         _services.AddSingleton(new AppIdentifier("ttd", "test"));
         _services.AddFakeLoggingWithXunit(outputHelper);
+    }
+
+    private static TextResourceElement TextWithText(string id, params string[] texts) =>
+        new()
+        {
+            Id = id,
+            Value = string.Join(" and ", texts.Select((_, index) => $"({{{index}}})")),
+            Variables = [.. texts.Select(text => new TextResourceVariable { Key = text, DataSource = "text" })],
+        };
+
+    [Theory]
+    [InlineData("in_itself", "(in_itself)")]
+    [InlineData("in_each_other_a", "((in_each_other_a))")]
+    [InlineData("twice", "(bokmål) and (bokmål)")]
+    public async Task TranslateTextKey_TextThatIsPartOfItself_HasItsKeyThere(string key, string expected)
+    {
+        await using var provider = _services.BuildServiceProvider();
+        var translationService = provider.GetRequiredService<ITranslationService>();
+
+        Assert.Equal(expected, await translationService.TranslateTextKey(key, LanguageConst.Nb));
     }
 
     [Fact]

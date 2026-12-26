@@ -135,11 +135,13 @@ public class InstanceDataAccessorFake : IInstanceDataAccessor, IEnumerable<KeyVa
         _translationService?.TranslateTextKey(key, this, context, customTextParameters)
         ?? Task.FromResult<string?>(null);
 
+    private LayoutEvaluatorState? _layoutEvaluatorState;
+
     public LayoutEvaluatorState GetLayoutEvaluatorState()
     {
         ArgumentNullException.ThrowIfNull(_translationService);
         ArgumentNullException.ThrowIfNull(_frontEndSettings);
-        return new LayoutEvaluatorState(
+        _layoutEvaluatorState ??= new LayoutEvaluatorState(
             this,
             _layout,
             _translationService,
@@ -148,6 +150,7 @@ public class InstanceDataAccessorFake : IInstanceDataAccessor, IEnumerable<KeyVa
             Language,
             TimeZoneInfo.Utc
         );
+        return _layoutEvaluatorState;
     }
 
     public Task<ReadOnlyMemory<byte>> GetBinaryData(DataElementIdentifier dataElementIdentifier)

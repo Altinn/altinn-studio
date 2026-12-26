@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Collections.Immutable;
 using System.Text.RegularExpressions;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Internal.App;
@@ -55,7 +56,7 @@ internal sealed class TranslationService : ITranslationService
         Dictionary<string, string>? customTextParameters = null
     )
     {
-        return await Translate(key, language, state: null, context: null, customTextParameters);
+        return await Translate(key, language, state: null, context: null, customTextParameters, openTexts: []);
     }
 
     public async Task<string?> TranslateTextKey(
@@ -70,7 +71,8 @@ internal sealed class TranslationService : ITranslationService
             instanceDataAccessor.Language,
             instanceDataAccessor.GetLayoutEvaluatorState(),
             context,
-            customTextParameters
+            customTextParameters,
+            openTexts: []
         );
     }
 
@@ -79,14 +81,22 @@ internal sealed class TranslationService : ITranslationService
     /// <summary>
     /// Translates the app's text resource for the key, or the built-in default text when the app has none.
     /// </summary>
+    /// <param name="key">Id of the text resource</param>
+    /// <param name="language">Language for the text</param>
+    /// <param name="state">State for variables that look something up in the instance</param>
+    /// <param name="context">The component that shows the text</param>
+    /// <param name="customTextParameters">Extra parameters for the text</param>
+    /// <param name="openTexts">The texts that this one is a variable in</param>
     private async Task<string?> Translate(
         string key,
         string? language,
         LayoutEvaluatorState? state,
         ComponentContext? context,
-        Dictionary<string, string>? customTextParameters
+        Dictionary<string, string>? customTextParameters,
+        ImmutableStack<string> openTexts
     )
     {
+        openTexts = openTexts.Push(key);
         var resourceElement = await GetTextResourceElement(key, language);
         if (resourceElement is null)
         {
@@ -96,11 +106,11 @@ internal sealed class TranslationService : ITranslationService
             var textLanguage = language is LanguageConst.Nb or LanguageConst.Nn ? language : LanguageConst.En;
             if (BuiltInTextResources.Find(key, textLanguage) is { } template)
             {
-                return await ApplyTemplate(key, template, language, state, context, customTextParameters);
+                return await ApplyTemplate(key, template, language, state, context, customTextParameters, openTexts);
             }
         }
 
-        return await ReplaceVariables(resourceElement, state, context, customTextParameters, language);
+        return await ReplaceVariables(resourceElement, state, context, customTextParameters, language, openTexts);
     }
 
     /// <summary>
@@ -112,7 +122,8 @@ internal sealed class TranslationService : ITranslationService
         string language,
         LayoutEvaluatorState? state,
         ComponentContext? context,
-        Dictionary<string, string>? customTextParameters
+        Dictionary<string, string>? customTextParameters,
+        ImmutableStack<string> openTexts
     )
     {
         var values = new string[template.Variables.Length];
@@ -120,7 +131,7 @@ internal sealed class TranslationService : ITranslationService
         {
             var source = template.Variables[i];
             values[i] =
-                await EvaluateSource(key, source, state, language, context, customTextParameters)
+                await EvaluateSource(key, source, state, language, context, customTextParameters, openTexts)
                 ?? source.DefaultValue
                 ?? KeyAsWritten(source);
         }
@@ -134,7 +145,8 @@ internal sealed class TranslationService : ITranslationService
         LayoutEvaluatorState? state,
         string language,
         ComponentContext? context,
-        Dictionary<string, string>? customTextParameters
+        Dictionary<string, string>? customTextParameters,
+        ImmutableStack<string> openTexts
     ) =>
         source switch
         {
@@ -145,7 +157,8 @@ internal sealed class TranslationService : ITranslationService
                 state,
                 language,
                 context,
-                customTextParameters
+                customTextParameters,
+                openTexts
             ),
             TextVariableSource.DataModel dataModel => await EvaluateDataModel(
                 textResourceId,
@@ -201,7 +214,8 @@ internal sealed class TranslationService : ITranslationService
         LayoutEvaluatorState? state,
         ComponentContext? context,
         Dictionary<string, string>? customTextParameters,
-        string? language // language is also available in state, but we pass it explicitly for cases where state is null
+        string? language, // language is also available in state, but we pass it explicitly for cases where state is null
+        ImmutableStack<string> openTexts
     )
     {
         var value = resourceElement?.Value;
@@ -218,7 +232,8 @@ internal sealed class TranslationService : ITranslationService
                         state,
                         language,
                         context,
-                        customTextParameters
+                        customTextParameters,
+                        openTexts
                     ) ?? variable.DefaultValue;
                 value = value.Replace("{" + index + "}", replacement ?? variable.Key);
                 index++;
@@ -235,7 +250,8 @@ internal sealed class TranslationService : ITranslationService
         LayoutEvaluatorState? state,
         string? language,
         ComponentContext? context,
-        Dictionary<string, string>? customTextParameters
+        Dictionary<string, string>? customTextParameters,
+        ImmutableStack<string> openTexts
     )
     {
         if (dataSource.StartsWith("dataModel.", StringComparison.Ordinal))
@@ -254,7 +270,15 @@ internal sealed class TranslationService : ITranslationService
             "instanceContext" => EvaluateInstanceContext(textResourceId, variableKey, state),
             "applicationSettings" => EvaluateApplicationSetting(textResourceId, variableKey, state),
             "customTextParameters" => customTextParameters?.GetValueOrDefault(variableKey),
-            "text" => await EvaluateText(textResourceId, variableKey, state, language, context, customTextParameters),
+            "text" => await EvaluateText(
+                textResourceId,
+                variableKey,
+                state,
+                language,
+                context,
+                customTextParameters,
+                openTexts
+            ),
             _ => LogUnsupportedDataSource(textResourceId, dataSource),
         };
     }
@@ -337,22 +361,27 @@ internal sealed class TranslationService : ITranslationService
         LayoutEvaluatorState? state,
         string? language,
         ComponentContext? context,
-        Dictionary<string, string>? customTextParameters
+        Dictionary<string, string>? customTextParameters,
+        ImmutableStack<string> openTexts
     )
     {
-        if (textKey == textResourceId)
+        if (openTexts.Contains(textKey))
         {
-            // TODO: Detect bigger cycles?
             _logger.LogWarning(
-                "Text resource variable with dataSource 'text' cannot reference itself. In text resource with id = "
-                    + "{altinn.text_resource.id}",
+                "Text resource variable with dataSource 'text' cannot reference a text that it is part of. In text "
+                    + "resource with id = {altinn.text_resource.id}",
                 textResourceId
             );
             return null;
         }
-        return state == null
-            ? await TranslateTextKey(textKey, language, customTextParameters)
-            : await Translate(textKey, state.GetLanguage(), state, context, customTextParameters);
+        return await Translate(
+            textKey,
+            state is null ? language : state.GetLanguage(),
+            state,
+            context,
+            customTextParameters,
+            openTexts
+        );
     }
 
     private string? LogNotSupportedInContext(string textResourceId, string dataSource)
