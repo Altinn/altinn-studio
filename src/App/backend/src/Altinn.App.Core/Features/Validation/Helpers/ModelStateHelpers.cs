@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Features.Validation.Default;
@@ -123,10 +124,7 @@ public static class ModelStateHelpers
             .OfType<JsonPropertyNameAttribute>()
             .FirstOrDefault()
             ?.Name;
-        if (jsonPropertyName is null)
-        {
-            jsonPropertyName = key;
-        }
+        jsonPropertyName ??= property is null ? key : JsonNamingPolicy.CamelCase.ConvertName(property.Name);
 
         if (index is not null)
         {

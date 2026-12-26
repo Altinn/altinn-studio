@@ -41,7 +41,7 @@ public class TranslationServiceInstanceTests
                 Variables =
                 [
                     new TextResourceVariable() { DataSource = "text", Key = "appName" },
-                    new TextResourceVariable() { DataSource = "dataModel.default", Key = "Input1" },
+                    new TextResourceVariable() { DataSource = "dataModel.default", Key = "input1" },
                 ],
             }
         );
@@ -64,7 +64,7 @@ public class TranslationServiceInstanceTests
                     {
                         {
                             "simpleBinding",
-                            new ModelBinding { Field = nameof(SkjemaModel.Input1) }
+                            new ModelBinding { Field = "input1" }
                         },
                     },
                     TextResourceBindings = ImmutableDictionary<string, Expression>.Empty,
@@ -93,7 +93,7 @@ public class TranslationServiceInstanceTests
             {
                 Id = "testResource",
                 Value = "Value: {0}",
-                Variables = [new TextResourceVariable() { DataSource = "dataModel.default", Key = "Input1" }],
+                Variables = [new TextResourceVariable() { DataSource = "dataModel.default", Key = "input1" }],
             }
         );
 
@@ -141,7 +141,7 @@ public class TranslationServiceInstanceTests
             {
                 Id = "testResource",
                 Value = "Value: {0}",
-                Variables = [new TextResourceVariable() { DataSource = "dataModel.SkjemaModel", Key = "Input1" }],
+                Variables = [new TextResourceVariable() { DataSource = "dataModel.SkjemaModel", Key = "input1" }],
             }
         );
 

@@ -7,6 +7,7 @@ namespace Altinn.App.Core.Tests.LayoutExpressions.FullTests.CleanDataAccessor;
 /// </summary>
 public record CrossModel
 {
+    [JsonPropertyName("Title")]
     public string? Title { get; set; }
 }
 
@@ -15,6 +16,7 @@ public record CrossModel
 /// </summary>
 public record ExtraModel
 {
+    [JsonPropertyName("Rows")]
     public List<Row?>? Rows { get; set; }
 
     public record Row
@@ -23,7 +25,10 @@ public record ExtraModel
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         public Guid AltinnRowId { get; set; }
 
+        [JsonPropertyName("Name")]
         public string? Name { get; set; }
+
+        [JsonPropertyName("HideRow")]
         public bool? HideRow { get; set; }
     }
 }

@@ -20,7 +20,8 @@ public static class SourceReaderUtils
         return (symbol, false);
     }
 
-    public static string? GetJsonName(IPropertySymbol symbol)
+    /// <summary>The name the app's API gives the property in JSON</summary>
+    public static string GetJsonName(IPropertySymbol symbol)
     {
         foreach (var attributeData in symbol.GetAttributes())
         {
@@ -37,7 +38,26 @@ public static class SourceReaderUtils
             }
         }
 
-        return null;
+        return ToCamelCase(symbol.Name);
+    }
+
+    /// <summary>
+    /// The same as <c>JsonNamingPolicy.CamelCase</c>, which the API uses but an analyzer cannot reference
+    /// </summary>
+    private static string ToCamelCase(string name)
+    {
+        var chars = name.ToCharArray();
+        for (var i = 0; i < chars.Length && char.IsUpper(chars[i]); i++)
+        {
+            // The last upper case letter in a row starts the next word, as in XMLFile -> xmlFile
+            var startsNextWord = i > 0 && i + 1 < chars.Length && !char.IsUpper(chars[i + 1]);
+            if (startsNextWord)
+            {
+                break;
+            }
+            chars[i] = char.ToLowerInvariant(chars[i]);
+        }
+        return new string(chars);
     }
 
     private static readonly SymbolDisplayFormat _format = new(

@@ -1,5 +1,6 @@
 using System.Linq.Expressions;
 using System.Reflection;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace Altinn.App.Core.Helpers;
@@ -127,6 +128,6 @@ public static class LinqExpressionHelpers
             return jsonPropertyAttribute.Name;
         }
 
-        return memberExpressionMember.Name;
+        return JsonNamingPolicy.CamelCase.ConvertName(memberExpressionMember.Name);
     }
 }

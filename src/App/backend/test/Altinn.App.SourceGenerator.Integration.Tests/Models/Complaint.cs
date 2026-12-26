@@ -44,4 +44,6 @@ public class Contact
 {
     [JsonPropertyName("email")]
     public string? Email { get; set; }
+
+    public string? SF_Phone { get; set; }
 }

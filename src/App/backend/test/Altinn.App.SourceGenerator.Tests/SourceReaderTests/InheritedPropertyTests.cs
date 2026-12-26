@@ -27,7 +27,7 @@ public class InheritedPropertyTests
             }
             """;
 
-        Assert.Equal(["Own: string", "FromParent: string", "FromGrandparent: string"], DescribeProperties(source));
+        Assert.Equal(["own: string", "fromParent: string", "fromGrandparent: string"], DescribeProperties(source));
     }
 
     [Fact]
@@ -51,7 +51,7 @@ public class InheritedPropertyTests
             public class TestClass : Parent { }
             """;
 
-        Assert.Equal(["Kept: string"], DescribeProperties(source));
+        Assert.Equal(["kept: string"], DescribeProperties(source));
     }
 
     [Fact]
@@ -77,7 +77,7 @@ public class InheritedPropertyTests
             }
             """;
 
-        Assert.Equal(["Kept: string"], DescribeProperties(source));
+        Assert.Equal(["kept: string"], DescribeProperties(source));
     }
 
     [Theory]
@@ -129,7 +129,7 @@ public class InheritedPropertyTests
             """;
 
         Assert.Equivalent(
-            new[] { "redeclared: int", "overridden: string", "Inherited: string" },
+            new[] { "redeclared: int", "overridden: string", "inherited: string" },
             DescribeProperties(source),
             strict: true
         );
@@ -156,7 +156,7 @@ public class InheritedPropertyTests
             }
             """;
 
-        Assert.Equal(["Inherited: string"], DescribeProperties(source));
+        Assert.Equal(["inherited: string"], DescribeProperties(source));
     }
 
     [Fact]
@@ -178,7 +178,7 @@ public class InheritedPropertyTests
             }
             """;
 
-        Assert.Equal(["BehindPrivateProperty: string", "BehindPrivateField: string"], DescribeProperties(source));
+        Assert.Equal(["behindPrivateProperty: string", "behindPrivateField: string"], DescribeProperties(source));
     }
 
     [Fact]
@@ -197,7 +197,7 @@ public class InheritedPropertyTests
             public class TestClass : Parent<Item> { }
             """;
 
-        Assert.Equal(["Items: global::System.Collections.Generic.List<global::Item>"], DescribeProperties(source));
+        Assert.Equal(["items: global::System.Collections.Generic.List<global::Item>"], DescribeProperties(source));
     }
 
     [Fact]
@@ -214,7 +214,7 @@ public class InheritedPropertyTests
             public class TestClass : Parent { }
             """;
 
-        Assert.Equal(["FromParent: string"], DescribeProperties(source));
+        Assert.Equal(["fromParent: string"], DescribeProperties(source));
     }
 
     [Fact]
@@ -239,7 +239,7 @@ public class InheritedPropertyTests
             """;
 
         Assert.Equivalent(
-            new[] { "InternalToApp: string", "Public: string" },
+            new[] { "internalToApp: string", "public: string" },
             DescribeProperties(source, library.ToMetadataReference()),
             strict: true
         );

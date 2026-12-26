@@ -188,7 +188,7 @@ public static class FormDataWrapperUtils
             var propertyTypeInfo = SourceReaderUtils.GetTypeFromProperty(property.Type, collectionTypeSymbols);
 
             var cSharpName = property.Name;
-            var jsonName = SourceReaderUtils.GetJsonName(property) ?? cSharpName;
+            var jsonName = SourceReaderUtils.GetJsonName(property);
 
             var isNonNullableValueType =
                 propertyTypeInfo.PropertyCollectionType is null

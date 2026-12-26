@@ -23,13 +23,14 @@ public class TestDataModel
     }
 
     [Fact]
-    public void AttributeNoAttributeCaseSensitive()
+    public void NoAttribute_UsesTheCamelCaseNameOfTheApi()
     {
         var model = new Model { NoAttribute = "asdfsf559" };
         var modelHelper = new ReflectionFormDataWrapper(model, null!);
         modelHelper.Get("NOATTRIBUTE").Should().BeNull("data model lookup is case sensitive");
-        modelHelper.Get("noAttribute").Should().BeNull();
-        modelHelper.Get("NoAttribute").Should().Be("asdfsf559");
+        modelHelper.Get("NoAttribute").Should().BeNull();
+        modelHelper.Get("noAttribute").Should().Be("asdfsf559");
+        modelHelper.GetResolvedKeys("noAttribute").Should().Equal("noAttribute");
     }
 
     [Fact]

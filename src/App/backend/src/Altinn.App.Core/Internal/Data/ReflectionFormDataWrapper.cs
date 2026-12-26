@@ -102,7 +102,10 @@ internal class ReflectionFormDataWrapper : IFormDataWrapper
         {
             return false;
         }
-        var prop = Array.Find(container.GetType().GetProperties(), p => IsPropertyWithJsonName(p, key));
+        var prop = Array.Find(
+            container.GetType().GetProperties(),
+            p => DataModelWrapper.IsPropertyWithJsonName(p, key)
+        );
         if (prop is null || !typeof(System.Collections.IList).IsAssignableFrom(prop.PropertyType))
         {
             return false;
@@ -178,7 +181,10 @@ internal class ReflectionFormDataWrapper : IFormDataWrapper
         }
 
         var (key, groupIndex) = ParseKeyPart(keys[index]);
-        var prop = Array.Find(currentModel.GetType().GetProperties(), p => IsPropertyWithJsonName(p, key));
+        var prop = Array.Find(
+            currentModel.GetType().GetProperties(),
+            p => DataModelWrapper.IsPropertyWithJsonName(p, key)
+        );
         var childModel = prop?.GetValue(currentModel);
         if (childModel is null)
         {
@@ -277,7 +283,10 @@ internal class ReflectionFormDataWrapper : IFormDataWrapper
         }
 
         var (key, groupIndex) = ParseKeyPart(keys[^1]);
-        var prop = Array.Find(container.GetType().GetProperties(), p => IsPropertyWithJsonName(p, key));
+        var prop = Array.Find(
+            container.GetType().GetProperties(),
+            p => DataModelWrapper.IsPropertyWithJsonName(p, key)
+        );
         if (prop is null)
         {
             return false;
@@ -373,7 +382,7 @@ internal class ReflectionFormDataWrapper : IFormDataWrapper
             var (currentKey, currentGroupIndex) = ParseKeyPart(keys[index]);
             var currentProp = Array.Find(
                 currentModel.GetType().GetProperties(),
-                p => IsPropertyWithJsonName(p, currentKey)
+                p => DataModelWrapper.IsPropertyWithJsonName(p, currentKey)
             );
             if (currentProp is null)
             {
@@ -434,7 +443,7 @@ internal class ReflectionFormDataWrapper : IFormDataWrapper
             return;
         }
         var (key, groupIndex) = ParseKeyPart(keys[0]);
-        var prop = Array.Find(currentModelType.GetProperties(), p => IsPropertyWithJsonName(p, key));
+        var prop = Array.Find(currentModelType.GetProperties(), p => DataModelWrapper.IsPropertyWithJsonName(p, key));
         if (prop is null)
         {
             // Looking up something that does not exist is currently not an error, but should return null
@@ -503,41 +512,6 @@ internal class ReflectionFormDataWrapper : IFormDataWrapper
         return string.Join('.', ret);
     }
 
-    private static bool IsPropertyWithJsonName(PropertyInfo propertyInfo, string key)
-    {
-        var ca = propertyInfo.CustomAttributes;
-
-        // Read [JsonPropertyName("propName")] from System.Text.Json
-        var system_text_json_attribute = (
-            ca.FirstOrDefault(attr =>
-                    attr.AttributeType == typeof(System.Text.Json.Serialization.JsonPropertyNameAttribute)
-                )
-                ?.ConstructorArguments.FirstOrDefault()
-                .Value as string
-        );
-        if (system_text_json_attribute is not null)
-        {
-            return system_text_json_attribute == key;
-        }
-
-        // Read [JsonProperty("propName")] from Newtonsoft.Json
-        var newtonsoft_json_attribute = (
-            ca.FirstOrDefault(attr => attr.AttributeType == typeof(Newtonsoft.Json.JsonPropertyAttribute))
-                ?.ConstructorArguments.FirstOrDefault()
-                .Value as string
-        );
-        // To remove dependency on Newtonsoft, while keeping compatibility
-        // var newtonsoft_json_attribute = (ca.FirstOrDefault(attr => attr.AttributeType.FullName == "Newtonsoft.Json.JsonPropertyAttribute")?.ConstructorArguments.FirstOrDefault().Value as string);
-        if (newtonsoft_json_attribute is not null)
-        {
-            return newtonsoft_json_attribute == key;
-        }
-
-        // Fallback to property name if all attributes could not be found
-        var keyName = propertyInfo.Name;
-        return keyName == key;
-    }
-
     /// <summary>
     /// Set the value of a field in the model to default (null)
     /// </summary>
@@ -559,7 +533,10 @@ internal class ReflectionFormDataWrapper : IFormDataWrapper
             throw new NotImplementedException($"Tried to remove field {field}, ended in an enumerable");
         }
 
-        var property = Array.Find(containingObject.GetType().GetProperties(), p => IsPropertyWithJsonName(p, lastKey));
+        var property = Array.Find(
+            containingObject.GetType().GetProperties(),
+            p => DataModelWrapper.IsPropertyWithJsonName(p, lastKey)
+        );
         if (property is null)
         {
             return;

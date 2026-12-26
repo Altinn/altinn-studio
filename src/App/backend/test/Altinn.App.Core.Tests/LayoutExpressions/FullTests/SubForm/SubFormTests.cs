@@ -31,21 +31,24 @@ namespace Altinn.App.Core.Tests.LayoutExpressions.FullTests.SubForm;
 public sealed class SubFormTests : IClassFixture<DataAnnotationsTestFixture>, IDisposable
 {
     private record MainFormModel(
-        [Required] string? Name,
-        [MinLength(44)] string? Address,
-        string? Phone,
-        string? Email
+        [property: JsonPropertyName("Name")] [Required] string? Name,
+        [property: JsonPropertyName("Address")] [MinLength(44)] string? Address,
+        [property: JsonPropertyName("Phone")] string? Phone,
+        [property: JsonPropertyName("Email")] string? Email
     );
 
-    private record RepeatingGroupModel(string? Name, int? Age);
+    private record RepeatingGroupModel(
+        [property: JsonPropertyName("Name")] string? Name,
+        [property: JsonPropertyName("Age")] int? Age
+    );
 
     private record SubFormModel(
-        [Required] string? Name,
-        string? Address,
-        [RegularExpression(@"^\+47\d+")] string? Phone,
-        string? Email,
-        List<RepeatingGroupModel> Friends,
-        bool? RequireEmail = false
+        [property: JsonPropertyName("Name")] [Required] string? Name,
+        [property: JsonPropertyName("Address")] string? Address,
+        [property: JsonPropertyName("Phone")] [RegularExpression(@"^\+47\d+")] string? Phone,
+        [property: JsonPropertyName("Email")] string? Email,
+        [property: JsonPropertyName("Friends")] List<RepeatingGroupModel> Friends,
+        [property: JsonPropertyName("RequireEmail")] bool? RequireEmail = false
     );
 
     private readonly ITestOutputHelper _output;
