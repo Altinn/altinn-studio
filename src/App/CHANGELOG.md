@@ -15,6 +15,8 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - After going from one instance to another without reloading the page, the app shows the owner and the latest changes of the instance that is open, not of the first one. Only what the page showed was wrong, not what was saved. ([#22766](https://github.com/Altinn/altinn-studio/pull/22766))
 - Apps with data model classes whose names end the same, such as `RR0007H_M` and `RR0007U_M`, or with several data types that use the same class, no longer build with the warning CS8785, and they read form data faster. ([#22764](https://github.com/Altinn/altinn-studio/pull/22764))
 - Data model fields without `[JsonPropertyName]` now work in conditions, texts and validation in the backend, and validation messages for them show up at the field. Use the name that the form uses: the C# name in camel case, such as `firstName`. ([#22770](https://github.com/Altinn/altinn-studio/pull/22770))
+- Answers that the form shows are no longer deleted at the end of a task when a condition looks up `list.0.field` or `list.length` with `dataModel`. The backend reads these paths as the form does, also in text variables. ([#22771](https://github.com/Altinn/altinn-studio/pull/22771))
+- An index on something that is not a list, such as `person[0].name`, finds nothing in the backend either. A field with such a condition can now count as hidden, as it does in the form. ([#22771](https://github.com/Altinn/altinn-studio/pull/22771))
 
 ## [9.0.0-preview.20] - 2026-12-22
 

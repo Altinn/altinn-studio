@@ -1,0 +1,26 @@
+{
+  "name": "Text variables read lists in a path as dataModel does",
+  "expression": ["text", "rows"],
+  "expects": "Kari is the first of 2",
+  "textResources": [
+    {
+      "id": "rows",
+      "value": "{0} is the first of {1}",
+      "variables": [
+        { "key": "rows.0.name", "dataSource": "dataModel.default" },
+        { "key": "rows.length", "dataSource": "dataModel.default" }
+      ]
+    }
+  ],
+  "dataModels": [
+    {
+      "dataElement": {
+        "id": "00dd7417-5b4e-402a-bb73-007537071f1d",
+        "dataType": "default"
+      },
+      "data": {
+        "rows": [{ "name": "Kari" }, { "name": "Ola" }]
+      }
+    }
+  ]
+}

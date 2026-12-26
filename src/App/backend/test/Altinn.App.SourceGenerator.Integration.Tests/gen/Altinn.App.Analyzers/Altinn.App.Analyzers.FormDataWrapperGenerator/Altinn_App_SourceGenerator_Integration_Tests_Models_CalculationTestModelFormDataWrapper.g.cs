@@ -1348,35 +1348,35 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Calculat
         var segment = ParseSegment(path, pathOffset, out pathOffset, out int literalIndex);
         switch (segment)
         {
-            case "text":
+            case "text" when literalIndex is -1 && pathOffset is -1:
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 4;
                 return;
-            case "otherText":
+            case "otherText" when literalIndex is -1 && pathOffset is -1:
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 9;
                 return;
-            case "decimal":
+            case "decimal" when literalIndex is -1 && pathOffset is -1:
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 7;
                 return;
-            case "otherDecimal":
+            case "otherDecimal" when literalIndex is -1 && pathOffset is -1:
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 12;
                 return;
-            case "nullableDecimal":
+            case "nullableDecimal" when literalIndex is -1 && pathOffset is -1:
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 15;
                 return;
-            case "integer":
+            case "integer" when literalIndex is -1 && pathOffset is -1:
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 7;
                 return;
-            case "boolean":
+            case "boolean" when literalIndex is -1 && pathOffset is -1:
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 7;
                 return;
-            case "nullableBoolean":
+            case "nullableBoolean" when literalIndex is -1 && pathOffset is -1:
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 15;
                 return;
@@ -1426,6 +1426,10 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Calculat
                     bufferOffset = 0;
                     return;
                 }
+                if (pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                }
                 return;
             case "nullableNumbers":
                 segment.CopyTo(buffer.Slice(bufferOffset));
@@ -1472,6 +1476,10 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Calculat
                     // thus the path is not valid
                     bufferOffset = 0;
                     return;
+                }
+                if (pathOffset != -1)
+                {
+                    bufferOffset = 0;
                 }
                 return;
             case "texts":
@@ -1520,8 +1528,12 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Calculat
                     bufferOffset = 0;
                     return;
                 }
+                if (pathOffset != -1)
+                {
+                    bufferOffset = 0;
+                }
                 return;
-            case "valueTypes":
+            case "valueTypes" when literalIndex is -1:
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 10;
                 if (pathOffset != -1)
@@ -1535,7 +1547,7 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Calculat
                     );
                 }
                 return;
-            case "object":
+            case "object" when literalIndex is -1:
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 6;
                 if (pathOffset != -1)
@@ -1684,19 +1696,19 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Calculat
         var segment = ParseSegment(path, pathOffset, out pathOffset, out int literalIndex);
         switch (segment)
         {
-            case "decimal":
+            case "decimal" when literalIndex is -1 && pathOffset is -1:
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 7;
                 return;
-            case "integer":
+            case "integer" when literalIndex is -1 && pathOffset is -1:
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 7;
                 return;
-            case "boolean":
+            case "boolean" when literalIndex is -1 && pathOffset is -1:
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 7;
                 return;
-            case "numberDefaultFive":
+            case "numberDefaultFive" when literalIndex is -1 && pathOffset is -1:
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 17;
                 return;
@@ -1721,15 +1733,15 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Calculat
         var segment = ParseSegment(path, pathOffset, out pathOffset, out int literalIndex);
         switch (segment)
         {
-            case "text":
+            case "text" when literalIndex is -1 && pathOffset is -1:
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 4;
                 return;
-            case "decimal":
+            case "decimal" when literalIndex is -1 && pathOffset is -1:
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 7;
                 return;
-            case "nested":
+            case "nested" when literalIndex is -1:
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 6;
                 if (pathOffset != -1)
@@ -1764,11 +1776,11 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Calculat
         var segment = ParseSegment(path, pathOffset, out pathOffset, out int literalIndex);
         switch (segment)
         {
-            case "text":
+            case "text" when literalIndex is -1 && pathOffset is -1:
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 4;
                 return;
-            case "decimal":
+            case "decimal" when literalIndex is -1 && pathOffset is -1:
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 7;
                 return;
@@ -1793,19 +1805,19 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Calculat
         var segment = ParseSegment(path, pathOffset, out pathOffset, out int literalIndex);
         switch (segment)
         {
-            case "altinnRowId":
+            case "altinnRowId" when literalIndex is -1 && pathOffset is -1:
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 11;
                 return;
-            case "text":
+            case "text" when literalIndex is -1 && pathOffset is -1:
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 4;
                 return;
-            case "decimal":
+            case "decimal" when literalIndex is -1 && pathOffset is -1:
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 7;
                 return;
-            case "total":
+            case "total" when literalIndex is -1 && pathOffset is -1:
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 5;
                 return;
@@ -1887,15 +1899,15 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Calculat
         var segment = ParseSegment(path, pathOffset, out pathOffset, out int literalIndex);
         switch (segment)
         {
-            case "altinnRowId":
+            case "altinnRowId" when literalIndex is -1 && pathOffset is -1:
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 11;
                 return;
-            case "text":
+            case "text" when literalIndex is -1 && pathOffset is -1:
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 4;
                 return;
-            case "decimal":
+            case "decimal" when literalIndex is -1 && pathOffset is -1:
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 7;
                 return;

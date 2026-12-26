@@ -298,9 +298,7 @@ internal sealed class TranslationService : ITranslationService
 
         try
         {
-            var fieldValue = ExpressionValue.FromObject(
-                await state.GetModelData(binding, context?.DataElementIdentifier, context?.RowIndices)
-            );
+            var fieldValue = ExpressionValue.FromObject(await state.LookUpModelData(binding, context));
 
             return fieldValue.ToStringForText();
         }
