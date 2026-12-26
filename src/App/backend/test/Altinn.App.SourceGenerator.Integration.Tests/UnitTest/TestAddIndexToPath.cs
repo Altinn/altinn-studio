@@ -49,4 +49,23 @@ public class TestAddIndexToPath
         Assert.Null(wrapper.AddIndexToPath("", []));
         Assert.Null(wrapper.AddIndexToPath(null, []));
     }
+
+    [Theory]
+    [InlineData("skjemanummer[0]")]
+    [InlineData("eierAdresse[0].gate")]
+    [InlineData("skjemanummer.length")]
+    [InlineData("skjemainnhold[0].adresse[0]")]
+    [InlineData("skjemainnhold[0].withListOfString[0].length")]
+    public void PathThatDoesNotFitTheModel_FindsNothing(string path)
+    {
+        var data = new Skjema();
+
+        Assert.Null(
+            new Altinn_App_SourceGenerator_Integration_Tests_Models_SkjemaFormDataWrapper(data, null!).AddIndexToPath(
+                path,
+                []
+            )
+        );
+        Assert.Null(new ReflectionFormDataWrapper(data, null!).AddIndexToPath(path, []));
+    }
 }

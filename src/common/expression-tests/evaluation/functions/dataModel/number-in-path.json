@@ -1,0 +1,113 @@
+{
+  "name": "A number in a path is the row of a list",
+  "dataModels": [
+    {
+      "dataElement": {
+        "id": "00dd7417-5b4e-402a-bb73-007537071f1d",
+        "dataType": "default"
+      },
+      "data": {
+        "codes": { "0": "zero" },
+        "person": {
+          "name": "Kari",
+          "boat": {
+            "length": 12
+          }
+        },
+        "rows": [
+          {
+            "altinnRowId": "r0",
+            "name": "first",
+            "children": [
+              {
+                "altinnRowId": "r0c0",
+                "name": "a"
+              }
+            ]
+          },
+          {
+            "altinnRowId": "r1",
+            "name": "second",
+            "children": [
+              {
+                "altinnRowId": "r1c0",
+                "name": "b"
+              },
+              {
+                "altinnRowId": "r1c1",
+                "name": "c"
+              },
+              {
+                "altinnRowId": "r1c2",
+                "name": "d"
+              }
+            ]
+          }
+        ],
+        "others": [
+          {
+            "altinnRowId": "o0",
+            "name": "x"
+          },
+          {
+            "altinnRowId": "o1",
+            "name": "y"
+          },
+          {
+            "altinnRowId": "o2",
+            "name": "z"
+          }
+        ],
+        "numbers": [7, 8],
+        "empty": []
+      }
+    }
+  ],
+  "testCases": [
+    {
+      "name": "Field in the first row",
+      "expression": ["dataModel", "rows.0.name"],
+      "expects": "first"
+    },
+    {
+      "name": "Field in a row of a list in a row",
+      "expression": ["dataModel", "rows.1.children.2.name"],
+      "expects": "d"
+    },
+    {
+      "name": "Together with an index in brackets",
+      "expression": ["dataModel", "rows[1].children.0.name"],
+      "expects": "b"
+    },
+    {
+      "name": "Value in a list of values",
+      "expression": ["dataModel", "numbers.1"],
+      "expects": 8
+    },
+    {
+      "name": "Row that does not exist",
+      "expression": ["dataModel", "rows.2.name"],
+      "expects": null
+    },
+    {
+      "name": "Row with a number too large for any list",
+      "expression": ["dataModel", "rows.99999999999999999999.name"],
+      "expects": null
+    },
+    {
+      "name": "Row with zeros in front of its number",
+      "expression": ["dataModel", "rows.00.name"],
+      "expects": null
+    },
+    {
+      "name": "Property that has a number as its name",
+      "expression": ["dataModel", "codes.0"],
+      "expects": "zero"
+    },
+    {
+      "name": "Something that is not a list",
+      "expression": ["dataModel", "person.0.name"],
+      "expects": null
+    }
+  ]
+}

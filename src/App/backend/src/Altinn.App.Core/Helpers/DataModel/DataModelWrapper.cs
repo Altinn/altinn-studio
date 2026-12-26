@@ -238,6 +238,11 @@ internal class DataModelWrapper
             return resolvedKeys;
         }
 
+        if (groupIndex is not null || emptyIndex)
+        {
+            return [];
+        }
+
         // Non-collection: resolve the key (even if the value is null) ...
         if (isLastPart)
         {
