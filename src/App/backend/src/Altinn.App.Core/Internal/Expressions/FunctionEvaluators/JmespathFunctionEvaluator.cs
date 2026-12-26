@@ -20,9 +20,10 @@ internal static class JmespathFunctionEvaluator
         if (args[1].ValueKind != JsonValueKind.String)
         {
             throw new ExpressionEvaluatorTypeErrorException(
-                $"Expected argument to be string, got {args[1]}",
+                $"Expected argument to be string, got {ExpressionEvaluatorTypeErrorException.TypeOf(args[1])}",
                 ExpressionFunction.jmespath,
-                args
+                args,
+                details: $"Expected argument to be string, got {args[1]}"
             );
         }
 
@@ -40,9 +41,10 @@ internal static class JmespathFunctionEvaluator
         catch (Exception exception)
         {
             throw new ExpressionEvaluatorTypeErrorException(
-                $"Jmespath error: \"{exception.Message}\"",
+                "Jmespath error",
                 ExpressionFunction.jmespath,
-                [data, query]
+                [data, query],
+                details: $"Jmespath error: \"{exception.Message}\""
             );
         }
     }

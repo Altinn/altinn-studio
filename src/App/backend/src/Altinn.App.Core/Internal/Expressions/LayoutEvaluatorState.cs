@@ -213,7 +213,10 @@ public class LayoutEvaluatorState
             "appId" => Instance.AppId ?? throw new InvalidOperationException("AppId is null"),
             "instanceId" => Instance.Id ?? throw new InvalidOperationException("InstanceId is null"),
             "instanceOwnerPartyType" => GetInstanceOwnerPartyType(Instance.InstanceOwner),
-            _ => throw new ExpressionEvaluatorTypeErrorException($"Unknown Instance context property {key}"),
+            _ => throw new ExpressionEvaluatorTypeErrorException(
+                "Unknown Instance context property",
+                details: $"Unknown Instance context property {key}"
+            ),
         };
     }
 
