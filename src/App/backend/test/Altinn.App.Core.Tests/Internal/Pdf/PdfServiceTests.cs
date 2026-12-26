@@ -784,6 +784,53 @@ public class PdfServiceTests
     }
 
     [Fact]
+    public async Task GeneratePdf_WithDisplayFooter_TheColoursInTheFooterHaveEnoughContrast()
+    {
+        string? footer = null;
+        _pdfGeneratorClient
+            .Setup(s =>
+                s.GeneratePdf(
+                    It.IsAny<Uri>(),
+                    It.IsAny<string?>(),
+                    It.IsAny<StorageAuthenticationMethod?>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .Callback((Uri _, string? content, StorageAuthenticationMethod? _, CancellationToken _) => footer = content)
+            .ReturnsAsync(Array.Empty<byte>());
+        PdfService target = SetupPdfService(
+            pdfGeneratorSettingsOptions: Options.Create(new PdfGeneratorSettings { DisplayFooter = true })
+        );
+
+        await target.GeneratePdf(
+            CreateTask1Instance(),
+            "Task_1",
+            LanguageConst.Nb,
+            cancellationToken: CancellationToken.None
+        );
+
+        Assert.NotNull(footer);
+        MatchCollection colours = Regex.Matches(footer, "color: #(?<hex>[0-9A-Fa-f]{6});");
+        Assert.NotEmpty(colours);
+        // The least that WCAG AA allows for text of this size
+        Assert.All(colours, colour => Assert.True(ContrastToWhite(colour.Groups["hex"].Value) >= 4.5, colour.Value));
+    }
+
+    /// <summary>As WCAG 2.1 defines it.</summary>
+    private static double ContrastToWhite(string hex)
+    {
+        double[] parts =
+        [
+            .. Convert
+                .FromHexString(hex)
+                .Select(part => part / 255.0)
+                .Select(part => part <= 0.04045 ? part / 12.92 : Math.Pow((part + 0.055) / 1.055, 2.4)),
+        ];
+
+        return 1.05 / (0.2126 * parts[0] + 0.7152 * parts[1] + 0.0722 * parts[2] + 0.05);
+    }
+
+    [Fact]
     public async Task GeneratePdf_WithDisplayFooter_NoUiSettings_FooterShouldContainAppName()
     {
         // Arrange

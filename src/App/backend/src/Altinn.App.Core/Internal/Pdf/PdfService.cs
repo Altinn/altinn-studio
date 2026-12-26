@@ -256,7 +256,7 @@ internal sealed class PdfService : IPdfService
                     {title}
                     <div
                         id='header-template'
-                        style='color: #F00; font-weight: 700; border: 1px solid #F00; padding: 6px 8px; margin-left: auto;'
+                        style='color: #C01B1B; font-weight: 700; border: 1px solid #C01B1B; padding: 6px 8px; margin-left: auto;'
                     >
                         <span>{dateGenerated} </span>
                         <span>ID:{altinnReferenceId}</span>
