@@ -2996,6 +2996,7 @@ namespace Altinn.App.Core.Internal.Expressions
     {
         public ExpressionEvaluatorTypeErrorException(string msg) { }
         public ExpressionEvaluatorTypeErrorException(string msg, System.Exception innerException) { }
+        public string Details { get; }
     }
     [System.Diagnostics.DebuggerDisplay("{ToStringForText(),nq}")]
     [System.Text.Json.Serialization.JsonConverter(typeof(Altinn.App.Core.Internal.Expressions.ExpressionTypeUnionConverter))]

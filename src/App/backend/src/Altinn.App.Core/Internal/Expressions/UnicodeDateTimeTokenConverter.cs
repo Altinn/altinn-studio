@@ -175,7 +175,10 @@ internal static partial class UnicodeDateTimeTokenConverter
         Match match = DateVerificationRegex().Match(rawString);
         if (!match.Success)
         {
-            throw new ExpressionEvaluatorTypeErrorException($"Unable to parse date \"{rawString}\": Unknown format");
+            throw new ExpressionEvaluatorTypeErrorException(
+                "Unable to parse date: Unknown format",
+                details: $"Unable to parse date \"{rawString}\": Unknown format"
+            );
         }
 
         string offsetString = match.Groups[1].Value;
@@ -194,7 +197,8 @@ internal static partial class UnicodeDateTimeTokenConverter
         }
 
         throw new ExpressionEvaluatorTypeErrorException(
-            $"Unable to parse date \"{rawString}\": Format was recognized, but the date/time is invalid"
+            "Unable to parse date: Format was recognized, but the date/time is invalid",
+            details: $"Unable to parse date \"{rawString}\": Format was recognized, but the date/time is invalid"
         );
     }
 }

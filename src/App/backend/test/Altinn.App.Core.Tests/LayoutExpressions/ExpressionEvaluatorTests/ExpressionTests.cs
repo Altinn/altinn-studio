@@ -38,6 +38,69 @@ public class ExpressionTests
         Assert.Equal(expected, Assert.IsType<double>(result));
     }
 
+    [Theory]
+    [InlineData("""["plus", "4711", "Kari 4711"]""")]
+    [InlineData("""["plus", ["list", 4711], 1]""")]
+    [InlineData("""["and", "Kari 4711"]""")]
+    [InlineData("""["formatDate", "Kari 4711"]""")]
+    [InlineData("""["formatDate", "4711-02-31"]""")]
+    [InlineData("""["formatDate", 4711]""")]
+    [InlineData("""["compare", "4711-01-01", "isBefore", "4711-01-01T00:00:00Z"]""")]
+    [InlineData("""["component", 4711]""")]
+    [InlineData("""["startsWith", "Kari 4711"]""")]
+    [InlineData("""["divide", 4711, 1e-28]""")]
+    [InlineData("""["jmespath", ["object", "name", "Kari"], 4711]""")]
+    [InlineData("""["jmespath", ["object", "name", "Kari 4711"], "4711 ["]""")]
+    [InlineData("""["noSuchFunction", "Kari 4711"]""")]
+    [InlineData("""["instanceContext", "Kari 4711"]""")]
+    public async Task ExpressionThatCannotBeEvaluated_HasItsValuesInTheDetailsButNotInWhatIsLogged(string json)
+    {
+        var expression = JsonSerializer.Deserialize<Expression>(json);
+
+        var exception = await Assert.ThrowsAsync<ExpressionEvaluatorTypeErrorException>(() =>
+            EvaluateLiteral(expression)
+        );
+
+        Assert.Contains("4711", exception.Details);
+        Assert.DoesNotContain("4711", exception.ToString());
+    }
+
+    [Theory]
+    [InlineData("""["component", ["dataModel", "name"]]""")]
+    [InlineData("""["dataModel", ["concat", "rows[", ["dataModel", "name"], "]"]]""")]
+    public async Task LookupWithAnAnswerInItsName_KeepsItOutOfWhatIsLogged(string json)
+    {
+        using var data = JsonDocument.Parse("""{ "name": "Kari 4711", "rows": [{ "a": "b" }] }""");
+        var state = await FullTests.LayoutTestUtils.GetLayoutModelTools(
+            DynamicClassBuilder.DataObjectFromJsonDocument(data.RootElement),
+            "NestedGroupsRequired"
+        );
+        var context = (await state.GetComponentContexts()).Single();
+
+        var exception = await Assert.ThrowsAsync<ExpressionEvaluatorTypeErrorException>(() =>
+            context.EvaluateExpression(JsonSerializer.Deserialize<Expression>(json))
+        );
+
+        Assert.Contains("4711", exception.Details);
+        Assert.DoesNotContain("4711", exception.ToString());
+    }
+
+    [Fact]
+    public async Task WrongTypeOfArgument_DoesNotTellTrueFromFalse()
+    {
+        var messages = new List<string>();
+        foreach (string answer in new[] { "true", "false" })
+        {
+            var expression = JsonSerializer.Deserialize<Expression>($"""["plus", {answer}, 1]""");
+            var exception = await Assert.ThrowsAsync<ExpressionEvaluatorTypeErrorException>(() =>
+                EvaluateLiteral(expression)
+            );
+            messages.Add(exception.Message);
+        }
+
+        Assert.Equal(["Expected number, got Boolean", "Expected number, got Boolean"], messages);
+    }
+
     [Fact]
     public async Task Division_WithLiteralBelowDecimalPrecision_Throws()
     {
