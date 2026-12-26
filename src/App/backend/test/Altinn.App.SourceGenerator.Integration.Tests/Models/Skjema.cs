@@ -11,7 +11,7 @@ namespace Altinn.App.SourceGenerator.Integration.Tests.Models;
 
 public class Skjema
 {
-    // Extra properties to test that they get ignored by source generator
+    // Extra members: the source generator ignores constants and static fields, and never writes a calculated property
     public const string FormDataType = "form";
     public static readonly string FormDataTypeStatic = FormDataType;
     public string FormDataTypeId => FormDataType;
