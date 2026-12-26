@@ -82,7 +82,7 @@ public sealed class Altinn_App_SourceGenerator_Tests_SkjemaFormDataWrapper
             "eierAdresse" when literalIndex is -1 => GetRecursive(model.EierAdresse, path, nextOffset),
             "formDataTypeId" when nextOffset is -1 && literalIndex is -1 => model.FormDataTypeId,
             // _ => throw new global::Altinn.App.Core.Helpers.DataModel.DataModelException($"{path} is not a valid path."),
-            _ => null,
+            _ => (object?)null,
         };
     }
 
@@ -135,7 +135,7 @@ public sealed class Altinn_App_SourceGenerator_Tests_SkjemaFormDataWrapper
             "withHashSetOfInt" => GetRecursive(model.WithHashSetOfInt, path, literalIndex, nextOffset),
             "hashSetAdresse" => GetRecursive(model.HashSetAdresse, path, literalIndex, nextOffset),
             // _ => throw new global::Altinn.App.Core.Helpers.DataModel.DataModelException($"{path} is not a valid path."),
-            _ => null,
+            _ => (object?)null,
         };
     }
 
@@ -158,7 +158,7 @@ public sealed class Altinn_App_SourceGenerator_Tests_SkjemaFormDataWrapper
             "poststed" when nextOffset is -1 && literalIndex is -1 => model.Poststed,
             "tags" => GetRecursive(model.Tags, path, literalIndex, nextOffset),
             // _ => throw new global::Altinn.App.Core.Helpers.DataModel.DataModelException($"{path} is not a valid path."),
-            _ => null,
+            _ => (object?)null,
         };
     }
 
@@ -218,7 +218,7 @@ public sealed class Altinn_App_SourceGenerator_Tests_SkjemaFormDataWrapper
         {
             "value" when nextOffset is -1 && literalIndex is -1 => model.valueNullable,
             // _ => throw new global::Altinn.App.Core.Helpers.DataModel.DataModelException($"{path} is not a valid path."),
-            _ => null,
+            _ => (object?)null,
         };
     }
 

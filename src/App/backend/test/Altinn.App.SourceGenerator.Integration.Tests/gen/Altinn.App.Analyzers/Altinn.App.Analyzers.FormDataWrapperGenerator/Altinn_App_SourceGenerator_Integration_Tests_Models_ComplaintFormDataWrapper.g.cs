@@ -82,7 +82,7 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Complain
             "stage" when nextOffset is -1 && literalIndex is -1 => model.Stage,
             "alias" when nextOffset is -1 && literalIndex is -1 => model.Alias,
             // _ => throw new global::Altinn.App.Core.Helpers.DataModel.DataModelException($"{path} is not a valid path."),
-            _ => null,
+            _ => (object?)null,
         };
     }
 
@@ -126,7 +126,7 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Complain
             "contact" when literalIndex is -1 => GetRecursive(model.Contact, path, nextOffset),
             "isOwner" when nextOffset is -1 && literalIndex is -1 => model.IsOwner,
             // _ => throw new global::Altinn.App.Core.Helpers.DataModel.DataModelException($"{path} is not a valid path."),
-            _ => null,
+            _ => (object?)null,
         };
     }
 
@@ -147,7 +147,7 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Complain
             "sF_Phone" when nextOffset is -1 && literalIndex is -1 => model.SF_Phone,
             "hasEmail" when nextOffset is -1 && literalIndex is -1 => model.HasEmail,
             // _ => throw new global::Altinn.App.Core.Helpers.DataModel.DataModelException($"{path} is not a valid path."),
-            _ => null,
+            _ => (object?)null,
         };
     }
 
@@ -168,7 +168,7 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Complain
             "name" when nextOffset is -1 && literalIndex is -1 => model.Name,
             "contact" when literalIndex is -1 => GetRecursive(model.Contact, path, nextOffset),
             // _ => throw new global::Altinn.App.Core.Helpers.DataModel.DataModelException($"{path} is not a valid path."),
-            _ => null,
+            _ => (object?)null,
         };
     }
 

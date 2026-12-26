@@ -18,6 +18,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - Answers that the form shows are no longer deleted at the end of a task when a condition looks up `list.0.field` or `list.length` with `dataModel`. The backend reads these paths as the form does, also in text variables. ([#22771](https://github.com/Altinn/altinn-studio/pull/22771))
 - An index on something that is not a list, such as `person[0].name`, finds nothing in the backend either. A field with such a condition can now count as hidden, as it does in the form. ([#22771](https://github.com/Altinn/altinn-studio/pull/22771))
 - Conditions, texts and validation in the backend can read texts, numbers, dates, yes/no values and enums that the data model calculates, such as `public bool IsAdult => Age >= 18`. The form already showed them, while the backend treated them as empty. ([#22772](https://github.com/Altinn/altinn-studio/pull/22772))
+- Large whole numbers keep their exact value in conditions, texts and validation in the backend, also in a data model class that only has numbers of different types. ([#22773](https://github.com/Altinn/altinn-studio/pull/22773))
 
 ## [9.0.0-preview.20] - 2026-12-22
 

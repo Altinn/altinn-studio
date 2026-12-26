@@ -26,6 +26,12 @@
             }
         },
         {
+            "id": "measurement",
+            "appLogic": {
+                "classRef": "Altinn.App.SourceGenerator.Integration.Tests.Models.Measurement"
+            }
+        },
+        {
             "id": "calculation",
             "appLogic": {
                 "classRef": "Altinn.App.SourceGenerator.Integration.Tests.Models.CalculationTestModel"
