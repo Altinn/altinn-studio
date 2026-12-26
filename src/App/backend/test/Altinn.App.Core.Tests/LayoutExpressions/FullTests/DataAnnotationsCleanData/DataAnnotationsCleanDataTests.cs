@@ -29,29 +29,36 @@ public class DataAnnotationsCleanDataTests(ITestOutputHelper outputHelper, DataA
 {
     public class Model
     {
+        [JsonPropertyName("HideFields")]
         public bool HideFields { get; set; }
 
         [Range(0, 100)]
+        [JsonPropertyName("VisibleRange")]
         public decimal? VisibleRange { get; set; }
 
         [Range(0, 100)]
+        [JsonPropertyName("HiddenRange")]
         public decimal? HiddenRange { get; set; }
 
         /// <summary>
         /// Bound to a hidden component with <c>removeWhenHidden: false</c>
         /// </summary>
         [Range(0, 100)]
+        [JsonPropertyName("HiddenRangeKeep")]
         public decimal? HiddenRangeKeep { get; set; }
 
         [Required]
+        [JsonPropertyName("HiddenRequired")]
         public string? HiddenRequired { get; set; }
 
         /// <summary>
         /// Non-nullable value types are reset to <c>default</c> (0) when removed, not null
         /// </summary>
         [Range(1, 100)]
+        [JsonPropertyName("HiddenNonNullableRange")]
         public int HiddenNonNullableRange { get; set; }
 
+        [JsonPropertyName("Group")]
         public List<Row?>? Group { get; set; }
 
         public class Row
@@ -60,9 +67,11 @@ public class DataAnnotationsCleanDataTests(ITestOutputHelper outputHelper, DataA
             [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
             public Guid AltinnRowId { get; set; }
 
+            [JsonPropertyName("HideRow")]
             public bool HideRow { get; set; }
 
             [Range(0, 100)]
+            [JsonPropertyName("RowRange")]
             public decimal? RowRange { get; set; }
         }
     }

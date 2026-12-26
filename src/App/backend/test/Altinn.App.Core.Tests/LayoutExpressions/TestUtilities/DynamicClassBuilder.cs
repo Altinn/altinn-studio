@@ -58,6 +58,8 @@ public class DynamicClassBuilder
             propertyType,
             null
         );
+        ConstructorInfo jsonName = typeof(JsonPropertyNameAttribute).GetConstructor([typeof(string)])!;
+        propertyBuilder.SetCustomAttribute(new CustomAttributeBuilder(jsonName, [propertyName]));
 
         MethodBuilder getPropMthdBldr = typeBuilder.DefineMethod(
             "get_" + propertyName,

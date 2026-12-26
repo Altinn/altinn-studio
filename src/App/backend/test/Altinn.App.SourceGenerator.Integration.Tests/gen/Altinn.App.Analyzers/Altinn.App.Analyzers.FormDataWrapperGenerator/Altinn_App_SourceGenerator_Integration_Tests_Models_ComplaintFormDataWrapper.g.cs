@@ -140,6 +140,7 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Complain
         return ParseSegment(path, offset, out int nextOffset, out int literalIndex) switch
         {
             "email" when nextOffset is -1 && literalIndex is -1 => model.Email,
+            "sF_Phone" when nextOffset is -1 && literalIndex is -1 => model.SF_Phone,
             // _ => throw new global::Altinn.App.Core.Helpers.DataModel.DataModelException($"{path} is not a valid path."),
             _ => null,
         };
@@ -391,6 +392,13 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Complain
                 if (value.TryDeserialize<string?>(out var result_Email))
                 {
                     model.Email = result_Email;
+                    return true;
+                }
+                return false;
+            case "sF_Phone" when nextOffset is -1 && literalIndex is -1:
+                if (value.TryDeserialize<string?>(out var result_SF_Phone))
+                {
+                    model.SF_Phone = result_SF_Phone;
                     return true;
                 }
                 return false;
@@ -794,6 +802,10 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Complain
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 5;
                 return;
+            case "sF_Phone":
+                segment.CopyTo(buffer.Slice(bufferOffset));
+                bufferOffset += 8;
+                return;
             default:
                 bufferOffset = 0;
                 return;
@@ -929,6 +941,7 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Complain
         {
             // Initialize properties
             Email = data.Email,
+            SF_Phone = data.SF_Phone,
         };
     }
 
@@ -1068,6 +1081,9 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Complain
         {
             case "email" when (nextOffset is -1) && (literalIndex is -1):
                 model.Email = default;
+                break;
+            case "sF_Phone" when (nextOffset is -1) && (literalIndex is -1):
+                model.SF_Phone = default;
                 break;
             default:
                 // throw new ArgumentException("{path} is not a valid path.");
@@ -1315,6 +1331,13 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Complain
 //               "IsNullable": true,
 //               "TypeName": "string",
 //               "IsJsonValueType": true,
+//             },
+//             {
+//               "JsonName": "sF_Phone",
+//               "CSharpName": "SF_Phone",
+//               "IsNullable": true,
+//               "TypeName": "string",
+//               "IsJsonValueType": true,
 //             }
 //           ]
 //         }
@@ -1351,6 +1374,13 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Complain
 //             {
 //               "JsonName": "email",
 //               "CSharpName": "Email",
+//               "IsNullable": true,
+//               "TypeName": "string",
+//               "IsJsonValueType": true,
+//             },
+//             {
+//               "JsonName": "sF_Phone",
+//               "CSharpName": "SF_Phone",
 //               "IsNullable": true,
 //               "TypeName": "string",
 //               "IsJsonValueType": true,

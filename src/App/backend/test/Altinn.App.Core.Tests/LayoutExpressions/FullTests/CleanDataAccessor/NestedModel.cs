@@ -7,8 +7,10 @@ namespace Altinn.App.Core.Tests.LayoutExpressions.FullTests.CleanDataAccessor;
 /// </summary>
 public record NestedModel
 {
+    [JsonPropertyName("HidePage2")]
     public bool? HidePage2 { get; set; }
 
+    [JsonPropertyName("Outer")]
     public List<OuterRow?>? Outer { get; set; }
 
     public record OuterRow
@@ -17,8 +19,13 @@ public record NestedModel
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         public Guid AltinnRowId { get; set; }
 
+        [JsonPropertyName("Name")]
         public string? Name { get; set; }
+
+        [JsonPropertyName("HideRow")]
         public bool? HideRow { get; set; }
+
+        [JsonPropertyName("Inner")]
         public List<InnerRow?>? Inner { get; set; }
     }
 
@@ -28,7 +35,10 @@ public record NestedModel
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         public Guid AltinnRowId { get; set; }
 
+        [JsonPropertyName("Name")]
         public string? Name { get; set; }
+
+        [JsonPropertyName("HideRow")]
         public bool? HideRow { get; set; }
     }
 }

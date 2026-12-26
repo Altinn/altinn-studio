@@ -213,8 +213,8 @@ public readonly struct ExpressionValue : IEquatable<ExpressionValue>
             ,
             BigInteger bigInteger => bigInteger.ToString(CultureInfo.InvariantCulture),
             JsonNode jsonNode => jsonNode,
-            // Fallback to whatever JsonSerializer does
-            _ => JsonSerializer.SerializeToElement(value),
+            // An object from the data model has the names that the API gives it
+            _ => JsonSerializer.SerializeToElement(value, JsonSerializerOptions.Web),
         };
     }
 
@@ -632,7 +632,7 @@ public readonly struct ExpressionValue : IEquatable<ExpressionValue>
                     // This allows us to leverage the normal JSON deserialization rules and also handle cases where the
                     // ValueKind doesn't exactly match the target type (e.g., deserialize a JsonObject to a Dictionary<string, object> or similar)
                     var json = JsonSerializer.SerializeToUtf8Bytes(this);
-                    result = JsonSerializer.Deserialize(json, type);
+                    result = JsonSerializer.Deserialize(json, type, JsonSerializerOptions.Web);
                     return true;
                 }
                 catch (JsonException)
