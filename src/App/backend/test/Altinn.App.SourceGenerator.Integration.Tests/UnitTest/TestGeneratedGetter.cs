@@ -5,6 +5,7 @@ using Altinn.App.Core.Helpers.DataModel;
 using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Expressions;
 using Altinn.App.SourceGenerator.Integration.Tests.Models;
+using Altinn.Platform.Storage.Interface.Models;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -315,6 +316,20 @@ public class TestGeneratedGetter(ITestOutputHelper testOutputHelper)
                 out literalIndex
             )
         );
+    }
+
+    [Fact]
+    public void Get_WhenAllValuesAreNumbers_KeepsTheTypeOfEach()
+    {
+        // The nearest double is another number
+        var measurement = new Measurement { Count = 9007199254740993, Share = 0.5 };
+        var wrapper = new Altinn_App_SourceGenerator_Integration_Tests_Models_MeasurementFormDataWrapper(
+            measurement,
+            new DataType { Id = "measurement" }
+        );
+
+        Assert.Equal(9007199254740993L, wrapper.Get("count"));
+        Assert.Equal(0.5, wrapper.Get("share"));
     }
 
     [Fact]

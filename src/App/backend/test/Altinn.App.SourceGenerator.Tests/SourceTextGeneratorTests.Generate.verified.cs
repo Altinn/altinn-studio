@@ -80,7 +80,7 @@ public sealed class Altinn_App_SourceGenerator_Tests_SkjemaFormDataWrapper
             "skjemainnhold" => GetRecursive(model.Skjemainnhold, path, literalIndex, nextOffset),
             "eierAdresse" when literalIndex is -1 => GetRecursive(model.EierAdresse, path, nextOffset),
             // _ => throw new global::Altinn.App.Core.Helpers.DataModel.DataModelException($"{path} is not a valid path."),
-            _ => null,
+            _ => (object?)null,
         };
     }
 
@@ -125,7 +125,7 @@ public sealed class Altinn_App_SourceGenerator_Tests_SkjemaFormDataWrapper
             "adresse" when literalIndex is -1 => GetRecursive(model.Adresse, path, nextOffset),
             "tidligere-adresse" => GetRecursive(model.TidligereAdresse, path, literalIndex, nextOffset),
             // _ => throw new global::Altinn.App.Core.Helpers.DataModel.DataModelException($"{path} is not a valid path."),
-            _ => null,
+            _ => (object?)null,
         };
     }
 
@@ -147,7 +147,7 @@ public sealed class Altinn_App_SourceGenerator_Tests_SkjemaFormDataWrapper
             "postnummer" when nextOffset is -1 && literalIndex is -1 => model.Postnummer,
             "poststed" when nextOffset is -1 && literalIndex is -1 => model.Poststed,
             // _ => throw new global::Altinn.App.Core.Helpers.DataModel.DataModelException($"{path} is not a valid path."),
-            _ => null,
+            _ => (object?)null,
         };
     }
 
@@ -169,7 +169,7 @@ public sealed class Altinn_App_SourceGenerator_Tests_SkjemaFormDataWrapper
             "postnummer" when nextOffset is -1 && literalIndex is -1 => model.Postnummer,
             "poststed" when nextOffset is -1 && literalIndex is -1 => model.Poststed,
             // _ => throw new global::Altinn.App.Core.Helpers.DataModel.DataModelException($"{path} is not a valid path."),
-            _ => null,
+            _ => (object?)null,
         };
     }
 

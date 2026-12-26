@@ -91,7 +91,7 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Calculat
             "rows" => GetRecursive(model.Rows, path, literalIndex, nextOffset),
             "copies" => GetRecursive(model.Copies, path, literalIndex, nextOffset),
             // _ => throw new global::Altinn.App.Core.Helpers.DataModel.DataModelException($"{path} is not a valid path."),
-            _ => null,
+            _ => (object?)null,
         };
     }
 
@@ -173,7 +173,7 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Calculat
             "boolean" when nextOffset is -1 && literalIndex is -1 => model.Boolean,
             "numberDefaultFive" when nextOffset is -1 && literalIndex is -1 => model.NumberDefaultFive,
             // _ => throw new global::Altinn.App.Core.Helpers.DataModel.DataModelException($"{path} is not a valid path."),
-            _ => null,
+            _ => (object?)null,
         };
     }
 
@@ -194,7 +194,7 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Calculat
             "decimal" when nextOffset is -1 && literalIndex is -1 => model.Decimal,
             "nested" when literalIndex is -1 => GetRecursive(model.Nested, path, nextOffset),
             // _ => throw new global::Altinn.App.Core.Helpers.DataModel.DataModelException($"{path} is not a valid path."),
-            _ => null,
+            _ => (object?)null,
         };
     }
 
@@ -214,7 +214,7 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Calculat
             "text" when nextOffset is -1 && literalIndex is -1 => model.Text,
             "decimal" when nextOffset is -1 && literalIndex is -1 => model.Decimal,
             // _ => throw new global::Altinn.App.Core.Helpers.DataModel.DataModelException($"{path} is not a valid path."),
-            _ => null,
+            _ => (object?)null,
         };
     }
 
@@ -258,7 +258,7 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Calculat
             "total" when nextOffset is -1 && literalIndex is -1 => model.Total,
             "children" => GetRecursive(model.Children, path, literalIndex, nextOffset),
             // _ => throw new global::Altinn.App.Core.Helpers.DataModel.DataModelException($"{path} is not a valid path."),
-            _ => null,
+            _ => (object?)null,
         };
     }
 
@@ -300,7 +300,7 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Calculat
             "text" when nextOffset is -1 && literalIndex is -1 => model.Text,
             "decimal" when nextOffset is -1 && literalIndex is -1 => model.Decimal,
             // _ => throw new global::Altinn.App.Core.Helpers.DataModel.DataModelException($"{path} is not a valid path."),
-            _ => null,
+            _ => (object?)null,
         };
     }
 
