@@ -106,7 +106,11 @@ internal static class GetterGenerator
 
             """
         );
-        foreach (var child in modelPathNode.Properties)
+        foreach (
+            var child in modelPathNode
+                .Properties.Where(child => !child.IsLeftOutOfWrittenJson)
+                .Concat(modelPathNode.CalculatedValues)
+        )
         {
             builder.Append(
                 child switch

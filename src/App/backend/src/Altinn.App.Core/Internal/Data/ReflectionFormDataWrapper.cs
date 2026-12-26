@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Reflection;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Helpers.DataModel;
@@ -102,10 +103,7 @@ internal class ReflectionFormDataWrapper : IFormDataWrapper
         {
             return false;
         }
-        var prop = Array.Find(
-            container.GetType().GetProperties(),
-            p => DataModelWrapper.IsPropertyWithJsonName(p, key)
-        );
+        var prop = FindWritableProperty(container.GetType(), key);
         if (prop is null || !typeof(System.Collections.IList).IsAssignableFrom(prop.PropertyType))
         {
             return false;
@@ -173,7 +171,12 @@ internal class ReflectionFormDataWrapper : IFormDataWrapper
         ObjectUtils.PrepareModelForXmlStorage(_dataModel);
     }
 
-    private static object? GetModelDataRecursive(string[] keys, int index, object currentModel)
+    private static object? GetModelDataRecursive(
+        string[] keys,
+        int index,
+        object currentModel,
+        bool onlyWritable = false
+    )
     {
         if (index == keys.Length)
         {
@@ -183,7 +186,7 @@ internal class ReflectionFormDataWrapper : IFormDataWrapper
         var (key, groupIndex) = ParseKeyPart(keys[index]);
         var prop = Array.Find(
             currentModel.GetType().GetProperties(),
-            p => DataModelWrapper.IsPropertyWithJsonName(p, key)
+            p => DataModelWrapper.IsPropertyWithJsonName(p, key) && (onlyWritable ? IsWritable(p) : IsInWrittenJson(p))
         );
         var childModel = prop?.GetValue(currentModel);
         if (childModel is null)
@@ -200,7 +203,7 @@ internal class ReflectionFormDataWrapper : IFormDataWrapper
                 // Error, trying to index a non-collection
                 return null;
             }
-            return GetModelDataRecursive(keys, index + 1, childModel);
+            return GetModelDataRecursive(keys, index + 1, childModel, onlyWritable);
         }
 
         if (groupIndex is null)
@@ -224,8 +227,34 @@ internal class ReflectionFormDataWrapper : IFormDataWrapper
             return null;
         }
 
-        return GetModelDataRecursive(keys, index + 1, elementAt);
+        return GetModelDataRecursive(keys, index + 1, elementAt, onlyWritable);
     }
+
+    private static PropertyInfo? FindWritableProperty(Type type, string key) =>
+        Array.Find(type.GetProperties(), p => DataModelWrapper.IsPropertyWithJsonName(p, key) && IsWritable(p));
+
+    /// <summary>
+    /// Without a setter that the app's code can call, the app calculates the property. With [JsonInclude],
+    /// System.Text.Json fills it through any setter. The generated wrapper has the same rule.
+    /// </summary>
+    private static bool IsWritable(PropertyInfo property)
+    {
+        return property is { CanRead: true, CanWrite: true }
+            && (
+                (IsAccessible(property.GetMethod) && IsAccessible(property.SetMethod))
+                || property.IsDefined(typeof(JsonIncludeAttribute), inherit: false)
+            );
+
+        static bool IsAccessible(MethodInfo? accessor) =>
+            accessor is { IsPublic: true } or { IsAssembly: true } or { IsFamilyOrAssembly: true };
+    }
+
+    /// <summary>
+    /// With this condition, the API reads the property but does not write it, so a form does not know its value.
+    /// </summary>
+    private static bool IsInWrittenJson(PropertyInfo property) =>
+        property.GetCustomAttribute<JsonIgnoreAttribute>(inherit: false)
+            is not { Condition: JsonIgnoreCondition.WhenWriting };
 
     private static bool TryGetElementAt(System.Collections.IEnumerable enumerable, int index, out object? element)
     {
@@ -283,10 +312,7 @@ internal class ReflectionFormDataWrapper : IFormDataWrapper
         }
 
         var (key, groupIndex) = ParseKeyPart(keys[^1]);
-        var prop = Array.Find(
-            container.GetType().GetProperties(),
-            p => DataModelWrapper.IsPropertyWithJsonName(p, key)
-        );
+        var prop = FindWritableProperty(container.GetType(), key);
         if (prop is null)
         {
             return false;
@@ -380,10 +406,7 @@ internal class ReflectionFormDataWrapper : IFormDataWrapper
         for (var index = 0; index < keys.Length - 1; index++)
         {
             var (currentKey, currentGroupIndex) = ParseKeyPart(keys[index]);
-            var currentProp = Array.Find(
-                currentModel.GetType().GetProperties(),
-                p => DataModelWrapper.IsPropertyWithJsonName(p, currentKey)
-            );
+            var currentProp = FindWritableProperty(currentModel.GetType(), currentKey);
             if (currentProp is null)
             {
                 return null;
@@ -523,7 +546,7 @@ internal class ReflectionFormDataWrapper : IFormDataWrapper
         var keys = fieldSplit[0..^1];
         var (lastKey, lastGroupIndex) = ParseKeyPart(fieldSplit[^1]);
 
-        var containingObject = GetModelDataRecursive(keys, 0, _dataModel);
+        var containingObject = GetModelDataRecursive(keys, 0, _dataModel, onlyWritable: true);
         if (containingObject is null)
         {
             // Already empty field
@@ -535,10 +558,7 @@ internal class ReflectionFormDataWrapper : IFormDataWrapper
             throw new NotImplementedException($"Tried to remove field {field}, ended in an enumerable");
         }
 
-        var property = Array.Find(
-            containingObject.GetType().GetProperties(),
-            p => DataModelWrapper.IsPropertyWithJsonName(p, lastKey)
-        );
+        var property = FindWritableProperty(containingObject.GetType(), lastKey);
         if (property is null)
         {
             return;

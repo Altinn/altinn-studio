@@ -79,6 +79,7 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_SkjemaFo
             "skjemaversjon" when nextOffset is -1 && literalIndex is -1 => model.Skjemaversjon,
             "skjemainnhold" => GetRecursive(model.Skjemainnhold, path, literalIndex, nextOffset),
             "eierAdresse" when literalIndex is -1 => GetRecursive(model.EierAdresse, path, nextOffset),
+            "formDataTypeId" when nextOffset is -1 && literalIndex is -1 => model.FormDataTypeId,
             // _ => throw new global::Altinn.App.Core.Helpers.DataModel.DataModelException($"{path} is not a valid path."),
             _ => null,
         };
@@ -1184,6 +1185,10 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_SkjemaFo
                         ref bufferOffset
                     );
                 }
+                return;
+            case "formDataTypeId" when literalIndex is -1 && pathOffset is -1:
+                segment.CopyTo(buffer.Slice(bufferOffset));
+                bufferOffset += 14;
                 return;
             default:
                 bufferOffset = 0;

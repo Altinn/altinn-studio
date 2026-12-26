@@ -1,0 +1,25 @@
+{
+  "$schema": "https://altinncdn.no/toolkits/altinn-app-frontend/4/schemas/json/layout/layout.schema.v1.json",
+  "data": {
+    "layout": [
+      {
+        "id": "hidden-calculated",
+        "type": "Input",
+        "dataModelBindings": { "simpleBinding": "fullName" },
+        "hidden": true
+      },
+      {
+        "id": "hidden-answer",
+        "type": "Input",
+        "dataModelBindings": { "simpleBinding": "secret" },
+        "hidden": ["equals", ["dataModel", "fullName"], "Kari Nordmann"]
+      },
+      {
+        "id": "required-calculated",
+        "type": "Input",
+        "dataModelBindings": { "simpleBinding": "initials" },
+        "required": true
+      }
+    ]
+  }
+}
