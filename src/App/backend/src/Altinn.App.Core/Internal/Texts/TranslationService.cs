@@ -97,6 +97,11 @@ internal sealed class TranslationService : ITranslationService
     )
     {
         openTexts = openTexts.Push(key);
+        if (key == "appName")
+        {
+            return await GetAppName(language, state, context, customTextParameters, openTexts);
+        }
+
         var resourceElement = await GetTextResourceElement(key, language);
         if (resourceElement is null)
         {
@@ -111,6 +116,46 @@ internal sealed class TranslationService : ITranslationService
         }
 
         return await ReplaceVariables(resourceElement, state, context, customTextParameters, language, openTexts);
+    }
+
+    /// <summary>
+    /// The first of the app's names that is not blank, in the same order as in the frontend: the text appName, the text
+    /// ServiceName that earlier apps have, the title in the application metadata, and the title in bokmål. A text can be
+    /// blank only because a variable in it is.
+    /// </summary>
+    private async Task<string> GetAppName(
+        string? language,
+        LayoutEvaluatorState? state,
+        ComponentContext? context,
+        Dictionary<string, string>? customTextParameters,
+        ImmutableStack<string> openTexts
+    )
+    {
+        foreach (string key in new[] { "appName", "ServiceName" })
+        {
+            var resourceElement = await GetTextResourceElement(key, language);
+            var name = await ReplaceVariables(
+                resourceElement,
+                state,
+                context,
+                customTextParameters,
+                language,
+                openTexts.Push(key)
+            );
+            if (!string.IsNullOrWhiteSpace(name))
+            {
+                return name;
+            }
+        }
+
+        Dictionary<string, string> title = _appMetadata?.ApplicationMetadata?.Title ?? [];
+        string?[] titles =
+        [
+            title.GetValueOrDefault(language ?? LanguageConst.Nb),
+            title.GetValueOrDefault(LanguageConst.Nb),
+            .. title.Values,
+        ];
+        return Array.Find(titles, name => !string.IsNullOrWhiteSpace(name)) ?? _app;
     }
 
     /// <summary>
@@ -416,36 +461,7 @@ internal sealed class TranslationService : ITranslationService
         {
             texts = await GetTextsByKey(LanguageConst.Nb);
         }
-        var resource = texts?.GetValueOrDefault(key);
-        if (resource is not null)
-        {
-            return resource;
-        }
-
-        if (key == "appName")
-        {
-            // Previous apps might have used "ServiceName" as key for the app name, so we check that as a fallback
-            resource = texts?.GetValueOrDefault("ServiceName");
-            if (resource is not null)
-            {
-                return resource;
-            }
-
-            if (_appMetadata is not null)
-            {
-                var appMetadata = _appMetadata.ApplicationMetadata;
-                if (appMetadata?.Title?.Count > 0)
-                {
-                    return appMetadata.Title.TryGetValue(language, out var title)
-                        ? new TextResourceElement() { Id = "appName", Value = title }
-                        : new TextResourceElement() { Id = "appName", Value = appMetadata.Title.First().Value };
-                }
-            }
-            // Fallback to just using the app id as app name
-            return new TextResourceElement() { Id = "appName", Value = _app };
-        }
-
-        return null;
+        return texts?.GetValueOrDefault(key);
     }
 
     /// <summary>

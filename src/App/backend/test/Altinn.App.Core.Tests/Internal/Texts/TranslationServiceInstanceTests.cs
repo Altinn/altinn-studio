@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Text.Json.Serialization;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Texts;
 using Altinn.App.Core.Models.Expressions;
@@ -24,6 +25,12 @@ public class TranslationServiceInstanceTests
     public class SkjemaModel
     {
         public string? Input1 { get; set; }
+    }
+
+    public class ApplicantModel
+    {
+        [JsonPropertyName("name")]
+        public string? Name { get; set; }
     }
 
     [Fact]
@@ -77,6 +84,95 @@ public class TranslationServiceInstanceTests
         var translation = await translationService.TranslateTextKey("resourceKey", dataAccessor);
 
         Assert.Equal("AppName: Testapplikasjon, Value: 123Test", translation);
+    }
+
+    [Theory]
+    [InlineData("Søknad", "Tjeneste", "Title", "Tittel", "Søknad")]
+    [InlineData("", "Tjeneste", "Title", "Tittel", "Tjeneste")]
+    [InlineData(" ", null, "Title", "Tittel", "Title")]
+    [InlineData(null, "", "Title", "Tittel", "Title")]
+    [InlineData(null, null, "", "Tittel", "Tittel")]
+    [InlineData(null, null, null, "Tittel", "Tittel")]
+    [InlineData(null, null, null, "", MockedServiceCollection.App)]
+    public async Task AppName_IsTheFirstNameThatIsNotBlank(
+        string? appName,
+        string? serviceName,
+        string? title,
+        string bokmålTitle,
+        string expected
+    )
+    {
+        var fixture = new MockedServiceCollection();
+        AddText("appName", appName);
+        AddText("ServiceName", serviceName);
+        fixture.AppMetadata.Title = new Dictionary<string, string> { ["nb"] = bokmålTitle };
+        if (title is not null)
+        {
+            fixture.AppMetadata.Title.Add("en", title);
+        }
+
+        await using var provider = fixture.BuildServiceProvider();
+
+        Assert.Equal(
+            expected,
+            await provider.GetRequiredService<ITranslationService>().TranslateTextKey("appName", "en")
+        );
+
+        void AddText(string id, string? value)
+        {
+            if (value is not null)
+            {
+                fixture.AddTextResource("en", new TextResourceElement { Id = id, Value = value });
+            }
+        }
+    }
+
+    [Fact]
+    public async Task AppName_ThatIsBlankAndPartOfServiceName_HasItsKeyThere()
+    {
+        var fixture = new MockedServiceCollection();
+        fixture.AddTextResource("nb", new TextResourceElement { Id = "appName", Value = "" });
+        fixture.AddTextResource(
+            "nb",
+            new TextResourceElement
+            {
+                Id = "ServiceName",
+                Value = "Tjeneste ({0})",
+                Variables = [new TextResourceVariable { DataSource = "text", Key = "appName" }],
+            }
+        );
+        await using var provider = fixture.BuildServiceProvider();
+
+        Assert.Equal(
+            "Tjeneste (appName)",
+            await provider.GetRequiredService<ITranslationService>().TranslateTextKey("appName", "nb")
+        );
+    }
+
+    [Theory]
+    [InlineData("Kari", "Kari")]
+    [InlineData("", "Tittel")]
+    public async Task AppName_IsNotTheAnswerInItsVariable_WhenThatIsBlank(string answer, string expected)
+    {
+        var fixture = new MockedServiceCollection();
+        fixture.AddTextResource(
+            "nb",
+            new TextResourceElement
+            {
+                Id = "appName",
+                Value = "{0}",
+                Variables = [new TextResourceVariable { DataSource = "dataModel.applicantmodel", Key = "name" }],
+            }
+        );
+        fixture.AppMetadata.Title = new Dictionary<string, string> { ["nb"] = "Tittel" };
+        DataType dataType = fixture.AddDataType<ApplicantModel>();
+        await using var provider = fixture.BuildServiceProvider();
+        var data = await provider.CreateInstanceDataUnitOfWork(new ApplicantModel { Name = answer }, dataType, "nb");
+
+        Assert.Equal(
+            expected,
+            await provider.GetRequiredService<ITranslationService>().TranslateTextKey("appName", data)
+        );
     }
 
     [Fact]
