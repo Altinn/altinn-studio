@@ -75,6 +75,16 @@ export type ParserReplace = (
 ) => ReturnType<NonNullable<HTMLReactParserOptions['replace']>>;
 
 /**
+ * In a text of one line, such as the option "> 50%", a ">" in front is the sign itself, and not a
+ * quotation as in Markdown.
+ */
+function keepGreaterThanSign(text: string): string {
+  const line = text.trim();
+  const isOneLine = !/[\r\n]/.test(line);
+  return isOneLine && line.startsWith('>') ? `&gt;${line.slice(1)}` : text;
+}
+
+/**
  * Parses a markdown/HTML string into sanitized React nodes. Markdown is rendered with `marked`,
  * sanitized with `DOMPurify`, and converted to React elements with `html-react-parser`. Headings
  * become design-system `Heading` components and paragraphs are normalized.
@@ -169,7 +179,7 @@ export function parseAndCleanText(
     },
   };
 
-  const dirty = marked.parse(text, { async: false });
+  const dirty = marked.parse(keepGreaterThanSign(text), { async: false });
   const clean = DOMPurify.sanitize(dirty);
   return parseHtmlToReact(clean.toString().trim(), parserOptions);
 }

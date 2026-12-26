@@ -18,6 +18,26 @@ describe('parseAndCleanText', () => {
     expect(screen.getByText('two')).toBeInTheDocument();
   });
 
+  it.each([
+    ['> 50%', '> 50%'],
+    ['    >50%  \r\n', '>50%'],
+    ['> 8 m / > 1084 kJ', '> 8 m / > 1084 kJ'],
+    ['>> 50%', '>> 50%'],
+    ['\uFEFF> 50%', '> 50%'],
+    ['> 50%\n\uFEFF', '> 50%'],
+    ['> 50%\u2028', '> 50%'],
+    ['> 50%\u2028av alle', '> 50% av alle'],
+  ])('keeps the sign in front of the one-line text %j', (text, expected) => {
+    render(<div data-testid='wrapper'>{parseAndCleanText(text)}</div>);
+    expect(screen.getByTestId('wrapper')).toHaveTextContent(expected);
+    expect(screen.queryByRole('blockquote')).not.toBeInTheDocument();
+  });
+
+  it('renders a text of several lines that start with ">" as a quotation', () => {
+    render(<>{parseAndCleanText('> one\n> two')}</>);
+    expect(screen.getByRole('blockquote')).toHaveTextContent('one two');
+  });
+
   it('sanitizes dangerous HTML', () => {
     render(
       <div data-testid='wrapper'>
