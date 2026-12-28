@@ -5,9 +5,16 @@ namespace Altinn.App.Core.Internal.WorkflowEngine.Models.Engine;
 /// <summary>
 /// Represents the status of a persistent workflow item.
 /// </summary>
-[JsonConverter(typeof(JsonStringEnumConverter))]
+[JsonConverter(typeof(TolerantEnumConverter<PersistentItemStatus>))]
 internal enum PersistentItemStatus
 {
+    /// <summary>
+    /// A status this version does not know, which a newer engine sent. The app's own member, never on the wire. A
+    /// workflow that has it counts as still running, and no workflow or step that has it counts as failed or
+    /// completed.
+    /// </summary>
+    Unknown = -1,
+
     /// <summary>The item has been enqueued for processing.</summary>
     Enqueued = 0,
 
@@ -29,11 +36,7 @@ internal enum PersistentItemStatus
     /// <summary>The item failed because a dependency failed.</summary>
     DependencyFailed = 6,
 
-    /// <summary>
-    /// The workflow ended unsuccessfully and a caller explicitly wrote it off. Terminal, but not a
-    /// failure for dependency evaluation: workflows enqueued afterwards may depend on it and run.
-    /// </summary>
-    Abandoned = 7,
+    // 7 is retired: never reuse it. The engine stores statuses as integers, and older apps read 7 as Abandoned.
 
     /// <summary>
     /// A step ran without error but the outcome it awaits is not available yet, so the engine parked

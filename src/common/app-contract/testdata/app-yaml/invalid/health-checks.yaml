@@ -1,0 +1,7 @@
+# expect: /spec/healthChecks 5:3-5:15 UnknownField name=healthChecks known=runtimeVersion,scaling,secrets,identity,routes,health,shutdown,environments
+apiVersion: altinn.studio/v1
+kind: App
+spec:
+  healthChecks:
+    startup:
+      failures: 30

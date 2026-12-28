@@ -1,0 +1,9 @@
+# expect: /spec/scaling/vertical/requests 8:7-8:15 UnknownField name=requests known=fixed
+# expect: /spec/scaling/vertical 8:7-9:18 NotOneOf choices=fixed
+apiVersion: altinn.studio/v1
+kind: App
+spec:
+  scaling:
+    vertical:
+      requests:
+        cpu: 250m

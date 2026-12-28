@@ -19,7 +19,7 @@ internal sealed class DefaultAppModel : IAppModel
     /// <inheritdoc />
     public object Create(string classRef)
     {
-        _logger.LogInformation($"CreateNewAppModel {classRef}");
+        _logger.LogInformation("CreateNewAppModel {altinn.data.model.type}", classRef);
         // ! TODO: Activator.CreateInstance only returns null for Nullable<T> (nullable value types)
         return Activator.CreateInstance(GetModelType(classRef))!;
     }
@@ -27,7 +27,7 @@ internal sealed class DefaultAppModel : IAppModel
     /// <inheritdoc />
     public Type GetModelType(string classRef)
     {
-        _logger.LogInformation($"GetAppModelType {classRef}");
+        _logger.LogInformation("GetAppModelType {altinn.data.model.type}", classRef);
         var assembly =
             Assembly.GetEntryAssembly()
             ?? throw new Exception("Could not get entry assembly while resolving model type");

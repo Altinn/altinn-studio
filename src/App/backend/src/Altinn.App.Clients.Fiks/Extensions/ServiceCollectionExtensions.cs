@@ -25,6 +25,19 @@ public static class ServiceCollectionExtensions
         if (services.IsConfigured<FiksIOSettings>() is false)
             services.ConfigureFiksIOClient("FiksIOSettings");
 
+        // KS uses HTTPS on port 443 for catalog lookups regardless of the configured scheme and port.
+        services
+            .AddOptions<FiksIOSettings>()
+            .Validate(
+                settings =>
+                    string.IsNullOrWhiteSpace(settings.ApiHost)
+                    || (
+                        Uri.TryCreate(settings.ApiHost, UriKind.Absolute, out var uri)
+                        && uri.Scheme == Uri.UriSchemeHttps
+                        && uri.Port == 443
+                    ),
+                "FiksIOSettings.ApiHost must use HTTPS on port 443."
+            );
         services.AddSingleton<IFiksIOClientFactory, FiksIOClientFactory>();
         services.AddSingleton<IFiksIOClient, FiksIOClient>();
 
@@ -43,11 +56,10 @@ public static class ServiceCollectionExtensions
 
         services.AddFiksIOClient();
         services.AddAltinnCdnClient();
-        // Transient, like every other service task: `Define` runs per resolution.
-        services.AddTransient<IPipelineServiceTask, FiksArkivServiceTask>();
+        // Transient, like every other service task: `DefineExecute` runs per resolution.
+        services.AddTransient<IServiceTask, FiksArkivServiceTask>();
         services.AddSingleton<IFiksArkivMessageSender, FiksArkivMessageSender>();
         services.AddSingleton<IFiksArkivPayloadGenerator, FiksArkivDefaultPayloadGenerator>();
-        services.AddSingleton<IFiksArkivInstanceClient, FiksArkivInstanceClient>();
         services.AddSingleton<IFiksArkivConfigResolver, FiksArkivConfigResolver>();
         services.AddHostedService<FiksArkivConfigValidationService>();
         services.AddHostedService<FiksArkivSubscriber>();

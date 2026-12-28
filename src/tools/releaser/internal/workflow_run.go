@@ -7,8 +7,11 @@ import (
 
 // WorkflowRequest describes the inputs for the release workflow.
 type WorkflowRequest struct {
-	Component             string // Component name (e.g., "studioctl")
-	BaseBranch            string // Derive version from changelog for this base branch
+	Component             string        // Component name (e.g., "studioctl")
+	BaseBranch            string        // Derive version from changelog for this base branch
+	Phase                 WorkflowPhase // Part of the workflow to run
+	ToSignDir             string        // Build phase: directory to copy the files to sign to
+	SignedDir             string        // Publish phase: directory with the signed files
 	DryRun                bool
 	Draft                 bool
 	UnsafeSkipBranchCheck bool
@@ -79,6 +82,9 @@ func RunWorkflowWithDeps(
 		ChangelogPath:         "",
 		OutputDir:             "",
 		RepoRoot:              repoRoot,
+		Phase:                 req.Phase,
+		ToSignDir:             req.ToSignDir,
+		SignedDir:             req.SignedDir,
 		DryRun:                req.DryRun,
 		Draft:                 req.Draft,
 		UnsafeSkipBranchCheck: req.UnsafeSkipBranchCheck,

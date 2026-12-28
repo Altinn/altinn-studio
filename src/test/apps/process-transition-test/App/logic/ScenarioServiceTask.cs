@@ -8,8 +8,8 @@ namespace Altinn.App.Logic;
 
 /// <summary>
 /// Post-commit lever for the forward transition (<c>path == "postCommit"</c>), implemented as a
-/// pipeline service task with one stage: <c>PrepareScenario</c> completes first, then the
-/// <c>Finally</c> (<c>RunScenario</c>) reads the TransitionControl levers and runs the scenario.
+/// pipeline service task with two stages: <c>PrepareScenario</c> completes first, then
+/// <c>RunScenario</c> reads the TransitionControl levers and runs the scenario.
 /// Once <c>PrepareScenario</c> completes, its completion is recorded durably. Later retries,
 /// deferral re-checks and resumes re-run only <c>RunScenario</c>, exercising the multi-stage
 /// contract (expansion, dispatch by stage index, per-stage durability) through the public API.
@@ -27,7 +27,7 @@ namespace Altinn.App.Logic;
 /// Both service tasks (Task_Service and its layouted twin Task_ServiceLayout, via
 /// <c>serviceView</c>) run this same scenario. Pending outcomes use deferrals until ready.
 /// </summary>
-public sealed class ScenarioServiceTask : IPipelineServiceTask
+public sealed class ScenarioServiceTask : IServiceTask
 {
     public string Type => "scenario";
 
@@ -38,36 +38,36 @@ public sealed class ScenarioServiceTask : IPipelineServiceTask
     /// </summary>
     internal static readonly TimeSpan ScenarioWaitBudget = TimeSpan.FromSeconds(30);
 
-    public ServiceTaskPipeline Define(ServiceTaskPipelineBuilder pipeline) =>
+    public void DefineExecute(PipelineBuilder.ServiceTask pipeline) =>
         pipeline
             .Stage(PrepareScenario, new ProcessStepOptions { WaitBudget = TimeSpan.FromMinutes(5) })
-            .Finally(RunScenario, new ProcessStepOptions { WaitBudget = ScenarioWaitBudget });
+            .Stage(RunScenario, new ProcessStepOptions { WaitBudget = ScenarioWaitBudget });
 
     /// <summary>
     /// Defers while a browser test holds the instance, so assertions about waiting UI do not
     /// race task completion. Otherwise completes immediately. Later retries/resumes re-enter
     /// <c>RunScenario</c> without re-running this completed stage.
     /// </summary>
-    private Task<ServiceTaskStageResult> PrepareScenario(ServiceTaskContext context)
+    private Task<ServiceTaskResult> PrepareScenario(StageContext context)
     {
         Guid instanceGuid = Guid.Parse(context.InstanceDataMutator.Instance.Id.Split('/').Last());
-        return Task.FromResult<ServiceTaskStageResult>(
+        return Task.FromResult(
             ServiceTaskTestGate.IsHeld(instanceGuid)
-                ? ServiceTaskStageResult.Defer(
+                ? ServiceTaskResult.Defer(
                     TimeSpan.FromSeconds(1),
                     "Waiting for the test to release the instance"
                 )
-                : ServiceTaskStageResult.Completed()
+                : ServiceTaskResult.Completed()
         );
     }
 
-    private async Task<ServiceTaskResult> RunScenario(ServiceTaskContext context)
+    private async Task<ServiceTaskResult> RunScenario(StageContext context)
     {
         Instance instance = context.InstanceDataMutator.Instance;
         DataElement? dataElement = instance.Data.Find(x => x.DataType == "TransitionControl");
         if (dataElement is null)
         {
-            return ServiceTaskResult.Success();
+            return ServiceTaskResult.Completed();
         }
 
         var levers = (TransitionControl)
@@ -77,7 +77,7 @@ public sealed class ScenarioServiceTask : IPipelineServiceTask
         // value means there is no scenario to run.
         if (levers.path != "postCommit")
         {
-            return ServiceTaskResult.Success();
+            return ServiceTaskResult.Completed();
         }
 
         int delayMs = levers.delayMs ?? 0;
@@ -157,6 +157,6 @@ public sealed class ScenarioServiceTask : IPipelineServiceTask
             );
         }
 
-        return ServiceTaskResult.Success();
+        return ServiceTaskResult.Completed();
     }
 }

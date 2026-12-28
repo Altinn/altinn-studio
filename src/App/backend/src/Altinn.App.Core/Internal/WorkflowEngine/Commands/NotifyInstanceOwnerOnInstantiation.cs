@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json.Serialization;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Notifications;
 using Altinn.App.Core.Helpers;
@@ -13,32 +14,33 @@ namespace Altinn.App.Core.Internal.WorkflowEngine.Commands;
 /// Request payload for NotifyInstanceOwnerOnInstantiation command.
 /// Contains the notification configuration provided at instantiation time.
 /// </summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 internal sealed record NotifyInstanceOwnerOnInstantiationPayload(InstantiationNotification Notification)
     : CommandRequestPayload;
 
 /// <summary>
 /// Sends a notification to the instance owner after instantiation.
-/// Runs as a post-commit command so the instance is fully persisted before sending.
+/// Runs as a post-commit step so the instance is fully persisted before sending.
 /// </summary>
 internal sealed class NotifyInstanceOwnerOnInstantiation(
     INotificationService notificationService,
     IAltinnPartyClient altinnPartyClient
-) : WorkflowEngineCommandBase<NotifyInstanceOwnerOnInstantiationPayload>
+) : ISnapshotCommand<NotifyInstanceOwnerOnInstantiationPayload>
 {
     public static string Key => "NotifyInstanceOwnerOnInstantiation";
 
-    public override string GetKey() => Key;
+    public string GetKey() => Key;
 
-    public override async Task<ProcessEngineCommandResult> Execute(
-        ProcessEngineCommandContext context,
+    public async Task<WorkflowEngineCommandResult> Execute(
+        SnapshotCommandContext context,
         NotifyInstanceOwnerOnInstantiationPayload payload
     )
     {
-        Instance instance = context.InstanceDataMutator.Instance;
+        Instance instance = context.Instance;
 
         if (!int.TryParse(instance.InstanceOwner.PartyId, CultureInfo.InvariantCulture, out int partyId))
         {
-            return FailedProcessEngineCommandResult.Permanent(
+            return FailedWorkflowEngineCommandResult.Permanent(
                 $"Invalid PartyId '{instance.InstanceOwner.PartyId}'. Instance: {instance.Id}",
                 nameof(FormatException)
             );
@@ -53,7 +55,7 @@ internal sealed class NotifyInstanceOwnerOnInstantiation(
             );
             if (party is null)
             {
-                return FailedProcessEngineCommandResult.Permanent(
+                return FailedWorkflowEngineCommandResult.Permanent(
                     $"Party not found for partyId {partyId}. Instance: {instance.Id}"
                 );
             }
@@ -65,15 +67,15 @@ internal sealed class NotifyInstanceOwnerOnInstantiation(
                 context.CancellationToken
             );
 
-            return new SuccessfulProcessEngineCommandResult();
+            return new SuccessfulWorkflowEngineCommandResult();
         }
         catch (Exception ex) when (ex is InvalidOperationException or ServiceException)
         {
-            return FailedProcessEngineCommandResult.Permanent(ex.Message, ex.GetType().Name);
+            return FailedWorkflowEngineCommandResult.Permanent(ex.Message, ex.GetType().Name);
         }
         catch (Exception ex)
         {
-            return FailedProcessEngineCommandResult.Retryable(ex);
+            return FailedWorkflowEngineCommandResult.Retryable(ex);
         }
     }
 }

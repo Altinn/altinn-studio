@@ -26,7 +26,7 @@ public sealed record Workflow : PersistentItem
     public required string Namespace { get; init; }
 
     /// <summary>
-    /// Opaque context passed to command handlers at execution time.
+    /// Opaque context passed to the commands at execution time.
     /// The engine stores but never inspects this. Handlers deserialize what they need.
     /// Example: {"actor":{...}, "commandEndpoint":"..."}
     /// </summary>
@@ -115,11 +115,10 @@ public sealed record Workflow : PersistentItem
     public string? InitialState { get; init; }
 
     /// <summary>
-    /// The head-visibility directive this workflow was enqueued with (<see cref="WorkflowRequest.IsHead"/>),
-    /// persisted verbatim. <c>false</c> identifies workflows deliberately invisible to collection
-    /// head tracking (e.g. non-blocking side chains), so status consumers and telemetry can tell
-    /// them apart from head workflows without inspecting operation ids; <c>null</c> means natural
-    /// leaf detection applied at enqueue.
+    /// The head directive this workflow was enqueued with (<see cref="WorkflowRequest.IsHead"/>),
+    /// persisted verbatim. <c>false</c> marks an auxiliary workflow and <c>true</c> or <c>null</c> a
+    /// primary one, so status consumers and telemetry can tell them apart without inspecting
+    /// operation ids; <c>null</c> means natural leaf detection applied at enqueue.
     /// </summary>
     public bool? IsHead { get; init; }
 
@@ -143,11 +142,24 @@ public sealed record Workflow : PersistentItem
     public DateTimeOffset? ExecutionStartedAt { get; set; }
 
     /// <summary>
+    /// When the workflow was last resumed, directly or by a cascade. Null until the first resume.
+    /// A resumed step's retry allowance is measured from no earlier than this.
+    /// </summary>
+    public DateTimeOffset? ResumedAt { get; init; }
+
+    /// <summary>
     /// Failure classification for the current in-memory attempt, used to tag the
     /// workflow-failure metric (e.g. <c>wait_expired</c> vs the default <c>execution</c>).
     /// Not persisted.
     /// </summary>
     internal string? FailureReason { get; set; }
+
+    /// <summary>
+    /// Set when this host's heartbeat finds that the row no longer carries the lease this attempt holds, just before
+    /// the attempt's cancellation fires. The handler then stops without writing, as it would on a refused write-back.
+    /// Not persisted.
+    /// </summary>
+    internal bool LeaseLost { get; set; }
 
     /// <inheritdoc/>
     public override string ToString() => $"[{GetType().Name}] {OperationId} ({Status})";

@@ -5,6 +5,8 @@ import (
 	"crypto/tls"
 	"errors"
 	"flag"
+	"fmt"
+	"net/http"
 	"os"
 	"time"
 
@@ -23,13 +25,20 @@ import (
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 	"sigs.k8s.io/controller-runtime/pkg/webhook"
 
+	"go.opentelemetry.io/otel/trace"
+	uberzap "go.uber.org/zap"
+
 	helmv2 "github.com/fluxcd/helm-controller/api/v2"
 	sourcev1 "github.com/fluxcd/source-controller/api/v1"
 
+	appcontract "altinn.studio/app-contract"
+	"altinn.studio/common/domain/app"
 	resourcesv1alpha1 "altinn.studio/operator/api/v1alpha1"
+
 	"altinn.studio/operator/internal"
 	"altinn.studio/operator/internal/cnpgapi"
 	"altinn.studio/operator/internal/controller/appcodesync"
+	"altinn.studio/operator/internal/controller/appsecretsync"
 	"altinn.studio/operator/internal/controller/azurekeyvaultsync"
 	"altinn.studio/operator/internal/controller/cnpgsync"
 	"altinn.studio/operator/internal/controller/grafanapolicysync"
@@ -38,6 +47,7 @@ import (
 	"altinn.studio/operator/internal/controller/secretsync"
 	"altinn.studio/operator/internal/grafanaapi"
 	"altinn.studio/operator/internal/operatorcontext"
+	operatorruntime "altinn.studio/operator/internal/runtime"
 	"altinn.studio/operator/internal/telemetry"
 	// +kubebuilder:scaffold:imports
 )
@@ -61,6 +71,29 @@ func init() {
 	utilruntime.Must(sourcev1.AddToScheme(scheme))
 	utilruntime.Must(cnpgapi.AddToScheme(scheme))
 	// +kubebuilder:scaffold:scheme
+}
+
+// exitAfterStartupFailure ends the startup span and flushes telemetry, so the error just logged
+// is exported, before exiting. os.Exit skips deferred calls.
+func exitAfterStartupFailure(span trace.Span, shutdown func(context.Context) error) {
+	span.End()
+	shutdownTelemetry(shutdown)
+	os.Exit(1)
+}
+
+// newManager loads the Kubernetes configuration with ctrl.GetConfig rather than GetConfigOrDie,
+// which exits without flushing telemetry.
+func newManager(options ctrl.Options) (ctrl.Manager, error) {
+	restConfig, err := ctrl.GetConfig()
+	if err != nil {
+		return nil, fmt.Errorf("load the Kubernetes configuration: %w", err)
+	}
+	telemetry.WrapTransport(restConfig)
+	mgr, err := ctrl.NewManager(restConfig, options)
+	if err != nil {
+		return nil, fmt.Errorf("create the manager: %w", err)
+	}
+	return mgr, nil
 }
 
 func shutdownTelemetry(shutdown func(context.Context) error) {
@@ -94,7 +127,7 @@ func main() {
 	opts.BindFlags(flag.CommandLine)
 	flag.Parse()
 
-	ctrl.SetLogger(zap.New(zap.UseFlagOptions(&opts)))
+	ctrl.SetLogger(zap.New(zap.UseFlagOptions(&opts), zap.RawZapOpts(uberzap.WrapCore(telemetry.WithOTelLogs))))
 
 	ctx := ctrl.SetupSignalHandler()
 
@@ -105,13 +138,12 @@ func main() {
 		os.Exit(1)
 	}
 
-	ctx, span := telemetry.Tracer().Start(ctx, "Main")
+	ctx, span := telemetry.Tracer().Start(ctx, "operator.Startup")
 
 	rt, err := internal.NewRuntime(ctx, internal.WithLogger(&setupLog))
 	if err != nil {
 		setupLog.Error(err, "unable to initialize runtime")
-		span.End()
-		os.Exit(1)
+		exitAfterStartupFailure(span, otelShutdown)
 	}
 
 	// Handle shutdown properly so nothing leaks.
@@ -137,8 +169,6 @@ func main() {
 		TLSOpts: tlsOpts,
 	})
 
-	restConfig := ctrl.GetConfigOrDie()
-	telemetry.WrapTransport(restConfig)
 	syncPeriod := time.Hour * 5
 	const (
 		leaderElectionLeaseDuration = 30 * time.Second
@@ -146,7 +176,7 @@ func main() {
 		leaderElectionRetryPeriod   = 5 * time.Second
 	)
 	managerCtx := telemetry.WithoutSpan(ctx)
-	mgr, err := ctrl.NewManager(restConfig, ctrl.Options{
+	mgr, err := newManager(ctrl.Options{
 		Scheme: scheme,
 		Metrics: metricsserver.Options{
 			BindAddress:   metricsAddr,
@@ -155,8 +185,11 @@ func main() {
 		},
 		WebhookServer:          webhookServer,
 		HealthProbeBindAddress: probeAddr,
-		LeaderElection:         enableLeaderElection,
-		LeaderElectionID:       "ec156e4c.altinn.studio",
+		// The probe paths every Studio service answers on (docs/cicd.md).
+		LivenessEndpointName:  "/health/live",
+		ReadinessEndpointName: "/health/ready",
+		LeaderElection:        enableLeaderElection,
+		LeaderElectionID:      "ec156e4c.altinn.studio",
 		// Stretch the lease timings to reduce steady-state renewal chatter while
 		// keeping multiple renewal attempts before leadership is lost.
 		LeaseDuration:           ptr.To(leaderElectionLeaseDuration),
@@ -173,8 +206,7 @@ func main() {
 	})
 	if err != nil {
 		setupLog.Error(err, "unable to start manager")
-		span.End()
-		os.Exit(1)
+		exitAfterStartupFailure(span, otelShutdown)
 	}
 
 	if err = (maskinporten.NewReconciler(
@@ -184,28 +216,25 @@ func main() {
 		nil,
 	)).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", "MaskinportenClient")
-		span.End()
-		os.Exit(1)
+		exitAfterStartupFailure(span, otelShutdown)
 	}
 
 	if err = secretsync.NewReconciler(rt, mgr.GetClient()).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", "SecretSync")
-		span.End()
-		os.Exit(1)
+		exitAfterStartupFailure(span, otelShutdown)
 	}
 
 	if err = appcodesync.NewReconciler(rt, mgr.GetClient()).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", "AppCodesSync")
-		span.End()
-		os.Exit(1)
+		exitAfterStartupFailure(span, otelShutdown)
 	}
+	setupAppSecretSync(rt, mgr, span, otelShutdown)
 	// +kubebuilder:scaffold:builder
 
 	grafanaPolicySyncController := grafanapolicysync.NewReconciler(rt, mgr.GetClient())
 	if err = mgr.Add(grafanaPolicySyncController); err != nil {
 		setupLog.Error(err, "unable to add GrafanaPolicySync controller to manager")
-		span.End()
-		os.Exit(1)
+		exitAfterStartupFailure(span, otelShutdown)
 	}
 
 	kvSyncController, err := azurekeyvaultsync.NewReconciler(
@@ -217,50 +246,73 @@ func main() {
 		kvSyncController = nil
 	} else if err != nil {
 		setupLog.Error(err, "unable to create KeyVaultSync controller")
-		span.End()
-		os.Exit(1)
+		exitAfterStartupFailure(span, otelShutdown)
 	}
 	if kvSyncController != nil {
 		if err = mgr.Add(kvSyncController); err != nil {
 			setupLog.Error(err, "unable to add KeyVaultSync controller to manager")
-			span.End()
-			os.Exit(1)
+			exitAfterStartupFailure(span, otelShutdown)
 		}
 	}
 
 	cnpgSyncController := cnpgsync.NewReconciler(rt, mgr.GetClient())
 	if err = mgr.Add(cnpgSyncController); err != nil {
 		setupLog.Error(err, "unable to add CnpgSync controller to manager")
-		span.End()
-		os.Exit(1)
+		exitAfterStartupFailure(span, otelShutdown)
 	}
 
 	if rt.GetOperatorContext().Environment != operatorcontext.EnvironmentProd {
 		inactivityScalerController := inactivityscaler.NewReconciler(rt, mgr.GetClient(), mgr.GetAPIReader())
 		if err = mgr.Add(inactivityScalerController); err != nil {
 			setupLog.Error(err, "unable to add InactivityScaler controller to manager")
-			span.End()
-			os.Exit(1)
+			exitAfterStartupFailure(span, otelShutdown)
 		}
 	} else {
 		setupLog.Info("skipping InactivityScaler controller in prod")
 	}
 
-	if err = mgr.AddHealthzCheck("healthz", healthz.Ping); err != nil {
-		setupLog.Error(err, "unable to set up health check")
-		span.End()
-		os.Exit(1)
+	if err = telemetry.RegisterLeader(mgr.Elected()); err != nil {
+		setupLog.Error(err, "unable to report leader election")
+		exitAfterStartupFailure(span, otelShutdown)
 	}
-	if err = mgr.AddReadyzCheck("readyz", healthz.Ping); err != nil {
+
+	if err = mgr.AddHealthzCheck("ping", healthz.Ping); err != nil {
+		setupLog.Error(err, "unable to set up health check")
+		exitAfterStartupFailure(span, otelShutdown)
+	}
+	if err = mgr.AddReadyzCheck("ping", healthz.Ping); err != nil {
 		setupLog.Error(err, "unable to set up ready check")
-		span.End()
-		os.Exit(1)
+		exitAfterStartupFailure(span, otelShutdown)
 	}
 
 	setupLog.Info("starting manager")
 	span.End()
-	if err = mgr.Start(managerCtx); err != nil {
+	err = mgr.Start(managerCtx)
+	telemetry.EndLeadership()
+	if err != nil {
 		setupLog.Error(err, "problem running manager")
+		// os.Exit skips the deferred shutdown, which would leave this error unexported.
+		shutdownTelemetry(otelShutdown)
 		os.Exit(1)
+	}
+}
+
+// setupAppSecretSync runs the controller that writes v9 apps' secrets, with the runtime versions of the app contract.
+func setupAppSecretSync(
+	operator operatorruntime.Runtime,
+	mgr ctrl.Manager,
+	span trace.Span,
+	otelShutdown func(context.Context) error,
+) {
+	contract, err := app.ParseContract(appcontract.Contract, appcontract.RuntimeVersions())
+	if err != nil {
+		setupLog.Error(err, "unable to read the app contract")
+		exitAfterStartupFailure(span, otelShutdown)
+	}
+	if err = appsecretsync.NewReconciler(operator, mgr.GetClient(), mgr.GetAPIReader(), contract,
+		http.DefaultTransport,
+	).SetupWithManager(mgr); err != nil {
+		setupLog.Error(err, "unable to create controller", "controller", "AppSecretSync")
+		exitAfterStartupFailure(span, otelShutdown)
 	}
 }

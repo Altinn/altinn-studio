@@ -11,8 +11,9 @@
 | `TooFewDataElementsOfType` | Error | `validation_errors.too_few_data_elements` | `minCount`, `dataType` |
 | `MissingSignatures` | Error | `validation_errors.missing_signatures` | `signedCount`, `signeeCount`, `minCount`, `dataType` |
 | `InvalidSignatureHash` | Error | `validation_errors.invalid_signature_hash` | `dataElementId`, `filename`, `dataType` |
+| `PaymentNotCompleted` | Error | `validation_errors.payment_not_completed` | none |
 | `required` | Error | `validation_errors.required` | `field`, `layoutId`, `pageId`, `componentId`, `bindingName`, `pageName`, `componentTitle` |
-| `Xsd` | Error | `validation_errors.xsd` | `schema`, `message` |
+| `Xsd` | Error | `validation_errors.xsd` | `schema`, `message`, `path` |
 
 ## `validation_errors.missing_content_type`
 
@@ -173,6 +174,18 @@ Code `InvalidSignatureHash`, severity Error.
 | `filename` | Name of the file. Empty if the name is unknown. |
 | `dataType` | Id of the data type. |
 
+## `validation_errors.payment_not_completed`
+
+The payment task does not have exactly one payment record that is paid or, for a free order, skipped.
+
+Code `PaymentNotCompleted`, severity Error.
+
+| Language | Default text |
+|---|---|
+| nb | Betalingen er ikke fullført. |
+| nn | Betalinga er ikkje fullført. |
+| en | The payment is not complete. |
+
 ## `validation_errors.required`
 
 A required component that is not hidden has an empty data model binding.
@@ -203,11 +216,12 @@ Code `Xsd`, severity Error.
 
 | Language | Default text |
 |---|---|
-| nb | Et felt bryter reglene satt av XSD. Melding: {message} |
-| nn | Eit felt bryt reglane sette av XSD. Melding: {message} |
-| en | A field is in violation of the rules set by the XSD schema. Message: {message} |
+| nb | Feltet {path} bryter reglene satt av XSD. Melding: {message} |
+| nn | Feltet {path} bryt reglane sette av XSD. Melding: {message} |
+| en | The field {path} is in violation of the rules set by the XSD schema. Message: {message} |
 
 | Custom text parameter | Description |
 |---|---|
 | `schema` | Id of the data type whose schema was violated. |
 | `message` | The message from the XML schema validation. |
+| `path` | XML path of the invalid field, such as /Skjema/melding/gruppe[2]/felt. / when the field is unknown, such as for malformed XML. |

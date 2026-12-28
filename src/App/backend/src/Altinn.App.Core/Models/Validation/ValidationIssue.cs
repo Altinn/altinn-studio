@@ -39,6 +39,27 @@ public class ValidationIssue
     public string? Field { get; set; }
 
     /// <summary>
+    /// The id of the component the issue should be displayed beside in the frontend, without row indexes.
+    /// </summary>
+    /// <remarks>
+    /// When it is not set, the frontend shows the issue on the components bound to <see cref="Field"/>.
+    /// Also set <see cref="DataElementId"/>, since component ids are only unique within one layout set,
+    /// and a subform may use the same id as a component in the main form.
+    /// </remarks>
+    [JsonProperty(PropertyName = "componentId", NullValueHandling = NullValueHandling.Ignore)]
+    [System.Text.Json.Serialization.JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("componentId")]
+    public string? ComponentId { get; set; }
+
+    /// <summary>
+    /// The repeating group row indexes of the component in <see cref="ComponentId"/>, outermost group first.
+    /// </summary>
+    [JsonProperty(PropertyName = "rowIndexes", NullValueHandling = NullValueHandling.Ignore)]
+    [System.Text.Json.Serialization.JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("rowIndexes")]
+    public IReadOnlyList<int>? RowIndexes { get; set; }
+
+    /// <summary>
     /// A system readable identification of the type of issue.
     /// Eg:
     /// </summary>
@@ -56,32 +77,11 @@ public class ValidationIssue
     public string? Description { get; set; }
 
     /// <summary>
-    /// The short name of the class that crated the message (set automatically after return of list)
-    /// </summary>
-    [JsonProperty(PropertyName = "source")]
-    [JsonPropertyName("source")]
-    [Obsolete("Source is set automatically by the validation service. Setting it explicitly will be an error in v9")]
-    public string? Source { get; set; }
-
-    /// <summary>
     /// The custom text key to use for the localized text in the frontend.
     /// </summary>
     [JsonProperty(PropertyName = "customTextKey")]
     [JsonPropertyName("customTextKey")]
     public string? CustomTextKey { get; set; }
-
-    /// <summary>
-    /// <see cref="CustomTextKey"/> might include some parameters (typically the field value, or some derived value)
-    /// that should be included in error message.
-    /// </summary>
-    /// <example>
-    /// The localized text for the key might be "Date must be between {0} and {1}"
-    /// and the param will provide the dynamical range of allowable dates (eg the reporting period)
-    /// </example>
-    [Obsolete("Use customTextParameters instead")]
-    [JsonProperty(PropertyName = "customTextParams")]
-    [JsonPropertyName("customTextParams")]
-    public List<string>? CustomTextParams { get; set; }
 
     /// <summary>
     /// <see cref="CustomTextKey"/> might include some parameters (typically the field value, or some derived value)

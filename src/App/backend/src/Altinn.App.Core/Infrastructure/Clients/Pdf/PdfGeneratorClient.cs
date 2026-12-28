@@ -3,7 +3,6 @@ using System.Text;
 using System.Text.Json;
 using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Features;
-using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Internal.Auth;
 using Altinn.App.Core.Internal.Pdf;
 using Altinn.App.Core.Models.Pdf;
@@ -19,6 +18,11 @@ namespace Altinn.App.Core.Infrastructure.Clients.Pdf;
 /// </summary>
 internal sealed class PdfGeneratorClient : IPdfGeneratorClient
 {
+    /// <summary>
+    /// The browser that renders the PDF sends this cookie with every request to the app, whichever frontend it loads.
+    /// </summary>
+    internal const string RenderCookieName = "altinn-pdf-render";
+
     private static readonly TextMapPropagator _w3cPropagator = new TraceContextPropagator();
 
     private static readonly JsonSerializerOptions _jsonSerializerOptions = new()
@@ -50,7 +54,7 @@ internal sealed class PdfGeneratorClient : IPdfGeneratorClient
         ILogger<PdfGeneratorClient> logger,
         HttpClient httpClient,
         IOptions<PdfGeneratorSettings> pdfGeneratorSettings,
-        IOptions<PlatformSettings> platformSettings,
+        IOptionsMonitor<PlatformSettings> platformSettings,
         IAuthenticationTokenResolver authenticationTokenResolver,
         Telemetry? telemetry = null
     )
@@ -68,7 +72,7 @@ internal sealed class PdfGeneratorClient : IPdfGeneratorClient
         ILogger<PdfGeneratorClient> logger,
         HttpClient httpClient,
         IOptions<PdfGeneratorSettings> pdfGeneratorSettings,
-        IOptions<PlatformSettings> platformSettings,
+        IOptionsMonitor<PlatformSettings> platformSettings,
         Func<AuthenticationMethod, CancellationToken, Task<string>> getAccessToken,
         Telemetry? telemetry
     )
@@ -76,25 +80,25 @@ internal sealed class PdfGeneratorClient : IPdfGeneratorClient
         _logger = logger;
         _httpClient = httpClient;
         _pdfGeneratorSettings = pdfGeneratorSettings.Value;
-        _platformSettings = platformSettings.Value;
+        _platformSettings = platformSettings.CurrentValue;
         _getAccessToken = getAccessToken;
         _telemetry = telemetry;
     }
 
     /// <inheritdoc/>
-    public async Task<Stream> GeneratePdf(Uri uri, CancellationToken cancellationToken)
+    public async Task<byte[]> GeneratePdf(Uri uri, CancellationToken cancellationToken)
     {
         return await GeneratePdf(uri, null, null, cancellationToken);
     }
 
     /// <inheritdoc/>
-    public async Task<Stream> GeneratePdf(Uri uri, string? footerContent, CancellationToken cancellationToken)
+    public async Task<byte[]> GeneratePdf(Uri uri, string? footerContent, CancellationToken cancellationToken)
     {
         return await GeneratePdf(uri, footerContent, null, cancellationToken);
     }
 
     /// <inheritdoc/>
-    public async Task<Stream> GeneratePdf(
+    public async Task<byte[]> GeneratePdf(
         Uri uri,
         string? footerContent,
         StorageAuthenticationMethod? authenticationMethod,
@@ -129,7 +133,7 @@ internal sealed class PdfGeneratorClient : IPdfGeneratorClient
                 (c, k, v) =>
                 {
                     if (k != "traceparent" && k != "tracestate")
-                        _logger.LogWarning("Unexpected key '{Key}' when propagating trace context (expected W3C)", k);
+                        _logger.LogWarning("Unexpected key when propagating trace context (expected W3C)");
 
                     c.Add(
                         new PdfGeneratorCookieOptions
@@ -148,10 +152,18 @@ internal sealed class PdfGeneratorClient : IPdfGeneratorClient
             cancellationToken
         );
         generatorRequest.Cookies.Add(new PdfGeneratorCookieOptions { Value = tokenValue, Domain = uri.Host });
+        generatorRequest.Cookies.Add(
+            new PdfGeneratorCookieOptions
+            {
+                Name = RenderCookieName,
+                Value = "true",
+                Domain = uri.Host,
+            }
+        );
 
         string requestContent = JsonSerializer.Serialize(generatorRequest, _jsonSerializerOptions);
         using StringContent stringContent = new(requestContent, Encoding.UTF8, "application/json");
-        HttpResponseMessage httpResponseMessage = await _httpClient.PostAsync(
+        using HttpResponseMessage httpResponseMessage = await _httpClient.PostAsync(
             _platformSettings.ApiPdf2Endpoint,
             stringContent,
             cancellationToken
@@ -159,22 +171,16 @@ internal sealed class PdfGeneratorClient : IPdfGeneratorClient
 
         if (!httpResponseMessage.IsSuccessStatusCode)
         {
-            // Nothing takes the response over on the failure path, so this scope owns it. The diagnostic
-            // content is copied onto the exception, which outlives the response.
-            using (httpResponseMessage)
-            {
-                var content = await httpResponseMessage.Content.ReadAsStringAsync(cancellationToken);
-                var ex = new PdfGenerationException("Pdf generation failed");
-                ex.Data.Add("responseContent", content);
-                ex.Data.Add("responseStatusCode", httpResponseMessage.StatusCode.ToString());
-                ex.Data.Add("responseReasonPhrase", httpResponseMessage.ReasonPhrase);
+            // The diagnostic content is copied onto the exception, which outlives the response.
+            var content = await httpResponseMessage.Content.ReadAsStringAsync(cancellationToken);
+            var ex = new PdfGenerationException("Pdf generation failed");
+            ex.Data.Add("responseContent", content);
+            ex.Data.Add("responseStatusCode", httpResponseMessage.StatusCode.ToString());
+            ex.Data.Add("responseReasonPhrase", httpResponseMessage.ReasonPhrase);
 
-                throw ex;
-            }
+            throw ex;
         }
 
-        // Ownership of the response moves to the returned stream — a `using` here would dispose the
-        // content the caller is about to read.
-        return await ResponseWrapperStream.Create(httpResponseMessage, cancellationToken);
+        return await httpResponseMessage.Content.ReadAsByteArrayAsync(cancellationToken);
     }
 }

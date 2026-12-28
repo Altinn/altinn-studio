@@ -62,13 +62,12 @@ public class DataClientTestsXmlJson
 
     [Theory]
     [MemberData(nameof(DataTypes))]
-    public async Task TestInsertDataAlternatives(string dataType, string requestContentType)
+    public async Task TestInsertFormData(string dataType, string requestContentType)
     {
         TestData data = GetDataForType(dataType);
         await using var serviceProvider = _mockedServiceCollection.BuildServiceProvider();
         var dataClient = serviceProvider.GetRequiredService<IDataClient>();
 
-        // New endpoint with instance
         var elementNew = await dataClient.InsertFormData(
             _instance,
             dataType,
@@ -80,35 +79,7 @@ public class DataClientTestsXmlJson
         Assert.Equal(dataType, elementNew.DataType);
         Assert.Equal(requestContentType, elementNew.ContentType);
 
-        // Obsolete endpoint with instance and type
-        var elementInstanceObsolete = await dataClient.InsertFormData(_instance, dataType, data, data.GetType());
-
-        Assert.Equal(dataType, elementInstanceObsolete.DataType);
-        Assert.Equal(requestContentType, elementInstanceObsolete.ContentType);
-
-        // Obsolete endpoint with instance and type
-        var elementObsoleteType = await dataClient.InsertFormData(_instance, dataType, data, data.GetType());
-
-        Assert.Equal(dataType, elementObsoleteType.DataType);
-        Assert.Equal(requestContentType, elementObsoleteType.ContentType);
-
-        // Obsolete endpoint without instance
-        var elementObsolete = await dataClient.InsertFormData(
-            data,
-            _instanceId,
-            data.GetType(),
-            Org,
-            App,
-            InstanceOwnerPartyId,
-            dataType
-        );
-        Assert.Equal(dataType, elementObsolete.DataType);
-        Assert.Equal(requestContentType, elementObsolete.ContentType);
-
-        // Verify that both requests were made correctly
-        Assert.Equal(4, _mockedServiceCollection.Storage.RequestsResponses.Count);
-
-        // Verify content of requests
+        Assert.Single(_mockedServiceCollection.Storage.RequestsResponses);
         Assert.All(
             _mockedServiceCollection.Storage.RequestsResponses,
             requestResponse =>
@@ -149,46 +120,9 @@ public class DataClientTestsXmlJson
         _mockedServiceCollection.VerifyMocks();
     }
 
-    [Fact]
-    public async Task TestObsoleteInsertFormData_TestTypeMismatch()
-    {
-        await using var serviceProvider = _mockedServiceCollection.BuildServiceProvider();
-        var dataClient = serviceProvider.GetRequiredService<IDataClient>();
-        var act = async () =>
-            await dataClient.InsertFormData(
-                _instance,
-                "jsonDataType",
-                new TestDataXml { Name = "ivar", Age = 36 },
-                typeof(TestDataJson)
-            );
-        var exception = await Assert.ThrowsAsync<ArgumentException>(act);
-        Assert.Equal(
-            $"The provided type {typeof(TestDataJson).FullName} does not match the type of dataToSerialize {typeof(TestDataXml).FullName}",
-            exception.Message
-        );
-
-        var act2 = async () =>
-            await dataClient.InsertFormData(
-                new TestDataXml { Name = "ivar", Age = 36 },
-                _instanceId,
-                typeof(TestDataJson),
-                Org,
-                App,
-                InstanceOwnerPartyId,
-                "jsonDataType"
-            );
-        var exception2 = await Assert.ThrowsAsync<ArgumentException>(act2);
-        Assert.Equal(
-            $"The provided type {typeof(TestDataJson).FullName} does not match the type of dataToSerialize {typeof(TestDataXml).FullName}",
-            exception2.Message
-        );
-
-        Assert.Empty(_mockedServiceCollection.Storage.RequestsResponses);
-    }
-
     [Theory]
     [MemberData(nameof(DataTypes))]
-    public async Task TestUpdateDataAlternatives(string dataType, string requestContentType)
+    public async Task TestUpdateFormData(string dataType, string requestContentType)
     {
         TestData data = GetDataForType(dataType);
         var oldElement = _mockedServiceCollection.Storage.AddData(_instance, dataType, requestContentType, []);
@@ -196,159 +130,46 @@ public class DataClientTestsXmlJson
         await using var serviceProvider = _mockedServiceCollection.BuildServiceProvider();
         var dataClient = serviceProvider.GetRequiredService<IDataClient>();
 
-        var actObsolete = async () =>
-            await dataClient.UpdateData(
-                data,
-                _instanceId,
-                data.GetType(),
-                Org,
-                App,
-                InstanceOwnerPartyId,
-                Guid.Parse(oldElement.Id)
-            );
-
-        var actObsoleteGeneric = async () =>
-            await dataClient.UpdateData<TestData>(
-                data,
-                _instanceId,
-                data.GetType(),
-                Org,
-                App,
-                InstanceOwnerPartyId,
-                Guid.Parse(oldElement.Id)
-            );
-
-        var actNew = async () =>
-            await dataClient.UpdateFormData(
-                _instance,
-                data,
-                oldElement,
-                authenticationMethod: null,
-                CancellationToken.None
-            );
-
-        if (dataType == "xmlDataType")
-        {
-            var newElement = await actObsolete();
-            Assert.Equal(dataType, newElement.DataType);
-            Assert.Equal(requestContentType, newElement.ContentType);
-            Assert.Equal(oldElement.Id, newElement.Id);
-            var obsoleteGenericElement = await actObsoleteGeneric();
-            Assert.Equal(dataType, obsoleteGenericElement.DataType);
-            Assert.Equal(requestContentType, obsoleteGenericElement.ContentType);
-            Assert.Equal(oldElement.Id, obsoleteGenericElement.Id);
-            var updatedElement = await actNew();
-            Assert.Equal(dataType, updatedElement.DataType);
-            Assert.Equal(requestContentType, updatedElement.ContentType);
-            Assert.Equal(oldElement.Id, updatedElement.Id);
-
-            Assert.All(
-                _mockedServiceCollection.Storage.RequestsResponses,
-                requestResponse =>
-                {
-                    Assert.Equal(HttpMethod.Put, requestResponse.RequestMethod);
-                    Assert.Equal(
-                        $"/storage/api/v1/instances/{InstanceOwnerPartyId}/{_instanceId}/data/{oldElement.Id}",
-                        requestResponse.RequestUrl?.PathAndQuery
-                    );
-                    Assert.Equal(
-                        requestContentType,
-                        requestResponse.RequestContentHeaders?.GetValues("Content-Type").Single()
-                    );
-
-                    Assert.Equal(
-                        """
-                        <?xml version="1.0" encoding="utf-8"?>
-                        <TestData xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
-                            <Name>ivar</Name>
-                            <Age>36</Age>
-                        </TestData>
-                        """.Replace("\r\n", "", StringComparison.Ordinal).Replace(
-                            "\n",
-                            "",
-                            StringComparison.Ordinal
-                        ).Replace("  ", "", StringComparison.Ordinal),
-                        requestResponse.RequestBody
-                    );
-                }
-            );
-            _mockedServiceCollection.VerifyMocks();
-        }
-        else
-        {
-            var obsoleteException = await Assert.ThrowsAsync<InvalidOperationException>(actObsolete);
-            Assert.Equal(
-                $"The data type {data.GetType().FullName} is configured to use JSON serialization and must use UpdateFormData method instead",
-                obsoleteException.Message
-            );
-            Assert.Empty(_mockedServiceCollection.Storage.RequestsResponses);
-
-            var obsoleteGenericException = await Assert.ThrowsAsync<InvalidOperationException>(actObsoleteGeneric);
-            Assert.Equal(
-                $"The data type {data.GetType().FullName} is configured to use JSON serialization and must use UpdateFormData method instead",
-                obsoleteGenericException.Message
-            );
-            Assert.Empty(_mockedServiceCollection.Storage.RequestsResponses);
-
-            var updatedElement = await actNew();
-            Assert.Equal(dataType, updatedElement.DataType);
-            Assert.Equal(requestContentType, updatedElement.ContentType);
-            Assert.Equal(oldElement.Id, updatedElement.Id);
-            var request = Assert.Single(_mockedServiceCollection.Storage.RequestsResponses);
-            Assert.Equal(HttpMethod.Put, request.RequestMethod);
-            Assert.Equal(
-                $"/storage/api/v1/instances/{InstanceOwnerPartyId}/{_instanceId}/data/{oldElement.Id}",
-                request.RequestUrl?.PathAndQuery
-            );
-            Assert.Equal(requestContentType, request.RequestContentHeaders?.GetValues("Content-Type").Single());
-            if (requestContentType == "application/json")
-            {
-                Assert.Equal("""{"name":"ivar","age":36}""", request.RequestBody);
-            }
-            else if (requestContentType == "application/xml")
-            {
-                Assert.Equal(
-                    """
-                    <?xml version="1.0" encoding="utf-8"?>
-                    <TestData xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
-                        <Name>ivar</Name>
-                        <Age>36</Age>
-                    </TestData>
-                    """.Replace("\r\n", "", StringComparison.Ordinal).Replace(
-                        "\n",
-                        "",
-                        StringComparison.Ordinal
-                    ).Replace("  ", "", StringComparison.Ordinal),
-                    request.RequestBody
-                );
-            }
-        }
-    }
-
-    [Fact]
-    public async Task TestObsoleteUpdateData_TestTypeMismatch()
-    {
-        var oldElement = _mockedServiceCollection.Storage.AddData(_instance, "jsonDataType", "application/json", []);
-
-        await using var serviceProvider = _mockedServiceCollection.BuildServiceProvider();
-        var dataClient = serviceProvider.GetRequiredService<IDataClient>();
-        var act = async () =>
-            await dataClient.UpdateData(
-                new TestDataXml { Name = "ivar", Age = 36 },
-                _instanceId,
-                typeof(TestDataJson),
-                Org,
-                App,
-                InstanceOwnerPartyId,
-                Guid.Parse(oldElement.Id)
-            );
-        var exception = await Assert.ThrowsAsync<ArgumentException>(act);
-        Assert.Equal(
-            $"The provided type {typeof(TestDataJson).FullName} does not match the type of dataToSerialize {typeof(TestDataXml).FullName}",
-            exception.Message
+        var updatedElement = await dataClient.UpdateFormData(
+            _instance,
+            data,
+            oldElement,
+            authenticationMethod: null,
+            CancellationToken.None
         );
+        Assert.Equal(dataType, updatedElement.DataType);
+        Assert.Equal(requestContentType, updatedElement.ContentType);
+        Assert.Equal(oldElement.Id, updatedElement.Id);
+        var request = Assert.Single(_mockedServiceCollection.Storage.RequestsResponses);
+        Assert.Equal(HttpMethod.Put, request.RequestMethod);
+        Assert.Equal(
+            $"/storage/api/v1/instances/{InstanceOwnerPartyId}/{_instanceId}/data/{oldElement.Id}",
+            request.RequestUrl?.PathAndQuery
+        );
+        Assert.Equal(requestContentType, request.RequestContentHeaders?.GetValues("Content-Type").Single());
+        if (requestContentType == "application/json")
+        {
+            Assert.Equal("""{"name":"ivar","age":36}""", request.RequestBody);
+        }
+        else if (requestContentType == "application/xml")
+        {
+            Assert.Equal(
+                """
+                <?xml version="1.0" encoding="utf-8"?>
+                <TestData xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+                    <Name>ivar</Name>
+                    <Age>36</Age>
+                </TestData>
+                """.Replace("\r\n", "", StringComparison.Ordinal).Replace("\n", "", StringComparison.Ordinal).Replace(
+                    "  ",
+                    "",
+                    StringComparison.Ordinal
+                ),
+                request.RequestBody
+            );
+        }
 
-        Assert.Empty(_mockedServiceCollection.Storage.RequestsResponses);
+        _mockedServiceCollection.VerifyMocks();
     }
 
     [Theory]
@@ -374,7 +195,6 @@ public class DataClientTestsXmlJson
 
         var dataClient = serviceProvider.GetRequiredService<IDataClient>();
 
-        // Verify Most up-to-date method
         var retrievedData = await dataClient.GetFormData(
             _instance,
             element,
@@ -382,30 +202,6 @@ public class DataClientTestsXmlJson
             CancellationToken.None
         );
         Assert.Equivalent(data, retrievedData);
-
-        // Verify Obsolete method
-        async Task<object> RetrievedDataObsolete() =>
-            await dataClient.GetFormData(
-                _instanceId,
-                data.GetType(),
-                Org,
-                App,
-                InstanceOwnerPartyId,
-                Guid.Parse(element.Id)
-            );
-        if (dataType == "xmlDataType")
-        {
-            var result = await RetrievedDataObsolete();
-            Assert.Equivalent(data, result);
-        }
-        else
-        {
-            var exception = await Assert.ThrowsAsync<InvalidOperationException>(RetrievedDataObsolete);
-            Assert.Equal(
-                $"The data type {data.GetType().FullName} is configured to use JSON serialization and must use GetFormData with dataElement argument instead",
-                exception.Message
-            );
-        }
 
         _mockedServiceCollection.VerifyMocks();
     }
@@ -426,9 +222,6 @@ public class DataClientTestsXmlJson
         var dataClient = serviceProvider.GetRequiredService<IDataClient>();
 
         // Test GetFromData method with non existing data id
-        await Assert.ThrowsAsync<PlatformHttpException>(() =>
-            dataClient.GetFormData(_instanceId, typeof(TestDataXml), Org, App, InstanceOwnerPartyId, wrongElementId)
-        );
         await Assert.ThrowsAsync<PlatformHttpException>(() =>
             dataClient.GetFormData(_instance, wrongDataElement, authenticationMethod: null, CancellationToken.None)
         );
@@ -453,33 +246,42 @@ public class DataClientTestsXmlJson
         var wrongInstanceId = Guid.NewGuid();
         await using var serviceProvider = _mockedServiceCollection.BuildServiceProvider();
         var dataClient = serviceProvider.GetRequiredService<IDataClient>();
+        var wrongDataElement = new DataElement()
+        {
+            Id = wrongElementId.ToString(),
+            InstanceGuid = _instanceId.ToString(),
+            DataType = "xmlDataType",
+            ContentType = "application/xml",
+        };
+        var wrongInstance = new Instance()
+        {
+            Id = $"{InstanceOwnerPartyId}/{wrongInstanceId}",
+            AppId = _instance.AppId,
+            Org = _instance.Org,
+            InstanceOwner = _instance.InstanceOwner,
+            Data = [],
+        };
         await Assert.ThrowsAsync<PlatformHttpException>(() =>
-            dataClient.UpdateData(
+            dataClient.UpdateFormData(
+                _instance,
                 new TestDataXml { Name = "ivar", Age = 36 },
-                _instanceId,
-                typeof(TestDataXml),
-                Org,
-                App,
-                InstanceOwnerPartyId,
-                wrongElementId
+                wrongDataElement,
+                authenticationMethod: null,
+                CancellationToken.None
             )
         );
         await Assert.ThrowsAsync<PlatformHttpException>(() =>
             dataClient.InsertFormData(
+                wrongInstance,
+                "jsonDataType",
                 new TestDataJson { Name = "ivar", Age = 36 },
-                wrongInstanceId,
-                typeof(TestDataJson),
-                Org,
-                App,
-                InstanceOwnerPartyId,
-                "jsonDataType"
+                authenticationMethod: null,
+                CancellationToken.None
             )
         );
 
         await Assert.ThrowsAsync<PlatformHttpException>(() =>
             dataClient.GetDataBytes(
-                Org,
-                App,
                 InstanceOwnerPartyId,
                 _instanceId,
                 wrongElementId,

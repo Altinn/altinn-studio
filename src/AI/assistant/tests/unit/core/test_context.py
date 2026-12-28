@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import date
 
+import pytest
+
 from agents.altinn.app_version import V8_PROFILE, V9_PROFILE
 from agents.core import SessionContext, build_system_prompt
 
@@ -22,10 +24,6 @@ def _base_ctx(**overrides) -> SessionContext:
 
 
 class TestRequiredSections:
-    def test_identity_present(self):
-        prompt = build_system_prompt(_base_ctx())
-        assert "Altinity" in prompt
-
     def test_goal_present(self):
         prompt = build_system_prompt(_base_ctx())
         assert "Add a date field" in prompt
@@ -55,10 +53,19 @@ class TestMode:
     def test_read_mode_names_the_switch_the_user_has_to_turn_on(self):
         prompt = build_system_prompt(_base_ctx(allow_app_changes=False))
 
-        assert "Tillat endringer i appen" in prompt
+        assert '"Tillat endringer" switch' in prompt
 
 
 class TestOptionalSections:
+    def test_app_named_when_known(self):
+        """Without the name, a model that could not find a page asked the user for the name of the app."""
+        prompt = build_system_prompt(_base_ctx(org="ttd", app="my-app"))
+        assert "- App: ttd/my-app" in prompt
+
+    def test_app_omitted_when_unknown(self):
+        prompt = build_system_prompt(_base_ctx())
+        assert "- App:" not in prompt
+
     def test_form_spec_omitted_when_absent(self):
         prompt = build_system_prompt(_base_ctx())
         assert "Form spec" not in prompt
@@ -75,7 +82,7 @@ class TestStableOrdering:
         # identity → principles → anatomy → rules → tool-use → session →
         # form spec → final answer
         order = [
-            "Altinity",
+            "AI assistant for Altinn Studio",
             "Operating principles",
             "Altinn app anatomy",
             "Critical rules",
@@ -169,9 +176,11 @@ class TestAppVersion:
 
 
 class TestFinalAnswerContract:
-    def test_mentions_conventional_commit_style(self):
+    def test_leaves_whether_the_app_has_the_changes_to_the_sentence_that_studio_adds(self):
+        """Designer gets the changes after the final message, so the model cannot know whether the app has them."""
         prompt = build_system_prompt(_base_ctx())
-        assert "Conventional Commit" in prompt or "feat" in prompt
+        assert "Don't write whether the changes are in the user's app" in prompt
+        assert "commit hash" not in prompt
         # And cites format guidance for Q&A mode too.
         assert "SOURCES" in prompt
 
@@ -183,3 +192,15 @@ class TestFinalAnswerContract:
         assert "Tables are NOT" in prompt or "tables are not" in prompt.lower()
         # And it should give an example of the preferred shape.
         assert "bullet list" in prompt.lower()
+
+    @pytest.mark.parametrize("allow_app_changes", [True, False])
+    def test_reports_errors_from_before_the_session_without_fixing_them(self, allow_app_changes: bool):
+        """`verify_changes` does not stop for old errors, so only the final message tells the user about them.
+
+        A read-only session that gets permission keeps the read-only contract, so the two contracts have the rule.
+        """
+        prompt = build_system_prompt(_base_ctx(allow_app_changes=allow_app_changes))
+
+        assert "listed `old_errors`" in prompt
+        assert "name them after the files and offer to fix them" in prompt
+        assert "Don't fix them unasked" in prompt

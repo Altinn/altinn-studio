@@ -4,10 +4,7 @@ using System.Text.Json.Serialization;
 namespace Altinn.Studio.Designer.TypedHttpClients.AzureDevOps.Models;
 
 /// <summary>
-/// Parameters for build when queuing
-/// Used for calling release pipeline, deploy pipeline and gitops deployment pipeline
-/// After deploying and removing feature branch, this class should be split into multiple classes to be
-/// more explicit for each pipeline.
+/// Parameters for queuing release and GitOps deployment pipelines.
 /// </summary>
 public class QueueBuildParameters
 {
@@ -96,6 +93,31 @@ public class QueueBuildParameters
     /// </summary>
     [JsonPropertyName("APP_MASKINPORTEN_SCOPES")]
     public string AppMaskinportenScopes { get; set; }
+
+    /// <summary>
+    /// The app's runtime version, such as 9, or empty for a release without a runtime version
+    /// </summary>
+    [JsonPropertyName("APP_RUNTIME_VERSION")]
+    public string AppRuntimeVersion { get; set; }
+
+    /// <summary>
+    /// The exact version of the forms app library, for a forms app, or empty
+    /// </summary>
+    [JsonPropertyName("APP_FORMS_APP_LIBRARY_VERSION")]
+    public string AppFormsAppLibraryVersion { get; set; }
+
+    /// <summary>
+    /// The app spec as JSON, for a release with a runtime version, or empty
+    /// </summary>
+    [JsonPropertyName("APP_SPEC")]
+    public string AppSpec { get; set; }
+
+    /// <summary>
+    /// The line of forms app base images that Studio's default Dockerfile builds the app on when it has no Dockerfile,
+    /// such as 9-11.0, for a release on a runtime version whose files give one, or empty
+    /// </summary>
+    [JsonPropertyName("APP_FORMS_APP_BASE_IMAGE_LINE")]
+    public string AppFormsAppBaseImageLine { get; set; }
 
     /// <summary>
     /// W3C traceparent propagated from the request that queued the deployment.

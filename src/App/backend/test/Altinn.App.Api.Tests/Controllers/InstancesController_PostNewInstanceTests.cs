@@ -1,22 +1,27 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using Altinn.App.Api.Models;
 using Altinn.App.Api.Tests.Data;
 using Altinn.App.Api.Tests.Data.apps.tdd.contributer_restriction.models;
 using Altinn.App.Api.Tests.Mocks;
 using Altinn.App.Core.Constants;
 using Altinn.App.Core.Features;
+using Altinn.App.Core.Features.Action;
+using Altinn.App.Core.Features.Auth;
 using Altinn.App.Core.Features.FileAnalysis;
 using Altinn.App.Core.Features.Process;
 using Altinn.App.Core.Features.Validation;
 using Altinn.App.Core.Infrastructure.Clients.Storage;
 using Altinn.App.Core.Internal.Data;
+using Altinn.App.Core.Internal.Instances;
 using Altinn.App.Core.Internal.Pdf;
 using Altinn.App.Core.Internal.Process;
+using Altinn.App.Core.Internal.Process.Authorization;
 using Altinn.App.Core.Internal.Storage;
 using Altinn.App.Core.Internal.WorkflowEngine;
 using Altinn.App.Core.Internal.WorkflowEngine.Commands;
@@ -30,14 +35,13 @@ using Altinn.App.Core.Models.Validation;
 using Altinn.App.Tests.Common.Mocks;
 using Altinn.Authorization.ABAC.Xacml.JsonProfile;
 using Altinn.Common.PEP.Interfaces;
+using Altinn.Platform.Profile.Models;
+using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Platform.Storage.Interface.Models;
 using App.IntegrationTests.Mocks.Services;
 using FluentAssertions;
-using Json.Patch;
-using Json.Pointer;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Moq;
@@ -45,15 +49,12 @@ using Xunit.Abstractions;
 
 namespace Altinn.App.Api.Tests.Controllers;
 
-public class InstancesController_PostNewInstanceTests : ApiTestBase, IClassFixture<WebApplicationFactory<Program>>
+public class InstancesController_PostNewInstanceTests : ApiTestBase
 {
     private readonly Mock<IDataProcessor> _dataProcessor = new();
 
-    public InstancesController_PostNewInstanceTests(
-        WebApplicationFactory<Program> factory,
-        ITestOutputHelper outputHelper
-    )
-        : base(factory, outputHelper)
+    public InstancesController_PostNewInstanceTests(ITestOutputHelper outputHelper)
+        : base(outputHelper)
     {
         OverrideServicesForAllTests = (services) =>
         {
@@ -247,6 +248,8 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase, IClassFixtu
         var readDataElementResponseContent = await readDataElementResponse.Content.ReadAsStringAsync();
         var readDataElementResponseParsed = JsonSerializer.Deserialize<Skjema>(readDataElementResponseContent)!;
         Assert.Equal(testName, readDataElementResponseParsed.Melding!.Name);
+        // Calculations run on the data elements an instance is created with
+        Assert.Equal($"Hello {testName}", readDataElementResponseParsed.Melding.CalculatedFixedValue);
 
         // Verify specific file types
         var specificFileType = createResponseParsed.Data.Single(d => d.DataType == "specificFileType");
@@ -369,6 +372,43 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase, IClassFixtu
         TestData.DeleteInstanceAndData(org, app, instanceId);
     }
 
+    [Fact]
+    public async Task PostNewInstance_Simplified_CalculatesTheCreatedData_WhenTheDataTypeRequiresAnActionTheCallbackLacks()
+    {
+        string org = "tdd";
+        string app = "contributer-restriction";
+        int instanceOwnerPartyId = 501337;
+        OverrideServicesForThisTest = services =>
+        {
+            services.AddSingleton(
+                AppFilesMutationHook.ApplicationMetadata(appMetadata =>
+                    appMetadata.DataTypes.Single(dt => dt.Id == "default").ActionRequiredToRead = "secretRead"
+                )
+            );
+        };
+        HttpClient client = GetRootedClient(org, app);
+        string token = TestAuthentication.GetUserToken(userId: 1337, partyId: instanceOwnerPartyId);
+
+        var (createResponseParsed, _) = await InstancesControllerFixture.CreateInstanceSimplified(
+            org,
+            app,
+            instanceOwnerPartyId,
+            client,
+            token,
+            new Dictionary<string, string> { { "melding.name", "TestName" } }
+        );
+        var instanceId = createResponseParsed.Id;
+        var dataGuid = Assert.Single(createResponseParsed.Data).Id;
+
+        var readDataElementResponse = await client.GetAsync($"/{org}/{app}/instances/{instanceId}/data/{dataGuid}");
+        Assert.Equal(HttpStatusCode.OK, readDataElementResponse.StatusCode);
+        var readDataElementResponseParsed = JsonSerializer.Deserialize<Skjema>(
+            await readDataElementResponse.Content.ReadAsStringAsync()
+        )!;
+        Assert.Equal("Hello TestName", readDataElementResponseParsed.Melding!.CalculatedFixedValue);
+        TestData.DeleteInstanceAndData(org, app, instanceId);
+    }
+
     [Theory]
     [InlineData("en", "en")]
     [InlineData(null, "nn")]
@@ -463,16 +503,61 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase, IClassFixtu
         TestData.DeleteInstanceAndData(org, app, instance.Id);
     }
 
+    [Fact]
+    public async Task PostNewInstance_Simplified_TaskStartActsForTheUserWithTheirProfile()
+    {
+        string org = "tdd";
+        string app = "contributer-restriction";
+        int instanceOwnerPartyId = 501337;
+        var taskStart = new ProfileCapturingTaskStartHandler();
+        OverrideServicesForThisTest = services =>
+            services.AddSingleton<IOnTaskStartingHandler>(sp =>
+            {
+                taskStart.AuthenticationContext = sp.GetRequiredService<IAuthenticationContext>();
+                return taskStart;
+            });
+        using HttpClient client = GetRootedClient(org, app);
+        string token = TestAuthentication.GetUserToken(userId: 1337, partyId: instanceOwnerPartyId);
+
+        var (instance, _) = await InstancesControllerFixture.CreateInstanceSimplified(
+            org,
+            app,
+            instanceOwnerPartyId,
+            client,
+            token
+        );
+
+        // The task start runs in a workflow-engine callback, where the app acts for the user who instantiated.
+        Assert.Equal(1337, taskStart.Profile?.UserId);
+        TestData.DeleteInstanceAndData(org, app, instance.Id);
+    }
+
+    private sealed class ProfileCapturingTaskStartHandler : IOnTaskStartingHandler
+    {
+        public IAuthenticationContext? AuthenticationContext { get; set; }
+
+        public UserProfile? Profile { get; private set; }
+
+        public bool ShouldRunForTask(string taskId) => true;
+
+        public async Task<HandlerResult> Execute(OnTaskStartingContext context)
+        {
+            var app = Assert.IsType<Authenticated.App>(AuthenticationContext!.Current);
+            Profile = await Assert.IsType<InitiatingClient.User>(app.OnBehalfOf).LookupProfile();
+            return HandlerResult.Success();
+        }
+    }
+
     private sealed class LanguageCapturingTaskStartHandler : IOnTaskStartingHandler
     {
         public string? Language { get; private set; }
 
         public bool ShouldRunForTask(string taskId) => true;
 
-        public Task<HookResult> Execute(OnTaskStartingContext context)
+        public Task<HandlerResult> Execute(OnTaskStartingContext context)
         {
             Language = context.InstanceDataMutator.Language;
-            return Task.FromResult<HookResult>(HookResult.Success());
+            return Task.FromResult<HandlerResult>(HandlerResult.Success());
         }
     }
 
@@ -487,6 +572,7 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase, IClassFixtu
             app,
             configureServices: services =>
             {
+                services.AddTelemetrySink(additionalActivitySources: source => source.Name == "Microsoft.AspNetCore");
                 services.RemoveAll<IWorkflowEngineClient>();
                 services.AddSingleton<IWorkflowEngineClient>(
                     new RejectingWorkflowEngineClient(HttpStatusCode.TooManyRequests)
@@ -534,6 +620,7 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase, IClassFixtu
         storedInstance.Status?.IsHardDeleted.Should().BeTrue();
 
         TestData.DeleteInstanceAndData(org, app, instanceId);
+        await AssertRejectedStartTelemetry("failed", ActivityStatusCode.Error);
     }
 
     [Fact]
@@ -547,6 +634,7 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase, IClassFixtu
             app,
             configureServices: services =>
             {
+                services.AddTelemetrySink(additionalActivitySources: source => source.Name == "Microsoft.AspNetCore");
                 services.RemoveAll<IWorkflowEngineClient>();
                 services.AddSingleton<IWorkflowEngineClient>(
                     new RejectingWorkflowEngineClient(HttpStatusCode.Conflict)
@@ -590,109 +678,51 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase, IClassFixtu
         storedInstance.Status?.IsHardDeleted.Should().NotBe(true);
 
         TestData.DeleteInstanceAndData(org, app, instanceId);
+        await AssertRejectedStartTelemetry("conflict", ActivityStatusCode.Unset);
+    }
+
+    private async Task AssertRejectedStartTelemetry(string outcome, ActivityStatusCode expectedStatus)
+    {
+        var snapshot = await GetTelemetrySnapshot(numberOfActivities: 1, numberOfMetrics: 0);
+        Assert.NotNull(snapshot.Activities);
+        var request = Assert.Single(snapshot.Activities, a => a.Kind == ActivityKind.Server);
+        var start = Assert.Single(snapshot.Activities, a => a.Name == "process.start");
+        Assert.Equal(outcome, Assert.Single(request.Tags, tag => tag.Key == "altinn.process.outcome").Value);
+        Assert.Equal(expectedStatus, request.Status);
+        Assert.Equal(expectedStatus, start.Status);
+        Assert.DoesNotContain(request.Tags, tag => tag.Key == "altinn.process.to.task.id");
+        Assert.DoesNotContain(start.Tags, tag => tag.Key == "altinn.process.to.task.id");
     }
 
     [Fact]
-    public async Task PostNewInstance_Simplified_AcquireConflictRetainsInstanceWithoutResumeAction()
+    public async Task PostNewInstance_Simplified_DeletesTheInstanceWhenItsWorkflowFailsBeforeCreatingIt()
     {
         string org = "tdd";
         string app = "permissive-app";
         int instanceOwnerPartyId = 501337;
-        using HttpClient client = GetRootedClient(
+        using HttpClient client = CreateClientWithFailingWorkflow(
             org,
             app,
-            configureServices: services =>
-            {
-                services.RemoveAll<IWorkflowEngineClient>();
-                services.AddSingleton<IWorkflowEngineClient>(
-                    new AcceptedFailingWorkflowEngineClient(acquireConflict: true)
-                );
-            }
-        );
-        string token = TestAuthentication.GetUserToken(userId: 1337, partyId: instanceOwnerPartyId);
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(AuthorizationSchemes.Bearer, token);
-
-        using var content = new StringContent(
-            $$"""
-            {
-              "instanceOwner": {
-                "partyId": "{{instanceOwnerPartyId}}"
-              }
-            }
-            """,
-            Encoding.UTF8,
-            "application/json"
+            instanceOwnerPartyId,
+            new FailingWorkflow("StartTask")
         );
 
-        using HttpResponseMessage createResponse = await client.PostAsync($"{org}/{app}/instances/create", content);
-        string createResponseContent = await createResponse.Content.ReadAsStringAsync();
-        OutputHelper.WriteLine(createResponseContent);
-
-        createResponse.StatusCode.Should().Be(HttpStatusCode.Conflict);
-        using JsonDocument document = JsonDocument.Parse(createResponseContent);
-        JsonElement root = document.RootElement;
-        root.GetProperty("status").GetInt32().Should().Be(StatusCodes.Status409Conflict);
-        root.GetProperty("initializationState").GetString().Should().Be("workflowFailed");
-        root.GetProperty("workflowAccepted").GetBoolean().Should().BeTrue();
-        root.GetProperty("recommendedAction").GetString().Should().Be("inspectInstance");
-        root.GetProperty("workflowFailure").GetProperty("kind").GetString().Should().Be("acquireConflict");
-        root.TryGetProperty("resumeEndpoint", out _).Should().BeFalse();
-
-        string instanceId = root.GetProperty("instanceId").GetString()!;
-        Guid instanceGuid = Guid.Parse(instanceId.Split('/')[1]);
-        Instance storedInstance = await TestData.GetInstance(org, app, instanceOwnerPartyId, instanceGuid);
-        storedInstance.Status?.IsHardDeleted.Should().NotBe(true);
-
-        TestData.DeleteInstanceAndData(org, app, instanceId);
-    }
-
-    [Fact]
-    public async Task PostNewInstance_Simplified_KeepsCreatedInstanceWhenAcceptedWorkflowFails()
-    {
-        string org = "tdd";
-        string app = "permissive-app";
-        int instanceOwnerPartyId = 501337;
-        using HttpClient client = GetRootedClient(
-            org,
-            app,
-            configureServices: services =>
-            {
-                services.RemoveAll<IWorkflowEngineClient>();
-                services.AddSingleton<IWorkflowEngineClient>(new AcceptedFailingWorkflowEngineClient());
-            }
-        );
-        string token = TestAuthentication.GetUserToken(userId: 1337, partyId: instanceOwnerPartyId);
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(AuthorizationSchemes.Bearer, token);
-
-        var body = $$"""
-                {
-                    "instanceOwner": {
-                        "partyId": "{{instanceOwnerPartyId}}"
-                    }
-                }
-            """;
-        using var content = new StringContent(body, Encoding.UTF8, "application/json");
-
-        using HttpResponseMessage createResponse = await client.PostAsync($"{org}/{app}/instances/create", content);
+        using HttpResponseMessage createResponse = await PostSimplified(client, org, app, instanceOwnerPartyId);
         string createResponseContent = await createResponse.Content.ReadAsStringAsync();
         OutputHelper.WriteLine(createResponseContent);
 
         createResponse.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
         using JsonDocument document = JsonDocument.Parse(createResponseContent);
         JsonElement root = document.RootElement;
-        root.GetProperty("status").GetInt32().Should().Be(StatusCodes.Status500InternalServerError);
         root.GetProperty("title").GetString().Should().Be("Instance initialization failed.");
-        root.GetProperty("detail")
-            .GetString()
-            .Should()
-            .Contain("Do not create a duplicate instance; resolve the workflow failure and call the resume endpoint.");
-        root.TryGetProperty("technicalDetail", out _).Should().BeFalse();
+        root.GetProperty("detail").GetString().Should().Contain("Runtime deleted the instance");
         root.GetProperty("initializationState").GetString().Should().Be("workflowFailed");
-        root.GetProperty("workflowAccepted").GetBoolean().Should().BeTrue();
-        root.GetProperty("recommendedAction").GetString().Should().Be("resumeCurrentTask");
-        JsonElement resumeEndpoint = root.GetProperty("resumeEndpoint");
-        resumeEndpoint.GetProperty("method").GetString().Should().Be("POST");
+        root.GetProperty("instanceDeleted").GetBoolean().Should().BeTrue();
+        root.GetProperty("recommendedAction").GetString().Should().Be("retryInstanceCreation");
+        root.TryGetProperty("resumeEndpoint", out _).Should().BeFalse();
         JsonElement workflowFailure = root.GetProperty("workflowFailure");
+        workflowFailure.TryGetProperty("retryAction", out _).Should().BeFalse();
+        workflowFailure.TryGetProperty("retryTargetWorkflowId", out _).Should().BeFalse();
         workflowFailure.GetProperty("kind").GetString().Should().Be("stepFailed");
         workflowFailure.GetProperty("stepOperationId").GetString().Should().Be("StartTask");
         workflowFailure
@@ -702,18 +732,323 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase, IClassFixtu
             .Should()
             .Be("Simulated workflow callback failure.");
 
-        string instanceId = root.GetProperty("instanceId").GetString()!;
-        string[] instanceIdParts = instanceId.Split('/');
-        Guid instanceGuid = Guid.Parse(instanceIdParts[1]);
-        resumeEndpoint
+        string? instanceId = root.GetProperty("instanceId").GetString();
+        Assert.NotNull(instanceId);
+        Guid instanceGuid = Guid.Parse(instanceId.Split('/')[1]);
+        Instance storedInstance = await TestData.GetInstance(org, app, instanceOwnerPartyId, instanceGuid);
+        storedInstance.Status?.IsHardDeleted.Should().BeTrue();
+
+        TestData.DeleteInstanceAndData(org, app, instanceId);
+    }
+
+    [Theory]
+    [InlineData("MintMailbox: 0")]
+    [InlineData("ExecuteServiceTask: 0")]
+    [InlineData("EnqueueAuxiliaryWorkflows")]
+    [InlineData("ReleaseProcessingStatus")]
+    public async Task PostNewInstance_Simplified_KeepsTheInstanceWhenItsWorkflowFailsOnceItMayBeCreated(
+        string failedStep
+    )
+    {
+        await AssertTheInstanceIsKept(new FailingWorkflow(failedStep));
+    }
+
+    [Fact]
+    public async Task PostNewInstance_Simplified_KeepsTheInstanceWhenALaterWorkflowInTheChainFails()
+    {
+        await AssertTheInstanceIsKept(new FailingWorkflow("OnTaskStartingHook", FailsInALaterWorkflow: true));
+    }
+
+    [Fact]
+    public async Task PostNewInstance_Simplified_KeepsAnInstanceThatTheFailedWorkflowNoLongerHolds()
+    {
+        await AssertTheInstanceIsKept(new FailingWorkflow("StartTask", ClaimsTheInstance: false));
+    }
+
+    [Fact]
+    public async Task PostNewInstance_Simplified_KeepsTheInstanceWhenTheDeleteRightCannotBeChecked()
+    {
+        var progress = new AuthorizerProgress();
+
+        await AssertTheInstanceIsKept(
+            new FailingWorkflow("StartTask"),
+            services =>
+                services
+                    .AddSingleton(progress)
+                    .AddTransientUserActionAuthorizerForActionInAllTasks<UnavailableAuthorizer>("delete")
+        );
+
+        Assert.True(progress.Completed);
+    }
+
+    [Fact]
+    public async Task PostNewInstance_Simplified_KeepsAnInstanceThatChangedAfterItsWorkflowFailed()
+    {
+        var progress = new AuthorizerProgress();
+
+        await AssertTheInstanceIsKept(
+            new FailingWorkflow("StartTask"),
+            services =>
+                services
+                    .AddSingleton(progress)
+                    .AddTransientUserActionAuthorizerForActionInAllTasks<ReleaseAndClaimAgain>("delete")
+        );
+
+        Assert.True(progress.Completed);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PostNewInstance_Simplified_PointsToTheInstanceWhenItsDeletionIsUnconfirmed(
+        bool releaseAnswerIsLost
+    )
+    {
+        string org = "tdd";
+        string app = "permissive-app";
+        int instanceOwnerPartyId = 501337;
+        using HttpClient client = CreateClientWithFailingWorkflow(
+            org,
+            app,
+            instanceOwnerPartyId,
+            new FailingWorkflow("StartTask"),
+            services =>
+            {
+                if (releaseAnswerIsLost)
+                {
+                    services.AddTransient<IInstanceMutationClient>(sp => new LostAnswerMutationClient(
+                        (IInstanceMutationClient)sp.GetRequiredService<IDataClient>()
+                    ));
+                }
+            }
+        );
+        if (!releaseAnswerIsLost)
+        {
+            client.DefaultRequestHeaders.Add(InstanceClientMockSi.FailDeleteHeader, "true");
+        }
+
+        using HttpResponseMessage createResponse = await PostSimplified(client, org, app, instanceOwnerPartyId);
+        string createResponseContent = await createResponse.Content.ReadAsStringAsync();
+        OutputHelper.WriteLine(createResponseContent);
+
+        createResponse.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
+        using JsonDocument document = JsonDocument.Parse(createResponseContent);
+        JsonElement root = document.RootElement;
+        string? instanceId = root.GetProperty("instanceId").GetString();
+        Assert.NotNull(instanceId);
+        Instance storedInstance = await TestData.GetInstance(
+            org,
+            app,
+            instanceOwnerPartyId,
+            Guid.Parse(instanceId.Split('/')[1])
+        );
+        TestData.DeleteInstanceAndData(org, app, instanceId);
+
+        root.GetProperty("recommendedAction").GetString().Should().Be("inspectInstance");
+        root.TryGetProperty("instanceDeleted", out _).Should().BeFalse();
+        root.TryGetProperty("resumeEndpoint", out _).Should().BeFalse();
+        root.GetProperty("detail").GetString().Should().Contain("could not confirm that it did");
+        storedInstance.Process.Status.Should().Be(ProcessStatus.Idle);
+        storedInstance.Status?.IsHardDeleted.Should().NotBe(true);
+    }
+
+    private async Task AssertTheInstanceIsKept(
+        FailingWorkflow workflow,
+        Action<IServiceCollection>? configureServices = null
+    )
+    {
+        string org = "tdd";
+        string app = "permissive-app";
+        int instanceOwnerPartyId = 501337;
+        using HttpClient client = CreateClientWithFailingWorkflow(
+            org,
+            app,
+            instanceOwnerPartyId,
+            workflow,
+            configureServices
+        );
+
+        using HttpResponseMessage createResponse = await PostSimplified(client, org, app, instanceOwnerPartyId);
+        string createResponseContent = await createResponse.Content.ReadAsStringAsync();
+        OutputHelper.WriteLine(createResponseContent);
+
+        createResponse.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
+        using JsonDocument document = JsonDocument.Parse(createResponseContent);
+        JsonElement root = document.RootElement;
+        string? instanceId = root.GetProperty("instanceId").GetString();
+        Assert.NotNull(instanceId);
+        Guid instanceGuid = Guid.Parse(instanceId.Split('/')[1]);
+        Instance storedInstance = await TestData.GetInstance(org, app, instanceOwnerPartyId, instanceGuid);
+        TestData.DeleteInstanceAndData(org, app, instanceId);
+
+        root.GetProperty("detail")
+            .GetString()
+            .Should()
+            .Contain("Do not create a duplicate instance; resolve the workflow failure and call the resume endpoint.");
+        root.GetProperty("recommendedAction").GetString().Should().Be("resumeCurrentTask");
+        root.TryGetProperty("instanceDeleted", out _).Should().BeFalse();
+        root.GetProperty("resumeEndpoint")
             .GetProperty("path")
             .GetString()
             .Should()
             .Be($"/{org}/{app}/instances/{instanceOwnerPartyId}/{instanceGuid}/process/resume");
-        Instance storedInstance = await TestData.GetInstance(org, app, instanceOwnerPartyId, instanceGuid);
         storedInstance.Status?.IsHardDeleted.Should().NotBe(true);
+        if (workflow.ClaimsTheInstance)
+        {
+            storedInstance.Process.Status.Should().Be(ProcessStatus.Processing);
+        }
+    }
 
-        TestData.DeleteInstanceAndData(org, app, instanceId);
+    /// <summary>
+    /// The workflow engine fails the workflow that creates the instance in <paramref name="FailedStep"/>, or a later
+    /// workflow of its chain. The workflow claims the instance in Storage when it is enqueued, unless told not to.
+    /// </summary>
+    private sealed record FailingWorkflow(
+        string FailedStep,
+        bool FailsInALaterWorkflow = false,
+        bool ClaimsTheInstance = true
+    );
+
+    /// <summary>
+    /// Another request releases the instance and claims it again while its delete right is checked.
+    /// </summary>
+    private sealed class ReleaseAndClaimAgain(IInstanceClientWithStorageMetadata storage, AuthorizerProgress progress)
+        : IUserActionAuthorizer
+    {
+        public async Task<bool> AuthorizeAction(UserActionAuthorizerContext context)
+        {
+            InstanceWithStorageMetadata held = await storage.GetInstanceWithStorageMetadata(
+                "permissive-app",
+                "tdd",
+                context.InstanceIdentifier.InstanceOwnerPartyId,
+                context.InstanceIdentifier.InstanceGuid
+            );
+            held.Instance.Process.Status = ProcessStatus.Idle;
+            await storage.UpdateProcessAndEventsWithStorageMetadata(held.Instance, []);
+            held.Instance.Process.Status = ProcessStatus.Processing;
+            await storage.UpdateProcessAndEventsWithStorageMetadata(held.Instance, []);
+            progress.Completed = true;
+            return true;
+        }
+    }
+
+    private sealed class UnavailableAuthorizer(AuthorizerProgress progress) : IUserActionAuthorizer
+    {
+        public Task<bool> AuthorizeAction(UserActionAuthorizerContext context)
+        {
+            progress.Completed = true;
+            throw new HttpRequestException("The authorization dependency is unavailable.");
+        }
+    }
+
+    private sealed class AuthorizerProgress
+    {
+        public bool Completed { get; set; }
+    }
+
+    /// <summary>
+    /// Storage commits the mutation, but its answer never arrives.
+    /// </summary>
+    private sealed class LostAnswerMutationClient(IInstanceMutationClient storage) : IInstanceMutationClient
+    {
+        public async Task<InstanceMutationWithStorageMetadata> CommitInstanceMutationWithStorageMetadata(
+            int instanceOwnerPartyId,
+            Guid instanceGuid,
+            StorageInstanceMutationRequest mutation,
+            IReadOnlyDictionary<string, StorageInstanceMutationContent> contentParts,
+            StorageAuthenticationMethod? authenticationMethod = null,
+            StorageWritePreconditions? preconditions = null,
+            CancellationToken cancellationToken = default
+        )
+        {
+            await storage.CommitInstanceMutationWithStorageMetadata(
+                instanceOwnerPartyId,
+                instanceGuid,
+                mutation,
+                contentParts,
+                authenticationMethod,
+                preconditions,
+                cancellationToken
+            );
+            throw new HttpRequestException("The answer from Storage was lost.");
+        }
+
+        public Task<InstanceMutationWithStorageMetadata?> LookUpCommittedInstanceMutation(
+            int instanceOwnerPartyId,
+            Guid instanceGuid,
+            StorageAuthenticationMethod authenticationMethod,
+            StorageWritePreconditions preconditions,
+            CancellationToken cancellationToken = default
+        ) => throw new NotSupportedException();
+    }
+
+    private HttpClient CreateClientWithFailingWorkflow(
+        string org,
+        string app,
+        int instanceOwnerPartyId,
+        FailingWorkflow workflow,
+        Action<IServiceCollection>? configureServices = null
+    )
+    {
+        HttpClient client = GetRootedClient(
+            org,
+            app,
+            configureServices: services =>
+            {
+                services.RemoveAll<IWorkflowEngineClient>();
+                services.AddSingleton<IWorkflowEngineClient>(sp => new AcceptedFailingWorkflowEngineClient(
+                    workflow.FailedStep,
+                    workflow.FailsInALaterWorkflow,
+                    workflow.ClaimsTheInstance
+                        ? instanceGuid =>
+                            ClaimInstance(
+                                (IInstanceClientWithStorageMetadata)sp.GetRequiredService<IInstanceClient>(),
+                                org,
+                                app,
+                                instanceOwnerPartyId,
+                                instanceGuid
+                            )
+                        : null
+                ));
+                configureServices?.Invoke(services);
+            }
+        );
+        string token = TestAuthentication.GetUserToken(userId: 1337, partyId: instanceOwnerPartyId);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(AuthorizationSchemes.Bearer, token);
+        return client;
+    }
+
+    private static async Task ClaimInstance(
+        IInstanceClientWithStorageMetadata storage,
+        string org,
+        string app,
+        int instanceOwnerPartyId,
+        Guid instanceGuid
+    )
+    {
+        InstanceWithStorageMetadata created = await storage.GetInstanceWithStorageMetadata(
+            app,
+            org,
+            instanceOwnerPartyId,
+            instanceGuid
+        );
+        created.Instance.Process.Status = ProcessStatus.Processing;
+        await storage.UpdateProcessAndEventsWithStorageMetadata(created.Instance, []);
+    }
+
+    private static async Task<HttpResponseMessage> PostSimplified(
+        HttpClient client,
+        string org,
+        string app,
+        int instanceOwnerPartyId
+    )
+    {
+        using var content = new StringContent(
+            $$"""{ "instanceOwner": { "partyId": "{{instanceOwnerPartyId}}" } }""",
+            Encoding.UTF8,
+            "application/json"
+        );
+        return await client.PostAsync($"{org}/{app}/instances/create", content);
     }
 
     [Theory]
@@ -772,13 +1107,11 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase, IClassFixtu
 
         var telemetrySnapshot = await GetTelemetrySnapshot(numberOfActivities: 1, numberOfMetrics: 0);
 
-        var activity = Assert.Single(
-            telemetrySnapshot.Activities!,
-            a => a.Name == "SerializationService.DeserializeXml"
-        );
-        var activityEvent = Assert.Single(activity.Events, e => e.Name == "exception");
-        var tag = Assert.Single(activityEvent.Tags, t => t.Key == "exception.type");
-        Assert.Equal("System.InvalidOperationException", tag.Value);
+        Assert.NotNull(telemetrySnapshot.Activities);
+        var activity = Assert.Single(telemetrySnapshot.Activities, a => a.Name == "serialization.deserialize_xml");
+        Assert.Equal(ActivityStatusCode.Unset, activity.Status);
+        Assert.Empty(activity.Events);
+        Assert.DoesNotContain(activity.Tags, t => t.Key == "error.type");
     }
 
     [Fact]
@@ -985,7 +1318,6 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase, IClassFixtu
     public async Task InstantiationAllowedByOrg_Returns_Ok_For_User_When_Copying_SimplifiedEndpoint()
     {
         var pdfMock = new Mock<IPdfGeneratorClient>(MockBehavior.Strict);
-        using var pdfReturnStream = new MemoryStream();
         pdfMock
             .Setup(p =>
                 p.GeneratePdf(
@@ -995,7 +1327,7 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase, IClassFixtu
                     It.IsAny<CancellationToken>()
                 )
             )
-            .ReturnsAsync(pdfReturnStream);
+            .ReturnsAsync(Array.Empty<byte>());
 
         // Setup test data
         string org = "tdd";
@@ -1022,8 +1354,12 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase, IClassFixtu
         );
         Assert.Single(sourceInstance.Data);
         var dataGuid = sourceInstance.Data.First().Id;
-        var patch = new JsonPatch(
-            PatchOperation.Replace(JsonPointer.Create("melding"), JsonNode.Parse("{\"name\": \"Ola Olsen\"}"))
+        var patch = JsonPatchOperation.ParseList(
+            """
+            [
+                { "op": "replace", "path": "/melding", "value": {"name": "Ola Olsen"} }
+            ]
+            """
         );
         await UpdateInstanceData(org, app, client, userToken, sourceInstance.Id, dataGuid, patch);
         await CompleteInstance(org, app, client, userToken, sourceInstance.Id);
@@ -1110,8 +1446,12 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase, IClassFixtu
         try
         {
             DataElement dataElement = Assert.Single(sourceInstance.Data, element => element.DataType == "default");
-            var patch = new JsonPatch(
-                PatchOperation.Replace(JsonPointer.Create("melding"), JsonNode.Parse("{\"name\": \"Ola Olsen\"}"))
+            var patch = JsonPatchOperation.ParseList(
+                """
+                [
+                    { "op": "replace", "path": "/melding", "value": {"name": "Ola Olsen"} }
+                ]
+                """
             );
             await UpdateInstanceData(org, app, client, userToken, sourceInstance.Id, dataElement.Id, patch);
             await CompleteInstance(org, app, client, userToken, sourceInstance.Id);
@@ -1159,10 +1499,9 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase, IClassFixtu
     public async Task CopyInstance_CopyInstanceValidator_Returns_Forbidden_When_Validation_Fails()
     {
         var pdfMock = new Mock<IPdfGeneratorClient>(MockBehavior.Strict);
-        using var pdfReturnStream = new MemoryStream();
         pdfMock
             .Setup(p => p.GeneratePdf(It.IsAny<Uri>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(pdfReturnStream);
+            .ReturnsAsync(Array.Empty<byte>());
 
         var copyInstanceValidatorMock = new Mock<ICopyInstanceValidator>();
         copyInstanceValidatorMock
@@ -1199,8 +1538,12 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase, IClassFixtu
         );
         Assert.Single(sourceInstance.Data);
         var dataGuid = sourceInstance.Data.First().Id;
-        var patch = new JsonPatch(
-            PatchOperation.Replace(JsonPointer.Create("melding"), JsonNode.Parse("{\"name\": \"Ola Olsen\"}"))
+        var patch = JsonPatchOperation.ParseList(
+            """
+            [
+                { "op": "replace", "path": "/melding", "value": {"name": "Ola Olsen"} }
+            ]
+            """
         );
         await UpdateInstanceData(org, app, client, userToken, sourceInstance.Id, dataGuid, patch);
         await CompleteInstance(org, app, client, userToken, sourceInstance.Id);
@@ -1238,6 +1581,492 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase, IClassFixtu
         TestData.DeleteInstanceAndData(org, app, sourceInstance.Id);
     }
 
+    [Fact]
+    public async Task CopyInstance_LegacyEndpoint_CopyInstanceValidator_Returns_Html_When_Browser_Prefers_Html()
+    {
+        var pdfMock = new Mock<IPdfGeneratorClient>(MockBehavior.Strict);
+        pdfMock
+            .Setup(p => p.GeneratePdf(It.IsAny<Uri>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Array.Empty<byte>());
+
+        var copyInstanceValidatorMock = new Mock<ICopyInstanceValidator>();
+        copyInstanceValidatorMock
+            .Setup(v => v.Validate(It.IsAny<IInstanceDataAccessor>()))
+            .ReturnsAsync(
+                new InstantiationValidationResult
+                {
+                    Valid = false,
+                    Message = "Copy validation failed for <test> purposes",
+                }
+            );
+
+        // The test app policy does not grant users "read" on archived instances, so permit everything here.
+        var pdpMock = new Mock<IPDP>();
+        pdpMock
+            .Setup(p => p.GetDecisionForRequest(It.IsAny<XacmlJsonRequestRoot>()))
+            .ReturnsAsync(() => new XacmlJsonResponse { Response = [new XacmlJsonResult { Decision = "Permit" }] });
+        pdpMock
+            .Setup(p => p.GetDecisionForRequest(It.IsAny<XacmlJsonRequestRoot>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => new XacmlJsonResponse { Response = [new XacmlJsonResult { Decision = "Permit" }] });
+
+        // Setup test data
+        string org = "tdd";
+        string app = "contributer-restriction";
+        int instanceOwnerPartyId = 501337;
+        OverrideServicesForThisTest = services =>
+        {
+            services.AddSingleton(pdfMock.Object);
+            services.AddSingleton(copyInstanceValidatorMock.Object);
+            services.AddSingleton(pdpMock.Object);
+        };
+        HttpClient client = GetRootedClient(org, app);
+
+        string orgToken = TestAuthentication.GetServiceOwnerToken("405003309", org: "tdd");
+        string userToken = TestAuthentication.GetUserToken(1337, 501337);
+
+        // Create source instance
+        var (sourceInstance, _) = await InstancesControllerFixture.CreateInstanceSimplified(
+            org,
+            app,
+            instanceOwnerPartyId,
+            client,
+            orgToken
+        );
+        Assert.Single(sourceInstance.Data);
+        var dataGuid = sourceInstance.Data.First().Id;
+        var patch = JsonPatchOperation.ParseList(
+            """
+            [
+                { "op": "replace", "path": "/melding", "value": {"name": "Ola Olsen"} }
+            ]
+            """
+        );
+        await UpdateInstanceData(org, app, client, userToken, sourceInstance.Id, dataGuid, patch);
+        await CompleteInstance(org, app, client, userToken, sourceInstance.Id);
+
+        // Attempt to copy the instance like a browser navigating from the message box would
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            AuthorizationSchemes.Bearer,
+            userToken
+        );
+        using var request = new HttpRequestMessage(
+            HttpMethod.Get,
+            $"{org}/{app}/legacy/instances/{sourceInstance.Id}/copy"
+        );
+        request.Headers.Accept.ParseAdd(
+            "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8"
+        );
+
+        using var response = await client.SendAsync(request);
+        var responseContent = await response.Content.ReadAsStringAsync();
+        OutputHelper.WriteLine(responseContent);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal("text/html", response.Content.Headers.ContentType?.MediaType);
+        Assert.StartsWith("<!DOCTYPE html>", responseContent);
+        Assert.Contains("Copy validation failed for &lt;test&gt; purposes", responseContent);
+
+        copyInstanceValidatorMock.Verify(v => v.Validate(It.IsAny<IInstanceDataAccessor>()), Times.Once);
+
+        TestData.DeleteInstanceAndData(org, app, sourceInstance.Id);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CopyInstance_SimplifiedEndpoint_CopiesConfiguredValuesFromSource(bool dueBeforeInRequest)
+    {
+        var pdfMock = new Mock<IPdfGeneratorClient>(MockBehavior.Strict);
+        pdfMock
+            .Setup(p => p.GeneratePdf(It.IsAny<Uri>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Array.Empty<byte>());
+
+        // Setup test data
+        string org = "tdd";
+        string app = "contributer-restriction";
+        int instanceOwnerPartyId = 501337;
+        DateTime dueBefore = new(2026, 12, 24, 12, 0, 0, DateTimeKind.Utc);
+        DateTime requestDueBefore = new(2027, 1, 15, 12, 0, 0, DateTimeKind.Utc);
+        OverrideServicesForThisTest = services =>
+        {
+            services.AddSingleton(pdfMock.Object);
+            services.AddSingleton(
+                AppFilesMutationHook.ApplicationMetadata(app =>
+                {
+                    app.CopyInstanceSettings!.IncludeDueBefore = true;
+                    app.CopyInstanceSettings.IncludedDataValues = ["appVersion", "customerId"];
+                    app.CopyInstanceSettings.IncludedPresentationTexts = ["name", "Navn"];
+                })
+            );
+        };
+        HttpClient client = GetRootedClient(org, app);
+
+        string orgToken = TestAuthentication.GetServiceOwnerToken("405003309", org: "tdd");
+        string userToken = TestAuthentication.GetUserToken(1337, 501337);
+
+        // Create source instance with a due date
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            AuthorizationSchemes.Bearer,
+            orgToken
+        );
+        var sourceBody = $$"""
+                {
+                    "prefill": {},
+                    "instanceOwner": {
+                        "partyId": "{{instanceOwnerPartyId}}"
+                    },
+                    "dueBefore": "{{dueBefore:O}}"
+                }
+            """;
+        using var sourceContent = new StringContent(sourceBody, Encoding.UTF8, "application/json");
+        using var sourceResponse = await client.PostAsync($"{org}/{app}/instances/create", sourceContent);
+        var sourceResponseContent = await sourceResponse.Content.ReadAsStringAsync();
+        Assert.Equal(HttpStatusCode.Created, sourceResponse.StatusCode);
+        var sourceInstance = JsonSerializer.Deserialize<InstanceResponse>(sourceResponseContent, JsonSerializerOptions);
+        Assert.NotNull(sourceInstance);
+        Assert.Equal(dueBefore, sourceInstance.DueBefore);
+
+        // Set values on the source instance that are not derived from the form data
+        var instanceClient = Services.GetRequiredService<IInstanceClient>();
+        Guid sourceInstanceGuid = Guid.Parse(sourceInstance.Id.Split("/")[1]);
+        await instanceClient.UpdateDataValues(
+            instanceOwnerPartyId,
+            sourceInstanceGuid,
+            new DataValues
+            {
+                Values = new Dictionary<string, string>
+                {
+                    ["appVersion"] = "1.2.3",
+                    ["customerId"] = "42",
+                    ["notCopied"] = "secret",
+                },
+            }
+        );
+        await instanceClient.UpdatePresentationTexts(
+            instanceOwnerPartyId,
+            sourceInstanceGuid,
+            new PresentationTexts
+            {
+                Texts = new Dictionary<string, string> { ["name"] = "Ola Olsen", ["notCopied"] = "secret" },
+            }
+        );
+
+        Assert.Single(sourceInstance.Data);
+        var dataGuid = sourceInstance.Data.First().Id;
+        var patch = JsonPatchOperation.ParseList(
+            """
+            [
+                { "op": "replace", "path": "/melding", "value": {"name": "Ola Olsen"} }
+            ]
+            """
+        );
+        await UpdateInstanceData(org, app, client, userToken, sourceInstance.Id, dataGuid, patch);
+
+        // "Navn" is derived from melding.name through presentationFields, so the copy must recalculate it from the
+        // copied form data instead of keeping the stale value on the source
+        await instanceClient.UpdatePresentationTexts(
+            instanceOwnerPartyId,
+            sourceInstanceGuid,
+            new PresentationTexts { Texts = new Dictionary<string, string> { ["Navn"] = "Stale name" } }
+        );
+        await CompleteInstance(org, app, client, userToken, sourceInstance.Id);
+
+        // Copy instance
+        string dueBeforeProperty = dueBeforeInRequest ? $",\"dueBefore\": \"{requestDueBefore:O}\"" : "";
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            AuthorizationSchemes.Bearer,
+            userToken
+        );
+        var body = $$"""
+                {
+                    "prefill": {},
+                    "instanceOwner": {
+                        "partyId": "{{instanceOwnerPartyId}}"
+                    },
+                    "sourceInstanceId": "{{sourceInstance.Id}}"{{dueBeforeProperty}}
+                }
+            """;
+        using var content = new StringContent(body, Encoding.UTF8, "application/json");
+        using var createResponse = await client.PostAsync($"{org}/{app}/instances/create", content);
+        var createResponseContent = await createResponse.Content.ReadAsStringAsync();
+        OutputHelper.WriteLine(createResponseContent);
+        Assert.Equal(HttpStatusCode.Created, createResponse.StatusCode);
+
+        var copiedInstance = JsonSerializer.Deserialize<InstanceResponse>(createResponseContent, JsonSerializerOptions);
+        Assert.NotNull(copiedInstance);
+        Assert.NotEqual(sourceInstance.Id, copiedInstance.Id);
+        Assert.Equal(dueBeforeInRequest ? requestDueBefore : dueBefore, copiedInstance.DueBefore);
+        Assert.Equal("1.2.3", copiedInstance.DataValues["appVersion"]);
+        Assert.Equal("42", copiedInstance.DataValues["customerId"]);
+        Assert.False(copiedInstance.DataValues.ContainsKey("notCopied"));
+        Assert.Equal(sourceInstance.Id, copiedInstance.DataValues[DataValueKeys.CopySourceInstanceId]);
+        Assert.Equal("Ola Olsen", copiedInstance.PresentationTexts["name"]);
+        Assert.Equal("Ola Olsen", copiedInstance.PresentationTexts["Navn"]);
+        Assert.False(copiedInstance.PresentationTexts.ContainsKey("notCopied"));
+
+        TestData.DeleteInstanceAndData(org, app, sourceInstance.Id);
+        TestData.DeleteInstanceAndData(org, app, copiedInstance.Id);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CopyInstance_SimplifiedEndpoint_CopyOfCopy_SourceInstanceIdFollowsIncludedDataValues(
+        bool includeSourceInstanceId
+    )
+    {
+        var pdfMock = new Mock<IPdfGeneratorClient>(MockBehavior.Strict);
+        pdfMock
+            .Setup(p => p.GeneratePdf(It.IsAny<Uri>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Array.Empty<byte>());
+
+        // Setup test data
+        string org = "tdd";
+        string app = "contributer-restriction";
+        int instanceOwnerPartyId = 501337;
+        OverrideServicesForThisTest = services =>
+        {
+            services.AddSingleton(pdfMock.Object);
+            services.AddSingleton(
+                AppFilesMutationHook.ApplicationMetadata(app =>
+                    app.CopyInstanceSettings!.IncludedDataValues = includeSourceInstanceId
+                        ? [DataValueKeys.CopySourceInstanceId]
+                        : []
+                )
+            );
+        };
+        HttpClient client = GetRootedClient(org, app);
+
+        string orgToken = TestAuthentication.GetServiceOwnerToken("405003309", org: "tdd");
+        string userToken = TestAuthentication.GetUserToken(1337, 501337);
+
+        var (originalInstance, _) = await InstancesControllerFixture.CreateInstanceSimplified(
+            org,
+            app,
+            instanceOwnerPartyId,
+            client,
+            orgToken
+        );
+        var patch = JsonPatchOperation.ParseList(
+            """
+            [
+                { "op": "replace", "path": "/melding", "value": {"name": "Ola Olsen"} }
+            ]
+            """
+        );
+        await UpdateInstanceData(
+            org,
+            app,
+            client,
+            userToken,
+            originalInstance.Id,
+            originalInstance.Data.Single().Id,
+            patch
+        );
+        await CompleteInstance(org, app, client, userToken, originalInstance.Id);
+
+        // original -> first copy -> second copy
+        InstanceResponse firstCopy = await CopyInstanceSimplified(org, app, client, userToken, originalInstance.Id);
+        Assert.Equal(originalInstance.Id, firstCopy.DataValues[DataValueKeys.CopySourceInstanceId]);
+        await CompleteInstance(org, app, client, userToken, firstCopy.Id);
+
+        InstanceResponse secondCopy = await CopyInstanceSimplified(org, app, client, userToken, firstCopy.Id);
+        Assert.Equal(
+            includeSourceInstanceId ? originalInstance.Id : firstCopy.Id,
+            secondCopy.DataValues[DataValueKeys.CopySourceInstanceId]
+        );
+
+        TestData.DeleteInstanceAndData(org, app, originalInstance.Id);
+        TestData.DeleteInstanceAndData(org, app, firstCopy.Id);
+        TestData.DeleteInstanceAndData(org, app, secondCopy.Id);
+    }
+
+    [Fact]
+    public async Task CopyInstance_SimplifiedEndpoint_CopiesTagsOnAttachments()
+    {
+        var pdfMock = new Mock<IPdfGeneratorClient>(MockBehavior.Strict);
+        pdfMock
+            .Setup(p => p.GeneratePdf(It.IsAny<Uri>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Array.Empty<byte>());
+
+        string org = "tdd";
+        string app = "contributer-restriction";
+        int instanceOwnerPartyId = 501337;
+        OverrideServicesForThisTest = services =>
+        {
+            services.AddSingleton(pdfMock.Object);
+            services.AddSingleton(
+                AppFilesMutationHook.ApplicationMetadata(app => app.CopyInstanceSettings.IncludeAttachments = true)
+            );
+        };
+        HttpClient client = GetRootedClient(org, app);
+        string orgToken = TestAuthentication.GetServiceOwnerToken("405003309", org: "tdd");
+        string userToken = TestAuthentication.GetUserToken(1337, instanceOwnerPartyId);
+
+        // Create source instance
+        var (sourceInstance, _) = await InstancesControllerFixture.CreateInstanceSimplified(
+            org,
+            app,
+            instanceOwnerPartyId,
+            client,
+            userToken,
+            prefill: new() { ["melding.name"] = "Ola Olsen" }
+        );
+
+        // Add a tagged attachment (customElement only allows the service owner as contributor)
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            AuthorizationSchemes.Bearer,
+            orgToken
+        );
+        using var attachmentContent = new ByteArrayContent(Encoding.UTF8.GetBytes("attachment"));
+        attachmentContent.Headers.ContentType = new MediaTypeHeaderValue("application/pdf");
+        attachmentContent.Headers.ContentDisposition = new ContentDispositionHeaderValue("attachment")
+        {
+            FileName = "attachment.pdf",
+        };
+        using var attachmentResponse = await client.PostAsync(
+            $"{org}/{app}/instances/{sourceInstance.Id}/data?dataType=customElement",
+            attachmentContent
+        );
+        Assert.Equal(HttpStatusCode.Created, attachmentResponse.StatusCode);
+        var sourceAttachment = await attachmentResponse.Content.ReadFromJsonAsync<DataElement>(JsonSerializerOptions);
+        Assert.NotNull(sourceAttachment);
+        using var tagsResponse = await client.PutAsJsonAsync(
+            $"{org}/{app}/instances/{sourceInstance.Id}/data/{sourceAttachment.Id}/tags",
+            new SetTagsRequest { Tags = ["innhold"] }
+        );
+        Assert.Equal(HttpStatusCode.OK, tagsResponse.StatusCode);
+
+        await CompleteInstance(org, app, client, userToken, sourceInstance.Id);
+
+        // Copy instance
+        InstanceResponse copiedInstance = await CopyInstanceSimplified(org, app, client, userToken, sourceInstance.Id);
+        DataElement copiedAttachment = Assert.Single(copiedInstance.Data, d => d.DataType == "customElement");
+        Assert.NotEqual(sourceAttachment.Id, copiedAttachment.Id);
+
+        using var copiedTagsResponse = await client.GetAsync(
+            $"{org}/{app}/instances/{copiedInstance.Id}/data/{copiedAttachment.Id}/tags"
+        );
+        Assert.Equal(HttpStatusCode.OK, copiedTagsResponse.StatusCode);
+        var copiedTags = await copiedTagsResponse.Content.ReadFromJsonAsync<TagsList>(JsonSerializerOptions);
+        Assert.NotNull(copiedTags);
+        Assert.Equal(["innhold"], copiedTags.Tags);
+
+        TestData.DeleteInstanceAndData(org, app, sourceInstance.Id);
+        TestData.DeleteInstanceAndData(org, app, copiedInstance.Id);
+    }
+
+    [Fact]
+    public async Task CopyInstance_SimplifiedEndpoint_UpdatesAttachmentIdsInFormData()
+    {
+        var pdfMock = new Mock<IPdfGeneratorClient>(MockBehavior.Strict);
+        pdfMock
+            .Setup(p => p.GeneratePdf(It.IsAny<Uri>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Array.Empty<byte>());
+
+        string org = "tdd";
+        string app = "contributer-restriction";
+        int instanceOwnerPartyId = 501337;
+        OverrideServicesForThisTest = services =>
+        {
+            services.AddSingleton(pdfMock.Object);
+            services.AddSingleton(
+                AppFilesMutationHook.ApplicationMetadata(app => app.CopyInstanceSettings.IncludeAttachments = true)
+            );
+        };
+        HttpClient client = GetRootedClient(org, app);
+        string orgToken = TestAuthentication.GetServiceOwnerToken("405003309", org: "tdd");
+        string userToken = TestAuthentication.GetUserToken(1337, instanceOwnerPartyId);
+
+        // Create source instance
+        var (sourceInstance, _) = await InstancesControllerFixture.CreateInstanceSimplified(
+            org,
+            app,
+            instanceOwnerPartyId,
+            client,
+            userToken,
+            prefill: new() { ["melding.name"] = "Ola Olsen" }
+        );
+
+        // Add an attachment (customElement only allows the service owner as contributor)
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            AuthorizationSchemes.Bearer,
+            orgToken
+        );
+        using var attachmentContent = new ByteArrayContent(Encoding.UTF8.GetBytes("attachment"));
+        attachmentContent.Headers.ContentType = new MediaTypeHeaderValue("application/pdf");
+        attachmentContent.Headers.ContentDisposition = new ContentDispositionHeaderValue("attachment")
+        {
+            FileName = "attachment.pdf",
+        };
+        using var attachmentResponse = await client.PostAsync(
+            $"{org}/{app}/instances/{sourceInstance.Id}/data?dataType=customElement",
+            attachmentContent
+        );
+        Assert.Equal(HttpStatusCode.Created, attachmentResponse.StatusCode);
+        var sourceAttachment = await attachmentResponse.Content.ReadFromJsonAsync<DataElement>(JsonSerializerOptions);
+        Assert.NotNull(sourceAttachment);
+
+        // Reference the attachment from a list row, like a FileUpload in a repeating group
+        string formDataGuid = sourceInstance.Data.Single(d => d.DataType == "default").Id;
+        var patch = JsonPatchOperation.ParseList(
+            $$"""
+            [
+                { "op": "add", "path": "/melding/nested_list", "value": [{"key": "{{sourceAttachment.Id}}"}] }
+            ]
+            """
+        );
+        await UpdateInstanceData(org, app, client, userToken, sourceInstance.Id, formDataGuid, patch);
+
+        await CompleteInstance(org, app, client, userToken, sourceInstance.Id);
+
+        // Copy instance
+        InstanceResponse copiedInstance = await CopyInstanceSimplified(org, app, client, userToken, sourceInstance.Id);
+        DataElement copiedAttachment = Assert.Single(copiedInstance.Data, d => d.DataType == "customElement");
+        DataElement copiedFormData = Assert.Single(copiedInstance.Data, d => d.DataType == "default");
+
+        using var copiedFormDataResponse = await client.GetAsync(
+            $"{org}/{app}/instances/{copiedInstance.Id}/data/{copiedFormData.Id}"
+        );
+        Assert.Equal(HttpStatusCode.OK, copiedFormDataResponse.StatusCode);
+        var copiedSkjema = await copiedFormDataResponse.Content.ReadFromJsonAsync<Skjema>(JsonSerializerOptions);
+        Assert.NotNull(copiedSkjema?.Melding?.NestedList);
+        Nested copiedRow = Assert.Single(copiedSkjema.Melding.NestedList);
+        Assert.Equal(copiedAttachment.Id, copiedRow.Key);
+
+        TestData.DeleteInstanceAndData(org, app, sourceInstance.Id);
+        TestData.DeleteInstanceAndData(org, app, copiedInstance.Id);
+    }
+
+    private async Task<InstanceResponse> CopyInstanceSimplified(
+        string org,
+        string app,
+        HttpClient client,
+        string token,
+        string sourceInstanceId
+    )
+    {
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(AuthorizationSchemes.Bearer, token);
+        var body = $$"""
+                {
+                    "prefill": {},
+                    "instanceOwner": {
+                        "partyId": "{{sourceInstanceId.Split("/")[0]}}"
+                    },
+                    "sourceInstanceId": "{{sourceInstanceId}}"
+                }
+            """;
+        using var content = new StringContent(body, Encoding.UTF8, "application/json");
+        using var response = await client.PostAsync($"{org}/{app}/instances/create", content);
+        var responseContent = await response.Content.ReadAsStringAsync();
+        OutputHelper.WriteLine(responseContent);
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+
+        var copiedInstance = JsonSerializer.Deserialize<InstanceResponse>(responseContent, JsonSerializerOptions);
+        Assert.NotNull(copiedInstance);
+        return copiedInstance;
+    }
+
     private async Task UpdateInstanceData(
         string org,
         string app,
@@ -1245,7 +2074,7 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase, IClassFixtu
         string token,
         string instanceId,
         string dataGuid,
-        JsonPatch patch
+        List<JsonPatchOperation> patch
     )
     {
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(AuthorizationSchemes.Bearer, token);
@@ -1511,8 +2340,8 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase, IClassFixtu
             string collectionKey,
             string state,
             DateTimeOffset executionReferenceTime,
-            string? action = null,
-            string? idempotencyKey = null,
+            string? action,
+            string idempotencyKey,
             CancellationToken cancellationToken = default
         ) => throw new NotSupportedException();
     }
@@ -1539,6 +2368,12 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase, IClassFixtu
             CancellationToken cancellationToken = default
         ) => Task.FromResult<WorkflowCollectionDetailResponse?>(null);
 
+        public IAsyncEnumerable<WorkflowCollectionDetailResponse> StreamCollectionEvents(
+            string ns,
+            string key,
+            CancellationToken cancellationToken = default
+        ) => throw new NotSupportedException();
+
         public Task<IReadOnlyList<WorkflowStatusResponse>> ListWorkflows(
             string ns,
             string? collectionKey = null,
@@ -1560,9 +2395,6 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase, IClassFixtu
             CancellationToken cancellationToken = default
         ) => throw new NotSupportedException();
 
-        public Task<bool> AbandonWorkflow(string ns, Guid workflowId, CancellationToken cancellationToken = default) =>
-            throw new NotSupportedException();
-
         public Task<MailboxMintResult> MintMailbox(
             string ns,
             MailboxCreateRequest request,
@@ -1583,12 +2415,20 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase, IClassFixtu
         ) => throw new NotSupportedException();
     }
 
-    private sealed class AcceptedFailingWorkflowEngineClient(bool acquireConflict = false) : IWorkflowEngineClient
+    private sealed class AcceptedFailingWorkflowEngineClient(
+        string failedStep = "StartTask",
+        bool failsInALaterWorkflow = false,
+        Func<Guid, Task>? onEnqueue = null
+    ) : IWorkflowEngineClient
     {
         private readonly Guid _workflowId = Guid.NewGuid();
+        private readonly Guid _laterWorkflowId = Guid.NewGuid();
+        private readonly DateTimeOffset _createdAt = DateTimeOffset.UtcNow;
         private string? _collectionKey;
 
-        public Task<WorkflowEnqueueResponse.Accepted> EnqueueWorkflows(
+        private Guid FailedWorkflowId => failsInALaterWorkflow ? _laterWorkflowId : _workflowId;
+
+        public async Task<WorkflowEnqueueResponse.Accepted> EnqueueWorkflows(
             string ns,
             string idempotencyKey,
             string? collectionKey,
@@ -1597,12 +2437,15 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase, IClassFixtu
         )
         {
             _collectionKey = collectionKey;
-            return Task.FromResult(
-                new WorkflowEnqueueResponse.Accepted
-                {
-                    Workflows = [new WorkflowResult { DatabaseId = _workflowId, Namespace = ns }],
-                }
-            );
+            if (onEnqueue is not null && collectionKey is not null)
+            {
+                await onEnqueue(Guid.Parse(collectionKey));
+            }
+
+            return new WorkflowEnqueueResponse.Accepted
+            {
+                Workflows = [new WorkflowResult { DatabaseId = _workflowId, Namespace = ns }],
+            };
         }
 
         public Task<WorkflowStatusResponse?> GetWorkflow(
@@ -1625,7 +2468,7 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase, IClassFixtu
                     [
                         new CollectionHeadStatus
                         {
-                            DatabaseId = _workflowId,
+                            DatabaseId = FailedWorkflowId,
                             Status = PersistentItemStatus.Failed,
                             StepsCompleted = 0,
                             StepsTotal = 1,
@@ -1636,6 +2479,15 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase, IClassFixtu
                 }
             );
 
+        public async IAsyncEnumerable<WorkflowCollectionDetailResponse> StreamCollectionEvents(
+            string ns,
+            string key,
+            [EnumeratorCancellation] CancellationToken cancellationToken = default
+        )
+        {
+            yield return (await GetCollection(ns, key, cancellationToken))!;
+        }
+
         public Task<IReadOnlyList<WorkflowStatusResponse>> ListWorkflows(
             string ns,
             string? collectionKey = null,
@@ -1643,46 +2495,58 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase, IClassFixtu
             IReadOnlyList<PersistentItemStatus>? statuses = null,
             CancellationToken cancellationToken = default
         ) =>
-            Task.FromResult<IReadOnlyList<WorkflowStatusResponse>>([
-                new WorkflowStatusResponse
-                {
-                    DatabaseId = _workflowId,
-                    OperationId = "Process next: StartEvent_1 -> Task_1",
-                    IdempotencyKey = "accepted-failing-workflow",
-                    Namespace = ns,
-                    CollectionKey = collectionKey ?? _collectionKey,
-                    CreatedAt = DateTimeOffset.UtcNow,
-                    UpdatedAt = DateTimeOffset.UtcNow,
-                    OverallStatus = PersistentItemStatus.Failed,
-                    Steps =
+            Task.FromResult<IReadOnlyList<WorkflowStatusResponse>>(
+                failsInALaterWorkflow
+                    ?
                     [
-                        new StepStatusResponse
-                        {
-                            DatabaseId = Guid.NewGuid(),
-                            OperationId = acquireConflict ? AcquireProcessingStatus.Key : "StartTask",
-                            ProcessingOrder = 0,
-                            Command = new StepStatusResponse.CommandDetails { Type = "app" },
-                            Status = PersistentItemStatus.Failed,
-                            RetryCount = 0,
-                            ErrorHistory =
+                        CreateWorkflow(ns, collectionKey, _workflowId, _createdAt, failed: false),
+                        CreateWorkflow(ns, collectionKey, _laterWorkflowId, _createdAt.AddSeconds(1), failed: true),
+                    ]
+                    : [CreateWorkflow(ns, collectionKey, _workflowId, _createdAt, failed: true)]
+            );
+
+        private WorkflowStatusResponse CreateWorkflow(
+            string ns,
+            string? collectionKey,
+            Guid workflowId,
+            DateTimeOffset createdAt,
+            bool failed
+        ) =>
+            new WorkflowStatusResponse
+            {
+                DatabaseId = workflowId,
+                OperationId = "Process next",
+                IdempotencyKey = workflowId.ToString(),
+                Namespace = ns,
+                CollectionKey = collectionKey ?? _collectionKey,
+                CreatedAt = createdAt,
+                UpdatedAt = createdAt,
+                OverallStatus = failed ? PersistentItemStatus.Failed : PersistentItemStatus.Completed,
+                Role = WorkflowRole.Primary,
+                Steps =
+                [
+                    new StepStatusResponse
+                    {
+                        DatabaseId = Guid.NewGuid(),
+                        OperationId = failed ? failedStep : CommitProcessState.Key,
+                        ProcessingOrder = 0,
+                        Command = new StepStatusResponse.CommandDetails { Type = "app" },
+                        Status = failed ? PersistentItemStatus.Failed : PersistentItemStatus.Completed,
+                        RetryCount = 0,
+                        ErrorHistory = failed
+                            ?
                             [
                                 new ErrorEntry(
                                     DateTimeOffset.UtcNow,
-                                    acquireConflict
-                                        ? "AppCommand failed with client error Conflict: "
-                                            + "{\"workflowFailureCode\":\"acquireConcurrencyConflict\","
-                                            + "\"detail\":\"Refresh and retry.\"}"
-                                        : "Simulated workflow callback failure.",
-                                    acquireConflict
-                                        ? StatusCodes.Status409Conflict
-                                        : StatusCodes.Status500InternalServerError,
-                                    WasRetryable: !acquireConflict
+                                    "Simulated workflow callback failure.",
+                                    StatusCodes.Status500InternalServerError,
+                                    WasRetryable: true
                                 ),
-                            ],
-                        },
-                    ],
-                },
-            ]);
+                            ]
+                            : null,
+                    },
+                ],
+            };
 
         public Task<CancelWorkflowResponse> CancelWorkflow(
             string ns,
@@ -1696,9 +2560,6 @@ public class InstancesController_PostNewInstanceTests : ApiTestBase, IClassFixtu
             bool cascade = false,
             CancellationToken cancellationToken = default
         ) => throw new NotSupportedException();
-
-        public Task<bool> AbandonWorkflow(string ns, Guid workflowId, CancellationToken cancellationToken = default) =>
-            acquireConflict ? Task.FromResult(true) : throw new NotSupportedException();
 
         public Task<MailboxMintResult> MintMailbox(
             string ns,
@@ -1765,7 +2626,6 @@ public class FilenameValidatorStub : IFileValidator
         {
             ValidationIssue error = new()
             {
-                Source = ValidationIssueSources.File,
                 Code = ValidationIssueCodes.DataElementCodes.InvalidFileNameFormat,
                 Severity = ValidationIssueSeverity.Error,
                 Description = $"Invalid filename: '{filename}' has a disallowed extension '{extension}'.",

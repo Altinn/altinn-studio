@@ -8,7 +8,6 @@ using Altinn.App.Core.Internal.Registers;
 using Altinn.App.Core.Internal.WorkflowEngine.Authentication;
 using Altinn.App.Core.Models;
 using Altinn.Platform.Register.Models;
-using AltinnCore.Authentication.Utils;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Options;
 using Microsoft.Net.Http.Headers;
@@ -68,7 +67,8 @@ internal sealed class AuthenticationContext : IAuthenticationContext
             {
                 var appSettings = _appSettings.CurrentValue;
                 var generalSettings = _generalSettings.CurrentValue;
-                var token = JwtTokenUtil.GetTokenFromContext(httpContext, appSettings.RuntimeCookieName);
+                var isLocaltest = _runtimeEnvironment.IsLocaltestPlatform() && !generalSettings.IsTest;
+                var token = RequestToken.Caller(httpContext, appSettings.RuntimeCookieName, isLocaltest);
                 bool isNewLocaltestToken = false;
                 JwtSecurityToken? parsedToken = null;
                 if (!string.IsNullOrWhiteSpace(token))
@@ -83,35 +83,31 @@ internal sealed class AuthenticationContext : IAuthenticationContext
                 }
 
                 // Workflow-engine callbacks authenticate via their own scheme. Their principal carries no Altinn
-                // user/org claims, so it maps to a dedicated Authenticated.App rather than being run through the
-                // user/org token classification (which the legacy localtest parser would even throw on). The app
-                // identity comes from the running app's metadata; the targeted instance (when the callback is
-                // instance-scoped) is taken from the route, whose instance guid the callback auth handler has
-                // already validated against the token.
-                var isWorkflowCallback = string.Equals(
-                    httpContext.User?.Identity?.AuthenticationType,
-                    WorkflowCallbackAuthentication.Scheme,
-                    StringComparison.Ordinal
-                );
-
-                if (isWorkflowCallback)
+                // user/org claims, only the actor the callback acts for, so it maps to a dedicated Authenticated.App
+                // rather than being run through the user/org token classification (which the legacy localtest
+                // parser would even throw on). The app identity comes from the running app's metadata; the targeted
+                // instance (when the callback is instance-scoped) is taken from the route, whose instance guid the
+                // callback auth handler has already validated against the token.
+                if (WorkflowCallbackAuthentication.IsCallback(httpContext.User))
                 {
                     var appId =
                         ResolveAppFromRoute(httpContext)
                         ?? throw new AuthenticationContextException(
                             "Workflow-engine callback request is missing the org/app route values required to identify the app."
                         );
+                    var actor = WorkflowCallbackActorClaim.Read(httpContext.User);
                     authInfo = Authenticated.FromApp(
                         tokenStr: token,
                         parsedToken,
                         appId,
                         ResolveInstanceFromRoute(httpContext),
+                        actor,
+                        (int userId) => _profileClient.GetUserProfile(userId),
                         _appMetadata.ApplicationMetadata
                     );
                 }
                 else
                 {
-                    var isLocaltest = _runtimeEnvironment.IsLocaltestPlatform() && !generalSettings.IsTest;
                     if (isLocaltest && !isNewLocaltestToken)
                     {
                         authInfo = Authenticated.FromOldLocalTest(

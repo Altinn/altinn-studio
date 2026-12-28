@@ -10,7 +10,9 @@ public class GeneralSettingsTests
 
     public GeneralSettingsTests()
     {
-        var options = Options.Create(new GeneralSettings { HostName = "localhost.altinn.cloud" });
+        var options = Options.Create(
+            TestRuntimeConfiguration.Fill(new GeneralSettings { HostName = "localhost.altinn.cloud" })
+        );
         _settings = options.Value;
     }
 

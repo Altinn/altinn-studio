@@ -122,7 +122,7 @@ internal static class ValidationUtils
         if (string.IsNullOrWhiteSpace(request.OperationId))
             return false;
 
-        return request.Steps.Any() && request.Steps.All(IsValidStepRequest);
+        return request.Steps.Count > 0 && request.Steps.All(IsValidStepRequest);
     }
 
     /// <summary>

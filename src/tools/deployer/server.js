@@ -28,7 +28,7 @@ class FatalSyncError extends Error {
 // --- Service & environment definitions ---
 
 function envDisplayName(name) {
-  return name.replace(/^(runtime_|studio_|adminservices_|dis_core_)/, '');
+  return name.replace(/^(runtime_|studio_|adminservices_|dis_core_|dis_edge_)/, '');
 }
 
 function createEnv(name, aliases = [], ungated = false) {
@@ -52,7 +52,7 @@ function createPlane(name, envs) {
 function workflowDisplayName(workflow) {
   return workflow
     .replace(/\.ya?ml$/i, '')
-    .replace(/^deploy-(runtime|studio|admin|dis)-/, '')
+    .replace(/^deploy-(runtime|studio|admin)-/, '')
     .replace(/^deploy-/, '');
 }
 
@@ -67,7 +67,11 @@ const STUDIO_ENVS = Object.freeze([
   createEnv('prod', ['preapproved-prod']),
 ]);
 // Admin workflows name their tag jobs after the matrix tag, e.g. "Tag syncroot (test)".
-const ADMIN_ENVS = Object.freeze([createEnv('adminservices_test', ['test'], true)]);
+// test needs no approval; prod needs a reviewer.
+const ADMIN_ENVS = Object.freeze([
+  createEnv('adminservices_test', ['test'], true),
+  createEnv('adminservices_prod', ['prod']),
+]);
 // DIS Core workflows name their tag jobs after the Core environment, e.g. "Tag syncroot (at22)".
 // The at environments need no approval; yt01, tt02 and prod need a reviewer.
 const DIS_CORE_ENVS = Object.freeze(
@@ -75,9 +79,16 @@ const DIS_CORE_ENVS = Object.freeze(
     createEnv(`dis_core_${name}`, [name], name.startsWith('at')),
   ),
 );
+// DIS Edge workflows name their tag jobs the same way, with the same approvals.
+const DIS_EDGE_ENVS = Object.freeze(
+  ['at22', 'at23', 'yt01', 'tt02', 'prod'].map((name) =>
+    createEnv(`dis_edge_${name}`, [name], name.startsWith('at')),
+  ),
+);
 const PLANE_DEFINITIONS = Object.freeze([
   { name: 'runtime', envs: RUNTIME_ENVS },
   { name: 'dis-core', envs: DIS_CORE_ENVS },
+  { name: 'dis-edge', envs: DIS_EDGE_ENVS },
   { name: 'studio', envs: STUDIO_ENVS },
   { name: 'admin', envs: ADMIN_ENVS },
 ]);
@@ -99,10 +110,11 @@ const STUDIO_WORKFLOWS = [
   'deploy-studio-observability.yaml',
   'deploy-lhci-server.yaml',
   'deploy-runner-org-sync.yaml',
-  'deploy-studio-ai-agents.yaml',
+  'deploy-studio-assistant.yaml',
   'deploy-studio-external-secrets-operator.yaml',
   'deploy-studio-keyvault-secret-store.yaml',
   'deploy-studio-ssl-cert.yaml',
+  'deploy-studio-preview.yaml',
 ];
 // Deployed to Studio prod only (override-default-studio-environments: prod).
 const STUDIO_PROD_WORKFLOWS = [
@@ -123,6 +135,10 @@ const RUNTIME_SERVICE_DEFS = [
   ['deploy-runtime-grafana-manifests.yaml', RUNTIME_ENVS.slice(2)],
   ['deploy-runtime-workflow-engine-app.yaml', RUNTIME_ENVS],
   ['deploy-runtime-apps-config.yaml', RUNTIME_ENVS],
+  ['deploy-runtime-platform-proxy.yaml', RUNTIME_ENVS],
+  ['deploy-runtime-app-chart.yaml', RUNTIME_ENVS],
+  // Published once for every ring, so a person approves it at the last ring.
+  ['deploy-runtime-app-base-images.yaml', RUNTIME_ENVS.slice(5)],
 ];
 
 const SERVICES = [
@@ -137,6 +153,11 @@ const SERVICES = [
     ['runtime', RUNTIME_ENVS],
     ['dis-core', DIS_CORE_ENVS],
   ]),
+  service('deploy-runtime-pdf3-edge.yaml', [['dis-edge', DIS_EDGE_ENVS]]),
+  service('deploy-dis-core-observability.yaml', [['dis-core', DIS_CORE_ENVS]]),
+  // Their environments input names at22 only.
+  service('deploy-dis-core-legacy-pdf.yaml', [['dis-core', DIS_CORE_ENVS.slice(0, 1)]]),
+  service('deploy-dis-core-storage.yaml', [['dis-core', DIS_CORE_ENVS.slice(0, 1)]]),
   ...ADMIN_WORKFLOWS.map((workflow) => service(workflow, [['admin', ADMIN_ENVS]])),
   ...STUDIO_PROD_WORKFLOWS.map((workflow) => service(workflow, [['studio', STUDIO_ENVS.slice(2)]])),
   service('deploy-studio-syncroot.yaml', [['studio', STUDIO_ENVS]]),
@@ -185,6 +206,7 @@ function normalizeRunJobsForService(service, jobs) {
       env,
       status: job.status,
       conclusion: job.conclusion ?? null,
+      completedAt: job.completed_at ?? null,
     });
   }
   return normalized;
@@ -195,13 +217,11 @@ function getRunAttempt(run, jobs) {
   return Math.max(run.run_attempt ?? 1, ...jobs.map((job) => job.run_attempt ?? 1));
 }
 
-// Last attempt stored for the run. Runs stored before attempts were tracked count as attempt 1.
-function getStoredRunAttempt(runId) {
-  return stmts.getRunAttempt.get(runId)?.run_attempt ?? null;
-}
-
 function hasUnsyncedAttempt(run) {
-  return (run.run_attempt ?? 1) > (getStoredRunAttempt(run.id) ?? 1);
+  const stored = stmts.getRunAttempt.get(run.id);
+  const attempt = run.run_attempt ?? 1;
+  // Runs stored before attempts were tracked count as attempt 1.
+  return attempt > (stored?.run_attempt ?? 1) || (attempt === stored?.run_attempt && !!stored.needs_jobs);
 }
 
 function storeRunJobs(run, jobs, workflowOverride = null) {
@@ -211,7 +231,7 @@ function storeRunJobs(run, jobs, workflowOverride = null) {
 
   const normalizedJobs = normalizeRunJobsForService(service, jobs);
   const attempt = getRunAttempt(run, jobs);
-  const storedAttempt = getStoredRunAttempt(run.id);
+  const storedAttempt = stmts.getRunAttempt.get(run.id)?.run_attempt ?? null;
   // Jobs fetched before a re-run must not overwrite the newer attempt.
   if (storedAttempt !== null && attempt < storedAttempt) return normalizedJobs;
   // A newer (or untracked) attempt replaces all jobs stored for the run.
@@ -234,10 +254,13 @@ function storeRunJobs(run, jobs, workflowOverride = null) {
       job.conclusion,
       run.created_at,
       run.updated_at,
+      job.completedAt,
       prNumber,
     );
   }
-  stmts.setRunAttempt.run(run.id, attempt);
+  // A re-run can already be below the watermark before its matrix jobs appear.
+  const completed = run.status === 'completed' && (run.run_attempt ?? 1) === attempt;
+  stmts.setRunAttempt.run(run.id, attempt, Number(normalizedJobs.length === 0 && !completed));
   return normalizedJobs;
 }
 
@@ -440,7 +463,7 @@ async function syncWorkflowIncremental(service, stopAtRunId) {
     }
     if (newestWorkflowRunId === 0 && page === 1) newestWorkflowRunId = runs[0].id;
 
-    // Runs at or below the watermark are only re-processed when re-run since they were stored.
+    // Revisit re-runs below the watermark until their environment jobs appear or the attempt ends.
     // The rest of the page holding the watermark is scanned for these, at no extra API cost.
     const relevant = [];
     for (const run of runs) {
@@ -638,6 +661,7 @@ function buildStatus() {
       status: row.job_status,
       conclusion: row.job_conclusion,
       updatedAt: row.updated_at,
+      completedAt: row.completed_at ?? null,
       prNumber: row.pr_number ?? null,
       prUrl: row.pr_number ? `https://github.com/${REPO}/pull/${row.pr_number}` : null,
     };
@@ -652,12 +676,15 @@ function buildStatus() {
       const envs = {};
       for (const env of plane.envs) {
         const current = stmts.getCurrent.get(service.workflow, env.name) || null;
+        const newest = stmts.getNewestDeployed.get(service.workflow, env.name) || null;
         const next =
           stmts.getNext.get(service.workflow, env.name, service.workflow, env.name) || null;
         envs[env.name] = {
           name: env.name,
           displayName: env.displayName,
           current: mapDeployment(current),
+          // The newer run's deployment that the current one replaced, when the environment moved back.
+          movedBackFrom: mapDeployment(newest && newest.run_id > current.run_id ? newest : null),
           next: mapDeployment(next, true),
         };
       }

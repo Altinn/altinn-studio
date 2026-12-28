@@ -10,10 +10,12 @@ import {
   TRBFormComp,
   TRBLabel,
   TRBSummarizable,
-} from '@app/layout-contract/generated/common.generated';
-import { CompCategory, ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
+} from '../../common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { CompCategory } from '../../../types';
 
 export interface CheckboxesSummaryOverrides extends ISummaryOverridesCommon {
+  showNextButton?: boolean;
   displayType?: 'list' | 'string';
 }
 
@@ -70,4 +72,4 @@ export type TypeConfig = {
   summaryOverridesWithRef: CheckboxesSummaryOverridesWithRef;
 };
 
-// Source hash: e102ec6a0b4a1f686086cb1159ba5c790ebce9a8d217e5bd97dd7cb3a208f090
+// Source hash: 62bdb94c702e41336d111015001d8e15158ba3887e9a77db86364c781e26a23d

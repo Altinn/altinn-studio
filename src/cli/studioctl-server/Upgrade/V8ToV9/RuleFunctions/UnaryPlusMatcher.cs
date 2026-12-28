@@ -1,0 +1,55 @@
+using Acornima.Ast;
+
+namespace Altinn.Studio.Cli.Upgrade.V8ToV9.RuleFunctions;
+
+/// <summary>
+/// Matches unary operators like + (numeric coercion) and ! (logical negation)
+/// </summary>
+internal static class UnaryPlusMatcher
+{
+    internal static object? Match(UnaryExpression unaryExpr, ConversionContext context)
+    {
+        var op = unaryExpr.Operator.ToString();
+
+        // Handle logical negation (!)
+        if (op == "!" || op == "LogicalNot")
+        {
+            var argument = context.ConvertBoolean(unaryExpr.Argument);
+            return argument == null ? null : new object[] { "not", argument };
+        }
+
+        // Handle unary minus for negative numbers
+        if (op == "-" || op == "UnaryMinus" || op == "UnaryNegation")
+        {
+            var argument = context.ConvertExpression(unaryExpr.Argument);
+            if (argument == null)
+            {
+                return context.Reject(ConditionalExpressionIssue.NegationArgument);
+            }
+
+            // If the argument is a number, negate it
+            if (argument is int i)
+                return -i;
+            if (argument is long l)
+                return -l;
+            if (argument is double d)
+                return -d;
+            if (argument is float f)
+                return -f;
+
+            if (context.GetValueType(unaryExpr.Argument) == "number")
+                return new object[] { "minus", 0, argument };
+
+            return context.Reject(ConditionalExpressionIssue.NegationType);
+        }
+
+        // Numeric coercion must remain numeric. Returning the input unchanged loses
+        // the distinction between +"01" and "01" during equality comparisons.
+        if (context.GetValueType(unaryExpr.Argument) != "number")
+        {
+            return context.Reject(ConditionalExpressionIssue.NumericCoercion);
+        }
+        var positiveArgument = context.ConvertExpression(unaryExpr.Argument);
+        return positiveArgument == null ? null : new object[] { "plus", positiveArgument, 0 };
+    }
+}

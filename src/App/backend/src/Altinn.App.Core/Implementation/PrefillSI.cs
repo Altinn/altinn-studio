@@ -106,9 +106,7 @@ internal sealed class PrefillSI : IPrefill
         };
         if (party == null)
         {
-            string errorMessage = $"Could find party for partyId: {partyId}";
-            _logger.LogError(errorMessage);
-            throw new Exception(errorMessage);
+            throw new Exception($"Could not find party for partyId: {partyId}");
         }
 
         // Prefill from user profile
@@ -122,21 +120,17 @@ internal sealed class PrefillSI : IPrefill
 
             if (userProfileDict.Count > 0)
             {
-                UserProfile? userProfile = null;
-                switch (currentAuth)
+                UserProfile? userProfile = currentAuth switch
                 {
-                    case Authenticated.User user:
-                    {
-                        var details = await user.LoadDetails(validateSelectedParty: false);
-                        userProfile = details.Profile;
-                        break;
-                    }
-                }
+                    Authenticated.User user => (await user.LoadDetails(validateSelectedParty: false)).Profile,
+                    Authenticated.App { OnBehalfOf: InitiatingClient.User user } => await user.LookupProfile(),
+                    _ => null,
+                };
 
                 if (userProfile != null)
                 {
                     JObject userProfileJsonObject = JObject.FromObject(userProfile);
-                    _logger.LogInformation($"Started prefill from {_userProfileKey}");
+                    _logger.LogInformation("Started prefill from the user profile");
                     LoopThroughDictionaryAndAssignValuesToDataModel(
                         SwapKeyValuesForPrefill(userProfileDict),
                         userProfileJsonObject,
@@ -145,8 +139,7 @@ internal sealed class PrefillSI : IPrefill
                 }
                 else
                 {
-                    string errorMessage = $"Could not  prefill from {_userProfileKey}, user profile is not defined.";
-                    _logger.LogError(errorMessage);
+                    _logger.LogWarning("Could not prefill from the user profile, user profile is not defined");
                 }
             }
         }
@@ -165,7 +158,7 @@ internal sealed class PrefillSI : IPrefill
                 if (org != null)
                 {
                     JObject orgJsonObject = JObject.FromObject(org);
-                    _logger.LogInformation($"Started prefill from {_erKey}");
+                    _logger.LogInformation("Started prefill from ER");
                     LoopThroughDictionaryAndAssignValuesToDataModel(
                         SwapKeyValuesForPrefill(enhetsregisterPrefill),
                         orgJsonObject,
@@ -174,8 +167,7 @@ internal sealed class PrefillSI : IPrefill
                 }
                 else
                 {
-                    string errorMessage = $"Could not  prefill from {_erKey}, organization is not defined.";
-                    _logger.LogError(errorMessage);
+                    _logger.LogWarning("Could not prefill from ER, organization is not defined");
                 }
             }
         }
@@ -194,7 +186,7 @@ internal sealed class PrefillSI : IPrefill
                 if (person != null)
                 {
                     JObject personJsonObject = JObject.FromObject(person);
-                    _logger.LogInformation($"Started prefill from {_dsfKey}");
+                    _logger.LogInformation("Started prefill from DSF");
                     LoopThroughDictionaryAndAssignValuesToDataModel(
                         SwapKeyValuesForPrefill(folkeregisterPrefill),
                         personJsonObject,
@@ -203,8 +195,7 @@ internal sealed class PrefillSI : IPrefill
                 }
                 else
                 {
-                    string errorMessage = $"Could not  prefill from {_dsfKey}, person is not defined.";
-                    _logger.LogError(errorMessage);
+                    _logger.LogWarning("Could not prefill from DSF, person is not defined");
                 }
             }
         }
@@ -233,10 +224,9 @@ internal sealed class PrefillSI : IPrefill
         {
             if (!continueOnError)
             {
-                string errorMessage =
-                    $"Could not prefill the field {string.Join(".", keys)}, property {key} is not defined in the data model";
-                _logger.LogError(errorMessage);
-                throw new Exception(errorMessage);
+                throw new Exception(
+                    $"Could not prefill the field {string.Join(".", keys)}, property {key} is not defined in the data model"
+                );
             }
         }
         else

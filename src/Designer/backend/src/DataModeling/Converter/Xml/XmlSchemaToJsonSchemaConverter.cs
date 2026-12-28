@@ -387,7 +387,7 @@ public class XmlSchemaToJsonSchemaConverter : IXmlSchemaToJsonSchemaConverter
             case XmlSchemaFractionDigitsFacet:
                 if (!string.IsNullOrWhiteSpace(facet.Value) && uint.TryParse(facet.Value, out uiLength))
                 {
-                    builder.MultipleOf(1m / (decimal)Math.Pow(10, uiLength));
+                    builder.MultipleOf(OneInPowerOfTen(uiLength));
                 }
 
                 break;
@@ -1394,6 +1394,19 @@ public class XmlSchemaToJsonSchemaConverter : IXmlSchemaToJsonSchemaConverter
         format = null;
         xsdType = null;
         return true;
+    }
+
+    // 10^-digits, computed in decimal, which holds it exactly. A double holds few powers of ten exactly, and converting
+    // one to decimal gives its binary value from .NET 11. More digits than decimal has overflow, as they always did.
+    private static decimal OneInPowerOfTen(uint digits)
+    {
+        decimal power = 1m;
+        for (uint i = 0; i < digits; i++)
+        {
+            power *= 10;
+        }
+
+        return 1m / power;
     }
 
     private static bool TryParseDecimal(string facetValue, out decimal dLength)

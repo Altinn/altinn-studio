@@ -41,7 +41,6 @@ type maskinportenClientRequest struct {
 	Name           string
 	Namespace      string
 	AppId          string
-	AppLabel       string
 	Kind           requestKind
 }
 
@@ -49,7 +48,7 @@ func (r *MaskinportenClientReconciler) mapRequest(
 	ctx context.Context,
 	req ctrl.Request,
 ) (*maskinportenClientRequest, error) {
-	_, span := r.runtime.Tracer().Start(ctx, "Reconcile.mapRequest")
+	_, span := r.runtime.Tracer().Start(ctx, "maskinporten.mapRequest")
 	defer span.End()
 
 	parsed, err := resourcename.ParseMaskinportenClientName(req.Name)
@@ -72,6 +71,5 @@ func (r *MaskinportenClientReconciler) mapRequest(
 		Name:           req.Name,
 		Namespace:      req.Namespace,
 		AppId:          parsed.AppId,
-		AppLabel:       fmt.Sprintf("%s-%s-deployment", opCtx.ServiceOwner.Id, parsed.AppId),
 	}, nil
 }

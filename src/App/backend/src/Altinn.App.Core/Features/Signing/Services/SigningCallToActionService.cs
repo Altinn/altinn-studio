@@ -47,6 +47,7 @@ internal sealed class SigningCallToActionService(
         Party signingParty,
         Party serviceOwnerParty,
         List<AltinnEnvironmentConfig>? correspondenceResources,
+        Guid idempotentKey,
         CancellationToken cancellationToken
     )
     {
@@ -80,11 +81,7 @@ internal sealed class SigningCallToActionService(
             }
             catch (Exception e)
             {
-                _logger.LogWarning(
-                    e,
-                    "Unable to fetch profile for user with SSN, falling back to default values: {Exception}",
-                    e.Message
-                );
+                _logger.LogWarning(e, "Unable to fetch profile for user with SSN, falling back to default values");
             }
         }
         string recipientLanguage = recipientProfile?.ProfileSettingPreference.Language ?? LanguageConst.Nb;
@@ -113,13 +110,14 @@ internal sealed class SigningCallToActionService(
                 .WithRecipient(recipient)
                 .WithContent(correspondenceContent)
                 .WithNotificationIfConfigured(SigningNotificationHelper.CreateNotification(contentWrapper))
+                .WithIdempotentKey(idempotentKey)
                 .Build(),
             CorrespondenceAuthenticationMethod.Default()
         );
 
         SendCorrespondenceResponse response = await _correspondenceClient.Send(request, cancellationToken);
         var correspondenceId = response?.Correspondences[0]?.CorrespondenceId ?? Guid.Empty;
-        _logger.LogInformation("Correspondence request sent. CorrespondenceId: {CorrespondenceId}", correspondenceId);
+        _logger.LogInformation("Correspondence {altinn.correspondence.id} sent", correspondenceId);
         return response;
     }
 
@@ -204,8 +202,7 @@ internal sealed class SigningCallToActionService(
         {
             _logger.LogWarning(
                 e,
-                "Unable to fetch custom message correspondence message content, falling back to default values: {Exception}",
-                e.Message
+                "Unable to fetch custom message correspondence message content, falling back to default values"
             );
         }
 

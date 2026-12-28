@@ -7,8 +7,9 @@ import {
   TRBFormComp,
   TRBLabel,
   TRBSummarizable,
-} from '@app/layout-contract/generated/common.generated';
-import { CompCategory, ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
+} from '../../common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { CompCategory } from '../../../types';
 
 export interface CompDatepickerExternal
   extends ComponentBase, FormComponentProps, LabeledComponentProps {
@@ -39,9 +40,13 @@ export interface CompDatepickerExternal
   format?: string;
 }
 
+export interface DatepickerSummaryOverrides extends ISummaryOverridesCommon {
+  showNextButton?: boolean;
+}
+
 export type DatepickerSummaryOverridesWithRef =
-  | ({ componentId: string } & ISummaryOverridesCommon)
-  | ({ componentType: 'Datepicker' } & ISummaryOverridesCommon);
+  | ({ componentId: string } & DatepickerSummaryOverrides)
+  | ({ componentType: 'Datepicker' } & DatepickerSummaryOverrides);
 
 export const componentConfig = {
   category: CompCategory.Form,
@@ -67,8 +72,8 @@ export type TypeConfig = {
   category: typeof componentConfig.category;
   availability: typeof componentConfig.availability;
   layout: CompDatepickerExternal;
-  summaryOverrides: ISummaryOverridesCommon;
+  summaryOverrides: DatepickerSummaryOverrides;
   summaryOverridesWithRef: DatepickerSummaryOverridesWithRef;
 };
 
-// Source hash: 1ab7410d2919d34f40dc4031ca09af7cddd54d115f8ab74f4a4c5a2ea4d8b9c7
+// Source hash: 29e6ce66f5e50a6a8e83e9a61aa4d018c9cdd1c306ac5a2130a40376cb7d8764

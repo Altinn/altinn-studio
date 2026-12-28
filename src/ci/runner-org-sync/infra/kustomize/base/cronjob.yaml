@@ -81,14 +81,20 @@ spec:
                   value: "keda-gitea-pat"
                 - name: RUNNER_ORG_SYNC_KEDA_PAT_SECRET_KEY
                   value: "token"
+                - name: POD_UID
+                  valueFrom:
+                    fieldRef:
+                      apiVersion: v1
+                      fieldPath: metadata.uid
+                # The router sets deployment.environment.name, and adds the pod's metadata from its UID.
+                - name: OTEL_RESOURCE_ATTRIBUTES
+                  value: "k8s.pod.uid=$(POD_UID)"
                 - name: OTEL_SERVICE_NAME
                   value: "runner-org-sync"
                 - name: OTEL_EXPORTER_OTLP_ENDPOINT
                   value: "http://otel-router.observability.svc.cluster.local:4317"
-                - name: OTEL_EXPORTER_OTLP_PROTOCOL
-                  value: "grpc"
-                - name: OTEL_RESOURCE_ATTRIBUTES
-                  value: "service.namespace=studio-runners,deployment.environment=${ENVIRONMENT}"
+                - name: OTEL_METRIC_EXPORT_INTERVAL
+                  value: "15000"
               resources:
                 requests:
                   cpu: 50m

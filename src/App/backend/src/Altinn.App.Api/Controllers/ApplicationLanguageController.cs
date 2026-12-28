@@ -9,7 +9,7 @@ namespace Altinn.App.Api.Controllers;
 /// Represents the Application language API giving access to the different languages supported by the application.
 /// </summary>
 [Route("{org}/{app}/api/v1/applicationlanguages")]
-public class ApplicationLanguageController : ControllerBase
+internal class ApplicationLanguageController : ControllerBase
 {
     private readonly IApplicationLanguage _applicationLanguage;
     private readonly ILogger _logger;
@@ -41,9 +41,9 @@ public class ApplicationLanguageController : ControllerBase
         {
             return await _applicationLanguage.GetApplicationLanguages();
         }
-        catch (DirectoryNotFoundException)
+        catch (DirectoryNotFoundException e)
         {
-            _logger.LogWarning("Something went wrong while trying to fetch the application language");
+            _logger.LogWarning(e, "Something went wrong while trying to fetch the application language");
             return NotFound();
         }
     }

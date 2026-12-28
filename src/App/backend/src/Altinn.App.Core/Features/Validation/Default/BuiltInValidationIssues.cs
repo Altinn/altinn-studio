@@ -167,7 +167,7 @@ internal static class BuiltInValidationIssues
     public static ValidationIssue TooManyDataElements(int maxCount, string dataType) =>
         TooManyDataElementsDefinition.Create(
             dataElementId: null,
-            field: dataType,
+            field: null,
             [maxCount.ToString(CultureInfo.InvariantCulture), dataType]
         );
 
@@ -191,7 +191,7 @@ internal static class BuiltInValidationIssues
     public static ValidationIssue TooFewDataElements(int minCount, string dataType) =>
         TooFewDataElementsDefinition.Create(
             dataElementId: null,
-            field: dataType,
+            field: null,
             [minCount.ToString(CultureInfo.InvariantCulture), dataType]
         );
 
@@ -259,6 +259,28 @@ internal static class BuiltInValidationIssues
             [dataElementId, filename ?? "", dataType ?? ""]
         );
 
+    // Payment
+
+    public static readonly ValidationIssueDefinition PaymentNotCompletedDefinition = new()
+    {
+        Code = "PaymentNotCompleted",
+        Severity = ValidationIssueSeverity.Error,
+        Description =
+            "The payment task does not have exactly one payment record that is paid or, for a free order, skipped.",
+        TextResource = new()
+        {
+            Key = "validation_errors.payment_not_completed",
+            Texts = new LocalizedText(
+                nb: "Betalingen er ikke fullført.",
+                nn: "Betalinga er ikkje fullført.",
+                en: "The payment is not complete."
+            ),
+        },
+    };
+
+    public static ValidationIssue PaymentNotCompleted() =>
+        PaymentNotCompletedDefinition.Create(dataElementId: null, field: null, []);
+
     // Data model
 
     public static readonly ValidationIssueDefinition RequiredDefinition = new()
@@ -311,20 +333,24 @@ internal static class BuiltInValidationIssues
         {
             Key = "validation_errors.xsd",
             Texts = new LocalizedText(
-                nb: "Et felt bryter reglene satt av XSD. Melding: {message}",
-                nn: "Eit felt bryt reglane sette av XSD. Melding: {message}",
-                en: "A field is in violation of the rules set by the XSD schema. Message: {message}"
+                nb: "Feltet {path} bryter reglene satt av XSD. Melding: {message}",
+                nn: "Feltet {path} bryt reglane sette av XSD. Melding: {message}",
+                en: "The field {path} is in violation of the rules set by the XSD schema. Message: {message}"
             ),
             Variables =
             [
                 CustomTextParameter("schema", "Id of the data type whose schema was violated."),
                 CustomTextParameter("message", "The message from the XML schema validation."),
+                CustomTextParameter(
+                    "path",
+                    "XML path of the invalid field, such as /Skjema/melding/gruppe[2]/felt. / when the field is unknown, such as for malformed XML."
+                ),
             ],
         },
     };
 
-    public static ValidationIssue XsdValidation(string dataElementId, string schema, string message) =>
-        XsdValidationDefinition.Create(dataElementId, field: null, [schema, message]);
+    public static ValidationIssue XsdValidation(string dataElementId, string schema, string message, string? path) =>
+        XsdValidationDefinition.Create(dataElementId, field: null, [schema, message, path ?? "/"]);
 
     // Last, because static fields are initialized in the order they appear in the file
 
@@ -339,6 +365,7 @@ internal static class BuiltInValidationIssues
         TooFewDataElementsDefinition,
         MissingSignaturesDefinition,
         InvalidSignatureHashDefinition,
+        PaymentNotCompletedDefinition,
         RequiredDefinition,
         XsdValidationDefinition,
     ];

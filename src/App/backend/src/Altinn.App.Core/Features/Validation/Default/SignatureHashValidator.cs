@@ -1,5 +1,5 @@
 using System.Diagnostics;
-using System.Security.Cryptography;
+using Altinn.App.Core.Features.Signing.Helpers;
 using Altinn.App.Core.Features.Signing.Models;
 using Altinn.App.Core.Features.Signing.Services;
 using Altinn.App.Core.Internal.App;
@@ -95,7 +95,12 @@ internal sealed class SignatureHashValidator(
             }
         }
 
-        logger.LogInformation("All signature hashes are valid for instance {InstanceId}", instance.Id);
+        var (instanceOwnerPartyId, instanceGuid) = InstanceLogIds.Of(instance);
+        logger.LogInformation(
+            "All signature hashes are valid for instance {altinn.instance.owner.party.id}/{altinn.instance.guid}",
+            instanceOwnerPartyId,
+            instanceGuid
+        );
 
         return [];
     }
@@ -119,16 +124,15 @@ internal sealed class SignatureHashValidator(
             cancellationToken: cancellationToken
         );
 
-        string sha256Hash = await GenerateSha256Hash(dataStream);
+        string sha256Hash = await SignatureHashHelper.ComputeHash(dataStream);
 
         if (sha256Hash != dataElementSignature.Sha256Hash)
         {
-            logger.LogError(
-                "Found an invalid signature for data element {DataElementId} on instance {InstanceId}. Expected hash {ExpectedHash}, calculated hash {CalculatedHash}",
+            logger.LogWarning(
+                "Found an invalid signature for data element {altinn.data.guid} on instance {altinn.instance.owner.party.id}/{altinn.instance.guid}",
                 dataElementSignature.DataElementId,
-                instance.Id,
-                dataElementSignature.Sha256Hash,
-                sha256Hash
+                instanceIdentifier.InstanceOwnerPartyId,
+                instanceIdentifier.InstanceGuid
             );
 
             var dataElement = instance.Data.Find(element => element.Id == dataElementSignature.DataElementId);
@@ -160,24 +164,5 @@ internal sealed class SignatureHashValidator(
         }
 
         return !string.IsNullOrEmpty(dataType.ActionRequiredToRead);
-    }
-
-    private static async Task<string> GenerateSha256Hash(Stream stream)
-    {
-        using var sha256 = SHA256.Create();
-        byte[] digest = await sha256.ComputeHashAsync(stream);
-        return FormatShaDigest(digest);
-    }
-
-    /// <summary>
-    /// Formats a SHA digest with common best practice:<br/>
-    /// Lowercase hexadecimal representation without delimiters
-    /// </summary>
-    /// <param name="digest">The hash code (digest) to format</param>
-    /// <returns>String representation of the digest</returns>
-    /// <remarks>This mirrors how the altinn-storage formats the Sha digest when creating the signature document, and it must stay in sync.</remarks>
-    private static string FormatShaDigest(byte[] digest)
-    {
-        return Convert.ToHexString(digest).ToLowerInvariant();
     }
 }

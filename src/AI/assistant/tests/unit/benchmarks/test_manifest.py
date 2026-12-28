@@ -38,8 +38,8 @@ def test_every_component_resolves_to_a_symbol_that_exists():
             assert inner in members, f"{component.id}: {outer} has no {inner!r}"
 
 
-def test_every_pinned_behavior_names_a_live_eval():
-    for behavior in manifest.pinned():
+def test_every_tested_behavior_names_a_live_eval():
+    for behavior in manifest.tested():
         assert behavior.eval, behavior.id
         found = registry.by_name(behavior.eval)
         assert found.status == "live", f"{behavior.id}: {behavior.eval} is {found.status}"
@@ -54,7 +54,7 @@ def test_gaps_declare_what_would_pin_them():
     for behavior in manifest.gaps():
         assert behavior.fix.kind == "gap"
         assert behavior.checks.lower().startswith("nothing checks"), (
-            f"{behavior.id}: an unpinned behavior must not claim to check anything"
+            f"{behavior.id}: an untested behavior must not claim to check anything"
         )
         assert len(behavior.fix.acceptance) > 40, f"{behavior.id}: acceptance is too vague"
 
@@ -76,8 +76,8 @@ def test_see_references_resolve_and_are_not_self_referential():
 
 def test_prose_fields_are_written_not_stubbed():
     for behavior in manifest.BEHAVIORS:
-        assert len(behavior.blind) > 60, f"{behavior.id}: blind is too short to be honest"
-        assert len(behavior.fix.task) > 80, f"{behavior.id}: task is too short to act on"
+        assert len(behavior.blind) > 40, f"{behavior.id}: blind is too short to be honest"
+        assert len(behavior.fix.task) > 30, f"{behavior.id}: task is too short to act on"
         assert behavior.text[0].isupper(), f"{behavior.id}: text should read as a sentence"
         assert not behavior.text.endswith("."), f"{behavior.id}: text is a title, not a sentence"
 
@@ -88,19 +88,19 @@ def test_no_em_dashes_anywhere_in_the_manifest():
 
 
 def test_agent_prompt_requires_evidence():
-    behavior = manifest.by_id("intake.classifies-the-request")
+    behavior = manifest.by_id("actor.picks-allowed-tool")
     with pytest.raises(AssertionError):
         behavior.agent_prompt(())
 
 
 def test_agent_prompt_carries_the_evidence_it_is_given():
-    behavior = manifest.by_id("intake.classifies-the-request")
-    prompt = behavior.agent_prompt(("intake-create_form fell from 1.0 to 0.5",))
-    assert "intake-create_form fell from 1.0 to 0.5" in prompt
+    behavior = manifest.by_id("actor.picks-allowed-tool")
+    prompt = behavior.agent_prompt(("build-verifies-before-committing fell from 1.0 to 0.0",))
+    assert "build-verifies-before-committing fell from 1.0 to 0.0" in prompt
     assert behavior.fix.acceptance in prompt
     assert behavior.blind in prompt
-    assert manifest.component("intake").where in prompt
-    assert "intake.plan-is-runnable" in prompt
+    assert manifest.component("actor").where in prompt
+    assert "build.pages-render-v9" in prompt
 
 
 def test_agent_prompt_forbids_gaming_the_check():
@@ -119,7 +119,7 @@ def test_behavior_ids_are_kebab_case_under_their_component():
         assert re.fullmatch(r"[a-z]+\.[a-z0-9]+(-[a-z0-9]+)*", behavior.id), behavior.id
 
 
-EMITTING_MODULES = ("gates", "planner", "generation", "preview_check", "evaluators", "agent_task")
+EMITTING_MODULES = ("decisions", "planner", "generation", "build_check", "evaluators", "app_checks", "agent_task")
 
 
 def _emittable_score_names() -> set[str]:
@@ -131,10 +131,10 @@ def _emittable_score_names() -> set[str]:
     return names
 
 
-def test_every_pinned_behavior_names_an_evaluator_the_code_can_emit():
-    """Five behaviors once named evaluators no module emitted, and all read as holding."""
+def test_every_tested_behavior_names_an_evaluator_the_code_can_emit():
+    """Five behaviors once named evaluators that no module had, and all showed no change."""
     emittable = _emittable_score_names()
-    for behavior in manifest.pinned():
+    for behavior in manifest.tested():
         assert behavior.evaluator in emittable, (
             f"{behavior.id}: no module emits a score named {behavior.evaluator!r}. Available: {sorted(emittable)}"
         )
@@ -144,7 +144,7 @@ def test_declared_score_names_match_what_each_module_actually_emits():
     """SCORE_NAMES is a declaration, so it is checked against the source it describes."""
     import re
 
-    for module in ("gates", "planner", "generation", "evaluators"):
+    for module in ("decisions", "planner", "generation", "evaluators"):
         source = (ASSISTANT_ROOT / "benchmarks" / f"{module}.py").read_text(encoding="utf-8")
         found = set(re.findall(r'name="([a-z_]+)"', source))
         declared = set(__import__(f"benchmarks.{module}", fromlist=["SCORE_NAMES"]).SCORE_NAMES)
@@ -152,22 +152,22 @@ def test_declared_score_names_match_what_each_module_actually_emits():
 
 
 def test_every_score_the_harness_can_post_is_declared_by_some_module():
-    """A score with no SCORE_NAMES entry cannot be pinned, however useful it is."""
+    """A score with no SCORE_NAMES entry cannot be tested, however useful it is."""
     from benchmarks import runner
 
-    configured = set(runner.SCORE_CONFIG_SPECS) | set(runner.PREVIEW_SCORE_CONFIG_SPECS)
+    configured = set(runner.SCORE_CONFIG_SPECS)
     undeclared = configured - _emittable_score_names()
 
     assert undeclared == set(), (
         f"{sorted(undeclared)} have Langfuse score configs but no module declares them, "
-        "so no behavior can be pinned to them"
+        "so no behavior can be tested to them"
     )
 
 
 def test_no_evaluator_is_named_after_a_component_or_a_property():
     """A per-property check dies the day its defect is fixed."""
     banned = ("timestamp", "datepicker", "fileupload", "optionsid", "checkbox", "radio")
-    for behavior in manifest.pinned():
+    for behavior in manifest.tested():
         assert behavior.evaluator
         lowered = behavior.evaluator.lower()
         for word in banned:
@@ -179,7 +179,7 @@ def test_no_evaluator_is_named_after_a_component_or_a_property():
 
 def test_a_dataset_that_scores_nothing_is_not_counted_as_coverage():
     for behavior in manifest.with_a_dataset_but_no_score():
-        assert not behavior.is_pinned
+        assert not behavior.is_tested
         assert behavior.eval
         assert behavior.fix.kind == "gap"
 

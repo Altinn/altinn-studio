@@ -17,35 +17,25 @@ public class FrontendFeaturesTest
         var frontendFeatures = new FrontendFeatures(
             Configuration(
                 ("FeatureManagement:AddInstanceIdentifierToLayoutRequests", "true"),
-                ("FeatureManagement:SimpleTableEnabled", "false")
+                ("FeatureManagement:OtherFeature", "false")
             )
         );
 
         Assert.Equal(
-            new Dictionary<string, bool>
-            {
-                ["addInstanceIdentifierToLayoutRequests"] = true,
-                ["simpleTableEnabled"] = false,
-            },
+            new Dictionary<string, bool> { ["addInstanceIdentifierToLayoutRequests"] = true, ["otherFeature"] = false },
             frontendFeatures.GetDictionary()
         );
     }
 
     [Fact]
-    public async Task An_implementation_that_only_provides_the_dictionary_gets_the_rest_from_the_interface()
+    public void An_implementation_that_only_provides_the_dictionary_gets_the_rest_from_the_interface()
     {
         IFrontendFeatures frontendFeatures = new DictionaryOnlyFeatures(
             new Dictionary<string, bool> { ["addInstanceIdentifierToLayoutRequests"] = true }
         );
 
         Assert.True(frontendFeatures.IsEnabled(FeatureFlags.AddInstanceIdentifierToLayoutRequests));
-        Assert.False(frontendFeatures.IsEnabled(FeatureFlags.SimpleTableEnabled));
-#pragma warning disable CS0618 // The obsolete method must keep working
-        var copy = await frontendFeatures.GetFrontendFeatures();
-#pragma warning restore CS0618
-        Assert.Equal(frontendFeatures.GetDictionary(), copy);
-        copy["addInstanceIdentifierToLayoutRequests"] = false;
-        Assert.True(frontendFeatures.IsEnabled(FeatureFlags.AddInstanceIdentifierToLayoutRequests));
+        Assert.False(frontendFeatures.IsEnabled("OtherFeature"));
     }
 
     private sealed class DictionaryOnlyFeatures(Dictionary<string, bool> flags) : IFrontendFeatures
@@ -61,7 +51,7 @@ public class FrontendFeaturesTest
         );
 
         Assert.True(frontendFeatures.IsEnabled(FeatureFlags.AddInstanceIdentifierToLayoutRequests));
-        Assert.False(frontendFeatures.IsEnabled(FeatureFlags.SimpleTableEnabled));
+        Assert.False(frontendFeatures.IsEnabled("OtherFeature"));
     }
 
     [Fact]
@@ -76,22 +66,22 @@ public class FrontendFeaturesTest
     public void A_flag_that_is_not_a_boolean_is_rejected()
     {
         var exception = Assert.Throws<ApplicationConfigException>(() =>
-            new FrontendFeatures(Configuration(("FeatureManagement:SimpleTableEnabled:EnabledFor:0:Name", "AlwaysOn")))
+            new FrontendFeatures(Configuration(("FeatureManagement:OtherFeature:EnabledFor:0:Name", "AlwaysOn")))
         );
 
-        Assert.Contains("FeatureManagement:SimpleTableEnabled", exception.Message);
+        Assert.Contains("FeatureManagement:OtherFeature", exception.Message);
     }
 
     [Fact]
     public void The_flags_follow_the_configuration_when_it_reloads()
     {
-        var configuration = Configuration(("FeatureManagement:SimpleTableEnabled", "false"));
+        var configuration = Configuration(("FeatureManagement:OtherFeature", "false"));
         var frontendFeatures = new FrontendFeatures(configuration);
-        Assert.False(frontendFeatures.IsEnabled(FeatureFlags.SimpleTableEnabled));
+        Assert.False(frontendFeatures.IsEnabled("OtherFeature"));
 
-        configuration["FeatureManagement:SimpleTableEnabled"] = "true";
+        configuration["FeatureManagement:OtherFeature"] = "true";
         configuration.Reload();
 
-        Assert.True(frontendFeatures.IsEnabled(FeatureFlags.SimpleTableEnabled));
+        Assert.True(frontendFeatures.IsEnabled("OtherFeature"));
     }
 }

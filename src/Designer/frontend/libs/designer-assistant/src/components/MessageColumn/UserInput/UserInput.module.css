@@ -1,0 +1,64 @@
+.inputContainer {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0 var(--ds-size-4) var(--ds-size-3);
+  background-color: var(--ds-color-neutral-background-default);
+}
+
+/* In a low window, a fixed input field would leave no room for the messages. */
+@media (min-height: 30rem) {
+  .inputContainer {
+    position: sticky;
+    bottom: 0;
+  }
+}
+
+.inputContent {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-size-3);
+  max-width: var(--message-column-content-max-width);
+  margin-inline: auto;
+}
+
+.textareaContainer textarea {
+  --textarea-frame: calc(2 * var(--dsc-input-padding-block) + 2 * var(--dsc-input-border-width));
+  min-height: calc(2lh + var(--textarea-frame));
+  max-height: min(calc(10lh + var(--textarea-frame)), 30vh);
+  resize: none;
+}
+
+.actionsRow {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--ds-size-3);
+}
+
+.actionsRowLeft {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-size-3);
+}
+
+.hiddenFileInput {
+  display: none;
+}
+
+.privacyNotice {
+  color: var(--ds-color-neutral-text-subtle);
+}
+
+.privacyNoticeLink {
+  color: inherit;
+  text-decoration-line: none;
+}
+
+.privacyNoticeLink:hover {
+  text-decoration-line: underline;
+}
+
+.privacyNoticeLink svg {
+  width: 1em;
+  height: 1em;
+}

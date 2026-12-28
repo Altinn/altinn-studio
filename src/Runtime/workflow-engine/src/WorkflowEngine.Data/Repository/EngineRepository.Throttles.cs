@@ -304,7 +304,7 @@ internal sealed partial class EngineRepository
     /// Hoisted for <c>QueryPlanTests</c>.
     /// </summary>
     internal const string ParkCandidatesSql = $"""
-        SELECT w.id, s.retry_strategy_json, s.last_deferred_at, s.created_at, prev.updated_at
+        SELECT w.id, s.retry_strategy_json, s.last_deferred_at, s.created_at, prev.updated_at, w.resumed_at
         FROM engine.workflows w
         JOIN LATERAL (
             {CurrentStepLateral}
@@ -356,6 +356,7 @@ internal sealed partial class EngineRepository
             var previousStepUpdatedAt = reader.IsDBNull(4)
                 ? (DateTimeOffset?)null
                 : reader.GetFieldValue<DateTimeOffset>(4);
+            var resumedAt = reader.IsDBNull(5) ? (DateTimeOffset?)null : reader.GetFieldValue<DateTimeOffset>(5);
 #pragma warning restore CA1849, S6966
 
             var retryStrategy = retryStrategyJson is null
@@ -368,7 +369,8 @@ internal sealed partial class EngineRepository
                     retryStrategy,
                     lastDeferredAt,
                     stepCreatedAt,
-                    previousStepUpdatedAt
+                    previousStepUpdatedAt,
+                    resumedAt
                 )
             );
         }

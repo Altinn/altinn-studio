@@ -24,8 +24,7 @@ public class SlackClient(HttpClient httpClient) : ISlackClient
         );
 
         using var request = new HttpRequestMessage(HttpMethod.Post, webhookUrl) { Content = payloadContent };
-        request.MarkSecretUrlPath();
-        using var response = await httpClient.SendAsync(request, cancellationToken);
+        using var response = await httpClient.SendWithSecretUrlPathAsync(request, cancellationToken);
         response.EnsureSuccessStatusCode();
     }
 }

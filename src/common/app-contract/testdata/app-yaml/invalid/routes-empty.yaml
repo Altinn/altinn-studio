@@ -1,0 +1,5 @@
+# expect: /spec/routes/paths 5:11-5:13 MissingField name=paths
+apiVersion: altinn.studio/v1
+kind: App
+spec:
+  routes: {}

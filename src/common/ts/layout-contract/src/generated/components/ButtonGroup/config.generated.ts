@@ -1,9 +1,5 @@
-import {
-  ComponentBase,
-  LabeledComponentProps,
-  TRBLabel,
-} from '@app/layout-contract/generated/common.generated';
-import { CompCategory } from '@app/layout-contract';
+import { ComponentBase, LabeledComponentProps, TRBLabel } from '../../common.generated';
+import { CompCategory } from '../../../types';
 
 export interface CompButtonGroupExternal extends ComponentBase, LabeledComponentProps {
   type: 'ButtonGroup';
@@ -40,4 +36,4 @@ export type TypeConfig = {
   summaryOverridesWithRef: undefined;
 };
 
-// Source hash: cb1c28f608966f0d78330a505bb8f80705b39a8a228987375643351a68d5bea3
+// Source hash: bdd2c7ba10a32dbec30c8dd3ab2bb2b2af1708009ad664ab3ae2556bc783bc3c

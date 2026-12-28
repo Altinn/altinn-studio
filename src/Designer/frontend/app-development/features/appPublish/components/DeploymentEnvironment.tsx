@@ -2,13 +2,18 @@ import classes from './DeploymentEnvironment.module.css';
 import { DeploymentEnvironmentStatus } from './DeploymentEnvironmentStatus';
 import { Deploy } from './Deploy';
 import { DeploymentEnvironmentLogList } from './DeploymentEnvironmentLogList';
-import { getDeployStatus, type PipelineDeployment } from 'app-shared/types/api/PipelineDeployment';
-import type { KubernetesDeployment } from 'app-shared/types/api/KubernetesDeployment';
+import {
+  mayBeInEnvironmentAfter,
+  getDeployStatus,
+  type PipelineDeployment,
+} from 'app-shared/types/api/PipelineDeployment';
+import type { RunningApp } from 'app-shared/types/api/RunningApp';
 import { BuildResult } from 'app-shared/types/Build';
 
 export interface DeploymentEnvironmentProps {
   pipelineDeploymentList: PipelineDeployment[];
-  kubernetesDeployment: KubernetesDeployment;
+  runningApp: RunningApp;
+  isStatusUnknown?: boolean;
   envName: string;
   isProduction: boolean;
   urlToApp?: string;
@@ -17,7 +22,8 @@ export interface DeploymentEnvironmentProps {
 
 export const DeploymentEnvironment = ({
   pipelineDeploymentList,
-  kubernetesDeployment,
+  runningApp,
+  isStatusUnknown,
   envName,
   isProduction,
   urlToApp,
@@ -30,12 +36,10 @@ export const DeploymentEnvironment = ({
     <div className={classes.container}>
       <div className={classes.header}>
         <DeploymentEnvironmentStatus
-          kubernetesDeployment={kubernetesDeployment}
+          runningApp={runningApp}
           isDeploymentInProgress={isDeploymentInProgress}
-          lastPublishedDate={
-            pipelineDeploymentList.find((item) => item.tagName === kubernetesDeployment?.version)
-              ?.build?.finished
-          }
+          isStatusUnknown={isStatusUnknown}
+          mayBeInEnvironment={mayBeInEnvironmentAfter(lastPipelineDeployment)}
           envName={envName}
           isProduction={isProduction}
           urlToApp={urlToApp}
@@ -43,7 +47,7 @@ export const DeploymentEnvironment = ({
       </div>
       <div className={classes.content}>
         <Deploy
-          appDeployedVersion={kubernetesDeployment?.version}
+          appDeployedVersion={runningApp?.version}
           isDeploymentInProgress={isDeploymentInProgress}
           envName={envName}
           isProduction={isProduction}

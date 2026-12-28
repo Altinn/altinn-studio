@@ -5,13 +5,18 @@ namespace Altinn.App.Clients.Fiks.Extensions;
 internal static class ListExtensions
 {
     /// <summary>
-    /// Ensures that all filenames in the list of attachments are unique by appending a unique identifier to duplicates.
+    /// Ensures that all filenames in the list of attachments are unique, and differ from the reserved names, by
+    /// appending a unique identifier to duplicates.
     /// </summary>
-    public static void EnsureUniqueFilenames(this IReadOnlyList<MessagePayloadWrapper> attachments)
+    public static void EnsureUniqueFilenames(
+        this IReadOnlyList<MessagePayloadWrapper> attachments,
+        IReadOnlyCollection<string>? reservedFilenames = null
+    )
     {
+        reservedFilenames ??= [];
         var hasDuplicateFilenames = attachments
             .GroupBy(x => x.Payload.Filename.ToLowerInvariant())
-            .Where(x => x.Count() > 1)
+            .Where(x => x.Count() > 1 || reservedFilenames.Contains(x.Key, StringComparer.OrdinalIgnoreCase))
             .Select(x => x.ToList());
 
         foreach (var duplicates in hasDuplicateFilenames)

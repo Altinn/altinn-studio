@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json.Serialization;
 
 namespace WorkflowEngine.Models;
@@ -7,23 +8,6 @@ namespace WorkflowEngine.Models;
 /// </summary>
 public sealed record EngineSettings
 {
-    /// <summary>
-    /// Whether to enable OpenTelemetry tracing, metrics, and log export.
-    /// Defaults to <c>true</c>. Set to <c>false</c> to skip all OTEL registration
-    /// (useful for local stress testing without a collector).
-    /// </summary>
-    [JsonPropertyName("enableTelemetry")]
-    public bool EnableTelemetry { get; set; } = true;
-
-    /// <summary>
-    /// Trace sampling rate between 0.0 (drop all traces) and 1.0 (keep all traces).
-    /// Defaults to <c>1.0</c>. Lower this during stress testing to reduce OTLP export volume
-    /// while keeping metrics and logs at full fidelity.
-    /// Only affects traces — metrics and logs are always exported at 100%.
-    /// </summary>
-    [JsonPropertyName("traceSamplingRate")]
-    public double TraceSamplingRate { get; set; } = 1.0;
-
     /// <summary>
     /// Whether to enable database-level trace instrumentation (EF Core spans).
     /// Defaults to <c>false</c>. The engine's hot-path DB operations use raw Npgsql commands,
@@ -67,6 +51,13 @@ public sealed record EngineSettings
     public required TimeSpan MetricsCollectionInterval { get; set; }
 
     /// <summary>
+    /// Interval at which the engine reads the per-namespace workflow counts. Slower than
+    /// <see cref="MetricsCollectionInterval"/>: the counts only feed a gauge, which deployments export every 15 seconds.
+    /// </summary>
+    [JsonPropertyName("workflowCountCollectionInterval")]
+    public TimeSpan WorkflowCountCollectionInterval { get; set; }
+
+    /// <summary>
     /// The default timeout for command execution. Max allowed time to wait for a command to complete.
     /// </summary>
     [JsonPropertyName("defaultStepCommandTimeout")]
@@ -104,9 +95,10 @@ public sealed record EngineSettings
     /// keep its instance pinned. Raising it also erodes a cross-component invariant: AppCommand
     /// callback tokens are minted once at enqueue and never refresh, valid until their signing
     /// app-code expires. Under the operator's rotation policy (<c>appcodesync</c>: 365d acceptance,
-    /// 24d rotation) a token has ≥341d of validity left at enqueue, and the worst-case workflow
-    /// lifetime — a full wait, a resume at the retention edge (90d), and a second full wait, each
-    /// resume replaying the original token — must stay below that floor.
+    /// 24d rotation) and the app's one-hour signing grace period, a token has at least 341d less an
+    /// hour of validity left at enqueue, and the worst-case workflow lifetime — a full wait, a resume
+    /// at the retention edge (90d), and a second full wait, each resume replaying the original token —
+    /// must stay below that floor.
     /// </remarks>
     [JsonPropertyName("maxStepWaitBudget")]
     public TimeSpan MaxStepWaitBudget { get; set; } = TimeSpan.FromDays(14);
@@ -247,6 +239,12 @@ public sealed record EngineSettings
     public MailboxBufferSettings MailboxBuffers { get; set; } = new();
 
     /// <summary>
+    /// Settings for the collection event streams.
+    /// </summary>
+    [JsonPropertyName("collectionEvents")]
+    public CollectionEventSettings CollectionEvents { get; set; } = new();
+
+    /// <summary>
     /// Data retention settings.
     /// </summary>
     [JsonPropertyName("retention")]
@@ -263,6 +261,12 @@ public sealed record EngineSettings
     /// </summary>
     [JsonPropertyName("throttling")]
     public ThrottlingSettings Throttling { get; set; } = new();
+
+    /// <summary>
+    /// Dashboard settings: where its trace links open. Unset by default, so the dashboard draws no trace links.
+    /// </summary>
+    [JsonPropertyName("dashboard")]
+    public DashboardSettings Dashboard { get; set; } = new();
 }
 
 /// <summary>
@@ -351,6 +355,31 @@ public sealed record MailboxBufferSettings
     /// <summary>Buffer for delivering messages into mailboxes.</summary>
     [JsonPropertyName("delivery")]
     public BatchBufferSettings Delivery { get; set; } = new();
+}
+
+/// <summary>
+/// Settings for the collection event streams, which one replica serves from one batched read loop.
+/// </summary>
+public sealed record CollectionEventSettings
+{
+    /// <summary>
+    /// The most collections one batched read covers.
+    /// </summary>
+    [JsonPropertyName("maxBatchSize")]
+    public int MaxBatchSize { get; set; }
+
+    /// <summary>
+    /// How often every subscribed collection is read again and its snapshot sent, changed or not. Covers lost
+    /// notifications and is the streams' keepalive, so clients that guard against silence depend on it.
+    /// </summary>
+    [JsonPropertyName("sweepInterval")]
+    public TimeSpan SweepInterval { get; set; }
+
+    /// <summary>
+    /// The most event streams one replica serves at once. Another is refused with <c>429</c>.
+    /// </summary>
+    [JsonPropertyName("maxStreams")]
+    public int MaxStreams { get; set; }
 }
 
 /// <summary>
@@ -474,6 +503,69 @@ public sealed record PaginationSettings
     /// </summary>
     [JsonPropertyName("maxPageSize")]
     public int MaxPageSize { get; set; } = 100;
+
+    /// <summary>
+    /// Maximum number of distinct collection keys one annotate request may carry
+    /// (<c>GET /collections?key=…</c>).
+    /// </summary>
+    /// <remarks>
+    /// Deliberately separate from <see cref="MaxPageSize"/> even though both default to 100:
+    /// a page size above the maximum is <em>clamped</em>, while a key list above this one is
+    /// <em>rejected</em>. Silently dropping keys from a health read would let their failures
+    /// pass as healthy, which is the failure class the endpoint exists to surface. Sharing one
+    /// knob would mean that lowering the page size to control query cost also shrinks what a
+    /// health caller may ask about, and callers sized against the old value start failing.
+    /// </remarks>
+    [JsonPropertyName("maxAnnotateKeys")]
+    public int MaxAnnotateKeys { get; set; } = 100;
+}
+
+/// <summary>
+/// Settings for the dashboard's trace links, which open a workflow's trace by its ID. A host names its trace viewer
+/// either with <see cref="TraceUrlTemplate"/>, any viewer with a page per trace, or with the Grafana pair
+/// <see cref="GrafanaUrl"/> and <see cref="GrafanaTracesDatasourceUid"/>, which opens the trace in Grafana Explore.
+/// The template wins when both are set; with neither, the dashboard draws no trace links. An empty or whitespace
+/// value counts as unset.
+/// </summary>
+public sealed record DashboardSettings
+{
+    /// <summary>
+    /// The placeholder <see cref="TraceUrlTemplate"/> must contain, spelled exactly so; the dashboard replaces it with
+    /// the URL-encoded trace ID.
+    /// </summary>
+    public const string TraceIdPlaceholder = "{traceId}";
+
+    /// <summary>
+    /// The absolute http(s) URL of one trace's page as a browser reaches it, with <see cref="TraceIdPlaceholder"/>
+    /// where the trace ID goes, such as <c>http://localhost:18888/traces/detail/{traceId}</c> for the .NET Aspire
+    /// dashboard. Takes precedence over the Grafana pair. Unset by default.
+    /// </summary>
+    [JsonPropertyName("traceUrlTemplate")]
+    [SuppressMessage(
+        "Design",
+        "CA1056:URI-like properties should not be strings",
+        Justification = "A template, not a URL, until the dashboard substitutes the trace ID"
+    )]
+    public string? TraceUrlTemplate { get; set; }
+
+    /// <summary>
+    /// The Grafana base URL as a browser reaches it, such as <c>https://grafana.example.com</c>. Used only with
+    /// <see cref="GrafanaTracesDatasourceUid"/> and while <see cref="TraceUrlTemplate"/> is unset. Unset by default.
+    /// </summary>
+    [JsonPropertyName("grafanaUrl")]
+    [SuppressMessage(
+        "Design",
+        "CA1056:URI-like properties should not be strings",
+        Justification = "Passed to the browser as written, and an empty value must bind as unset"
+    )]
+    public string? GrafanaUrl { get; set; }
+
+    /// <summary>
+    /// The UID of the Grafana Tempo datasource that holds the engine's traces: the links query it in TraceQL.
+    /// Unset by default.
+    /// </summary>
+    [JsonPropertyName("grafanaTracesDatasourceUid")]
+    public string? GrafanaTracesDatasourceUid { get; set; }
 }
 
 /// <summary>

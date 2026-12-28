@@ -3,7 +3,7 @@ import { describe, expect, expectTypeOf, it } from 'vitest';
 import { componentCatalog } from './component-catalog.generated';
 import type { ConfigurableComponent } from './generated/components.generated';
 import type { SerializedComponent } from './generated/serialized-components.generated';
-import type { IDataModelReference } from './generated/common.generated';
+import type { AnySummaryOverride, IDataModelReference } from './generated/common.generated';
 
 describe('componentCatalog', () => {
   it('only exposes components that may be authored in layout files', () => {
@@ -25,6 +25,20 @@ describe('componentCatalog', () => {
     >();
   });
 
+  it('limits the Next-button override to editable summaries', () => {
+    type ParagraphOverride = Extract<AnySummaryOverride, { componentType: 'Paragraph' }>;
+    type OptionOverride = Extract<AnySummaryOverride, { componentType: 'Option' }>;
+    type SubformOverride = Extract<AnySummaryOverride, { componentType: 'Subform' }>;
+    type InputOverride = Extract<AnySummaryOverride, { componentType: 'Input' }>;
+    type FileUploadOverride = Extract<AnySummaryOverride, { componentType: 'FileUpload' }>;
+
+    expectTypeOf<ParagraphOverride>().not.toHaveProperty('showNextButton');
+    expectTypeOf<OptionOverride>().not.toHaveProperty('showNextButton');
+    expectTypeOf<SubformOverride>().toHaveProperty('showNextButton');
+    expectTypeOf<InputOverride>().toHaveProperty('showNextButton');
+    expectTypeOf<FileUploadOverride>().toHaveProperty('showNextButton');
+  });
+
   it('includes component lifecycle metadata', () => {
     expect(Object.values(componentCatalog).every((component) => component.metadata.lifecycle)).toBe(
       true,
@@ -38,7 +52,7 @@ describe('componentCatalog', () => {
       status: 'deprecated',
       replacedBy: 'PDFPreviewButton',
     });
-    expect(componentCatalog.SimpleTable.metadata.lifecycle).toEqual({ status: 'beta' });
+    expect(componentCatalog.BrokerFileTransfer.metadata.lifecycle).toEqual({ status: 'beta' });
   });
 
   it('uses the component documentation titles', () => {
@@ -87,13 +101,13 @@ describe('componentCatalog', () => {
         },
       },
     });
-    expect(componentCatalog.SimpleTable.properties.columns).toMatchObject({
+    expect(componentCatalog.Tabs.properties.tabs).toMatchObject({
       type: 'array',
       items: {
         type: 'object',
         properties: {
-          header: { type: 'string' },
-          accessors: { type: 'array', items: { type: 'string' } },
+          title: { type: 'string' },
+          children: { type: 'array', items: { type: 'string' } },
         },
       },
     });

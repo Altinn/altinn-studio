@@ -1,5 +1,8 @@
 #nullable enable
+using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
+using Altinn.Platform.Storage.Interface.Models;
 using Altinn.Studio.Designer.Enums;
 using Altinn.Studio.Designer.Factories;
 using Altinn.Studio.Designer.Services.Implementation.Validation;
@@ -49,6 +52,7 @@ public class AltinnAppServiceResourceServiceTests
         Assert.True(result.Delegable);
         Assert.NotNull(result.RightDescription);
         Assert.Equal(ResourceType.AltinnApp, result.ResourceType);
+        Assert.Equal([("skatt", "nb"), ("avgift", "nb")], result.Keywords?.Select(k => (k.Word, k.Language)));
         Assert.True(validationResult.Errors.Count == 0);
     }
 
@@ -77,5 +81,22 @@ public class AltinnAppServiceResourceServiceTests
         Assert.NotNull(result.Description);
         Assert.Empty(result.Description["en"]);
         Assert.Equal("app-with-resource-metadata description", result.WithDefaultTranslations()?.Description?["en"]);
+    }
+
+    [Fact]
+    public void ToServiceKeywords_SkipsKeywordsWithoutWord()
+    {
+        List<Keyword> keywords =
+        [
+            new() { Word = "skatt", Language = "nb" },
+            new() { Word = "", Language = "nb" },
+            new() { Word = " ", Language = "nb" },
+            new() { Word = null, Language = "nb" },
+            null!,
+        ];
+
+        var result = keywords.ToServiceKeywords();
+
+        Assert.Equal([("skatt", "nb")], result.Select(k => (k.Word, k.Language)));
     }
 }

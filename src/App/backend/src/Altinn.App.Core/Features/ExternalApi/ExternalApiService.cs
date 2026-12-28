@@ -1,3 +1,4 @@
+using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Models;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -48,11 +49,17 @@ internal sealed class ExternalApiService(ILogger<ExternalApiService> logger, ISe
         var externalApiClient = _externalApiFactory.GetExternalApiClient(externalApiId);
         if (externalApiClient is null)
         {
-            _logger.LogWarning("External api with id {ExternalApiId} not found", externalApiId);
+            _logger.LogWarning(
+                "External api with id {altinn.external_api.id} not found",
+                LogSanitizer.Sanitize(externalApiId)
+            );
             return new ExternalApiDataResult(null, false);
         }
 
-        _logger.LogInformation("Getting data from external api with id {ExternalApiId}", externalApiId);
+        _logger.LogInformation(
+            "Getting data from external api with id {altinn.external_api.id}",
+            LogSanitizer.Sanitize(externalApiId)
+        );
         var result = await externalApiClient.GetExternalApiData(instanceIdentifier, queryParams);
         return new ExternalApiDataResult(result, true);
     }

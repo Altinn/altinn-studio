@@ -1,11 +1,11 @@
 using System.Diagnostics;
 using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Features;
-using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Texts;
 using Altinn.App.Core.Models;
+using Altinn.App.Core.Models.Expressions;
 using Altinn.App.Core.Models.Layout;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.Options;
@@ -83,6 +83,14 @@ internal sealed class LayoutEvaluatorStateInitializer : ILayoutEvaluatorStateIni
 
         public string? TaskId { get; }
 
+        LayoutModel? IInstanceDataAccessor.Layout => _layouts;
+
+        public Task<string?> TranslateTextKey(
+            string key,
+            ComponentContext? context = null,
+            Dictionary<string, string>? customTextParameters = null
+        ) => _translationService.TranslateTextKey(key, this, context, customTextParameters);
+
         public string? Language { get; }
 
         public IReadOnlyCollection<DataType> DataTypes => _applicationMetadata.DataTypes;
@@ -105,7 +113,7 @@ internal sealed class LayoutEvaluatorStateInitializer : ILayoutEvaluatorStateIni
             return Task.FromResult(_data);
         }
 
-        public IInstanceDataAccessor GetCleanAccessor(RowRemovalOption rowRemovalOption = RowRemovalOption.SetToNull)
+        public ICleanInstanceDataAccessor GetCleanAccessor()
         {
             throw new NotSupportedException("Legacy single data accessor does not implement GetCleanAccessor");
         }
@@ -115,9 +123,12 @@ internal sealed class LayoutEvaluatorStateInitializer : ILayoutEvaluatorStateIni
             throw new NotSupportedException("Legacy single data accessor does not implement GetPreviousDataAccessor");
         }
 
+        private LayoutEvaluatorState? _layoutEvaluatorStateCache;
+
         public LayoutEvaluatorState GetLayoutEvaluatorState()
         {
-            return new LayoutEvaluatorState(
+            // Reuse the state so that expressions evaluated from any component context share the cached component tree
+            return _layoutEvaluatorStateCache ??= new LayoutEvaluatorState(
                 this,
                 _layouts,
                 _translationService,
@@ -182,7 +193,7 @@ internal sealed class LayoutEvaluatorStateInitializer : ILayoutEvaluatorStateIni
             taskId: null,
             language: null
         );
-        return new LayoutEvaluatorState(dataAccessor, layouts, _translationService, _frontEndSettings, gatewayAction);
+        return dataAccessor.GetLayoutEvaluatorState();
     }
 
     /// <inheritdoc />

@@ -81,6 +81,7 @@ type BuiltImage struct {
 	Dockerfile  string // path passed to the container runtime, defaults to "Dockerfile"
 	Tag         string
 	Build       types.BuildOptions
+	DependsOn   []ResourceRef
 }
 
 // ID returns the unique identifier for this image.
@@ -89,9 +90,8 @@ func (l *BuiltImage) ID() ResourceID {
 }
 
 // Dependencies returns resources that must be applied before this image.
-// Built images have no dependencies (build context is external).
 func (l *BuiltImage) Dependencies() []ResourceRef {
-	return nil
+	return l.DependsOn
 }
 
 // ImageRef returns the image tag for container API calls.

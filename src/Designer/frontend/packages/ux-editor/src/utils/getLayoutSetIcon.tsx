@@ -3,14 +3,15 @@ import {
   CardIcon,
   ClipboardIcon,
   DataTaskIcon,
+  PdfTaskIcon,
   QuestionmarkIcon,
   ReceiptIcon,
   SignTaskIcon,
   UserControlledSigningIcon,
-} from '@studio/icons';
+} from '@designer/icons';
 import type { UiFolderLayoutSetModel } from 'app-shared/types/api/dto/UiFolderLayoutSetModel';
 import type { BpmnTaskType } from 'app-shared/types/BpmnTaskType';
-import type { StudioIconCardIconColors } from '@studio/components';
+import type { StudioIconCardIconColors } from '@designer/components';
 
 type BpmnTaskTypeIcon = BpmnTaskType & { userControlledSigning: string };
 
@@ -33,6 +34,7 @@ const iconByTaskTypeMap: Partial<Record<BpmnTaskTypeIcon, IconMetaData>> = {
   data: { icon: <DataTaskIcon />, iconColor: 'blue' },
   signing: { icon: <SignTaskIcon />, iconColor: 'red' },
   payment: { icon: <CardIcon />, iconColor: 'yellow' },
+  pdf: { icon: <PdfTaskIcon />, iconColor: 'green' },
   userControlledSigning: { icon: <UserControlledSigningIcon />, iconColor: 'green' },
 };
 

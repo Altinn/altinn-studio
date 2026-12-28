@@ -8,20 +8,6 @@ namespace Altinn.App.Core.Features.Correspondence.Models;
 public sealed record CorrespondenceNotificationSummaryResponse
 {
     /// <summary>
-    /// Notification sent via email.
-    /// </summary>
-    [Obsolete("Use Emails instead.")]
-    [JsonPropertyName("email")]
-    public CorrespondenceNotificationStatusDetailsResponse? Email { get; init; }
-
-    /// <summary>
-    /// Notification sent via SMS.
-    /// </summary>
-    [Obsolete("Use Smses instead.")]
-    [JsonPropertyName("sms")]
-    public CorrespondenceNotificationStatusDetailsResponse? Sms { get; init; }
-
-    /// <summary>
     /// Notifications sent via email, in case the notification was sent to multiple recipients.
     /// </summary>
     [JsonPropertyName("emails")]

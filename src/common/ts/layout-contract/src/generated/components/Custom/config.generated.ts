@@ -1,11 +1,12 @@
-import { CompCategory, ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
 import {
   ComponentBase,
   FormComponentProps,
   IDataModelReference,
   TRBFormComp,
   TRBSummarizable,
-} from '@app/layout-contract/generated/common.generated';
+} from '../../common.generated';
+import { CompCategory } from '../../../types';
 
 export interface CompCustomExternal extends ComponentBase, FormComponentProps {
   type: 'Custom';
@@ -56,4 +57,4 @@ export type TypeConfig = {
   summaryOverridesWithRef: undefined;
 };
 
-// Source hash: 38ce44dd6bdb3680521c72eb006c21777fe8f9c6126906a260b850215183a65e
+// Source hash: 9165d91849d5ff689779fb726e94540a53a7f80112a9e1a8b88cb57b05a3a17b

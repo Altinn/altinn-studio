@@ -1,0 +1,49 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="4.0.1">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+    <PackageReference Include="coverlet.collector" Version="10.1.1">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Storage.Interface\Altinn.Platform.Storage.Interface.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="AllowAnonymousOnStateless\applicationMetadata_beforeChange.json" />
+    <EmbeddedResource Include="AllowAnonymousOnStateless\applicationMetadata_afterChange.json" />
+    <EmbeddedResource Include="AllowUserActions\applicationMetadata_beforeChange.json" />
+    <EmbeddedResource Include="AllowUserActions\applicationMetadata_afterChange.json" />
+    <EmbeddedResource Include="AppStatus\applicationMetadata_beforeChange.json" />
+    <EmbeddedResource Include="AppStatus\applicationMetadata_afterChange.json" />
+    <EmbeddedResource Include="CopyInstanceSettings\applicationMetadata_beforeChange.json" />
+    <EmbeddedResource Include="CopyInstanceSettings\applicationMetadata_afterChange.json" />
+    <EmbeddedResource Include="ShadowFields\applicationMetadata_beforeChange.json" />
+    <EmbeddedResource Include="ShadowFields\applicationMetadata_afterChange.json" />
+    <EmbeddedResource Include="SystemUser\platformUser_beforeChange.json" />
+    <EmbeddedResource Include="SystemUser\platformUser_afterChange.json" />
+    <EmbeddedResource Include="TaskIds\applicationMetadata_beforeChange.json" />
+    <EmbeddedResource Include="TaskIds\applicationMetadata_afterChange.json" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);1591</NoWarn>
+  </PropertyGroup>
+
+</Project>

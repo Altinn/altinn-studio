@@ -60,7 +60,7 @@ internal sealed class ScrapedMetrics
             position++;
             while (line[position] != '}')
             {
-                var equals = line.IndexOf('=', position);
+                var equals = line.IndexOf('=', position, StringComparison.Ordinal);
                 var labelName = line[position..equals];
                 position = equals + 2;
                 var value = new StringBuilder();

@@ -19,6 +19,7 @@ var (
 	errReleaseVersionRequired    = errors.New("version or release kind is required")
 	errReleaseCommitLineRequired = errors.New("commit and line are required")
 	errBaseHeadRequired          = errors.New("base and head are required")
+	errAppVersionRequired        = errors.New("version is required")
 	errWorkflowRequiresCI        = errors.New(
 		"workflow command may only run in CI; use -dry-run for local validation",
 	)
@@ -44,6 +45,8 @@ func main() {
 		err = runValidateChangelogs(os.Args[2:])
 	case "resolve-version":
 		err = runResolveVersion(os.Args[2:])
+	case "update-app-template":
+		err = runUpdateAppTemplate(os.Args[2:])
 	case "help", "-h", "--help":
 		printUsage()
 		return
@@ -71,6 +74,7 @@ Commands:
   validate-changelog  Validate a component changelog was modified and release-ready
   validate-changelogs Validate the structure and entry length of every changed CHANGELOG.md
   resolve-version     Print the release version resolved from a component changelog
+  update-app-template Move the app template of a release's major version to that release
 
 Notes:
   - workflow resolves the release version from CHANGELOG.md using -base-branch
@@ -86,6 +90,9 @@ func runWorkflow(args []string) error {
 	baseBranch := fs.String("base-branch", "", "Base branch (main or release/<component>/vX.Y)")
 	dryRun := fs.Bool("dry-run", false, "Validate without creating tags/releases")
 	skipBranchCheck := fs.Bool("skip-branch-check", false, "Skip branch requirement (unsafe)")
+	phaseName := fs.String("phase", "all", "Part of the workflow to run: all, build, or publish")
+	toSignDir := fs.String("to-sign", "", "Build phase: directory to copy the files to sign to")
+	signedDir := fs.String("signed", "", "Publish phase: directory with the signed files")
 	fs.Usage = func() {
 		fmt.Print(`Usage: releaser workflow [options]
 
@@ -99,6 +106,11 @@ Then it:
   3. Builds release artifacts (if component has a builder)
   4. Creates GitHub release (tag created automatically)
 
+To sign files in a separate job, run it in two phases. Both validate the release.
+  - build stages the artifacts and copies the files to sign to -to-sign
+  - publish finishes the staged artifacts with the files in -signed and
+    creates the release
+
 Options:
 `)
 		fs.PrintDefaults()
@@ -106,6 +118,7 @@ Options:
 Examples:
   releaser workflow -component studioctl -base-branch main
   releaser workflow -component studioctl -base-branch release/studioctl/v1.2
+  releaser workflow -component studioctl -base-branch main -phase build -to-sign ../../../build/to-sign
 `)
 	}
 	if err := fs.Parse(args); err != nil {
@@ -119,6 +132,10 @@ Examples:
 		fs.Usage()
 		return errBaseBranchRequired
 	}
+	phase, err := internal.ParseWorkflowPhase(*phaseName)
+	if err != nil {
+		return fmt.Errorf("parse phase: %w", err)
+	}
 
 	if err := validateWorkflowExecutionContext(*dryRun); err != nil {
 		return fmt.Errorf("validate workflow execution context: %w", err)
@@ -130,6 +147,9 @@ Examples:
 	req := internal.WorkflowRequest{
 		Component:             *component,
 		BaseBranch:            *baseBranch,
+		Phase:                 phase,
+		ToSignDir:             *toSignDir,
+		SignedDir:             *signedDir,
 		DryRun:                *dryRun,
 		Draft:                 true,
 		UnsafeSkipBranchCheck: *skipBranchCheck,
@@ -404,6 +424,46 @@ Options:
 	}
 
 	fmt.Println("changelogs validated")
+	return nil
+}
+
+func runUpdateAppTemplate(args []string) error {
+	fs := flag.NewFlagSet("update-app-template", flag.ExitOnError)
+	release := fs.String("version", "", "Released app version (e.g., 9.0.0-preview.19)")
+	fs.Usage = func() {
+		fmt.Print(`Usage: releaser update-app-template -version <version>
+
+Moves src/App/template/v<major>/src to an app release: the Altinn.App package
+references in App/App.csproj and the app-dist schema URLs in its JSON files.
+Leaves the template as it is when the release is not newer than the template,
+or is a prerelease while the template is on a stable release.
+
+Options:
+`)
+		fs.PrintDefaults()
+	}
+	if err := fs.Parse(args); err != nil {
+		return fmt.Errorf("parse flags: %w", err)
+	}
+	if *release == "" {
+		fs.Usage()
+		return errAppVersionRequired
+	}
+
+	root, err := internal.NewGitCLI().RepoRoot(context.Background())
+	if err != nil {
+		return fmt.Errorf("get repo root: %w", err)
+	}
+
+	update, err := internal.UpdateAppTemplate(root, *release)
+	if err != nil {
+		return fmt.Errorf("update app template: %w", err)
+	}
+	if update.Changed {
+		fmt.Printf("Moved %s from %s to %s\n", update.TemplateDir, update.From, update.To)
+		return nil
+	}
+	fmt.Printf("Left %s as it is: %s\n", update.TemplateDir, update.Reason)
 	return nil
 }
 

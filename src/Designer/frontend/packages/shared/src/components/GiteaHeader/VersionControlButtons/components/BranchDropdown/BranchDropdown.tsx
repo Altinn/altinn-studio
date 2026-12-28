@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useMediaQuery } from '@studio/hooks';
-import { StudioDropdown, StudioSpinner } from '@studio/components';
-import { BranchingIcon, PlusIcon, TrashIcon } from '@studio/icons';
+import { useMediaQuery } from '@designer/hooks';
+import { StudioDropdown, StudioSpinner } from '@designer/components';
+import { BranchingIcon, PlusIcon, TrashIcon } from '@designer/icons';
 import { UncommittedChangesDialog } from './UncommittedChangesDialog';
 import { CreateBranchDialog } from './CreateBranchDialog';
 import { DEFAULT_APP_BRANCH, MEDIA_QUERY_MAX_WIDTH } from 'app-shared/constants';
@@ -11,6 +11,7 @@ import { DeleteBranchDialog } from './DeleteBranchDialog';
 import classes from './BranchDropdown.module.css';
 import { useBranchData } from '../../hooks/useBranchData';
 import { useBranchOperations } from '../../hooks/useBranchOperations';
+import { orderBranchNames } from './BranchDropdownUtil';
 
 export const BranchDropdown = () => {
   const { t } = useTranslation();
@@ -35,6 +36,7 @@ export const BranchDropdown = () => {
   const isLoading = isLoadingData || isLoadingOperations;
   const canDeleteCurrentBranch = currentBranch !== DEFAULT_APP_BRANCH;
   const branchNames = branchList?.map((branch) => branch.name) ?? [];
+  const orderedBranchNames = orderBranchNames(branchNames);
   const shouldDisplayBranchList = branchNames.length > 1;
 
   if (isLoading) {
@@ -64,7 +66,7 @@ export const BranchDropdown = () => {
         />
         {shouldDisplayBranchList && (
           <BranchList
-            branchNames={branchNames}
+            branchNames={orderedBranchNames}
             currentBranch={currentBranch}
             onBranchClick={checkoutExistingBranch}
           />
@@ -73,7 +75,7 @@ export const BranchDropdown = () => {
       <CreateBranchDialog
         isOpen={showCreateDialog}
         onClose={() => setShowCreateDialog(false)}
-        existingBranchNames={branchNames}
+        existingBranchNames={orderedBranchNames}
         onCreateBranch={checkoutNewBranch}
         isLoading={isLoading}
         createError={createError}

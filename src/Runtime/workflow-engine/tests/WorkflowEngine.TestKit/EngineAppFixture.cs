@@ -20,7 +20,7 @@ namespace WorkflowEngine.TestKit;
 /// All tests within the same collection share one fixture instance;
 /// each test calls <see cref="Reset"/> to restore a clean state.
 /// </summary>
-public abstract class EngineAppFixture : IAsyncLifetime
+public abstract class EngineAppFixture : IAsyncLifetime, IEngineDatabaseFixture
 {
     public const string DefaultOrg = "ttd";
     public const string DefaultApp = "e2e-tests";
@@ -37,6 +37,9 @@ public abstract class EngineAppFixture : IAsyncLifetime
     private Func<DelegatingHandler[], HttpClient> _createEngineClientWithHandlers = null!;
     private IServiceProvider _services = null!;
 
+    /// <inheritdoc/>
+    public string EngineConnectionString => _postgres.GetConnectionString();
+
     /// <summary>
     /// Constructs a new <see cref="EngineDbContext"/> for the test database.
     /// </summary>
@@ -48,8 +51,37 @@ public abstract class EngineAppFixture : IAsyncLifetime
 
     /// <summary>
     /// The live WireMock server, used to register stubs and inspect calls.
+    /// WireMock logs WebSocket messages one side at a time. This fixture handles only HTTP
+    /// callbacks, so every log entry has both a request and a response.
     /// </summary>
     public WireMockServer WireMock { get; private set; } = null!;
+
+    /// <summary>
+    /// Resets WireMock so the given paths answer 500 and everything else answers 200.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="SetupDefaultStub"/> registers its catch-all at the default priority, which beats
+    /// any path stub added afterwards, so a test that wants a path to fail has to reset and put
+    /// the catch-all back at the lowest precedence itself. This is that dance in one place:
+    /// a hand-rolled copy that forgets the priority makes its failing stub lose silently, and the
+    /// test then times out in <see cref="WaitForWorkflowStatus"/> instead of failing on the assertion.
+    /// </remarks>
+    public void FailPaths(params string[] paths)
+    {
+        WireMock.Reset();
+        foreach (var path in paths)
+        {
+            WireMock
+                .Given(Request.Create().WithPath(path).UsingAnyMethod())
+                .AtPriority(1)
+                .RespondWith(Response.Create().WithStatusCode(500));
+        }
+        // Lower priority values win, so the catch-all sits at the lowest precedence.
+        WireMock
+            .Given(Request.Create().UsingAnyMethod())
+            .AtPriority(int.MaxValue)
+            .RespondWith(Response.Create().WithStatusCode(200));
+    }
 
     /// <summary>
     /// Creates an <see cref="HttpClient"/> pointing to the locally running engine.

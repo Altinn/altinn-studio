@@ -80,10 +80,10 @@ public sealed partial class AppCommandIntegrationTests
 
         // Capture outbound requests (from WireMock) and inbound exchanges (from recorder)
         var logs = fixture
-            .WireMock.LogEntries.Where(l =>
-                l.RequestMessage.AbsolutePath.Contains("chatter-step", StringComparison.OrdinalIgnoreCase)
+            .WireMock.LogEntries.Where(log =>
+                log.RequestMessage?.AbsolutePath.Contains("chatter-step", StringComparison.OrdinalIgnoreCase) is true
             )
-            .OrderBy(l => l.RequestMessage.DateTime)
+            .OrderBy(log => log.RequestMessage?.DateTime)
             .ToList();
         var enqueueExchange = recorder.Exchanges.First(e => e.Request.Method == HttpMethod.Post);
         var getExchange = recorder.Exchanges.Last(e =>
@@ -111,7 +111,7 @@ public sealed partial class AppCommandIntegrationTests
             http.AppendLine();
             http.AppendLine("###");
             http.AppendLine(
-                $"### {stepNumber + 1}. Engine → App: Step {stepNumber} callback ({log.RequestMessage.AbsolutePath})"
+                $"### {stepNumber + 1}. Engine → App: Step {stepNumber} callback ({log.RequestMessage!.AbsolutePath})"
             );
             http.AppendLine("###");
             http.AppendLine();
@@ -143,25 +143,24 @@ public sealed partial class AppCommandIntegrationTests
         Assert.Equal(2, status.Steps.Count);
         Assert.All(status.Steps, s => Assert.Equal(PersistentItemStatus.Completed, s.Status));
         Assert.Equal(2, logs.Count);
-        Assert.All(logs, l => Assert.Equal("POST", l.RequestMessage.Method, ignoreCase: true));
+        Assert.All(logs, log => Assert.Equal("POST", log.RequestMessage?.Method, ignoreCase: true));
 
         // Verify AppCallbackPayload bodies
-        var step1Body = JsonSerializer.Deserialize<AppCallbackPayload>(logs[0].RequestMessage.Body!);
+        var step1Body = JsonSerializer.Deserialize<AppCallbackPayload>(logs[0].RequestMessage!.Body!);
         Assert.NotNull(step1Body);
         Assert.Equal("chatter-step-1", step1Body.CommandKey);
         Assert.Equal("step-1-payload", step1Body.Payload);
         Assert.Equal("initial-workflow-state", step1Body.State);
 
-        var step2Body = JsonSerializer.Deserialize<AppCallbackPayload>(logs[1].RequestMessage.Body!);
+        var step2Body = JsonSerializer.Deserialize<AppCallbackPayload>(logs[1].RequestMessage!.Body!);
         Assert.NotNull(step2Body);
         Assert.Equal("chatter-step-2", step2Body.CommandKey);
         Assert.Equal("step-2-payload", step2Body.Payload);
         Assert.Equal("step-1-result", step2Body.State);
 
-        // Assert metadata + auth headers on outbound requests
         foreach (var log in logs)
         {
-            var headers = log.RequestMessage.Headers;
+            var headers = log.RequestMessage!.Headers;
             Assert.NotNull(headers);
 
             var workflowIdHeader = HttpChatterHelpers.GetHeader(headers, WorkflowMetadataConstants.Headers.WorkflowId);

@@ -1,5 +1,5 @@
-import { ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
-import { ComponentBase, TRBSummarizable } from '@app/layout-contract/generated/common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { ComponentBase, TRBSummarizable } from '../../common.generated';
 
 export type CompPaymentSerialized = {
   type: 'Payment';
@@ -12,4 +12,4 @@ export type CompPaymentSerialized = {
   dataModelBindings?: undefined;
 } & ComponentBase;
 
-// Source hash: f1a010215b9e6eba19f752b39e5ccbac9ed24dd830b3739110426b9715ebfd3f
+// Source hash: 67fc86b3b4cf80a16ac9b7cbe673658808d7a6ff8eaef2d3ae66d165b861b115

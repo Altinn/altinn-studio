@@ -106,6 +106,20 @@ function renderLinks(data) {
   return row;
 }
 
+// The current deployment, which replaced `movedBackFrom` when that came from a newer run.
+function renderCurrent(current, movedBackFrom) {
+  if (!movedBackFrom) return renderDeployment(current, deploymentStatusClass(current));
+  const container = renderDeployment(current, 'half-moved_back');
+  const was = extLink(
+    movedBackFrom.runUrl,
+    'moved-back',
+    `\u21a9 was ${movedBackFrom.sha}`,
+    `Deployed after ${movedBackFrom.sha}, which comes from a newer run`,
+  );
+  container.insertBefore(was, container.querySelector('.cell-footer'));
+  return container;
+}
+
 function renderDeployment(data, statusClass) {
   const container = el('div', `cell-half ${statusClass}`);
   if (!data) {
@@ -118,7 +132,7 @@ function renderDeployment(data, statusClass) {
   container.appendChild(el('span', 'sha', data.sha));
   container.appendChild(el('span', 'title', data.title));
   const footer = el('div', 'cell-footer');
-  footer.appendChild(el('span', 'time', relativeTime(data.updatedAt)));
+  footer.appendChild(el('span', 'time', relativeTime(data.completedAt ?? data.updatedAt)));
   footer.appendChild(renderLinks(data));
   container.appendChild(footer);
   return container;
@@ -204,11 +218,12 @@ function renderGrid(containerId, services, envs) {
 
       if (env.ungated) {
         const nextIsActiveOrFailed = next && effectiveStatus(next) !== 'success';
-        const data = nextIsActiveOrFailed ? next : current || next;
         cell.classList.add('cell-single');
-        cell.appendChild(renderDeployment(data, deploymentStatusClass(data)));
+        if (nextIsActiveOrFailed)
+          cell.appendChild(renderDeployment(next, deploymentStatusClass(next)));
+        else cell.appendChild(renderCurrent(current, slot.movedBackFrom));
       } else {
-        cell.appendChild(renderDeployment(current, deploymentStatusClass(current)));
+        cell.appendChild(renderCurrent(current, slot.movedBackFrom));
         if (next && effectiveStatus(next) === 'waiting' && next.canApprove === true) {
           cell.appendChild(renderWaitingHalf(next, service, slot));
         } else {

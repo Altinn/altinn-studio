@@ -19,6 +19,8 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
 	"go.opentelemetry.io/otel/trace"
 
+	sharedserviceowner "altinn.studio/common/domain/serviceowner"
+	commontelemetry "altinn.studio/common/telemetry"
 	"altinn.studio/pdf3/internal/appurl"
 	"altinn.studio/pdf3/internal/assert"
 	"altinn.studio/pdf3/internal/config"
@@ -40,33 +42,21 @@ var (
 
 var errNoNonLoopbackIPv4 = errors.New("no non-loopback IPv4 address found")
 
-//nolint:funlen,gocognit,gocyclo,nestif // The worker entrypoint still owns startup, probes, generator wiring, and shutdown.
+//nolint:funlen,gocognit // The worker entrypoint still owns startup, probes, generator wiring, and shutdown.
 func main() {
 	baseLogger := log.NewComponent("worker")
 
 	baseLogger.Info("Starting", attr.GoMaxProcs, runtime.GOMAXPROCS(0), attr.NumCPU, runtime.NumCPU())
 
 	cfg := config.ReadConfig()
-	otelSignals := config.ResolveOTelSignals(cfg.Environment)
-	telemetryEnabled := otelSignals.Any()
-	otelShutdown := func(context.Context) error { return nil }
-	if telemetryEnabled {
-		configuredShutdown, err := telemetry.ConfigureOTel(context.Background(), cfg.Environment, otelSignals)
-		if err != nil {
-			baseLogger.Error("Failed to initialize telemetry", attr.Error, err)
-			os.Exit(1)
-		}
-		otelShutdown = configuredShutdown
-	} else {
-		baseLogger.Info(
-			"Telemetry exporter disabled for localtest",
-			attr.DeploymentEnvironmentName, cfg.Environment,
-			attr.ConfigEnableWith, "OTEL_EXPORTER_OTLP_ENDPOINT or OTEL_EXPORTER_OTLP_{TRACES,METRICS,LOGS}_ENDPOINT",
-		)
+	otelShutdown, err := telemetry.ConfigureOTel(context.Background(), cfg.Environment)
+	if err != nil {
+		baseLogger.Error("Failed to initialize telemetry", attr.Error, err)
+		os.Exit(1)
 	}
 
 	if cfg.Environment == config.EnvironmentLocaltest && cfg.LocaltestPublicBaseURL != "" {
-		if _, err := parseCanonicalLocaltestBaseURL(cfg.LocaltestPublicBaseURL); err != nil {
+		if _, err = parseCanonicalLocaltestBaseURL(cfg.LocaltestPublicBaseURL); err != nil {
 			baseLogger.Error(
 				"Invalid localtest public base URL",
 				attr.Error, err,
@@ -160,17 +150,15 @@ func main() {
 		logger.Info("Gracefully shut down HTTP server")
 	}
 
-	if telemetryEnabled {
-		logger.Info("Shutting down telemetry")
-		telemetryShutdownTimeout := config.ResolveTelemetryShutdownTimeoutForEnvironment(cfg.Environment)
-		if telemetryShutdownTimeout == 0 {
-			logger.Info("Skipping graceful telemetry flush", attr.DeploymentEnvironmentName, cfg.Environment)
-		} else {
-			shutdownCtx, cancel := context.WithTimeout(context.Background(), telemetryShutdownTimeout)
-			defer cancel()
-			if err := otelShutdown(shutdownCtx); err != nil {
-				logger.Warn("Failed to gracefully shut down telemetry", attr.Error, err)
-			}
+	logger.Info("Shutting down telemetry")
+	telemetryShutdownTimeout := config.ResolveTelemetryShutdownTimeoutForEnvironment(cfg.Environment)
+	if telemetryShutdownTimeout == 0 {
+		logger.Info("Skipping graceful telemetry flush", attr.DeploymentEnvironmentName, cfg.Environment)
+	} else {
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), telemetryShutdownTimeout)
+		defer cancel()
+		if err := otelShutdown(shutdownCtx); err != nil {
+			logger.Warn("Failed to gracefully shut down telemetry", attr.Error, err)
 		}
 	}
 
@@ -546,9 +534,13 @@ func getTestOutputHandler(logger *slog.Logger) http.HandlerFunc {
 // withServiceOwner resolves the service owner the request is for: configured, this cluster's
 // PDF3_SERVICEOWNER, or else the one the relay sent. It records it on the request's entry span and
 // puts it on the request's context, where the generator decides on PDF/A conversion by it.
-func withServiceOwner(r *http.Request, data *telemetry.RequestAttributes, configured string) *http.Request {
+func withServiceOwner(
+	r *http.Request,
+	data *telemetry.RequestAttributes,
+	configured sharedserviceowner.Code,
+) *http.Request {
 	serviceOwner := serviceowner.Resolve(configured, r.Header.Get(serviceowner.Header))
-	data.SetServiceOwner(serviceOwner)
+	data.SetServiceOwner(serviceOwner.String())
 	return r.WithContext(serviceowner.WithContext(r.Context(), serviceOwner))
 }
 
@@ -587,6 +579,6 @@ func recordPDFError(ctx context.Context, logger *slog.Logger, span trace.Span, p
 	errorType := pdfErr.ErrorType()
 	labeler, _ := otelhttp.LabelerFromContext(ctx)
 	labeler.Add(semconv.ErrorTypeKey.String(errorType))
-	telemetry.SetError(span, errorType, pdfErr)
+	commontelemetry.SetError(span, errorType, pdfErr)
 	logger.ErrorContext(ctx, "PDF generation failed", attr.ErrorType, errorType, attr.Error, pdfErr)
 }

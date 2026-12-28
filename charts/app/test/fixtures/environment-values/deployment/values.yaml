@@ -1,0 +1,24 @@
+volumeMounts:
+  - name: datakeys
+    mountPath: /mnt/keys
+  - name: accesstoken
+    mountPath: "/accesstoken"
+volumes:
+  - name: datakeys
+    persistentVolumeClaim:
+      claimName: keys
+  - name: accesstoken
+    secret:
+      secretName: accesstoken
+autoscaling:
+  replicas:
+    min: 2
+    max: 8
+resources:
+  requests:
+    cpu: 100m
+    memory: 512Mi
+readiness:
+  enabled: true
+liveness:
+  enabled: true

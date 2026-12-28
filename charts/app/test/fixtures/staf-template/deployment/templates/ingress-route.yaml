@@ -1,0 +1,18 @@
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: statsforvalteren-staf-template-ingress-route
+  namespace: default
+spec:
+  entryPoints:
+  - http
+  - https
+  routes:
+  - kind: Rule
+    match: Host(`statsforvalteren.apps.altinn.no`)&&PathPrefix(`/staf/staf-template/`)||Host(`statsforvalteren.apps.altinn.no`)&&Path(`/staf/staf-template`)
+    middlewares:
+    - name: hsts-header
+    - name: staf-staf-template-deployment
+    services:
+    - name: staf-staf-template-deployment
+      port: 80

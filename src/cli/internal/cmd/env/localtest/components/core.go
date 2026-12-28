@@ -32,6 +32,7 @@ func localtestImage(ctx *Options) resource.ImageResource {
 			Dockerfile:  filepath.ToSlash(filepath.Join(ctx.DevConfig.RepoRoot, "src/Runtime/localtest/Dockerfile")),
 			Build:       buildCacheOptions(buildCacheRefLocaltest),
 			Tag:         devImageTagLocaltest,
+			DependsOn:   nil,
 		})
 	}
 	return &resource.PulledImage{

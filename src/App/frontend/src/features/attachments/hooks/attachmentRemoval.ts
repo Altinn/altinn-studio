@@ -3,7 +3,7 @@ import { toast } from 'react-toastify';
 
 import type { IDataModelBindingsList, IDataModelBindingsSimple } from '@app/layout-contract/generated/common.generated';
 
-import { AttachmentMutations } from 'src/features/attachments/hooks/attachmentMutations';
+import { AttachmentMutations } from 'src/core/queries/attachments';
 import { FormStore } from 'src/features/form/FormContext';
 import { useLanguage } from 'src/features/language/useLanguage';
 import type { UploadedAttachment } from 'src/features/attachments';
@@ -23,13 +23,19 @@ export const AttachmentRemoval = {
 
     return useCallback(
       async ({ attachment, dataModelBindings, nodeId }: AttachmentActionRemove) => {
+        const dataElementId = attachment.data.id;
         try {
-          await removeAttachment({ nodeId, dataElementId: attachment.data.id });
-          if (dataModelBindings && 'list' in dataModelBindings) {
-            removeValueFromList({ reference: dataModelBindings.list, value: attachment.data.id });
-          } else if (dataModelBindings && 'simpleBinding' in dataModelBindings) {
-            setLeafValue({ reference: dataModelBindings.simpleBinding, newValue: undefined });
-          }
+          await removeAttachment({
+            nodeId,
+            dataElementId,
+            onRemoved: () => {
+              if (dataModelBindings && 'list' in dataModelBindings) {
+                removeValueFromList({ reference: dataModelBindings.list, value: dataElementId });
+              } else if (dataModelBindings && 'simpleBinding' in dataModelBindings) {
+                setLeafValue({ reference: dataModelBindings.simpleBinding, newValue: undefined });
+              }
+            },
+          });
           return true;
         } catch {
           toast(lang('form_filler.file_uploader_validation_error_delete'), { type: 'error' });

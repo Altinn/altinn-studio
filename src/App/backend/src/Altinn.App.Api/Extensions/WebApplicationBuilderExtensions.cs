@@ -1,4 +1,5 @@
 using Altinn.App.Api.Helpers;
+using Altinn.App.Api.Infrastructure.Health;
 using Altinn.App.Api.Infrastructure.Middleware;
 
 namespace Altinn.App.Api.Extensions;
@@ -24,16 +25,17 @@ public static class WebApplicationBuilderExtensions
         app.UseDefaultSecurityHeaders();
         app.UseRouting();
         app.UseStaticFiles('/' + appId);
+        // Count calls made during authentication and authorization, including requests they reject.
+        // Enrich the request with the caller's identity only after those checks.
+        app.UseMiddleware<RequestSpanSummaryMiddleware>();
         app.UseAuthentication();
         app.UseAuthorization();
         app.UseTelemetryEnricher();
         app.UseScopeAuthorization();
+        app.UseRateLimiter();
 
-        app.UseEndpoints(endpoints =>
-        {
-            endpoints.MapControllers();
-        });
-        app.UseHealthChecks("/health");
+        app.UseEndpoints(endpoints => endpoints.MapControllers());
+        HealthPaths.Use(app);
         return app;
     }
 }

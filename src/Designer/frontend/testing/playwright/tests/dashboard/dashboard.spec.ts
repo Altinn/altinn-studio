@@ -8,7 +8,7 @@ import { OverviewPage } from '../../pages/OverviewPage';
 import { Gitea } from '../../helpers/Gitea';
 import type { AppTemplate } from '../../enum/AppTemplate';
 
-const getExtraAppName = (appName: string): string => `extra-app-${appName}`;
+const getExtraAppName = (appName: string): string => `extra-${appName}`;
 
 // Before the tests starts, we need to create the dashboard app
 test.beforeAll(async ({ testAppName, testAppTemplate, request, storageState }) => {

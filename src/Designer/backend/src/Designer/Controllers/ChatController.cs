@@ -146,14 +146,10 @@ public class ChatController(IChatService chatService, IAssistantServiceClient as
     )
     {
         AltinnRepoEditingContext editingContext = GetEditingContext(org, app);
-        await assistantClient.SendFeedbackAsync(
-            editingContext.Developer,
-            traceId,
-            request.ThumbsUp,
-            request.Comment,
-            cancellationToken
-        );
-        await chatService.SetFeedbackAsync(traceId, request.ThumbsUp, editingContext, cancellationToken);
+        if (!await chatService.SetFeedbackAsync(traceId, request.ThumbsUp, editingContext, cancellationToken))
+            return NotFound();
+
+        await assistantClient.SendFeedback(traceId, request.ThumbsUp, request.Comment, cancellationToken);
         return NoContent();
     }
 
@@ -166,8 +162,10 @@ public class ChatController(IChatService chatService, IAssistantServiceClient as
     )
     {
         AltinnRepoEditingContext editingContext = GetEditingContext(org, app);
-        await assistantClient.ClearFeedbackAsync(editingContext.Developer, traceId, cancellationToken);
-        await chatService.SetFeedbackAsync(traceId, null, editingContext, cancellationToken);
+        if (!await chatService.SetFeedbackAsync(traceId, null, editingContext, cancellationToken))
+            return NotFound();
+
+        await assistantClient.ClearFeedback(traceId, cancellationToken);
         return NoContent();
     }
 

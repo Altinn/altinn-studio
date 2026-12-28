@@ -1,4 +1,4 @@
-import React, { forwardRef } from 'react';
+import { forwardRef } from 'react';
 import type { JSX, ReactNode } from 'react';
 
 import { getApplicationMetadata } from 'src/features/applicationMetadata';
@@ -31,6 +31,14 @@ function SubformRouting({ baseComponentId }: { baseComponentId: string }) {
 
 export class Subform extends SubformDef implements ValidateComponent<'Subform'>, SubRouting {
   useIsRequired(config: CompExternal<'Subform'>): boolean {
+    return this.isRequired(config);
+  }
+
+  canBeRequired(config: CompExternal<'Subform'>): boolean {
+    return this.isRequired(config);
+  }
+
+  private isRequired(config: CompExternal<'Subform'>): boolean {
     const dataType = getDefaultDataTypeFromUiFolder(config.layoutSet);
     const minCount = getApplicationMetadata().dataTypes.find((dt) => dt.id === dataType)?.minCount;
     return minCount !== undefined && minCount > 0;

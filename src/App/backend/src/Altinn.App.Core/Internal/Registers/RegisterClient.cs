@@ -6,13 +6,10 @@ using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Constants;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Helpers;
-using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Auth;
 using Altinn.App.Core.Models;
-using Altinn.Common.AccessTokenClient.Services;
 using Altinn.Platform.Register.Models;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Altinn.App.Core.Internal.Registers;
@@ -54,33 +51,23 @@ internal interface IRegisterClient
 
 internal sealed class RegisterClient : IRegisterClient
 {
-    private readonly ILogger _logger;
     private readonly HttpClient _client;
-    private readonly IAppMetadata _appMetadata;
     private readonly IAuthenticationTokenResolver _authenticationTokenResolver;
-    private readonly IAccessTokenGenerator _accessTokenGenerator;
     private readonly Telemetry? _telemetry;
 
     private readonly AuthenticationMethod _defaultAuthenticationMethod = StorageAuthenticationMethod.CurrentUser();
 
     public RegisterClient(
-        ILogger<RegisterClient> logger,
-        IOptions<PlatformSettings> platformSettings,
+        IOptionsMonitor<PlatformSettings> platformSettings,
         HttpClient client,
-        IAppMetadata appMetadata,
         IAuthenticationTokenResolver authenticationTokenResolver,
-        IAccessTokenGenerator accessTokenGenerator,
         Telemetry? telemetry = null
     )
     {
-        _logger = logger;
-        client.BaseAddress = new Uri(platformSettings.Value.ApiRegisterEndpoint);
-        client.DefaultRequestHeaders.Add(General.SubscriptionKeyHeaderName, platformSettings.Value.SubscriptionKey);
+        client.BaseAddress = new Uri(platformSettings.CurrentValue.ApiRegisterEndpoint);
         client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         _client = client;
-        _appMetadata = appMetadata;
         _authenticationTokenResolver = authenticationTokenResolver;
-        _accessTokenGenerator = accessTokenGenerator;
         _telemetry = telemetry;
     }
 
@@ -108,14 +95,8 @@ internal sealed class RegisterClient : IRegisterClient
             authenticationMethod ?? _defaultAuthenticationMethod,
             cancellationToken
         );
-        ApplicationMetadata application = _appMetadata.ApplicationMetadata;
-        var platformAccessToken = _accessTokenGenerator.GenerateAccessToken(
-            application.Org,
-            application.AppIdentifier.App
-        );
         using var request = new HttpRequestMessage(HttpMethod.Post, endpointUrl);
         request.Headers.Authorization = new AuthenticationHeaderValue(AuthorizationSchemes.Bearer, token);
-        request.Headers.Add(General.PlatformAccessTokenHeaderName, platformAccessToken);
 
         request.Content = new StringContent(JsonSerializer.Serialize(partyIds), Encoding.UTF8, "application/json");
 
@@ -132,12 +113,7 @@ internal sealed class RegisterClient : IRegisterClient
         }
         else
         {
-            var errorMessage = await response.Content.ReadAsStringAsync(cancellationToken);
-            _logger.LogError(
-                "Getting partylist from party IDs failed with statuscode {StatusCode} and error message: {ErrorMessage}",
-                response.StatusCode,
-                errorMessage
-            );
+            // The caller logs the failure where it handles it, and the client span has the status code
             throw new ServiceException(HttpStatusCode.Unauthorized, "Unauthorized for party");
         }
     }

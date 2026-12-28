@@ -1,0 +1,31 @@
+deployment:
+  terminationGracePeriodSeconds: 300
+  autoscaling:
+    enabled: false
+  replicaCount: 1
+  volumeMounts:
+    - name: datakeys
+      mountPath: /mnt/keys
+    - name: accesstoken
+      mountPath: "/accesstoken"
+    - name: altinn-appsettings-secret
+      mountPath: "/altinn-appsettings-secret"
+  volumes:
+    - name: datakeys
+      persistentVolumeClaim:
+        claimName: keys
+    - name: accesstoken
+      secret:
+        secretName: accesstoken
+    - name: altinn-appsettings-secret
+      secret:
+        secretName: altinn-appsettings-secret
+  startup:
+    enabled: true
+    failureThreshold: 30
+    periodSeconds: 10
+    timeoutSeconds: 5
+  readiness:
+    enabled: true
+  liveness:
+    enabled: true

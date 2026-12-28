@@ -39,6 +39,7 @@ const (
 
 // DiagnosticOptions configures localtest diagnostics.
 type DiagnosticOptions struct {
+	// DetectContainer returns the container runtime client. It belongs to the caller, which closes it.
 	DetectContainer  func(ctx context.Context) (container.ContainerClient, error)
 	ResolveHost      func(ctx context.Context, host string) ([]string, error)
 	HTTPGet          func(ctx context.Context, url string) (DiagnosticHTTPResponse, error)
@@ -193,7 +194,7 @@ func diagnosticServiceDefinitions(
 			Host:      workflowEngine.Host(),
 			Image:     images.Core.WorkflowEngine,
 			HTTPProbes: []diagnosticHTTPProbe{
-				{ID: "workflow_health", Label: "HTTP: health", Path: "/api/v1/health/ready", Host: "", Port: ""},
+				{ID: "workflow_health", Label: "HTTP: health", Path: "/health/ready", Host: "", Port: ""},
 			},
 			TCPProbes: nil,
 		},
@@ -278,9 +279,6 @@ func normalizeDiagnosticOptions(opts DiagnosticOptions) DiagnosticOptions {
 	if opts.Topology.IsZero() {
 		opts.Topology = envtopology.NewLocal(envtopology.DefaultIngressPortString())
 	}
-	if opts.DetectContainer == nil {
-		opts.DetectContainer = container.Detect
-	}
 	if opts.ResolveHost == nil {
 		opts.ResolveHost = defaultDiagnosticResolveHost
 	}
@@ -324,11 +322,6 @@ func checkDiagnosticContainerStates(
 		}
 		return states
 	}
-	defer func() {
-		if closeErr := client.Close(); closeErr != nil {
-			opts.Debugf("container client close failed: %v", closeErr)
-		}
-	}()
 
 	for _, def := range serviceDefs {
 		state, err := client.ContainerState(ctx, def.Container)

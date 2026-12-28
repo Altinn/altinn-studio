@@ -65,7 +65,8 @@ public class LayoutImmutabilityTests
                 "dataModelBindings": { "simpleBinding": "name" },
                 "options": [{ "value": "a", "label": "A" }]
               },
-              { "id": "subform", "type": "Subform", "layoutSet": "subformLayout" }
+              { "id": "subform", "type": "Subform", "layoutSet": "subformLayout" },
+              { "id": "map", "type": "Map", "dataModelBindings": { "simpleBinding": "location", "geometries": "geometries" } }
             ]
           }
         }
@@ -157,7 +158,7 @@ public class LayoutImmutabilityTests
         var page = ParsePage();
 
         Assert.Equal(
-            ["group", "repeating", "grid", "tabs", "cards", "accordion", "likert", "checkboxes", "subform"],
+            ["group", "repeating", "grid", "tabs", "cards", "accordion", "likert", "checkboxes", "subform", "map"],
             page.ChildComponents.Select(c => c.Id)
         );
         var repeating = page.AllComponents.OfType<RepeatingGroupComponent>().Single();
@@ -190,6 +191,20 @@ public class LayoutImmutabilityTests
 
         Assert.IsType<ImmutableArray<PageComponent>>(folder.Pages);
         Assert.Single(folder.Pages);
+    }
+
+    [Fact]
+    public void UiFolder_LooksUpComponentsAndTheirRepeatingGroups()
+    {
+        var folder = new UiFolderComponent([ParsePage()], "layout", "default");
+
+        Assert.Same(folder.Pages[0].AllComponents.Single(c => c.Id == "rowInput"), folder.ComponentsById["rowInput"]);
+        Assert.Equal(["rows"], folder.RepeatingGroupBindings["rowInput"].Select(b => b.Field));
+        // Rows before and after a repeating group are shown once, not in a row
+        Assert.Empty(folder.RepeatingGroupBindings["beforeText"]);
+        Assert.Empty(folder.RepeatingGroupBindings["afterText"]);
+        Assert.Empty(folder.RepeatingGroupBindings["repeating"]);
+        Assert.Empty(folder.RepeatingGroupBindings["tabChild"]);
     }
 
     [Fact]

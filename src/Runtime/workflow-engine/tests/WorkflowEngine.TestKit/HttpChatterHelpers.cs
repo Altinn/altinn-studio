@@ -102,7 +102,7 @@ public static class HttpChatterHelpers
     /// </summary>
     public static void WriteRequest(StringBuilder http, ILogEntry log)
     {
-        var req = log.RequestMessage;
+        var req = log.RequestMessage!;
         var headers = req.Headers;
 
         // Request line
@@ -135,7 +135,7 @@ public static class HttpChatterHelpers
     /// </summary>
     public static void WriteResponse(StringBuilder http, ILogEntry log)
     {
-        var resp = log.ResponseMessage;
+        var resp = log.ResponseMessage!;
         http.AppendLine($"HTTP/1.1 {resp.StatusCode}");
 
         if (resp.BodyData?.BodyAsString is { } responseBody)

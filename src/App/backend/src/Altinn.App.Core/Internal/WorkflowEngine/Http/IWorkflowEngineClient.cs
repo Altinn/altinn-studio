@@ -34,6 +34,17 @@ internal interface IWorkflowEngineClient
     );
 
     /// <summary>
+    /// One attempt at a workflow collection's event stream: its snapshots as the engine sends them, until the engine
+    /// ends the stream once the collection has settled (<c>until=Settled</c>). An unsuccessful status throws
+    /// <see cref="HttpRequestException"/> carrying it, before any snapshot.
+    /// </summary>
+    IAsyncEnumerable<WorkflowCollectionDetailResponse> StreamCollectionEvents(
+        string ns,
+        string key,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>
     /// Gets a workflow with its dependencies by database ID.
     /// Returns <see langword="null"/> when the workflow does not exist in the namespace.
     /// </summary>
@@ -85,21 +96,6 @@ internal interface IWorkflowEngineClient
         bool cascade = false,
         CancellationToken cancellationToken = default
     );
-
-    /// <summary>
-    /// Writes off an unsuccessful terminal workflow (failed, canceled, dependency-failed) by marking
-    /// it Abandoned, so it no longer condemns workflows enqueued afterwards that depend on it.
-    /// Idempotent for an already-abandoned workflow.
-    /// </summary>
-    /// <param name="ns">Namespace (URL path segment)</param>
-    /// <param name="workflowId">The workflow database ID</param>
-    /// <param name="cancellationToken">Cancellation token</param>
-    /// <returns>
-    /// <see langword="true"/> when the workflow is abandoned; <see langword="false"/> when the engine
-    /// rejected the compare-and-set because the workflow is in a non-abandonable state - e.g. a
-    /// concurrent resume revived it.
-    /// </returns>
-    Task<bool> AbandonWorkflow(string ns, Guid workflowId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Mints a mailbox, idempotent on <see cref="MailboxCreateRequest.IdempotencyKey"/> within the namespace —

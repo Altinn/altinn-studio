@@ -190,6 +190,7 @@ public sealed class PageComponent : BaseComponent
         Tabs,
         Cards,
         Likert,
+        Map,
         Options,
         Unknown,
     }
@@ -239,6 +240,7 @@ public sealed class PageComponent : BaseComponent
             "tabs" => ComponentKind.Tabs,
             "cards" => ComponentKind.Cards,
             "likert" => ComponentKind.Likert,
+            "map" => ComponentKind.Map,
             "checkboxes" or "radiobuttons" or "dropdown" or "multipleselect" => ComponentKind.Options,
             _ => ComponentKind.Unknown,
         };
@@ -279,6 +281,7 @@ public sealed class PageComponent : BaseComponent
             ComponentKind.Cards => CardsComponent.Parse(element, pageId, layoutId, children),
             ComponentKind.SubForm => SubFormComponent.Parse(element, pageId, layoutId),
             ComponentKind.Likert => LikertComponent.Parse(element, pageId, layoutId),
+            ComponentKind.Map => MapComponent.Parse(element, pageId, layoutId),
             ComponentKind.Options => OptionsComponent.Parse(element, pageId, layoutId),
             ComponentKind.Unknown => UnknownComponent.Parse(element, pageId, layoutId),
             _ => throw new InvalidOperationException($"Unknown component kind {node.Kind}"),

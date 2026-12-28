@@ -47,7 +47,7 @@ describe('PDF', () => {
           headers: {
             cookie: new RegExp('altinn-telemetry-traceparent='),
           },
-          resourceType: 'xhr',
+          resourceType: 'fetch',
         }).as('allRequests');
       },
       callback: () => {
@@ -127,7 +127,7 @@ describe('PDF', () => {
         cy.get('[data-summary-target="test-alert5"]')
           .should('contain.text', 'Vedrørende navneendring')
           .and('be.visible');
-        cy.getSummary('Nytt fornavn').should('contain.text', 'Ola');
+        cy.get('[data-summary-target="newFirstName"]').should('contain.text', 'Ola');
         cy.getSummary('Nytt etternavn').should('contain.text', 'Nordmann');
         cy.getSummary('Nytt mellomnavn').should('contain.text', '"Big G"');
         cy.getSummary('Til:').should('contain.text', 'Ola "Big G" Nordmann');
@@ -172,7 +172,7 @@ describe('PDF', () => {
         {
         cy.findByRole('cell', { name: 'Mottaker:' }).parent().should('contain.text', 'Testdepartementet');
         cy.get('[data-summary-target="test-alert5"]').should('contain.text', 'Vedrørende navneendring').and('be.visible');
-        cy.getSummary('Nytt fornavn').should('contain.text', 'Ola');
+        cy.get('[data-summary-target="newFirstName"]').should('contain.text', 'Ola');
         cy.getSummary('Nytt etternavn').should('contain.text', 'Nordmann');
         cy.getSummary('Nytt mellomnavn').should('contain.text', '"Big G"');
         cy.getSummary('Til:').should('contain.text', 'Ola "Big G" Nordmann');
@@ -228,6 +228,7 @@ describe('PDF', () => {
       snapshotName: 'group',
       enableResponseFuzzing: true,
       callback: () => {
+        cy.findByText('Calculation examples').should('not.exist');
         cy.findByRole('cell', { name: 'Mottaker:' }).parent().should('contain.text', 'Testdepartementet');
 
         cy.getSummary('Group summary title').should('contain.text', 'Endre fraNOK 1');
@@ -278,6 +279,14 @@ describe('PDF', () => {
   });
 
   it('should generate PDF for group step (using Summary2 automatic PDF by default)', { retries: 0 }, () => {
+    interceptAltinnAppGlobalData((data) => {
+      const { components } = data.ui.folders.Task_3;
+      data.ui.folders.Task_3.components = {
+        ...components,
+        excludeFromPdf: [...(components?.excludeFromPdf ?? []), 'newValue', 'calculatedChange'],
+      };
+    });
+
     cy.goto('group');
     cy.findByRole('checkbox', { name: /liten/i }).check();
     cy.findByRole('checkbox', { name: /middels/i }).check();
@@ -301,6 +310,11 @@ describe('PDF', () => {
       freeze: false,
       snapshotName: 'group-custom-summary2',
       callback: () => {
+        cy.findByText('Calculation examples').should('not.exist');
+        cy.get('[data-summary-target="currentValue-0"]').should('contain.text', 'NOK 1');
+        cy.get('[data-summary-target^="newValue-"]', { timeout: 0 }).should('not.exist');
+        cy.get('[data-summary-target^="calculatedChange-"]', { timeout: 0 }).should('not.exist');
+
         // Summary2 doesn't do page-breaks per row, only for the component itself
         cy.expectPageBreaks(1);
       },
@@ -369,6 +383,7 @@ describe('PDF', () => {
 
     interceptAltinnAppGlobalData((data) => {
       data.ui.folders.Task_5.pages.pdfLayoutName = pdfLayoutName;
+      data.ui.folders.Task_5.components = { excludeFromPdf: ['title'] };
     });
 
     cy.intercept('GET', '**/bootstrap-form/**', (req) => {
@@ -403,8 +418,8 @@ describe('PDF', () => {
 
     cy.testPdf({
       callback: () => {
-        cy.findByRole('heading', { name: /this is a custom pdf/i }).should('be.visible');
         cy.getSummary('Hvem gjelder saken?').should('contain.text', 'Caroline');
+        cy.findByRole('heading', { name: /this is a custom pdf/i, timeout: 0 }).should('not.exist');
       },
     });
   });

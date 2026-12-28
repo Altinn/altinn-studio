@@ -1,0 +1,11 @@
+# The app takes up to five minutes to start, and the readiness check waits for an answer longer than its default.
+apiVersion: altinn.studio/v1
+kind: App
+spec:
+  health:
+    startup:
+      intervalSeconds: 10
+      timeoutSeconds: 5
+      failures: 30
+    readiness:
+      timeoutSeconds: 5

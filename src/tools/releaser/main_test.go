@@ -3,6 +3,8 @@ package main
 import (
 	"errors"
 	"testing"
+
+	"altinn.studio/releaser/internal"
 )
 
 func TestValidateWorkflowExecutionContext(t *testing.T) {
@@ -150,5 +152,14 @@ func TestShouldPromptPrepare(t *testing.T) {
 				t.Fatalf("shouldPromptPrepare() = %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestStudioctlBuilderBuildsInPhasesForSigning(t *testing.T) {
+	t.Parallel()
+
+	var builder internal.ComponentBuilder = newStudioctlBuilder()
+	if _, ok := builder.(internal.SigningBuilder); !ok {
+		t.Fatal("studioctl builder does not implement internal.SigningBuilder")
 	}
 }

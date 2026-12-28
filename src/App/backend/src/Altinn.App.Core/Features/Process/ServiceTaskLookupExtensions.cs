@@ -7,55 +7,43 @@ namespace Altinn.App.Core.Features.Process;
 /// </summary>
 internal static class ServiceTaskLookupExtensions
 {
-    /// <summary>
-    /// All registered service tasks. Queries both interfaces: DI registrations are per service type, so each
-    /// task appears under exactly one of the two.
-    /// </summary>
-    public static IEnumerable<IPipelineServiceTask> GetServiceTasks(this AppImplementationFactory factory)
-    {
-        foreach (IServiceTask task in factory.GetAll<IServiceTask>())
-        {
-            yield return task;
-        }
-
-        foreach (IPipelineServiceTask task in factory.GetAll<IPipelineServiceTask>())
-        {
-            yield return task;
-        }
-    }
+    /// <summary>All registered service tasks, in registration order.</summary>
+    public static IEnumerable<IServiceTask> GetServiceTasks(this AppImplementationFactory factory) =>
+        factory.GetAll<IServiceTask>();
 
     /// <summary>
     /// Returns the last service task registered with the exact <paramref name="serviceTaskType"/>, or <c>null</c>.
     /// </summary>
-    public static IPipelineServiceTask? FindServiceTask(
-        this AppImplementationFactory factory,
-        string serviceTaskType
-    ) => factory.GetServiceTasks().ResolveByTaskType(serviceTaskType);
+    public static IServiceTask? FindServiceTask(this AppImplementationFactory factory, string serviceTaskType) =>
+        factory.GetServiceTasks().ResolveByTaskType(serviceTaskType);
 
     /// <summary>
     /// Returns the last task whose <c>Type</c> exactly matches <paramref name="altinnTaskType"/>, or <c>null</c>.
-    /// An app can replace a built-in task by registering its implementation after the built-in task.
+    /// Startup rejects an app task with a built-in task's type, except a process task with a built-in process task's
+    /// type, which replaces the built-in task when it is registered after it.
     /// </summary>
     public static T? ResolveByTaskType<T>(this IEnumerable<T> tasks, string altinnTaskType)
         where T : class, IProcessTask => tasks.LastOrDefault(task => task.Type == altinnTaskType);
 
     /// <summary>
-    /// The task's composed pipeline — for an <see cref="IServiceTask"/>, the forwarding default
-    /// (<c>Finally(Execute)</c>). Throws when <c>Define</c> returns null, which no honest
-    /// implementation does (the builder is the only source of a pipeline) but mocks that bypass
-    /// the interface default do.
+    /// The pipeline the task composes, on a fresh builder. Throws when it composes no step, which app startup
+    /// reports for the task.
     /// </summary>
-    public static ServiceTaskPipeline ResolvePipeline(this IPipelineServiceTask task)
+    public static ServiceTaskPipeline ResolvePipeline(this IServiceTask task)
     {
-        // Fresh per call, so the mailbox handle it issues cannot be answered from another task's Define.
-        var builder = new ServiceTaskPipelineBuilder();
+        var builder = new PipelineBuilder.ServiceTask();
+        task.DefineExecute(builder);
+        ServiceTaskPipeline pipeline = builder.ToPipeline();
 
-        ServiceTaskPipeline pipeline =
-            task.Define(builder)
-            ?? throw new InvalidOperationException(
-                $"{task.GetType().Name}.{nameof(IPipelineServiceTask.Define)} returned null — a service task must "
-                    + "return the pipeline composed from the supplied builder."
+        if (pipeline.Items.Count == 0)
+        {
+            throw new InvalidOperationException(
+                $"{task.GetType().Name}.{nameof(IServiceTask.DefineExecute)} composes no step, so the "
+                    + $"'{task.Type}' service task would have nothing to run. Compose at least one "
+                    + $"{nameof(PipelineBuilder.ServiceTask.Stage)} or {nameof(PipelineBuilder.ServiceTask.ExternalStage)} "
+                    + "on the builder it is handed."
             );
+        }
 
         return pipeline;
     }

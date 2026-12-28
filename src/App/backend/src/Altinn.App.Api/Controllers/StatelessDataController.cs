@@ -25,7 +25,7 @@ namespace Altinn.App.Api.Controllers;
 /// </summary>
 [AutoValidateAntiforgeryTokenIfAuthCookie]
 [Route("{org}/{app}/v1/data")]
-public class StatelessDataController : ControllerBase
+internal class StatelessDataController : ControllerBase
 {
     private readonly ILogger<DataController> _logger;
     private readonly IAppModel _appModel;
@@ -442,7 +442,9 @@ public class StatelessDataController : ControllerBase
         if (response?.Response == null)
         {
             _logger.LogInformation(
-                $"// Instances Controller // Authorization of action {action} failed with request: {JsonSerializer.Serialize(request)}."
+                "Authorization of action {altinn.authorization.action} for party {altinn.party.id} got no decision",
+                action,
+                partyId
             );
             return enforcementResult;
         }

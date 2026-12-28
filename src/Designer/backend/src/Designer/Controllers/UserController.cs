@@ -16,6 +16,7 @@ namespace Altinn.Studio.Designer.Controllers;
 /// API controller for User functionality
 /// </summary>
 [ApiController]
+[AutoValidateAntiforgeryToken]
 [Authorize]
 [Route("designer/api/user")]
 public class UserController : ControllerBase

@@ -1,0 +1,44 @@
+deployment:
+  replicaCount: 1
+  image:
+    repository:
+    tag: latest
+    pullPolicy: Always
+    pullSecrets:
+      - name: acr-secret
+  service:
+    name: deployment
+    type: ClusterIP
+    externalPort: 80
+    internalPort: 5005
+  linkerd:
+    enabled: true
+  ingressRoute:
+    name: Will be inserted during deploy
+    entryPoints:
+      - http
+      - https
+    routes:
+      - match: Will be inserted during deploy
+        kind: Rule
+        services:
+          - name: Will be inserted during deploy
+            port: 80
+        middlewares:
+          - name: hsts-header
+    tls:
+      options:
+        name: tls-options
+      secretName: ssl-cert
+  volumeMounts:
+    - name: datakeys
+      mountPath: /mnt/keys
+    - name: accesstoken
+      mountPath: "/accesstoken"
+  volumes:
+    - name: datakeys
+      persistentVolumeClaim:
+        claimName: keys
+    - name: accesstoken
+      secret:
+        secretName: accesstoken

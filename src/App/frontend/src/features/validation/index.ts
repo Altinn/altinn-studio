@@ -1,5 +1,6 @@
 import type { Expression, ExprVal, ExprValToActual, ExprValToActualOrExpr } from 'src/features/expressions/types';
 import type { TextReference } from 'src/features/language/useLanguage';
+import type { RowContext } from 'src/utils/layout/rowContext';
 
 export enum FrontendValidationSource {
   EmptyField = '__empty_field__',
@@ -70,6 +71,7 @@ export type NodeVisibility = 'visible' | 'showAll' | number;
 export type ValidationSliceState = {
   state: ValidationState;
   otherDataElementBackendValidations: DataModelValidations;
+  otherDataElementComponentValidations: Record<string, BackendComponentValidation[]>;
   formMask: number;
   pageMasks: Record<string, number>;
   rowMasks: Record<string, number>;
@@ -83,10 +85,17 @@ export type ValidationSliceState = {
    */
   setShowAllUnboundValidations: (showAllErrors: boolean) => void;
   showAllUnboundValidations: boolean;
+
+  /**
+   * The issues of a process/next that loads the form again. The form store made from the new bootstrap shows them.
+   */
+  issuesAfterReload: BackendValidationIssue[] | undefined;
+  setIssuesAfterReload: (issues: BackendValidationIssue[] | undefined) => void;
 };
 
 export type ValidationState = {
   task: BaseValidation[];
+  component: BackendComponentValidation[];
 };
 
 export type DataModelValidations = {
@@ -140,7 +149,21 @@ export type FieldValidation<Severity extends ValidationSeverity = ValidationSeve
   // When showing all backend validations we want to associate the validations to nodes if we can, and show the rest as unclickable
   // In order to avoid showing the same validation multiple times we need a unique identifier.
   backendValidationId?: string;
+  // Indexed id of the component the backend linked this validation to. When set, the validation is shown only on
+  // that component instead of on every component bound to the field.
+  componentId?: string;
 };
+
+/**
+ * Backend validation linked to a component, but not to any field in the data model
+ */
+export type BackendComponentValidation<Severity extends ValidationSeverity = ValidationSeverity> =
+  BaseValidation<Severity> & {
+    // Indexed id of the component
+    componentId: string;
+    dataElementId?: string;
+    backendValidationId: string;
+  };
 
 export function hasBackendValidationId<T extends AnyValidation>(
   validation: T,
@@ -169,9 +192,11 @@ export type AttachmentValidation<Severity extends ValidationSeverity = Validatio
  */
 export type SubformValidation<Severity extends ValidationSeverity = ValidationSeverity> = BaseValidation<Severity> & {
   subformDataElementIds: string[];
+  // Whether all errors inside the subforms come from validators that do not run on save
+  checkedOnlyOnSubmit: boolean;
 };
 
-export function isSubformValidation(validation: NodeRefValidation): validation is NodeRefValidation<SubformValidation> {
+export function isSubformValidation<V extends BaseValidation>(validation: V): validation is V & SubformValidation {
   return 'subformDataElementIds' in validation;
 }
 
@@ -179,7 +204,8 @@ export type AnyValidation<Severity extends ValidationSeverity = ValidationSeveri
   | FieldValidation<Severity>
   | ComponentValidation<Severity>
   | AttachmentValidation<Severity>
-  | SubformValidation<Severity>;
+  | SubformValidation<Severity>
+  | BackendComponentValidation<Severity>;
 
 /**
  * The same as NodeValidation, but with a nodeId instead of a node.
@@ -188,6 +214,8 @@ export type AnyValidation<Severity extends ValidationSeverity = ValidationSeveri
 export type NodeRefValidation<Validation extends AnyValidation<any> = AnyValidation<any>> = Validation & {
   baseComponentId: string;
   nodeId: string;
+  /** Present for a validation on the repeating row object itself. */
+  rowContext?: RowContext;
 };
 
 export type ValidationsProcessedLast = {
@@ -202,7 +230,9 @@ export interface BackendValidationIssue {
   code?: string;
   description?: string;
   field?: string;
-  dataElementId: string;
+  dataElementId?: string;
+  componentId?: string; // Base component id the issue should be shown beside
+  rowIndexes?: number[]; // Repeating group row indexes for componentId
   severity: BackendValidationSeverity;
   source: string;
   noIncrementalUpdates?: boolean; // true if it will not be validated on PATCH, should be ignored when trying to submit

@@ -150,6 +150,27 @@ public class IGiteaClientMock : IGiteaClient
         return GetFileAsync(org, app, filePath, reference);
     }
 
+    public Task<Stream> GetArchiveAsync(
+        string org,
+        string repository,
+        string commit,
+        CancellationToken cancellationToken = default
+    ) => throw new NotImplementedException();
+
+    public Task<string> UpdateFileAsync(
+        string org,
+        string app,
+        string filePath,
+        string content,
+        string sha,
+        string branch,
+        string message,
+        CancellationToken cancellationToken = default
+    )
+    {
+        throw new NotImplementedException();
+    }
+
     public Task<Repository> GetRepository(string org, string repository)
     {
         Repository returnRepository = null;
@@ -270,23 +291,9 @@ public class IGiteaClientMock : IGiteaClient
         throw new NotImplementedException();
     }
 
-    public Task<ListviewServiceResource> MapServiceResourceToListViewResource(
-        string org,
-        string repo,
-        ServiceResource serviceResource,
-        CancellationToken cancellation
-    )
+    public Task<string> GetUserFullName(string username)
     {
-        return Task.FromResult(
-            new ListviewServiceResource
-            {
-                CreatedBy = "testUser",
-                Identifier = serviceResource.Identifier,
-                Title = new Dictionary<string, string> { { "test", "test" } },
-                LastChanged = DateTime.Now,
-                HasPolicy = true,
-            }
-        );
+        return Task.FromResult(username);
     }
 
     public Task<List<FileSystemObject>> GetCodeListDirectoryContentAsync(

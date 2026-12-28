@@ -1,14 +1,15 @@
 import classes from './Release.module.css';
-import { DateUtils } from '@studio/pure-functions';
+import { DateUtils } from '@designer/pure-functions';
 import { getReleaseBuildPipelineLink } from '../../../utils/urlHelper';
 import { gitCommitPath } from 'app-shared/api/paths';
 import { useTranslation } from 'react-i18next';
-import { StudioSpinner } from '@studio/components';
+import { StudioSpinner } from '@designer/components';
 import type { Build } from 'app-shared/types/Build';
 import { BuildResult, BuildStatus } from 'app-shared/types/Build';
 import type { AppRelease } from 'app-shared/types/AppRelease';
 import { useStudioEnvironmentParams } from 'app-shared/hooks/useStudioEnvironmentParams';
-import { CheckmarkCircleIcon, ExclamationmarkTriangleIcon } from '@studio/icons';
+import { CheckmarkCircleIcon, ExclamationmarkTriangleIcon } from '@designer/icons';
+import { appStatusTextKeys } from './utils';
 
 interface IReleaseComponent {
   release: AppRelease;
@@ -56,6 +57,19 @@ export function Release(props: IReleaseComponent) {
       <div className={classes.releaseRow}>
         <div>{t('app_release.release_version') + ' ' + release.tagName}</div>
         <time dateTime={release.created}>{DateUtils.formatDateTime(release.created)}</time>
+      </div>
+      {release.branch && (
+        <div className={classes.releaseRow}>
+          {t('app_release.release_branch')} {release.branch}
+        </div>
+      )}
+      <div className={classes.releaseRow}>
+        {t('app_release.release_app_status')}{' '}
+        {t(
+          release.appStatus
+            ? appStatusTextKeys[release.appStatus]
+            : 'app_release.release_app_status_not_set',
+        )}
       </div>
       <div className={classes.releaseRow}>
         <div>

@@ -1,10 +1,9 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using Altinn.App.Core.Configuration;
-using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Models.Notifications.Future;
-using Altinn.Common.AccessTokenClient.Services;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -12,28 +11,23 @@ namespace Altinn.App.Core.Features.Notifications.Future;
 
 internal sealed class NotificationOrderClient : INotificationOrderClient
 {
-    private readonly ILogger<NotificationOrderClient> _logger;
     private readonly HttpClient _httpClient;
     private readonly PlatformSettings _platformSettings;
-    private readonly IAppMetadata _appMetadata;
-    private readonly IAccessTokenGenerator _accessTokenGenerator;
     private readonly Telemetry? _telemetry;
+    private readonly TimeProvider _timeProvider;
 
     public NotificationOrderClient(
         ILogger<NotificationOrderClient> logger,
         HttpClient httpClient,
-        IOptions<PlatformSettings> platformSettings,
-        IAppMetadata appMetadata,
-        IAccessTokenGenerator accessTokenGenerator,
-        Telemetry? telemetry = null
+        IOptionsMonitor<PlatformSettings> platformSettings,
+        Telemetry? telemetry = null,
+        TimeProvider? timeProvider = null
     )
     {
-        _logger = logger;
         _httpClient = httpClient;
-        _platformSettings = platformSettings.Value;
-        _appMetadata = appMetadata;
-        _accessTokenGenerator = accessTokenGenerator;
+        _platformSettings = platformSettings.CurrentValue;
         _telemetry = telemetry;
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     public async Task<NotificationOrderResponse> Order(
@@ -45,20 +39,14 @@ internal sealed class NotificationOrderClient : INotificationOrderClient
 
         try
         {
-            var application = _appMetadata.ApplicationMetadata;
-
             var uri = _platformSettings.ApiNotificationEndpoint.TrimEnd('/') + "/future/orders";
-            var body = JsonSerializer.Serialize(request);
+            var body = JsonSerializer.Serialize(OmitSendTimeIfDue(request));
 
             using var httpRequestMessage = new HttpRequestMessage(HttpMethod.Post, uri)
             {
                 Content = new StringContent(body, new MediaTypeHeaderValue("application/json")),
             };
             httpRequestMessage.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
-            httpRequestMessage.Headers.Add(
-                Constants.General.PlatformAccessTokenHeaderName,
-                _accessTokenGenerator.GenerateAccessToken(application.Org, application.AppIdentifier.App)
-            );
 
             using var httpResponseMessage = await _httpClient.SendAsync(httpRequestMessage, cancellationToken);
             string? httpContent = null;
@@ -84,16 +72,50 @@ internal sealed class NotificationOrderClient : INotificationOrderClient
             }
             catch (Exception e)
             {
-                throw OrderFailed(e, httpResponseMessage.StatusCode, httpResponseMessage.ReasonPhrase, httpContent);
+                throw OrderFailed(
+                    activity,
+                    cancellationToken.IsCancellationRequested,
+                    e,
+                    httpResponseMessage.StatusCode,
+                    httpResponseMessage.ReasonPhrase,
+                    httpContent
+                );
             }
         }
         catch (Exception e) when (e is not NotificationOrderException)
         {
-            throw OrderFailed(e, statusCode: null, reasonPhrase: null, content: null);
+            throw OrderFailed(
+                activity,
+                cancellationToken.IsCancellationRequested,
+                e,
+                statusCode: null,
+                reasonPhrase: null,
+                content: null
+            );
         }
     }
 
+    /// <summary>
+    /// Leaves out a send time that is not meaningfully in the future, so that Notifications sends now.
+    /// </summary>
+    private NotificationOrderRequest OmitSendTimeIfDue(NotificationOrderRequest request)
+    {
+        DateTime sendTime = request.RequestedSendTime;
+        if (sendTime.Kind == DateTimeKind.Unspecified)
+        {
+            // Unset is left out anyway. Notifications refuses any other time without a time zone, and says why.
+            return request;
+        }
+
+        // Notifications refuses a send time earlier than its own now, read after the request arrives. A minute covers
+        // the trip and clock drift; an app that asks for a time within it means now.
+        DateTime sendNowUntil = _timeProvider.GetUtcNow().UtcDateTime.AddMinutes(1);
+        return sendTime.ToUniversalTime() <= sendNowUntil ? request with { RequestedSendTime = default } : request;
+    }
+
     private NotificationOrderException OrderFailed(
+        Activity? activity,
+        bool callerCancelled,
         Exception innerException,
         HttpStatusCode? statusCode,
         string? reasonPhrase,
@@ -112,7 +134,9 @@ internal sealed class NotificationOrderClient : INotificationOrderClient
             content,
             innerException
         );
-        _logger.LogError(ex, "Error when processing notification order.");
+        // A caller that cancels has not seen the operation fail.
+        if (!(innerException is OperationCanceledException && callerCancelled))
+            activity?.Errored(ex);
         return ex;
     }
 }

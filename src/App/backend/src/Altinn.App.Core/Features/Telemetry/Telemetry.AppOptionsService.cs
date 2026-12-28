@@ -5,11 +5,11 @@ namespace Altinn.App.Core.Features;
 
 partial class Telemetry
 {
-    internal Activity? StartGetOptionsActivity() => ActivitySource.StartActivity("AppOptionsService.GetOptions");
+    internal Activity? StartGetOptionsActivity() => LibraryActivitySource.StartActivity("options.get");
 
     internal Activity? StartGetOptionsActivity(InstanceIdentifier instanceIdentifier)
     {
-        var activity = ActivitySource.StartActivity("AppOptionsService.GetOptions");
+        var activity = LibraryActivitySource.StartActivity("options.get");
         activity?.SetInstanceId(instanceIdentifier.InstanceGuid);
         return activity;
     }

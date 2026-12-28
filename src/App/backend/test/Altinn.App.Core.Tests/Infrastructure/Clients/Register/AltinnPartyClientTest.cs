@@ -8,7 +8,6 @@ using Altinn.App.Core.Infrastructure.Clients.Register;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Auth;
 using Altinn.App.Core.Models;
-using Altinn.Common.AccessTokenClient.Services;
 using Altinn.Platform.Register.Models;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -22,9 +21,8 @@ public class AltinnPartyClientTest
 {
     private const string UserToken =
         "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c";
-    private const string PlatformAccessToken = "platform-access-token";
-    private const string SubscriptionKey = "subscription-key";
     private const string ApiRegisterEndpoint = "https://localhost/api/v1/";
+    private const string NationalIdentityNumber = "01017512345";
 
     [Fact]
     public async Task GetParty_OK_CallsCorrectUrl_SetsCorrectHeaders()
@@ -43,8 +41,9 @@ public class AltinnPartyClientTest
 
         Assert.NotNull(capturedRequest);
         Assert.Equal(HttpMethod.Get, capturedRequest.Method);
-        Assert.Equal(SubscriptionKey, capturedRequest.GetHeader(General.SubscriptionKeyHeaderName));
-        Assert.Equal(PlatformAccessToken, capturedRequest.GetHeader(General.PlatformAccessTokenHeaderName));
+        // The platform proxy adds the app's subscription key and platform access token.
+        Assert.False(capturedRequest.Headers.Contains("Ocp-Apim-Subscription-Key"));
+        Assert.False(capturedRequest.Headers.Contains("PlatformAccessToken"));
         Assert.Equal($"Bearer {UserToken}", capturedRequest.GetHeader("Authorization"));
         Assert.Equal($"{ApiRegisterEndpoint}parties/123", capturedRequest.RequestUri!.ToString());
     }
@@ -114,32 +113,45 @@ public class AltinnPartyClientTest
 
         Assert.NotNull(capturedRequest);
         Assert.Equal(HttpMethod.Post, capturedRequest.Method);
-        Assert.Equal(SubscriptionKey, capturedRequest.GetHeader(General.SubscriptionKeyHeaderName));
-        Assert.Equal(PlatformAccessToken, capturedRequest.GetHeader(General.PlatformAccessTokenHeaderName));
+        // The platform proxy adds the app's subscription key and platform access token.
+        Assert.False(capturedRequest.Headers.Contains("Ocp-Apim-Subscription-Key"));
+        Assert.False(capturedRequest.Headers.Contains("PlatformAccessToken"));
         Assert.Equal($"Bearer {UserToken}", capturedRequest.GetHeader("Authorization"));
         Assert.Equal($"{ApiRegisterEndpoint}parties/lookup", capturedRequest.RequestUri!.ToString());
     }
 
     [Fact]
-    public async Task LookupParty_AnyError_LogsEventAndThrowsException()
+    public async Task LookupParty_AnyError_ThrowsExceptionWithoutLogging()
     {
         // Arrange
         var fixture = Fixture.Create();
-        fixture
-            .HttpMessageHandlerMock.Protected()
-            .Setup<Task<HttpResponseMessage>>(
-                "SendAsync",
-                ItExpr.IsAny<HttpRequestMessage>(),
-                ItExpr.IsAny<CancellationToken>()
-            )
-            .ReturnsAsync(new HttpResponseMessage(HttpStatusCode.BadRequest));
+        fixture.RespondWith(HttpStatusCode.BadRequest, NationalIdentityNumber);
 
         // Act
-        var act = async () => await fixture.Client.LookupParty(new PartyLookup());
+        var act = async () => await fixture.Client.LookupParty(new PartyLookup { Ssn = NationalIdentityNumber });
 
         // Assert
-        await Assert.ThrowsAsync<PlatformHttpException>(act);
-        fixture.LoggerMock.VerifyCall(LogLevel.Error, "failed with statuscode", Times.Once());
+        // The exception reaches the caller that handles it, which logs it. Its message leaves out the response body.
+        var exception = await Assert.ThrowsAsync<PlatformHttpException>(act);
+        Assert.DoesNotContain(NationalIdentityNumber, exception.Message);
+        fixture.LoggerMock.VerifyCall(LogLevel.Error, null, Times.Never());
+    }
+
+    [Fact]
+    public async Task GetPartyIdByUrn_Error_Throws_Without_The_Urns_Value()
+    {
+        // Arrange
+        var fixture = Fixture.Create();
+        fixture.RespondWith(HttpStatusCode.BadRequest, NationalIdentityNumber);
+
+        // Act
+        var act = async () =>
+            await fixture.Client.GetPartyIdByUrn($"urn:altinn:person:identifier-no:{NationalIdentityNumber}");
+
+        // Assert
+        var exception = await Assert.ThrowsAsync<PlatformHttpException>(act);
+        Assert.DoesNotContain(NationalIdentityNumber, exception.Message);
+        fixture.LoggerMock.VerifyCall(LogLevel.Error, null, Times.Never());
     }
 
     private sealed record Fixture(
@@ -148,10 +160,19 @@ public class AltinnPartyClientTest
         Mock<ILogger<AltinnPartyClient>> LoggerMock
     )
     {
+        /// <summary>Answers every request with <paramref name="statusCode"/> and a body that repeats <paramref name="body"/>.</summary>
+        public void RespondWith(HttpStatusCode statusCode, string body) =>
+            HttpMessageHandlerMock
+                .Protected()
+                .Setup<Task<HttpResponseMessage>>(
+                    "SendAsync",
+                    ItExpr.IsAny<HttpRequestMessage>(),
+                    ItExpr.IsAny<CancellationToken>()
+                )
+                .ReturnsAsync(() => new HttpResponseMessage(statusCode) { Content = new StringContent(body) });
+
         public static Fixture Create(
             string userToken = UserToken,
-            string platformAccessToken = PlatformAccessToken,
-            string subscriptionKey = SubscriptionKey,
             string apiRegisterEndpoint = ApiRegisterEndpoint,
             Action<HttpRequestMessage>? requestCallback = null
         )
@@ -168,11 +189,6 @@ public class AltinnPartyClientTest
             authenticationTokenResolverMock
                 .Setup(m => m.GetAccessToken(It.IsAny<AuthenticationMethod>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(JwtToken.Parse(validJwtToken));
-
-            var accessTokenGeneratorMock = new Mock<IAccessTokenGenerator>();
-            accessTokenGeneratorMock
-                .Setup(m => m.GenerateAccessToken(It.IsAny<string>(), It.IsAny<string>()))
-                .Returns(platformAccessToken);
 
             var httpMessageHandlerMock = new Mock<HttpMessageHandler>();
             httpMessageHandlerMock
@@ -209,14 +225,9 @@ public class AltinnPartyClientTest
             services.AddSingleton(loggerMock.Object);
             services.AddSingleton(appMetadataMock.Object);
             services.AddSingleton(authenticationTokenResolverMock.Object);
-            services.AddSingleton(accessTokenGeneratorMock.Object);
-            services.AddSingleton(
-                Options.Create(
-                    new PlatformSettings
-                    {
-                        ApiRegisterEndpoint = apiRegisterEndpoint,
-                        SubscriptionKey = subscriptionKey,
-                    }
+            services.AddSingleton<IOptionsMonitor<PlatformSettings>>(
+                new TestOptionsMonitor<PlatformSettings>(
+                    TestRuntimeConfiguration.Fill(new PlatformSettings { ApiRegisterEndpoint = apiRegisterEndpoint })
                 )
             );
             var serviceProvider = services.BuildServiceProvider();
@@ -253,7 +264,8 @@ internal static class AltinnPartyClientTestExtensions
                     logLevel,
                     It.IsAny<EventId>(),
                     It.Is<It.IsAnyType>(
-                        (value, _) => partialMessage == null || value.ToString()!.Contains(partialMessage)
+                        (value, _) =>
+                            partialMessage == null || (value != null && value.ToString()!.Contains(partialMessage))
                     ),
                     It.IsAny<Exception>(),
                     It.IsAny<Func<It.IsAnyType, Exception?, string>>()

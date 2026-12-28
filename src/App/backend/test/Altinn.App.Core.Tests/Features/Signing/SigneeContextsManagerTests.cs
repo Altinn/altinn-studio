@@ -14,6 +14,7 @@ using Altinn.Platform.Register.Models;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Testing;
 using Moq;
 using EmailModel = Altinn.App.Core.Features.Signing.Email;
 using InternalOrganizationSignee = Altinn.App.Core.Features.Signing.Models.Signee.OrganizationSignee;
@@ -223,6 +224,93 @@ public sealed class SigneeContextsManagerTests : IDisposable
     }
 
     [Fact]
+    public async Task GenerateSigneeContexts_LogsTheTaskInstanceCountAndPartiesButNoSignee()
+    {
+        var logger = new FakeLogger<SigneeContextsManager>();
+        var manager = new SigneeContextsManager(
+            _altinnPartyClient.Object,
+            _appImplementationFactory,
+            _appMetadata.Object,
+            logger
+        );
+        var instance = new Instance
+        {
+            Id = "50000/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+            Process = new ProcessState { CurrentTask = new ProcessElementInfo { ElementId = "Task_1" } },
+        };
+        var instanceMutator = new Mock<IInstanceDataMutator>();
+        instanceMutator.Setup(x => x.Instance).Returns(instance);
+        _altinnPartyClient
+            .Setup(x =>
+                x.LookupParty(
+                    It.IsAny<PartyLookup>(),
+                    It.IsAny<StorageAuthenticationMethod?>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(
+                (PartyLookup lookup, StorageAuthenticationMethod? _, CancellationToken _) =>
+                    lookup.Ssn is not null
+                        ? new Party
+                        {
+                            PartyId = 50001,
+                            SSN = lookup.Ssn,
+                            Name = "Test Person",
+                            Person = new Person { SSN = lookup.Ssn, Name = "Test Person" },
+                        }
+                        : new Party
+                        {
+                            PartyId = 50002,
+                            OrgNumber = lookup.OrgNo,
+                            Name = "Test Organization",
+                            Organization = new Organization { OrgNumber = lookup.OrgNo, Name = "Test Organization" },
+                        }
+            );
+        _signeeProvider.Setup(x => x.Id).Returns("testProvider");
+        _signeeProvider
+            .Setup(x => x.GetSignees(It.IsAny<GetSigneesParameters>()))
+            .ReturnsAsync(
+                new SigneeProviderResult
+                {
+                    Signees =
+                    [
+                        new ProvidedPerson { SocialSecurityNumber = "12345678901", FullName = "Person One" },
+                        new ProvidedOrganization { OrganizationNumber = "310000001", Name = "Test Organization" },
+                    ],
+                }
+            );
+
+        await manager.GenerateSigneeContexts(
+            instanceMutator.Object,
+            new AltinnSignatureConfiguration
+            {
+                SigneeProviderId = "testProvider",
+                SigneeStatesDataTypeId = SigneeStatesDataTypeId,
+            },
+            CancellationToken.None
+        );
+
+        IReadOnlyList<FakeLogRecord> records = logger.Collector.GetSnapshot();
+        Assert.Contains(
+            records,
+            r =>
+                r.Message == "Assigning 2 signees to task Task_1 of instance 50000/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+        );
+        Assert.Contains(records, r => r.Message == "Signee parties for task Task_1: 50001, 50002");
+        foreach (FakeLogRecord record in records)
+        {
+            Assert.DoesNotContain("12345678901", record.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain("Person One", record.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain("Test Person", record.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain("Test Organization", record.Message, StringComparison.Ordinal);
+            foreach (KeyValuePair<string, string?> pair in record.StructuredState ?? [])
+            {
+                Assert.DoesNotContain("12345678901", pair.Value ?? "", StringComparison.Ordinal);
+            }
+        }
+    }
+
+    [Fact]
     public async Task GenerateSigneeContexts_WithValidOrganizationSignees_ReturnsCorrectSigneeContexts()
     {
         // Arrange
@@ -248,8 +336,8 @@ public sealed class SigneeContextsManagerTests : IDisposable
             {
                 Notification = new Notification
                 {
-                    Email = new EmailModel { }, // Empty to test auto-fill from Party
-                    Sms = new SmsModel { }, // Empty to test auto-fill from Party
+                    Email = new EmailModel { },
+                    Sms = new SmsModel { },
                 },
             },
         };
@@ -284,19 +372,15 @@ public sealed class SigneeContextsManagerTests : IDisposable
         Assert.NotNull(context.CommunicationConfig);
         Assert.NotNull(context.CommunicationConfig.Notification);
         Assert.NotNull(context.CommunicationConfig.Notification.Email);
-        Assert.Equal("test@org.com", context.CommunicationConfig.Notification.Email.EmailAddress);
+        Assert.Null(context.CommunicationConfig.Notification.Email.EmailAddress);
         Assert.NotNull(context.CommunicationConfig.Notification.Sms);
-        Assert.Equal("87654321", context.CommunicationConfig.Notification.Sms.MobileNumber);
+        Assert.Null(context.CommunicationConfig.Notification.Sms.MobileNumber);
     }
 
     [Theory]
-    [InlineData(true, "test@org.com", "87654321")] // Organization: both email and mobile come from the party register
-    [InlineData(false, null, "12345678")] // Person: only the mobile is backfilled; persons get no email from the register
-    public async Task GenerateSigneeContexts_EmptyContactValues_AreBackfilledFromParty(
-        bool isOrganization,
-        string? expectedEmail,
-        string? expectedMobile
-    )
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task GenerateSigneeContexts_EmptyContactValues_AreNotFilledFromRegister(bool isOrganization)
     {
         // Arrange
         var signatureConfiguration = new AltinnSignatureConfiguration
@@ -313,7 +397,9 @@ public sealed class SigneeContextsManagerTests : IDisposable
         var cachedInstanceMutator = new Mock<IInstanceDataMutator>();
         cachedInstanceMutator.Setup(x => x.Instance).Returns(instance);
 
-        // Channel objects are present but carry no address/number, so they should be backfilled from the party.
+        // Channel objects are present but carry no address/number. The register has contact details, but they must
+        // not be copied in: Correspondence notifies the signee at their registered contact details itself, and register
+        // numbers often lack the country code Correspondence requires for a custom recipient.
         var communicationConfig = new CommunicationConfig
         {
             Notification = new Notification { Email = new EmailModel(), Sms = new SmsModel() },
@@ -347,55 +433,10 @@ public sealed class SigneeContextsManagerTests : IDisposable
         // Assert
         var notification = Assert.Single(result).CommunicationConfig?.Notification;
         Assert.NotNull(notification);
-        Assert.Equal(expectedEmail, notification.Email?.EmailAddress);
-        Assert.Equal(expectedMobile, notification.Sms?.MobileNumber);
-    }
-
-    [Fact]
-    public async Task GenerateSigneeContexts_NullContactObjects_AreNotBackfilled()
-    {
-        // Arrange: the party register has contact info, but the notification channels themselves are null.
-        // The backfill only fires when a channel object exists, so nothing should be created here.
-        var signatureConfiguration = new AltinnSignatureConfiguration
-        {
-            SigneeProviderId = "testProvider",
-            SigneeStatesDataTypeId = SigneeStatesDataTypeId,
-        };
-
-        var instance = new Instance
-        {
-            Process = new ProcessState { CurrentTask = new ProcessElementInfo { ElementId = "Task_1" } },
-        };
-
-        var cachedInstanceMutator = new Mock<IInstanceDataMutator>();
-        cachedInstanceMutator.Setup(x => x.Instance).Returns(instance);
-
-        var orgSignee = new ProvidedOrganization
-        {
-            OrganizationNumber = "123456789",
-            Name = "Test Organization",
-            CommunicationConfig = new CommunicationConfig
-            {
-                Notification = new Notification { Email = null, Sms = null },
-            },
-        };
-
-        var signeesResult = new SigneeProviderResult { Signees = [orgSignee] };
-        _signeeProvider.Setup(x => x.Id).Returns("testProvider");
-        _signeeProvider.Setup(x => x.GetSignees(It.IsAny<GetSigneesParameters>())).ReturnsAsync(signeesResult);
-
-        // Act
-        var result = await _signeeContextsManager.GenerateSigneeContexts(
-            cachedInstanceMutator.Object,
-            signatureConfiguration,
-            CancellationToken.None
-        );
-
-        // Assert
-        var notification = Assert.Single(result).CommunicationConfig?.Notification;
-        Assert.NotNull(notification);
-        Assert.Null(notification.Email);
-        Assert.Null(notification.Sms);
+        Assert.NotNull(notification.Email);
+        Assert.Null(notification.Email.EmailAddress);
+        Assert.NotNull(notification.Sms);
+        Assert.Null(notification.Sms.MobileNumber);
     }
 
     [Fact]

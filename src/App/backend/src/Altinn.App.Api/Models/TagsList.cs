@@ -6,7 +6,7 @@ namespace Altinn.App.Api.Models;
 /// <summary>
 /// Represents the response from an API endpoint providing a list of tags.
 /// </summary>
-public class TagsList
+internal class TagsList
 {
     /// <summary>
     /// A list of tags represented as string values.

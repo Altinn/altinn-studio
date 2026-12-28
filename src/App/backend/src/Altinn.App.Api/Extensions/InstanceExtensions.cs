@@ -1,3 +1,4 @@
+using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Internal.Data;
 using Altinn.Platform.Storage.Interface.Models;
 
@@ -24,25 +25,8 @@ internal static class InstanceExtensions
             }
         }
 
-        return new Instance
-        {
-            Id = instance.Id,
-            AppId = instance.AppId,
-            CompleteConfirmations = instance.CompleteConfirmations,
-            Created = instance.Created,
-            CreatedBy = instance.CreatedBy,
-            Data = filteredDataElements,
-            DataValues = instance.DataValues,
-            DueBefore = instance.DueBefore,
-            InstanceOwner = instance.InstanceOwner,
-            LastChanged = instance.LastChanged,
-            LastChangedBy = instance.LastChangedBy,
-            Org = instance.Org,
-            PresentationTexts = instance.PresentationTexts,
-            Process = instance.Process,
-            SelfLinks = instance.SelfLinks,
-            Status = instance.Status,
-            VisibleAfter = instance.VisibleAfter,
-        };
+        Instance copy = ShallowCopy.Of(instance);
+        copy.Data = filteredDataElements;
+        return copy;
     }
 }
