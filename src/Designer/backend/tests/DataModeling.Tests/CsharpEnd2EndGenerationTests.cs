@@ -337,8 +337,8 @@ public class CsharpEnd2EndGenerationTests : CsharpModelConversionTestsBase<Cshar
     [InlineData("DateText", "valueNullable", 2, typeof(DateOnly?))]
     [InlineData("DateText", "value", 2, typeof(DateOnly))]
     [InlineData("Root", "dateAttribute", 1, typeof(string))]
-    // An attribute can't be a nullable value type in XML, so a date attribute stays a string.
-    [InlineData("Root", "dateAttribute", 2, typeof(string))]
+    // An attribute can't be a nullable value type in XML.
+    [InlineData("Root", "dateAttribute", 2, typeof(DateOnly))]
     public void Convert_Date_IsDateOnlyFromVersion2(
         string className,
         string propertyName,
@@ -386,7 +386,7 @@ public class CsharpEnd2EndGenerationTests : CsharpModelConversionTestsBase<Cshar
 
         Assert.Equal(new DateOnly(2024, 5, 17), GetValue(root, "requiredDate"));
         Assert.Null(GetValue(root, "optionalDate"));
-        Assert.Equal("2024-02-29", GetValue(root, "dateAttribute"));
+        Assert.Equal(new DateOnly(2024, 2, 29), GetValue(root, "dateAttribute"));
         Assert.Equal(new DateOnly(1999, 12, 31), GetValue(GetValue(root, "dateText"), "valueNullable"));
 
         var written = new StringWriter();

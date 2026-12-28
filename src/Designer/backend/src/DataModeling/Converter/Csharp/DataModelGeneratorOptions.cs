@@ -35,9 +35,9 @@ public sealed record DataModelGeneratorOptions
     public bool EnforceRequiredReferenceTypes { get; init; }
 
     /// <summary>
-    /// Generate <c>xs:date</c> as <c>DateOnly</c> instead of a string with a date pattern, in elements and text. A
-    /// date attribute stays a string: XmlSerializer can't write a nullable value type as an attribute, and a missing
-    /// <c>DateOnly</c> would be written as 0001-01-01. From version 2.
+    /// Generate <c>xs:date</c> as <c>DateOnly</c> instead of a string with a date pattern. A date attribute is not
+    /// nullable, as for other value types, since XmlSerializer can't write a nullable value type as an attribute. So
+    /// a missing date attribute is written as 0001-01-01, as a missing number is written as 0. From version 2.
     /// </summary>
     public bool UseDateOnlyForDates { get; init; }
 

@@ -424,13 +424,6 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
         DataModelGeneratorOptions options
     )
     {
-        // XmlSerializer can't write a nullable value type as an attribute, so a date attribute stays a string. As a
-        // DateOnly, a missing date would be written as 0001-01-01.
-        options = options with
-        {
-            UseDateOnlyForDates = false,
-        };
-
         string nullableReference = options.UseNullableReferenceTypes ? "?" : string.Empty;
         string dataType = "string";
         bool isValueType = false;
