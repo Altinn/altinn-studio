@@ -1,15 +1,17 @@
-import { CompCategory, ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
 import {
   ComponentBase,
   FormComponentProps,
   IDataModelBindingsList,
   IDataModelBindingsSimple,
   ISelectionComponent,
+  ISummaryOverridesCommon,
   LabeledComponentProps,
   TRBFormComp,
   TRBLabel,
   TRBSummarizable,
-} from '@app/layout-contract/generated/common.generated';
+} from '../../common.generated';
+import { CompCategory } from '../../../types';
 
 export interface CompFileUploadExternal
   extends ComponentBase, FormComponentProps, LabeledComponentProps, ISelectionComponent {
@@ -30,6 +32,14 @@ export interface CompFileUploadExternal
   renderAsSummary?: boolean;
   forceShowInSummary?: ExprValToActualOrExpr<ExprVal.Boolean>;
 }
+
+export interface FileUploadSummaryOverrides extends ISummaryOverridesCommon {
+  showNextButton?: boolean;
+}
+
+export type FileUploadSummaryOverridesWithRef =
+  | ({ componentId: string } & FileUploadSummaryOverrides)
+  | ({ componentType: 'FileUpload' } & FileUploadSummaryOverrides);
 
 export const componentConfig = {
   category: CompCategory.Form,
@@ -55,8 +65,8 @@ export type TypeConfig = {
   category: typeof componentConfig.category;
   availability: typeof componentConfig.availability;
   layout: CompFileUploadExternal;
-  summaryOverrides: undefined;
-  summaryOverridesWithRef: undefined;
+  summaryOverrides: FileUploadSummaryOverrides;
+  summaryOverridesWithRef: FileUploadSummaryOverridesWithRef;
 };
 
-// Source hash: 9dca67bb16755b4045c691bfa3983630884700370df5020662a66686e5986a7f
+// Source hash: c6bacd3962b1c23b9393f88c1896fc6ed1eb3b5cf908d0f9213c05e438542fda

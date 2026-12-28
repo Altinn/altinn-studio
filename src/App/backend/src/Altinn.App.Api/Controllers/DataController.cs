@@ -12,6 +12,7 @@ using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Auth;
 using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Helpers.Serialization;
+using Altinn.App.Core.Infrastructure.Clients.Pdf;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.AppModel;
 using Altinn.App.Core.Internal.Data;
@@ -24,7 +25,6 @@ using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Result;
 using Altinn.App.Core.Models.Validation;
 using Altinn.Platform.Storage.Interface.Models;
-using Json.Patch;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Primitives;
@@ -38,7 +38,7 @@ namespace Altinn.App.Api.Controllers;
 [AutoValidateAntiforgeryTokenIfAuthCookie]
 [ApiController]
 [Route("{org}/{app}/instances/{instanceOwnerPartyId:int}/{instanceGuid:guid}/data")]
-public class DataController : ControllerBase
+internal class DataController : ControllerBase
 {
     private readonly ILogger<DataController> _logger;
     private readonly IDataClient _dataClient;
@@ -68,7 +68,6 @@ public class DataController : ControllerBase
         IAppModel appModel,
         IPrefill prefillService,
         IAppMetadata appMetadata,
-        InternalPatchService patchService,
         ModelSerializationService modelDeserializer,
         IAuthenticationContext authenticationContext,
         IServiceProvider serviceProvider
@@ -82,7 +81,7 @@ public class DataController : ControllerBase
         _appModel = appModel;
         _appMetadata = appMetadata;
         _prefillService = prefillService;
-        _patchService = patchService;
+        _patchService = serviceProvider.GetRequiredService<InternalPatchService>();
         _modelDeserializer = modelDeserializer;
         _instanceDataUnitOfWorkInitializer = serviceProvider.GetRequiredService<InstanceDataUnitOfWorkInitializer>();
         _authenticationContext = authenticationContext;
@@ -388,8 +387,7 @@ public class DataController : ControllerBase
                     dataMutator,
                     taskId,
                     finalChanges,
-                    ignoredValidators,
-                    language
+                    ignoredValidators
                 );
             }
 
@@ -407,12 +405,7 @@ public class DataController : ControllerBase
         }
         catch (PlatformHttpException e)
         {
-            return new ProblemDetails()
-            {
-                Title = "Platform error",
-                Detail = e.Message,
-                Status = (int)e.Response.StatusCode,
-            };
+            return PlatformProblem(e, "Platform error");
         }
     }
 
@@ -507,6 +500,11 @@ public class DataController : ControllerBase
         }
         catch (ServiceException e)
         {
+            if ((int)e.StatusCode >= StatusCodes.Status500InternalServerError)
+            {
+                _logger.LogError(e, "Data request failed with status {http.response.status_code}", (int)e.StatusCode);
+            }
+
             return StatusCode((int)e.StatusCode, e.Message);
         }
     }
@@ -597,7 +595,7 @@ public class DataController : ControllerBase
     /// <param name="instanceOwnerPartyId">unique id of the party that is the owner of the instance</param>
     /// <param name="instanceGuid">unique id to identify the instance</param>
     /// <param name="dataGuid">unique id to identify the data element to update</param>
-    /// <param name="dataPatchRequest">Container object for the <see cref="JsonPatch" /> and list of ignored validators</param>
+    /// <param name="dataPatchRequest">Container object for the patch operations and list of ignored validators</param>
     /// <param name="language">The language selected by the user.</param>
     /// <returns>A response object with the new full model and validation issues from all the groups that run</returns>
     [Authorize(Policy = AuthzConstants.POLICY_INSTANCE_WRITE)]
@@ -652,7 +650,7 @@ public class DataController : ControllerBase
     /// <param name="app">application identifier which is unique within an organization</param>
     /// <param name="instanceOwnerPartyId">unique id of the party that is the owner of the instance</param>
     /// <param name="instanceGuid">unique id to identify the instance</param>
-    /// <param name="dataPatchRequestMultiple">Container object for the <see cref="JsonPatch" /> and list of ignored validators</param>
+    /// <param name="dataPatchRequestMultiple">Container object for the patch operations and list of ignored validators</param>
     /// <param name="language">The language selected by the user.</param>
     /// <returns>A response object with the new full model and validation issues from all the groups that run</returns>
     [Authorize(Policy = AuthzConstants.POLICY_INSTANCE_WRITE)]
@@ -714,6 +712,7 @@ public class DataController : ControllerBase
 
             if (res.Success)
             {
+                SelfLinkHelper.SetInstanceAppSelfLinks(res.Ok.Instance, Request);
                 return Ok(
                     new DataPatchResponseMultiple()
                     {
@@ -823,8 +822,7 @@ public class DataController : ControllerBase
                     dataMutator,
                     instance.Process.CurrentTask.ElementId,
                     changes,
-                    ignoredValidatorsList,
-                    language
+                    ignoredValidatorsList
                 );
             }
 
@@ -846,21 +844,30 @@ public class DataController : ControllerBase
         }
     }
 
-    private ObjectResult ExceptionResponse(Exception exception, string message)
+    private ProblemDetails PlatformProblem(PlatformHttpException exception, string title)
     {
-        _logger.LogError(exception, message);
-
-        if (exception is PlatformHttpException phe)
+        LogPlatformFailure(exception);
+        return new ProblemDetails()
         {
-            return StatusCode((int)phe.Response.StatusCode, phe.Message);
-        }
+            Title = title,
+            Detail = exception.ClientDetail,
+            Status = (int)exception.Response.StatusCode,
+        };
+    }
 
-        if (exception is ServiceException se)
+    private ObjectResult PlatformFailure(PlatformHttpException exception)
+    {
+        LogPlatformFailure(exception);
+        return StatusCode((int)exception.Response.StatusCode, exception.ClientDetail);
+    }
+
+    private void LogPlatformFailure(PlatformHttpException exception)
+    {
+        int statusCode = (int)exception.Response.StatusCode;
+        if (statusCode >= StatusCodes.Status500InternalServerError)
         {
-            return StatusCode((int)se.StatusCode, se.Message);
+            _logger.LogError(exception, "Data request failed with status {http.response.status_code}", statusCode);
         }
-
-        return StatusCode(StatusCodes.Status500InternalServerError, $"{message}");
     }
 
     /// <summary>
@@ -931,6 +938,17 @@ public class DataController : ControllerBase
         string? language
     )
     {
+        Func<object, CancellationToken, Task>? persistFormData = includeRowId
+            ? (processedFormData, cancellationToken) =>
+                PersistFormDataWithRowIds(instance, dataElement, processedFormData, cancellationToken)
+            : (processedFormData, cancellationToken) =>
+                _dataClient.UpdateFormData(
+                    instance,
+                    processedFormData,
+                    dataElement,
+                    cancellationToken: cancellationToken
+                );
+
         object appModel = await _dataClient.GetFormData(instance, dataElement);
         appModel = await _formDataReader.ProcessLoadedFormData(
             instance,
@@ -938,16 +956,8 @@ public class DataController : ControllerBase
             appModel,
             includeRowId: includeRowId,
             language: language,
-            persistFormData: includeRowId
-                ? (processedFormData, cancellationToken) =>
-                    PersistFormDataWithRowIds(instance, dataElement, processedFormData, cancellationToken)
-                : (processedFormData, cancellationToken) =>
-                    _dataClient.UpdateFormData(
-                        instance,
-                        processedFormData,
-                        dataElement,
-                        cancellationToken: cancellationToken
-                    )
+            // A PDF preview can be rendered as the service owner, who may change more than the user
+            persistFormData: Request.Cookies.ContainsKey(PdfGeneratorClient.RenderCookieName) ? null : persistFormData
         );
 
         // This is likely not required as the instance is already read
@@ -984,6 +994,7 @@ public class DataController : ControllerBase
         }
         catch (PlatformHttpException exception) when (exception.Response.StatusCode is HttpStatusCode.Conflict)
         {
+            var instanceIdentifier = new InstanceIdentifier(instance);
             Instance? refreshedInstance = null;
             try
             {
@@ -1001,8 +1012,9 @@ public class DataController : ControllerBase
             {
                 _logger.LogWarning(
                     refreshException,
-                    "Could not refresh instance {InstanceId} after row-id persistence conflict.",
-                    instance.Id
+                    "Could not refresh instance {altinn.instance.owner.party.id}/{altinn.instance.guid} after row-id persistence conflict",
+                    instanceIdentifier.InstanceOwnerPartyId,
+                    instanceIdentifier.InstanceGuid
                 );
             }
 
@@ -1012,9 +1024,9 @@ public class DataController : ControllerBase
             }
 
             _logger.LogInformation(
-                "Skipping row-id persistence for {InstanceId} because the refreshed process status is {ProcessStatus}.",
-                instance.Id,
-                refreshedInstance.Process?.Status
+                "Skipping row-id persistence for instance {altinn.instance.owner.party.id}/{altinn.instance.guid} because its process is no longer idle",
+                instanceIdentifier.InstanceOwnerPartyId,
+                instanceIdentifier.InstanceGuid
             );
         }
     }
@@ -1053,7 +1065,6 @@ public class DataController : ControllerBase
         }
 
         var contentDispositionHeader = ContentDispositionHeaderValue.Parse(headerValues.ToString());
-        _logger.LogInformation("Content-Disposition: {ContentDisposition}", headerValues.ToString());
 
         var (bytes, actualLength) = await Request.ReadBodyAsByteArray(
             dataType.MaxSize * 1024 * 1024 ?? REQUEST_SIZE_LIMIT
@@ -1133,9 +1144,10 @@ public class DataController : ControllerBase
         var dataMutator = await _instanceDataUnitOfWorkInitializer.Init(instance, versions, taskId, language);
 
         // Get the previous service model for dataProcessing to work
-        var oldServiceModel = await dataMutator.GetFormData(dataElement);
+        var formData = await dataMutator.GetFormDataWrapper(dataElement);
+        var oldServiceModel = formData.BackingData<object>();
         // Set the new service model so that dataAccessors see the new state
-        dataMutator.SetFormData(dataElement, FormDataWrapperFactory.Create(serviceModel, dataType, dataElement));
+        formData.ReplaceBackingData(serviceModel);
 
         var requestedChange = new FormDataChange(
             type: ChangeType.Updated,
@@ -1143,7 +1155,7 @@ public class DataController : ControllerBase
             contentType: dataElement.ContentType,
             dataType: dataType,
             previousFormDataWrapper: FormDataWrapperFactory.Create(oldServiceModel, dataType, dataElement),
-            currentFormDataWrapper: FormDataWrapperFactory.Create(serviceModel, dataType, dataElement),
+            currentFormDataWrapper: formData,
             previousBinaryData: await dataMutator.GetBinaryData(dataElement),
             currentBinaryData: null // We don't serialize to xml before running data processors
         );
@@ -1151,7 +1163,7 @@ public class DataController : ControllerBase
         // Run data processors keeping track of changes for diff return
         var jsonBeforeDataProcessors = JsonSerializer.Serialize(serviceModel);
         await _patchService.RunDataProcessors(dataMutator, new DataElementChanges([requestedChange]), taskId, language);
-        var jsonAfterDataProcessors = JsonSerializer.Serialize(serviceModel);
+        var jsonAfterDataProcessors = JsonSerializer.Serialize(formData.BackingData<object>());
 
         if (dataMutator.GetAbandonResponse() is { } abandonResponse)
         {
@@ -1203,7 +1215,7 @@ public class DataController : ControllerBase
                     Status = StatusCodes.Status409Conflict,
                 }
             ),
-            _ => ExceptionResponse(e, defaultMessage),
+            _ => PlatformFailure(e),
         };
     }
 
@@ -1280,12 +1292,7 @@ public class DataController : ControllerBase
         }
         catch (PlatformHttpException e)
         {
-            return new ProblemDetails()
-            {
-                Title = "Instance Not Found",
-                Detail = e.Message,
-                Status = (int)e.Response.StatusCode,
-            };
+            return PlatformProblem(e, "Instance Not Found");
         }
     }
 
@@ -1362,12 +1369,7 @@ public class DataController : ControllerBase
         }
         catch (PlatformHttpException e)
         {
-            return new ProblemDetails()
-            {
-                Title = "Instance Not Found",
-                Detail = e.Message,
-                Status = (int)e.Response.StatusCode,
-            };
+            return PlatformProblem(e, "Instance Not Found");
         }
     }
 
@@ -1421,12 +1423,7 @@ public class DataController : ControllerBase
         }
         catch (PlatformHttpException e)
         {
-            return new ProblemDetails()
-            {
-                Title = "Instance Not Found",
-                Detail = e.Message,
-                Status = (int)e.Response.StatusCode,
-            };
+            return PlatformProblem(e, "Instance Not Found");
         }
     }
 }

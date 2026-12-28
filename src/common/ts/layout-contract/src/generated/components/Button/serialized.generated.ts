@@ -1,5 +1,5 @@
-import { ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
-import { ComponentBase, IButtonProps } from '@app/layout-contract/generated/common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { ComponentBase, IButtonProps } from '../../common.generated';
 
 export type CompButtonSerialized = {
   type: 'Button';
@@ -8,4 +8,4 @@ export type CompButtonSerialized = {
 } & ComponentBase &
   IButtonProps;
 
-// Source hash: d1e6f5ab5be5cc02f22b48e3b2fc97e89bfff22fce4f6738407750fd2dfa083c
+// Source hash: d911217e32d34db2d5c250180bfe0fcb44916f7980de6f9104c9d4d195bfe411

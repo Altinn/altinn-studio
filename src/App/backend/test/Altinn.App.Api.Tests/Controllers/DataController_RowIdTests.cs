@@ -3,6 +3,7 @@ using System.Text.Json;
 using Altinn.App.Api.Tests.Data.apps.tdd.contributer_restriction.models;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Helpers;
+using Altinn.App.Core.Infrastructure.Clients.Pdf;
 using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Instances;
 using Altinn.App.Core.Internal.Storage;
@@ -11,7 +12,6 @@ using Altinn.Common.PEP.Interfaces;
 using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Platform.Storage.Interface.Models;
 using FluentAssertions;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Moq;
@@ -19,14 +19,14 @@ using Xunit.Abstractions;
 
 namespace Altinn.App.Api.Tests.Controllers;
 
-public sealed class DataControllerRowIdTests : ApiTestBase, IClassFixture<WebApplicationFactory<Program>>
+public sealed class DataControllerRowIdTests : ApiTestBase
 {
     private const string Org = "tdd";
     private const string App = "contributer-restriction";
     private const int InstanceOwnerPartyId = 501337;
 
-    public DataControllerRowIdTests(WebApplicationFactory<Program> factory, ITestOutputHelper outputHelper)
-        : base(factory, outputHelper) { }
+    public DataControllerRowIdTests(ITestOutputHelper outputHelper)
+        : base(outputHelper) { }
 
     [Theory]
     [InlineData(ProcessStatus.Processing)]
@@ -121,6 +121,41 @@ public sealed class DataControllerRowIdTests : ApiTestBase, IClassFixture<WebApp
             client =>
                 client.GetInstance(
                     It.IsAny<Instance>(),
+                    It.IsAny<StorageAuthenticationMethod?>(),
+                    It.IsAny<CancellationToken>()
+                ),
+            Times.Never
+        );
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Get_WhenRenderingPdf_ReturnsWhatTheReadHookChangedWithoutWriting(bool includeRowId)
+    {
+        TestState state = CreateState(ProcessStatus.Idle);
+        var dataClient = CreateDataClient(state, () => CreateModel());
+        var dataProcessor = new Mock<IDataProcessor>(MockBehavior.Strict);
+        dataProcessor
+            .Setup(processor =>
+                processor.ProcessDataRead(It.IsAny<Instance>(), state.DataElementId, It.IsAny<Skjema>(), language: null)
+            )
+            .Callback<Instance, Guid?, object, string?>(
+                (_, _, model, _) => Assert.IsType<Skjema>(model).Melding!.Name = "from-read-hook"
+            )
+            .Returns(Task.CompletedTask);
+
+        using HttpClient client = CreateClient(dataClient, CreateInstanceClient(state), dataProcessor);
+        client.DefaultRequestHeaders.Add("Cookie", $"{PdfGeneratorClient.RenderCookieName}=true");
+        Skjema response = await GetModel(client, state, includeRowId);
+
+        Assert.Equal("from-read-hook", response.Melding!.Name);
+        dataClient.Verify(
+            client =>
+                client.UpdateFormData(
+                    It.IsAny<Instance>(),
+                    It.IsAny<object>(),
+                    It.IsAny<DataElement>(),
                     It.IsAny<StorageAuthenticationMethod?>(),
                     It.IsAny<CancellationToken>()
                 ),
@@ -601,7 +636,11 @@ public sealed class DataControllerRowIdTests : ApiTestBase, IClassFixture<WebApp
                 AppId = $"{Org}/{App}",
                 Org = Org,
                 InstanceOwner = new InstanceOwner { PartyId = InstanceOwnerPartyId.ToString() },
-                Process = new ProcessState { Status = status },
+                Process = new ProcessState
+                {
+                    Status = status,
+                    CurrentTask = new ProcessElementInfo { ElementId = "Task_1" },
+                },
                 Data =
                 [
                     new DataElement

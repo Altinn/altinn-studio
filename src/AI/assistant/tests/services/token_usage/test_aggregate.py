@@ -1,6 +1,7 @@
 import logging
 
 from services.token_usage.aggregate import Observation, Trace, aggregate_token_usage
+from shared.telemetry import LANGFUSE_TRACE_ID
 
 LOADED_AT = "2026-05-04T02:00:00.000Z"
 SERVICE_OWNER = "ttd"
@@ -46,8 +47,11 @@ def make_trace(
     app_name: str | None = "ttd-my-app",
     user_id=SERVICE_OWNER,
     environment="default",
+    repo_owner: str | None = None,
 ) -> Trace:
     metadata = {"app_name": app_name} if app_name is not None else {}
+    if repo_owner is not None:
+        metadata["repo_owner"] = repo_owner
     return {
         "id": trace_id,
         "user_id": user_id,
@@ -130,6 +134,56 @@ class TestBucketing:
         assert {row["serviceownercode"] for row in rows} == {"internal"}
 
 
+class TestDevelopersOwnRepository:
+    def test_records_usage_on_the_cost_org_without_a_service_resource(self):
+        observations = [make_observation()]
+        traces = {DEFAULT_TRACE_ID: make_trace(app_name="my-app", repo_owner="kari")}
+
+        rows = aggregate_token_usage(observations, traces, LOADED_AT)
+
+        assert len(rows) == 1
+        assert rows[0]["serviceownercode"] == SERVICE_OWNER
+        assert rows[0]["serviceresourceid"] is None
+        assert rows[0]["serviceresourcetitle"] == "kari/my-app"
+
+    def test_keeps_the_service_resource_when_repo_owner_is_the_service_owner(self):
+        observations = [make_observation()]
+        traces = {DEFAULT_TRACE_ID: make_trace(app_name="my-app", repo_owner=SERVICE_OWNER)}
+
+        rows = aggregate_token_usage(observations, traces, LOADED_AT)
+
+        assert rows[0]["serviceresourceid"] == "app_ttd_my-app"
+        assert rows[0]["serviceresourcetitle"] == "my-app"
+
+    def test_does_not_merge_apps_with_the_same_name_in_different_repositories(self):
+        observations = [
+            make_observation(trace_id="trace-1"),
+            make_observation(trace_id="trace-2"),
+        ]
+        traces = {
+            "trace-1": make_trace(trace_id="trace-1", app_name="my-app"),
+            "trace-2": make_trace(trace_id="trace-2", app_name="my-app", repo_owner="kari"),
+        }
+
+        rows = aggregate_token_usage(observations, traces, LOADED_AT)
+
+        assert sorted(row["serviceresourcetitle"] for row in rows) == ["kari/my-app", "my-app"]
+
+    def test_does_not_merge_repositories_when_owner_and_app_names_contain_hyphens(self):
+        observations = [
+            make_observation(trace_id="trace-1"),
+            make_observation(trace_id="trace-2"),
+        ]
+        traces = {
+            "trace-1": make_trace(trace_id="trace-1", app_name="skjema", repo_owner="ola-dev"),
+            "trace-2": make_trace(trace_id="trace-2", app_name="dev-skjema", repo_owner="ola"),
+        }
+
+        rows = aggregate_token_usage(observations, traces, LOADED_AT)
+
+        assert sorted(row["serviceresourcetitle"] for row in rows) == ["ola-dev/skjema", "ola/dev-skjema"]
+
+
 class TestTokenSums:
     def test_sums_tokens_across_multiple_observations(self):
         observations = [
@@ -169,6 +223,10 @@ class TestDateParts:
         assert row["date"] == "2026-05-03"
 
 
+def _logged_trace_ids(caplog) -> list[str]:
+    return [getattr(record, LANGFUSE_TRACE_ID) for record in caplog.records]
+
+
 class TestEdgeCases:
     def test_empty_observations_returns_empty(self):
         assert aggregate_token_usage([], {}, LOADED_AT) == []
@@ -181,7 +239,7 @@ class TestEdgeCases:
             rows = aggregate_token_usage(observations, traces, LOADED_AT)
 
         assert rows[0]["serviceresourceid"] == "app_ttd_unknown"
-        assert DEFAULT_TRACE_ID in caplog.text
+        assert _logged_trace_ids(caplog) == [DEFAULT_TRACE_ID]
 
     def test_warns_when_user_id_empty(self, caplog):
         """An ownerless trace we can't account for must not crash the run."""
@@ -193,7 +251,7 @@ class TestEdgeCases:
 
         assert row["serviceownercode"] == "unknown"
         assert row["total_tokens"] == 150
-        assert DEFAULT_TRACE_ID in caplog.text
+        assert _logged_trace_ids(caplog) == [DEFAULT_TRACE_ID]
 
     def test_attributes_langfuse_internal_traces_to_langfuse(self, caplog):
         """Langfuse's own evaluators stamp no user and no app metadata, but the
@@ -216,7 +274,7 @@ class TestEdgeCases:
             rows = aggregate_token_usage(observations, {}, LOADED_AT)
 
         assert rows == []
-        assert "unknown-trace" in caplog.text
+        assert _logged_trace_ids(caplog) == ["unknown-trace"]
 
     def test_warns_when_model_missing(self, caplog):
         observations = [make_observation()]
@@ -227,7 +285,7 @@ class TestEdgeCases:
             [row] = aggregate_token_usage(observations, traces, LOADED_AT)
 
         assert "unknown" in row["tokens_by_model"]
-        assert DEFAULT_TRACE_ID in caplog.text
+        assert _logged_trace_ids(caplog) == [DEFAULT_TRACE_ID]
 
 
 class TestTokensByModel:

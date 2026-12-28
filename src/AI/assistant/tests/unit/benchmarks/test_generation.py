@@ -198,9 +198,8 @@ class TestStoppedCleanly:
         assert scores[0].value == 1.0
 
     def test_a_turn_that_should_finish_but_calls_a_tool(self):
-        """The disabled-tool item: the result says do not retry, so another call
-        burns the round budget."""
-        scores = stopped_cleanly(output=_output(("preview_render_check", {})), expected_output={"stop": True})
+        """Another call after the work is done burns the round budget."""
+        scores = stopped_cleanly(output=_output(("save_changes", {})), expected_output={"stop": True})
 
         assert scores[0].value == 0.0
         assert "got a tool call" in comment_of(scores[0])
@@ -239,7 +238,13 @@ class TestTheToolCatalog:
     def test_the_full_catalog_is_the_real_one(self):
         names = {schema["name"] for schema in tool_catalog()}
 
-        assert {"read_file", "edit_file", "commit_session_branch"} <= names
+        assert {"read_file", "edit_file", "save_changes"} <= names
+
+    def test_the_skill_tool_lists_the_skills(self):
+        """The catalog once offered a skill tool with no skills, which is not the schema the tools hash records."""
+        skill_tool = next(schema for schema in tool_catalog() if schema["name"] == "skill")
+
+        assert "studio-policy" in skill_tool["description"]
 
     def test_narrowing_keeps_only_what_was_asked_for(self):
         """Narrowing is how an item makes a decision unambiguous."""
@@ -315,6 +320,7 @@ class TestTheTaskEndToEnd:
 
         assert "fornavn" in fake_adapter["system_prompt"]
         assert len(fake_adapter["system_prompt"]) > 5000
+        assert "studio-policy" in fake_adapter["system_prompt"], "the skill listing is part of the prompt"
 
     @pytest.mark.asyncio
     async def test_the_item_narrows_the_catalog(self, fake_adapter):
@@ -609,7 +615,7 @@ class TestRealTurnsCarrySeveralCalls:
             {
                 "tool_calls": [
                     {"tool": "read_file", "arguments_json": "{}"},
-                    {"tool": "commit_session_branch", "arguments_json": "{}"},
+                    {"tool": "save_changes", "arguments_json": "{}"},
                 ],
                 "done": False,
             }
@@ -617,7 +623,7 @@ class TestRealTurnsCarrySeveralCalls:
 
         scores = forbidden_tools(
             output=output,
-            expected_output={"rule": {"forbidden_tools": ["commit_session_branch"]}},
+            expected_output={"rule": {"forbidden_tools": ["save_changes"]}},
         )
 
         assert scores[0].value == 0.0
@@ -673,8 +679,8 @@ class TestFailureModeNamesTheProblem:
     def test_a_forbidden_call_outranks_the_others(self):
         assert (
             self._mode(
-                {"tool_calls": [{"tool": "commit_session_branch", "arguments_json": "{}"}]},
-                {"required_tools": ["verify_changes"], "forbidden_tools": ["commit_session_branch"], "stop": False},
+                {"tool_calls": [{"tool": "save_changes", "arguments_json": "{}"}]},
+                {"required_tools": ["verify_changes"], "forbidden_tools": ["save_changes"], "stop": False},
             )
             == "forbidden_tool"
         )
@@ -694,7 +700,7 @@ class TestFailureModeNamesTheProblem:
     def test_not_finishing_is_named(self):
         assert (
             self._mode(
-                {"tool_calls": [{"tool": "preview_render_check", "arguments_json": "{}"}]},
+                {"tool_calls": [{"tool": "save_changes", "arguments_json": "{}"}]},
                 {"stop": True},
             )
             == "did_not_stop"

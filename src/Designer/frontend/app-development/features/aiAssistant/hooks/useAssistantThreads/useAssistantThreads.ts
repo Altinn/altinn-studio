@@ -1,7 +1,6 @@
 import { useCallback, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import type { ChatThread, UserMessage, AssistantMessage, Message } from '@studio/assistant';
-import { MessageAuthor } from '@studio/assistant';
+import type { ChatThread, UserMessage, AssistantMessage, Message } from '@designer/assistant';
 import type { ChatMessage } from 'app-shared/types/api';
 import { QueryKey } from 'app-shared/types/QueryKey';
 import { useStudioEnvironmentParams } from 'app-shared/hooks/useStudioEnvironmentParams';
@@ -11,6 +10,7 @@ import { useDeleteChatThreadMutation } from 'app-shared/hooks/mutations/useDelet
 import { useChatMessagesQuery } from 'app-shared/hooks/queries/useChatMessagesQuery';
 import { useCreateChatMessageMutation } from 'app-shared/hooks/mutations/useCreateChatMessageMutation';
 import { useDeleteChatMessageMutation } from 'app-shared/hooks/mutations/useDeleteChatMessageMutation';
+import { toChatMessagePayload } from '../../utils/messageUtils';
 
 export interface AssistantThreadState {
   chatThreads: ChatThread[];
@@ -62,22 +62,8 @@ export const useAssistantThreads = (): AssistantThreadState => {
   );
 
   const createMessage = useCallback(
-    (threadId: string, message: UserMessage | AssistantMessage): Promise<ChatMessage> => {
-      const isUser = message.role === MessageAuthor.User;
-      return createChatMessage({
-        threadId,
-        payload: {
-          role: message.role,
-          content: message.content,
-          allowAppChanges: isUser ? message.allowAppChanges : undefined,
-          attachmentFileNames: isUser ? message.attachments?.map((a) => a.name) : undefined,
-          filesChanged: isUser ? undefined : message.filesChanged,
-          sources: isUser ? undefined : message.sources,
-          attachmentInstructionFlagged: isUser ? undefined : message.attachmentInstructionFlagged,
-          traceId: isUser ? undefined : message.traceId,
-        },
-      });
-    },
+    (threadId: string, message: UserMessage | AssistantMessage): Promise<ChatMessage> =>
+      createChatMessage({ threadId, payload: toChatMessagePayload(message) }),
     [createChatMessage],
   );
 
@@ -88,11 +74,15 @@ export const useAssistantThreads = (): AssistantThreadState => {
     [deleteChatMessage],
   );
 
-  // Pulls a server-persisted message into the cache — the render path for
-  // assistant messages the backend already stored (persistedMessageId set).
+  // Gets the thread's messages again, so that the cache has the answers that Designer saved.
+  // invalidateQueries does not restart the first fetch of a thread, which can have read the thread
+  // before the save, so that fetch is cancelled first.
   const refreshMessages = useCallback(
     (threadId: string): void => {
-      queryClient.invalidateQueries({ queryKey: [QueryKey.ChatMessages, org, app, threadId] });
+      const queryKey = [QueryKey.ChatMessages, org, app, threadId];
+      void queryClient
+        .cancelQueries({ queryKey })
+        .then(() => queryClient.invalidateQueries({ queryKey }));
     },
     [queryClient, org, app],
   );

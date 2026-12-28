@@ -1,13 +1,12 @@
-import React, { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo } from 'react';
 
-import { useQueryClient } from '@tanstack/react-query';
 import deepEqual from 'fast-deep-equal';
 import type { Draft } from 'immer';
 
-import { useGetCachedInitialValidations, useRefetchInitialValidations } from 'src/core/queries/backendValidation';
-import { hasPendingAttachments, waitForAttachments } from 'src/features/attachments/utils';
+import { useAttachmentActivity } from 'src/core/queries/attachments';
+import { useGetCachedInitialValidations } from 'src/core/queries/backendValidation';
+import { useSelectFromInstanceData } from 'src/core/queries/instance';
 import { FormStore } from 'src/features/form/FormContext';
-import { useInstanceDataQuery, useSelectFromInstanceData } from 'src/features/instance/InstanceContext';
 import {
   type BackendComponentValidation,
   type BackendValidationIssue,
@@ -23,6 +22,7 @@ import {
   mapBackendValidationsToValidatorGroups,
   mapValidatorGroupsToDataModelValidations,
 } from 'src/features/validation/backendValidation/backendValidationUtils';
+import { ProcessNextIssuesAfterReload } from 'src/features/validation/backendValidation/processNextIssues';
 import { hasValidationErrors, selectValidations } from 'src/features/validation/utils';
 import { usePruneValidationMasks } from 'src/features/validation/validationHooks';
 import { useWaitForState } from 'src/hooks/useWaitForState';
@@ -32,6 +32,11 @@ import type { DataModelValidationState } from 'src/features/formData/FormDataWri
 
 export interface ValidationInternals {
   processedLast: ValidationsProcessedLast; // This should only be used to check if we have finished processing the last validations from backend so that we know if the validation state is up to date
+  /**
+   * The backend validation issues in effect: the initial validations, where the issues from each validator are
+   * replaced by those from the last save it ran in. A save only returns the validators that ran.
+   */
+  backendIssues: BackendValidationIssue[];
   /**
    * updateDataModelValidations
    * if validations is undefined, nothing will be changed
@@ -46,6 +51,7 @@ export interface ValidationInternals {
     processedLast?: Partial<ValidationsProcessedLast>,
     taskValidations?: BaseValidation[],
     componentValidations?: BackendComponentValidation[],
+    backendIssues?: BackendValidationIssue[],
   ) => void;
   setOtherDataElementBackendValidations: (dataElementId: string, validationIssues: BackendValidationIssue[]) => void;
 }
@@ -53,6 +59,7 @@ export interface ValidationInternals {
 export function createValidationSlice(
   bootstrap: FormBootstrapContextValue,
   set: FormStoreSet,
+  issuesAfterReload?: BackendValidationIssue[],
 ): FormStoreState['validation'] {
   const { componentValidations, otherDataElementComponentValidations } = partitionComponentValidations(
     mapBackendIssuesToComponentValidations(bootstrap.allInitialValidations),
@@ -95,6 +102,11 @@ export function createValidationSlice(
         state.validation.showAllUnboundValidations = newValue;
       }),
     showAllUnboundValidations: false,
+    issuesAfterReload,
+    setIssuesAfterReload: (issues) =>
+      set((state) => {
+        state.validation.issuesAfterReload = issues;
+      }),
 
     // =======
     // Internal state
@@ -102,6 +114,7 @@ export function createValidationSlice(
       initial: bootstrap.allInitialValidations,
       incremental: undefined,
     },
+    backendIssues: bootstrap.allInitialValidations,
     updateDataModelValidations: (key, dataType, validations) =>
       set((state) => {
         const dataModel = state.data.models[dataType];
@@ -109,9 +122,21 @@ export function createValidationSlice(
           dataModel.validations[key] = validations;
         }
       }),
-    updateBackendValidations: (backendValidations, processedLast, taskValidations, componentValidations) =>
+    updateBackendValidations: (
+      backendValidations,
+      processedLast,
+      taskValidations,
+      componentValidations,
+      backendIssues,
+    ) =>
       set((state) => {
-        updateBackendValidations(state)(backendValidations, processedLast, taskValidations, componentValidations);
+        updateBackendValidations(state)(
+          backendValidations,
+          processedLast,
+          taskValidations,
+          componentValidations,
+          backendIssues,
+        );
       }),
     setOtherDataElementBackendValidations: (dataElementId, validationIssues) =>
       set((state) => {
@@ -141,7 +166,10 @@ export function createValidationSlice(
 export function updateBackendValidations(
   state: Draft<FormStoreState>,
 ): ValidationInternals['updateBackendValidations'] {
-  return (backendValidations, processedLast, taskValidations, componentValidations) => {
+  return (backendValidations, processedLast, taskValidations, componentValidations, backendIssues) => {
+    if (backendIssues) {
+      state.validation.backendIssues = backendIssues;
+    }
     if (
       processedLast?.incremental &&
       !deepEqual(state.validation.processedLast.incremental, processedLast.incremental)
@@ -218,6 +246,7 @@ export function ValidationEffects() {
       <BackendValidation />
       <ValidationMaskPruner />
       <ManageShowAllErrors />
+      <ProcessNextIssuesAfterReload />
     </>
   );
 }
@@ -226,7 +255,6 @@ export function useWaitForValidation() {
   const waitForSave = FormStore.data.useWaitForSave();
   const store = FormStore.raw.useStore();
   const waitForState = useWaitForState<undefined, FormStoreState>(store);
-  const queryClient = useQueryClient();
   const selectFromInstance = useSelectFromInstanceData();
 
   const hasWritableDataTypes = !!FormStore.bootstrap.useWritableDataTypes()?.length;
@@ -235,9 +263,9 @@ export function useWaitForValidation() {
     () => selectFromInstance((instance) => instance.data) ?? [],
     [selectFromInstance],
   );
-  const waitForActiveAttachments = useCallback(
-    () => waitForAttachments(store, queryClient, getInstanceData),
-    [getInstanceData, queryClient, store],
+  const { hasPending: hasPendingAttachments, wait: waitForActiveAttachments } = useAttachmentActivity(
+    store,
+    getInstanceData,
   );
   const initialBackendValidationsAreProcessed = useCallback(
     () => (state: FormStoreState) => {
@@ -262,14 +290,12 @@ export function useWaitForValidation() {
       do {
         await waitForActiveAttachments();
         await waitForSaveAndBackendValidations();
-      } while (hasPendingAttachments(store.getState(), queryClient, getInstanceData()));
+      } while (hasPendingAttachments());
     },
     [
-      getInstanceData,
       hasWritableDataTypes,
       initialBackendValidationsAreProcessed,
-      queryClient,
-      store,
+      hasPendingAttachments,
       waitForActiveAttachments,
       waitForSave,
       waitForState,
@@ -301,34 +327,6 @@ function UpdateShowAllErrors() {
       state.validation.setShowAllUnboundValidations,
     ],
   );
-
-  const isFirstRender = useRef(true);
-
-  /**
-   * Call /validate manually whenever a data element changes to get updated non-incremental validations.
-   * This should happen whenever any data element changes, so we should check the lastChanged on each data element,
-   * or if new data elements are added. Single-patch does not return updated instance data so for now we need to
-   * also check useLastSaveValidationIssues which will change on each patch.
-   */
-  const instanceDataChanges = useInstanceDataQuery({
-    select: (instance) => instance.data.map(({ id, lastChanged }) => ({ id, lastChanged })),
-  }).data;
-
-  // Since process/next returns non-incremental validations, we need to also check these to see when they are removed
-  const refetchInitialValidations = useRefetchInitialValidations(false);
-  useEffect(() => {
-    // No need to invalidate initial validations right away
-    if (isFirstRender.current) {
-      isFirstRender.current = false;
-      return;
-    }
-
-    // Adding or deleting an attachment can lead to changes in both the data model and an update
-    // in the attachments data elements, which can lead to two updates right after each other,
-    // so debouncing a little so that we don't call validate too much as it can be heavy.
-    const timer = setTimeout(() => refetchInitialValidations(), 1000);
-    return () => clearTimeout(timer);
-  }, [refetchInitialValidations, instanceDataChanges]);
 
   /**
    * Hide unbound errors as soon as possible.
@@ -374,4 +372,5 @@ export const validationHooks = {
   useSetRowValidationMask: () => FormStore.raw.useStaticSelector((state) => state.validation.setRowMask),
   useUpdateBackendValidations: () =>
     FormStore.raw.useStaticSelector((state) => state.validation.updateBackendValidations),
+  useSetIssuesAfterReload: () => FormStore.raw.useStaticSelector((state) => state.validation.setIssuesAfterReload),
 };

@@ -1,0 +1,22 @@
+{
+  "app": "myapp",
+  "secrets": {
+    "names": []
+  },
+  "vault": [
+    {
+      "name": "Shared-ApiKey",
+      "value": "shared-key"
+    },
+    {
+      "name": "myapp--ApiKey",
+      "value": "own-key"
+    }
+  ],
+  "file": {
+    "ApiKey": "own-key"
+  },
+  "configuration": {
+    "ApiKey": "own-key"
+  }
+}

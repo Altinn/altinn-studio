@@ -1,5 +1,6 @@
-import { CompCategory, ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
-import { ComponentBase, TRBSummarizable } from '@app/layout-contract/generated/common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { ComponentBase, TRBSummarizable } from '../../common.generated';
+import { CompCategory } from '../../../types';
 
 export interface CompAccordionGroupExternal extends ComponentBase {
   type: 'AccordionGroup';
@@ -38,4 +39,4 @@ export type TypeConfig = {
   summaryOverridesWithRef: undefined;
 };
 
-// Source hash: 27db92d4a7e57a50b43eb3951b9e077bc64da2d0d9f9ef2a0eedde43aba8a349
+// Source hash: a5d7d982d2e22819e92cba6ef5184418fd03b1b19778befa2e130b1ddce2aa79

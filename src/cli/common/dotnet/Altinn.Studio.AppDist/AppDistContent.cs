@@ -60,7 +60,10 @@ internal abstract class AppDistContent(IAppDistStore store, string version) : IA
     )
     {
         ArgumentNullException.ThrowIfNull(pathPrefix);
-        var prefix = pathPrefix.Length == 0 || pathPrefix.EndsWith('/') ? pathPrefix : pathPrefix + "/";
+        var prefix =
+            pathPrefix.Length == 0 || pathPrefix.EndsWith('/', StringComparison.Ordinal)
+                ? pathPrefix
+                : pathPrefix + "/";
         var files = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var path in await ListFiles(cancellationToken))
         {

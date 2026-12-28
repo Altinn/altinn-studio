@@ -1,7 +1,8 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using System.Web;
 using Altinn.App.Core.Configuration;
+using Altinn.App.Core.Constants;
+using Altinn.App.Core.Extensions;
 using Altinn.App.Core.Features.Auth;
 using Altinn.App.Core.Features.Bootstrap;
 using Altinn.App.Core.Internal.App;
@@ -17,10 +18,10 @@ namespace Altinn.App.Api.Controllers;
 /// Provides access to the default home view.
 /// </summary>
 [Route("{org}/{app}")]
-public class HomeController : Controller
+internal class HomeController : Controller
 {
     private readonly IAntiforgery _antiforgery;
-    private readonly PlatformSettings _platformSettings;
+    private readonly IOptionsMonitor<PlatformFrontendSettings> _platformFrontendSettings;
     private readonly IWebHostEnvironment _env;
     private readonly AppSettings _appSettings;
     private readonly IAppResources _appResources;
@@ -37,7 +38,6 @@ public class HomeController : Controller
     /// </summary>
     /// <param name="serviceProvider">The serviceProvider service used to inject internal services.</param>
     /// <param name="antiforgery">The anti forgery service.</param>
-    /// <param name="platformSettings">The platform settings.</param>
     /// <param name="env">The current environment.</param>
     /// <param name="appSettings">The application settings.</param>
     /// <param name="appResources">The application resources service.</param>
@@ -47,7 +47,6 @@ public class HomeController : Controller
     public HomeController(
         IServiceProvider serviceProvider,
         IAntiforgery antiforgery,
-        IOptions<PlatformSettings> platformSettings,
         IWebHostEnvironment env,
         IOptions<AppSettings> appSettings,
         IAppResources appResources,
@@ -57,7 +56,6 @@ public class HomeController : Controller
     )
     {
         _antiforgery = antiforgery;
-        _platformSettings = platformSettings.Value;
         _env = env;
         _appSettings = appSettings.Value;
         _appResources = appResources;
@@ -66,6 +64,7 @@ public class HomeController : Controller
         _bootstrapGlobalService = serviceProvider.GetRequiredService<BootstrapGlobalService>();
         _indexPageGenerator = serviceProvider.GetRequiredService<IIndexPageGenerator>();
         _authenticationContext = serviceProvider.GetRequiredService<IAuthenticationContext>();
+        _platformFrontendSettings = serviceProvider.GetRequiredService<IOptionsMonitor<PlatformFrontendSettings>>();
         _logger = logger;
     }
 
@@ -118,10 +117,14 @@ public class HomeController : Controller
                 return PartialView("Index");
             }
 
+            string? frontendVersion = Request.Query[FrontendVersionOverride.QueryParameterName].FirstOrDefault();
             string? appFrontendAssetBaseUrlOverride =
-                _env.IsDevelopment() && !string.IsNullOrWhiteSpace(_appSettings.AppFrontendAssetBaseUrl)
-                    ? _appSettings.AppFrontendAssetBaseUrl.Trim().TrimEnd('/')
-                    : null;
+                FrontendVersionOverride.GetAssetBaseUrl(frontendVersion, AltinnEnvironments.GetHostingEnvironment(_env))
+                ?? (
+                    _env.IsDevelopment() && !string.IsNullOrWhiteSpace(_appSettings.AppFrontendAssetBaseUrl)
+                        ? _appSettings.AppFrontendAssetBaseUrl.Trim().TrimEnd('/')
+                        : null
+                );
 
             var appGlobalState = await _bootstrapGlobalService.GetGlobalState(_appId.Org, _appId.App, returnUrl, lang);
             var html = await _indexPageGenerator.Generate(
@@ -134,18 +137,16 @@ public class HomeController : Controller
         }
 
         string scheme = _env.IsDevelopment() ? "http" : "https";
-        string goToUrl = HttpUtility.UrlEncode($"{scheme}://{Request.Host}/{_appId.Org}/{_appId.App}");
-
-        string redirectUrl = $"{_platformSettings.ApiAuthenticationEndpoint}authentication?goto={goToUrl}";
+        string redirectUrl = LoginUrl($"{scheme}://{Request.Host}/{_appId.Org}/{_appId.App}");
 
         if (!string.IsNullOrEmpty(_appSettings.AppOidcProvider))
         {
-            redirectUrl += "&iss=" + _appSettings.AppOidcProvider;
+            redirectUrl += QuerySeparator(redirectUrl) + "iss=" + _appSettings.AppOidcProvider;
         }
 
         if (dontChooseReportee)
         {
-            redirectUrl += "&DontChooseReportee=true";
+            redirectUrl += QuerySeparator(redirectUrl) + "DontChooseReportee=true";
         }
 
         return Redirect(redirectUrl);
@@ -189,7 +190,7 @@ public class HomeController : Controller
             var prefillJson = _appResources.GetPrefillJson(dataType.Id);
             if (prefillJson is null)
                 continue;
-            using var jsonDoc = JsonDocument.Parse(prefillJson);
+            using var jsonDoc = JsonDocument.Parse(prefillJson, AppFileJson.DocumentOptions);
             if (!jsonDoc.RootElement.TryGetProperty("QueryParameters", out var allowedQueryParams))
                 continue;
             if (allowedQueryParams.ValueKind != JsonValueKind.Object)
@@ -238,6 +239,26 @@ public class HomeController : Controller
 
         return Content(htmlContent, "text/html");
     }
+
+    /// <summary>
+    /// The login page, which returns the user to <paramref name="goTo"/>. It is the address the user's browser opens,
+    /// so it comes from <c>PlatformFrontendSettings:LoginUrl</c>, never from an endpoint the app calls itself, which
+    /// can point inside the runtime cluster.
+    /// </summary>
+    private string LoginUrl(string goTo)
+    {
+        string? template = _platformFrontendSettings.CurrentValue.LoginUrl;
+        if (string.IsNullOrWhiteSpace(template))
+        {
+            throw new InvalidOperationException(
+                "PlatformFrontendSettings:LoginUrl is not set, so the app cannot send the user to log in."
+            );
+        }
+
+        return template.Replace("{goTo}", Uri.EscapeDataString(goTo), StringComparison.Ordinal);
+    }
+
+    private static string QuerySeparator(string url) => url.Contains('?', StringComparison.Ordinal) ? "&" : "?";
 
     private async Task<IActionResult?> GetPartySelectionRedirect()
     {
@@ -367,7 +388,7 @@ public class HomeController : Controller
         }
 
         return application.DataTypes.Find(d => d.Id == layoutSettings.DefaultDataType)
-            ?? application.DataTypes.Find(d => d.TaskId == onEntryFolderId && d.AppLogic?.ClassRef is not null)
+            ?? application.DataTypes.Find(d => d.IsBoundToTask(onEntryFolderId) && d.AppLogic?.ClassRef is not null)
             ?? application.DataTypes.Find(d => d.AppLogic?.ClassRef is not null);
     }
 }

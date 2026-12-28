@@ -6,6 +6,45 @@
       IdFormat: W3C,
       Tags: [
         {
+          altinn.app_lib.save.duration: <duration>
+        },
+        {
+          altinn.instance.changed_data_elements.count: 1
+        },
+        {
+          altinn.process.outcome: success
+        },
+        {
+          altinn.process.to.task.id: Task_1
+        },
+        {
+          altinn.process.to.task.type: data
+        },
+        {
+          altinn.user.authentication.in_altinn_portal: true
+        },
+        {
+          altinn.user.authentication.level: 0
+        },
+        {
+          altinn.user.authentication.method: Mock
+        },
+        {
+          altinn.user.authentication.token.is_exchanged: false
+        },
+        {
+          altinn.user.authentication.token.issuer: Altinn
+        },
+        {
+          altinn.user.authentication.type: User
+        },
+        {
+          altinn.user.party.id: 501337
+        },
+        {
+          enduser.id: 1337
+        },
+        {
           http.request.method: POST
         },
         {
@@ -29,30 +68,6 @@
         {Scrubbed},
         {
           url.scheme: http
-        },
-        {
-          user.authentication.inAltinnPortal: true
-        },
-        {
-          user.authentication.level: 0
-        },
-        {
-          user.authentication.method: Mock
-        },
-        {
-          user.authentication.token.isExchanged: false
-        },
-        {
-          user.authentication.token.issuer: Altinn
-        },
-        {
-          user.authentication.type: User
-        },
-        {
-          user.id: 1337
-        },
-        {
-          user.party.id: 501337
         }
       ],
       HasParent: false
@@ -63,6 +78,39 @@
       IdFormat: W3C,
       Tags: [
         {
+          altinn.data.guid: Guid_2
+        },
+        {
+          altinn.instance.guid: Guid_3
+        },
+        {
+          altinn.instance.owner.party.id: 501337
+        },
+        {
+          altinn.user.authentication.in_altinn_portal: true
+        },
+        {
+          altinn.user.authentication.level: 0
+        },
+        {
+          altinn.user.authentication.method: Mock
+        },
+        {
+          altinn.user.authentication.token.is_exchanged: false
+        },
+        {
+          altinn.user.authentication.token.issuer: Altinn
+        },
+        {
+          altinn.user.authentication.type: User
+        },
+        {
+          altinn.user.party.id: 501337
+        },
+        {
+          enduser.id: 1337
+        },
+        {
           http.request.method: GET
         },
         {
@@ -70,9 +118,6 @@
         },
         {
           http.route: {org}/{app}/instances/{instanceOwnerPartyId:int}/{instanceGuid:guid}/data/{dataGuid:guid}
-        },
-        {
-          instance.owner.party.id: 501337
         },
         {
           network.protocol.version: 1.1
@@ -89,468 +134,167 @@
         {Scrubbed},
         {
           url.scheme: http
-        },
-        {
-          user.authentication.inAltinnPortal: true
-        },
-        {
-          user.authentication.level: 0
-        },
-        {
-          user.authentication.method: Mock
-        },
-        {
-          user.authentication.token.isExchanged: false
-        },
-        {
-          user.authentication.token.issuer: Altinn
-        },
-        {
-          user.authentication.type: User
-        },
-        {
-          user.id: 1337
-        },
-        {
-          user.party.id: 501337
         }
       ],
       HasParent: false
     },
     {
-      Name: PrefillService.PrefillDataModelWithId,
+      Name: prefill.prefill_model,
       IdFormat: W3C,
       Tags: [
         {
-          instance.owner.party.id: 501337
+          altinn.instance.owner.party.id: 501337
         }
       ],
       HasParent: true
     },
     {
-      Name: Process.Callback,
+      Name: process.callback,
       IdFormat: W3C,
-      Status: Ok,
       Tags: [
         {
-          instance.guid: Guid_2
+          altinn.instance.guid: Guid_3
         },
         {
-          process.callback.command: AcquireProcessingStatus
+          altinn.process.callback.command: AcquireProcessingStatus
         }
       ],
       HasParent: true
     },
     {
-      Name: Process.Callback,
+      Name: process.callback,
       IdFormat: W3C,
-      Status: Ok,
       Tags: [
         {
-          instance.guid: Guid_2
+          altinn.instance.guid: Guid_3
         },
         {
-          process.callback.command: UnlockTaskData
+          altinn.process.callback.command: CommitProcessState
         }
       ],
       HasParent: true
     },
     {
-      Name: Process.Callback,
+      Name: process.callback,
       IdFormat: W3C,
-      Status: Ok,
       Tags: [
         {
-          instance.guid: Guid_2
+          altinn.instance.guid: Guid_3
         },
         {
-          process.callback.command: CleanupGeneratedFromTask
+          altinn.process.callback.command: CleanupGeneratedFromTask
         }
       ],
       HasParent: true
     },
     {
-      Name: Process.Callback,
+      Name: process.callback,
       IdFormat: W3C,
-      Status: Ok,
       Tags: [
         {
-          instance.guid: Guid_2
+          altinn.instance.guid: Guid_3
         },
         {
-          process.callback.command: OnTaskStartingHook
+          altinn.process.callback.command: CommonTaskInitialization
         }
       ],
       HasParent: true
     },
     {
-      Name: Process.Callback,
+      Name: process.callback,
       IdFormat: W3C,
-      Status: Ok,
       Tags: [
         {
-          instance.guid: Guid_2
+          altinn.instance.guid: Guid_3
         },
         {
-          process.callback.command: CommonTaskInitialization
+          altinn.process.callback.command: ReleaseProcessingStatus
         }
       ],
       HasParent: true
     },
     {
-      Name: Process.Callback,
+      Name: process.generate_change_event,
       IdFormat: W3C,
-      Status: Ok,
       Tags: [
         {
-          instance.guid: Guid_2
+          altinn.process.event.type: process_EndTask
+        }
+      ],
+      HasParent: true
+    },
+    {
+      Name: process.get_next_task,
+      IdFormat: W3C,
+      Tags: [
+        {
+          altinn.process.current.element: StartEvent_1
+        }
+      ],
+      HasParent: true
+    },
+    {
+      Name: process.load_auth_details,
+      IdFormat: W3C,
+      Tags: [
+        {
+          altinn.user.authentication.type: User
+        }
+      ],
+      HasParent: true
+    },
+    {
+      Name: process.load_auth_details,
+      IdFormat: W3C,
+      Tags: [
+        {
+          altinn.user.authentication.type: User
+        }
+      ],
+      HasParent: true
+    },
+    {
+      Name: process.start,
+      IdFormat: W3C,
+      Tags: [
+        {
+          altinn.instance.guid: Guid_3
         },
         {
-          process.callback.command: StartTask
-        }
-      ],
-      HasParent: true
-    },
-    {
-      Name: Process.Callback,
-      IdFormat: W3C,
-      Status: Ok,
-      Tags: [
-        {
-          instance.guid: Guid_2
+          altinn.process.to.task.id: Task_1
         },
         {
-          process.callback.command: CommitProcessState
+          altinn.process.to.task.type: data
         }
       ],
       HasParent: true
     },
     {
-      Name: Process.Callback,
-      IdFormat: W3C,
-      Status: Ok,
-      Tags: [
-        {
-          instance.guid: Guid_2
-        },
-        {
-          process.callback.command: ReleaseProcessingStatus
-        }
-      ],
-      HasParent: true
-    },
-    {
-      Name: Process.GenerateChangeEvent,
+      Name: serialization.deserialize_xml,
       IdFormat: W3C,
       Tags: [
         {
-          process.event.type: process_EndTask
+          altinn.data.model.type: Altinn.App.Api.Tests.Data.apps.tdd.permissive_app.models.Skjema
         }
       ],
       HasParent: true
     },
     {
-      Name: Process.LoadAuthDetails,
+      Name: serialization.serialize_xml,
       IdFormat: W3C,
       Tags: [
         {
-          user.authentication.type: User
+          altinn.data.model.type: Altinn.App.Api.Tests.Data.apps.tdd.permissive_app.models.Skjema
         }
       ],
       HasParent: true
     },
     {
-      Name: Process.LoadAuthDetails,
+      Name: serialization.serialize_xml,
       IdFormat: W3C,
       Tags: [
         {
-          user.authentication.type: User
-        }
-      ],
-      HasParent: true
-    },
-    {
-      Name: Process.Start,
-      IdFormat: W3C,
-      Status: Ok,
-      Events: [
-        {
-          Name: change,
-          Timestamp: DateTimeOffset_1,
-          Tags: [
-            {
-              events: [
-                Type=process_StartEvent DataId=,
-                Type=process_StartTask DataId=
-              ]
-            },
-            {
-              to.started: DateTime_1
-            },
-            {
-              to.task.name: Utfylling
-            }
-          ]
-        }
-      ],
-      HasParent: true
-    },
-    {
-      Name: ProcessNavigator.GetNextTask,
-      IdFormat: W3C,
-      Tags: [
-        {
-          process.current.element: StartEvent_1
-        }
-      ],
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetAllFlowElements,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetEndEventIds,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetEndEvents,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetEndEvents,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetExclusiveGateways,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetNextElements,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetProcessTaskIds,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetProcessTaskIds,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetProcessTasks,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetProcessTasks,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetProcessTasks,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetSequenceFlows,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetStartEventIds,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetStartEvents,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.GetStartEvents,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.IsEndEvent,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.IsProcessTask,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: ProcessReader.IsProcessTask,
-      IdFormat: W3C,
-      HasParent: true
-    },
-    {
-      Name: SerializationService.DeserializeJson,
-      IdFormat: W3C,
-      Tags: [
-        {
-          Type: Altinn.App.Api.Tests.Data.apps.tdd.permissive_app.models.Skjema
-        }
-      ],
-      HasParent: true
-    },
-    {
-      Name: SerializationService.DeserializeJson,
-      IdFormat: W3C,
-      Tags: [
-        {
-          Type: Altinn.App.Api.Tests.Data.apps.tdd.permissive_app.models.Skjema
-        }
-      ],
-      HasParent: true
-    },
-    {
-      Name: SerializationService.DeserializeJson,
-      IdFormat: W3C,
-      Tags: [
-        {
-          Type: Altinn.App.Api.Tests.Data.apps.tdd.permissive_app.models.Skjema
-        }
-      ],
-      HasParent: true
-    },
-    {
-      Name: SerializationService.DeserializeXml,
-      IdFormat: W3C,
-      Tags: [
-        {
-          Type: Altinn.App.Api.Tests.Data.apps.tdd.permissive_app.models.Skjema
-        }
-      ],
-      HasParent: true
-    },
-    {
-      Name: SerializationService.SerializeJson,
-      IdFormat: W3C,
-      Tags: [
-        {
-          Type: Altinn.App.Api.Tests.Data.apps.tdd.permissive_app.models.Skjema
-        }
-      ],
-      HasParent: true
-    },
-    {
-      Name: SerializationService.SerializeJson,
-      IdFormat: W3C,
-      Tags: [
-        {
-          Type: Altinn.App.Api.Tests.Data.apps.tdd.permissive_app.models.Skjema
-        }
-      ],
-      HasParent: true
-    },
-    {
-      Name: SerializationService.SerializeJson,
-      IdFormat: W3C,
-      Tags: [
-        {
-          Type: Altinn.App.Api.Tests.Data.apps.tdd.permissive_app.models.Skjema
-        }
-      ],
-      HasParent: true
-    },
-    {
-      Name: SerializationService.SerializeJson,
-      IdFormat: W3C,
-      Tags: [
-        {
-          Type: Altinn.App.Api.Tests.Data.apps.tdd.permissive_app.models.Skjema
-        }
-      ],
-      HasParent: true
-    },
-    {
-      Name: SerializationService.SerializeXml,
-      IdFormat: W3C,
-      Tags: [
-        {
-          Type: Altinn.App.Api.Tests.Data.apps.tdd.permissive_app.models.Skjema
-        }
-      ],
-      HasParent: true
-    },
-    {
-      Name: SerializationService.SerializeXml,
-      IdFormat: W3C,
-      Tags: [
-        {
-          Type: Altinn.App.Api.Tests.Data.apps.tdd.permissive_app.models.Skjema
-        }
-      ],
-      HasParent: true
-    },
-    {
-      Name: SerializationService.SerializeXml,
-      IdFormat: W3C,
-      Tags: [
-        {
-          Type: Altinn.App.Api.Tests.Data.apps.tdd.permissive_app.models.Skjema
-        }
-      ],
-      HasParent: true
-    },
-    {
-      Name: SerializationService.SerializeXml,
-      IdFormat: W3C,
-      Tags: [
-        {
-          Type: Altinn.App.Api.Tests.Data.apps.tdd.permissive_app.models.Skjema
-        }
-      ],
-      HasParent: true
-    },
-    {
-      Name: SerializationService.SerializeXml,
-      IdFormat: W3C,
-      Tags: [
-        {
-          Type: Altinn.App.Api.Tests.Data.apps.tdd.permissive_app.models.Skjema
-        }
-      ],
-      HasParent: true
-    },
-    {
-      Name: SerializationService.SerializeXml,
-      IdFormat: W3C,
-      Tags: [
-        {
-          Type: Altinn.App.Api.Tests.Data.apps.tdd.permissive_app.models.Skjema
-        }
-      ],
-      HasParent: true
-    },
-    {
-      Name: SerializationService.SerializeXml,
-      IdFormat: W3C,
-      Tags: [
-        {
-          Type: Altinn.App.Api.Tests.Data.apps.tdd.permissive_app.models.Skjema
-        }
-      ],
-      HasParent: true
-    },
-    {
-      Name: SerializationService.SerializeXml,
-      IdFormat: W3C,
-      Tags: [
-        {
-          Type: Altinn.App.Api.Tests.Data.apps.tdd.permissive_app.models.Skjema
+          altinn.data.model.type: Altinn.App.Api.Tests.Data.apps.tdd.permissive_app.models.Skjema
         }
       ],
       HasParent: true
@@ -563,6 +307,15 @@
       Measurements: [
         {
           Tags: [
+            {
+              altinn.user.authentication.token.is_exchanged: false
+            },
+            {
+              altinn.user.authentication.token.issuer: Altinn
+            },
+            {
+              altinn.user.authentication.type: User
+            },
             {
               http.request.method: GET
             },
@@ -580,20 +333,20 @@
             },
             {
               url.scheme: http
-            },
-            {
-              user.authentication.token.isExchanged: false
-            },
-            {
-              user.authentication.token.issuer: Altinn
-            },
-            {
-              user.authentication.type: User
             }
           ]
         },
         {
           Tags: [
+            {
+              altinn.user.authentication.token.is_exchanged: false
+            },
+            {
+              altinn.user.authentication.token.issuer: Altinn
+            },
+            {
+              altinn.user.authentication.type: User
+            },
             {
               http.request.method: POST
             },
@@ -611,15 +364,6 @@
             },
             {
               url.scheme: http
-            },
-            {
-              user.authentication.token.isExchanged: false
-            },
-            {
-              user.authentication.token.issuer: Altinn
-            },
-            {
-              user.authentication.type: User
             }
           ]
         }

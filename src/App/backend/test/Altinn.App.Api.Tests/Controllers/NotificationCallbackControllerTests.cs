@@ -321,9 +321,9 @@ public class NotificationCallbackControllerTests
             { new MaskinportenConfigurationException("No private key configured"), LogLevel.Error },
             {
                 new OptionsValidationException(Options.DefaultName, typeof(PlatformSettings), ["Invalid settings"]),
-                LogLevel.Warning
+                LogLevel.Error
             },
-            { new HttpRequestException("Connection reset"), LogLevel.Warning },
+            { new HttpRequestException("Connection reset"), LogLevel.Error },
         };
 
     [Theory]

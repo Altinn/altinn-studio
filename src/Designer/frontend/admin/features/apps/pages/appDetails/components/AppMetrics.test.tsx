@@ -1,24 +1,30 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { Mock } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import { AppMetrics, type AppMetricsProps } from './AppMetrics';
 import { createQueryClientMock } from 'app-shared/mocks/queryClientMock';
 import { QueryKey } from 'app-shared/types/QueryKey';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
-import { textMock } from '@studio/testing/mocks/i18nMock';
-import { app, org } from '@studio/testing/testids';
-import axios from 'axios';
-import type { AxiosStatic } from 'axios';
+import { textMock } from '@designer/testing/mocks/i18nMock';
+import { app, org } from '@designer/testing/testids';
+import { get } from 'app-shared/utils/networking';
+import type * as Networking from 'app-shared/utils/networking';
 import { createApiErrorMock } from 'app-shared/mocks/apiErrorMock';
 import { ServerCodes } from 'app-shared/enums/ServerCodes';
 import userEvent from '@testing-library/user-event';
 import { OrgContext } from 'admin/contexts/OrgContext';
+import { altinnDocsUrl } from 'app-shared/ext-urls';
 
 const env = 'test';
 const envTitle = `${textMock('general.test_environment_alt').toLowerCase()} ${env.toUpperCase()}`;
 const orgFullName = 'Test Org Full Name';
 const range = 5;
+const noDataMetric = {
+  name: 'altinn_app_lib_processes_started',
+  timestamps: [],
+  counts: [],
+  bucketSize: 5,
+};
 
 const orgMock = {
   username: org,
@@ -38,10 +44,10 @@ vi.mock('react-chartjs-2');
 vi.mock('admin/hooks/useRequiredRoutePathsParams', () => ({
   useRequiredRoutePathsParams: () => ({ owner: org, environment: env, app }),
 }));
-vi.mock('axios', async () => {
-  const actual = await vi.importActual<{ default: AxiosStatic }>('axios');
-  return { ...actual, default: { ...actual.default, get: vi.fn() } };
-});
+vi.mock('app-shared/utils/networking', async (importOriginal) => ({
+  ...(await importOriginal<typeof Networking>()),
+  get: vi.fn(),
+}));
 vi.mock('admin/features/apps/hooks/useQueryParamState');
 
 const defaultProps: AppMetricsProps = {
@@ -52,6 +58,7 @@ const defaultProps: AppMetricsProps = {
 describe('AppMetrics', () => {
   describe('app health metrics', () => {
     it('should render loading state', () => {
+      vi.mocked(get).mockReturnValue(new Promise(() => {}));
       renderAppMetrics();
 
       expect(
@@ -60,8 +67,8 @@ describe('AppMetrics', () => {
     });
 
     it('should render info alert when missing rights', async () => {
-      const axiosError = createApiErrorMock(ServerCodes.Forbidden);
-      (axios.get as Mock).mockRejectedValue(axiosError);
+      const apiError = createApiErrorMock(ServerCodes.Forbidden);
+      vi.mocked(get).mockRejectedValue(apiError);
 
       renderAppMetrics();
 
@@ -85,8 +92,8 @@ describe('AppMetrics', () => {
     ])(
       'should use org username when full name is missing in %s missing rights alert',
       async (_section, missingRightsKey, loadingKey) => {
-        const axiosError = createApiErrorMock(ServerCodes.Forbidden);
-        (axios.get as Mock).mockRejectedValue(axiosError);
+        const apiError = createApiErrorMock(ServerCodes.Forbidden);
+        vi.mocked(get).mockRejectedValue(apiError);
 
         renderAppMetrics(createQueryClientMock(), defaultProps, orgMockWithoutFullName);
 
@@ -101,8 +108,8 @@ describe('AppMetrics', () => {
     );
 
     it('should render error state', async () => {
-      const axiosError = createApiErrorMock(ServerCodes.InternalServerError);
-      (axios.get as Mock).mockRejectedValue(axiosError);
+      const apiError = createApiErrorMock(ServerCodes.InternalServerError);
+      vi.mocked(get).mockRejectedValue(apiError);
 
       renderAppMetrics();
 
@@ -169,6 +176,7 @@ describe('AppMetrics', () => {
 
   describe('app error metrics', () => {
     it('should render loading state', () => {
+      vi.mocked(get).mockReturnValue(new Promise(() => {}));
       renderAppMetrics();
 
       expect(
@@ -177,8 +185,8 @@ describe('AppMetrics', () => {
     });
 
     it('should render info alert when missing rights', async () => {
-      const axiosError = createApiErrorMock(ServerCodes.Forbidden);
-      (axios.get as Mock).mockRejectedValue(axiosError);
+      const apiError = createApiErrorMock(ServerCodes.Forbidden);
+      vi.mocked(get).mockRejectedValue(apiError);
 
       renderAppMetrics();
 
@@ -196,8 +204,8 @@ describe('AppMetrics', () => {
     });
 
     it('should render error state', async () => {
-      const axiosError = createApiErrorMock(ServerCodes.InternalServerError);
-      (axios.get as Mock).mockRejectedValue(axiosError);
+      const apiError = createApiErrorMock(ServerCodes.InternalServerError);
+      vi.mocked(get).mockRejectedValue(apiError);
 
       renderAppMetrics();
 
@@ -290,14 +298,15 @@ describe('AppMetrics', () => {
 
   describe('app metrics', () => {
     it('should render loading state', () => {
+      vi.mocked(get).mockReturnValue(new Promise(() => {}));
       renderAppMetrics();
 
       expect(screen.getByLabelText(textMock('admin.metrics.app.loading'))).toBeInTheDocument();
     });
 
     it('should render info alert when missing rights', async () => {
-      const axiosError = createApiErrorMock(ServerCodes.Forbidden);
-      (axios.get as Mock).mockRejectedValue(axiosError);
+      const apiError = createApiErrorMock(ServerCodes.Forbidden);
+      vi.mocked(get).mockRejectedValue(apiError);
 
       renderAppMetrics();
 
@@ -315,8 +324,8 @@ describe('AppMetrics', () => {
     });
 
     it('should render error state', async () => {
-      const axiosError = createApiErrorMock(ServerCodes.InternalServerError);
-      (axios.get as Mock).mockRejectedValue(axiosError);
+      const apiError = createApiErrorMock(ServerCodes.InternalServerError);
+      vi.mocked(get).mockRejectedValue(apiError);
 
       renderAppMetrics();
 
@@ -355,6 +364,25 @@ describe('AppMetrics', () => {
         const metricElement = screen.getByText(textMock(`admin.metrics.${metric.name}`));
         expect(metricElement).toBeInTheDocument();
       });
+    });
+
+    it('links to the v9 monitoring docs for an app on v9 when there is no data', () => {
+      const queryClient = createQueryClientMock();
+      queryClient.setQueryData([QueryKey.AppMetrics, org, env, app, range], [noDataMetric]);
+      queryClient.setQueryData([QueryKey.AppMetadata, org, env, app], {
+        id: `${org}/${app}`,
+        org,
+        altinnNugetVersion: '9.0.0.175',
+      });
+
+      renderAppMetrics(queryClient);
+
+      expect(
+        screen.getByRole('link', { name: textMock('admin.metrics.app.no_data_link') }),
+      ).toHaveAttribute(
+        'href',
+        altinnDocsUrl({ relativeUrl: 'altinn-studio/v9/manage-a-service/monitor-and-instrument/' }),
+      );
     });
   });
 

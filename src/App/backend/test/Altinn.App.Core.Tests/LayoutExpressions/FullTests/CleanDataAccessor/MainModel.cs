@@ -6,6 +6,9 @@ public record MainModel
 {
     public bool? HideMainTitle { get; set; }
     public string? MainTitle { get; set; }
+
+    /// <summary>Hidden with the main title, but kept, since its component has removeWhenHidden: false</summary>
+    public string? KeptTitle { get; set; }
     public string? UnboundField { get; set; }
     public bool? HidePage1 { get; set; }
 

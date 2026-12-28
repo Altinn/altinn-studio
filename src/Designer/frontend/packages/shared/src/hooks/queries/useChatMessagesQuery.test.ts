@@ -3,7 +3,7 @@ import { mapChatMessageToFrontend, useChatMessagesQuery } from './useChatMessage
 import { MessageAuthor } from 'app-shared/types/api';
 import type { ChatMessage } from 'app-shared/types/api';
 import { renderHookWithProviders } from 'app-development/test/mocks';
-import { app, org } from '@studio/testing/testids';
+import { app, org } from '@designer/testing/testids';
 import { waitFor } from '@testing-library/react';
 
 const baseMessage: ChatMessage = {
@@ -96,7 +96,7 @@ describe('mapChatMessageToFrontend', () => {
     });
 
     it('maps sources', () => {
-      const sources = [{ tool: 'search', title: 'Doc', previewText: 'preview' }];
+      const sources = [{ title: 'Doc', url: 'https://docs.altinn.studio/' }];
       const message: ChatMessage = { ...assistantBase, sources };
       const result = mapChatMessageToFrontend(message);
       expect(result).toMatchObject({ sources });

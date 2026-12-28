@@ -11,7 +11,9 @@ public class UrlHelperTests
 
     public UrlHelperTests()
     {
-        var options = Options.Create(new GeneralSettings { HostName = "localhost.altinn.cloud" });
+        var options = Options.Create(
+            TestRuntimeConfiguration.Fill(new GeneralSettings { HostName = "localhost.altinn.cloud" })
+        );
         _urlHelper = new(options);
     }
 

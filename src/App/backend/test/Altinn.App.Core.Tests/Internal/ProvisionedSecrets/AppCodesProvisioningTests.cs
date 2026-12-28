@@ -119,9 +119,7 @@ public sealed class AppCodesProvisioningTests
     {
         IConfigurationRoot configuration = new ConfigurationBuilder()
             .AddInMemoryCollection([
-                new(ProvisionedSecrets.DirectoryKey, secretsDirectory),
-                new(ProvisionedSecretFiles.Maskinporten.FileNameKey, "maskinporten-settings.json"),
-                new(_file.FileNameKey, _fileName),
+                .. RuntimeDirectoryTestEnvironment.VariablesFor(Path.GetDirectoryName(secretsDirectory)!),
                 .. appConfiguration.Select(value => new KeyValuePair<string, string?>(value.Key, value.Value)),
             ])
             .Build();
@@ -166,18 +164,17 @@ public sealed class AppCodesProvisioningTests
         }
     }
 
+    /// <summary>
+    /// A runtime directory. <see cref="Path"/> is its provisioned secrets, where the tests write.
+    /// </summary>
     private sealed class TempDirectory : IDisposable
     {
-        public TempDirectory() => Path = Directory.CreateTempSubdirectory().FullName;
+        private readonly string _root = RuntimeDirectoryTestEnvironment.Create(
+            Directory.CreateTempSubdirectory().FullName
+        );
 
-        public string Path { get; }
+        public string Path => RuntimeDirectoryTestEnvironment.ProvisionedSecretsOf(_root);
 
-        public void Dispose()
-        {
-            if (Directory.Exists(Path))
-            {
-                Directory.Delete(Path, recursive: true);
-            }
-        }
+        public void Dispose() => Directory.Delete(_root, recursive: true);
     }
 }

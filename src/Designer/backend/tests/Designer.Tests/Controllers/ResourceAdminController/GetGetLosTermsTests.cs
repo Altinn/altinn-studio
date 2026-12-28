@@ -35,6 +35,10 @@ public class GetGetLosTermsTests
 
         //Assert
         Assert.Equal(HttpStatusCode.OK, res.StatusCode);
-        Assert.NotEmpty(losTerms);
+        Assert.Equal(
+            "https://data.norge.no/reference-data/los/themes-and-words",
+            Assert.Single(DataNorge.Requests).ToString()
+        );
+        Assert.Equal(519, losTerms.Count);
     }
 }

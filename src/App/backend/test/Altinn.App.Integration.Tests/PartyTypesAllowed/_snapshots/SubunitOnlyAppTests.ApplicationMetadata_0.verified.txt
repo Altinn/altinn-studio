@@ -21,9 +21,6 @@
       Transfer-Encoding: [
         chunked
       ],
-      Request-Context: [
-        appId=
-      ],
       X-Frame-Options: [
         deny
       ],
@@ -93,7 +90,9 @@
           DisallowUserCreate: false,
           DisallowUserDelete: false
         },
-        TaskId: Task_1,
+        TaskIds: [
+          Task_1
+        ],
         EnableFileScan: false,
         ValidationErrorOnPendingFileScan: false
       }

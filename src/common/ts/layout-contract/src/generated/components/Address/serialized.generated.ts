@@ -1,4 +1,4 @@
-import { ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
 import {
   ComponentBase,
   FormComponentProps,
@@ -7,7 +7,7 @@ import {
   SaveWhileTyping,
   TRBFormComp,
   TRBSummarizable,
-} from '@app/layout-contract/generated/common.generated';
+} from '../../common.generated';
 
 export interface IDataModelBindingsForAddress {
   address: IRawDataModelBinding;
@@ -39,4 +39,4 @@ export type CompAddressSerialized = {
   FormComponentProps &
   LabeledComponentProps;
 
-// Source hash: 2c32a4c0fd28ec191ddd5ff65b2943c82440ba6937c32b66fcef8a495ee511e9
+// Source hash: d15d234f1a63bf0e1ddc50b2d5832bbc27497a0c30a8d1b12f4cb26870e64624

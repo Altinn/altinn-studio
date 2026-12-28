@@ -39,5 +39,5 @@ func newTestEnvCommand(t *testing.T) *cmd.EnvCommand {
 	}
 
 	out := ui.NewOutput(io.Discard, io.Discard, false)
-	return cmd.NewEnvCommand(cfg, out)
+	return cmd.NewEnvCommand(cfg, out, nil)
 }

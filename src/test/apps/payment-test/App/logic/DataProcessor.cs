@@ -89,8 +89,8 @@ namespace Altinn.App.logic
 
         private async Task<Dictionary<string, object?>> GetCurrentFields(Instance instance, Guid dataId, object data)
         {
-            var instanceId = Guid.Parse(instance.Id.Split("/")[1]);
-            var formData = await _dataClient.GetFormData(instanceId, data.GetType(), instance.Org, instance.AppId, int.Parse(instance.InstanceOwner.PartyId), dataId);
+            DataElement dataElement = instance.Data.Single(d => d.Id == dataId.ToString());
+            var formData = await _dataClient.GetFormData(instance, dataElement);
             string formDataJsonString = JsonSerializer.Serialize(formData);
             string dataJsonString = JsonSerializer.Serialize(data);
             return JsonHelper.FindChangedFields(formDataJsonString, dataJsonString);

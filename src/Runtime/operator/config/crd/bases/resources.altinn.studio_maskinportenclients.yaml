@@ -82,6 +82,11 @@ spec:
                   - timestamp
                   type: object
                 type: array
+              activeKeyExpiresAt:
+                description: ActiveKeyExpiresAt is when the key the app signs with
+                  expires. The operator rotates it well before then.
+                format: date-time
+                type: string
               authority:
                 type: string
               clientId:

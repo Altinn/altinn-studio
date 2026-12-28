@@ -99,6 +99,7 @@ internal sealed class DefaultEFormidlingService : IEFormidlingService
         }
 
         Instance instance = dataAccessor.Instance;
+        InstanceIdentifier instanceIdentifier = new(instance);
         string instanceGuid = instance.Id.Split("/")[1];
 
         StandardBusinessDocument sbd = await ConstructStandardBusinessDocument(
@@ -112,6 +113,13 @@ internal sealed class DefaultEFormidlingService : IEFormidlingService
         // the instance permanently stuck (the retry can never use a fresh id), resume the existing
         // message: skip everything if it already left the outbox, otherwise finish the upload/send
         // steps the earlier attempt did not complete.
+        //
+        // A resume sends again even if the earlier attempt's send was accepted. The integrasjonspunkt
+        // only queues a send and reports the message as created until its worker has sent it, so a
+        // resume in that window cannot tell. Not sending would risk a message that never leaves.
+        // From v4.2.5 the integrasjonspunkt drops a queued copy of a message it has already sent. An
+        // older one finds the message's files gone and ends the copy as FEIL although the message
+        // was delivered, which EFormidlingStatusReader reads as failed until LEVERT arrives.
         bool resumingExistingMessage = false;
 
         // Safe to abandon mid-shipment, for the same reason: a created-but-unsent message is exactly
@@ -126,8 +134,9 @@ internal sealed class DefaultEFormidlingService : IEFormidlingService
             if (EFormidlingStatusReader.HasLeftOutbox(statuses))
             {
                 _logger.LogInformation(
-                    "eFormidling message {MessageId} already exists and has been sent; treating as an idempotent retry.",
-                    instanceGuid
+                    "eFormidling message for instance {altinn.instance.owner.party.id}/{altinn.instance.guid} already exists and has been sent; treating as an idempotent retry.",
+                    instanceIdentifier.InstanceOwnerPartyId,
+                    instanceIdentifier.InstanceGuid
                 );
                 return;
             }
@@ -135,8 +144,9 @@ internal sealed class DefaultEFormidlingService : IEFormidlingService
             ThrowIfMessageFailed(statuses, instanceGuid);
 
             _logger.LogInformation(
-                "eFormidling message {MessageId} already exists but has not been sent; resuming attachment upload and send.",
-                instanceGuid
+                "eFormidling message for instance {altinn.instance.owner.party.id}/{altinn.instance.guid} already exists but has not been sent; resuming attachment upload and send.",
+                instanceIdentifier.InstanceOwnerPartyId,
+                instanceIdentifier.InstanceGuid
             );
             resumingExistingMessage = true;
         }
@@ -150,13 +160,12 @@ internal sealed class DefaultEFormidlingService : IEFormidlingService
             {
                 await _eFormidlingClient.UploadAttachment(stream, instanceGuid, metadataFilename, cancellationToken);
             }
-            catch (PlatformHttpException e) when (resumingExistingMessage)
+            catch (PlatformHttpException e) when (resumingExistingMessage && IsDuplicateFilenameError(e))
             {
-                _logger.LogWarning(
-                    e,
-                    "Re-upload of eFormidling metadata {Filename} failed while resuming message {MessageId}; assuming it was uploaded by the earlier attempt.",
-                    metadataFilename,
-                    instanceGuid
+                _logger.LogInformation(
+                    "eFormidling metadata for instance {altinn.instance.owner.party.id}/{altinn.instance.guid} was already uploaded by an earlier attempt.",
+                    instanceIdentifier.InstanceOwnerPartyId,
+                    instanceIdentifier.InstanceGuid
                 );
             }
         }
@@ -169,15 +178,7 @@ internal sealed class DefaultEFormidlingService : IEFormidlingService
             cancellationToken
         );
 
-        try
-        {
-            await _eFormidlingClient.SendMessage(instanceGuid, cancellationToken);
-        }
-        catch
-        {
-            _logger.LogError("Shipment of instance {InstanceId} to Eformidling failed", instance.Id);
-            throw;
-        }
+        await _eFormidlingClient.SendMessage(instanceGuid, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -189,15 +190,17 @@ internal sealed class DefaultEFormidlingService : IEFormidlingService
     {
         ArgumentNullException.ThrowIfNull(_eFormidlingClient);
 
+        InstanceIdentifier instanceIdentifier = new(dataAccessor.Instance);
         string instanceGuid = dataAccessor.Instance.Id.Split("/")[1];
 
         Statuses statuses = await _eFormidlingClient.GetMessageStatusById(instanceGuid, cancellationToken);
         EFormidlingShipmentStatus status = EFormidlingStatusReader.Classify(statuses);
 
         _logger.LogInformation(
-            "eFormidling message {MessageId} is {State} (status '{Status}'). Reported statuses: {ReportedStatuses}.",
-            instanceGuid,
-            status.State,
+            "eFormidling message for instance {altinn.instance.owner.party.id}/{altinn.instance.guid} is {altinn.eformidling.delivery_state} with status {altinn.eformidling.status}. Reported statuses: {altinn.eformidling.reported_statuses}.",
+            instanceIdentifier.InstanceOwnerPartyId,
+            instanceIdentifier.InstanceGuid,
+            status.State.ToString().ToLowerInvariant(),
             status.Status,
             string.Join(",", statuses.Content?.Select(s => s.Status) ?? [])
         );
@@ -279,11 +282,23 @@ internal sealed class DefaultEFormidlingService : IEFormidlingService
     /// <summary>
     /// Identifies the integrasjonspunkt's duplicate-message error from the captured response body.
     /// </summary>
+    internal static bool IsMessageAlreadyExistsError(PlatformHttpException exception) =>
+        IsIntegrasjonspunktError(exception, "MessageAlreadyExistsException");
+
+    /// <summary>
+    /// Identifies the integrasjonspunkt's refusal of an upload whose filename the message already has. It
+    /// stores a file before it records the filename, so the refusal means an earlier upload of that file
+    /// completed.
+    /// </summary>
+    internal static bool IsDuplicateFilenameError(PlatformHttpException exception) =>
+        IsIntegrasjonspunktError(exception, "DuplicateFilenameException");
+
     /// <remarks>
-    /// The body is normally a JSON object naming the Java exception in an <c>exception</c> field. The
-    /// substring fallback covers a body that is not JSON, or one the snapshot truncated.
+    /// The body is normally a JSON object naming the Java exception in an <c>exception</c> field, and that field
+    /// then decides. The substring match covers a body without that field, such as one that is not JSON or one
+    /// the snapshot truncated.
     /// </remarks>
-    internal static bool IsMessageAlreadyExistsError(PlatformHttpException exception)
+    private static bool IsIntegrasjonspunktError(PlatformHttpException exception, string exceptionName)
     {
         string body = exception.Response.Content;
         if (string.IsNullOrEmpty(body))
@@ -296,11 +311,11 @@ internal sealed class DefaultEFormidlingService : IEFormidlingService
             using var document = JsonDocument.Parse(body);
             if (
                 document.RootElement.ValueKind is JsonValueKind.Object
-                && document.RootElement.TryGetProperty("exception", out JsonElement exceptionName)
-                && exceptionName.GetString() == "no.difi.meldingsutveksling.exceptions.MessageAlreadyExistsException"
+                && document.RootElement.TryGetProperty("exception", out JsonElement reportedException)
             )
             {
-                return true;
+                return reportedException.ValueKind is JsonValueKind.String
+                    && reportedException.GetString() == $"no.difi.meldingsutveksling.exceptions.{exceptionName}";
             }
         }
         catch (JsonException)
@@ -308,7 +323,7 @@ internal sealed class DefaultEFormidlingService : IEFormidlingService
             // Not a JSON body - fall through to the substring match.
         }
 
-        return body.Contains("MessageAlreadyExistsException", StringComparison.Ordinal);
+        return body.Contains(exceptionName, StringComparison.Ordinal);
     }
 
     private static void ThrowIfMessageFailed(Statuses statuses, string messageId)
@@ -325,26 +340,25 @@ internal sealed class DefaultEFormidlingService : IEFormidlingService
     /// <param name="dataAccessor">Reads the shipped instance and its data element content from the current unit of work.</param>
     /// <param name="eformidlingMetadataFilename">Filename already claimed by the metadata document.</param>
     /// <param name="config">The validated eFormidling configuration for the task.</param>
-    /// <param name="tolerateUploadFailures">
-    /// Set when resuming a message created by an earlier attempt, where re-uploading an attachment
-    /// that already exists may be rejected. Known blind spot: a <see cref="PlatformHttpException"/>
-    /// here cannot be told apart from a transient failure, so a resume could in principle proceed to
-    /// send with an attachment missing - the integrasjonspunkt's duplicate-upload behavior is
-    /// unverified. Hence the loud warning per skipped attachment rather than silence.
+    /// <param name="resumingExistingMessage">
+    /// Set when resuming a message created by an earlier attempt. The integrasjonspunkt refuses an
+    /// attachment that attempt already uploaded, and only that refusal is passed over: any other
+    /// upload failure fails the shipment, so the message is never sent with an attachment missing.
     /// </param>
     /// <param name="cancellationToken">Checked before each attachment; see the caller's remarks on why abandoning here is safe.</param>
     private async Task SendInstanceData(
         IInstanceDataAccessor dataAccessor,
         string eformidlingMetadataFilename,
         ValidAltinnEFormidlingConfiguration config,
-        bool tolerateUploadFailures = false,
+        bool resumingExistingMessage = false,
         CancellationToken cancellationToken = default
     )
     {
         ApplicationMetadata applicationMetadata = _appMetadata.ApplicationMetadata;
 
         Instance instance = dataAccessor.Instance;
-        Guid instanceGuid = Guid.Parse(instance.Id.Split("/")[1]);
+        InstanceIdentifier instanceIdentifier = new(instance);
+        Guid instanceGuid = instanceIdentifier.InstanceGuid;
 
         // Keep track of already used file names to ensure they are unique. eFormidling does not allow duplicate filenames.
         HashSet<string> usedFileNames = [eformidlingMetadataFilename];
@@ -394,13 +408,13 @@ internal sealed class DefaultEFormidlingService : IEFormidlingService
                     cancellationToken
                 );
             }
-            catch (PlatformHttpException e) when (tolerateUploadFailures)
+            catch (PlatformHttpException e) when (resumingExistingMessage && IsDuplicateFilenameError(e))
             {
-                _logger.LogWarning(
-                    e,
-                    "Re-upload of eFormidling attachment {Filename} failed while resuming message {MessageId}; assuming it was uploaded by the earlier attempt.",
-                    uniqueFileName,
-                    instanceGuid
+                _logger.LogInformation(
+                    "eFormidling attachment {altinn.data.guid} of instance {altinn.instance.owner.party.id}/{altinn.instance.guid} was already uploaded by an earlier attempt.",
+                    dataElement.Id,
+                    instanceIdentifier.InstanceOwnerPartyId,
+                    instanceIdentifier.InstanceGuid
                 );
             }
         }

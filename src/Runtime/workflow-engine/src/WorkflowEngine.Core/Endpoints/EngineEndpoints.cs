@@ -4,8 +4,11 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using WorkflowEngine.Core.Metadata;
+using WorkflowEngine.Core.Utils;
+using WorkflowEngine.Data;
 using WorkflowEngine.Data.Constants;
 using WorkflowEngine.Data.Repository;
 using WorkflowEngine.Data.Services;
@@ -42,9 +45,10 @@ internal static class EngineEndpoints
                 Lists workflows in the namespace, newest first.
 
                 Optionally filtered by status (repeatable, case-insensitive), label (key:value, repeatable),
-                and collectionKey. Cursor-paginated: pass the nextCursor from a response back as the cursor parameter.
+                collectionKey, and role (primary or auxiliary).
+                Cursor-paginated: pass the nextCursor from a response back as the cursor parameter.
 
-                Returns 204 No Content when nothing matches, and 400 Bad Request for an unrecognized status value.
+                Returns 204 No Content when nothing matches, and 400 Bad Request for an unrecognized status or role value.
                 """
             );
 
@@ -85,35 +89,12 @@ internal static class EngineEndpoints
             .WithSummary("Resume workflow")
             .WithDescription(
                 """
-                Resumes a terminal workflow (Failed, Canceled, DependencyFailed, Abandoned) back to Enqueued
+                Resumes a terminal workflow (Failed, Canceled, DependencyFailed) back to Enqueued
                 for re-processing. Pass cascade=true to also resume workflows left in DependencyFailed by this one.
                 Also clears any throttled_until stamp: an explicit resume wins over the namespace circuit breaker.
 
                 202 Accepted when the workflow was resumed (the processor picks it up on its next cycle).
                 409 Conflict when the workflow is not in a resumable state, 404 Not Found when it does not exist.
-                """
-            );
-
-        workflowGroup
-            .MapPost("/{workflowId:guid}/abandon", EngineRequestHandlers.AbandonWorkflow)
-            .WithName("AbandonWorkflow")
-            .WithSummary("Abandon workflow")
-            .WithDescription(
-                """
-                Marks an unsuccessful terminal workflow (Failed, Canceled, DependencyFailed) as Abandoned,
-                writing off its failure: it no longer condemns dependents evaluated after the marking, so new
-                workflows may depend on it and run. Dependents already in DependencyFailed stay put as
-                historical record. An abandoned workflow can still be resumed.
-
-                Abandoning also releases the idempotency key of the enqueue request that created the workflow:
-                the action may be retried, so replaying the same fingerprint (even with an identical body)
-                creates and runs a fresh workflow instead of deduplicating onto the write-off. For batch
-                enqueues the key covers the whole batch — abandoning any member releases it for all.
-
-                The transition is a compare-and-set: 202 Accepted when this call wrote off the workflow, 409 Conflict
-                when the workflow is in any other state — including when a concurrent resume revived it first — and
-                404 Not Found when it does not exist. Abandoning an already-abandoned workflow is an idempotent 200
-                that reports the original abandonedAt.
                 """
             );
 
@@ -244,13 +225,73 @@ internal static class EngineEndpoints
             .MapGet("", EngineRequestHandlers.ListCollections)
             .WithName("ListCollections")
             .WithSummary("List collections")
-            .WithDescription("Lists all workflow collections in the namespace, ordered by most recently updated");
+            .WithDescription(
+                """
+                Lists workflow collections in the namespace as a health view: every entry carries a
+                workflowCounts rollup covering all of the collection's workflows, split into primary and
+                auxiliary workflows. Cursor-paginated over a stable,
+                collation-defined key order; treat the cursor as opaque and pass the nextCursor from a
+                response back as the cursor parameter.
+
+                Three mutually exclusive modes:
+                - list: no key/failures parameters — enumerate the namespace's collections page by page.
+                - annotate (key, repeatable): health for a set of collection keys the caller already
+                  holds. The response also reports unmatchedKeys — requested keys with no collection row,
+                  which must not be read as healthy (the collection may have been purged by retention).
+                - discover (failures=Any|Primary|Auxiliary): only collections containing at least one
+                  failed workflow (Failed, Canceled, DependencyFailed), optionally restricted to one role.
+
+                Returns 400 Bad Request when key is combined with cursor or failures, when more keys are
+                supplied than the maximum page size (the request is rejected rather than truncated), or
+                for an unrecognized failures value. Returns 204 No Content when nothing matches in list
+                or discover mode; annotate mode always returns 200 so unmatchedKeys is explicit.
+                """
+            );
 
         collectionGroup
             .MapGet("/{key}", EngineRequestHandlers.GetCollection)
             .WithName("GetCollection")
             .WithSummary("Get collection")
-            .WithDescription("Gets a single workflow collection by key, including head workflow statuses");
+            .WithDescription(
+                """
+                Gets a single workflow collection by key, including head workflow statuses.
+
+                This is a frontier view by contract: it reports only the current head workflows, so
+                auxiliary workflows never appear and no health rollup is included — it sits on a hot
+                path and stays cheap. For per-collection health use the collection list endpoint's
+                workflowCounts rollup; to enumerate a collection's failures use the workflow list
+                endpoint with collectionKey, status and role filters.
+                """
+            );
+
+        collectionGroup
+            .MapGet("/{key}/events", EngineRequestHandlers.StreamCollectionEvents)
+            .WithName("StreamCollectionEvents")
+            .WithSummary("Stream collection events")
+            .WithDescription(
+                """
+                Streams a workflow collection as Server-Sent Events. Each event's data is the body Get collection
+                returns: a full snapshot, never a delta. The first event follows as soon as the engine has read the
+                collection after the request arrived. A later one follows when a workflow in the collection leaves
+                Processing (it settles, parks, is requeued or is canceled) or is resumed, failed or released by a
+                mailbox. Changes close together can share one event, so the stream shows the latest
+                state, not every change. The engine also rereads the collection at an interval and sends the result,
+                which keeps the stream alive. Step progress within a running workflow shows only with the next of
+                those events. An event shows the collection's heads; a client that needs more lists the collection's
+                workflows when an event arrives.
+
+                A snapshot can repeat the previous one, and the stream carries no event ids: a client that
+                reconnects, to this replica or another, starts from a fresh snapshot.
+
+                With until=Settled the engine ends the stream after the first settled snapshot, as the until parameter
+                says. A collection that is settled already gives one event. Without until, the stream ends only when
+                the client closes it, the collection is deleted or the engine shuts down.
+
+                400 Bad Request for any other until value, and 404 Not Found when the namespace has no collection
+                with that key, both before any event. 429 Too Many Requests when the replica already serves its
+                maximum number of streams.
+                """
+            );
 
         var mailboxGroup = app.MapGroup("/api/v1/{namespace}/mailboxes").WithTags("Mailboxes");
 
@@ -376,14 +417,14 @@ internal static class EngineRequestHandlers
         CancellationToken cancellationToken
     )
     {
-        Metrics.WorkflowRequestsReceived.Add(request.Workflows.Count, ("endpoint", "enqueue"));
+        Metrics.WorkflowRequestsReceived.Add(request.Workflows.Count, (TelemetryAttributes.Endpoint, "enqueue"));
 
         var ns = NormalizeNamespace(@namespace);
         var inbound = MetadataExtractor.ExtractEnqueueMetadata(httpContext, ns);
 
-        Activity.Current?.SetTag("workflow.collection.key", inbound.CollectionKey);
-        Activity.Current?.SetTag("workflow.idempotency.key", inbound.IdempotencyKey);
-        Activity.Current?.SetTag("workflow.namespace", inbound.Namespace);
+        Activity.Current?.SetTag(TelemetryAttributes.CollectionKey, inbound.CollectionKey);
+        Activity.Current?.SetTag(TelemetryAttributes.WorkflowIdempotencyKey, inbound.IdempotencyKey);
+        Activity.Current?.SetTag(TelemetryAttributes.Namespace, inbound.Namespace);
 
         var metadata = new WorkflowRequestMetadata(
             inbound.Namespace,
@@ -397,8 +438,8 @@ internal static class EngineRequestHandlers
         if (response is WorkflowEnqueueResponse.Accepted accepted)
         {
             Activity.Current?.SetTag(
-                "workflow.database.ids",
-                string.Join(", ", accepted.Workflows.Select(w => w.DatabaseId))
+                TelemetryAttributes.WorkflowIds,
+                accepted.Workflows.Select(w => w.DatabaseId.ToString()).ToArray()
             );
         }
 
@@ -429,20 +470,34 @@ internal static class EngineRequestHandlers
         [FromQuery] string? collectionKey,
         [FromQuery(Name = "label")] string[]? labels,
         [FromQuery(Name = "status")] string[]? statuses,
+        [FromQuery] string? role,
         [FromQuery] Guid? cursor,
         [FromQuery] int? pageSize,
+        [FromQuery] bool? includeState,
         [FromServices] IEngineRepository repository,
         [FromServices] IOptions<EngineSettings> settings,
         CancellationToken cancellationToken
     )
     {
-        Metrics.WorkflowQueriesReceived.Add(1, ("endpoint", "list"));
+        Metrics.WorkflowQueriesReceived.Add(1, (TelemetryAttributes.Endpoint, "list"));
 
         if (!TryParseStatuses(statuses, out var effectiveStatuses, out var invalidStatus))
             return TypedResults.Problem(
                 detail: $"'{invalidStatus}' is not a valid workflow status. Valid values: {string.Join(", ", AllPersistentItemStatuses)}.",
                 statusCode: StatusCodes.Status400BadRequest
             );
+
+        WorkflowRole? roleFilter = null;
+        if (role is not null)
+        {
+            if (!EnumNames.TryParse(role, out WorkflowRole parsedRole))
+                return TypedResults.Problem(
+                    detail: $"'{role}' is not a valid workflow role. Valid values (case-insensitive): {string.Join(", ", EnumNames.Of<WorkflowRole>())}.",
+                    statusCode: StatusCodes.Status400BadRequest
+                );
+
+            roleFilter = parsedRole;
+        }
 
         var pagination = settings.Value.Pagination;
         var effectivePageSize = Math.Clamp(pageSize ?? pagination.DefaultPageSize, 1, pagination.MaxPageSize);
@@ -457,6 +512,7 @@ internal static class EngineRequestHandlers
             labelFilters: labelFilters,
             namespaceFilter: ns,
             collectionKey: collectionKey,
+            role: roleFilter,
             cancellationToken: cancellationToken
         );
 
@@ -466,7 +522,9 @@ internal static class EngineRequestHandlers
         return TypedResults.Ok(
             new PaginatedResponse<WorkflowStatusResponse>
             {
-                Data = result.Workflows.Select(WorkflowStatusResponse.FromWorkflow).ToList(),
+                Data = result
+                    .Workflows.Select(workflow => WorkflowStatusResponse.FromWorkflow(workflow, includeState ?? true))
+                    .ToList(),
                 PageSize = effectivePageSize,
                 TotalCount = result.TotalCount ?? 0, // always populated here (includeTotalCount: true)
                 NextCursor = result.NextCursor,
@@ -477,11 +535,12 @@ internal static class EngineRequestHandlers
     public static async Task<Results<Ok<WorkflowStatusResponse>, NotFound>> GetWorkflow(
         [FromRoute] string @namespace,
         [FromRoute] Guid workflowId,
+        [FromQuery] bool? includeState,
         [FromServices] IEngineRepository repository,
         CancellationToken cancellationToken
     )
     {
-        Metrics.WorkflowQueriesReceived.Add(1, ("endpoint", "get"));
+        Metrics.WorkflowQueriesReceived.Add(1, (TelemetryAttributes.Endpoint, "get"));
 
         var ns = NormalizeNamespace(@namespace);
         var workflow = await repository.GetWorkflow(workflowId, ns, cancellationToken);
@@ -489,7 +548,7 @@ internal static class EngineRequestHandlers
         if (workflow is null)
             return TypedResults.NotFound();
 
-        return TypedResults.Ok(WorkflowStatusResponse.FromWorkflow(workflow));
+        return TypedResults.Ok(WorkflowStatusResponse.FromWorkflow(workflow, includeState ?? true));
     }
 
     public static async Task<Results<Ok<WorkflowDependencyGraphResponse>, NotFound>> GetWorkflowDependencyGraph(
@@ -499,7 +558,7 @@ internal static class EngineRequestHandlers
         CancellationToken cancellationToken
     )
     {
-        Metrics.WorkflowQueriesReceived.Add(1, ("endpoint", "dependency-graph"));
+        Metrics.WorkflowQueriesReceived.Add(1, (TelemetryAttributes.Endpoint, "dependency_graph"));
 
         var ns = NormalizeNamespace(@namespace);
         var dependencyGraph = await repository.GetWorkflowDependencyGraph(
@@ -515,7 +574,7 @@ internal static class EngineRequestHandlers
             new WorkflowDependencyGraphResponse
             {
                 RootWorkflowId = workflowId,
-                Workflows = dependencyGraph.Select(WorkflowStatusResponse.FromWorkflow).ToList(),
+                Workflows = dependencyGraph.Select(workflow => WorkflowStatusResponse.FromWorkflow(workflow)).ToList(),
                 Edges = BuildDependencyGraphEdges(dependencyGraph),
             }
         );
@@ -530,7 +589,7 @@ internal static class EngineRequestHandlers
         CancellationToken cancellationToken
     )
     {
-        Metrics.WorkflowQueriesReceived.Add(1, ("endpoint", "cancel"));
+        Metrics.WorkflowQueriesReceived.Add(1, (TelemetryAttributes.Endpoint, "cancel"));
 
         var ns = NormalizeNamespace(@namespace);
         var result = await engine.CancelWorkflow(workflowId, ns, cancellationToken);
@@ -567,7 +626,7 @@ internal static class EngineRequestHandlers
         CancellationToken cancellationToken
     )
     {
-        Metrics.WorkflowQueriesReceived.Add(1, ("endpoint", "resume"));
+        Metrics.WorkflowQueriesReceived.Add(1, (TelemetryAttributes.Endpoint, "resume"));
 
         var ns = NormalizeNamespace(@namespace);
         var result = await engine.ResumeWorkflow(workflowId, ns, cascade ?? false, cancellationToken);
@@ -592,42 +651,6 @@ internal static class EngineRequestHandlers
     }
 
     public static async Task<
-        Results<Accepted<AbandonWorkflowResponse>, Ok<AbandonWorkflowResponse>, NotFound, Conflict<ProblemDetails>>
-    > AbandonWorkflow(
-        [FromRoute] string @namespace,
-        [FromRoute] Guid workflowId,
-        [FromServices] IEngine engine,
-        CancellationToken cancellationToken
-    )
-    {
-        Metrics.WorkflowQueriesReceived.Add(1, ("endpoint", "abandon"));
-
-        var ns = NormalizeNamespace(@namespace);
-        var result = await engine.AbandonWorkflow(workflowId, ns, cancellationToken);
-
-        return result switch
-        {
-            AbandonWorkflowResult.Abandoned r => TypedResults.Accepted(
-                (string?)null,
-                new AbandonWorkflowResponse(r.WorkflowId, r.AbandonedAt)
-            ),
-            AbandonWorkflowResult.AlreadyAbandoned r => TypedResults.Ok(
-                new AbandonWorkflowResponse(r.WorkflowId, r.AbandonedAt)
-            ),
-            AbandonWorkflowResult.NotFound => TypedResults.NotFound(),
-            AbandonWorkflowResult.NotAbandonable r => TypedResults.Conflict(
-                new ProblemDetails
-                {
-                    Title = "Workflow cannot be abandoned",
-                    Detail = $"Workflow {workflowId} is in {r.CurrentStatus} state and cannot be abandoned.",
-                    Status = StatusCodes.Status409Conflict,
-                }
-            ),
-            _ => throw new UnreachableException(),
-        };
-    }
-
-    public static async Task<
         Results<Accepted<NudgeWorkflowResponse>, Ok<NudgeWorkflowResponse>, NotFound, Conflict<ProblemDetails>>
     > NudgeWorkflow(
         [FromRoute] string @namespace,
@@ -636,7 +659,7 @@ internal static class EngineRequestHandlers
         CancellationToken cancellationToken
     )
     {
-        Metrics.WorkflowQueriesReceived.Add(1, ("endpoint", "nudge"));
+        Metrics.WorkflowQueriesReceived.Add(1, (TelemetryAttributes.Endpoint, "nudge"));
 
         var ns = NormalizeNamespace(@namespace);
         var result = await engine.NudgeWorkflow(workflowId, ns, cancellationToken);
@@ -679,7 +702,7 @@ internal static class EngineRequestHandlers
         CancellationToken cancellationToken
     )
     {
-        Metrics.WorkflowQueriesReceived.Add(1, ("endpoint", "fail"));
+        Metrics.WorkflowQueriesReceived.Add(1, (TelemetryAttributes.Endpoint, "fail"));
 
         var ns = NormalizeNamespace(@namespace);
         var result = await engine.FailWorkflow(workflowId, ns, request?.Reason ?? DefaultFailReason, cancellationToken);
@@ -721,13 +744,21 @@ internal static class EngineRequestHandlers
     {
         try
         {
-            return WorkflowNamespace.Normalize(@namespace);
+            return WorkflowNamespace.Normalize(DecodeSlashes(@namespace));
         }
         catch (ArgumentException ex)
         {
             throw new BadHttpRequestException(ex.Message);
         }
     }
+
+    /// <summary>
+    /// Decodes the slashes in a string route value, such as the one in the Altinn apps' <c>{org}/{app}</c>
+    /// namespace. ASP.NET Core decodes every other escape in a route value, <c>%25</c> included, but leaves
+    /// <c>%2F</c> encoded, so <c>Uri.UnescapeDataString</c> would decode a <c>%2541</c> twice.
+    /// </summary>
+    private static string DecodeSlashes(string routeValue) =>
+        routeValue.Replace("%2F", "/", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Parses repeated <c>?label=key:value</c> query params into a dictionary.
@@ -777,7 +808,7 @@ internal static class EngineRequestHandlers
         var parsed = new PersistentItemStatus[raw.Length];
         for (int i = 0; i < raw.Length; i++)
         {
-            if (!Enum.TryParse(raw[i], ignoreCase: true, out PersistentItemStatus status) || !Enum.IsDefined(status))
+            if (!EnumNames.TryParse(raw[i], out PersistentItemStatus status))
             {
                 statuses = [];
                 invalid = raw[i];
@@ -847,19 +878,98 @@ internal static class EngineRequestHandlers
         return edges;
     }
 
-    public static async Task<Results<Ok<IReadOnlyList<WorkflowCollectionResponse>>, NoContent>> ListCollections(
+    public static async Task<Results<Ok<WorkflowCollectionListResponse>, NoContent, ProblemHttpResult>> ListCollections(
         [FromRoute(Name = "namespace")] string ns,
+        [FromQuery(Name = "key")] string[]? keys,
+        [FromQuery] string? failures,
+        [FromQuery] string? cursor,
+        [FromQuery] int? pageSize,
         [FromServices] IEngineRepository repository,
+        [FromServices] IOptions<EngineSettings> settings,
         CancellationToken cancellationToken
     )
     {
-        Metrics.WorkflowQueriesReceived.Add(1, ("endpoint", "list-collections"));
+        Metrics.WorkflowQueriesReceived.Add(1, (TelemetryAttributes.Endpoint, "list_collections"));
+
+        var pagination = settings.Value.Pagination;
+
+        // Deduplicate up front so repeated ?key= values neither trip the cap nor inflate the
+        // echoed page size. This is the one place keys are deduplicated — the repository trusts
+        // the set it is handed (documented on IEngineRepository.GetCollections), so the page size
+        // echoed here and the unmatched keys it reports describe the same set. Annotate mode is
+        // simply "distinctKeys is not null": Distinct of a non-empty array is never empty, so one
+        // nullable carries both the mode and the count.
+        string[]? distinctKeys = keys is { Length: > 0 } ? keys.Distinct(StringComparer.Ordinal).ToArray() : null;
+
+        if (distinctKeys is not null)
+        {
+            // The three modes are orthogonal by design: annotate answers "how are these specific
+            // collections", so pagination and discovery filters cannot meaningfully combine with it.
+            if (cursor is not null)
+                return TypedResults.Problem(
+                    detail: "The key filter cannot be combined with a cursor: annotate requests are not paginated.",
+                    statusCode: StatusCodes.Status400BadRequest
+                );
+
+            if (failures is not null)
+                return TypedResults.Problem(
+                    detail: "The key filter cannot be combined with the failures filter: annotate reports the health of the requested keys as-is.",
+                    statusCode: StatusCodes.Status400BadRequest
+                );
+
+            // Reject rather than truncate: silently dropping keys from a health read would let
+            // their failures pass as healthy, which is the exact failure class this endpoint
+            // exists to fix.
+            if (distinctKeys.Length > pagination.MaxAnnotateKeys)
+                return TypedResults.Problem(
+                    detail: $"Too many keys: {distinctKeys.Length} distinct keys supplied, maximum is {pagination.MaxAnnotateKeys}. Split the request instead — keys are never silently truncated.",
+                    statusCode: StatusCodes.Status400BadRequest
+                );
+        }
+
+        CollectionFailureFilter? failureFilter = null;
+        if (failures is not null)
+        {
+            if (!EnumNames.TryParse(failures, out CollectionFailureFilter parsedFilter))
+                return TypedResults.Problem(
+                    detail: $"'{failures}' is not a valid failures filter. Valid values (case-insensitive): {string.Join(", ", EnumNames.Of<CollectionFailureFilter>())}.",
+                    statusCode: StatusCodes.Status400BadRequest
+                );
+
+            failureFilter = parsedFilter;
+        }
+
+        // Annotate mode is a single page by construction: the page must fit every requested key
+        // (their count is already capped at MaxAnnotateKeys above), so pageSize is ignored.
+        var effectivePageSize =
+            distinctKeys?.Length ?? Math.Clamp(pageSize ?? pagination.DefaultPageSize, 1, pagination.MaxPageSize);
 
         ns = NormalizeNamespace(ns);
 
-        var collections = await repository.GetCollections(ns, cancellationToken);
+        var result = await repository.GetCollections(
+            ns,
+            effectivePageSize,
+            cursor: cursor,
+            keys: distinctKeys,
+            failures: failureFilter,
+            cancellationToken: cancellationToken
+        );
 
-        return collections.Count == 0 ? TypedResults.NoContent() : TypedResults.Ok(collections);
+        // Annotate mode always answers 200: an empty data set still carries unmatchedKeys, which the
+        // caller must be able to distinguish from "no failures".
+        if (result.TotalCount == 0 && distinctKeys is null)
+            return TypedResults.NoContent();
+
+        return TypedResults.Ok(
+            new WorkflowCollectionListResponse
+            {
+                Data = result.Collections,
+                PageSize = effectivePageSize,
+                TotalCount = result.TotalCount,
+                NextCursor = result.NextCursor,
+                UnmatchedKeys = result.UnmatchedKeys,
+            }
+        );
     }
 
     public static async Task<Results<Ok<WorkflowCollectionDetailResponse>, NotFound>> GetCollection(
@@ -869,11 +979,11 @@ internal static class EngineRequestHandlers
         CancellationToken cancellationToken
     )
     {
-        Metrics.WorkflowQueriesReceived.Add(1, ("endpoint", "get-collection"));
+        Metrics.WorkflowQueriesReceived.Add(1, (TelemetryAttributes.Endpoint, "get_collection"));
 
         ns = NormalizeNamespace(ns);
 
-        var collection = await repository.GetCollection(key, ns, cancellationToken);
+        var collection = await repository.GetCollection(DecodeSlashes(key), ns, cancellationToken);
 
         if (collection is null)
             return TypedResults.NotFound();
@@ -881,12 +991,86 @@ internal static class EngineRequestHandlers
         return TypedResults.Ok(collection);
     }
 
+    public static async Task<
+        Results<ServerSentEventsResult<WorkflowCollectionDetailResponse>, NotFound, ProblemHttpResult>
+    > StreamCollectionEvents(
+        [FromRoute(Name = "namespace")] string ns,
+        [FromRoute] string key,
+        [FromQuery] string? until,
+        [FromServices] CollectionEventHub collectionEvents,
+        [FromServices] IHostApplicationLifetime lifetime,
+        HttpContext httpContext
+    )
+    {
+        Metrics.WorkflowQueriesReceived.Add(1, (TelemetryAttributes.Endpoint, "collection_events"));
+
+        CollectionEventsUntil? streamUntil = null;
+        if (until is not null)
+        {
+            if (!EnumNames.TryParse(until, out CollectionEventsUntil parsedUntil))
+                return TypedResults.Problem(
+                    detail: $"'{until}' is not a valid until value. Valid values (case-insensitive): {string.Join(", ", EnumNames.Of<CollectionEventsUntil>())}.",
+                    statusCode: StatusCodes.Status400BadRequest
+                );
+
+            streamUntil = parsedUntil;
+        }
+
+        ns = NormalizeNamespace(ns);
+
+        var subscription = collectionEvents.TrySubscribe(new CollectionId(ns, DecodeSlashes(key)));
+        if (subscription is null)
+            return TypedResults.Problem(
+                detail: "This engine replica serves its maximum number of collection event streams. Retry later.",
+                statusCode: StatusCodes.Status429TooManyRequests
+            );
+        httpContext.Response.RegisterForDispose(subscription);
+
+        // ServerSentEventsResult does not pass the request's abort on to the enumerator, which would see a closed
+        // client only at its next write, by an exception. Disposing the subscription ends the stream at once and
+        // quietly, and on shutdown too rather than holding it up. The host's token outlives the request, so the
+        // response releases the registrations as well.
+        httpContext.Response.RegisterForDispose(httpContext.RequestAborted.Register(subscription.Dispose));
+        httpContext.Response.RegisterForDispose(lifetime.ApplicationStopping.Register(subscription.Dispose));
+
+        var first = await subscription.Next();
+        if (first is null && lifetime.ApplicationStopping.IsCancellationRequested)
+            return TypedResults.Problem(
+                detail: "The engine replica is shutting down.",
+                statusCode: StatusCodes.Status503ServiceUnavailable
+            );
+
+        if (first is null)
+            return TypedResults.NotFound();
+
+        return TypedResults.ServerSentEvents(StreamSnapshots(subscription, first, streamUntil));
+    }
+
+    private static async IAsyncEnumerable<WorkflowCollectionDetailResponse> StreamSnapshots(
+        CollectionEventSubscription subscription,
+        WorkflowCollectionDetailResponse first,
+        CollectionEventsUntil? until
+    )
+    {
+        for (var snapshot = first; snapshot is not null; snapshot = await subscription.Next())
+        {
+            yield return snapshot;
+
+            if (until == CollectionEventsUntil.Settled && IsSettled(snapshot))
+                yield break;
+        }
+    }
+
+    private static bool IsSettled(WorkflowCollectionDetailResponse collection) =>
+        collection.Heads.Count > 0
+        && !collection.Heads.Any(head => PersistentItemStatusMap.Incomplete.Contains(head.Status));
+
     public static async Task<Results<Ok<IReadOnlyList<NamespaceThrottleResponse>>, NoContent>> ListThrottles(
         [FromServices] IEngineRepository repository,
         CancellationToken cancellationToken
     )
     {
-        Metrics.WorkflowQueriesReceived.Add(1, ("endpoint", "list-throttles"));
+        Metrics.WorkflowQueriesReceived.Add(1, (TelemetryAttributes.Endpoint, "list_throttles"));
 
         var throttles = await repository.GetNamespaceThrottles(cancellationToken);
         if (throttles.Count == 0)
@@ -907,7 +1091,7 @@ internal static class EngineRequestHandlers
         CancellationToken cancellationToken
     )
     {
-        Metrics.WorkflowQueriesReceived.Add(1, ("endpoint", "get-throttle"));
+        Metrics.WorkflowQueriesReceived.Add(1, (TelemetryAttributes.Endpoint, "get_throttle"));
 
         var ns = NormalizeNamespace(@namespace);
         var throttle = (await repository.GetNamespaceThrottles(cancellationToken)).FirstOrDefault(t =>
@@ -926,7 +1110,7 @@ internal static class EngineRequestHandlers
         CancellationToken cancellationToken
     )
     {
-        Metrics.WorkflowQueriesReceived.Add(1, ("endpoint", "throttle-force-trip"));
+        Metrics.WorkflowQueriesReceived.Add(1, (TelemetryAttributes.Endpoint, "throttle_force_trip"));
 
         var ns = NormalizeNamespace(@namespace);
         var result = await throttleOperator.ForceTrip(ns, cancellationToken);
@@ -950,7 +1134,7 @@ internal static class EngineRequestHandlers
         CancellationToken cancellationToken
     )
     {
-        Metrics.WorkflowQueriesReceived.Add(1, ("endpoint", "mint-mailbox"));
+        Metrics.WorkflowQueriesReceived.Add(1, (TelemetryAttributes.Endpoint, "mint_mailbox"));
 
         ns = NormalizeNamespace(ns);
 
@@ -983,7 +1167,7 @@ internal static class EngineRequestHandlers
         CancellationToken cancellationToken
     )
     {
-        Metrics.WorkflowQueriesReceived.Add(1, ("endpoint", "get-mailbox"));
+        Metrics.WorkflowQueriesReceived.Add(1, (TelemetryAttributes.Endpoint, "get_mailbox"));
 
         ns = NormalizeNamespace(ns);
 
@@ -999,7 +1183,7 @@ internal static class EngineRequestHandlers
         CancellationToken cancellationToken
     )
     {
-        Metrics.WorkflowQueriesReceived.Add(1, ("endpoint", "close-mailbox"));
+        Metrics.WorkflowQueriesReceived.Add(1, (TelemetryAttributes.Endpoint, "close_mailbox"));
 
         ns = NormalizeNamespace(ns);
 
@@ -1022,7 +1206,7 @@ internal static class EngineRequestHandlers
         CancellationToken cancellationToken
     )
     {
-        Metrics.WorkflowQueriesReceived.Add(1, ("endpoint", "throttle-force-clear"));
+        Metrics.WorkflowQueriesReceived.Add(1, (TelemetryAttributes.Endpoint, "throttle_force_clear"));
 
         var ns = NormalizeNamespace(@namespace);
         var result = await throttleOperator.ForceClear(ns, cancellationToken);
@@ -1053,7 +1237,7 @@ internal static class EngineRequestHandlers
         CancellationToken cancellationToken
     )
     {
-        Metrics.WorkflowQueriesReceived.Add(1, ("endpoint", "deliver-to-mailbox"));
+        Metrics.WorkflowQueriesReceived.Add(1, (TelemetryAttributes.Endpoint, "deliver_to_mailbox"));
 
         ns = NormalizeNamespace(ns);
 

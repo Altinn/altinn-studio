@@ -9,11 +9,27 @@ This project contains scenario-based integration tests for Altinn apps. The test
 
 The harness starts localtest with `studioctl env up --detach` if no environment is running. It always sets `STUDIOCTL_INTERNAL_DEV=true` on its `studioctl` subprocesses so localtest uses images built from the current monorepo checkout when available. If localtest was already running, the harness reuses it and does not stop it during cleanup.
 
+## Running the tests like CI
+
+CI runs the tests against a studioctl built from the checkout, kept apart from any studioctl you have installed
+(`.github/actions/setup-studioctl`). To do the same, from the repository root:
+
+```sh
+make -C src/cli dev-install
+export STUDIOCTL_HOME="$PWD/src/cli/build/dev-home" STUDIOCTL_INTERNAL_DEV=true
+export PATH="$STUDIOCTL_HOME/bin:$PATH"
+sudo --preserve-env=STUDIOCTL_HOME,STUDIOCTL_INTERNAL_DEV "$(command -v studioctl)" env hosts add
+make -C src/App/backend ti
+```
+
+If the run started localtest, clean up afterwards with the same `STUDIOCTL_HOME`: `studioctl stop --all`,
+`studioctl env down` and `studioctl server down`. Leave an environment you started yourself running.
+
 ## Architecture
 
 - `AppFixture` coordinates localtest, generated app folders, app startup, and snapshot scrubbers.
 - Localtest and platform services are managed by `studioctl env`.
-- The app under test runs in `studioctl run --mode process --detach --random-host-port`.
+- The app under test runs in `studioctl run --mode process --detach --random-host-port --runtime-version 9`.
 - Test apps are copied to `_testapps/generated/` with unique application ids, for example `ttd/basic-f0003`.
 - Scenario config and services are copied into the generated app before startup.
 - Class fixtures reuse the same running app process. Between test methods the fixture writes a new config file and calls `/test/fixture-configuration/reload` in the app instead of restarting it.
@@ -101,7 +117,12 @@ _testapps/basic/_scenarios/
 │   │   └── applicationmetadata.json
 │   └── services/
 │       └── CustomService.cs
+└── user-profile-prefill/
+    └── models/
+        └── model.prefill.json
 ```
+
+A scenario's `config`, `models` and `ui` files replace the app's own, and its `services` are compiled into the app.
 
 ### Creating a Scenario
 
@@ -181,6 +202,7 @@ _testapps/{appname}/
 └── _scenarios/
     └── {scenario}/
         ├── config/
+        ├── models/
         └── services/
 ```
 
@@ -193,7 +215,8 @@ Generated apps are written to `_testapps/generated/`, which is ignored by git.
 3. Copy the requested test app to `_testapps/generated/{app}-fNNNN`.
 4. Patch `applicationmetadata.json` to use a unique app id.
 5. Copy scenario `config` into `App/config`, scenario `services` into `App/scenario-overrides/services`, and the shared harness code. The app reads its config files once at startup, so overrides must be in place before the process starts.
-6. Start the app with `studioctl run --mode process --detach --random-host-port --json`.
+6. Start the app with `studioctl run --mode process --detach --random-host-port --runtime-version 9 --json`. The test
+   apps reference the libraries at a floating version, so studioctl can't tell their runtime version from their files.
 7. Run requests through localtest at `http://local.altinn.cloud:8000`.
 8. Stop the app process and delete the generated app folder on fixture disposal.
 
@@ -218,6 +241,10 @@ port and its log path), or run `BasicAppTests` on an unmodified `main` checkout 
   `Command 'yarn install' failed`, because the fixture installs the test apps' frontends.
 - **A compile error in scenario `services`** shows only as the app failing to start. The test project
   excludes `_testapps/**` from its own build, so `dotnet build` does not catch it.
+- **A deeply nested checkout,** such as a worktree, can push the `studioctl-server` socket under
+  `STUDIOCTL_HOME` past the socket path limit (107 bytes on Linux): `env up` fails with
+  `studioctl-server start timed out after 10s ... dial unix <path>`. Point `STUDIOCTL_HOME` at a short
+  symlink to the dev home, or set `STUDIOCTL_SOCKET_DIR` to a short directory.
 
 ## Available Test Apps
 

@@ -11,6 +11,9 @@ query-filters:
       id: cs/useless-cast-to-self
   - exclude:
       id: cs/local-not-disposed
+  # Our logs are structured, so a control character in a value cannot forge a log record
+  - exclude:
+      id: cs/log-forging
   # All low-severity recommendations ("Note" in the UI)
   - exclude:
       problem.severity:

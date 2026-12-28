@@ -59,13 +59,22 @@ internal sealed class TestWebApplication : IAsyncDisposable
             {
                 ["ObservabilityProxy:Port"] = "0",
                 ["ObservabilityProxy:MetricsPort"] = "0",
+                // YARP probes every storage copy, including those a test does not use. Resolving
+                // cluster names outside Kubernetes can block the thread pool for seconds. .NET 11
+                // rejects .invalid names locally. The test's own addresses take precedence below.
+                ["ObservabilityProxy:Downstreams:Storage:Traces:0"] = "http://traces-a.invalid:10428",
+                ["ObservabilityProxy:Downstreams:Storage:Traces:1"] = "http://traces-b.invalid:10428",
+                ["ObservabilityProxy:Downstreams:Storage:Metrics:0"] = "http://metrics-a.invalid:8428",
+                ["ObservabilityProxy:Downstreams:Storage:Metrics:1"] = "http://metrics-b.invalid:8428",
+                ["ObservabilityProxy:Downstreams:Storage:Logs:0"] = "http://logs-a.invalid:9428",
+                ["ObservabilityProxy:Downstreams:Storage:Logs:1"] = "http://logs-b.invalid:9428",
             }
         );
         builder.Configuration.AddInMemoryCollection(configuration);
         builder.AddObservabilityProxy();
 
         var app = builder.Build();
-        app.UseObservabilityProxy();
+        await app.UseObservabilityProxyAsync();
         await app.StartAsync();
 
         var listeners = app.Services.GetRequiredService<ProxyListeners>();
@@ -110,24 +119,39 @@ internal sealed class TestWebApplication : IAsyncDisposable
 
     /// <summary>
     /// A storage instance whose health can be switched: <c>/health</c> answers 200 or 503 as
-    /// <paramref name="isHealthy"/> says, and every other request is answered with its name.
+    /// <paramref name="isHealthy"/> says, and every other request is answered with its name,
+    /// followed by the request body when there is one. While <paramref name="answersReads"/> says
+    /// no, those requests are dropped without a response, as by a copy going away before its health
+    /// checks fail.
     /// </summary>
-    public static async Task<TestWebApplication> StartNamedDownstreamAsync(string name, Func<bool> isHealthy)
+    public static async Task<TestWebApplication> StartNamedDownstreamAsync(
+        string name,
+        Func<bool> isHealthy,
+        Func<bool>? answersReads = null
+    )
     {
         var app = CreateBuilder().Build();
         app.Map(
             "/{**path}",
-            (HttpContext context) =>
+            async (HttpContext context) =>
             {
                 if (context.Request.Path == "/health")
                 {
                     context.Response.StatusCode = isHealthy()
                         ? StatusCodes.Status200OK
                         : StatusCodes.Status503ServiceUnavailable;
-                    return Task.CompletedTask;
+                    return;
                 }
 
-                return context.Response.WriteAsync(name, context.RequestAborted);
+                if (answersReads?.Invoke() == false)
+                {
+                    context.Abort();
+                    return;
+                }
+
+                using var reader = new StreamReader(context.Request.Body);
+                var body = await reader.ReadToEndAsync(context.RequestAborted);
+                await context.Response.WriteAsync(body.Length == 0 ? name : $"{name} {body}", context.RequestAborted);
             }
         );
         return await StartAsync(app, new ConcurrentQueue<string>());

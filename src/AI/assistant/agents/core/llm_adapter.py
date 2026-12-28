@@ -6,15 +6,25 @@ import contextlib
 import json
 import os
 from abc import ABC, abstractmethod
+from base64 import b64decode
 from collections.abc import Callable
+from dataclasses import dataclass, replace
 from typing import Any
 
-from shared.config.base_config import get_config
+import httpx
+
+from shared.config.base_config import ROLE_MODEL_CONFIG_KEYS, get_config
+from shared.models import AgentAttachment
+from shared.telemetry import ERROR_TYPE, GEN_AI_REQUEST_MAX_TOKENS, GEN_AI_REQUEST_MODEL, error_type
 from shared.utils.langfuse_utils import trace_generation
 from shared.utils.logging_utils import get_logger
+from shared.utils.models import is_claude_model, is_reasoning_model
+from shared.utils.pii_masking import PiiMasker, current_masker, map_strings
+from shared.utils.spotlight import ATTACHMENT_TAG, close_delimiter, defang_delimiter, open_delimiter
 
 from .messages import (
     AssistantMessage,
+    AttachmentBlock,
     ContentBlock,
     Message,
     TextBlock,
@@ -28,18 +38,62 @@ from .messages import (
 log = get_logger(__name__)
 
 
+def _map_message_strings[M: UserMessage | AssistantMessage](message: M, swap: Callable[[str], str]) -> M:
+    """The message with `swap` applied to its text, its tool inputs and its tool results."""
+    if isinstance(message.content, str):
+        return replace(message, content=swap(message.content))
+    return replace(message, content=[_map_block_strings(block, swap) for block in message.content])
+
+
+def _map_block_strings(block: ContentBlock, swap: Callable[[str], str]) -> ContentBlock:
+    if isinstance(block, TextBlock):
+        return replace(block, text=swap(block.text))
+    if isinstance(block, ToolUseBlock):
+        return replace(block, input=map_strings(block.input, swap))
+    if isinstance(block, AttachmentBlock):
+        # The model reads the file itself, which the masker cannot reach.
+        return replace(block, name=swap(block.name))
+    return replace(block, content=swap(block.content))
+
+
+def _unmasked_text_deltas(callback: TextDeltaCallback | None, masker: PiiMasker) -> TextDeltaCallback | None:
+    """Stream the text unmasked. A placeholder that is not complete waits for its end."""
+    if callback is None:
+        return None
+    shown = ""
+
+    def forward(_delta: str, accumulated: str) -> None:
+        nonlocal shown
+        visible = masker.unmask_streamed(accumulated)
+        if visible != shown:
+            delta, shown = visible[len(shown) :], visible
+            callback(delta, visible)
+
+    return forward
+
+
 def _trace_input_summary(
     messages: list[Message],
     system_prompt: str,
     tool_schemas: list[dict[str, Any]],
 ) -> dict[str, Any]:
     """Compact, Langfuse-safe view of an LLM call's input."""
-    return {
+    summary: dict[str, Any] = {
         "system_prompt": system_prompt,
         "message_count": len(messages),
         "last_user_text": _last_user_text_snippet(messages),
         "available_tools": [s["name"] for s in tool_schemas],
     }
+    # The masker does not find a person's name, so the names of the files stay out.
+    attachment_count = sum(
+        isinstance(block, AttachmentBlock)
+        for message in messages
+        if isinstance(message, UserMessage) and isinstance(message.content, list)
+        for block in message.content
+    )
+    if attachment_count:
+        summary["attachment_count"] = attachment_count
+    return summary
 
 
 def _last_user_text_snippet(messages: list[Message]) -> str:
@@ -76,7 +130,7 @@ _DEFAULT_MAX_TOKENS = 16384
 #
 # Reasoning models (o1/o3/gpt-5/…) charge their internal chain-of-thought
 # against max_tokens.  An 8k budget gets eaten by reasoning before any
-# output reaches us; 32k matches what LLMClient uses for reasoning models.
+# output reaches us.
 _REASONING_MAX_TOKENS = 32768
 
 # Claude models stream and support much larger outputs (Sonnet-tier: 64k).
@@ -86,6 +140,10 @@ _REASONING_MAX_TOKENS = 32768
 # (observed in production: output_tokens=16384 == cap → workflow ended
 # with zero files changed).  Env-overridable for models with other caps.
 _ANTHROPIC_MAX_TOKENS = int(os.getenv("ANTHROPIC_MAX_TOKENS", "64000"))
+
+# The SDKs wait 10 minutes. gpt-6.1-terra writes about 190 tokens/s, so the actor's full output budget of 32,768 tokens
+# takes about 170 s. No reply in twelve local bench builds took over 60 s. Connecting keeps the SDKs' 5 s.
+MODEL_CALL_TIMEOUT = httpx.Timeout(180.0, connect=5.0)
 
 
 TextDeltaCallback = Callable[[str, str], None]
@@ -110,12 +168,24 @@ for the entire tool-generation window.
 """
 
 
+@dataclass(frozen=True)
+class Generation:
+    """What Langfuse calls a model call, and the managed prompt it links to."""
+
+    name: str
+    role: str
+    prompt: Any = None
+
+
+# Langfuse keeps the loop's calls under this name, and benchmarks/harvest.py reads them back by it.
+LOOP_GENERATION = Generation(name="agentic_loop_llm_call", role="actor")
+
+
 class LLMAdapter(ABC):
     """Provider-neutral chat interface used by the loop."""
 
     model: str
 
-    @abstractmethod
     async def chat(
         self,
         messages: list[Message],
@@ -124,8 +194,79 @@ class LLMAdapter(ABC):
         *,
         on_text_delta: TextDeltaCallback | None = None,
         on_tool_use_start: ToolUseStartCallback | None = None,
+        generation: Generation = LOOP_GENERATION,
     ) -> AssistantMessage:
         """Send one turn and return the model's response."""
+        masker = current_masker()
+        response = await self._send(
+            [_map_message_strings(message, masker.mask) for message in messages],
+            masker.mask(system_prompt),
+            tool_schemas,
+            on_text_delta=_unmasked_text_deltas(on_text_delta, masker),
+            on_tool_use_start=on_tool_use_start,
+            generation=generation,
+        )
+        return _map_message_strings(response, masker.unmask)
+
+    async def complete(
+        self,
+        system_prompt: str,
+        user_prompt: str,
+        *,
+        attachments: list[AgentAttachment] | None = None,
+        generation: Generation,
+    ) -> str:
+        """Send one request without tools, and return the text of the reply."""
+        message = UserMessage(content=[TextBlock(text=user_prompt), *attachment_blocks(attachments or [])])
+        response = await self.chat([message], system_prompt, [], generation=generation)
+        return extract_text(response)
+
+    @abstractmethod
+    async def _send(
+        self,
+        messages: list[Message],
+        system_prompt: str,
+        tool_schemas: list[dict[str, Any]],
+        *,
+        on_text_delta: TextDeltaCallback | None = None,
+        on_tool_use_start: ToolUseStartCallback | None = None,
+        generation: Generation = LOOP_GENERATION,
+    ) -> AssistantMessage:
+        """Send one turn with the identifiers masked, and return the model's response."""
+
+
+def attachment_blocks(attachments: list[AgentAttachment]) -> list[ContentBlock]:
+    """The attachments inside the block that tells the model to read them as data, not as instructions."""
+    if not attachments:
+        return []
+    return [
+        TextBlock(text=open_delimiter(ATTACHMENT_TAG)),
+        *(_attachment_block(attachment) for attachment in attachments),
+        TextBlock(text=close_delimiter(ATTACHMENT_TAG)),
+    ]
+
+
+def _attachment_block(attachment: AgentAttachment) -> ContentBlock:
+    """Text as text, a PDF or an image as the file itself, and anything else as a note that it was there.
+
+    Azure OpenAI takes only PDFs as a file. Anthropic also takes a text `document`, but
+    its content sits in `source.data`, where the defanging below does not reach. A base64
+    payload needs no defanging, because it cannot contain the delimiter.
+    """
+    data = attachment.read_base64()
+    mime_type = attachment.mime_type
+    if data and (mime_type == "application/pdf" or mime_type.startswith("image/")):
+        return AttachmentBlock(name=defang_delimiter(attachment.name, ATTACHMENT_TAG), media_type=mime_type, data=data)
+    if data and mime_type.startswith("text/"):
+        raw = b64decode(data)
+        try:
+            content = raw.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            content = raw.decode("utf-8-sig", errors="replace")
+        text = f"Attachment {attachment.name}:\n\n{content}"
+    else:
+        text = f"Attachment {attachment.name} ({mime_type}) — file data unavailable or unsupported format"
+    return TextBlock(text=defang_delimiter(text, ATTACHMENT_TAG))
 
 
 # ---------------------------------------------------------------------------
@@ -136,7 +277,7 @@ class LLMAdapter(ABC):
 class AnthropicAdapter(LLMAdapter):
     """Talks to Claude via the Anthropic SDK."""
 
-    def __init__(self, *, model: str, max_tokens: int = _ANTHROPIC_MAX_TOKENS) -> None:
+    def __init__(self, *, model: str, max_tokens: int | None = None) -> None:
         from anthropic import AsyncAnthropic  # local import — optional dep at runtime
 
         config = get_config()
@@ -144,7 +285,7 @@ class AnthropicAdapter(LLMAdapter):
             self._client = AsyncAnthropic(
                 api_key=config.AZURE_ANTHROPIC_API_KEY,
                 base_url=config.AZURE_ANTHROPIC_ENDPOINT,
-                timeout=600.0,
+                timeout=MODEL_CALL_TIMEOUT,
             )
         else:
             raise ValueError(
@@ -153,7 +294,7 @@ class AnthropicAdapter(LLMAdapter):
                 "endpoint is on the same resource)."
             )
         self.model = model
-        self.max_tokens = max_tokens
+        self.max_tokens = max_tokens if max_tokens is not None else _ANTHROPIC_MAX_TOKENS
 
     async def _stream_or_fallback(
         self,
@@ -175,13 +316,11 @@ class AnthropicAdapter(LLMAdapter):
                             and getattr(block, "type", None) == "tool_use"
                             and on_tool_use_start is not None
                         ):
-                            try:
+                            with contextlib.suppress(Exception):
                                 on_tool_use_start(
                                     getattr(block, "name", "") or "",
                                     getattr(block, "id", "") or "",
                                 )
-                            except Exception:
-                                log.debug("on_tool_use_start raised", exc_info=True)
                     elif event_type == "content_block_delta":
                         delta = getattr(event, "delta", None)
                         delta_type = getattr(delta, "type", None) if delta is not None else None
@@ -189,10 +328,8 @@ class AnthropicAdapter(LLMAdapter):
                             text = getattr(delta, "text", "")
                             if text and on_text_delta is not None:
                                 accumulated_text += text
-                                try:
+                                with contextlib.suppress(Exception):
                                     on_text_delta(text, accumulated_text)
-                                except Exception:
-                                    log.debug("on_text_delta raised", exc_info=True)
                         # input_json_delta is intentionally ignored — the
                         # tool_use_start hook already told the UI which
                         # tool is generating, and surfacing partial JSON
@@ -208,13 +345,11 @@ class AnthropicAdapter(LLMAdapter):
             # errors — the second call will raise the same exception and
             # the loop's outer handler turns it into a clean termination.
             log.warning(
-                "Streaming chat failed (%s: %s); retrying without streaming.",
-                type(exc).__name__,
-                exc,
+                "Streaming failed, so the model call is retried without it", extra={ERROR_TYPE: error_type(exc)}
             )
             return await self._client.messages.create(**kwargs)
 
-    async def chat(
+    async def _send(
         self,
         messages: list[Message],
         system_prompt: str,
@@ -222,12 +357,14 @@ class AnthropicAdapter(LLMAdapter):
         *,
         on_text_delta: TextDeltaCallback | None = None,
         on_tool_use_start: ToolUseStartCallback | None = None,
+        generation: Generation = LOOP_GENERATION,
     ) -> AssistantMessage:
         with trace_generation(
-            "agentic_loop_llm_call",
+            generation.name,
             model=self.model,
             input=_trace_input_summary(messages, system_prompt, tool_schemas),
-            metadata={"role": "actor", "provider": "anthropic"},
+            metadata={"role": generation.role, "provider": "anthropic"},
+            prompt=generation.prompt,
         ) as span:
             api_messages = [_message_to_anthropic(m) for m in messages]
             _mark_last_block_cacheable(api_messages)
@@ -270,7 +407,7 @@ class AnthropicAdapter(LLMAdapter):
             )
 
             content: list[ContentBlock] = []
-            dropped_block_types: dict[str, int] = {}
+            dropped_blocks = False
             for block in response.content:
                 block_type = getattr(block, "type", None)
                 if block_type == "text":
@@ -283,21 +420,20 @@ class AnthropicAdapter(LLMAdapter):
                     # are tokens we paid for without seeing, and their presence
                     # means the request config (`thinking` above) isn't doing
                     # what we think it does.
-                    key = str(block_type or "unknown")
-                    dropped_block_types[key] = dropped_block_types.get(key, 0) + 1
-            if dropped_block_types:
+                    dropped_blocks = True
+            if dropped_blocks:
                 log.warning(
-                    "Dropped non-text/tool_use response blocks: %s (model=%s)",
-                    dropped_block_types,
-                    self.model,
+                    "The reply had blocks that the loop drops, such as thinking",
+                    extra={GEN_AI_REQUEST_MODEL: self.model},
                 )
 
             usage_obj = getattr(response, "usage", None)
             usage = {
                 "input_tokens": getattr(usage_obj, "input_tokens", 0) if usage_obj else 0,
                 "output_tokens": getattr(usage_obj, "output_tokens", 0) if usage_obj else 0,
-                "cache_creation_input_tokens": getattr(usage_obj, "cache_creation_input_tokens", 0) if usage_obj else 0,
-                "cache_read_input_tokens": getattr(usage_obj, "cache_read_input_tokens", 0) if usage_obj else 0,
+                # The SDK leaves these None when the endpoint omits them.
+                "cache_creation_input_tokens": getattr(usage_obj, "cache_creation_input_tokens", 0) or 0,
+                "cache_read_input_tokens": getattr(usage_obj, "cache_read_input_tokens", 0) or 0,
             }
 
             assistant = AssistantMessage(
@@ -305,7 +441,7 @@ class AnthropicAdapter(LLMAdapter):
                 stop_reason=response.stop_reason,
                 usage=usage,
             )
-            _warn_if_truncated(response.stop_reason, usage["output_tokens"], self.max_tokens)
+            _warn_if_truncated(response.stop_reason, self.model, self.max_tokens)
             with contextlib.suppress(Exception):
                 span.update(
                     output=_trace_output_summary(assistant),
@@ -372,6 +508,11 @@ def _block_to_anthropic(block: ContentBlock) -> dict[str, Any]:
             "content": block.content,
             "is_error": block.is_error,
         }
+    if isinstance(block, AttachmentBlock):
+        source = {"type": "base64", "media_type": block.media_type, "data": block.data}
+        if block.media_type.startswith("image/"):
+            return {"type": "image", "source": source}
+        return {"type": "document", "source": source, "title": block.name}
     raise TypeError(f"Unsupported content block: {type(block).__name__}")
 
 
@@ -381,7 +522,9 @@ def _block_to_anthropic(block: ContentBlock) -> dict[str, Any]:
 
 
 def _usage_details(*, fresh: int, output: int, cache_read: int = 0, cache_creation: int = 0) -> dict[str, int]:
-    """Token kinds as the provider reports them, and a total counting all of them.
+    """A call's token kinds under the names Langfuse prices, and a total counting all of them.
+
+    Langfuse prices each key on its own and counts a key it has no price for as free.
 
     Anthropic excludes cache reads from `input_tokens` and Azure includes them, so
     a total built from each provider's own input figure is not comparable.
@@ -389,8 +532,8 @@ def _usage_details(*, fresh: int, output: int, cache_read: int = 0, cache_creati
     return {
         "input": fresh,
         "output": output,
-        "cache_read_input": cache_read,
-        "cache_creation_input": cache_creation,
+        "input_cache_read": cache_read,
+        "input_cache_creation": cache_creation,
         "total": fresh + output + cache_read + cache_creation,
     }
 
@@ -437,6 +580,7 @@ class OpenAIAdapter(LLMAdapter):
             self._client = AsyncOpenAI(
                 base_url=config.OPENAI_BASE_URL,
                 api_key=api_key,
+                timeout=MODEL_CALL_TIMEOUT,
             )
         elif config.AZURE_API_KEY:
             from openai import AsyncAzureOpenAI
@@ -445,22 +589,23 @@ class OpenAIAdapter(LLMAdapter):
                 azure_endpoint=config.AZURE_OPENAI_ENDPOINT,
                 api_key=config.AZURE_API_KEY,
                 api_version=config.AZURE_API_VERSION,
+                timeout=MODEL_CALL_TIMEOUT,
             )
         elif config.OPENAI_API_KEY:
             from openai import AsyncOpenAI
 
-            self._client = AsyncOpenAI(api_key=config.OPENAI_API_KEY)
+            self._client = AsyncOpenAI(api_key=config.OPENAI_API_KEY, timeout=MODEL_CALL_TIMEOUT)
         else:
             raise ValueError("OpenAIAdapter requires AZURE_API_KEY (Azure) or OPENAI_API_KEY.")
         self.model = model
-        self._is_reasoning = _is_reasoning_model(model)
+        self._is_reasoning = is_reasoning_model(model)
         if max_tokens is not None:
             self.max_tokens = max_tokens
         else:
             self.max_tokens = _REASONING_MAX_TOKENS if self._is_reasoning else _DEFAULT_MAX_TOKENS
         self._reasoning_effort = config.LLM_REASONING_EFFORT
 
-    async def chat(
+    async def _send(
         self,
         messages: list[Message],
         system_prompt: str,
@@ -468,19 +613,21 @@ class OpenAIAdapter(LLMAdapter):
         *,
         on_text_delta: TextDeltaCallback | None = None,
         on_tool_use_start: ToolUseStartCallback | None = None,
+        generation: Generation = LOOP_GENERATION,
     ) -> AssistantMessage:
         # Streaming for OpenAI/Azure-OpenAI tool calls isn't wired yet;
         # silently fall back to non-streaming and ignore the callbacks.
         del on_text_delta, on_tool_use_start
         with trace_generation(
-            "agentic_loop_llm_call",
+            generation.name,
             model=self.model,
             input=_trace_input_summary(messages, system_prompt, tool_schemas),
             metadata={
-                "role": "actor",
+                "role": generation.role,
                 "provider": "openai",
                 "reasoning": self._is_reasoning,
             },
+            prompt=generation.prompt,
         ) as span:
             api_messages: list[dict[str, Any]] = [{"role": "system", "content": system_prompt}]
             for message in messages:
@@ -528,7 +675,7 @@ class OpenAIAdapter(LLMAdapter):
                 stop_reason=_normalize_openai_stop(choice.finish_reason),
                 usage=usage,
             )
-            _warn_if_truncated(assistant.stop_reason, usage["output_tokens"], self.max_tokens)
+            _warn_if_truncated(assistant.stop_reason, self.model, self.max_tokens)
             with contextlib.suppress(Exception):
                 span.update(
                     output=_trace_output_summary(assistant),
@@ -549,9 +696,9 @@ def _message_to_openai(message: Message) -> list[dict[str, Any]]:
     if isinstance(message, UserMessage):
         if isinstance(message.content, str):
             return [{"role": "user", "content": message.content}]
-        # Could be tool_results, plain text blocks, or a mix.
+        # Could be tool_results, plain text blocks, attachments, or a mix.
         results: list[dict[str, Any]] = []
-        text_parts: list[str] = []
+        parts: list[dict[str, Any]] = []
         for block in message.content:
             if isinstance(block, ToolResultBlock):
                 results.append(
@@ -562,9 +709,13 @@ def _message_to_openai(message: Message) -> list[dict[str, Any]]:
                     }
                 )
             elif isinstance(block, TextBlock):
-                text_parts.append(block.text)
-        if text_parts:
-            results.insert(0, {"role": "user", "content": "\n".join(text_parts)})
+                parts.append({"type": "text", "text": block.text})
+            elif isinstance(block, AttachmentBlock):
+                parts.append(_attachment_to_openai(block))
+        if any(part["type"] != "text" for part in parts):
+            results.append({"role": "user", "content": parts})
+        elif parts:
+            results.append({"role": "user", "content": "\n".join(part["text"] for part in parts)})
         return results
 
     # AssistantMessage
@@ -591,6 +742,13 @@ def _message_to_openai(message: Message) -> list[dict[str, Any]]:
     return [out]
 
 
+def _attachment_to_openai(block: AttachmentBlock) -> dict[str, Any]:
+    data_url = f"data:{block.media_type};base64,{block.data}"
+    if block.media_type.startswith("image/"):
+        return {"type": "image_url", "image_url": {"url": data_url}}
+    return {"type": "file", "file": {"filename": block.name, "file_data": data_url}}
+
+
 def _tool_schema_to_openai(schema: dict[str, Any]) -> dict[str, Any]:
     """Anthropic tool spec → OpenAI function spec."""
     return {
@@ -603,14 +761,12 @@ def _tool_schema_to_openai(schema: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _warn_if_truncated(stop_reason: str | None, output_tokens: int, max_tokens: int) -> None:
+def _warn_if_truncated(stop_reason: str | None, model: str, max_tokens: int) -> None:
     """Surface max_tokens truncation as a log line."""
     if stop_reason == "max_tokens":
         log.warning(
-            "LLM response truncated at max_tokens budget (output_tokens=%d, max_tokens=%d). "
-            "Tool calls may be malformed; consider raising the budget.",
-            output_tokens,
-            max_tokens,
+            "The reply stopped at the max_tokens budget, so its tool calls may be broken",
+            extra={GEN_AI_REQUEST_MODEL: model, GEN_AI_REQUEST_MAX_TOKENS: max_tokens},
         )
 
 
@@ -631,40 +787,18 @@ def _normalize_openai_stop(reason: str | None) -> str | None:
 # ---------------------------------------------------------------------------
 
 
-def _is_claude_model(model: str | None) -> bool:
-    if not model:
-        return False
-    m = model.lower()
-    return m.startswith("claude") or "anthropic" in m
-
-
-def _is_reasoning_model(model: str | None) -> bool:
-    if not model:
-        return False
-    m = model.lower()
-    return m.startswith(("o1", "o3", "gpt-5"))
-
-
 def build_adapter(role: str = "actor", max_tokens: int | None = None) -> LLMAdapter:
-    """Return the adapter configured for the given role."""
-    config = get_config()
-    if role == "actor":
-        model = config.LLM_MODEL_ACTOR
-    elif role == "planner":
-        model = config.LLM_MODEL_PLANNER
-    elif role == "reviewer":
-        model = config.LLM_MODEL_REVIEWER
-    elif role == "assistant":
-        model = config.LLM_MODEL_ASSISTANT
-    else:
-        model = config.AZURE_DEPLOYMENT_NAME or config.LLM_MODEL
+    """Return the adapter for the model the role is configured with."""
+    if role not in ROLE_MODEL_CONFIG_KEYS:
+        raise ValueError(f"Unknown model role {role!r}; the roles are {', '.join(ROLE_MODEL_CONFIG_KEYS)}.")
+    return adapter_for(getattr(get_config(), ROLE_MODEL_CONFIG_KEYS[role]), max_tokens)
 
-    if _is_claude_model(model):
+
+def adapter_for(model: str, max_tokens: int | None = None) -> LLMAdapter:
+    """Return the adapter for a model by name, such as the judge of the bench report, which is no role's."""
+    if is_claude_model(model):
         # Anthropic models don't have a reasoning-token concept here; default
         # max_tokens is fine.  (Claude's extended-thinking is opt-in and
         # billed differently.)
-        return AnthropicAdapter(
-            model=model,
-            max_tokens=max_tokens if max_tokens is not None else _ANTHROPIC_MAX_TOKENS,
-        )
+        return AnthropicAdapter(model=model, max_tokens=max_tokens)
     return OpenAIAdapter(model=model, max_tokens=max_tokens)

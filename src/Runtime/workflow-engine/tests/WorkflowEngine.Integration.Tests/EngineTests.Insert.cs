@@ -36,7 +36,7 @@ public partial class EngineTests
 
         for (int i = 0; i < stubs.Count; i++)
         {
-            Assert.Contains(logs[i].RequestMessage.AbsolutePath, stubs[i], StringComparison.OrdinalIgnoreCase);
+            Assert.Contains(logs[i].RequestMessage!.AbsolutePath, stubs[i], StringComparison.OrdinalIgnoreCase);
         }
     }
 
@@ -61,10 +61,9 @@ public partial class EngineTests
         Assert.Equal(PersistentItemStatus.Completed, status.OverallStatus);
         Assert.Equal(PersistentItemStatus.Completed, status.Steps[0].Status);
 
-        var logs = fixture.WireMock.LogEntries;
-        Assert.Single(logs);
-        Assert.Equal(expectedHttpMethod, logs[0].RequestMessage.Method, ignoreCase: true);
-        Assert.Contains("/hook-callback", logs[0].RequestMessage.AbsolutePath, StringComparison.OrdinalIgnoreCase);
+        var callback = Assert.Single(fixture.WireMock.LogEntries).RequestMessage!;
+        Assert.Equal(expectedHttpMethod, callback.Method, ignoreCase: true);
+        Assert.Contains("/hook-callback", callback.AbsolutePath, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -149,12 +148,11 @@ public partial class EngineTests
         var status = await _client.WaitForWorkflowStatus(workflowId, PersistentItemStatus.Completed);
 
         // Assert
-        var logs = fixture.WireMock.LogEntries;
         Assert.Equal(PersistentItemStatus.Completed, status.OverallStatus);
-        Assert.Single(logs);
-        Assert.Contains(webhookPath, logs[0].RequestMessage.AbsolutePath, StringComparison.OrdinalIgnoreCase);
-        Assert.Equal("POST", logs[0].RequestMessage.Method, ignoreCase: true);
-        Assert.Equal(payload, logs[0].RequestMessage.Body);
+        var callback = Assert.Single(fixture.WireMock.LogEntries).RequestMessage!;
+        Assert.Contains(webhookPath, callback.AbsolutePath, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("POST", callback.Method, ignoreCase: true);
+        Assert.Equal(payload, callback.Body);
     }
 
     [Fact]
@@ -231,8 +229,8 @@ public partial class EngineTests
 
         var logs = fixture.WireMock.LogEntries;
         Assert.Equal(4, logs.Count);
-        Assert.Contains("/hook-a", logs[0].RequestMessage.AbsolutePath, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("/hook-d", logs[3].RequestMessage.AbsolutePath, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("/hook-a", logs[0].RequestMessage!.AbsolutePath, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("/hook-d", logs[3].RequestMessage!.AbsolutePath, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -263,9 +261,9 @@ public partial class EngineTests
 
         var logs = fixture.WireMock.LogEntries;
         Assert.Equal(3, logs.Count);
-        Assert.Contains("/hook-a", logs[0].RequestMessage.AbsolutePath, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("/hook-b", logs[1].RequestMessage.AbsolutePath, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("/hook-c", logs[2].RequestMessage.AbsolutePath, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("/hook-a", logs[0].RequestMessage!.AbsolutePath, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("/hook-b", logs[1].RequestMessage!.AbsolutePath, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("/hook-c", logs[2].RequestMessage!.AbsolutePath, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -305,15 +303,9 @@ public partial class EngineTests
         await _testHelpers.AssertDbWorkflowCount(2);
         await _testHelpers.AssertDbStepCount(2);
 
-        var logs = fixture.WireMock.LogEntries;
-        Assert.Contains(
-            logs,
-            log => log.RequestMessage.AbsolutePath.Contains("/always-fail", StringComparison.OrdinalIgnoreCase)
-        );
-        Assert.DoesNotContain(
-            logs,
-            log => log.RequestMessage.AbsolutePath.Contains("/always-succeed", StringComparison.OrdinalIgnoreCase)
-        );
+        var paths = fixture.WireMock.LogEntries.Select(log => log.RequestMessage!.AbsolutePath).ToArray();
+        Assert.Contains(paths, path => path.Contains("/always-fail", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(paths, path => path.Contains("/always-succeed", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
@@ -353,15 +345,9 @@ public partial class EngineTests
         Assert.All(statusC.Steps, s => Assert.Equal(PersistentItemStatus.Enqueued, s.Status));
 
         // Only A's webhook should have been called
-        var logs = fixture.WireMock.LogEntries;
-        Assert.DoesNotContain(
-            logs,
-            log => log.RequestMessage.AbsolutePath.Contains("/hook-b", StringComparison.OrdinalIgnoreCase)
-        );
-        Assert.DoesNotContain(
-            logs,
-            log => log.RequestMessage.AbsolutePath.Contains("/hook-c", StringComparison.OrdinalIgnoreCase)
-        );
+        var paths = fixture.WireMock.LogEntries.Select(log => log.RequestMessage!.AbsolutePath).ToArray();
+        Assert.DoesNotContain(paths, path => path.Contains("/hook-b", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(paths, path => path.Contains("/hook-c", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]

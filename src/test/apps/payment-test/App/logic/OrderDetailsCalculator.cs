@@ -87,10 +87,7 @@ public class OrderDetailsCalculator : IOrderDetailsCalculator
     private async Task<Form> GetFormData(Instance instance, CancellationToken cancellationToken)
     {
         DataElement modelData = instance.Data.Single(x => x.DataType == "model");
-        InstanceIdentifier instanceIdentifier = new(instance);
-        
-        return (Form) await _dataClient.GetFormData(instanceIdentifier.InstanceGuid, typeof(Form), instance.Org, instance.AppId,
-            instanceIdentifier.InstanceOwnerPartyId, new Guid(modelData.Id), cancellationToken: cancellationToken);
+        return (Form) await _dataClient.GetFormData(instance, modelData, cancellationToken: cancellationToken);
     }
 
     private static decimal GetPriceForNiceClassification(InventoryProperties inventoryProperties)

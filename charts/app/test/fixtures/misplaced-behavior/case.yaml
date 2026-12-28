@@ -1,0 +1,5 @@
+# Keys autoscaling/v2 does not declare in the behavior, which server-side apply rejects. The first is how an app in
+# tt02 sets its stabilization windows. The chart drops them and renders the chart's own behavior.
+org: ttd
+app: misplaced-behavior
+environments: [tt02]

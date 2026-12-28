@@ -117,6 +117,11 @@ namespace Altinn.App.Models
         [JsonPropertyName("neverValidatedInput")]
         public string? neverValidatedInput { get; set; }
 
+        [XmlElement("LanguageFromProcessDataRead")]
+        [JsonProperty("LanguageFromProcessDataRead")]
+        [JsonPropertyName("LanguageFromProcessDataRead")]
+        public string? LanguageFromProcessDataRead { get; set; }
+
         [XmlElement("CustomSimple")]
         [JsonProperty("CustomSimple")]
         [JsonPropertyName("CustomSimple")]
@@ -141,6 +146,11 @@ namespace Altinn.App.Models
         [JsonProperty("ChooseExtraPages")]
         [JsonPropertyName("ChooseExtraPages")]
         public string? ChooseExtraPages { get; set; }
+
+        [XmlElement("FailReferenceOptions")]
+        [JsonProperty("FailReferenceOptions")]
+        [JsonPropertyName("FailReferenceOptions")]
+        public bool? FailReferenceOptions { get; set; }
 
         [XmlElement("Numeric")]
         [JsonProperty("Numeric")]

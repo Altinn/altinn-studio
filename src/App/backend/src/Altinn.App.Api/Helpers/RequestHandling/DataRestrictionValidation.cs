@@ -11,7 +11,7 @@ namespace Altinn.App.Api.Helpers.RequestHandling;
 /// <summary>
 /// Check datarestrictions on http requests
 /// </summary>
-public static class DataRestrictionValidation
+internal static class DataRestrictionValidation
 {
     /// <summary>
     /// Check if a data post/put request complies with restrictions agreed upon for the DataController

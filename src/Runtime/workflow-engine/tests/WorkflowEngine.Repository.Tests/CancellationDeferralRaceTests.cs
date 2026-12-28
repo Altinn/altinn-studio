@@ -173,7 +173,9 @@ public sealed class CancellationDeferralRaceTests(PostgresFixture fixture) : IAs
             $"""
             UPDATE engine.workflows
             SET status = {(int)PersistentItemStatus.Completed}, backoff_until = NULL, lease_token = NULL
-            WHERE id = {dependency.DatabaseId}
+            WHERE id = {dependency.DatabaseId};
+            UPDATE engine.steps SET status = {(int)
+                PersistentItemStatus.Completed} WHERE job_id = {dependency.DatabaseId}
             """,
             TestContext.Current.CancellationToken
         );

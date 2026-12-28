@@ -1,10 +1,8 @@
 using System.Net;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using Altinn.App.Api.Models;
+using Altinn.App.Core.Internal.Process.Elements;
 using Altinn.Platform.Storage.Interface.Models;
-using Json.Patch;
-using Json.Pointer;
 using Microsoft.AspNetCore.Mvc;
 using Xunit.Abstractions;
 
@@ -48,6 +46,7 @@ public class WorkflowEngineHooksTests(ITestOutputHelper output, AppFixtureClassF
         AssertInOrder(
             logs,
             "WorkflowEngineHooks.OnTaskStarting.Task_1",
+            "WorkflowEngineHooks.OnTaskEnding.Task_1.First",
             "WorkflowEngineHooks.OnTaskEnding.Task_1.Success",
             "WorkflowEngineHooks.OnTaskStarting.Task_Service",
             "WorkflowEngineHooks.IServiceTask.Execute.Success",
@@ -57,7 +56,7 @@ public class WorkflowEngineHooksTests(ITestOutputHelper output, AppFixtureClassF
     }
 
     [Fact]
-    public async Task ResumeCurrentTask_AfterTaskEndingHookFailure_ResumesWorkflowAndCompletesDependents()
+    public async Task ResumeCurrentTask_AfterTaskEndingHookFailure_RunsEveryHandlerAgainAndCompletesDependents()
     {
         await using var fixtureScope = await classFixture.Get(
             output,
@@ -115,13 +114,22 @@ public class WorkflowEngineHooksTests(ITestOutputHelper output, AppFixtureClassF
         AssertInOrder(
             logs,
             "WorkflowEngineHooks.OnTaskStarting.Task_1",
+            "WorkflowEngineHooks.OnTaskEnding.Task_1.First",
             "WorkflowEngineHooks.OnTaskEnding.Task_1.Failed",
+            "WorkflowEngineHooks.OnTaskEnding.Task_1.First",
             "WorkflowEngineHooks.OnTaskEnding.Task_1.Success",
             "WorkflowEngineHooks.OnTaskStarting.Task_Service",
             "WorkflowEngineHooks.IServiceTask.Execute.Success",
             "WorkflowEngineHooks.OnTaskEnding.Task_Service",
             "WorkflowEngineHooks.OnProcessEnded"
         );
+
+        Guid[] stepIds = logs.Split('\n')
+            .Where(line => line.Contains("WorkflowEngineHooks.OnTaskEnding.Task_1.", StringComparison.Ordinal))
+            .Select(line => Guid.Parse(line.Split(' ')[^1]))
+            .ToArray();
+        Assert.Equal(4, stepIds.Length);
+        Assert.Single(stepIds.Distinct());
     }
 
     [Fact]
@@ -192,9 +200,13 @@ public class WorkflowEngineHooksTests(ITestOutputHelper output, AppFixtureClassF
                 [
                     new(
                         dataElementId,
-                        new JsonPatch(
-                            PatchOperation.Replace(JsonPointer.Create("property1"), JsonNode.Parse("\"2\"")),
-                            PatchOperation.Replace(JsonPointer.Create("property2"), JsonNode.Parse("\"2\""))
+                        JsonPatchOperation.ParseList(
+                            """
+                            [
+                                { "op": "replace", "path": "/property1", "value": "2" },
+                                { "op": "replace", "path": "/property2", "value": "2" }
+                            ]
+                            """
                         )
                     ),
                 ],

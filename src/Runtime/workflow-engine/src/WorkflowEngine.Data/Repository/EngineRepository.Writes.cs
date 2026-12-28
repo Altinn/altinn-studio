@@ -95,10 +95,12 @@ internal sealed partial class EngineRepository
                 lease_token  = gen_random_uuid()
             FROM ready r
             WHERE w.id = r.id
-            RETURNING w.id
+            RETURNING w.id, w.lease_token
         )
-        SELECT id AS "Value" FROM updated
+        SELECT id AS "Id", lease_token AS "LeaseToken" FROM updated
         """;
+
+    private sealed record ClaimedLease(Guid Id, Guid LeaseToken);
 
     // Engine configuration is restart-only, so the gate is read once.
     private readonly bool _throttleGate = settings.Value.Throttling.Enabled;
@@ -173,6 +175,7 @@ internal sealed partial class EngineRepository
                                 setters
                                     .SetProperty(t => t.Status, step.Status)
                                     .SetProperty(t => t.RequeueCount, step.RequeueCount)
+                                    .SetProperty(t => t.FirstFailedAt, step.FirstFailedAt)
                                     .SetProperty(t => t.StateOut, step.StateOut)
                                     .SetProperty(t => t.UpdatedAt, step.UpdatedAt)
                                     .SetProperty(t => t.ExecutionStartedAt, step.ExecutionStartedAt)
@@ -261,9 +264,12 @@ internal sealed partial class EngineRepository
 
             await WriteMailboxReceivers(conn, receiverPlan, cancellationToken);
 
+            // No NOTIFY: these flushes commit in parallel, and a NOTIFY would queue every commit on PostgreSQL's
+            // database-wide notification lock. A collection's event streams hear of an enqueue with its next
+            // write-back.
             await tx.CommitAsync(cancellationToken);
 
-            receiverPlan.Births.Record();
+            receiverPlan.EnqueueOutcomes.Record();
 
             foreach (var i in newRequestIndices)
             {
@@ -722,18 +728,27 @@ internal sealed partial class EngineRepository
     private sealed record MailboxReceiverRow(string Namespace, bool IsDisposed, long NextIdx, long NextSeq);
 
     /// <summary>Published after the commit.</summary>
-    private readonly record struct MailboxBirthCounts(long Delivered, long Closed, long Held)
+    private readonly record struct MailboxEnqueueOutcomeCounts(long Delivered, long Closed, long Held)
     {
         public void Record()
         {
             if (Delivered > 0)
-                Metrics.MailboxReceiversCreated.Add(Delivered, new KeyValuePair<string, object?>("birth", "delivered"));
+                Metrics.MailboxReceiversCreated.Add(
+                    Delivered,
+                    new KeyValuePair<string, object?>(TelemetryAttributes.MailboxReceiverEnqueueOutcome, "delivered")
+                );
 
             if (Closed > 0)
-                Metrics.MailboxReceiversCreated.Add(Closed, new KeyValuePair<string, object?>("birth", "closed"));
+                Metrics.MailboxReceiversCreated.Add(
+                    Closed,
+                    new KeyValuePair<string, object?>(TelemetryAttributes.MailboxReceiverEnqueueOutcome, "closed")
+                );
 
             if (Held > 0)
-                Metrics.MailboxReceiversCreated.Add(Held, new KeyValuePair<string, object?>("birth", "held"));
+                Metrics.MailboxReceiversCreated.Add(
+                    Held,
+                    new KeyValuePair<string, object?>(TelemetryAttributes.MailboxReceiverEnqueueOutcome, "held")
+                );
         }
     }
 
@@ -754,7 +769,7 @@ internal sealed partial class EngineRepository
         List<int> RejectedRequestIndices,
         List<MailboxReceiverRegistration> Registrations,
         Dictionary<Guid, long> SeqAdvances,
-        MailboxBirthCounts Births
+        MailboxEnqueueOutcomeCounts EnqueueOutcomes
     )
     {
         public static readonly MailboxReceiverPlan Empty = new([], [], [], default);
@@ -843,9 +858,9 @@ internal sealed partial class EngineRepository
         var rejected = new List<int>();
         var registrations = new List<MailboxReceiverRegistration>();
         var advances = new Dictionary<Guid, long>(mailboxes.Count);
-        long bornDelivered = 0;
-        long bornClosed = 0;
-        long bornHeld = 0;
+        long createdDelivered = 0;
+        long createdClosed = 0;
+        long createdHeld = 0;
         var pending = new List<(Guid MailboxId, long Seq, WorkflowEntity Entity)>();
         var reserved = new Dictionary<Guid, long>();
 
@@ -907,21 +922,21 @@ internal sealed partial class EngineRepository
 
                 if (hasDelivery || mailbox.IsDisposed)
                 {
-                    // Runnable at birth, but it still registers: the position is what the executor reads its delivery
-                    // by. Born released, so no release statement can match it.
+                    // Created runnable, but it still registers: the position is what the executor reads its delivery
+                    // by. Stamped released at creation, so no release statement can match it.
                     entity.Status = PersistentItemStatus.Enqueued;
                     registrations.Add(new MailboxReceiverRegistration(mailboxId, seq, entity.Id, null, now));
 
                     if (hasDelivery)
-                        bornDelivered++;
+                        createdDelivered++;
                     else
-                        bornClosed++;
+                        createdClosed++;
                 }
                 else
                 {
                     entity.Status = PersistentItemStatus.Held;
                     registrations.Add(new MailboxReceiverRegistration(mailboxId, seq, entity.Id, now, null));
-                    bornHeld++;
+                    createdHeld++;
                 }
 
                 advances[mailboxId] = advances.GetValueOrDefault(mailboxId) + 1;
@@ -937,7 +952,7 @@ internal sealed partial class EngineRepository
             rejected,
             registrations,
             advances,
-            new MailboxBirthCounts(bornDelivered, bornClosed, bornHeld)
+            new MailboxEnqueueOutcomeCounts(createdDelivered, createdClosed, createdHeld)
         );
     }
 
@@ -1214,9 +1229,9 @@ internal sealed partial class EngineRepository
     /// <summary>
     /// Computes the new collection heads after processing a request. Merges previous heads with new leaves:
     /// <list type="bullet">
-    ///   <item>A previous head is "consumed" (removed) if a <em>visible</em> workflow depends on it — either via
+    ///   <item>A previous head is "consumed" (removed) if a primary workflow depends on it — either via
     ///         injected head dependency edges or via an explicit DependsOn by database ID.</item>
-    ///   <item>Workflows with <c>IsHead == false</c> are "invisible" — they are excluded from heads and their
+    ///   <item>Workflows with <c>IsHead == false</c> are auxiliary — they are excluded from heads and their
     ///         dependency edges do not consume existing heads.</item>
     ///   <item>Unconsumed previous heads are retained.</item>
     ///   <item>New leaf workflows (not depended-on by other batch workflows) and <c>IsHead == true</c> overrides
@@ -1252,7 +1267,7 @@ internal sealed partial class EngineRepository
             var req = workflowRequests[i];
             var wfId = workflows[i].DatabaseId;
 
-            // IsHead == false: force-exclude — invisible to collection head tracking
+            // IsHead == false: force-exclude — an auxiliary workflow never joins the heads
             if (req.IsHead == false)
                 continue;
 
@@ -1266,7 +1281,7 @@ internal sealed partial class EngineRepository
         if (currentHeads.Length == 0)
             return [.. newLeaves];
 
-        // 2. Build set of invisible workflow IDs (IsHead == false)
+        // 2. Build set of auxiliary workflow IDs (IsHead == false)
         var invisibleIds = new HashSet<Guid>();
         for (int i = 0; i < workflowRequests.Count; i++)
         {
@@ -1274,18 +1289,18 @@ internal sealed partial class EngineRepository
                 invisibleIds.Add(workflows[i].DatabaseId);
         }
 
-        // 3. Compute consumed heads - heads that any visible workflow depends on
+        // 3. Compute consumed heads - heads that any primary workflow depends on
         var currentHeadSet = new HashSet<Guid>(currentHeads);
         var consumedHeads = new HashSet<Guid>();
 
-        // From injected head dependency edges (skip invisible workflows)
+        // From injected head dependency edges (skip auxiliary workflows)
         foreach (var (workflowId, dependsOnId) in headDepEdges)
         {
             if (!invisibleIds.Contains(workflowId) && currentHeadSet.Contains(dependsOnId))
                 consumedHeads.Add(dependsOnId);
         }
 
-        // From explicit DependsOn by database ID (skip invisible workflows)
+        // From explicit DependsOn by database ID (skip auxiliary workflows)
         for (int i = 0; i < workflowRequests.Count; i++)
         {
             var req = workflowRequests[i];
@@ -1381,8 +1396,8 @@ internal sealed partial class EngineRepository
         // The dependency gate is deliberately NOT bypassed: wrapping the NOT EXISTS in an OR turns
         // the planner's per-row anti-join into a hashed subplan over every dependency edge per fetch
         // cycle. A cancelled dependent therefore still waits for its dependency to settle.
-        var ids = await context
-            .Database.SqlQueryRaw<Guid>(
+        var claims = await context
+            .Database.SqlQueryRaw<ClaimedLease>(
                 FetchAndLockSql,
                 new NpgsqlParameter<DateTimeOffset>("now", now),
                 new NpgsqlParameter<int>("count", count),
@@ -1390,18 +1405,32 @@ internal sealed partial class EngineRepository
             )
             .ToListAsync(cancellationToken);
 
-        if (ids.Count == 0)
+        if (claims.Count == 0)
         {
             return [];
         }
 
-        var entities = await context
+        var leaseTokens = claims.ToDictionary(c => c.Id, c => c.LeaseToken);
+        var ids = leaseTokens.Keys.ToList();
+        var loaded = await context
             .Workflows.AsNoTracking()
             .AsSplitQuery()
             .Include(w => w.Steps.OrderBy(s => s.ProcessingOrder))
             .Include(w => w.Dependencies)
             .Where(w => ids.Contains(w.Id))
             .ToListAsync(cancellationToken);
+
+        // A stall past StaleWorkflowThreshold between the claim and the load lets the sweep reclaim a row in between.
+        // Only rows that still hold this claim's token are ours: another claim's token would pass every later lease
+        // check, and a cleared one would break the heartbeat and write-back.
+        var entities = loaded.Where(w => w.LeaseToken == leaseTokens[w.Id]).ToList();
+        if (entities.Count < claims.Count)
+        {
+            int lost = claims.Count - entities.Count;
+            activity?.SetTag(TelemetryAttributes.WorkflowLeaseLostCount, lost);
+            logger.ClaimLeaseLostBeforeLoad(lost, claims.Count);
+            Metrics.WorkflowsLeaseLost.Add(lost);
+        }
 
         await RecordWakeToClaimLatency(context, entities, now, cancellationToken);
 
@@ -1414,7 +1443,7 @@ internal sealed partial class EngineRepository
 
     /// <summary>
     /// Records wake-to-claim latency and stamps <c>claimed_at</c>. <c>claimed_at IS NULL</c> keeps it once per
-    /// release rather than per retry; <c>held_at IS NOT NULL</c> keeps it about the wake — a receiver born
+    /// release rather than per retry; <c>held_at IS NOT NULL</c> keeps it about the wake — a receiver created
     /// runnable never waited. Clamped at zero: the two ends come from two pods' clocks.
     /// </summary>
     private static async Task RecordWakeToClaimLatency(
@@ -1521,20 +1550,20 @@ internal sealed partial class EngineRepository
     }
 
     /// <inheritdoc/>
-    public async Task BatchUpdateHeartbeats(
+    public async Task<IReadOnlyList<Guid>> BatchUpdateHeartbeats(
         IReadOnlyList<(Guid WorkflowId, Guid LeaseToken)> leases,
         TimeSpan staleThreshold,
         CancellationToken cancellationToken
     )
     {
         if (leases.Count == 0)
-            return;
+            return [];
 
         using var activity = Metrics.Source.StartActivity("EngineRepository.BatchUpdateHeartbeats");
         using var slot = await limiter.AcquireDbSlot(activity?.Context, cancellationToken);
 
         var now = timeProvider.GetUtcNow();
-        var updatedBefore = now - staleThreshold;
+        var recentSince = now - staleThreshold;
 
         var ids = new Guid[leases.Count];
         var tokens = new Guid[leases.Count];
@@ -1546,22 +1575,37 @@ internal sealed partial class EngineRepository
 
         try
         {
+            IReadOnlyList<Guid> lost = [];
             await ExecuteWithRetry(
                 async ct =>
                 {
                     await using var conn = await dataSource.OpenConnectionAsync(ct);
                     // (id, lease_token) paired via unnest so WHERE matches both columns on the
                     // same row — ANY(@ids) + ANY(@tokens) would accept any cross-product.
-                    // Stale-token rows silently no-op: the new owner's lease token is on the row,
-                    // the old worker's heartbeat write skips it, and the row keeps aging normally.
+                    // A row that no longer carries the caller's lease gets no heartbeat and keeps aging, and the
+                    // SELECT names it, so the caller can stop running a workflow it no longer holds.
+                    // A recent updated_at alone does not skip the heartbeat, since a cancel request moves it and says
+                    // nothing about the worker. Nor does a recent heartbeat_at, or each beat could skip the next.
+                    // The SELECT is its own statement because the UPDATE can wait on another write to the row. Under
+                    // read committed only a new snapshot sees that write: a reclaim that took the lease, or the
+                    // worker's own write-back, which makes the UPDATE skip a row whose lease still holds.
                     const string sql = """
                         UPDATE engine.workflows w
-                        SET heartbeat_at = @now
+                        SET heartbeat_at = GREATEST(w.heartbeat_at, @now)
                         FROM unnest(@ids, @lease_tokens) AS i(id, lease_token)
                         WHERE w.id = i.id
                           AND w.lease_token = i.lease_token
                           AND w.status = @status
-                          AND w.updated_at < @updatedBefore
+                          AND (w.updated_at < @recentSince OR w.heartbeat_at < @recentSince);
+
+                        SELECT i.id
+                        FROM unnest(@ids, @lease_tokens) AS i(id, lease_token)
+                        WHERE NOT EXISTS (
+                            SELECT 1 FROM engine.workflows w
+                            WHERE w.id = i.id
+                              AND w.lease_token = i.lease_token
+                              AND w.status = @status
+                        )
                         """;
 
                     await using var cmd = new NpgsqlCommand(sql, conn);
@@ -1569,12 +1613,19 @@ internal sealed partial class EngineRepository
                     cmd.Parameters.Add(new NpgsqlParameter<Guid[]>("ids", ids));
                     cmd.Parameters.Add(new NpgsqlParameter<Guid[]>("lease_tokens", tokens));
                     cmd.Parameters.Add(new NpgsqlParameter<int>("status", (int)PersistentItemStatus.Processing));
-                    cmd.Parameters.Add(new NpgsqlParameter<DateTimeOffset>("updatedBefore", updatedBefore));
+                    cmd.Parameters.Add(new NpgsqlParameter<DateTimeOffset>("recentSince", recentSince));
 
-                    await cmd.ExecuteNonQueryAsync(ct);
+                    var found = new List<Guid>();
+                    await using var reader = await cmd.ExecuteReaderAsync(ct);
+                    while (await reader.ReadAsync(ct))
+                    {
+                        found.Add(reader.GetGuid(0));
+                    }
+                    lost = found;
                 },
                 cancellationToken
             );
+            return lost;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -1648,6 +1699,9 @@ internal sealed partial class EngineRepository
                     // Lease-token CAS: mismatched rows are silently skipped; RETURNING yields the
                     // accepted ids, any input id not in that set is lease-lost.
                     //
+                    // @now is read before retries and the wait for a connection. A write that stays Processing keeps a
+                    // newer heartbeat that landed meanwhile, since moving it back would let the sweep reclaim early.
+                    //
                     // Writes leaving Processing clear LeaseToken, preserving the invariant
                     // "LeaseToken IS NOT NULL iff Status = Processing". Without this, a frozen
                     // worker's later CAS could match a row that has since moved on under the
@@ -1659,7 +1713,7 @@ internal sealed partial class EngineRepository
                             backoff_until        = v.backoff_until,
                             throttled_until      = v.throttled_until,
                             execution_started_at = v.execution_started_at,
-                            heartbeat_at         = CASE WHEN v.status = @processing THEN @now ELSE NULL END,
+                            heartbeat_at         = CASE WHEN v.status = @processing THEN GREATEST(w.heartbeat_at, @now) ELSE NULL END,
                             lease_token          = CASE WHEN v.status = @processing THEN w.lease_token ELSE NULL END,
                             engine_trace_context = v.engine_trace_context
                         FROM (
@@ -1728,6 +1782,8 @@ internal sealed partial class EngineRepository
                         var stepIds = new Guid[allSteps.Count];
                         var stepStatuses = new int[allSteps.Count];
                         var stepRequeueCounts = new int[allSteps.Count];
+                        var stepFirstFailedAt = new object[allSteps.Count];
+                        var stepInterruptedAt = new object[allSteps.Count];
                         var stepDeferCounts = new int[allSteps.Count];
                         var stepFirstDeferredAt = new object[allSteps.Count];
                         var stepLastDeferredAt = new object[allSteps.Count];
@@ -1743,6 +1799,8 @@ internal sealed partial class EngineRepository
                             stepIds[i] = s.DatabaseId;
                             stepStatuses[i] = (int)s.Status;
                             stepRequeueCounts[i] = s.RequeueCount;
+                            stepFirstFailedAt[i] = s.FirstFailedAt.HasValue ? s.FirstFailedAt.Value : DBNull.Value;
+                            stepInterruptedAt[i] = s.InterruptedAt.HasValue ? s.InterruptedAt.Value : DBNull.Value;
                             stepDeferCounts[i] = s.DeferCount;
                             stepFirstDeferredAt[i] = s.FirstDeferredAt.HasValue
                                 ? s.FirstDeferredAt.Value
@@ -1764,6 +1822,8 @@ internal sealed partial class EngineRepository
                             UPDATE engine.steps AS s
                             SET status               = v.status,
                                 requeue_count        = v.requeue_count,
+                                first_failed_at      = v.first_failed_at,
+                                interrupted_at       = v.interrupted_at,
                                 defer_count          = v.defer_count,
                                 first_deferred_at    = v.first_deferred_at,
                                 last_deferred_at     = v.last_deferred_at,
@@ -1775,8 +1835,8 @@ internal sealed partial class EngineRepository
                                 updated_at           = @now
                             FROM (
                                 SELECT *
-                                FROM unnest(@ids, @statuses, @requeue_counts, @defer_counts, @first_deferred_at, @last_deferred_at, @last_defer_reasons, @execution_started_at, @error_histories, @engine_trace_contexts, @state_outs)
-                                    AS t(id, status, requeue_count, defer_count, first_deferred_at, last_deferred_at, last_defer_reason, execution_started_at, error_history, engine_trace_context, state_out)
+                                FROM unnest(@ids, @statuses, @requeue_counts, @first_failed_at, @interrupted_at, @defer_counts, @first_deferred_at, @last_deferred_at, @last_defer_reasons, @execution_started_at, @error_histories, @engine_trace_contexts, @state_outs)
+                                    AS t(id, status, requeue_count, first_failed_at, interrupted_at, defer_count, first_deferred_at, last_deferred_at, last_defer_reason, execution_started_at, error_history, engine_trace_context, state_out)
                                 ORDER BY t.id
                             ) AS v
                             WHERE s.id = v.id
@@ -1786,6 +1846,18 @@ internal sealed partial class EngineRepository
                         cmd.Parameters.Add(new NpgsqlParameter<Guid[]>("ids", stepIds));
                         cmd.Parameters.Add(new NpgsqlParameter<int[]>("statuses", stepStatuses));
                         cmd.Parameters.Add(new NpgsqlParameter<int[]>("requeue_counts", stepRequeueCounts));
+                        cmd.Parameters.Add(
+                            new NpgsqlParameter("first_failed_at", NpgsqlDbType.Array | NpgsqlDbType.TimestampTz)
+                            {
+                                Value = stepFirstFailedAt,
+                            }
+                        );
+                        cmd.Parameters.Add(
+                            new NpgsqlParameter("interrupted_at", NpgsqlDbType.Array | NpgsqlDbType.TimestampTz)
+                            {
+                                Value = stepInterruptedAt,
+                            }
+                        );
                         cmd.Parameters.Add(new NpgsqlParameter<int[]>("defer_counts", stepDeferCounts));
                         cmd.Parameters.Add(
                             new NpgsqlParameter("first_deferred_at", NpgsqlDbType.Array | NpgsqlDbType.TimestampTz)
@@ -1833,14 +1905,23 @@ internal sealed partial class EngineRepository
                         await cmd.ExecuteNonQueryAsync(ct);
                     }
 
-                    // NOTIFY inside the tx: PG queues it until commit and drops it on rollback,
-                    // so it's safe to run before CommitAsync. Running after commit would allow a
-                    // transient NOTIFY failure to re-enter the retry, whose CAS would then see
-                    // LeaseToken already cleared and classify every workflow as lease-lost.
-                    await using (var notifyCmd = new NpgsqlCommand("NOTIFY status_changed", conn, tx))
-                    {
-                        await notifyCmd.ExecuteNonQueryAsync(ct);
-                    }
+                    // Inside the tx, not after the commit: a failed notification would otherwise re-enter the
+                    // retry, whose CAS would then see LeaseToken already cleared and classify every workflow as
+                    // lease-lost. A collection hears only of workflows leaving Processing, which is when one settles,
+                    // parks or is requeued; the step progress of a running workflow would cost a read per step.
+                    await NotifyChanged(
+                        conn,
+                        tx,
+                        sorted
+                            .Select(u => u.Workflow)
+                            .Where(w =>
+                                acceptedIds.Contains(w.DatabaseId) && w.Status != PersistentItemStatus.Processing
+                            )
+                            .Select(w =>
+                                w.CollectionKey is { } key ? new CollectionId(w.Namespace, key) : (CollectionId?)null
+                            ),
+                        ct
+                    );
 
                     // Known gap: an ambiguous CommitAsync failure (server committed, client saw a
                     // transient ack error) triggers a retry whose CAS sees LeaseToken already
@@ -1866,8 +1947,7 @@ internal sealed partial class EngineRepository
 
             if (rejected.Count > 0)
             {
-                activity?.SetTag("lease.lost", true);
-                activity?.SetTag("lease.lost.count", rejected.Count);
+                activity?.SetTag(TelemetryAttributes.WorkflowLeaseLostCount, rejected.Count);
                 logger.BatchUpdateLeaseLost(rejected.Count, updates.Count);
             }
 
@@ -1900,10 +1980,12 @@ internal sealed partial class EngineRepository
         try
         {
             List<Guid> resumedIds = [];
+            List<CollectionId?> resumedCollections = [];
             await ExecuteWithRetry(
                 async ct =>
                 {
                     resumedIds.Clear();
+                    resumedCollections.Clear();
 
                     await using var conn = await dataSource.OpenConnectionAsync(ct);
                     await using var tx = await conn.BeginTransactionAsync(ct);
@@ -1925,8 +2007,8 @@ internal sealed partial class EngineRepository
                             updated_at = @now
                         WHERE id = @id
                           AND namespace = @ns
-                          AND status IN (@failed, @canceled, @depFailed, @requeued, @abandoned, @waiting)
-                        RETURNING id
+                          AND status IN (@failed, @canceled, @depFailed, @requeued, @waiting)
+                        RETURNING id, namespace, collection_key
                         """;
                     await using (var cmd = new NpgsqlCommand(resetPrimarySql, conn, tx))
                     {
@@ -1939,13 +2021,15 @@ internal sealed partial class EngineRepository
                             new NpgsqlParameter<int>("depFailed", (int)PersistentItemStatus.DependencyFailed)
                         );
                         cmd.Parameters.Add(new NpgsqlParameter<int>("requeued", (int)PersistentItemStatus.Requeued));
-                        cmd.Parameters.Add(new NpgsqlParameter<int>("abandoned", (int)PersistentItemStatus.Abandoned));
                         cmd.Parameters.Add(new NpgsqlParameter<int>("waiting", (int)PersistentItemStatus.Waiting));
                         cmd.Parameters.Add(new NpgsqlParameter<DateTimeOffset>("now", resumedAt));
 
                         await using var reader = await cmd.ExecuteReaderAsync(ct);
                         if (await reader.ReadAsync(ct))
+                        {
                             resumedIds.Add(reader.GetGuid(0));
+                            resumedCollections.Add(await ReadCollectionId(reader, 1, ct));
+                        }
                     }
 
                     if (resumedIds.Count == 0)
@@ -1984,7 +2068,7 @@ internal sealed partial class EngineRepository
                                 updated_at = @now
                             FROM dependents d
                             WHERE w.id = d.id
-                            RETURNING w.id
+                            RETURNING w.id, w.namespace, w.collection_key
                             """;
                         await using var cmd = new NpgsqlCommand(cascadeSql, conn, tx);
                         cmd.Parameters.Add(new NpgsqlParameter<Guid>("id", workflowId));
@@ -1996,7 +2080,10 @@ internal sealed partial class EngineRepository
 
                         await using var reader = await cmd.ExecuteReaderAsync(ct);
                         while (await reader.ReadAsync(ct))
+                        {
                             resumedIds.Add(reader.GetGuid(0));
+                            resumedCollections.Add(await ReadCollectionId(reader, 1, ct));
+                        }
                     }
 
                     // Reset non-completed steps for all resumed workflows
@@ -2004,6 +2091,7 @@ internal sealed partial class EngineRepository
                         UPDATE engine.steps
                         SET status = @enqueued,
                             requeue_count = 0,
+                            first_failed_at = NULL,
                             defer_count = 0,
                             first_deferred_at = NULL,
                             last_deferred_at = NULL,
@@ -2022,10 +2110,8 @@ internal sealed partial class EngineRepository
                         await cmd.ExecuteNonQueryAsync(ct);
                     }
 
+                    await NotifyChanged(conn, tx, resumedCollections, ct);
                     await tx.CommitAsync(ct);
-
-                    await using var notifyCmd = new NpgsqlCommand("NOTIFY status_changed", conn);
-                    await notifyCmd.ExecuteNonQueryAsync(ct);
                 },
                 cancellationToken
             );
@@ -2075,6 +2161,7 @@ internal sealed partial class EngineRepository
                     cmd.Parameters.Add(new NpgsqlParameter<DateTimeOffset>("now", timeProvider.GetUtcNow()));
                     rowsAffected = await cmd.ExecuteNonQueryAsync(ct);
 
+                    // No collection_changed: nothing GetCollection returns depends on either stamp
                     if (rowsAffected > 0)
                     {
                         await using var notifyCmd = new NpgsqlCommand("NOTIFY status_changed", conn);
@@ -2121,7 +2208,11 @@ internal sealed partial class EngineRepository
             await ExecuteWithRetry(
                 async ct =>
                 {
+                    // Decided by the attempt that commits: an earlier attempt's row may have rolled back
+                    failed = null;
+
                     await using var conn = await dataSource.OpenConnectionAsync(ct);
+                    await using var tx = await conn.BeginTransactionAsync(ct);
 
                     // Compare-and-set from the two parked states — the set the nudge acts on. A parked
                     // row holds no lease, so a fetch that claims it first moves it to Processing and this
@@ -2139,7 +2230,7 @@ internal sealed partial class EngineRepository
                             WHERE id = @id
                               AND namespace = @ns
                               AND status IN (@requeued, @waiting)
-                            RETURNING id, is_head
+                            RETURNING id, is_head, namespace, collection_key
                         ),
                         failed_steps AS (
                             UPDATE engine.steps s
@@ -2153,9 +2244,9 @@ internal sealed partial class EngineRepository
                             WHERE s.job_id = f.id
                               AND s.status IN (@requeued, @waiting)
                         )
-                        SELECT id, is_head FROM failed
+                        SELECT id, is_head, namespace, collection_key FROM failed
                         """;
-                    await using var cmd = new NpgsqlCommand(sql, conn);
+                    await using var cmd = new NpgsqlCommand(sql, conn, tx);
                     cmd.Parameters.Add(new NpgsqlParameter<Guid>("id", workflowId));
                     cmd.Parameters.Add(new NpgsqlParameter<string>("ns", ns));
                     cmd.Parameters.Add(new NpgsqlParameter<int>("failed", (int)PersistentItemStatus.Failed));
@@ -2164,6 +2255,7 @@ internal sealed partial class EngineRepository
                     cmd.Parameters.Add(new NpgsqlParameter<DateTimeOffset>("now", failedAt));
                     cmd.Parameters.Add(new NpgsqlParameter("error_entry", NpgsqlDbType.Jsonb) { Value = errorEntry });
 
+                    CollectionId? collection = null;
                     await using (var reader = await cmd.ExecuteReaderAsync(ct))
                     {
                         if (await reader.ReadAsync(ct))
@@ -2172,14 +2264,14 @@ internal sealed partial class EngineRepository
                                 reader.GetGuid(0),
                                 await reader.IsDBNullAsync(1, ct) ? null : reader.GetBoolean(1)
                             );
+                            collection = await ReadCollectionId(reader, 2, ct);
                         }
                     }
 
                     if (failed is not null)
-                    {
-                        await using var notifyCmd = new NpgsqlCommand("NOTIFY status_changed", conn);
-                        await notifyCmd.ExecuteNonQueryAsync(ct);
-                    }
+                        await NotifyChanged(conn, tx, [collection], ct);
+
+                    await tx.CommitAsync(ct);
                 },
                 cancellationToken
             );
@@ -2194,90 +2286,6 @@ internal sealed partial class EngineRepository
         {
             activity?.Errored(ex);
             logger.FailedToUpdateWorkflow("fail", workflowId, ex.Message, ex);
-            throw;
-        }
-    }
-
-    /// <inheritdoc/>
-    public async Task<bool> AbandonWorkflow(
-        Guid workflowId,
-        string ns,
-        DateTimeOffset abandonedAt,
-        CancellationToken cancellationToken = default
-    )
-    {
-        using var activity = Metrics.Source.StartActivity("EngineRepository.AbandonWorkflow");
-        using var slot = await limiter.AcquireDbSlot(activity?.Context, cancellationToken);
-
-        try
-        {
-            int rowsAffected = 0;
-            await ExecuteWithRetry(
-                async ct =>
-                {
-                    await using var conn = await dataSource.OpenConnectionAsync(ct);
-
-                    // Compare-and-set from the unsuccessful terminal states only. A concurrent resume
-                    // moves the row out of the source set and this becomes a no-op — the caller must
-                    // re-read and re-decide rather than write off a workflow that is running again.
-                    //
-                    // The released_keys CTE atomically releases the enqueue fingerprint: abandoned
-                    // means the action may be retried, so replaying the request that created this
-                    // workflow must enqueue a fresh one instead of deduplicating onto the write-off.
-                    // For a batch enqueue the key covers the whole batch — abandoning any member
-                    // releases the fingerprint for all of them. The DELETE joins the CAS result, so
-                    // it only fires when this statement performed the transition (concurrent abandons
-                    // race on the CAS, exactly one releases the key). The unindexed @> containment
-                    // scan is fine: abandon is a rare operator/supersede action and the key table is
-                    // bounded by retention.
-                    const string sql = """
-                        WITH abandoned AS (
-                            UPDATE engine.workflows
-                            SET status = @abandoned, updated_at = @now
-                            WHERE id = @id
-                              AND namespace = @ns
-                              AND status IN (@failed, @canceled, @depFailed)
-                            RETURNING id, namespace
-                        ),
-                        released_keys AS (
-                            DELETE FROM engine.idempotency_keys ik
-                            USING abandoned a
-                            WHERE ik.namespace = a.namespace
-                              AND ik.workflow_ids @> ARRAY[a.id]
-                        )
-                        SELECT count(*)::int FROM abandoned
-                        """;
-                    await using var cmd = new NpgsqlCommand(sql, conn);
-                    cmd.Parameters.Add(new NpgsqlParameter<Guid>("id", workflowId));
-                    cmd.Parameters.Add(new NpgsqlParameter<string>("ns", ns));
-                    cmd.Parameters.Add(new NpgsqlParameter<int>("abandoned", (int)PersistentItemStatus.Abandoned));
-                    cmd.Parameters.Add(new NpgsqlParameter<int>("failed", (int)PersistentItemStatus.Failed));
-                    cmd.Parameters.Add(new NpgsqlParameter<int>("canceled", (int)PersistentItemStatus.Canceled));
-                    cmd.Parameters.Add(
-                        new NpgsqlParameter<int>("depFailed", (int)PersistentItemStatus.DependencyFailed)
-                    );
-                    cmd.Parameters.Add(new NpgsqlParameter<DateTimeOffset>("now", abandonedAt));
-                    rowsAffected = (int)(await cmd.ExecuteScalarAsync(ct) ?? 0);
-
-                    if (rowsAffected > 0)
-                    {
-                        await using var notifyCmd = new NpgsqlCommand("NOTIFY status_changed", conn);
-                        await notifyCmd.ExecuteNonQueryAsync(ct);
-                    }
-                },
-                cancellationToken
-            );
-
-            return rowsAffected > 0;
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            activity?.Errored(ex);
-            logger.FailedToUpdateWorkflow("abandon", workflowId, ex.Message, ex);
             throw;
         }
     }

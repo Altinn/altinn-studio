@@ -1,64 +1,10 @@
 package config
 
-import "testing"
+import (
+	"testing"
 
-func TestResolveOTelSignals(t *testing.T) {
-	all := OTelSignals{Traces: true, Metrics: true, Logs: true}
-	tests := []struct {
-		env         map[string]string
-		name        string
-		environment string
-		want        OTelSignals
-	}{
-		{name: "cluster exports everything", environment: "prod", want: all},
-		{name: "localtest exports nothing by default", environment: EnvironmentLocaltest},
-		{
-			name:        "localtest generic endpoint exports everything",
-			environment: EnvironmentLocaltest,
-			env:         map[string]string{"OTEL_EXPORTER_OTLP_ENDPOINT": "http://collector:4317"},
-			want:        all,
-		},
-		{
-			name:        "localtest traces endpoint exports only traces",
-			environment: EnvironmentLocaltest,
-			env:         map[string]string{"OTEL_EXPORTER_OTLP_TRACES_ENDPOINT": "http://traces:4317"},
-			want:        OTelSignals{Traces: true},
-		},
-		{
-			name:        "localtest metrics endpoint exports only metrics",
-			environment: EnvironmentLocaltest,
-			env:         map[string]string{"OTEL_EXPORTER_OTLP_METRICS_ENDPOINT": "http://metrics:4317"},
-			want:        OTelSignals{Metrics: true},
-		},
-		{
-			name:        "localtest logs endpoint exports only logs",
-			environment: EnvironmentLocaltest,
-			env:         map[string]string{"OTEL_EXPORTER_OTLP_LOGS_ENDPOINT": "http://logs:4317"},
-			want:        OTelSignals{Logs: true},
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			for _, key := range []string{
-				"OTEL_EXPORTER_OTLP_ENDPOINT",
-				"OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
-				"OTEL_EXPORTER_OTLP_METRICS_ENDPOINT",
-				"OTEL_EXPORTER_OTLP_LOGS_ENDPOINT",
-			} {
-				t.Setenv(key, tc.env[key])
-			}
-
-			got := ResolveOTelSignals(tc.environment)
-			if got != tc.want {
-				t.Fatalf("ResolveOTelSignals() = %+v, want %+v", got, tc.want)
-			}
-			if got.Any() != (tc.want != OTelSignals{}) {
-				t.Errorf("Any() = %v for %+v", got.Any(), got)
-			}
-		})
-	}
-}
+	"altinn.studio/common/domain/serviceowner"
+)
 
 func TestPDFAConversionConfigEnabledFor(t *testing.T) {
 	tests := []struct {
@@ -90,9 +36,9 @@ func TestPDFAConversionConfigEnabledFor(t *testing.T) {
 			want:         false,
 		},
 		{
-			name:         "combo match ignores case and whitespace",
+			name:         "combo match ignores the environment's case and whitespace",
 			environment:  " TT02 ",
-			serviceOwner: " IKTA ",
+			serviceOwner: "ikta",
 			cfg:          defaultPDFAConversionConfig,
 			want:         true,
 		},
@@ -122,7 +68,7 @@ func TestPDFAConversionConfigEnabledFor(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got := tc.cfg.EnabledFor(tc.environment, tc.serviceOwner)
+			got := tc.cfg.EnabledFor(tc.environment, serviceowner.MustParse(tc.serviceOwner))
 			if got != tc.want {
 				t.Fatalf("EnabledFor() = %v, want %v", got, tc.want)
 			}

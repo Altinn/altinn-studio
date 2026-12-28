@@ -1,0 +1,463 @@
+#nullable disable
+
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Reflection;
+using System.Threading.Tasks;
+using Altinn.Common.AccessToken;
+using Altinn.Common.AccessToken.Configuration;
+using Altinn.Common.AccessToken.Services;
+using Altinn.Common.AccessTokenClient.Services;
+using Altinn.Common.PEP.Authorization;
+using Altinn.Common.PEP.Clients;
+using Altinn.Common.PEP.Configuration;
+using Altinn.Common.PEP.Implementation;
+using Altinn.Common.PEP.Interfaces;
+using Altinn.Platform.Storage.Authorization;
+using Altinn.Platform.Storage.Clients;
+using Altinn.Platform.Storage.Configuration;
+using Altinn.Platform.Storage.Extensions;
+using Altinn.Platform.Storage.Filters;
+using Altinn.Platform.Storage.Health;
+using Altinn.Platform.Storage.Helpers;
+using Altinn.Platform.Storage.Messages;
+using Altinn.Platform.Storage.OpenApi;
+using Altinn.Platform.Storage.Repository;
+using Altinn.Platform.Storage.Services;
+using Altinn.Platform.Storage.Telemetry;
+using Altinn.Platform.Storage.Wrappers;
+using AltinnCore.Authentication.JwtCookie;
+using Azure.Identity;
+using Azure.Monitor.OpenTelemetry.Exporter;
+using Azure.Security.KeyVault.Secrets;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.IdentityModel.Tokens;
+using Microsoft.OpenApi;
+using Npgsql;
+using OpenTelemetry;
+using OpenTelemetry.Logs;
+using OpenTelemetry.Metrics;
+using OpenTelemetry.Resources;
+using OpenTelemetry.Trace;
+using Wolverine;
+using Wolverine.AzureServiceBus;
+using Yuniql.AspNetCore;
+using Yuniql.PostgreSql;
+
+// Logs while the host is being created, before the host's own logging is configured. Disposed when
+// the entry point returns, which stops the console logger's processing thread.
+using ILoggerFactory hostCreationLoggerFactory = LoggerFactory.Create(builder =>
+{
+    builder.AddFilter("Altinn.Platform.Storage.Program", LogLevel.Debug).AddConsole();
+});
+
+ILogger logger = hostCreationLoggerFactory.CreateLogger<Program>();
+
+string applicationInsightsConnectionString = string.Empty;
+
+var builder = WebApplication.CreateBuilder(args);
+
+await SetConfigurationProviders(builder.Configuration, builder.Environment.IsDevelopment());
+
+builder.UseGracefulShutdown();
+
+ConfigureApplicationLogging(builder.Logging);
+
+ConfigureServices(builder.Services, builder.Configuration);
+
+ConfigureWolverine(builder.Services, builder.Configuration);
+
+logger.LogInformation("// Checking Azure Storage connection.");
+
+var app = builder.Build();
+
+Configure(builder.Configuration);
+
+logger.LogInformation("// Running...");
+app.Run();
+
+void ConfigureApplicationLogging(ILoggingBuilder logging)
+{
+    logging.AddOpenTelemetry(builder =>
+    {
+        builder.IncludeFormattedMessage = true;
+        builder.IncludeScopes = true;
+    });
+}
+
+async Task SetConfigurationProviders(ConfigurationManager config, bool isDevelopment)
+{
+    string basePath = Directory.GetParent(Directory.GetCurrentDirectory()).FullName;
+
+    // A watching provider holds an open file system watcher for the lifetime of the host.
+    bool reloadOnChange = config.GetValue("ReloadConfigurationOnChange", true);
+
+    config.SetBasePath(basePath);
+    config.AddJsonFile(
+        basePath + @"altinn-appsettings/altinn-dbsettings-secret.json",
+        true,
+        reloadOnChange
+    );
+
+    if (basePath == "/")
+    {
+        // In a pod/container where the app is located in an app folder on the root of the filesystem.
+        string filePath = basePath + @"app/appsettings.json";
+        config.AddJsonFile(filePath, false, reloadOnChange);
+    }
+    else
+    {
+        // Running on development machine.
+        string filePath = Directory.GetCurrentDirectory() + @"/appsettings.json";
+        config.AddJsonFile(filePath, false, reloadOnChange);
+    }
+
+    config.AddEnvironmentVariables();
+
+    if (isDevelopment)
+    {
+        config.AddUserSecrets(Assembly.GetExecutingAssembly(), true);
+    }
+
+    await ConnectToKeyVaultAndSetApplicationInsights(config);
+
+    config.AddCommandLine(args);
+}
+
+async Task ConnectToKeyVaultAndSetApplicationInsights(ConfigurationManager config)
+{
+    KeyVaultSettings keyVaultSettings = new();
+    config.GetSection("kvSetting").Bind(keyVaultSettings);
+    if (!string.IsNullOrEmpty(keyVaultSettings.SecretUri))
+    {
+        logger.LogInformation("Program // Set app insights connection string // App");
+
+        DefaultAzureCredential azureCredentials = new();
+
+        SecretClient client = new(new Uri(keyVaultSettings.SecretUri), azureCredentials);
+
+        config.AddAzureKeyVault(new Uri(keyVaultSettings.SecretUri), azureCredentials);
+
+        try
+        {
+            KeyVaultSecret keyVaultSecret = await client.GetSecretAsync(
+                "ApplicationInsights--ConnectionString"
+            );
+            applicationInsightsConnectionString = keyVaultSecret.Value;
+        }
+        catch (Exception vaultException)
+        {
+            logger.LogError(vaultException, $"Unable to read application insights key.");
+        }
+    }
+}
+
+void AddAzureMonitorTelemetryExporters(
+    IServiceCollection services,
+    string applicationInsightsConnectionString
+)
+{
+    services.Configure<OpenTelemetryLoggerOptions>(logging =>
+        logging.AddAzureMonitorLogExporter(o =>
+        {
+            o.ConnectionString = applicationInsightsConnectionString;
+            o.EnableTraceBasedLogsSampler = false;
+        })
+    );
+    services.ConfigureOpenTelemetryMeterProvider(metrics =>
+        metrics.AddAzureMonitorMetricExporter(o =>
+        {
+            o.ConnectionString = applicationInsightsConnectionString;
+        })
+    );
+    services.ConfigureOpenTelemetryTracerProvider(tracing =>
+        tracing.AddAzureMonitorTraceExporter(o =>
+        {
+            o.ConnectionString = applicationInsightsConnectionString;
+            o.SamplingRatio = 1.0f;
+            o.TracesPerSecond = null;
+        })
+    );
+}
+
+void ConfigureServices(IServiceCollection services, IConfiguration config)
+{
+    logger.LogInformation("Program // ConfigureServices");
+    GeneralSettings generalSettings = config.GetSection("GeneralSettings").Get<GeneralSettings>();
+
+    var attributes = new List<KeyValuePair<string, object>>(2)
+    {
+        KeyValuePair.Create("service.name", (object)"platform-storage"),
+    };
+
+    services
+        .AddOpenTelemetry()
+        // The environment variable detector comes last so that OTEL_SERVICE_NAME and
+        // OTEL_RESOURCE_ATTRIBUTES take precedence over the attributes above.
+        .ConfigureResource(resourceBuilder =>
+            resourceBuilder.AddAttributes(attributes).AddEnvironmentVariableDetector()
+        )
+        .WithMetrics(metrics =>
+        {
+            metrics.AddAspNetCoreInstrumentation();
+            metrics.AddMeter(
+                "Microsoft.AspNetCore.Hosting",
+                "Microsoft.AspNetCore.Server.Kestrel",
+                "System.Net.Http",
+                Metrics.Meter.Name
+            );
+        })
+        .WithTracing(tracing =>
+        {
+            if (builder.Environment.IsDevelopment())
+            {
+                tracing.SetSampler(new AlwaysOnSampler());
+            }
+
+            tracing.AddAspNetCoreInstrumentation();
+
+            tracing.AddHttpClientInstrumentation();
+
+            tracing.AddNpgsql();
+
+            tracing.AddProcessor(
+                new RequestFilterProcessor(generalSettings, new HttpContextAccessor())
+            );
+        });
+
+    if (!string.IsNullOrEmpty(applicationInsightsConnectionString))
+    {
+        AddAzureMonitorTelemetryExporters(services, applicationInsightsConnectionString);
+    }
+
+    if (!string.IsNullOrWhiteSpace(config["OTEL_EXPORTER_OTLP_ENDPOINT"]))
+    {
+        services.AddOpenTelemetry().UseOtlpExporter();
+    }
+
+    services.AddControllersWithViews().AddNewtonsoftJson();
+    services.AddProblemDetails();
+    services.AddMemoryCache();
+    services.AddHealthChecks().AddCheck<HealthCheck>("storage_health_check");
+
+    services.AddHttpClient<AuthorizationApiClient>();
+    services.AddHttpClient<IRegisterService, RegisterService>();
+
+    services.AddAspNetCoreMetricsEnricher();
+
+    services.Configure<AzureStorageConfiguration>(config.GetSection("AzureStorageConfiguration"));
+    services
+        .AddOptions<GeneralSettings>()
+        .Bind(config.GetSection("GeneralSettings"))
+        .ValidateDataAnnotations()
+        .ValidateOnStart();
+    services.Configure<KeyVaultSettings>(config.GetSection("kvSetting"));
+    services.Configure<PepSettings>(config.GetSection("PepSettings"));
+    services.Configure<PlatformSettings>(config.GetSection("PlatformSettings"));
+    services.Configure<RegisterServiceSettings>(config.GetSection("RegisterServiceSettings"));
+    services.Configure<QueueStorageSettings>(config.GetSection("QueueStorageSettings"));
+    services.Configure<AccessTokenSettings>(config.GetSection("AccessTokenSettings"));
+    services.Configure<PostgreSqlSettings>(config.GetSection("PostgreSqlSettings"));
+    services.Configure<StorageCleanupSettings>(config.GetSection("StorageCleanupSettings"));
+    services.Configure<WolverineSettings>(config.GetSection("WolverineSettings"));
+
+    services.AddSingleton<IAuthorizationHandler, PlatformAccessTokenAppHandler>();
+    services.AddSingleton<IAccessTokenValidator, AccessTokenValidator>();
+    services.AddSingleton<IPublicSigningKeyProvider, PublicSigningKeyProvider>();
+
+    services
+        .AddAuthentication(JwtCookieDefaults.AuthenticationScheme)
+        .AddJwtCookie(JwtCookieDefaults.AuthenticationScheme, options =>
+        {
+            options.JwtCookieName = generalSettings.RuntimeCookieName;
+            options.MetadataAddress = generalSettings.OpenIdWellKnownEndpoint;
+            options.TokenValidationParameters = new TokenValidationParameters
+            {
+                ValidateIssuerSigningKey = true,
+                ValidateIssuer = false,
+                ValidateAudience = false,
+                RequireExpirationTime = true,
+                ValidateLifetime = true,
+                ClockSkew = TimeSpan.Zero,
+            };
+
+            if (builder.Environment.IsDevelopment())
+            {
+                options.RequireHttpsMetadata = false;
+            }
+        });
+
+    services
+        .AddAuthorizationBuilder()
+        .AddPolicy(AuthzConstants.POLICY_SCOPE_APPDEPLOY, policy =>
+            policy.Requirements.Add(new ScopeAccessRequirement("altinn:appdeploy"))
+        )
+        .AddPolicy(AuthzConstants.POLICY_STUDIO_DESIGNER, policy =>
+            policy.Requirements.Add(new ClaimAccessRequirement("urn:altinn:app", "studio.designer"))
+        )
+        .AddPolicy(AuthzConstants.POLICY_CORRESPONDENCE_SBLBRIDGE, policy =>
+            policy.Requirements.Add(new ScopeAccessRequirement("altinn:correspondence.sblbridge"))
+        )
+        .AddPolicy(AuthzConstants.POLICY_PLATFORM_FILE_SCAN, policy =>
+            policy.Requirements.Add(new PlatformAccessTokenAppRequirement("platform", "file-scan"))
+        );
+
+    services.AddSingleton<ClientIpCheckActionFilterAttribute>(container =>
+    {
+        return new ClientIpCheckActionFilterAttribute()
+        {
+            Safelist = generalSettings.MigrationIpWhiteList,
+        };
+    });
+
+    services.AddHttpContextAccessor();
+    services.AddSingleton<IClaimsPrincipalProvider, ClaimsPrincipalProvider>();
+
+    services.AddRepositoriesPostgreSQL();
+
+    services.AddScoped<MetricsApiKeyFilter>();
+
+    services.AddSingleton<IKeyVaultClientWrapper, KeyVaultClientWrapper>();
+    services.AddSingleton<IPDP, PDPAppSI>();
+    services.AddSingleton<IFileScanQueueClient, FileScanQueueClient>();
+
+    services.AddTransient<IAuthorizationHandler, ScopeAccessHandler>();
+    services.AddTransient<IAuthorizationHandler, ClaimAccessHandler>();
+    services.AddTransient<IAuthorization, AuthorizationService>();
+    services.AddTransient<IProcessAuthorizer, ProcessAuthorizer>();
+    services.AddSingleton<IAccessTokenGenerator, AccessTokenGenerator>();
+    services.AddSingleton<ISigningCredentialsResolver, SigningCredentialsResolver>();
+    services.AddTransient<IDataService, DataService>();
+    services.AddTransient<ISigningService, SigningService>();
+    services.AddTransient<IInstanceEventService, InstanceEventService>();
+    services.AddTransient<IProcessDataCleanupService, ProcessDataCleanupService>();
+    services.AddTransient<IOrganisationService, OrganisationService>();
+    services.AddTransient<IMetricsService, MetricsService>();
+    services.AddSingleton<IApplicationService, ApplicationService>();
+    services.AddSingleton<IA2OndemandFormattingService, A2OndemandFormattingService>();
+
+    services.AddHttpClient<IPartiesWithInstancesClient, PartiesWithInstancesClient>();
+    services.AddHttpClient<ICorrespondenceClient, CorrespondenceClient>();
+    services.AddHttpClient<IOnDemandClient, OnDemandClient>();
+    services.AddHttpClient<IPdfGeneratorClient, PdfGeneratorClient>();
+    services.AddHttpClient<IOrganisationRepository, AltinnCdnOrganisationRepository>(client =>
+        client.Timeout = TimeSpan.FromSeconds(30)
+    );
+
+    // Add Swagger support (Swashbuckle)
+    services.AddSwaggerGen(SwaggerExtensions.StorageSwaggerGen);
+    services.AddSwaggerGenNewtonsoftSupport();
+
+    builder.Services.AddHostedService<OutboxService>();
+}
+
+void ConfigureWolverine(IServiceCollection services, IConfiguration config)
+{
+    WolverineSettings wolverineSettings = config
+        .GetSection("WolverineSettings")
+        .Get<WolverineSettings>();
+
+    services.AddWolverine(opts =>
+    {
+        if (!builder.Environment.IsDevelopment())
+        {
+            // Force wolverine to use bus for sending messages (not handle messages internal)
+            opts.Policies.DisableConventionalLocalRouting();
+
+            // Azure Service Bus transport
+            opts.UseAzureServiceBus(wolverineSettings.ServiceBusConnectionString)
+                // Use custom mapper to set deduplication id on outgoing messages
+                .ConfigureSenders(s =>
+                {
+                    s.CustomizeOutgoingMessagesOfType<SyncInstanceToDialogportenCommand>(
+                        (envelope, cmd) =>
+                        {
+                            envelope.Id = Guid.NewGuid();
+                        }
+                    );
+                })
+                // Let Wolverine try to initialize any missing queues on the first usage at runtime
+                .AutoProvision();
+
+            // Publish CreateOrderCommand to ASB queue
+            opts.PublishMessage<SyncInstanceToDialogportenCommand>()
+                .ToAzureServiceBusQueue("altinn.dialogportenadapter.webapi");
+        }
+        else
+        {
+            // Out of the box, this uses a separate local queue
+            // for each message based on the message type name
+            opts.Policies.ConfigureConventionalLocalRouting()
+                // Or you can customize the usage of queues
+                // per message type
+                .Named(type => type.Namespace)
+                // Optionally configure the local queues
+                .CustomizeQueues(
+                    (type, listener) =>
+                    {
+                        listener.Sequential();
+                    }
+                );
+        }
+    });
+}
+
+void Configure(IConfiguration config)
+{
+    if (app.Environment.IsDevelopment() || app.Environment.IsStaging())
+    {
+        app.UseDeveloperExceptionPage();
+    }
+    else
+    {
+        app.UseExceptionHandler("/storage/api/v1/error");
+    }
+
+    if (config.GetValue("PostgreSqlSettings:MigrateOnStartup", true))
+    {
+        RunMigrations(config);
+    }
+
+    if (app.Environment.IsDevelopment())
+    {
+        app.UseSwagger();
+        app.UseSwaggerUI(SwaggerExtensions.ConfigureSwaggerUI);
+    }
+
+    app.UseRouting();
+    app.UseAuthentication();
+    app.UseAuthorization();
+    app.MapControllers();
+    app.MapHealthChecks("/health");
+}
+
+void RunMigrations(IConfiguration config)
+{
+    ConsoleTraceService traceService = new() { IsDebugEnabled = true };
+    string connectionString = string.Format(
+        config.GetValue<string>("PostgreSqlSettings:AdminConnectionString"),
+        config.GetValue<string>("PostgreSqlSettings:StorageDbAdminPwd")
+    );
+    app.UseYuniql(
+        new PostgreSqlDataService(traceService),
+        new PostgreSqlBulkImportService(traceService),
+        traceService,
+        new Yuniql.AspNetCore.Configuration
+        {
+            Workspace = Path.Combine(
+                Environment.CurrentDirectory,
+                config.GetValue<string>("PostgreSqlSettings:WorkspacePath")
+            ),
+            ConnectionString = connectionString,
+            IsAutoCreateDatabase = false,
+            IsDebug = true,
+        }
+    );
+}

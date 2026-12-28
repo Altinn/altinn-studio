@@ -1,0 +1,58 @@
+#nullable disable
+
+using System.Net;
+using System.Net.Http;
+using System.Threading.Tasks;
+using Altinn.Platform.Storage.Health;
+using Altinn.Platform.Storage.UnitTest.Fixture;
+using Altinn.Platform.Storage.UnitTest.Utils;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Moq;
+using Wolverine;
+using Xunit;
+
+namespace Altinn.Platform.Storage.UnitTest.Health;
+
+public class HealthCheckTests : IAsyncLifetime
+{
+    private readonly TestApplicationFactory<HealthCheck> _factory = new();
+
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    public Task DisposeAsync() => _factory.DisposeAsync().AsTask();
+
+    /// <summary>
+    /// Verify that component responds on health check
+    /// </summary>
+    /// <returns></returns>
+    [Fact]
+    public async Task VerifyHeltCheck_OK()
+    {
+        HttpClient client = GetTestClient();
+
+        HttpRequestMessage httpRequestMessage = new HttpRequestMessage(HttpMethod.Get, "/health")
+        { };
+
+        HttpResponseMessage response = await client.SendAsync(httpRequestMessage);
+        await response.Content.ReadAsStringAsync();
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    private HttpClient GetTestClient()
+    {
+        Mock<IMessageBus> busMock = new Mock<IMessageBus>();
+
+        HttpClient client = _factory
+            .WithWebHostBuilder(builder =>
+            {
+                builder.ConfigureTestServices(services =>
+                {
+                    services.AddSingleton(busMock.Object);
+                });
+            })
+            .CreateClient();
+
+        return client;
+    }
+}

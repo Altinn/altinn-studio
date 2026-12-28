@@ -4,7 +4,7 @@ import {
   StudioLabelAsParagraph,
   StudioLink,
   StudioParagraph,
-} from '@studio/components';
+} from '@designer/components';
 import { useTranslation } from 'react-i18next';
 import classes from './ConfigEndEvent.module.css';
 import { ConfigIcon } from '../ConfigContent/ConfigIcon';
@@ -40,7 +40,7 @@ export const ConfigEndEvent = () => {
               <StudioLink
                 href={altinnDocsUrl({
                   relativeUrl:
-                    'altinn-studio/v8/reference/configuration/process/customize/#kvittering-receipt',
+                    'altinn-studio/v9/develop-a-service/reference/configuration/process/customize/#kvittering',
                 })}
                 rel='noopener noreferrer'
                 target='_newTab'

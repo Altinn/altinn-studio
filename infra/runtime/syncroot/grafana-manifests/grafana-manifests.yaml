@@ -40,3 +40,5 @@ spec:
       ENVIRONMENT: ${ENVIRONMENT}
       SERVICEOWNER_ID: ${SERVICEOWNER_ID}
       GATEWAY_URL: "https://${SERVICEOWNER_ID}.apps.tt02.altinn.no/runtime/gateway/api/v1"
+      APPLICATION_INSIGHTS_ID: "/subscriptions/${AZURE_SUBSCRIPTION_ID}/resourceGroups/${SERVICEOWNER_ID}-${ENVIRONMENT}-monitor-rg/providers/Microsoft.Insights/components/${SERVICEOWNER_ID}-${ENVIRONMENT}-products-ai"
+      AZURE_MONITOR_WORKSPACE: "${SERVICEOWNER_ID}-${ENVIRONMENT}-products-amw"

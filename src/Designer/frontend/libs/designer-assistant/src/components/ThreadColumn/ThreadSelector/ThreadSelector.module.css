@@ -1,0 +1,9 @@
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-border-width-default);
+  margin: 0;
+  padding: var(--ds-border-width-default);
+  list-style: none;
+  background-color: var(--ds-color-neutral-surface-tinted);
+}

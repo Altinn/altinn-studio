@@ -1,11 +1,11 @@
 ﻿{
   "apiScheme": "https",
   "apiHost": "custom-api.fiks.test",
-  "apiPort": 1234,
+  "apiPort": 443,
   "amqpHost": "custom-amqp.fiks.test",
   "amqpPort": 1234,
   "applicationName": "altinn-studio-app-ttd-unit-testing",
-  "prefetchCount": 0,
+  "prefetchCount": 1,
   "integrationId": "60646af0-187d-4533-87a8-50da7af8e8f1",
   "integrationPassord": "integration-passord",
   "integrationScope": "ks:fiks",

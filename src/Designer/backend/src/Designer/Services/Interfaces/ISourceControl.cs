@@ -1,5 +1,6 @@
 #nullable disable
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Studio.Designer.Models;
 using LibGit2Sharp;
@@ -30,13 +31,6 @@ public interface ISourceControl
         string destinationPath,
         string branchName = ""
     );
-
-    /// <summary>
-    /// Stores a App token for user
-    /// </summary>
-    /// <param name="token">The token from GITEA</param>
-    /// <param name="developer">The developer username</param>
-    void StoreAppTokenForUser(string token, string developer);
 
     /// <summary>
     /// Returns the local repo location
@@ -78,6 +72,20 @@ public interface ISourceControl
     /// </summary>
     /// <param name="authenticatedContext">The authenticated altinn repo editing context</param>
     void FetchRemoteChanges(AltinnAuthenticatedRepoEditingContext authenticatedContext);
+
+    /// <summary>
+    /// Fetches the remote and makes the local repository match a remote branch, with that branch checked out. Local
+    /// commits, changes and untracked files are discarded.
+    /// </summary>
+    /// <param name="authenticatedContext">The authenticated altinn repo editing context</param>
+    /// <param name="branchName">The name of the branch</param>
+    /// <param name="localPath">Path to local clone of repository</param>
+    /// <exception cref="Exceptions.SourceControl.BranchNotFoundException">The remote has no such branch.</exception>
+    void ResetToRemoteBranch(
+        AltinnAuthenticatedRepoEditingContext authenticatedContext,
+        string branchName,
+        string localPath
+    );
 
     /// <summary>
     /// List Git status for an app repo
@@ -185,6 +193,19 @@ public interface ISourceControl
     RebaseResult RebaseOntoDefaultBranch(AltinnRepoEditingContext editingContext);
 
     /// <summary>
+    /// Puts the local commits on a branch on top of the same branch on origin, as one commit with the merged files, so
+    /// that pushing them does not need a merge commit. It merges as pulling does, so conflicts stay in the working
+    /// directory, and it throws <see cref="LibGit2Sharp.CheckoutConflictException"/> when uncommitted changes are in the
+    /// way.
+    /// </summary>
+    /// <param name="authenticatedContext">The authenticated altinn repo editing context</param>
+    /// <param name="branchName">The checked-out branch, which has the same name on origin</param>
+    CombineResult CombineWithRemoteBranch(
+        AltinnAuthenticatedRepoEditingContext authenticatedContext,
+        string branchName
+    );
+
+    /// <summary>
     /// Deletes a local branch based on the specified name.
     /// </summary>
     /// <param name="editingContext">The altinn repo editing context</param>
@@ -212,6 +233,19 @@ public interface ISourceControl
     /// <param name="editingContext">The altinn repo editing context</param>
     /// <returns>Information about the current branch</returns>
     CurrentBranchInfo GetCurrentBranch(AltinnRepoEditingContext editingContext);
+
+    /// <summary>
+    /// Summarizes the history of each top-level folder on the remote default branch of the local clone,
+    /// as last fetched. The commits that count for a folder are the ones `git log -- &lt;folder&gt;` lists.
+    /// </summary>
+    /// <param name="editingContext">The altinn repo editing context</param>
+    /// <param name="cancellationToken">A <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
+    /// <returns>The history per folder name, or an empty dictionary when there is no valid local clone
+    /// or it has no remote default branch.</returns>
+    Dictionary<string, FolderHistory> GetTopLevelFolderHistory(
+        AltinnRepoEditingContext editingContext,
+        CancellationToken cancellationToken = default
+    );
 
     /// <summary>
     /// Checks out a branch, validating that there are no uncommitted changes first
@@ -245,10 +279,4 @@ public interface ISourceControl
     /// <param name="authenticatedContext">The authenticated altinn repo editing context</param>
     /// <param name="branchName">The name of the branch</param>
     void PublishBranch(AltinnAuthenticatedRepoEditingContext authenticatedContext, string branchName);
-
-    /// <summary>
-    /// Fetches git notes.
-    /// </summary>
-    /// <param name="authenticatedContext">The authenticated altinn repo editing context</param>
-    void FetchGitNotes(AltinnAuthenticatedRepoEditingContext authenticatedContext);
 }

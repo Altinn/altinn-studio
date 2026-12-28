@@ -9,7 +9,7 @@ namespace Altinn.App.Api.Models;
 /// <summary>
 /// Represents the response from an API endpoint providing a list of key-value properties.
 /// </summary>
-public sealed class InstanceResponse
+internal sealed class InstanceResponse
 {
     /// <summary>
     /// The unique id of the instance {instanceOwnerId}/{instanceGuid}.
@@ -138,7 +138,7 @@ public sealed class InstanceResponse
 /// <summary>
 /// Represents information to identify the owner of an instance.
 /// </summary>
-public sealed class InstanceOwnerResponse
+internal sealed class InstanceOwnerResponse
 {
     /// <summary>
     /// The party id of the instance owner (also called instance owner party id).
@@ -175,7 +175,7 @@ public sealed class InstanceOwnerResponse
 /// <summary>
 /// Class representing a party
 /// </summary>
-public sealed class PartyResponse
+internal sealed class PartyResponse
 {
     /// <summary>
     /// The ID of the party

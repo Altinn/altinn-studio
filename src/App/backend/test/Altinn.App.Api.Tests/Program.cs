@@ -1,5 +1,6 @@
 using Altinn.App.Api.Extensions;
 using Altinn.App.Api.Helpers;
+using Altinn.App.Api.Infrastructure.Authentication;
 using Altinn.App.Api.Tests;
 using Altinn.App.Api.Tests.Data;
 using Altinn.App.Api.Tests.Mocks;
@@ -19,9 +20,7 @@ using Altinn.App.Core.Internal.Registers;
 using Altinn.App.Core.Internal.Sign;
 using Altinn.App.Tests.Common;
 using Altinn.App.Tests.Common.Mocks;
-using AltinnCore.Authentication.JwtCookie;
 using App.IntegrationTests.Mocks.Services;
-using Microsoft.ApplicationInsights.AspNetCore.Extensions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
@@ -69,19 +68,14 @@ builder.Configuration.AddJsonFile(
     Path.Join(TestData.GetTestDataRootDirectory(), "apps", "tdd", "contributer-restriction", "appsettings.json")
 );
 builder.Configuration.GetSection("MetricsSettings:Enabled").Value = "false";
-builder.Configuration.GetSection("AppSettings:UseOpenTelemetry").Value = "true";
-builder.Services.Configure<ApplicationInsightsServiceOptions>(options =>
-    options.RequestCollectionOptions.InjectResponseHeaders = false
-);
 builder.Services.Configure<GeneralSettings>(settings => settings.DisableLocaltestValidation = true);
 builder.Services.Configure<GeneralSettings>(settings => settings.IsTest = true);
 builder.Configuration.GetSection("GeneralSettings:IsTest").Value = "true";
 
-// The platform tells an app where it provisioned its secrets and what it called each file, and it provisions
-// both files the libraries host: the app's one Maskinporten client, and the callback verification codes whose
-// WorkflowEngineCallback entry every test host needs to pass the always-on startup validation. The libraries
-// require all of it and refuse to start without it, so stand in for the platform with a throwaway directory.
-foreach ((string key, string? value) in ProvisionedSecretsTestEnvironment.Variables)
+// The libraries refuse to start without a runtime directory, and every test host needs the callback verification
+// codes in its provisioned secrets to pass the always-on startup validation. Stand in for the runtime with a
+// throwaway directory.
+foreach ((string key, string? value) in RuntimeDirectoryTestEnvironment.Variables)
 {
     builder.Configuration[key] = value;
 }
@@ -107,11 +101,13 @@ void ConfigureServices(IServiceCollection services, IConfiguration config)
 
 void ConfigureMockServices(IServiceCollection services, ConfigurationManager configuration)
 {
-    PlatformSettings platformSettings = new PlatformSettings()
-    {
-        ApiAuthorizationEndpoint = "http://localhost:5101/authorization/api/v1/",
-    };
+    PlatformSettings platformSettings = TestRuntimeConfiguration.Fill(
+        new PlatformSettings() { ApiAuthorizationEndpoint = "http://localhost:5101/authorization/api/v1/" }
+    );
     services.AddSingleton<IOptions<PlatformSettings>>(Options.Create(platformSettings));
+    services.AddSingleton<IOptionsMonitor<PlatformSettings>>(
+        new TestOptionsMonitor<PlatformSettings>(platformSettings)
+    );
     services.AddTransient<IAuthorizationClient, AuthorizationMock>();
     services.AddSingleton<ApiTestStorageMetadata>();
     services.AddTransient<InstanceClientMockSi>();
@@ -120,7 +116,6 @@ void ConfigureMockServices(IServiceCollection services, ConfigurationManager con
     );
     services.AddTransient<IInstanceClient>(sp => sp.GetRequiredService<InstanceClientMockSi>());
     services.AddSingleton<Altinn.Common.PEP.Interfaces.IPDP, PepWithPDPAuthorizationMockSI>();
-    services.AddSingleton<IPostConfigureOptions<JwtCookieOptions>, JwtCookiePostConfigureOptionsStub>();
     services.AddTransient<DataClientMock>();
     services.AddTransient<IDataClientWithStorageMetadata>(sp =>
         (IDataClientWithStorageMetadata)sp.GetRequiredService<IDataClient>()
@@ -137,29 +132,16 @@ void ConfigureMockServices(IServiceCollection services, ConfigurationManager con
     services.AddTransient<IAppModel, AppModelMock<Program>>();
     services.AddTransient<IEventsClient, EventsClientMock>();
     services.AddTransient<ISignClient, SignClientMock>();
-    services.PostConfigureAll<JwtCookieOptions>(options =>
+    services.PostConfigureAll<RuntimeAuthenticationOptions>(options =>
     {
+        // The tokens of the tests are signed with the key of JwtTokenMock.
+        options.ConfigurationManager = new ConfigurationManagerStub();
+
         // During tests we generate tokens immediately before trying to validate them.
         // Depending on the clock implementation used from the current OS, the clock may not be
         // monotonically increasing, so there is a non-zero chance we experience issues with 'nbf' for example
         // So since this is only relevant during tests we just amp up the clock skew to be safe
         options.TokenValidationParameters.ClockSkew = TimeSpan.FromSeconds(10);
-
-        // Failed token validation during tests should output logs
-        options.Events = new JwtCookieEvents
-        {
-            OnAuthenticationFailed = (context) =>
-            {
-                var services = context.HttpContext.RequestServices;
-                var logger = services.GetRequiredService<ILogger<JwtCookieOptions>>();
-                logger.LogError(context.Exception, "Authentication failed");
-                return Task.CompletedTask;
-            },
-            OnTokenValidated = (context) =>
-            {
-                return Task.CompletedTask;
-            },
-        };
     });
 }
 

@@ -1,4 +1,7 @@
+import base64
 import contextlib
+import subprocess
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 import pytest
@@ -13,6 +16,8 @@ from api.routes.agent import (
 )
 
 START_PATH = "/api/agent/start"
+# The developer's version: a BOM, CRLF line endings and text that the template does not have.
+SIDE1 = b'\xef\xbb\xbf{\r\n  "data": {}\r\n}'
 
 
 def _headers(developer: str) -> dict[str, str]:
@@ -23,8 +28,11 @@ def _start_payload() -> dict:
     return {
         "session_id": "session-1",
         "goal": "Add a field to the form",
-        "repo_url": "https://dev.altinn.studio/repos/ttd/my-app.git",
         "org": "ttd",
+        "app": "my-app",
+        "files": [{"path": "App/ui/layouts/Side1.json", "dataBase64": base64.b64encode(SIDE1).decode()}],
+        "branch": "master",
+        "cost_org": "ttd",
     }
 
 
@@ -37,14 +45,12 @@ def reset_rate_limiters():
 
 
 @contextlib.contextmanager
-def _stubbed_agent_start(repo_path):
-    """Stub the side effects of a successful start so the body returns 200 without cloning."""
-    repo_manager = Mock()
-    repo_manager.clone_repo_for_session.return_value = str(repo_path)
+def _stubbed_agent_start(working_copies: Path):
+    """Stub the side effects of a successful start so the body returns 200 without running the agent."""
     sink_stub = Mock()
     sink_stub.get_conversation_history.return_value = []
     with (
-        patch("api.routes.agent.get_repo_manager", return_value=repo_manager),
+        patch("agents.services.git.git_ops.WORKING_COPIES", working_copies),
         patch("api.routes.agent.run_in_background"),
         patch("api.routes.agent.sink", sink_stub),
     ):
@@ -106,12 +112,7 @@ class TestPermissionGateDefaults:
     def test_start_request_defaults_to_read_only(self):
         from api.routes.agent import StartReq
 
-        request = StartReq(
-            session_id="sess-1",
-            goal="add a field",
-            repo_url="http://gitea/repo.git",
-            org="ttd",
-        )
+        request = StartReq(session_id="sess-1", goal="add a field", org="ttd", app="repo", files=[], cost_org="ttd")
 
         assert request.allow_app_changes is False
 
@@ -124,7 +125,50 @@ class TestPermissionGateDefaults:
             repo_path="/tmp/repo",
             app_name="test-app",
             developer="dev",
-            org="ttd",
+            repo_owner="ttd",
+            cost_org="ttd",
         )
 
         assert state.allow_app_changes is False
+
+
+class TestCostOrg:
+    def test_takes_the_repo_owner_and_the_cost_org_from_the_request(self, tmp_path):
+        payload = {**_start_payload(), "org": "kari", "cost_org": "ttd"}
+        with _stubbed_agent_start(tmp_path), patch("api.routes.agent.run_in_background") as run_in_background:
+            response = TestClient(app).post(START_PATH, json=payload, headers=_headers("kari"))
+
+        assert response.status_code == 200
+        state = run_in_background.call_args.args[0]
+        assert state.repo_owner == "kari"
+        assert state.cost_org == "ttd"
+
+    def test_rejects_a_request_without_cost_org(self, tmp_path):
+        payload = _start_payload()
+        del payload["cost_org"]
+        with _stubbed_agent_start(tmp_path):
+            response = TestClient(app).post(START_PATH, json=payload, headers=_headers("kari"))
+
+        assert response.status_code == 422
+
+
+class TestWorkingCopy:
+    def test_the_session_works_on_the_files_of_the_request_committed_as_the_baseline(self, tmp_path):
+        with _stubbed_agent_start(tmp_path), patch("api.routes.agent.run_in_background") as run_in_background:
+            response = _post_start(TestClient(app), "kari")
+
+        assert response.status_code == 200
+        state = run_in_background.call_args.args[0]
+        assert (Path(state.repo_path) / "App/ui/layouts/Side1.json").read_bytes() == SIDE1
+        head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=state.repo_path, capture_output=True, text=True)
+        assert state.start_commit == head.stdout.strip()
+        assert state.branch == "master"
+
+    def test_rejects_a_path_out_of_the_app_before_the_session_is_registered(self, tmp_path):
+        payload = {**_start_payload(), "files": [{"path": "../outside.json", "dataBase64": ""}]}
+        with _stubbed_agent_start(tmp_path), patch("api.routes.agent.sink") as sink_stub:
+            response = TestClient(app).post(START_PATH, json=payload, headers=_headers("kari"))
+
+        assert response.status_code == 422
+        sink_stub.register_developer_session.assert_not_called()
+        assert not list(tmp_path.iterdir())

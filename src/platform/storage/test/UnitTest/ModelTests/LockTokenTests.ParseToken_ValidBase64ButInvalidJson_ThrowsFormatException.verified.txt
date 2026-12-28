@@ -1,0 +1,22 @@
+﻿{
+  Exception: {
+    $type: FormatException,
+    Type: FormatException,
+    Message: Could not deserialize JSON.,
+    InnerException: {
+      $type: JsonException,
+      Type: JsonException,
+      LineNumber: 0,
+      BytePositionInLine: 0,
+      Path: $,
+      Message: 'i' is an invalid start of a value. Path: $ | LineNumber: 0 | BytePositionInLine: 0.,
+      InnerException: {
+        $type: JsonReaderException,
+        Type: JsonReaderException,
+        LineNumber: 0,
+        BytePositionInLine: 0,
+        Message: 'i' is an invalid start of a value. LineNumber: 0 | BytePositionInLine: 0.
+      }
+    }
+  }
+}

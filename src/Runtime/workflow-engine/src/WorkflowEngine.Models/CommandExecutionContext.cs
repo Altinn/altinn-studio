@@ -6,7 +6,7 @@ using WorkflowEngine.Models.Exceptions;
 namespace WorkflowEngine.Models;
 
 /// <summary>
-/// Everything a command descriptor needs to execute a step.
+/// Everything a command needs to execute a step.
 /// </summary>
 public sealed record CommandExecutionContext
 {
@@ -26,12 +26,12 @@ public sealed record CommandExecutionContext
     public JsonElement? RawCommandData { get; init; }
 
     /// <summary>
-    /// The deserialized command data, typed according to the descriptor's <see cref="ICommand.CommandDataType"/>.
+    /// The deserialized command data, typed according to the command's <see cref="ICommand.CommandDataType"/>.
     /// </summary>
     public object? TypedCommandData { get; init; }
 
     /// <summary>
-    /// The deserialized workflow context, typed according to the descriptor's <see cref="ICommand.WorkflowContextType"/>.
+    /// The deserialized workflow context, typed according to the command's <see cref="ICommand.WorkflowContextType"/>.
     /// </summary>
     public object? TypedWorkflowContext { get; init; }
 
@@ -70,6 +70,17 @@ public sealed record CommandExecutionContext
     /// expired. While <c>false</c>, a deferral always gets another run.
     /// </summary>
     public bool IsFinalWaitCheck { get; init; }
+
+    /// <summary>
+    /// <c>true</c> when an earlier attempt of this step may have done its work without the engine recording how it
+    /// ended: one failed or timed out, or a shutdown, a cancellation or the reclaim sweep cut one off. It stays
+    /// <c>true</c> on re-checks after a deferral until the step completes.
+    /// </summary>
+    /// <remarks>
+    /// A <c>true</c> can be wrong, for example after an attempt that failed before it reached the command. Technical
+    /// guide: "An earlier attempt the engine did not settle".
+    /// </remarks>
+    public bool EarlierAttemptUnsettled { get; init; }
 
     /// <summary>
     /// What the rendezvous produced for this step; <c>null</c> for a step that receives from no mailbox. Read

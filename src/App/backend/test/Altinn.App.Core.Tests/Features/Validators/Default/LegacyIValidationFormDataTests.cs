@@ -28,7 +28,7 @@ public class LegacyIValidationFormDataTests
             new DataType()
             {
                 Id = "test",
-                TaskId = "Task_1",
+                TaskIds = ["Task_1"],
                 AppLogic = new() { ClassRef = typeof(TestModel).FullName },
             },
         },
@@ -40,7 +40,7 @@ public class LegacyIValidationFormDataTests
 
     public LegacyIValidationFormDataTests()
     {
-        var generalSettings = new GeneralSettings();
+        var generalSettings = TestRuntimeConfiguration.GeneralSettings();
         _validator = new LegacyIInstanceValidatorFormDataValidator(
             Microsoft.Extensions.Options.Options.Create(generalSettings),
             _instanceValidator.Object

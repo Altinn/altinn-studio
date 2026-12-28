@@ -1,8 +1,6 @@
-import { CompCategory, ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
-import {
-  ComponentBase,
-  ISummaryOverridesCommon,
-} from '@app/layout-contract/generated/common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { ComponentBase, ISummaryOverridesCommon } from '../../common.generated';
+import { CompCategory } from '../../../types';
 
 export interface CompImageExternal extends ComponentBase {
   type: 'Image';
@@ -62,4 +60,4 @@ export type TypeConfig = {
   summaryOverridesWithRef: ImageSummaryOverridesWithRef;
 };
 
-// Source hash: fe5ff9a93fd9d6a75d9725bdb8fb61cf9ed5256332e92fdcfda52e1d5c2b4be1
+// Source hash: cb1820f36a88c9d4e0216353720da819595635e602b180b7e549c1a12a65517f

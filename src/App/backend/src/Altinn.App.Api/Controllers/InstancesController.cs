@@ -29,6 +29,7 @@ using Altinn.App.Core.Internal.Registers;
 using Altinn.App.Core.Internal.Storage;
 using Altinn.App.Core.Internal.Texts;
 using Altinn.App.Core.Internal.WorkflowEngine;
+using Altinn.App.Core.Internal.WorkflowEngine.Commands;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Notifications.Future;
 using Altinn.App.Core.Models.Process;
@@ -39,6 +40,7 @@ using Altinn.Common.PEP.Interfaces;
 using Altinn.Common.PEP.Models;
 using Altinn.Platform.Profile.Models;
 using Altinn.Platform.Register.Models;
+using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -58,12 +60,14 @@ namespace Altinn.App.Api.Controllers;
 [AutoValidateAntiforgeryTokenIfAuthCookie]
 [Route("{org}/{app}/instances")]
 [ApiController]
-public class InstancesController : ControllerBase
+internal class InstancesController : ControllerBase
 {
     private readonly ILogger<InstancesController> _logger;
 
     private readonly IInstanceClient _instanceClient;
     private readonly IInstanceClientWithStorageMetadata _instanceClientWithStorageMetadata;
+    private readonly IInstanceMutationClient _instanceMutationClient;
+    private readonly Core.Internal.Auth.IAuthorizationService _authorizationService;
     private readonly IDataClient _dataClient;
     private readonly IAltinnPartyClient _altinnPartyClient;
     private readonly IRegisterClient _registerClient;
@@ -106,14 +110,16 @@ public class InstancesController : ControllerBase
         IOrganizationClient orgClient,
         IHostEnvironment env,
         ModelSerializationService serializationService,
-        InternalPatchService patchService,
         ITranslationService translationService,
+        Core.Internal.Auth.IAuthorizationService authorizationService,
         IServiceProvider serviceProvider
     )
     {
         _logger = logger;
         _instanceClient = instanceClient;
         _instanceClientWithStorageMetadata = serviceProvider.GetRequiredService<IInstanceClientWithStorageMetadata>();
+        _instanceMutationClient = serviceProvider.GetRequiredService<IInstanceMutationClient>();
+        _authorizationService = authorizationService;
         _dataClient = dataClient;
         _appMetadata = appMetadata;
         _altinnPartyClient = altinnPartyClient;
@@ -128,7 +134,7 @@ public class InstancesController : ControllerBase
         _orgClient = orgClient;
         _env = env;
         _serializationService = serializationService;
-        _patchService = patchService;
+        _patchService = serviceProvider.GetRequiredService<InternalPatchService>();
         _translationService = translationService;
         _fileService = serviceProvider.GetRequiredService<IFileService>();
         _instanceDataUnitOfWorkInitializer = serviceProvider.GetRequiredService<InstanceDataUnitOfWorkInitializer>();
@@ -471,8 +477,7 @@ public class InstancesController : ControllerBase
         InstantiationValidationResult? validationResult = await instantiationValidator.Validate(instanceTemplate);
         if (validationResult != null && !validationResult.Valid)
         {
-            await TranslateValidationResult(validationResult, language);
-            return StatusCode(StatusCodes.Status403Forbidden, validationResult);
+            return StatusCode(StatusCodes.Status403Forbidden, await RejectionResponse(validationResult, language));
         }
 
         instanceTemplate.Org = application.Org;
@@ -567,20 +572,11 @@ public class InstancesController : ControllerBase
         }
         catch (WorkflowSubmissionFailedException exception)
         {
-            return await HandleInitialWorkflowSubmissionFailure(
-                exception,
-                instance,
-                $"Initial process workflow submission failed for instance {instance.Id} for party {instanceTemplate.InstanceOwner?.PartyId}"
-            );
+            return await HandleInitialWorkflowSubmissionFailure(exception, instance);
         }
         catch (WorkflowExecutionFailedException exception)
         {
-            return HandleInitialWorkflowExecutionFailure(
-                exception,
-                $"Initial process workflow execution failed for instance {exception.Instance.Id} for party {instanceTemplate.InstanceOwner?.PartyId}",
-                org,
-                app
-            );
+            return await HandleInitialWorkflowExecutionFailure(exception, org, app);
         }
         catch (Exception exception) when (exception is not InstanceStateConflictException)
         {
@@ -711,9 +707,11 @@ public class InstancesController : ControllerBase
             {
                 if (sexp.StatusCode.Equals(HttpStatusCode.Unauthorized))
                 {
+                    (string lookupKind, string? lookupIdentifier) = InstanceOwnerLookup(lookup);
                     _logger.LogWarning(
-                        "Party lookup returned Unauthorized (401) for InstanceOwner={@InstanceOwner}",
-                        instantiationInstance.InstanceOwner
+                        "Party lookup by {altinn.instance.owner.lookup.kind} {altinn.instance.owner.lookup.identifier} returned Unauthorized (401)",
+                        lookupKind,
+                        lookupIdentifier
                     );
                     return StatusCode(StatusCodes.Status403Forbidden);
                 }
@@ -740,34 +738,22 @@ public class InstancesController : ControllerBase
             cancellationToken
         );
 
-        _logger.LogInformation(
-            "Authorization details for party {PartyId}: Authorized={Authorized}, FailedObligations={FailedObligations}",
-            party.PartyId,
-            enforcementResult.Authorized,
-            enforcementResult.FailedObligations == null
-                ? "(null)"
-                : string.Join(", ", enforcementResult.FailedObligations.Select(kv => $"{kv.Key}={kv.Value}"))
-        );
-
         if (!enforcementResult.Authorized)
         {
-            _logger.LogWarning(
-                "Party {PartyId} was denied 'instantiate' on {Org}/{App}. EnforcementResult: {@EnforcementResult}",
+            _logger.LogInformation(
+                "Instantiation for instance owner {altinn.instance.owner.party.id} was denied with failed obligations {altinn.authorization.failed_obligations}",
                 party.PartyId,
-                org,
-                app,
-                enforcementResult
+                FailedObligations(enforcementResult)
             );
             return Forbidden(enforcementResult);
         }
 
         if (!InstantiationHelper.IsPartyAllowedToInstantiate(party, application.PartyTypesAllowed))
         {
-            _logger.LogWarning(
-                "Party {PartyId} (PartyTypeName={PartyTypeName}) is not in partyTypesAllowed. PartyTypesAllowed={@PartyTypesAllowed}",
+            _logger.LogInformation(
+                "Instance owner {altinn.instance.owner.party.id} of party type {altinn.instance.owner.party.type} is not in the app's partyTypesAllowed",
                 party.PartyId,
-                party.PartyTypeName,
-                application.PartyTypesAllowed
+                party.PartyTypeName
             );
             return StatusCode(
                 StatusCodes.Status403Forbidden,
@@ -799,6 +785,12 @@ public class InstancesController : ControllerBase
             }
             catch (PlatformHttpException exception)
             {
+                _logger.LogError(
+                    exception,
+                    "Retrieving source instance {altinn.instance.owner.party.id}/{altinn.instance.guid} to copy failed",
+                    party.PartyId,
+                    sourceInstanceGuid
+                );
                 return StatusCode(
                     500,
                     $"Retrieving source instance failed with status code {exception.Response.StatusCode}"
@@ -832,13 +824,8 @@ public class InstancesController : ControllerBase
 
         if (validationResult != null && !validationResult.Valid)
         {
-            _logger.LogWarning(
-                "InstantiationValidator rejected instantiation for party {PartyId}: {@ValidationResult}",
-                party.PartyId,
-                validationResult
-            );
-            await TranslateValidationResult(validationResult, language);
-            return StatusCode(StatusCodes.Status403Forbidden, validationResult);
+            LogRejection(instantiationValidator, party.PartyId, validationResult);
+            return StatusCode(StatusCodes.Status403Forbidden, await RejectionResponse(validationResult, language));
         }
 
         Instance? instance = null;
@@ -861,13 +848,11 @@ public class InstancesController : ControllerBase
                     validationResult = await copyInstanceValidator.Validate(sourceInstanceDataUnitOfWork);
                     if (validationResult != null && !validationResult.Valid)
                     {
-                        _logger.LogWarning(
-                            "CopyInstanceValidator rejected instantiation for party {PartyId}: {@ValidationResult}",
-                            party.PartyId,
-                            validationResult
+                        LogRejection(copyInstanceValidator, party.PartyId, validationResult);
+                        return StatusCode(
+                            StatusCodes.Status403Forbidden,
+                            await RejectionResponse(validationResult, language)
                         );
-                        await TranslateValidationResult(validationResult, language);
-                        return StatusCode(StatusCodes.Status403Forbidden, validationResult);
                     }
                 }
             }
@@ -935,20 +920,11 @@ public class InstancesController : ControllerBase
         }
         catch (WorkflowSubmissionFailedException exception)
         {
-            return await HandleInitialWorkflowSubmissionFailure(
-                exception,
-                instance,
-                $"Initial process workflow submission failed for appId {org}/{app} for party {instanceTemplate.InstanceOwner?.PartyId}"
-            );
+            return await HandleInitialWorkflowSubmissionFailure(exception, instance);
         }
         catch (WorkflowExecutionFailedException exception)
         {
-            return HandleInitialWorkflowExecutionFailure(
-                exception,
-                $"Initial process workflow execution failed for appId {org}/{app} for party {instanceTemplate.InstanceOwner?.PartyId}",
-                org,
-                app
-            );
+            return await HandleInitialWorkflowExecutionFailure(exception, org, app);
         }
         catch (Exception exception) when (exception is not InstanceStateConflictException)
         {
@@ -1083,13 +1059,8 @@ public class InstancesController : ControllerBase
         InstantiationValidationResult? validationResult = await instantiationValidator.Validate(targetInstance);
         if (validationResult != null && !validationResult.Valid)
         {
-            _logger.LogWarning(
-                "InstantiationValidator rejected instantiation for party {PartyId}: {@ValidationResult}",
-                instanceOwnerPartyId,
-                validationResult
-            );
-            await TranslateValidationResult(validationResult, language);
-            return ValidationFailedResult(validationResult, application, language);
+            LogRejection(instantiationValidator, instanceOwnerPartyId, validationResult);
+            return ValidationFailedResult(await RejectionResponse(validationResult, language), application, language);
         }
 
         var copyInstanceValidator = _appImplementationFactory.Get<ICopyInstanceValidator>();
@@ -1104,13 +1075,12 @@ public class InstancesController : ControllerBase
             validationResult = await copyInstanceValidator.Validate(sourceInstanceDataUnitOfWork);
             if (validationResult != null && !validationResult.Valid)
             {
-                _logger.LogWarning(
-                    "CopyInstanceValidator rejected instantiation for party {PartyId}: {@ValidationResult}",
-                    instanceOwnerPartyId,
-                    validationResult
+                LogRejection(copyInstanceValidator, instanceOwnerPartyId, validationResult);
+                return ValidationFailedResult(
+                    await RejectionResponse(validationResult, language),
+                    application,
+                    language
                 );
-                await TranslateValidationResult(validationResult, language);
-                return ValidationFailedResult(validationResult, application, language);
             }
         }
 
@@ -1172,21 +1142,13 @@ public class InstancesController : ControllerBase
         catch (WorkflowSubmissionFailedException exception)
         {
             // HandleInitialWorkflowSubmissionFailure hard-deletes the instance when the workflow was not accepted.
-            return await HandleInitialWorkflowSubmissionFailure(
-                exception,
-                targetInstance,
-                $"Initial process workflow submission failed for appId {org}/{app} for party {targetInstance.InstanceOwner?.PartyId}"
-            );
+            return await HandleInitialWorkflowSubmissionFailure(exception, targetInstance);
         }
         catch (WorkflowExecutionFailedException exception)
         {
-            // Workflow was accepted but execution failed; the instance is intentionally retained for resume.
-            return HandleInitialWorkflowExecutionFailure(
-                exception,
-                $"Initial process workflow execution failed for appId {org}/{app} for party {targetInstance.InstanceOwner?.PartyId}",
-                org,
-                app
-            );
+            // HandleInitialWorkflowExecutionFailure hard-deletes the instance when the workflow failed before the
+            // instance was ready for use, and otherwise keeps it for a resume.
+            return await HandleInitialWorkflowExecutionFailure(exception, org, app);
         }
         catch (Exception exception) when (exception is not InstanceStateConflictException)
         {
@@ -1216,10 +1178,12 @@ public class InstancesController : ControllerBase
             }
             catch (Exception deleteException)
             {
+                var instanceIdentifier = new InstanceIdentifier(targetInstance);
                 _logger.LogError(
                     deleteException,
-                    "Failed to delete instance {InstanceId} during cleanup after an unsuccessful operation. Manual cleanup might be required.",
-                    targetInstance.Id
+                    "Failed to delete instance {altinn.instance.owner.party.id}/{altinn.instance.guid} during cleanup after an unsuccessful operation. Manual cleanup might be required.",
+                    instanceIdentifier.InstanceOwnerPartyId,
+                    instanceIdentifier.InstanceGuid
                 );
             }
         }
@@ -1548,15 +1512,17 @@ public class InstancesController : ControllerBase
     {
         int instanceOwnerPartyId = int.Parse(targetInstance.InstanceOwner.PartyId, CultureInfo.InvariantCulture);
 
-        string[] sourceSplit = sourceInstance.Id.Split("/");
-        Guid sourceInstanceGuid = Guid.Parse(sourceSplit[1]);
+        // Attachments are copied first, so references to them in the form data can be updated to the new ids
+        Dictionary<string, string> copiedAttachmentIds = await CopyAttachmentsFromSourceInstance(
+            application,
+            targetInstance,
+            sourceInstance,
+            instanceOwnerPartyId
+        );
 
         List<DataType> dts = application
             .DataTypes.Where(dt => dt.AppLogic?.ClassRef != null)
-            .Where(dt =>
-                dt.TaskId != null
-                && dt.TaskId.Equals(targetInstance.Process.CurrentTask.ElementId, StringComparison.Ordinal)
-            )
+            .Where(dt => dt.IsBoundToTask(targetInstance.Process.CurrentTask.ElementId))
             .ToList();
         List<string> excludedDataTypes = application.CopyInstanceSettings.ExcludedDataTypes;
 
@@ -1583,6 +1549,12 @@ public class InstancesController : ControllerBase
                     DataHelper.ResetDataFields(application.CopyInstanceSettings.ExcludedDataFields, data);
                 }
 
+                // Ensure that any reference to attachments in the data models gets updated on the copy
+                if (copiedAttachmentIds.Count > 0)
+                {
+                    ObjectUtils.ReplaceStringValues(data, copiedAttachmentIds);
+                }
+
                 await _prefillService.PrefillDataModel(
                     instanceOwnerPartyId.ToString(CultureInfo.InvariantCulture),
                     dt.Id,
@@ -1606,21 +1578,32 @@ public class InstancesController : ControllerBase
                 await UpdateDataValuesOnInstance(application.DataFields, targetInstance, dt.Id, data);
             }
         }
+    }
 
+    /// <summary>
+    /// Copies the attachments of <paramref name="sourceInstance"/> when enabled in the copy instance settings.
+    /// Returns a map from the id of each copied attachment to the id of its copy.
+    /// </summary>
+    private async Task<Dictionary<string, string>> CopyAttachmentsFromSourceInstance(
+        ApplicationMetadata application,
+        Instance targetInstance,
+        Instance sourceInstance,
+        int instanceOwnerPartyId
+    )
+    {
+        Dictionary<string, string> copiedAttachmentIds = [];
         if (application.CopyInstanceSettings?.IncludeAttachments != true)
         {
-            return;
+            return copiedAttachmentIds;
         }
 
-        // Copy binary data elements (files/attachments)
-        // Error handling strategy: Continue processing other attachments even if individual ones fail
-        // This ensures partial success rather than complete failure when some attachments cannot be copied
+        string[] sourceSplit = sourceInstance.Id.Split("/");
+        Guid sourceInstanceGuid = Guid.Parse(sourceSplit[1]);
+        List<string> excludedDataTypes = application.CopyInstanceSettings.ExcludedDataTypes;
+
         List<DataType> binaryDataTypes = application
             .DataTypes.Where(dt => dt.AppLogic?.ClassRef == null)
-            .Where(dt =>
-                dt.TaskId != null
-                && dt.TaskId.Equals(targetInstance.Process.CurrentTask.ElementId, StringComparison.Ordinal)
-            )
+            .Where(dt => dt.IsBoundToTask(targetInstance.Process.CurrentTask.ElementId))
             .ToList();
 
         foreach (DataElement de in sourceInstance.Data)
@@ -1662,8 +1645,12 @@ public class InstancesController : ControllerBase
                         CancellationToken.None
                     );
                 }
+
+                copiedAttachmentIds[de.Id] = newDataElement.Id;
             }
         }
+
+        return copiedAttachmentIds;
     }
 
     private static DateTime? GetDueBeforeFromSource(ApplicationMetadata application, Instance? sourceInstance)
@@ -1727,7 +1714,16 @@ public class InstancesController : ControllerBase
 
     private ActionResult ExceptionResponse(Exception exception, string message)
     {
-        _logger.LogError(exception, message);
+        int statusCode = exception switch
+        {
+            PlatformHttpException platform => (int)platform.StatusCode,
+            ServiceException service => (int)service.StatusCode,
+            _ => StatusCodes.Status500InternalServerError,
+        };
+        if (statusCode >= StatusCodes.Status500InternalServerError)
+        {
+            _logger.LogError(exception, "Instance request failed with status {http.response.status_code}", statusCode);
+        }
 
         if (exception is PlatformHttpException platformHttpException)
         {
@@ -1736,7 +1732,7 @@ public class InstancesController : ControllerBase
                 HttpStatusCode.Forbidden => Forbid(),
                 HttpStatusCode.NotFound => NotFound(),
                 HttpStatusCode.Conflict => Conflict(),
-                _ => StatusCode((int)platformHttpException.Response.StatusCode, platformHttpException.Message),
+                _ => StatusCode((int)platformHttpException.Response.StatusCode, platformHttpException.ClientDetail),
             };
         }
 
@@ -1750,8 +1746,7 @@ public class InstancesController : ControllerBase
 
     private async Task<ObjectResult> HandleInitialWorkflowSubmissionFailure(
         WorkflowSubmissionFailedException exception,
-        Instance? instance,
-        string message
+        Instance? instance
     )
     {
         bool concurrentTransition = exception.StatusCode == HttpStatusCode.Conflict;
@@ -1762,7 +1757,7 @@ public class InstancesController : ControllerBase
             && instance is not null
         )
         {
-            instanceDeleted = await TryHardDeleteCreatedInstance(instance, "initial workflow was not accepted");
+            instanceDeleted = await TryHardDeleteCreatedInstance(instance);
         }
 
         // Derive the (state, action) pair together so they cannot drift apart. When the workflow was not
@@ -1791,7 +1786,6 @@ public class InstancesController : ControllerBase
         return WorkflowInitializationProblem.Create(
             _logger,
             exception,
-            message,
             state,
             instance,
             recommendedAction,
@@ -1803,33 +1797,39 @@ public class InstancesController : ControllerBase
         );
     }
 
-    private ObjectResult HandleInitialWorkflowExecutionFailure(
+    private async Task<ObjectResult> HandleInitialWorkflowExecutionFailure(
         WorkflowExecutionFailedException exception,
-        string message,
         string org,
         string app
     )
     {
-        if (exception.WorkflowFailure.Kind == WorkflowFailureKind.AcquireConflict)
+        FailedCreationCleanup cleanup = FailedBeforeTheInstanceWasCreated(exception)
+            ? await TryDeleteFailedCreation(org, app, exception)
+            : FailedCreationCleanup.Kept;
+        if (cleanup is not FailedCreationCleanup.Kept)
         {
+            bool deleted = cleanup is FailedCreationCleanup.Deleted;
             return WorkflowInitializationProblem.Create(
                 _logger,
                 exception,
-                message,
                 state: WorkflowInitializationState.WorkflowFailed,
                 instance: exception.Instance,
-                recommendedAction: WorkflowRecommendedAction.InspectInstance,
-                workflowFailure: exception.WorkflowFailure,
-                workflowAccepted: true,
-                processStateChanged: false,
-                statusCode: StatusCodes.Status409Conflict
+                recommendedAction: deleted
+                    ? WorkflowRecommendedAction.RetryInstanceCreation
+                    : WorkflowRecommendedAction.InspectInstance,
+                instanceDeleted: deleted ? true : null,
+                workflowFailure: exception.WorkflowFailure with
+                {
+                    RetryAction = null,
+                    RetryTargetWorkflowId = null,
+                },
+                workflowAccepted: true
             );
         }
 
         return WorkflowInitializationProblem.Create(
             _logger,
             exception,
-            message,
             state: WorkflowInitializationState.WorkflowFailed,
             instance: exception.Instance,
             recommendedAction: WorkflowRecommendedAction.ResumeCurrentTask,
@@ -1840,11 +1840,110 @@ public class InstancesController : ControllerBase
         );
     }
 
-    private async Task<bool> TryHardDeleteCreatedInstance(Instance instance, string reason)
+    /// <summary>
+    /// Whether the workflow that creates the instance failed before the instance was created. A wait that ran out
+    /// leaves the workflow running. The instance counts as created once its first task is a service task that has
+    /// started, once a later workflow carries the process on, and once its events and notification may have gone out.
+    /// </summary>
+    private static bool FailedBeforeTheInstanceWasCreated(WorkflowExecutionFailedException exception) =>
+        exception.WorkflowFailure
+            is { Kind: not WorkflowFailureKind.Timeout, StepOperationId: { } step, WorkflowId: { } failedWorkflowId }
+        && failedWorkflowId == exception.EnqueuedWorkflowId
+        && step != EnqueueAuxiliaryWorkflows.Key
+        && step != ReleaseProcessingStatus.Key
+        && !step.StartsWith($"{ExecuteServiceTask.Key}:", StringComparison.Ordinal)
+        && !step.StartsWith($"{MintMailbox.Key}:", StringComparison.Ordinal);
+
+    private enum FailedCreationCleanup
     {
+        Kept,
+        Deleted,
+
+        // The release or the delete may or may not have been carried out, so a resume may not be possible.
+        Unconfirmed,
+    }
+
+    /// <summary>
+    /// Deletes an instance whose creation failed, as v8 did, so that the caller can create it again. Storage deletes
+    /// only an idle instance, so the instance that the failed workflow holds is first released, as the workflow's own
+    /// release step does, at the versions read once the workflow had failed. If anyone has changed the instance since,
+    /// Storage rejects the release and the instance is kept. The instance is deleted as the caller, whose
+    /// <c>delete</c> right is checked before the release.
+    /// </summary>
+    private async Task<FailedCreationCleanup> TryDeleteFailedCreation(
+        string org,
+        string app,
+        WorkflowExecutionFailedException exception
+    )
+    {
+        Instance instance = exception.Instance;
+        if (instance.Process?.Status != ProcessStatus.Processing || exception.InstanceVersions is not { } versions)
+        {
+            return FailedCreationCleanup.Kept;
+        }
+
+        var instanceIdentifier = new InstanceIdentifier(instance);
+        bool releaseSent = false;
         try
         {
-            var instanceIdentifier = new InstanceIdentifier(instance);
+            if (
+                !await _authorizationService.AuthorizeAction(
+                    new AppIdentifier(org, app),
+                    instanceIdentifier,
+                    User,
+                    "delete",
+                    instance.Process.CurrentTask?.ElementId,
+                    CancellationToken.None
+                )
+            )
+            {
+                return FailedCreationCleanup.Kept;
+            }
+
+            ProcessState released = instance.Process.Copy();
+            released.Status = ProcessStatus.Idle;
+            releaseSent = true;
+            await _instanceMutationClient.CommitInstanceMutationWithStorageMetadata(
+                instanceIdentifier.InstanceOwnerPartyId,
+                instanceIdentifier.InstanceGuid,
+                new StorageInstanceMutationRequest
+                {
+                    ExpectedProcessStatus = ProcessStatus.Processing,
+                    ProcessState = new StorageInstanceMutationProcessStateUpdate { State = released, Events = [] },
+                },
+                new Dictionary<string, StorageInstanceMutationContent>(),
+                StorageAuthenticationMethod.ServiceOwner(),
+                new StorageWritePreconditions(
+                    ProcessStateVersion: versions.ProcessStateVersion,
+                    InstanceVersion: versions.InstanceVersion,
+                    IdempotencyKey: Guid.NewGuid().ToString()
+                ),
+                CancellationToken.None
+            );
+        }
+        catch (Exception cleanupException)
+        {
+            _logger.LogError(
+                cleanupException,
+                "Could not delete instance {altinn.instance.owner.party.id}/{altinn.instance.guid} after its initial workflow failed: the delete-right check or the release in Storage failed",
+                instanceIdentifier.InstanceOwnerPartyId,
+                instanceIdentifier.InstanceGuid
+            );
+            bool rejected =
+                cleanupException is PlatformHttpException { StatusCode: var status } && (int)status is >= 400 and < 500;
+            return releaseSent && !rejected ? FailedCreationCleanup.Unconfirmed : FailedCreationCleanup.Kept;
+        }
+
+        return await TryHardDeleteCreatedInstance(instance)
+            ? FailedCreationCleanup.Deleted
+            : FailedCreationCleanup.Unconfirmed;
+    }
+
+    private async Task<bool> TryHardDeleteCreatedInstance(Instance instance)
+    {
+        var instanceIdentifier = new InstanceIdentifier(instance);
+        try
+        {
             await _instanceClient.DeleteInstance(
                 instanceIdentifier.InstanceOwnerPartyId,
                 instanceIdentifier.InstanceGuid,
@@ -1858,9 +1957,9 @@ public class InstancesController : ControllerBase
         {
             _logger.LogError(
                 deleteException,
-                "Failed to delete instance {InstanceId} after {Reason}.",
-                instance.Id,
-                reason
+                "Failed to delete instance {altinn.instance.owner.party.id}/{altinn.instance.guid} after its initial workflow failed or was not accepted. Manual cleanup might be required.",
+                instanceIdentifier.InstanceOwnerPartyId,
+                instanceIdentifier.InstanceGuid
             );
             return false;
         }
@@ -1888,11 +1987,11 @@ public class InstancesController : ControllerBase
 
         if (response?.Response == null)
         {
-            string serializedRequest = JsonConvert.SerializeObject(request);
             _logger.LogInformation(
-                "// Instances Controller // Authorization of action {action} failed with request: {serializedRequest}.",
+                "Authorization of action {altinn.authorization.action} for instance owner {altinn.instance.owner.party.id} and instance {altinn.instance.guid} got no decision",
                 action,
-                serializedRequest
+                partyId,
+                instanceGuid
             );
             return enforcementResult;
         }
@@ -1910,12 +2009,18 @@ public class InstancesController : ControllerBase
     {
         if (instanceOwner.PartyId != null)
         {
+            // A party ID that is not a number is the client's error, so it is answered without a log.
+            if (!int.TryParse(instanceOwner.PartyId, CultureInfo.InvariantCulture, out int partyId))
+            {
+                throw new ServiceException(
+                    HttpStatusCode.BadRequest,
+                    "Failed to lookup party by partyId: it is not a number."
+                );
+            }
+
             try
             {
-                return await _registerClient.GetPartyUnchecked(
-                    int.Parse(instanceOwner.PartyId, CultureInfo.InvariantCulture),
-                    cancellationToken: cancellationToken
-                );
+                return await _registerClient.GetPartyUnchecked(partyId, cancellationToken: cancellationToken);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -1923,18 +2028,22 @@ public class InstancesController : ControllerBase
             }
             catch (Exception e) when (e is not ServiceException)
             {
-                _logger.LogWarning(e, "Failed to lookup party by partyId: {partyId}", instanceOwner.PartyId);
+                _logger.LogWarning(
+                    e,
+                    "Failed to lookup instance owner party {altinn.instance.owner.party.id}",
+                    partyId
+                );
                 throw new ServiceException(
                     HttpStatusCode.BadRequest,
-                    $"Failed to lookup party by partyId: {instanceOwner.PartyId}. The exception was: {e.Message}",
+                    $"Failed to lookup party by partyId: {partyId}. The exception was: {e.Message}",
                     e
                 );
             }
         }
         else
         {
+            (string lookupKind, string? lookupIdentifier) = InstanceOwnerLookup(instanceOwner);
             string lookupNumber = "personNumber or organisationNumber";
-            string personOrOrganizationNumber = instanceOwner.PersonNumber ?? instanceOwner.OrganisationNumber;
             try
             {
                 if (!string.IsNullOrEmpty(instanceOwner.ExternalIdentifier))
@@ -1947,7 +2056,7 @@ public class InstancesController : ControllerBase
                     {
                         throw new ServiceException(
                             HttpStatusCode.BadRequest,
-                            $"Failed to lookup party by external identifier: {instanceOwner.ExternalIdentifier}. No partyId found for the provided external identifier."
+                            "Failed to lookup party by external identifier. No partyId found for the provided external identifier."
                         );
                     }
                     return await _registerClient.GetPartyUnchecked(partyId.Value, cancellationToken: cancellationToken);
@@ -1979,7 +2088,7 @@ public class InstancesController : ControllerBase
                     {
                         throw new ServiceException(
                             HttpStatusCode.BadRequest,
-                            $"Failed to lookup party by username: {instanceOwner.Username}. No partyId found for the provided idporten self identified email address."
+                            "Failed to lookup party by username. No partyId found for the provided idporten self identified email address."
                         );
                     }
                     return await _registerClient.GetPartyUnchecked(partyId.Value, cancellationToken: cancellationToken);
@@ -1998,20 +2107,51 @@ public class InstancesController : ControllerBase
             }
             catch (Exception e)
             {
+                // The exception's message can carry the number, username or URN looked up, so the record has the kind and status.
                 _logger.LogWarning(
-                    e,
-                    "Failed to lookup party by {lookupNumber}: {personOrOrganizationNumber}",
-                    lookupNumber,
-                    personOrOrganizationNumber
+                    "Failed to lookup party by {altinn.instance.owner.lookup.kind} {altinn.instance.owner.lookup.identifier}: {error.type}",
+                    lookupKind,
+                    lookupIdentifier,
+                    LookupFailureStatus(e)
                 );
-                throw new ServiceException(
-                    HttpStatusCode.BadRequest,
-                    $"Failed to lookup party by {lookupNumber}: {personOrOrganizationNumber}. The exception was: {e.Message}",
-                    e
-                );
+                throw new ServiceException(HttpStatusCode.BadRequest, $"Failed to lookup party by {lookupNumber}.", e);
             }
         }
     }
+
+    /// <summary>
+    /// The kind of identifier <see cref="LookupParty"/> looks the instance owner up by, and its value when it identifies
+    /// no person: a party id, an organization number or an organization URN.
+    /// </summary>
+    private static (string Kind, string? Identifier) InstanceOwnerLookup(InstanceOwner? instanceOwner) =>
+        instanceOwner switch
+        {
+            { PartyId: { } partyId } => ("partyId", partyId),
+            { ExternalIdentifier: { Length: > 0 } urn } => (
+                "externalIdentifier",
+                urn.StartsWith($"{AltinnUrns.OrganizationNumber}:", StringComparison.Ordinal) ? urn : null
+            ),
+            { PersonNumber: { Length: > 0 } } => ("personNumber", null),
+            { OrganisationNumber: { Length: > 0 } organisationNumber } => ("organisationNumber", organisationNumber),
+            { Username: { Length: > 0 } } => ("username", null),
+            _ => ("none", null),
+        };
+
+    private static string? FailedObligations(EnforcementResult enforcementResult) =>
+        enforcementResult.FailedObligations is null
+            ? null
+            : string.Join(
+                ", ",
+                enforcementResult.FailedObligations.Select(obligation => obligation.Key + "=" + obligation.Value)
+            );
+
+    private static string LookupFailureStatus(Exception exception) =>
+        exception switch
+        {
+            PlatformHttpException platformHttpException => platformHttpException.StatusCode.ToString(),
+            ServiceException serviceException => serviceException.StatusCode.ToString(),
+            _ => exception.GetType().Name,
+        };
 
     private async Task<ProblemDetails?> StoreParts(
         Instance instance,
@@ -2060,7 +2200,7 @@ public class InstancesController : ControllerBase
                 return accessProblem;
             }
 
-            _logger.LogInformation("Storing part {partName}", part.Name);
+            _logger.LogInformation("Storing part of data type {altinn.data.type}", dataType.Id);
 
             if (dataType.AppLogic?.ClassRef != null)
             {
@@ -2355,6 +2495,38 @@ public class InstancesController : ControllerBase
         }
 
         return quality;
+    }
+
+    /// <summary>
+    /// Logs a validator's rejection with the validator's class, its message and its text key, so the log says why and
+    /// points at the code that rejected. The text parameters and the valid parties stay out: they can carry names and
+    /// national identity numbers (docs/observability.md).
+    /// </summary>
+    private void LogRejection(object validator, int partyId, InstantiationValidationResult validationResult) =>
+        _logger.LogInformation(
+            "Validator {altinn.instantiation.validator} rejected instantiation for instance owner "
+                + "{altinn.instance.owner.party.id}: {altinn.failure.reason} (text key {altinn.text_resource.id})",
+            validator.GetType().FullName,
+            partyId,
+            validationResult.Message,
+            validationResult.CustomTextKey
+        );
+
+    /// <summary>
+    /// Builds the body of the 403 for a validator's rejection: a copy, so the validator's object stays as it was, with
+    /// the valid parties' national identity numbers masked as in party selection, and the message translated.
+    /// </summary>
+    private async Task<InstantiationValidationResult> RejectionResponse(
+        InstantiationValidationResult validationResult,
+        string? language
+    )
+    {
+        var response = validationResult with
+        {
+            ValidParties = NationalIdentityNumberMasking.Mask(validationResult.ValidParties),
+        };
+        await TranslateValidationResult(response, language);
+        return response;
     }
 
     private async Task TranslateValidationResult(InstantiationValidationResult validationResult, string? language)

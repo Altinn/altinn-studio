@@ -1,0 +1,67 @@
+import type { ReactElement } from 'react';
+import type { User } from '../../../types/User';
+import { MessageAuthor } from '../../../types/MessageAuthor';
+import classes from './Messages.module.css';
+import type { Message } from '../../../types/ChatThread';
+import type { AssistantTexts } from '../../../types/AssistantTexts';
+import type { WorkflowStatus } from '../../../types/WorkflowStatus';
+import type { UserFeedback } from '../../../types/UserFeedback';
+import { UserMessage } from './UserMessage';
+import { AssistantMessage } from './AssistantMessage';
+import { AssistantLoadingBubble } from './AssistantLoadingBubble';
+import { PermissionPrompt } from './PermissionPrompt';
+
+export type MessagesProps = {
+  messages: Message[];
+  texts: AssistantTexts;
+  workflowStatus?: WorkflowStatus;
+  currentUser?: User;
+  onMessageFeedback?: (feedback: UserFeedback) => void;
+  onClearMessageFeedback?: (traceId: string) => void;
+  onPermissionResponse?: (requestId: string, granted: boolean) => void;
+};
+
+export function Messages({
+  messages,
+  texts,
+  workflowStatus,
+  currentUser,
+  onMessageFeedback,
+  onClearMessageFeedback,
+  onPermissionResponse,
+}: MessagesProps): ReactElement {
+  const showLoadingBubble = workflowStatus?.isActive === true;
+  const trailSteps = workflowStatus?.steps ?? [];
+  const permissionRequest = workflowStatus?.isActive ? workflowStatus.permissionRequest : undefined;
+
+  return (
+    <div className={classes.messagesContainer}>
+      <div className={classes.messages}>
+        {messages.map((message, index) => (
+          <article key={index} aria-label={texts.messagePosition(index + 1, messages.length)}>
+            {message.role === MessageAuthor.User ? (
+              <UserMessage message={message} currentUser={currentUser} />
+            ) : (
+              <AssistantMessage
+                message={message}
+                texts={texts}
+                onMessageFeedback={onMessageFeedback}
+                onClearMessageFeedback={onClearMessageFeedback}
+              />
+            )}
+          </article>
+        ))}
+        {showLoadingBubble && (
+          <AssistantLoadingBubble steps={trailSteps} assistantName={texts.heading} />
+        )}
+        {permissionRequest && onPermissionResponse && (
+          <PermissionPrompt
+            message={permissionRequest.message}
+            texts={texts.permissionPrompt}
+            onRespond={(granted) => onPermissionResponse(permissionRequest.requestId, granted)}
+          />
+        )}
+      </div>
+    </div>
+  );
+}

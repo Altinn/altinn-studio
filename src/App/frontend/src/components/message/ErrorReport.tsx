@@ -1,26 +1,31 @@
-import React, { createContext, useContext } from 'react';
-import type { PropsWithChildren } from 'react';
+import { createContext, useContext } from 'react';
+import type { KeyboardEvent, MouseEvent, PropsWithChildren, ReactNode } from 'react';
 
 import { Flex, FullWidthWrapper, useIsMobile } from '@app/form-component';
 import { ErrorSummary } from '@digdir/designsystemet-react';
+import { isHttpError } from '@studio/http-client';
 
 import classes from 'src/components/message/ErrorReport.module.css';
+import { InstantiationClosedText } from 'src/features/instantiate/containers/InstantiationClosedError';
+import { isInstantiationClosedError, useInstantiationClosedReason } from 'src/features/instantiate/instantiationClosed';
 import {
   InstantiationValidation,
   isInstantiationValidationResult,
 } from 'src/features/instantiate/InstantiationValidation';
 import { Lang, LangReference } from 'src/features/language/Lang';
 import { useSelectedParty } from 'src/features/party/PartiesProvider';
+import { SubmitAgainMark } from 'src/features/validation/SubmitAgainMark';
+import { ValidationDataModelLocation } from 'src/features/validation/ValidationDataModelLocation';
 import { useNavigateToComponent } from 'src/hooks/useNavigatePage';
-import { isAxiosError } from 'src/utils/isAxiosError';
-import { DataModelLocationProviderFromNode } from 'src/utils/layout/DataModelLocation';
 import { HttpStatusCodes } from 'src/utils/network/networking';
 import { useGetUniqueKeyFromObject } from 'src/utils/useGetKeyFromObject';
+import type { InstantiationClosedReason } from 'src/features/instantiate/instantiationClosed';
 import type { AnyValidation, BaseValidation, NodeRefValidation } from 'src/features/validation';
 
 export interface IErrorReportProps extends PropsWithChildren {
   show: boolean;
-  errors: React.ReactNode | undefined;
+  errors: ReactNode | undefined;
+  heading?: ReactNode;
 }
 
 const ArrowForwardSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16px" style="position: relative; top: 2px">
@@ -33,7 +38,7 @@ const listStyleImg = `url("data:image/svg+xml,${encodeURIComponent(ArrowForwardS
 // instantiation errors at the same time.
 const ErrorReportContext = createContext(false);
 
-export const ErrorReport = ({ children, errors, show }: IErrorReportProps) => {
+export const ErrorReport = ({ children, errors, heading, show }: IErrorReportProps) => {
   const hasErrorReport = useContext(ErrorReportContext);
   const isMobile = useIsMobile();
 
@@ -60,9 +65,7 @@ export const ErrorReport = ({ children, errors, show }: IErrorReportProps) => {
               item
               size={{ xs: 12 }}
             >
-              <ErrorSummary.Heading>
-                <Lang id='form_filler.error_report_header' />
-              </ErrorSummary.Heading>
+              <ErrorSummary.Heading>{heading ?? <Lang id='form_filler.error_report_header' />}</ErrorSummary.Heading>
               <ErrorSummary.List className={classes.errorList}>{errors}</ErrorSummary.List>
             </Flex>
             {children}
@@ -90,6 +93,7 @@ export function ErrorReportList({ formErrors, taskErrors }: ErrorReportListProps
       {taskErrors.map((error) => (
         <ErrorReportListItem key={getUniqueKeyFromObject(error)}>
           <LangReference reference={error.message} />
+          <SubmitAgainMark validation={error} />
         </ErrorReportListItem>
       ))}
       {formErrors.map((error) => (
@@ -102,14 +106,27 @@ export function ErrorReportList({ formErrors, taskErrors }: ErrorReportListProps
   );
 }
 
+export function ErrorListForClosedInstantiation({ reason }: { reason: InstantiationClosedReason }) {
+  return (
+    <ErrorReportListItem>
+      <InstantiationClosedText reason={reason} />
+    </ErrorReportListItem>
+  );
+}
+
 /**
  * @see src/routes/instance-selection/instance-selection.loader.ts Contains somewhat similar error
  * handling logic in the route loader.
  */
 export function ErrorListFromInstantiation({ error }: { error: unknown }) {
   const selectedParty = useSelectedParty();
+  const closedReason = useInstantiationClosedReason();
 
-  if (isAxiosError(error) && error.response?.status === HttpStatusCodes.Forbidden) {
+  if (isInstantiationClosedError(error)) {
+    return <ErrorListForClosedInstantiation reason={closedReason ?? { reason: 'closed' }} />;
+  }
+
+  if (isHttpError(error) && error.response?.status === HttpStatusCodes.Forbidden) {
     if (isInstantiationValidationResult(error.response.data)) {
       return (
         <ErrorReportListItem>
@@ -145,8 +162,8 @@ export function ErrorListFromInstantiation({ error }: { error: unknown }) {
 function ErrorWithLink({ error }: { error: NodeRefValidation }) {
   const navigateToComponent = useNavigateToComponent();
 
-  function handleErrorClick(ev: React.KeyboardEvent | React.MouseEvent) {
-    if (ev.type === 'keydown' && (ev as React.KeyboardEvent).key !== 'Enter') {
+  function handleErrorClick(ev: KeyboardEvent | MouseEvent) {
+    if (ev.type === 'keydown' && (ev as KeyboardEvent).key !== 'Enter') {
       return;
     }
     ev.preventDefault();
@@ -162,9 +179,10 @@ function ErrorWithLink({ error }: { error: NodeRefValidation }) {
         onKeyDown={handleErrorClick}
         data-target-node={error.nodeId}
       >
-        <DataModelLocationProviderFromNode nodeId={error.nodeId}>
+        <ValidationDataModelLocation validation={error}>
           <LangReference reference={error.message} />
-        </DataModelLocationProviderFromNode>
+          <SubmitAgainMark validation={error} />
+        </ValidationDataModelLocation>
       </button>
     </ErrorReportListItem>
   );

@@ -47,6 +47,21 @@ func TestReset_RemovesPersistedDataWhenAlreadyStopped(t *testing.T) {
 	assertNotExists(t, workflowEngineDataDir)
 }
 
+func TestReset_ForgetsTheRecordedPort(t *testing.T) {
+	cfg := &config.Config{DataDir: t.TempDir(), Images: testResetImages()}
+	if err := WriteState(cfg, State{PublicPort: 8100}); err != nil {
+		t.Fatalf("WriteState() error = %v", err)
+	}
+
+	env := NewEnv(cfg, ui.NewOutput(io.Discard, io.Discard, false), containermock.New())
+	if err := env.Reset(context.Background()); err != nil {
+		t.Fatalf("Reset() error = %v", err)
+	}
+	if state, found, err := ReadState(cfg); err != nil || found {
+		t.Fatalf("ReadState() = %+v, %t, %v, want no record", state, found, err)
+	}
+}
+
 func TestReset_StopsManagedResourcesBeforeRemovingPersistedData(t *testing.T) {
 	dataDir := t.TempDir()
 	localtestDataDir := filepath.Join(dataDir, "AltinnPlatformLocal")
@@ -170,6 +185,69 @@ func TestReset_RefusesLegacyLocaltest(t *testing.T) {
 	err := env.Reset(context.Background())
 	if !errors.Is(err, ErrLegacyLocaltestRunning) {
 		t.Fatalf("Reset() error = %v, want ErrLegacyLocaltestRunning", err)
+	}
+}
+
+// The helper that deletes the legacy workflow-engine database files mounts them as the localtest containers mount
+// theirs: relabelled where Podman enforces SELinux, so the helper may delete them, and as they are on Docker, which
+// is never asked about SELinux.
+func TestReset_CleanupHelperRelabelsItsMountUnderSELinux(t *testing.T) {
+	tests := []struct {
+		name     string
+		want     containertypes.SELinuxRelabel
+		platform containertypes.ContainerPlatform
+		selinux  bool
+	}{
+		{
+			name:     "podman with SELinux",
+			want:     containertypes.SELinuxRelabelShared,
+			platform: containertypes.PlatformPodman,
+			selinux:  true,
+		},
+		{
+			name:     "podman without SELinux",
+			want:     containertypes.SELinuxRelabelNone,
+			platform: containertypes.PlatformPodman,
+		},
+		{name: "docker", want: containertypes.SELinuxRelabelNone, platform: containertypes.PlatformDocker},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dataDir := t.TempDir()
+			createDir(t, components.WorkflowEngineDbDataPath(dataDir))
+
+			client := containermock.New()
+			client.ToolchainFunc = func() containertypes.ContainerToolchain {
+				return containertypes.ContainerToolchain{Platform: tt.platform}
+			}
+			client.DetailsFunc = func(context.Context) containertypes.RuntimeDetails {
+				if tt.platform != containertypes.PlatformPodman {
+					t.Errorf("Details() called on %s", tt.platform)
+				}
+				return containertypes.RuntimeDetails{SELinux: tt.selinux}
+			}
+			var cleanupMounts []containertypes.VolumeMount
+			client.CreateContainerFunc = func(_ context.Context, cfg containertypes.ContainerConfig) (string, error) {
+				cleanupMounts = cfg.Volumes
+				return "cleanup-helper", nil
+			}
+
+			env := NewEnv(
+				&config.Config{DataDir: dataDir, Images: testResetImages()},
+				ui.NewOutput(io.Discard, io.Discard, false),
+				client,
+			)
+			if err := env.Reset(t.Context()); err != nil {
+				t.Fatalf("Reset() error = %v", err)
+			}
+
+			if len(cleanupMounts) != 1 {
+				t.Fatalf("cleanup helper mounts = %+v, want one", cleanupMounts)
+			}
+			if got := cleanupMounts[0].SELinuxRelabel; got != tt.want {
+				t.Fatalf("cleanup helper mount relabel = %q, want %q", got, tt.want)
+			}
+		})
 	}
 }
 

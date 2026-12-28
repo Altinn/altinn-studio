@@ -1,21 +1,16 @@
-"""Agentic-loop graph node: builds the prompt and tool registry, runs the loop,
-bridges its events to the EventSink, and reflects the outcome onto AgentState.
-
-`state.allow_app_changes` gates the write tools, so a read-only run can still
-scan, read, load skills and fetch docs.
-"""
+"""The agentic loop step, which runs the loop and gives its events to the EventSink and its result to AgentState."""
 
 from __future__ import annotations
 
 import os
 import re
+import subprocess
 import time
 from typing import Any
 
 from agents.altinn.app_version import detect_app_version_profile
 from agents.core import (
     AssistantMessage,
-    CommitSessionBranchTool,
     DatamodelSyncTool,
     DiscardFileChangesTool,
     EditFileTool,
@@ -23,10 +18,12 @@ from agents.core import (
     LayoutPropsTool,
     LoopContext,
     LoopResult,
-    PreviewRenderCheckTool,
+    PolicySubjectsTool,
     ReadFileTool,
+    SaveChangesTool,
     ScanRepoTool,
     SessionContext,
+    Skill,
     SkillTool,
     TerminationReason,
     TextBlock,
@@ -42,12 +39,14 @@ from agents.core import (
     format_skill_listing,
     run_loop,
 )
-from agents.core.tools.commit_session_branch_tool import unverified_changed_files
 from agents.graph.state import AgentState
+from agents.services.designer import ChangeDelivery, ChangeDeliveryError, deliver_changes
 from agents.services.events import AgentEvent, permission_broker, sink
-from agents.services.llm.recent_turns import truncate_to_history_limit
+from agents.services.git import git_ops
+from shared.telemetry import ERROR_TYPE, error_type
 from shared.utils.langfuse_utils import get_current_trace_id
 from shared.utils.logging_utils import get_logger
+from shared.utils.recent_turns import HISTORY_MAX_TURNS, truncate_to_history_limit
 from shared.utils.spotlight import defang_delimiter
 
 log = get_logger(__name__)
@@ -59,13 +58,14 @@ _TOOL_STATUS_MESSAGES = {
     "write_file": "Skriver",
     "discard_file_changes": "Tilbakestiller",
     "verify_changes": "Validerer endringer",
-    "commit_session_branch": "Lagrer endringer",
+    "save_changes": "Lagrer endringer",
     "skill": "Henter kunnskap om",
     "web_fetch": "Leser dokumentasjon",
 }
 
 _ALTINN_TOOL_LABELS = {
     "altinn_layout_props": "Slår opp komponent",
+    "altinn_policy_subjects": "Slår opp tilgangspakker og roller",
     "altinn_datamodel_sync": "Synkroniserer datamodell",
 }
 
@@ -98,7 +98,7 @@ _TOOL_PENDING_MESSAGES = {
     "write_file": "Skriver fil",
     "discard_file_changes": "Tilbakestiller fil",
     "verify_changes": "Validerer endringer",
-    "commit_session_branch": "Lagrer endringer",
+    "save_changes": "Lagrer endringer",
     "skill": "Henter kunnskap",
     "web_fetch": "Leser dokumentasjon",
 }
@@ -119,7 +119,7 @@ def _status_for_tool_pending(name: str) -> str | None:
 _PHASE_READING = "reading"
 _PHASE_WRITING = "writing"
 _PHASE_VERIFYING = "verifying"
-_PHASE_COMMITTING = "committing"
+_PHASE_SAVING = "saving"
 _PHASE_THINKING = "thinking"
 
 _TOOL_PHASES: dict[str, str] = {
@@ -128,12 +128,13 @@ _TOOL_PHASES: dict[str, str] = {
     "skill": _PHASE_READING,
     "web_fetch": _PHASE_READING,
     "altinn_layout_props": _PHASE_READING,
+    "altinn_policy_subjects": _PHASE_READING,
     "edit_file": _PHASE_WRITING,
     "write_file": _PHASE_WRITING,
     "discard_file_changes": _PHASE_WRITING,
     "altinn_datamodel_sync": _PHASE_WRITING,
     "verify_changes": _PHASE_VERIFYING,
-    "commit_session_branch": _PHASE_COMMITTING,
+    "save_changes": _PHASE_SAVING,
 }
 
 
@@ -142,9 +143,6 @@ def _phase_for_tool(name: str) -> str:
 
 
 _DEFAULT_MAX_TURNS = int(os.getenv("AGENTIC_LOOP_MAX_TURNS", "40"))
-
-
-_HISTORY_MAX_MESSAGES = 12
 
 
 CURRENT_REQUEST_TAG = "current_request"
@@ -164,7 +162,7 @@ def _history_messages(state: AgentState) -> list:
     works whichever mode produced the earlier exchange.
     """
     messages: list = []
-    for entry in state.conversation_history[-_HISTORY_MAX_MESSAGES:]:
+    for entry in state.conversation_history[-HISTORY_MAX_TURNS:]:
         content = (entry.content or "").strip()
         if not content:
             continue
@@ -193,10 +191,7 @@ def _framed_turn(state: AgentState, message: str) -> tuple[str, list]:
 
 
 async def handle(state: AgentState) -> AgentState:
-    log.info("🤖 Agentic loop node executing")
-
     app_version_profile = detect_app_version_profile(state.repo_path)
-    log.info("App version for session %s: v%s", state.session_id, app_version_profile.major_version)
 
     session = SessionContext(
         session_id=state.session_id,
@@ -205,30 +200,27 @@ async def handle(state: AgentState) -> AgentState:
         allow_app_changes=state.allow_app_changes,
         form_spec_summary=state.form_spec.to_summary() if state.form_spec else None,
         developer=state.developer,
-        org=state.org,
+        org=state.repo_owner,
+        app=state.app_name,
         app_version_profile=app_version_profile,
     )
     skills = discover_skills()
     system_prompt = build_system_prompt(session, skill_listing=format_skill_listing(skills))
 
     registry = _build_registry(skills)
-    log.info(
-        "🧰 Loop registry has %d tools: %s",
-        len(registry),
-        ", ".join(registry.names()),
-    )
 
     ctx = LoopContext(
         session_id=state.session_id,
         repo_path=state.repo_path,
         allow_app_changes=state.allow_app_changes,
         developer=state.developer,
-        org=state.org,
+        repo_owner=state.repo_owner,
         designer_api_key=state.designer_api_key,
         permission_requester=(
             None if state.allow_app_changes else lambda action: permission_broker.request(state.session_id, action)
         ),
         app_version_profile=app_version_profile,
+        start_commit=state.start_commit,
     )
     ctx.extras["app_name"] = state.app_name
 
@@ -250,173 +242,108 @@ async def handle(state: AgentState) -> AgentState:
     )
 
     _apply_result_to_state(state, result, ctx)
-    if state.allow_app_changes:
-        await _maybe_auto_commit(state, result, ctx)
-        result = await _repair_render_failures(
-            state,
-            result,
-            ctx,
-            registry=registry,
-            adapter=adapter,
-            system_prompt=system_prompt,
-            on_event=on_event,
-        )
+    _record_response(state, result, ctx)
     if result.reason is TerminationReason.CANCELLED:
         return state
-    _emit_workflow_completion(state, result, ctx)
+    unsaved_files = _unsaved_files(ctx)
+    _fail_if_unsaved(state, unsaved_files)
+    await _emit_workflow_completion(state, result, ctx, unsaved_files=unsaved_files)
     return state
 
 
-MAX_RENDER_REPAIR_ROUNDS = 1
+def _record_response(state: AgentState, result: LoopResult, ctx: LoopContext) -> None:
+    """Record the response for the trace output."""
+    state.assistant_response = {"text": result.final_text, "sources": ctx.extras.get("sources", [])}
 
 
-async def _repair_render_failures(
-    state: AgentState,
-    result: LoopResult,
-    ctx: LoopContext,
-    *,
-    registry,
-    adapter,
-    system_prompt: str,
-    on_event,
-) -> LoopResult:
-    """Render-check the committed app and send failures back to the model.
-
-    The prompt asks the model to run the check, but a skipped one looks exactly
-    like a clean one. Bounded by MAX_RENDER_REPAIR_ROUNDS.
-    """
-    if result.reason is TerminationReason.CANCELLED:
-        return result
-    if not ctx.extras.get("session_committed"):
-        return result
-
-    check = PreviewRenderCheckTool()
-    args = check.input_schema.model_validate({})
-    uncommitted_repair = False
-    for attempt in range(MAX_RENDER_REPAIR_ROUNDS + 1):
-        try:
-            outcome = await check.run(args, ctx)
-        except Exception:
-            log.exception("Render check raised for session %s", state.session_id)
-            return result
-        if outcome.metadata.get("unavailable") or not outcome.is_error:
-            return result
-        if sink.is_cancelled(state.session_id):
-            return result
-        if attempt == MAX_RENDER_REPAIR_ROUNDS:
-            log.warning(
-                "Render check still failing for session %s after %s repair round(s)",
-                state.session_id,
-                MAX_RENDER_REPAIR_ROUNDS,
-            )
-            state.tests_passed = False
-            state.verify_notes = [f"A page still fails to render after {MAX_RENDER_REPAIR_ROUNDS} repair round(s)."]
-            if uncommitted_repair:
-                state.verify_notes.append(
-                    "A repair round was never committed, so the last check ran against the previous commit."
-                )
-            return result
-
-        log.info("Render check failed for session %s; asking the model to fix", state.session_id)
-        ctx.extras["session_committed"] = False
-        repair_message, history = _framed_turn(state, outcome.content)
-        result = await run_loop(
-            user_message=repair_message,
-            system_prompt=system_prompt,
-            registry=registry,
-            adapter=adapter,
-            ctx=ctx,
-            max_turns=_DEFAULT_MAX_TURNS,
-            is_cancelled=lambda: sink.is_cancelled(state.session_id),
-            on_event=on_event,
-            history=history,
-        )
-        _apply_result_to_state(state, result, ctx)
-        if result.reason is TerminationReason.CANCELLED:
-            return result
-        await _maybe_auto_commit(state, result, ctx)
-        if not ctx.extras.get("session_committed"):
-            uncommitted_repair = True
-            log.warning(
-                "Repair round %d for session %s produced no commit; the next render check sees the previous commit",
-                attempt + 1,
-                state.session_id,
-            )
-    return result
+def _fail_if_unsaved(state: AgentState, unsaved_files: list[str]) -> None:
+    """Make the run fail if edits are not saved, and name the files in the notes, also of a run that already failed."""
+    # The model can say that the task is complete when the edits are not saved.
+    if unsaved_files:
+        _fail(state, f"The assistant did not save its edits to these files: {', '.join(unsaved_files)}")
 
 
-async def _maybe_auto_commit(
-    state: AgentState,
-    result: LoopResult,
-    ctx: LoopContext,
-) -> None:
-    """Commit uncommitted changes left behind by a max_turns or stuck exit, so
-    partial progress is inspectable instead of stranded in the container.
+def _fail(state: AgentState, note: str) -> None:
+    """Make the run fail, and add the note to the notes of a run that already failed."""
+    if state.tests_passed:
+        state.tests_passed = False
+        state.verify_notes = [note]
+    else:
+        state.verify_notes = [*state.verify_notes, note]
 
-    Skipped when the model already committed, nothing changed, or the run was
-    cancelled.
-    """
-    if result.reason is TerminationReason.CANCELLED:
-        return
-    if ctx.extras.get("session_committed"):
-        return
-    if not state.changed_files:
-        return
 
-    if not await _verified_for_auto_commit(state, ctx):
-        return
-
-    commit_tool = CommitSessionBranchTool()
-    msg = _auto_commit_message(state, result)
-    args = commit_tool.input_schema.model_validate({"message": msg})
+def _unsaved_files(ctx: LoopContext) -> list[str]:
+    """Return the files that the assistant edited but did not save."""
     try:
-        outcome = await commit_tool.run(args, ctx)
-    except Exception:
-        log.exception("Auto-commit raised for session %s", state.session_id)
-        return
-    if outcome.is_error:
+        return git_ops.uncommitted_files(ctx.repo_path)
+    except (OSError, subprocess.SubprocessError) as exc:
         log.warning(
-            "Auto-commit declined for session %s: %s",
-            state.session_id,
-            outcome.content,
+            "Git could not read the working copy, so the tools' list of edits is used",
+            extra={ERROR_TYPE: error_type(exc)},
         )
-        return
-    log.info(
-        "Auto-committed partial work for session %s (reason=%s)",
-        state.session_id,
-        result.reason.value,
-    )
+        return sorted(ctx.extras.get("changed_files") or set())
 
 
-async def _verified_for_auto_commit(state: AgentState, ctx: LoopContext) -> bool:
-    """Run the verification the model skipped, so its ceremony does not strand work."""
-    if not unverified_changed_files(ctx):
-        return True
-    verify_tool = VerifyChangesTool()
+def _change_set(ctx: LoopContext) -> list[git_ops.FileChange]:
+    """Return the saved changes for Designer, or an empty list if git cannot read the working copy."""
+    if not ctx.start_commit:
+        return []
     try:
-        checked = await verify_tool.run(verify_tool.input_schema.model_validate({}), ctx)
-    except Exception:
-        log.exception("Auto-verify raised for session %s", state.session_id)
-        return False
-    if checked.is_error:
-        log.warning(
-            "Auto-commit skipped for session %s, the changes do not verify: %s",
-            state.session_id,
-            checked.content,
+        return git_ops.change_set(ctx.repo_path, ctx.start_commit)
+    except OSError, subprocess.SubprocessError:
+        log.exception("Cannot read the saved changes of session %s", ctx.session_id)
+        return []
+
+
+_DELIVERY_FAILED = "Noe gikk galt, og endringene ble ikke lagt inn i appen. Spør meg igjen, så gjør jeg dem på nytt."
+
+
+async def _deliver_change_set(state: AgentState, change_set: list[git_ops.FileChange]) -> ChangeDelivery | None:
+    """Send the saved changes to Designer, and return what it did with them, or None if it did not get them."""
+    if not change_set:
+        return ChangeDelivery(files_changed=[])
+    if state.experiment is not None:
+        sink.record_change_set(state.session_id, change_set)
+        return ChangeDelivery(files_changed=[change["path"] for change in change_set])
+    if not state.designer_api_key or not state.branch:
+        _fail_delivery(state, "The run has no API key or branch for Designer.")
+        return None
+    try:
+        return await deliver_changes(
+            org=state.repo_owner,
+            app=state.app_name,
+            thread_id=state.session_id,
+            branch=state.branch,
+            changes=change_set,
+            api_key=state.designer_api_key,
         )
-        return False
-    return True
+    except ChangeDeliveryError as exc:
+        _fail_delivery(state, str(exc))
+        return None
 
 
-def _auto_commit_message(state: AgentState, result: LoopResult) -> str:
-    goal = (state.user_goal or "").strip().splitlines()[0][:60] if state.user_goal else "agent changes"
-    prefix = {
-        TerminationReason.COMPLETED: "feat",
-        TerminationReason.MAX_TURNS: "wip",
-        TerminationReason.STUCK: "wip",
-        TerminationReason.ERROR: "wip",
-    }.get(result.reason, "wip")
-    return f"{prefix}: {goal}"
+def _fail_delivery(state: AgentState, reason: str) -> None:
+    """Make the run fail, so that the trace shows that the app did not get the saved changes."""
+    log.error("Designer did not get the changes of session %s: %s", state.session_id, reason)
+    _fail(state, f"Designer did not get the saved changes: {reason}")
+
+
+def _delivery_sentence(delivery: ChangeDelivery | None, *, finished: bool) -> str | None:
+    """Return the sentence that tells the user if the app got the saved changes, or None if there are none."""
+    if delivery is None:
+        return _DELIVERY_FAILED
+    if delivery.branch_changed:
+        return "Jeg la ikke inn endringene i appen, fordi du byttet gren mens jeg jobbet."
+    if delivery.conflicts:
+        files = _norwegian_list([f"`{path}`" for path in delivery.conflicts])
+        return (
+            f"Jeg la ikke inn endringene i appen, fordi du endret {files} mens jeg jobbet. "
+            "Be meg om endringene igjen hvis du fortsatt vil ha dem."
+        )
+    if delivery.files_changed:
+        changes = "Endringene" if finished else "Endringene jeg rakk å gjøre,"
+        return f"{changes} er lagt inn i appen. Du kan se over dem og dele dem når du vil."
+    return None
 
 
 def _augment_goal_for_missing_spec(state: AgentState) -> str:
@@ -426,11 +353,6 @@ def _augment_goal_for_missing_spec(state: AgentState) -> str:
     goal = state.user_goal or ""
     if state.form_spec is not None or not state.attachments:
         return goal
-    log.warning(
-        "Loop starting without a form_spec despite %d attachment(s); "
-        "asking the model to stop and request the field list.",
-        len(state.attachments),
-    )
     notice = (
         "⚠️ Spec extraction did not produce a form spec for the attached "
         "file(s).  You do NOT have the field list.  Do not invent fields "
@@ -441,15 +363,15 @@ def _augment_goal_for_missing_spec(state: AgentState) -> str:
     return f"{notice}\n\n---\n\n{goal}"
 
 
-def _build_registry(skills: list | None = None) -> ToolRegistry:
+def _build_registry(skills: list[Skill]) -> ToolRegistry:
     """Register every tool available in workflow mode, all in-process."""
     registry = ToolRegistry()
-    for tool in _internal_tools(skills or []):
+    for tool in _internal_tools(skills):
         registry.register(tool)
     return registry
 
 
-def _internal_tools(skills: list) -> list[Tool]:
+def _internal_tools(skills: list[Skill]) -> list[Tool]:
     return [
         ScanRepoTool(),
         ReadFileTool(),
@@ -457,10 +379,10 @@ def _internal_tools(skills: list) -> list[Tool]:
         WriteFileTool(),
         DiscardFileChangesTool(),
         VerifyChangesTool(),
-        CommitSessionBranchTool(),
-        PreviewRenderCheckTool(),
+        SaveChangesTool(),
         SkillTool(skills),
         LayoutPropsTool(),
+        PolicySubjectsTool(),
         DatamodelSyncTool(),
         WebFetchTool(),
     ]
@@ -569,18 +491,6 @@ def _make_event_bridge(session_id: str) -> EventCallback:
             delta_state["pending_text"] = ""
         elif event == "terminated":
             _flush_pending_delta()
-            log.info(
-                "🛑 Loop terminated for session %s: reason=%s",
-                session_id,
-                payload.get("reason"),
-            )
-        elif event == "compacted":
-            log.info(
-                "📦 Loop compacted history for session %s: %d → %d",
-                session_id,
-                payload.get("from", 0),
-                payload.get("to", 0),
-            )
 
     return on_event
 
@@ -590,37 +500,39 @@ def _turn_carried_attachment_content(state: AgentState) -> bool:
     return bool(state.attachments) or state.form_spec is not None
 
 
-def _emit_workflow_completion(state: AgentState, result: LoopResult, ctx: LoopContext) -> None:
-    """Emit the final `assistant_message` and `done` the frontend needs to close
-    out a session; without both it renders empty bubbles and never runs its
-    post-workflow logic, such as checking out the session branch.
-    """
-    summary, security_notice = _extract_security_notice(_final_summary_text(result))
+async def _emit_workflow_completion(
+    state: AgentState,
+    result: LoopResult,
+    ctx: LoopContext,
+    *,
+    unsaved_files: list[str],
+) -> None:
+    """Send the change set to Designer, then the final `assistant_message` and `done`."""
+    delivery = await _deliver_change_set(state, _change_set(ctx))
+    completed = result.reason is TerminationReason.COMPLETED
+    changes = _changes_sentence(unsaved_files, delivery, finished=completed)
+    summary, security_notice = _extract_security_notice(
+        _final_summary_text(result, changes=changes or "Jeg gjorde ingen endringer.")
+    )
+    if completed and changes:
+        # Only git and Designer know which changes the app got: Designer gets
+        # them after the model writes its text, and the model can end without
+        # saving its edits.
+        summary = f"{summary}\n\n{changes}"
     message_data = {
         "author": "assistant",
         "content": summary,
-        "filesChanged": state.changed_files,
-        "sources": ctx.extras.get("sources", []),
+        "filesChanged": delivery.files_changed if delivery else [],
+        "sources": _sources_the_user_can_open(ctx),
     }
     if security_notice:
-        log.warning(
-            "Prompt injection reported by the model for session %s: %s",
-            state.session_id,
-            security_notice,
-        )
+        log.warning("The model reported an instruction in content the user supplied")
         # The alert tells the user a document they uploaded carried the
         # instruction, so it must not fire when there was no document.
         if _turn_carried_attachment_content(state):
             # Only the flag crosses into Designer; attacker-influenced prose is
             # never rendered to the user.
             message_data["attachmentInstructionFlagged"] = True
-        else:
-            log.warning(
-                "Ignoring the report for session %s: the turn had no attachment content",
-                state.session_id,
-            )
-    if not state.allow_app_changes:
-        message_data["no_branch_operations"] = True
     trace_id = state.trace_id or get_current_trace_id()
     if trace_id:
         message_data["traceId"] = trace_id
@@ -637,7 +549,7 @@ def _emit_workflow_completion(state: AgentState, result: LoopResult, ctx: LoopCo
         history_text = f"{summary}\n\n[{SECURITY_NOTICE_HISTORY_MARKER}]" if security_notice else summary
         sink.add_to_conversation_history(state.session_id, "assistant", history_text)
     except Exception:
-        log.exception("Failed to store assistant message in conversation history")
+        log.warning("Could not store the message in conversation history", exc_info=True)
 
     sink.send(
         AgentEvent(
@@ -678,6 +590,11 @@ def _extract_security_notice(text: str) -> tuple[str, str | None]:
     return cleaned.strip(), notice or None
 
 
+def _sources_the_user_can_open(ctx: LoopContext) -> list[dict]:
+    """The sources for the chat. A skill is the assistant's own text, so only the trace lists it."""
+    return [source for source in ctx.extras.get("sources", []) if source.get("kind") != "skill"]
+
+
 def _strip_sources_line(text: str) -> str:
     """Drop a trailing `SOURCES:` line: sources are attached structurally from the
     tool trace, so the model's text version would render as raw chat text.
@@ -685,7 +602,25 @@ def _strip_sources_line(text: str) -> str:
     return _SOURCES_LINE_RE.sub("", text)
 
 
-def _final_summary_text(result: LoopResult) -> str:
+def _changes_sentence(unsaved_files: list[str], delivery: ChangeDelivery | None, *, finished: bool) -> str | None:
+    """Return the sentences that tell the user which changes the app got, or None if the turn changed nothing."""
+    sentences = []
+    if unsaved_files:
+        files = _norwegian_list([f"`{path}`" for path in unsaved_files])
+        sentences.append(f"Endringene i {files} er ikke lagret.")
+    delivered = _delivery_sentence(delivery, finished=finished and not unsaved_files)
+    if delivered:
+        sentences.append(delivered)
+    return " ".join(sentences) or None
+
+
+def _norwegian_list(items: list[str]) -> str:
+    if len(items) < 2:
+        return "".join(items)
+    return f"{', '.join(items[:-1])} og {items[-1]}"
+
+
+def _final_summary_text(result: LoopResult, *, changes: str) -> str:
     """User-facing summary chosen by termination reason.
 
     Only COMPLETED has the model's own final text; the others bailed mid-flight
@@ -696,26 +631,22 @@ def _final_summary_text(result: LoopResult) -> str:
     if result.reason is TerminationReason.MAX_TURNS:
         return (
             f"Jeg fikk ikke fullført oppgaven innenfor {result.turns} steg.  "
-            "Eventuelle endringer som ble gjort, er commitet til sesjons-grenen.  "
+            f"{changes}  "
             "Prøv å bryte ned forespørselen i mindre deler — for eksempel én "
             "endring av gangen — eller del mer kontekst om hva som skal endres."
         )
     if result.reason is TerminationReason.STUCK:
         return (
-            "Jeg sto fast og gjorde det samme om og om igjen.  Eventuelle "
-            "endringer som ble gjort er commitet til sesjons-grenen.  "
+            "Jeg sto fast og gjorde det samme om og om igjen.  "
+            f"{changes}  "
             "Prøv å formulere forespørselen tydeligere, eller del den opp i "
             "mindre konkrete steg."
         )
     if result.reason is TerminationReason.CANCELLED:
         return "Forespørselen ble avbrutt."
     if result.reason is TerminationReason.ERROR:
-        # The provider's own text names keys, endpoints and regions: log it, don't ship it.
-        log.error("Loop failed: %s", result.error or "unknown")
-        return (
-            "Noe gikk galt hos meg underveis, så jeg stoppet.  Eventuelle endringer "
-            "som ble gjort er commitet til sesjons-grenen.  Prøv igjen om litt."
-        )
+        # The provider's own text names keys, endpoints and regions: don't ship it.
+        return f"Noe gikk galt hos meg underveis, så jeg stoppet.  {changes}  Prøv igjen om litt."
     return "Ferdig."
 
 
@@ -730,13 +661,6 @@ def _apply_result_to_state(
 
     changed = ctx.extras.get("changed_files") or set()
     state.changed_files = sorted(changed)
-
-    if result.final_text:
-        state.assistant_response = {
-            "text": result.final_text,
-            "sources": ctx.extras.get("sources", []),
-            "commit": ctx.extras.get("commit"),
-        }
 
     if result.reason is TerminationReason.COMPLETED:
         state.tests_passed = True

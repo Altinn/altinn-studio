@@ -1,7 +1,7 @@
 ﻿{
   Activities: [
     {
-      Name: AccessManagementClient.Revoke,
+      Name: access_management.revoke,
       IdFormat: W3C,
       HasParent: false
     }

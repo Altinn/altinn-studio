@@ -8,7 +8,7 @@ using Altinn.App.Api.Infrastructure.Authentication;
 using Altinn.App.Api.Infrastructure.Filters;
 using Altinn.App.Api.Infrastructure.Health;
 using Altinn.App.Api.Infrastructure.Middleware;
-using Altinn.App.Api.Infrastructure.Telemetry;
+using Altinn.App.Api.Infrastructure.RateLimiting;
 using Altinn.App.Core.Constants;
 using Altinn.App.Core.Extensions;
 using Altinn.App.Core.Features;
@@ -16,24 +16,21 @@ using Altinn.App.Core.Features.Bootstrap;
 using Altinn.App.Core.Features.Correspondence.Extensions;
 using Altinn.App.Core.Features.Maskinporten.Extensions;
 using Altinn.App.Core.Internal.App;
+using Altinn.App.Core.Internal.Runtime;
+using Altinn.App.Core.Models;
 using Altinn.Common.PEP.Authorization;
 using Altinn.Common.PEP.Clients;
 using Altinn.Studio.Common;
-using AltinnCore.Authentication.JwtCookie;
-using Azure.Monitor.OpenTelemetry.Exporter;
-using Microsoft.ApplicationInsights.Extensibility;
+using Altinn.Studio.Common.Telemetry;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Options;
+using Microsoft.IdentityModel.Protocols;
+using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Microsoft.IdentityModel.Tokens;
 using OpenTelemetry;
-using OpenTelemetry.Context.Propagation;
 using OpenTelemetry.Logs;
-using OpenTelemetry.Metrics;
-using OpenTelemetry.Resources;
-using OpenTelemetry.Trace;
 using Swashbuckle.AspNetCore.SwaggerUI;
 
 namespace Altinn.App.Api.Extensions;
@@ -57,9 +54,16 @@ public static class ServiceCollectionExtensions
         });
 
         services.AddScopeAuthorization();
+        services.AddRateLimiter(options =>
+            options.AddPolicy<string, PdfPreviewRateLimiterPolicy>(PdfPreviewRateLimiterPolicy.Name)
+        );
 
         mvcBuilder
             .AddApplicationPart(typeof(InstancesController).Assembly)
+            // First, so a provider the app has already added can still leave out a controller.
+            .ConfigureApplicationPartManager(parts =>
+                parts.FeatureProviders.Insert(0, new InternalControllerFeatureProvider())
+            )
             .AddXmlSerializerFormatters()
             .AddJsonOptions(
                 JsonSettingNames.AltinnApi,
@@ -87,24 +91,24 @@ public static class ServiceCollectionExtensions
         IWebHostEnvironment env
     )
     {
+        // The app's configuration, whichever of this and ConfigureAppWebHost the app calls first, since the services
+        // below read it when they are registered, such as whether to export telemetry. The configuration manager of the
+        // app's WebApplicationBuilder takes sources at once.
+        if (config is IConfigurationBuilder configBuilder)
+        {
+            AppConfiguration.Add(configBuilder, env);
+        }
+        services.AddHostedService<AppConfigurationCheck>();
+        services.AddHostedService<RuntimeConfigurationCheck>();
+
         services.AddMemoryCache();
-        services.AddHealthChecks().AddCheck<HealthCheck>("default_health_check");
+        HealthPaths.Add(services);
 
         services.AddPlatformServices(config, env);
         services.AddAppServices(config, env);
         services.ConfigureDataProtection();
 
-        var useOpenTelemetrySetting = config.GetValue<bool?>("AppSettings:UseOpenTelemetry");
-
-        // Use Application Insights as default, opt in to use Open Telemetry
-        if (useOpenTelemetrySetting is true)
-        {
-            AddOpenTelemetry(services, config, env);
-        }
-        else
-        {
-            AddApplicationInsights(services, config, env);
-        }
+        AddOpenTelemetry(services, config, env);
 
         services.AddMaskinportenClient();
         services.AddCorrespondenceClient();
@@ -142,208 +146,113 @@ public static class ServiceCollectionExtensions
     }
 
     /// <summary>
-    /// Adds Application Insights to the service collection.
+    /// <para>Sets up OpenTelemetry, the only way an app exports telemetry: traces, metrics and logs over OTLP, with the
+    /// setup every Studio service shares.</para>
+    /// <para>The deployment configures the exporter with the standard <c>OTEL_*</c> variables, which the libraries
+    /// never set: the endpoint, the protocol, <c>OTEL_METRIC_EXPORT_INTERVAL</c> and <c>OTEL_RESOURCE_ATTRIBUTES</c>.
+    /// The runtime sets them for a deployed app, and studioctl for a local run. Without
+    /// <c>OTEL_EXPORTER_OTLP_ENDPOINT</c>, or in a test, the app exports nothing. Whatever the configuration says, the
+    /// SDK keeps every trace that starts in the app or comes from a caller, but not the spans under a local span that
+    /// isn't recorded, such as a health check's. It exports logs from the levels the app's logging configuration lets
+    /// through; the collectors sample and filter.</para>
+    /// <para>An app can send its telemetry to an OTLP destination of its own as well, with a named exporter, such as
+    /// <c>services.ConfigureOpenTelemetryTracerProvider(b =&gt; b.AddOtlpExporter("my-backend", options =&gt; …))</c>.
+    /// </para>
     /// </summary>
-    /// <param name="services">Services</param>
-    /// <param name="config">Config</param>
-    /// <param name="env">Environment</param>
-    internal static void AddApplicationInsights(
-        IServiceCollection services,
-        IConfiguration config,
-        IWebHostEnvironment env
-    )
-    {
-        var (applicationInsightsKey, applicationInsightsConnectionString) = GetAppInsightsConfig(config, env);
-
-        if (!string.IsNullOrEmpty(applicationInsightsKey) || !string.IsNullOrEmpty(applicationInsightsConnectionString))
-        {
-            services.AddApplicationInsightsTelemetry(
-                (options) =>
-                {
-                    if (string.IsNullOrEmpty(applicationInsightsConnectionString))
-                    {
-#pragma warning disable CS0618 // Type or member is obsolete
-                        // Set instrumentationKey for compatibility if connectionString does not exist.
-                        options.InstrumentationKey = applicationInsightsKey;
-#pragma warning restore CS0618 // Type or member is obsolete
-                    }
-                    else
-                    {
-                        options.ConnectionString = applicationInsightsConnectionString;
-                    }
-                }
-            );
-            services.AddApplicationInsightsTelemetryProcessor<IdentityTelemetryFilter>();
-            services.AddApplicationInsightsTelemetryProcessor<HealthTelemetryFilter>();
-            services.AddSingleton<ITelemetryInitializer, CustomTelemetryInitializer>();
-        }
-    }
-
     private static void AddOpenTelemetry(IServiceCollection services, IConfiguration config, IWebHostEnvironment env)
     {
-        var appId = StartupHelper.GetApplicationId(env.ContentRootPath).Split("/")[1];
-        var appVersion = config.GetSection("AppSettings").GetValue<string>("AppVersion");
+        var appIdParts = StartupHelper.GetApplicationId(env.ContentRootPath).Split("/");
+        var org = appIdParts[0];
+        var appId = appIdParts[1];
         var isTest = config.GetSection("GeneralSettings").GetValue<bool>("IsTest");
-        if (string.IsNullOrWhiteSpace(appVersion))
-        {
-            appVersion = "Local";
-        }
-        services.AddHostedService<TelemetryInitialization>();
-        services.AddSingleton<Telemetry>();
+
+        services.AddSingleton(sp => new Telemetry(
+            sp.GetRequiredService<AppIdentifier>(),
+            sp.GetRequiredService<ILoggerFactory>()
+        ));
+        services.PostConfigure<LoggerFilterOptions>(ConfigureDiagnosticLogLevels);
 
         ConfigureRootRequestPropagation(services);
 
-        var appInsightsConnectionString = GetAppInsightsConnectionStringForOtel(config, env);
-        var useOpenTelemetryCollector = config.GetValue<bool?>("AppSettings:UseOpenTelemetryCollector");
-        var useAzureMonitor =
-            useOpenTelemetryCollector is not true && !string.IsNullOrWhiteSpace(appInsightsConnectionString);
-        if (!isTest && useAzureMonitor)
-        {
-            // Defaults must run before both SDK configuration and service-owner Configure/PostConfigure callbacks,
-            // including callbacks registered before AddAltinnAppServices.
-            services.Insert(
-                0,
-                ServiceDescriptor.Singleton<IConfigureOptions<AzureMonitorExporterOptions>>(
-                    new ConfigureOptions<AzureMonitorExporterOptions>(options =>
-                    {
-                        // Preserve the original v8 policy: collect every trace and retain logs independently
-                        // of trace sampling. New Azure SDK defaults must not silently reduce telemetry.
-                        options.SamplingRatio = 1.0F;
-                        options.TracesPerSecond = null;
-                        options.EnableTraceBasedLogsSampler = false;
-                    })
-                )
-            );
-        }
-
-        services
-            .AddOpenTelemetry()
-            .ConfigureResource(r =>
-                r.AddService(serviceName: appId, serviceVersion: appVersion, serviceInstanceId: Environment.MachineName)
-            )
-            .WithTracing(builder =>
+        services.AddAltinnStudioOpenTelemetry(
+            config,
+            new AltinnStudioOpenTelemetryOptions
             {
-                builder = builder
-                    .AddSource(appId)
-                    .AddHttpClientInstrumentation(opts =>
-                    {
-                        opts.RecordException = true;
-                    })
-                    .AddAspNetCoreInstrumentation(opts =>
-                    {
-                        opts.RecordException = true;
-                        opts.Filter = httpContext => !httpContext.Request.Path.StartsWithSegments("/health");
-                    });
-
-                if (isTest)
-                    return;
-
-                if (useAzureMonitor)
+                // The runtime's collectors keep an app's metrics only from the libraries' meter, which is why the
+                // process start time is on it too.
+                InstrumentationName = Telemetry.LibraryInstrumentationName,
+                InstrumentationVersion = Core.Internal.LibraryVersion.Package,
+                // The app's own spans and metrics, from Telemetry.ActivitySource and Telemetry.Meter.
+                AdditionalSources = [appId],
+                AdditionalMeters = [appId],
+                // The app's name without the org, as v8's Application Insights role name was, so that cloud_RoleName
+                // and every query on it stay the same. No service.namespace: Application Insights would then name the
+                // role "<namespace>.<name>". The app's version comes only from the deployment.
+                DefaultServiceName = appId,
+                DefaultResourceAttributes = new Dictionary<string, object>
                 {
-                    builder = builder.AddAzureMonitorTraceExporter();
-                }
-                else
+                    [Core.Features.Telemetry.InternalLabels.ServiceOwner] = org,
+                    [Core.Features.Telemetry.InternalLabels.App] = appId,
+                },
+                // Only the libraries know their own version for certain.
+                BuildResourceAttributes = new Dictionary<string, object>
                 {
-                    builder = builder.AddOtlpExporter();
-                }
-            })
-            .WithMetrics(builder =>
-            {
-                builder = builder
-                    .AddMeter(appId)
-                    .AddRuntimeInstrumentation()
-                    .AddHttpClientInstrumentation()
-                    .AddAspNetCoreInstrumentation();
+                    [Core.Features.Telemetry.InternalLabels.AppLibVersion] = Core.Internal.LibraryVersion.Package,
+                },
+                Export = !isTest,
+                LogExport = LogExport.AsConfigured,
+                // Counts the app's outbound HTTP calls on the request span's summary.
+                SpanProcessors = [new HttpRequestCounter()],
+            }
+        );
 
-                if (isTest)
-                    return;
-
-                if (useAzureMonitor)
-                {
-                    builder = builder.AddAzureMonitorMetricExporter();
-                }
-                else
-                {
-                    builder = builder.AddOtlpExporter();
-                }
-            });
-
+        // ASP.NET Core's own records, one for each step of every request and probe, repeat what the request's span
+        // says, and their messages carry the query string, which telemetry never does. The console still gets them.
         services.AddLogging(logging =>
+            logging.AddFilter<OpenTelemetryLoggerProvider>("Microsoft.AspNetCore", LogLevel.Warning)
+        );
+    }
+
+    private sealed class HttpRequestCounter : BaseProcessor<Activity>
+    {
+        public override void OnStart(Activity activity)
         {
-            logging.AddOpenTelemetry(options =>
-            {
-                options.IncludeFormattedMessage = true;
-
-                if (isTest)
-                    return;
-
-                if (!useAzureMonitor)
-                {
-                    options.AddOtlpExporter();
-                }
-            });
-        });
-
-        if (!isTest && useAzureMonitor)
-        {
-            // The LoggerProviderBuilder overload consumes DI options, unlike the logger-options overload.
-            services.ConfigureOpenTelemetryLoggerProvider(builder => builder.AddAzureMonitorLogExporter());
-            // AddAzureMonitorTraceExporter above registers the SDK configurator, which reads the AzureMonitorExporter
-            // section and APPLICATIONINSIGHTS_CONNECTION_STRING. Setting the platform connection string after it keeps
-            // those settings from overriding it; owner Configure after AddAltinnAppServices and PostConfigure still win.
-            services.Configure<AzureMonitorExporterOptions>(options =>
-                options.ConnectionString = appInsightsConnectionString
-            );
+            if (activity.Kind == ActivityKind.Client && activity.Source.Name == "System.Net.Http")
+                RequestSpanSummary.Current?.RecordHttpRequest();
         }
     }
 
-    private sealed class TelemetryInitialization(
-        ILogger<TelemetryInitialization> logger,
-        Telemetry telemetry,
-        MeterProvider meterProvider
-    ) : IHostedService
+    private static void ConfigureDiagnosticLogLevels(LoggerFilterOptions options)
     {
-        public async Task StartAsync(CancellationToken cancellationToken)
+        var rules = options.Rules;
+        rules.Insert(0, new LoggerFilterRule(null, Telemetry.DiagnosticsCategory, LogLevel.Warning, null));
+
+        // .NET prefers any provider rule over a general category rule. Mirror the diagnostics rules for OTLP
+        // so a provider's default level can neither opt in all categories nor suppress a selected one.
+        // Keep explicit OpenTelemetry category rules last so they win ties.
+        var index = 0;
+        foreach (var rule in rules.ToArray())
         {
-            // This codepath for initialization is here only because it makes it a lot easier to
-            // query the metrics from Prometheus using 'increase' without the appearance of a "missed" sample.
-            // 'increase' in Prometheus will not interpret 'none' -> 1 as a delta/increase,
-            // so when querying the increase within a range, there may be 1 less sample than expected.
-            // So here we let the metrics be initialized to 0,
-            // and then run collection/flush on the OTel MeterProvider to make sure they are exported.
-            // The first time we then increment the metric, it will count as a change from 0 -> 1
-            telemetry.Init();
-            try
+            if (
+                rule.ProviderName is null
+                && rule.CategoryName is { } category
+                && (
+                    category.Equals(Telemetry.DiagnosticsCategory, StringComparison.OrdinalIgnoreCase)
+                    || category.StartsWith(Telemetry.DiagnosticsCategory + ".", StringComparison.OrdinalIgnoreCase)
+                )
+            )
             {
-                var task = Task.Factory.StartNew(
-                    () =>
-                    {
-                        if (!meterProvider.ForceFlush(10_000))
-                        {
-                            logger.LogInformation("Failed to flush metrics after 10 seconds");
-                        }
-                    },
-                    cancellationToken,
-                    // Long running to avoid doing this blocking on a "normal" thread pool thread
-                    TaskCreationOptions.LongRunning | TaskCreationOptions.DenyChildAttach,
-                    TaskScheduler.Default
+                rules.Insert(
+                    index++,
+                    new LoggerFilterRule(
+                        typeof(OpenTelemetryLoggerProvider).FullName,
+                        category,
+                        rule.LogLevel,
+                        rule.Filter
+                    )
                 );
-                if (await Task.WhenAny(task, Task.Delay(500, cancellationToken)) != task)
-                {
-                    logger.LogInformation(
-                        "Tried to flush metrics within 0.5 seconds but it was taking too long, proceeding with startup"
-                    );
-                }
-            }
-            catch (Exception ex)
-            {
-                if (ex is OperationCanceledException)
-                    return;
-                logger.LogWarning(ex, "Failed to flush metrics");
             }
         }
-
-        public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
     }
 
     /// <summary>
@@ -361,13 +270,6 @@ public static class ServiceCollectionExtensions
     // Based on the workaround discussed in https://github.com/open-telemetry/opentelemetry-dotnet-contrib/issues/1773.
     private static void ConfigureRootRequestPropagation(IServiceCollection services)
     {
-        _ = Sdk.SuppressInstrumentation; // Triggers Sdk static initialization before reading the default propagator.
-
-        if (Propagators.DefaultTextMapPropagator is not OtelPropagator)
-        {
-            Sdk.SetDefaultTextMapPropagator(new OtelPropagator(Propagators.DefaultTextMapPropagator));
-        }
-
         if (DistributedContextPropagator.Current is not AspNetCorePropagator)
         {
             DistributedContextPropagator.Current = new AspNetCorePropagator(
@@ -412,30 +314,6 @@ public static class ServiceCollectionExtensions
         }
 
         return (DistributedContextPropagator.Current, false);
-    }
-
-    internal sealed class OtelPropagator : TextMapPropagator
-    {
-        private readonly TextMapPropagator _inner;
-
-        public OtelPropagator(TextMapPropagator inner) => _inner = inner;
-
-        public override ISet<string>? Fields => _inner.Fields;
-
-        public override PropagationContext Extract<T>(
-            PropagationContext context,
-            T carrier,
-            Func<T, string, IEnumerable<string>?> getter
-        )
-        {
-            if (carrier is HttpRequest req && !IsPdfGeneratorRequest(req.Headers))
-                return default;
-
-            return _inner.Extract(context, carrier, getter);
-        }
-
-        public override void Inject<T>(PropagationContext context, T carrier, Action<T, string, string> setter) =>
-            _inner.Inject(context, carrier, setter);
     }
 
     internal sealed class AspNetCorePropagator : DistributedContextPropagator, IDisposable, IAsyncDisposable
@@ -540,9 +418,9 @@ public static class ServiceCollectionExtensions
     {
         services
             // The default scheme is a selector: it forwards authentication/challenge to the
-            // WorkflowEngineCallback scheme for workflow callback requests, and to the JwtCookie
+            // WorkflowEngineCallback scheme for workflow callback requests, and to the runtime
             // scheme for everything else. This lets workflow callbacks use a standard
-            // "Authorization: Bearer" header without the JwtCookie handler (which also reads bearer
+            // "Authorization: Bearer" header without the runtime handler (which also reads bearer
             // tokens) attempting to validate the app-minted callback token as a platform token during
             // UseAuthentication()'s automatic authentication of the default scheme.
             .AddAuthentication(options => options.DefaultScheme = WorkflowEngineCallbackDefaults.SelectorScheme)
@@ -553,10 +431,10 @@ public static class ServiceCollectionExtensions
                     options.ForwardDefaultSelector = static context =>
                         WorkflowEngineCallbackAuthenticationHandler.IsCallbackRequest(context.GetEndpoint())
                             ? WorkflowEngineCallbackDefaults.AuthenticationScheme
-                            : JwtCookieDefaults.AuthenticationScheme
+                            : RuntimeAuthenticationDefaults.AuthenticationScheme
             )
-            .AddJwtCookie(
-                JwtCookieDefaults.AuthenticationScheme,
+            .AddScheme<RuntimeAuthenticationOptions, RuntimeAuthenticationHandler>(
+                RuntimeAuthenticationDefaults.AuthenticationScheme,
                 options =>
                 {
                     options.TokenValidationParameters = new TokenValidationParameters
@@ -568,18 +446,34 @@ public static class ServiceCollectionExtensions
                         ValidateLifetime = true,
                         ClockSkew = TimeSpan.Zero,
                     };
-                    options.JwtCookieName = Altinn.App.Core.Constants.General.RuntimeCookieName;
-                    options.MetadataAddress = config["AppSettings:OpenIdWellKnownEndpoint"];
-                    if (env.IsDevelopment())
-                    {
-                        options.RequireHttpsMetadata = false;
-                    }
+                    options.CookieName = Altinn.App.Core.Constants.General.RuntimeCookieName;
+                    options.ConfigurationManager = OpenIdConfiguration(
+                        config["AppSettings:OpenIdWellKnownEndpoint"],
+                        requireHttps: !env.IsDevelopment()
+                    );
                 }
             )
             .AddScheme<AuthenticationSchemeOptions, WorkflowEngineCallbackAuthenticationHandler>(
                 WorkflowEngineCallbackDefaults.AuthenticationScheme,
                 _ => { }
             );
+    }
+
+    // The OpenID configuration of Altinn Authentication, from the address its well-known document is under.
+    private static ConfigurationManager<OpenIdConnectConfiguration>? OpenIdConfiguration(
+        string? address,
+        bool requireHttps
+    )
+    {
+        if (string.IsNullOrEmpty(address))
+            return null;
+
+        string document = address.TrimEnd('/') + "/.well-known/openid-configuration";
+        return new ConfigurationManager<OpenIdConnectConfiguration>(
+            document,
+            new OpenIdConnectConfigurationRetriever(),
+            new HttpDocumentRetriever { RequireHttps = requireHttps }
+        );
     }
 
     private static void AddAntiforgery(IServiceCollection services)
@@ -589,52 +483,15 @@ public static class ServiceCollectionExtensions
             // asp .net core expects two types of tokens: One that is attached to the request as header, and the other one as cookie.
             // The values of the tokens are not the same and both need to be present and valid in a "unsafe" request.
 
-            // Axios which we are using for client-side automatically extracts the value from the cookie named XSRF-TOKEN. We are setting this cookie in the UserController.
+            // The frontend's http client (addXsrfToken in @studio/http-client) sends the value of the cookie named XSRF-TOKEN as the header. HomeController sets that cookie.
             // We will therefore have two token cookies. One that contains the .net core cookie token; And one that is the request token and is added as a header in requests.
             // The tokens are based on the logged-in user and must be updated if the user changes.
             // https://docs.microsoft.com/en-us/aspnet/core/security/anti-request-forgery?view=aspnetcore-3.1
-            // https://github.com/axios/axios/blob/master/lib/defaults.js
             options.Cookie.Name = "AS-XSRF-TOKEN";
             options.HeaderName = "X-XSRF-TOKEN";
         });
 
         services.TryAddSingleton<ValidateAntiforgeryTokenIfAuthCookieAuthorizationFilter>();
-    }
-
-    private static (string? Key, string? ConnectionString) GetAppInsightsConfig(
-        IConfiguration config,
-        IHostEnvironment env
-    )
-    {
-        var isDevelopment = env.IsDevelopment();
-        string? key = isDevelopment
-            ? config["ApplicationInsights:InstrumentationKey"]
-            : Environment.GetEnvironmentVariable("ApplicationInsights__InstrumentationKey");
-        string? connectionString = isDevelopment
-            ? config["ApplicationInsights:ConnectionString"]
-            : Environment.GetEnvironmentVariable("ApplicationInsights__ConnectionString");
-
-        return (key, connectionString);
-    }
-
-    private static string? GetAppInsightsConnectionStringForOtel(IConfiguration config, IHostEnvironment env)
-    {
-        var (key, connString) = GetAppInsightsConfig(config, env);
-        if (string.IsNullOrWhiteSpace(connString))
-        {
-            connString = Environment.GetEnvironmentVariable("APPLICATIONINSIGHTS_CONNECTION_STRING");
-        }
-        if (!string.IsNullOrWhiteSpace(connString))
-        {
-            return connString;
-        }
-
-        if (!Guid.TryParse(key, out _))
-        {
-            return null;
-        }
-
-        return $"InstrumentationKey={key}";
     }
 
     private static void ConfigureGracefulShutdown(IServiceCollection services, IHostEnvironment env)

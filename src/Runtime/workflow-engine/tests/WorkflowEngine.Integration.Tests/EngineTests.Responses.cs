@@ -17,7 +17,7 @@ public partial class EngineTests
     public async Task Response_HealthLive_ReturnsExpectedShape()
     {
         using var client = fixture.CreateEngineClient();
-        using var response = await client.GetAsync("/api/v1/health/live", TestContext.Current.CancellationToken);
+        using var response = await client.GetAsync("/health/live", TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
@@ -29,7 +29,7 @@ public partial class EngineTests
     public async Task Response_HealthReady_ReturnsExpectedShape()
     {
         using var client = fixture.CreateEngineClient();
-        using var response = await client.GetAsync("/api/v1/health/ready", TestContext.Current.CancellationToken);
+        using var response = await client.GetAsync("/health/ready", TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
@@ -41,12 +41,25 @@ public partial class EngineTests
     public async Task Response_HealthAggregate_ReturnsExpectedShape()
     {
         using var client = fixture.CreateEngineClient();
-        using var response = await client.GetAsync("/api/v1/health", TestContext.Current.CancellationToken);
+        using var response = await client.GetAsync("/health", TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
         await VerifyJson(body).ScrubMembers("active_workflows", "scheduled_workflows", "failed_workflows", "count");
+    }
+
+    [Theory]
+    [InlineData("/api/v1/health/live")]
+    [InlineData("/api/v1/health/ready")]
+    [InlineData("/api/v1/health")]
+    public async Task Response_OldHealthPaths_AnswerTheChecksThemselves(string path)
+    {
+        // studioctl 0.1.0-preview.37 and earlier probe these, and count only a 200 as healthy
+        using var client = fixture.CreateEngineClient();
+        using var response = await client.GetAsync(path, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
     // ── Enqueue endpoint responses ────────────────────────────────────────────

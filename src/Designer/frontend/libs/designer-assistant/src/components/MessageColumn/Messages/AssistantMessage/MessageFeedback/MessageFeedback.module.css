@@ -1,0 +1,8 @@
+.feedbackBar {
+  display: flex;
+  gap: var(--ds-size-1);
+}
+
+.selectedVote {
+  color: var(--ds-color-accent-base-default);
+}

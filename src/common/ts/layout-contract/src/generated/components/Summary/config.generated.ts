@@ -1,5 +1,6 @@
-import { CompCategory, ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
-import { ComponentBase } from '@app/layout-contract/generated/common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { ComponentBase } from '../../common.generated';
+import { CompCategory } from '../../../types';
 
 export interface CompSummaryExternal extends ComponentBase {
   type: 'Summary';
@@ -47,4 +48,4 @@ export type TypeConfig = {
   summaryOverridesWithRef: undefined;
 };
 
-// Source hash: 51386ad7892d10d6f5269c0ff693c089b9c634505436480bfa1bd4b6b5884c31
+// Source hash: 4c7ba7b1003b88bf075e53f6b7feaa0261b871f2d2da891d50605dba997e69c3

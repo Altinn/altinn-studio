@@ -1,8 +1,6 @@
-import { CompCategory, ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
-import {
-  ComponentBase,
-  ISummaryOverridesCommon,
-} from '@app/layout-contract/generated/common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { ComponentBase, ISummaryOverridesCommon } from '../../common.generated';
+import { CompCategory } from '../../../types';
 
 export interface CompVideoExternal extends ComponentBase {
   type: 'Video';
@@ -54,4 +52,4 @@ export type TypeConfig = {
   summaryOverridesWithRef: VideoSummaryOverridesWithRef;
 };
 
-// Source hash: 02cf0ae4b80c24501a78f732085ce3eb9307cca77874a2193f145cdc9d77eef8
+// Source hash: 17d1c80a17dcff042c72702109db205ca4a2d47449c9afce099e4076777afdf7

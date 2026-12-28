@@ -1,15 +1,16 @@
-import React, { useMemo } from 'react';
+import { useMemo } from 'react';
 
 import { AltinnContentLoader, PrettyDateAndTime } from '@app/form-component';
 import { formatDate } from 'date-fns';
 
 import { ReceiptComponent } from 'src/components/organisms/AltinnReceipt';
 import { ReceiptComponentSimple } from 'src/components/organisms/AltinnReceiptSimple';
+import { PlatformLink } from 'src/components/PlatformLink/PlatformLink';
 import { ReadyForPrint } from 'src/components/ReadyForPrint';
+import { useInstanceDataQuery } from 'src/core/queries/instance';
 import { useAppName, useAppOwner, useAppReceiver } from 'src/core/texts/appTexts';
 import { getApplicationMetadata } from 'src/features/applicationMetadata';
 import { MessageBoxConfigEvaluator } from 'src/features/applicationMetadata/messageBoxConfig';
-import { useInstanceDataQuery } from 'src/features/instance/InstanceContext';
 import { Lang } from 'src/features/language/Lang';
 import { useLanguage } from 'src/features/language/useLanguage';
 import { useInstanceOwnerParty } from 'src/features/party/PartiesProvider';
@@ -22,7 +23,7 @@ import {
   toDisplayAttachments,
 } from 'src/utils/attachmentsUtils';
 import { getPageTitle } from 'src/utils/getPageTitle';
-import { getDialogIdFromDataValues, returnUrlToArchive } from 'src/utils/urls/urlHelper';
+import { getDialogIdFromDataValues } from 'src/utils/urls/urlHelper';
 import type { SummaryDataObject } from 'src/components/table/AltinnSummaryTable';
 import type { IUseLanguage } from 'src/features/language/useLanguage';
 
@@ -72,13 +73,7 @@ export const getSummaryDataObject = ({
 
 export const ReceiptContainer = () => {
   const applicationMetadata = getApplicationMetadata();
-  const {
-    lastChanged,
-    instanceOrg,
-    instanceOwner,
-    dataElements = [],
-    dataValues,
-  } = useInstanceDataQuery({
+  const { data: instance } = useInstanceDataQuery({
     select: (instance) => ({
       lastChanged: instance.lastChanged,
       instanceOrg: instance.org,
@@ -86,7 +81,8 @@ export const ReceiptContainer = () => {
       dataElements: instance.data,
       dataValues: instance.dataValues,
     }),
-  }).data ?? {};
+  });
+  const { lastChanged, instanceOrg, instanceOwner, dataElements = [], dataValues } = instance ?? {};
   const langTools = useLanguage();
   const receiver = useAppReceiver();
   const instanceOwnerParty = useInstanceOwnerParty();
@@ -111,11 +107,13 @@ export const ReceiptContainer = () => {
     appMetadataDataTypes: applicationMetadata?.dataTypes ?? [],
   });
 
-  const displayAttachments = dataElements.length
+  // An instance can legitimately have no data elements left at this point (e.g. when every data type is configured
+  // with autoDeleteOnProcessEnd), so we only wait for the instance to load, not for it to contain data elements.
+  const displayAttachments = instance
     ? toDisplayAttachments(filterOutDataModelRefDataAsPdfAndAppOwnedDataTypes(attachmentWithDataType))
     : undefined;
 
-  const pdfDisplayAttachments = dataElements.length
+  const pdfDisplayAttachments = instance
     ? toDisplayAttachments(getRefAsPdfAttachments(attachmentWithDataType))
     : undefined;
 
@@ -173,11 +171,17 @@ export const ReceiptContainer = () => {
           body={<Lang id='receipt.body' />}
           collapsibleTitle={<Lang id='receipt.attachments' />}
           instanceMetaDataObject={instanceMetaObject}
-          subtitle={hiddenFromInbox ? undefined : <Lang id='receipt.subtitle' />}
-          subtitleurl={
-            hiddenFromInbox
-              ? undefined
-              : returnUrlToArchive(window.location.host, instanceOwnerParty?.partyId, dialogId)
+          subtitle={
+            hiddenFromInbox ? undefined : (
+              <PlatformLink
+                className='altinnLink'
+                setting='ArbeidsflateInboxUrl'
+                partyId={instanceOwnerParty?.partyId}
+                dialogId={dialogId}
+              >
+                <Lang id='receipt.subtitle' />
+              </PlatformLink>
+            )
           }
           title={<Lang id='receipt.title' />}
           titleSubmitted={<Lang id='receipt.title_submitted' />}

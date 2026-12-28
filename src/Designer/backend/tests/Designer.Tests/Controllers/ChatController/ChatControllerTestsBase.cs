@@ -22,6 +22,7 @@ public abstract class ChatControllerTestsBase<TTestClass>
     protected const string Org = "ttd";
     protected const string App = "test-app";
     protected const string Developer = "testUser";
+    protected const string OtherDeveloper = "otherDeveloper";
 
     protected static string ThreadsUrl => $"designer/api/{Org}/{App}/chat/threads";
 

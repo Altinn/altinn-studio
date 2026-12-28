@@ -4,7 +4,7 @@ using Altinn.Platform.Storage.Interface.Models;
 
 namespace Altinn.App.Core.Internal.WorkflowEngine.Commands.AltinnEvents;
 
-internal sealed class CompletedAltinnEvent : IWorkflowEngineCommand
+internal sealed class CompletedAltinnEvent : ISnapshotCommand
 {
     public static string Key => "CompletedAltinnEvent";
 
@@ -19,9 +19,9 @@ internal sealed class CompletedAltinnEvent : IWorkflowEngineCommand
         _telemetry = telemetry;
     }
 
-    public async Task<ProcessEngineCommandResult> Execute(ProcessEngineCommandContext parameters)
+    public async Task<WorkflowEngineCommandResult> Execute(SnapshotCommandContext context)
     {
-        Instance instance = parameters.InstanceDataMutator.Instance;
+        Instance instance = context.Instance;
 
         try
         {
@@ -38,16 +38,16 @@ internal sealed class CompletedAltinnEvent : IWorkflowEngineCommand
                     "app.instance.process.completed",
                     instance,
                     StorageAuthenticationMethod.ServiceOwner(),
-                    parameters.Payload.StepId,
-                    parameters.CancellationToken
+                    context.Payload.StepId,
+                    context.CancellationToken
                 );
             }
 
-            return new SuccessfulProcessEngineCommandResult();
+            return new SuccessfulWorkflowEngineCommandResult();
         }
         catch (Exception ex)
         {
-            return FailedProcessEngineCommandResult.Retryable(ex);
+            return FailedWorkflowEngineCommandResult.Retryable(ex);
         }
     }
 }

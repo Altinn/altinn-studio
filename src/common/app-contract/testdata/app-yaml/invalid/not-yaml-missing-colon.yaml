@@ -1,0 +1,6 @@
+# expect: / 3:9-3:9 NotYaml reason=MissingColon
+apiVersion: altinn.studio/v1
+kind App
+spec:
+  secrets:
+    all: true

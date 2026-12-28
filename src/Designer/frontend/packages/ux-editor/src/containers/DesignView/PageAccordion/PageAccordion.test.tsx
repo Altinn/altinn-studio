@@ -4,12 +4,12 @@ import { screen } from '@testing-library/react';
 import type { PageAccordionProps } from './PageAccordion';
 import { PageAccordion } from './PageAccordion';
 import userEvent from '@testing-library/user-event';
-import { textMock } from '@studio/testing/mocks/i18nMock';
+import { textMock } from '@designer/testing/mocks/i18nMock';
 import { renderWithProviders } from '../../../testing/mocks';
 import { groupsPagesModelMock, layout1NameMock, pagesModelMock } from '../../../testing/layoutMock';
 import { layoutSet1NameMock } from '@altinn/ux-editor/testing/layoutSetsMock';
 import { queriesMock } from 'app-shared/mocks/queriesMock';
-import { app, org } from '@studio/testing/testids';
+import { app, org } from '@designer/testing/testids';
 import { createQueryClientMock } from 'app-shared/mocks/queryClientMock';
 import { QueryKey } from 'app-shared/types/QueryKey';
 import type { PagesModel, PagesModelWithPageGroups } from 'app-shared/types/api/dto/PagesModel';
@@ -18,6 +18,7 @@ import { ItemType } from '@altinn/ux-editor/components/Properties/ItemType';
 import * as useDeletePageMutationModule from '../../../hooks/mutations/useDeletePageMutation';
 
 const mockPageName1: string = layout1NameMock;
+const mockPdfPageName: string = 'pdfPage';
 const mockSelectedLayoutSet = layoutSet1NameMock;
 
 vi.mock('../../../hooks/mutations/useDeletePageMutation', async () => ({
@@ -87,6 +88,29 @@ describe('PageAccordion', () => {
       app,
       mockSelectedLayoutSet,
       expectedPagesModel,
+    );
+  });
+
+  it.each([
+    ['groups', groupsPagesModelMock],
+    ['an order', pagesModelMock],
+  ])('deletes the PDF page with deletePage when the pages are in %s', async (_, pagesModel) => {
+    const user = userEvent.setup();
+    vi.spyOn(window, 'confirm').mockImplementation(vi.fn(() => true));
+    await render({ props: { pageId: mockPdfPageName, pageIsPdf: true }, pagesModel });
+
+    const deleteButton = screen.getByRole('button', {
+      name: textMock('general.delete_item', { item: mockPdfPageName }),
+    });
+    await user.click(deleteButton);
+
+    expect(queriesMock.changePageGroups).not.toHaveBeenCalled();
+    expect(queriesMock.deletePage).toHaveBeenCalledTimes(1);
+    expect(queriesMock.deletePage).toHaveBeenCalledWith(
+      org,
+      app,
+      mockSelectedLayoutSet,
+      mockPdfPageName,
     );
   });
 

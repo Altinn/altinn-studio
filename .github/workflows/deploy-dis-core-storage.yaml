@@ -1,0 +1,158 @@
+name: DIS Core - deploy Storage
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - src/platform/storage/**
+      - .github/workflows/deploy-dis-core-storage.yaml
+      - "!src/platform/storage/test/**"
+      - "!src/platform/storage/infra/local/**"
+      - "!src/platform/storage/**/*.md"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A push run replaces the previous push run of this workflow, with the environments it still has waiting
+# for approval, so an older commit cannot be deployed after a newer one. Manual runs and re-runs are left
+# alone, so re-running a job of a replaced run takes that build further.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'push' && github.run_attempt == 1 && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  construct-environments:
+    uses: ./.github/workflows/template-dis-construct-environments.yaml
+    with:
+      mode: dis-core
+      inputs: '{"environments":"at22"}'
+
+  push-image:
+    name: Build and push image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write # Require write permission to push to GHCR.
+    outputs:
+      short-sha: ${{ steps.vars.outputs.short-sha }}
+      image: ${{ steps.vars.outputs.image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Docker
+        uses: docker/setup-docker-action@e43656e248c0bd0647d3f5c195d116aacf6fcaf4 # v4.7.0
+        with:
+          daemon-config: |
+            {
+              "features": {
+                "containerd-snapshotter": true
+              }
+            }
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3.7.0
+
+      - name: Set vars
+        id: vars
+        run: |
+          SHA="${GITHUB_SHA::10}"
+          GHCR_IMAGE="ghcr.io/altinn/altinn-studio/platform-storage"
+          {
+            echo "short-sha=${SHA}"
+            echo "ghcr-image=${GHCR_IMAGE}"
+            # DIS Core pulls images from GHCR through its own registry.
+            echo "image=altinncr.azurecr.io/${GHCR_IMAGE}:${SHA}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Log in to GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+
+      # Ubuntu 26.04 runners give BuildKit RUN steps a stacked AppArmor label (docker-default//&unconfined), and
+      # the docker-default profile then denies signals between a container's own processes. .NET's GC relies on
+      # such a signal, so csc dies with exit code 139. Remove when Docker ships the profile fix for
+      # https://github.com/moby/moby/issues/54099.
+      - name: Let container processes signal each other (moby/moby#54099)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_unconfined=0
+
+      - name: Build image
+        run: |
+          docker build --platform linux/amd64,linux/arm64 src/platform/storage \
+            --cache-from "type=registry,ref=${{ steps.vars.outputs.ghcr-image }}:buildcache" \
+            --cache-to "type=registry,ref=${{ steps.vars.outputs.ghcr-image }}:buildcache,mode=max" \
+            --label "org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}" \
+            --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
+            -t "${{ steps.vars.outputs.ghcr-image }}:${{ steps.vars.outputs.short-sha }}"
+
+      - name: Push image
+        run: docker push "${{ steps.vars.outputs.ghcr-image }}:${{ steps.vars.outputs.short-sha }}"
+
+  push-syncroot:
+    name: Push syncroot as OCI artifact
+    needs: push-image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      short-sha: ${{ needs.push-image.outputs.short-sha }}
+    defaults:
+      run:
+        working-directory: src/platform/storage/infra/core
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: patch base with image tag
+        working-directory: src/platform/storage/infra/core/base
+        run: |
+          export IMAGE="${{ needs.push-image.outputs.image }}"
+          export IMAGE_TAG="${{ needs.push-image.outputs.short-sha }}"
+          yq -i '(select(.kind == "Deployment") | .metadata.annotations["altinn.studio/image"]) = env(IMAGE)' storage.yaml
+          yq -i '(select(.kind == "Deployment") | .metadata.annotations["altinn.studio/image-tag"]) = env(IMAGE_TAG)' storage.yaml
+
+      - name: build manifests
+        run: |
+          for dir in */app; do
+            kubectl kustomize "${dir%/app}" > /dev/null
+            kubectl kustomize "$dir" > /dev/null
+          done
+
+      - name: push artifact
+        uses: $/.github/actions/flux-artifact
+        with:
+          client-id: ${{ secrets.DIS_SYNCROOT_AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.DIS_SYNCROOT_AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.DIS_SYNCROOT_AZURE_SUBSCRIPTION_ID }}
+          artifact: altinncr.azurecr.io/studio-storage/syncroot:${{ needs.push-image.outputs.short-sha }}
+          path: src/platform/storage/infra/core
+
+  # Each DIS Core cluster's Flux reads the tag named after its environment. The job name carries
+  # the tag, which the deployer dashboard (src/tools/deployer) matches on.
+  tag-syncroot:
+    name: Tag syncroot (${{ matrix.tag }})
+    needs: [push-syncroot, construct-environments]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    environment: ${{ matrix.environment }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.construct-environments.outputs.result) }}
+    steps:
+      - name: tag artifact
+        uses: $/.github/actions/flux-artifact
+        with:
+          client-id: ${{ secrets.DIS_SYNCROOT_AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.DIS_SYNCROOT_AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.DIS_SYNCROOT_AZURE_SUBSCRIPTION_ID }}
+          artifact: altinncr.azurecr.io/studio-storage/syncroot:${{ needs.push-syncroot.outputs.short-sha }}
+          tags: ${{ matrix.tag }}

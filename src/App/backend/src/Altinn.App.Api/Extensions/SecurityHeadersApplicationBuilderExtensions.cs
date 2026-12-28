@@ -6,7 +6,7 @@ namespace Altinn.App.Api.Extensions;
 /// <summary>
 /// Extensions for adding default security headers middleware to the pipeline.
 /// </summary>
-public static class SecurityHeadersApplicationBuilderExtensions
+internal static class SecurityHeadersApplicationBuilderExtensions
 {
     /// <summary>
     /// Adds the security headers to the pipeline.

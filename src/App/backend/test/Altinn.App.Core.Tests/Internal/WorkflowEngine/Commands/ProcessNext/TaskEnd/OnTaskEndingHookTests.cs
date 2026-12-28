@@ -14,24 +14,24 @@ namespace Altinn.App.Core.Tests.Internal.WorkflowEngine.Commands.ProcessNext.Tas
 
 public class OnTaskEndingHookTests
 {
-    private static ProcessEngineCommandContext CreateContext(Instance instance)
+    private static UnitOfWorkCommandContext CreateContext(Instance instance)
     {
         var mutatorMock = new Mock<IInstanceDataMutator>();
         mutatorMock.Setup(x => x.Instance).Returns(instance);
 
-        return new ProcessEngineCommandContext
+        return new UnitOfWorkCommandContext
         {
             StateCarry = new(),
             AppId = new AppIdentifier("ttd", "test-app"),
             InstanceId = new InstanceIdentifier(1337, Guid.NewGuid()),
             InstanceDataMutator = mutatorMock.Object,
             CancellationToken = new CancellationToken(canceled: true),
+            Actor = new Actor { UserId = 1337 },
             Payload = new AppCallbackPayload
             {
                 CommandKey = OnTaskEndingHook.Key,
-                Actor = new Actor { UserId = 1337 },
                 State = "{}",
-                WorkflowId = Guid.Empty,
+                WorkflowId = Guid.NewGuid(),
                 StepId = Guid.NewGuid(),
                 ExecutionReferenceTime = new DateTimeOffset(2025, 3, 14, 9, 26, 53, TimeSpan.Zero),
             },
@@ -71,7 +71,7 @@ public class OnTaskEndingHookTests
         var result = await command.Execute(context);
 
         // Assert
-        Assert.IsType<SuccessfulProcessEngineCommandResult>(result);
+        Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
     }
 
     [Fact]
@@ -80,7 +80,7 @@ public class OnTaskEndingHookTests
         // Arrange
         var handler = new Mock<IOnTaskEndingHandler>();
         handler.Setup(x => x.ShouldRunForTask("Task_1")).Returns(true);
-        handler.Setup(x => x.Execute(It.IsAny<OnTaskEndingContext>())).ReturnsAsync(HookResult.Success());
+        handler.Setup(x => x.Execute(It.IsAny<OnTaskEndingContext>())).ReturnsAsync(HandlerResult.Success());
         var command = CreateCommand(handler.Object);
         var context = CreateContext(CreateInstance());
 
@@ -88,13 +88,15 @@ public class OnTaskEndingHookTests
         var result = await command.Execute(context);
 
         // Assert
-        Assert.IsType<SuccessfulProcessEngineCommandResult>(result);
+        Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
         handler.Verify(
             x =>
                 x.Execute(
                     It.Is<OnTaskEndingContext>(c =>
                         c.InstanceDataMutator == context.InstanceDataMutator
                         && c.CancellationToken.Equals(context.CancellationToken)
+                        && c.WorkflowId == context.Payload.WorkflowId
+                        && c.StepId == context.Payload.StepId
                     )
                 ),
             Times.Once
@@ -102,37 +104,69 @@ public class OnTaskEndingHookTests
     }
 
     [Fact]
-    public async Task Execute_WithMultipleMatchingHandlers_ReturnsNonRetryableFailedResult()
+    public async Task Execute_WithMultipleMatchingHandlers_RunsThemInRegistrationOrder()
     {
         // Arrange
-        var handler1 = new Mock<IOnTaskEndingHandler>();
-        handler1.Setup(x => x.ShouldRunForTask("Task_1")).Returns(true);
-        var handler2 = new Mock<IOnTaskEndingHandler>();
-        handler2.Setup(x => x.ShouldRunForTask("Task_1")).Returns(true);
-        var command = CreateCommand(handler1.Object, handler2.Object);
+        var executed = new List<(Mock<IOnTaskEndingHandler> Handler, OnTaskEndingContext Context)>();
+        Mock<IOnTaskEndingHandler>[] handlers = [new(), new(), new()];
+        foreach (var handler in handlers)
+        {
+            handler
+                .Setup(x => x.Execute(It.IsAny<OnTaskEndingContext>()))
+                .Callback((OnTaskEndingContext c) => executed.Add((handler, c)))
+                .ReturnsAsync(HandlerResult.Success());
+        }
+        handlers[0].Setup(x => x.ShouldRunForTask("Task_1")).Returns(true);
+        handlers[2].Setup(x => x.ShouldRunForTask("Task_1")).Returns(true);
+        var command = CreateCommand(handlers[0].Object, handlers[1].Object, handlers[2].Object);
         var context = CreateContext(CreateInstance());
 
         // Act
         var result = await command.Execute(context);
 
         // Assert
-        var failed = Assert.IsType<FailedProcessEngineCommandResult>(result);
-        Assert.True(failed.NonRetryable);
-        Assert.Equal("InvalidOperationException", failed.ExceptionType);
-        Assert.Contains("Multiple", failed.ErrorMessage);
-        Assert.Contains("IOnTaskEndingHandler", failed.ErrorMessage);
-        Assert.Contains("Task_1", failed.ErrorMessage);
+        Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
+        Assert.Equal([handlers[0], handlers[2]], executed.Select(e => e.Handler));
+        Assert.All(
+            executed,
+            e =>
+            {
+                Assert.Same(context.InstanceDataMutator, e.Context.InstanceDataMutator);
+                Assert.Equal(context.Payload.StepId, e.Context.StepId);
+            }
+        );
     }
 
     [Fact]
-    public async Task Execute_WhenHandlerReturnsPermanentFailure_ReturnsNonRetryableFailedResult()
+    public async Task Execute_WhenAHandlerFails_NamesItInTheFailureAndDoesNotRunTheHandlersAfterIt()
+    {
+        // Arrange
+        var passing = new Mock<IOnTaskEndingHandler>();
+        passing.Setup(x => x.ShouldRunForTask("Task_1")).Returns(true);
+        passing.Setup(x => x.Execute(It.IsAny<OnTaskEndingContext>())).ReturnsAsync(HandlerResult.Success());
+        var next = new Mock<IOnTaskEndingHandler>();
+        next.Setup(x => x.ShouldRunForTask("Task_1")).Returns(true);
+        var command = CreateCommand(passing.Object, new FailingHandler(), next.Object);
+        var context = CreateContext(CreateInstance());
+
+        // Act
+        var result = await command.Execute(context);
+
+        // Assert
+        var failed = Assert.IsType<FailedWorkflowEngineCommandResult>(result);
+        Assert.Equal("FailingHandler: Second failed", failed.ErrorMessage);
+        next.Verify(x => x.Execute(It.IsAny<OnTaskEndingContext>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Execute_WhenHandlerReturnsPermanentFailure_NamesTheHandlerAndDoesNotRetry()
     {
         // Arrange
         var handler = new Mock<IOnTaskEndingHandler>();
         handler.Setup(x => x.ShouldRunForTask("Task_1")).Returns(true);
         handler
             .Setup(x => x.Execute(It.IsAny<OnTaskEndingContext>()))
-            .ReturnsAsync(HookResult.FailedPermanent("Hook failed"));
+            .ReturnsAsync(HandlerResult.FailedPermanent("Hook failed"));
         var command = CreateCommand(handler.Object);
         var context = CreateContext(CreateInstance());
 
@@ -140,20 +174,20 @@ public class OnTaskEndingHookTests
         var result = await command.Execute(context);
 
         // Assert
-        var failed = Assert.IsType<FailedProcessEngineCommandResult>(result);
-        Assert.Equal("Hook failed", failed.ErrorMessage);
+        var failed = Assert.IsType<FailedWorkflowEngineCommandResult>(result);
+        Assert.Equal($"{handler.Object.GetType().Name}: Hook failed", failed.ErrorMessage);
         Assert.True(failed.NonRetryable);
     }
 
     [Fact]
-    public async Task Execute_WhenHandlerReturnsRetryableFailure_ReturnsRetryableFailedResult()
+    public async Task Execute_WhenHandlerReturnsRetryableFailure_NamesTheHandlerAndAllowsRetry()
     {
         // Arrange
         var handler = new Mock<IOnTaskEndingHandler>();
         handler.Setup(x => x.ShouldRunForTask("Task_1")).Returns(true);
         handler
             .Setup(x => x.Execute(It.IsAny<OnTaskEndingContext>()))
-            .ReturnsAsync(HookResult.FailedRetryable("Transient error"));
+            .ReturnsAsync(HandlerResult.FailedRetryable("Transient error"));
         var command = CreateCommand(handler.Object);
         var context = CreateContext(CreateInstance());
 
@@ -161,20 +195,19 @@ public class OnTaskEndingHookTests
         var result = await command.Execute(context);
 
         // Assert
-        var failed = Assert.IsType<FailedProcessEngineCommandResult>(result);
-        Assert.Equal("Transient error", failed.ErrorMessage);
+        var failed = Assert.IsType<FailedWorkflowEngineCommandResult>(result);
+        Assert.Equal($"{handler.Object.GetType().Name}: Transient error", failed.ErrorMessage);
         Assert.False(failed.NonRetryable);
     }
 
     [Fact]
-    public async Task Execute_WhenHandlerThrows_ReturnsFailedResult()
+    public async Task Execute_WhenHandlerThrows_NamesTheHandlerAndPreservesTheException()
     {
         // Arrange
+        var exception = new InvalidOperationException("Handler exploded");
         var handler = new Mock<IOnTaskEndingHandler>();
         handler.Setup(x => x.ShouldRunForTask("Task_1")).Returns(true);
-        handler
-            .Setup(x => x.Execute(It.IsAny<OnTaskEndingContext>()))
-            .ThrowsAsync(new InvalidOperationException("Handler exploded"));
+        handler.Setup(x => x.Execute(It.IsAny<OnTaskEndingContext>())).ThrowsAsync(exception);
         var command = CreateCommand(handler.Object);
         var context = CreateContext(CreateInstance());
 
@@ -182,8 +215,18 @@ public class OnTaskEndingHookTests
         var result = await command.Execute(context);
 
         // Assert
-        var failed = Assert.IsType<FailedProcessEngineCommandResult>(result);
-        Assert.Equal("Handler exploded", failed.ErrorMessage);
-        Assert.Equal("InvalidOperationException", failed.ExceptionType);
+        var failed = Assert.IsType<FailedWorkflowEngineCommandResult>(result);
+        Assert.Equal($"{handler.Object.GetType().Name}: Handler exploded", failed.ErrorMessage);
+        Assert.Equal(nameof(InvalidOperationException), failed.ExceptionType);
+        Assert.Same(exception, failed.Exception);
+        Assert.False(failed.NonRetryable);
+    }
+
+    private sealed class FailingHandler : IOnTaskEndingHandler
+    {
+        public bool ShouldRunForTask(string taskId) => true;
+
+        public Task<HandlerResult> Execute(OnTaskEndingContext context) =>
+            Task.FromResult(HandlerResult.FailedPermanent("Second failed"));
     }
 }

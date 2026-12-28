@@ -26,6 +26,7 @@ using Altinn.App.Tests.Common.Utils;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Moq;
@@ -42,9 +43,9 @@ public sealed class MockedServiceCollection
     public const string Org = "ttd";
     public const string App = "mocked-app";
 
-    public PlatformSettings PlatformSettings { get; } = new PlatformSettings();
-    public AppSettings AppSettings { get; } = new AppSettings();
-    public GeneralSettings GeneralSettings { get; } = new GeneralSettings();
+    public PlatformSettings PlatformSettings { get; } = TestRuntimeConfiguration.PlatformSettings();
+    public AppSettings AppSettings { get; } = TestRuntimeConfiguration.AppSettings();
+    public GeneralSettings GeneralSettings { get; } = TestRuntimeConfiguration.GeneralSettings();
 
     public ApplicationMetadata AppMetadata => Storage.AppMetadata;
 
@@ -80,10 +81,14 @@ public sealed class MockedServiceCollection
 
         // Adding options
         Services.TryAddSingleton(Options.Create(PlatformSettings));
+        Services.TryAddSingleton<IOptionsMonitor<PlatformSettings>>(
+            new TestOptionsMonitor<PlatformSettings>(PlatformSettings)
+        );
         Services.TryAddSingleton(Options.Create(AppSettings));
         Services.TryAddSingleton(Options.Create(GeneralSettings));
 
         Services.TryAddSingleton(new AppIdentifier(Org, App));
+        Services.TryAddSingleton(Moq.Mock.Of<IHostEnvironment>(e => e.EnvironmentName == Environments.Development));
 
         // Adding Validation infrastructure
         Services.TryAddSingleton<IValidationService, ValidationService>();
@@ -143,8 +148,9 @@ public sealed class MockedServiceCollection
             .Returns(
                 (string taskid) =>
                 {
+                    // Like the app, a task without a UI folder has no layouts
                     var layouts = _uiFolderComponents.ToList();
-                    return new LayoutModel(layouts, taskid);
+                    return layouts.Exists(layout => layout.Name == taskid) ? new LayoutModel(layouts, taskid) : null;
                 }
             );
         // Just ensure that there exists a mock for IAppModel
@@ -200,7 +206,7 @@ public sealed class MockedServiceCollection
             AppLogic = new() { ClassRef = classRef },
             MaxCount = maxCount,
             AllowedContentTypes = allowedContentTypes?.ToList() ?? ["application/xml"],
-            TaskId = taskId ?? "Task_1",
+            TaskIds = [taskId ?? "Task_1"],
         };
 
         Mock<IAppModel>().Setup(a => a.GetModelType(classRef)).Returns(typeof(T));
@@ -238,13 +244,13 @@ public sealed class MockedServiceCollection
     public void AddLayoutSet(DataType dataType, [StringSyntax("json")] string pageJson)
     {
         using var document = JsonDocument.Parse(pageJson);
-        var page = PageComponent.Parse(document.RootElement, "page1", dataType.TaskId);
+        var page = PageComponent.Parse(document.RootElement, "page1", dataType.TaskIds!.Single());
         AddLayoutSet(dataType, [page]);
     }
 
     public void AddLayoutSet(DataType dataType, IEnumerable<PageComponent> pages)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(dataType.TaskId);
+        var taskId = dataType.TaskIds!.Single();
         ArgumentException.ThrowIfNullOrWhiteSpace(dataType.Id);
 
         // All pages will likely have the same LayoutId, but group by to be sure
@@ -254,7 +260,7 @@ public sealed class MockedServiceCollection
             {
                 Id = grouping.Key,
                 DataType = dataType.Id,
-                Tasks = [dataType.TaskId],
+                Tasks = [taskId],
             };
 
             var layoutComponent = new UiFolderComponent(
@@ -314,11 +320,13 @@ public sealed class WrappedServiceProvider : IKeyedServiceProvider, IDisposable,
         var telemetry = _serviceProvider.GetRequiredService<Telemetry>();
         _tracerProvider = Sdk.CreateTracerProviderBuilder()
             .AddSource(telemetry.ActivitySource.Name)
+            .AddSource(telemetry.LibraryActivitySource.Name)
             .AddSource(FakeHttpMessageHandler.ActivitySource.Name)
             .AddInMemoryExporter(Traces)
             .Build();
         _meterProvider = Sdk.CreateMeterProviderBuilder()
-            .AddMeter(telemetry.ActivitySource.Name)
+            .AddMeter(telemetry.Meter.Name)
+            .AddMeter(telemetry.LibraryMeter.Name)
             .AddInMemoryExporter(Metrics)
             .Build();
         _loggerProvider = _serviceProvider.GetRequiredService<LoggerProvider>();
@@ -357,6 +365,7 @@ public sealed class WrappedServiceProvider : IKeyedServiceProvider, IDisposable,
     )
         where T : class, new()
     {
+        var taskId = dataType.TaskIds!.Single();
         var serializer = _serviceProvider.GetRequiredService<ModelSerializationService>();
         var instanceGuid = Guid.NewGuid();
         var dataGuid = Guid.NewGuid();
@@ -374,7 +383,7 @@ public sealed class WrappedServiceProvider : IKeyedServiceProvider, IDisposable,
             AppId = $"{MockedServiceCollection.Org}/{MockedServiceCollection.App}",
             InstanceOwner = new InstanceOwner() { PartyId = partyId.ToString() },
             Data = [data],
-            Process = new() { CurrentTask = new() { ElementId = dataType.TaskId } },
+            Process = new() { CurrentTask = new() { ElementId = taskId } },
         };
 
         _serviceCollection.Storage.AddInstance(instance);
@@ -386,7 +395,7 @@ public sealed class WrappedServiceProvider : IKeyedServiceProvider, IDisposable,
         var instanceCopy = JsonSerializer.Deserialize<Instance>(JsonSerializer.SerializeToUtf8Bytes(instance))!;
 
         var initializer = _serviceProvider.GetRequiredService<InstanceDataUnitOfWorkInitializer>();
-        return await initializer.Init(instanceCopy, StorageVersionMetadata.Empty, dataType.TaskId, language);
+        return await initializer.Init(instanceCopy, StorageVersionMetadata.Empty, taskId, language);
     }
 
     internal async Task<InstanceDataUnitOfWork> CreateInstanceDataMutatorWithDataAndLayout<T>(
@@ -397,7 +406,7 @@ public sealed class WrappedServiceProvider : IKeyedServiceProvider, IDisposable,
         where T : class, new()
     {
         DataType defaultDataType = _serviceCollection.AddDataType<T>();
-        var layoutSetName = defaultDataType.TaskId!;
+        var layoutSetName = defaultDataType.TaskIds!.Single();
         var pages = components
             .GroupBy(c => c.PageId)
             .Select(group =>

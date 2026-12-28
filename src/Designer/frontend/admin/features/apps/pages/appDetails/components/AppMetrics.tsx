@@ -6,7 +6,7 @@ import {
   StudioError,
   StudioHeading,
   StudioSpinner,
-} from '@studio/components';
+} from '@designer/components';
 import { useAppMetricsQuery } from 'admin/features/apps/hooks/queries/useAppMetricsQuery';
 import { useTranslation } from 'react-i18next';
 import 'chartjs-adapter-date-fns';
@@ -28,9 +28,12 @@ import {
 } from 'chart.js';
 import { useAppErrorMetricsQuery } from 'admin/features/apps/hooks/queries/useAppErrorMetricsQuery';
 import { AppErrorMetric } from './AppErrorMetric';
-import { isAxiosError } from 'axios';
+import { isHttpError } from 'app-shared/utils/networking';
 import { useCurrentOrg } from 'admin/contexts/OrgContext';
 import { useRequiredRoutePathsParams } from 'admin/hooks/useRequiredRoutePathsParams';
+import { useAppMetadataQuery } from 'admin/features/apps/hooks/queries/useAppMetadataQuery';
+import { isAtLeastV9 } from 'admin/features/apps/utils/appLibVersion';
+import { altinnDocsUrl } from 'app-shared/ext-urls';
 
 ChartJS.register(LinearScale, BarElement, ArcElement, Title, Tooltip, Filler, TimeScale);
 
@@ -78,13 +81,22 @@ export const AppMetrics = ({ range, setRange }: AppMetricsProps) => {
     hideDefaultError: true,
   });
 
+  const { data: appMetadata } = useAppMetadataQuery(org, environment, app);
+  const appLibVersion = appMetadata?.altinnNugetVersion;
+  const isV9 = !!appLibVersion && isAtLeastV9(appLibVersion);
+  const monitoringDocsUrl = altinnDocsUrl({
+    relativeUrl: isV9
+      ? 'altinn-studio/v9/manage-a-service/monitor-and-instrument/'
+      : 'altinn-studio/v8/guides/administration/monitor-and-instrument/',
+  });
+
   const renderAppHealthMetrics = () => {
     if (appHealthMetricsIsPending) {
       return <StudioSpinner aria-label={t('admin.metrics.app.health.loading')} />;
     }
 
     if (appHealthMetricsIsError) {
-      if (isAxiosError(appHealthMetricsError) && appHealthMetricsError.response?.status === 403) {
+      if (isHttpError(appHealthMetricsError) && appHealthMetricsError.response?.status === 403) {
         return (
           <StudioAlert data-color='info' className={classes.metric}>
             {t('admin.metrics.app.health.missing_rights', {
@@ -111,7 +123,7 @@ export const AppMetrics = ({ range, setRange }: AppMetricsProps) => {
     }
 
     if (appErrorMetricsIsError) {
-      if (isAxiosError(appErrorMetricsError) && appErrorMetricsError.response?.status === 403) {
+      if (isHttpError(appErrorMetricsError) && appErrorMetricsError.response?.status === 403) {
         return (
           <StudioAlert data-color='info' className={classes.metric}>
             {t('admin.metrics.app.errors.missing_rights', {
@@ -140,7 +152,7 @@ export const AppMetrics = ({ range, setRange }: AppMetricsProps) => {
     }
 
     if (appMetricsIsError) {
-      if (isAxiosError(appMetricsError) && appMetricsError.response?.status === 403) {
+      if (isHttpError(appMetricsError) && appMetricsError.response?.status === 403) {
         return (
           <StudioAlert data-color='info' className={classes.metric}>
             {t('admin.metrics.app.missing_rights', { envTitle, orgName })}
@@ -154,7 +166,12 @@ export const AppMetrics = ({ range, setRange }: AppMetricsProps) => {
     const hasData = appMetrics?.some((metric) => metric.counts.length > 0);
     if (!hasData) {
       return appMetrics?.map((metric) => (
-        <AppMetricPlaceholder key={metric.name} metric={metric} range={range} />
+        <AppMetricPlaceholder
+          key={metric.name}
+          metric={metric}
+          range={range}
+          monitoringDocsUrl={monitoringDocsUrl}
+        />
       ));
     }
 

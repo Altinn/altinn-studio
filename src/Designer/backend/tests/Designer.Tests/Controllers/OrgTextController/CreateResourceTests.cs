@@ -60,4 +60,20 @@ public class CreateResourceTests
         $"/designer/api/{org}/text/language/{languageCode}";
 
     private static string RelativePath(string language) => $"Texts/resource.{language}.json";
+
+    [Fact]
+    public async Task CreateResource_WithoutAnAntiforgeryToken_IsRefused()
+    {
+        using HttpClient clientWithoutXsrf = CreateTestClientWithAuthHandler<TestAuthHandler>();
+
+        using HttpRequestMessage request = new(HttpMethod.Post, ApiUrl("ttd", "nb"));
+        request.Content = new StringContent(
+            "{\"language\": \"nb\",\"resources\": []}",
+            Encoding.UTF8,
+            "application/json"
+        );
+        using HttpResponseMessage response = await clientWithoutXsrf.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
 }

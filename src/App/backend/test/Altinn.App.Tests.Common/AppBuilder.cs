@@ -1,4 +1,3 @@
-using Microsoft.ApplicationInsights.AspNetCore.Extensions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -11,7 +10,8 @@ public static class AppBuilder
         WebApplicationBuilder? builder = default,
         IEnumerable<KeyValuePair<string, string?>>? configData = default,
         Action<IServiceCollection>? registerCustomAppServices = default,
-        Action<IServiceCollection>? overrideAltinnAppServices = default
+        Action<IServiceCollection>? overrideAltinnAppServices = default,
+        Action<WebApplication>? configurePipeline = default
     )
     {
         // Follow the generated app startup order, with an additional test-only override callback
@@ -23,12 +23,10 @@ public static class AppBuilder
 
         builder.Configuration.AddInMemoryCollection([new("GeneralSettings:IsTest", "true")]);
 
-        // The platform tells an app where it provisioned its secrets and what it called each file, and the
-        // libraries need to be told before anything can resolve. A test host stands in for the platform, and
-        // by default points at a directory nothing was provisioned into - which is what most of these tests
-        // assume. A test that wants a client provisioned passes its own variables in configData, which is
-        // added after these and therefore wins.
-        builder.Configuration.AddInMemoryCollection(ProvisionedSecretsTestEnvironment.VariablesWithNothingProvisioned);
+        // The libraries refuse to start without a runtime directory. By default a test host points at one with nothing
+        // provisioned, which is what most of these tests assume. A test that wants a client provisioned passes its own
+        // runtime directory in configData, which is added after this and therefore wins.
+        builder.Configuration.AddInMemoryCollection(RuntimeDirectoryTestEnvironment.VariablesWithNothingProvisioned);
 
         if (configData is not null)
         {
@@ -47,9 +45,6 @@ public static class AppBuilder
             builder.Configuration,
             builder.Environment
         );
-        builder.Services.Configure<ApplicationInsightsServiceOptions>(options =>
-            options.RequestCollectionOptions.InjectResponseHeaders = false
-        );
 
         // 4. Test-only callback for registrations after Altinn services
         overrideAltinnAppServices?.Invoke(builder.Services);
@@ -57,9 +52,16 @@ public static class AppBuilder
         // 5. ConfigureAppWebHost
         Api.Extensions.WebHostBuilderExtensions.ConfigureAppWebHost(builder.WebHost, []);
 
-        // 6. UseAltinnAppCommonConfiguration
+        // 6. UseAltinnAppCommonConfiguration, or the app's own pipeline
         var app = builder.Build();
-        Api.Extensions.WebApplicationBuilderExtensions.UseAltinnAppCommonConfiguration(app);
+        if (configurePipeline is null)
+        {
+            Api.Extensions.WebApplicationBuilderExtensions.UseAltinnAppCommonConfiguration(app);
+        }
+        else
+        {
+            configurePipeline(app);
+        }
 
         return app;
     }

@@ -6,6 +6,9 @@ using Altinn.App.Core.Constants;
 using Altinn.App.Core.Features.Maskinporten.Constants;
 using Altinn.App.Core.Features.Maskinporten.Exceptions;
 using Altinn.App.Core.Features.Maskinporten.Models;
+using Altinn.App.Core.Helpers;
+using Altinn.App.Core.Internal;
+using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Models;
 using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.Logging;
@@ -77,8 +80,10 @@ internal sealed class MaskinportenClient : IMaskinportenClient, IDisposable
     );
     private readonly ILogger<MaskinportenClient> _logger;
     private readonly IOptionsMonitor<MaskinportenSettings> _options;
-    private readonly PlatformSettings _platformSettings;
+    private readonly IOptionsMonitor<PlatformSettings> _platformSettings;
     private readonly IHttpClientFactory _httpClientFactory;
+    private readonly IAppMetadata _appMetadata;
+    private readonly RuntimeEnvironment _runtimeEnvironment;
     private readonly TimeProvider _timeProvider;
     private readonly HybridCache _tokenCache;
     private readonly Telemetry? _telemetry;
@@ -96,25 +101,31 @@ internal sealed class MaskinportenClient : IMaskinportenClient, IDisposable
     /// <param name="platformSettings">Platform settings.</param>
     /// <param name="httpClientFactory">HttpClient factory.</param>
     /// <param name="tokenCache">Token cache store.</param>
+    /// <param name="appMetadata">The app's metadata, for the org that owns it.</param>
+    /// <param name="runtimeEnvironment">Tells whether the app runs against localtest.</param>
     /// <param name="logger">Logger interface.</param>
     /// <param name="timeProvider">Optional TimeProvider implementation.</param>
     /// <param name="telemetry">Optional telemetry service.</param>
     public MaskinportenClient(
         IOptionsMonitor<MaskinportenSettings> options,
-        IOptions<PlatformSettings> platformSettings,
+        IOptionsMonitor<PlatformSettings> platformSettings,
         IHttpClientFactory httpClientFactory,
         HybridCache tokenCache,
+        IAppMetadata appMetadata,
+        RuntimeEnvironment runtimeEnvironment,
         ILogger<MaskinportenClient> logger,
         TimeProvider? timeProvider = null,
         Telemetry? telemetry = null
     )
     {
         _options = options;
-        _platformSettings = platformSettings.Value;
+        _platformSettings = platformSettings;
         _telemetry = telemetry;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _logger = logger;
         _httpClientFactory = httpClientFactory;
+        _appMetadata = appMetadata;
+        _runtimeEnvironment = runtimeEnvironment;
         _tokenCache = tokenCache;
     }
 
@@ -148,6 +159,9 @@ internal sealed class MaskinportenClient : IMaskinportenClient, IDisposable
     {
         ArgumentNullException.ThrowIfNull(request);
 
+        if (_runtimeEnvironment.IsLocaltestPlatform())
+            return await GetLocaltestServiceOwnerToken(request, cancellationToken);
+
         var result = await GetOrCreateTokenFromCache(TokenAuthority.AltinnTokenExchange, request, cancellationToken);
         return result.Token;
     }
@@ -165,7 +179,16 @@ internal sealed class MaskinportenClient : IMaskinportenClient, IDisposable
     {
         string cacheKey = GetCacheKey(authority, request);
 
-        _logger.LogDebug("Retrieving {Authority} token for scopes: {Scopes}", authority, request.FormattedScopes);
+        if (authority == TokenAuthority.Maskinporten)
+            _logger.LogDebug(
+                "Retrieving Maskinporten token for scopes {altinn.maskinporten.scopes}",
+                request.FormattedScopes
+            );
+        else
+            _logger.LogDebug(
+                "Retrieving Altinn exchanged token for scopes {altinn.maskinporten.scopes}",
+                request.FormattedScopes
+            );
         using var activity = TelemetryStartActivityFactory(authority, Settings.ClientId, request);
 
         // We are making some binary assumptions below, so lets guard against future expansion of the TokenAuthority enum.
@@ -199,7 +222,7 @@ internal sealed class MaskinportenClient : IMaskinportenClient, IDisposable
         }
 
         // Token retrieved from cache: Handle some metrics and return the result.
-        _logger.LogDebug("Token retrieved from cache: {Token}", result.Token);
+        _logger.LogDebug("Token retrieved from cache");
 
         if (authority == TokenAuthority.Maskinporten)
             _telemetry?.RecordMaskinportenTokenRequest(Telemetry.Maskinporten.RequestResult.Cached);
@@ -227,8 +250,7 @@ internal sealed class MaskinportenClient : IMaskinportenClient, IDisposable
             string jwtGrant = GenerateJwtGrant(request, audience);
             FormUrlEncodedContent payload = AuthenticationPayloadFactory(jwtGrant);
 
-            if (_logger.IsEnabled(LogLevel.Debug))
-                _logger.LogDebug("Sending grant request to Maskinporten with assertion: {Assertion}", Mask(jwtGrant));
+            _logger.LogDebug("Sending grant request to Maskinporten");
 
             string tokenUri = Settings.Authority.Trim('/') + "/token";
             using HttpClient client = _httpClientFactory.CreateClient();
@@ -237,7 +259,7 @@ internal sealed class MaskinportenClient : IMaskinportenClient, IDisposable
 
             MaskinportenTokenResponse tokenResponse = await ParseServerResponse(response, timeout.Token);
 
-            _logger.LogDebug("Token retrieved successfully from remote: {Token}", tokenResponse);
+            _logger.LogDebug("Token retrieved successfully from Maskinporten");
             _telemetry?.RecordMaskinportenTokenRequest(Telemetry.Maskinporten.RequestResult.New);
 
             return tokenResponse.AccessToken;
@@ -253,7 +275,7 @@ internal sealed class MaskinportenClient : IMaskinportenClient, IDisposable
         catch (Exception e)
         {
             _telemetry?.RecordMaskinportenTokenRequest(Telemetry.Maskinporten.RequestResult.Error);
-            throw new MaskinportenAuthenticationException($"Authentication with Maskinporten failed: {e.Message}", e);
+            throw new MaskinportenAuthenticationException("Authentication with Maskinporten failed", e);
         }
     }
 
@@ -271,19 +293,18 @@ internal sealed class MaskinportenClient : IMaskinportenClient, IDisposable
     {
         try
         {
-            _logger.LogDebug(
-                "Sending exchange request to Altinn Authentication with Bearer token: {MaskinportenToken}",
-                maskinportenToken
-            );
+            _logger.LogDebug("Sending exchange request to Altinn Authentication");
 
-            string exchangeUri = _platformSettings.ApiAuthenticationEndpoint.TrimEnd('/') + "/exchange/maskinporten";
+            PlatformSettings platformSettings = _platformSettings.CurrentValue;
+            string exchangeUri = platformSettings.ApiAuthenticationEndpoint.TrimEnd('/') + "/exchange/maskinporten";
+            if (IsTestOrg(_appMetadata.ApplicationMetadata.AppIdentifier.Org))
+            {
+                exchangeUri += "?test=true";
+            }
+
             using HttpClient client = _httpClientFactory.CreateClient();
 
             using var request = new HttpRequestMessage(HttpMethod.Get, exchangeUri);
-            request.Headers.TryAddWithoutValidation(
-                General.SubscriptionKeyHeaderName,
-                _platformSettings.SubscriptionKey
-            );
             request.Headers.Authorization = new AuthenticationHeaderValue(
                 AuthorizationSchemes.Bearer,
                 maskinportenToken.Value
@@ -296,7 +317,7 @@ internal sealed class MaskinportenClient : IMaskinportenClient, IDisposable
             string tokenResponse = await response.Content.ReadAsStringAsync(timeout.Token);
             JwtToken token = JwtToken.Parse(tokenResponse);
 
-            _logger.LogDebug("Token retrieved successfully from remote: {Token}", token);
+            _logger.LogDebug("Token retrieved successfully from Altinn Authentication");
             _telemetry?.RecordMaskinportenAltinnTokenExchangeRequest(Telemetry.Maskinporten.RequestResult.New);
 
             return token;
@@ -312,9 +333,55 @@ internal sealed class MaskinportenClient : IMaskinportenClient, IDisposable
         catch (Exception e)
         {
             _telemetry?.RecordMaskinportenAltinnTokenExchangeRequest(Telemetry.Maskinporten.RequestResult.Error);
-            throw new MaskinportenAuthenticationException($"Authentication with Altinn failed: {e.Message}", e);
+            throw new MaskinportenAuthenticationException("Authentication with Altinn failed", e);
         }
     }
+
+    /// <summary>
+    /// Gets a service owner token for the app's org from localtest. Localtest has no endpoint to exchange a
+    /// Maskinporten token, so a local run gets its token this way, and needs no Maskinporten client for it.
+    /// Localtest gives the token the org's organization number, as Altinn Authentication does.
+    /// </summary>
+    private async Task<JwtToken> GetLocaltestServiceOwnerToken(
+        MaskinportenTokenRequest request,
+        CancellationToken cancellationToken
+    )
+    {
+        if (request is not { ConsumerOrg: null, Resource: null, SystemUser: null })
+        {
+            throw new NotSupportedException(
+                "Localtest issues only plain service owner tokens. A request with a consumer org, a resource or a "
+                    + "system user cannot get a token in a local run."
+            );
+        }
+
+        string org = _appMetadata.ApplicationMetadata.AppIdentifier.Org;
+        string url =
+            $"{_runtimeEnvironment.GetPlatformBaseUrl()}/Home/GetTestOrgToken?org={Uri.EscapeDataString(org)}"
+            + $"&authenticationLevel=3&scopes={Uri.EscapeDataString(request.FormattedScopes)}";
+
+        _logger.LogDebug(
+            "Getting a service owner token from localtest for scopes {altinn.maskinporten.scopes}",
+            request.FormattedScopes
+        );
+
+        using HttpClient client = _httpClientFactory.CreateClient();
+        using var timeout = CreateTimeout(cancellationToken);
+        using HttpResponseMessage response = await client.GetAsync(url, timeout.Token);
+
+        if (!response.IsSuccessStatusCode)
+            throw await PlatformHttpException.Create(response, timeout.Token);
+
+        return JwtToken.Parse(await response.Content.ReadAsStringAsync(timeout.Token));
+    }
+
+    /// <summary>
+    /// Whether the app is owned by ttd, the test service owner. ttd has no organization number, so its apps get a
+    /// Maskinporten client under Digdir's, and Altinn Authentication issues their tokens as <c>digdir</c> unless the
+    /// exchange asks for a test token. Asking for one makes the token carry <c>ttd</c>, the org that the app's
+    /// policy and Storage expect of the app.
+    /// </summary>
+    private static bool IsTestOrg(string org) => string.Equals(org, "ttd", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Generates a JWT grant for the supplied token request along with the pre-configured client id and private key.
@@ -381,8 +448,11 @@ internal sealed class MaskinportenClient : IMaskinportenClient, IDisposable
             {
                 if (!httpResponse.IsSuccessStatusCode)
                 {
+                    // The body is not in the message: exception messages reach the logs. The OAuth error code is.
+                    string? errorCode = OAuthErrorCode(content);
                     throw new MaskinportenAuthenticationException(
-                        $"Maskinporten authentication failed with status code {(int)httpResponse.StatusCode} ({httpResponse.StatusCode}): {content}"
+                        $"Maskinporten authentication failed with status code {(int)httpResponse.StatusCode} ({httpResponse.StatusCode})"
+                            + (errorCode is null ? "" : $": {errorCode}")
                     );
                 }
 
@@ -391,10 +461,7 @@ internal sealed class MaskinportenClient : IMaskinportenClient, IDisposable
             }
             catch (JsonException e)
             {
-                throw new MaskinportenAuthenticationException(
-                    $"Maskinporten replied with invalid JSON formatting: {content}",
-                    e
-                );
+                throw new MaskinportenAuthenticationException("Maskinporten replied with invalid JSON formatting", e);
             }
         }
         catch (MaskinportenException)
@@ -403,8 +470,33 @@ internal sealed class MaskinportenClient : IMaskinportenClient, IDisposable
         }
         catch (Exception e)
         {
-            throw new MaskinportenAuthenticationException($"Authentication with Maskinporten failed: {e.Message}", e);
+            throw new MaskinportenAuthenticationException("Authentication with Maskinporten failed", e);
         }
+    }
+
+    /// <summary>
+    /// The <c>error</c> code of an OAuth error response, such as <c>invalid_client</c>, or null when the body has none.
+    /// Only a code from the fixed set's alphabet is returned, never other text from the body.
+    /// </summary>
+    private static string? OAuthErrorCode(string content)
+    {
+        try
+        {
+            using JsonDocument document = JsonDocument.Parse(content);
+            if (
+                document.RootElement.ValueKind == JsonValueKind.Object
+                && document.RootElement.TryGetProperty("error", out JsonElement error)
+                && error.ValueKind == JsonValueKind.String
+                && error.GetString() is { Length: > 0 and <= 64 } code
+                && code.All(c => c is (>= 'a' and <= 'z') or '_')
+            )
+            {
+                return code;
+            }
+        }
+        catch (JsonException) { }
+
+        return null;
     }
 
     /// <summary>
@@ -500,7 +592,7 @@ internal sealed class MaskinportenClient : IMaskinportenClient, IDisposable
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Failed to fetch OAuth metadata, falling back to authority");
+                _logger.LogWarning(ex, "Failed to fetch OAuth metadata, falling back to authority");
                 Volatile.Write(ref _lastFailureTicks, _timeProvider.GetUtcNow().UtcTicks);
                 return GetAuthorityFallback();
             }
@@ -536,7 +628,7 @@ internal sealed class MaskinportenClient : IMaskinportenClient, IDisposable
             if (previous is not null && previous.Authority == authority && previous.Issuer != metadata.Issuer)
             {
                 _logger.LogWarning(
-                    "Well-known issuer changed from {PreviousIssuer} to {NewIssuer}",
+                    "Well-known issuer changed from {altinn.maskinporten.previous_issuer} to {altinn.maskinporten.issuer}",
                     previous.Issuer,
                     metadata.Issuer
                 );
@@ -597,12 +689,6 @@ internal sealed class MaskinportenClient : IMaskinportenClient, IDisposable
         return cts;
     }
 
-    /// <summary>
-    /// Renders a JWT with its signature masked, as <see cref="JwtToken"/> does. The grant assertion is a replayable
-    /// credential for its lifetime, so the signature must not reach the logs.
-    /// </summary>
-    private static string Mask(string jwt) => JwtToken.TryParse(jwt, out var token) ? token.ToString() : "<unparsable>";
-
     private TimeSpan GetTokenExpiryWithMargin(JwtToken token) =>
         token.ExpiresAt - _timeProvider.GetUtcNow() - TokenExpirationMargin;
 
@@ -644,7 +730,7 @@ internal sealed class MaskinportenClient : IMaskinportenClient, IDisposable
         if (expiresIn <= TimeSpan.Zero)
         {
             throw new MaskinportenTokenExpiredException(
-                $"Access token cannot be used because it has a calculated expiration in the past (taking into account a margin of {TokenExpirationMargin} seconds): {token}"
+                $"Access token cannot be used because it has a calculated expiration in the past (taking into account a margin of {TokenExpirationMargin} seconds)"
             );
         }
 
@@ -673,7 +759,7 @@ internal sealed class MaskinportenClient : IMaskinportenClient, IDisposable
         if (expiresIn <= TimeSpan.Zero)
         {
             throw new MaskinportenTokenExpiredException(
-                $"Access token cannot be used because it has a calculated expiration in the past (taking into account a margin of {TokenExpirationMargin} seconds): {altinnToken}"
+                $"Access token cannot be used because it has a calculated expiration in the past (taking into account a margin of {TokenExpirationMargin} seconds)"
             );
         }
 

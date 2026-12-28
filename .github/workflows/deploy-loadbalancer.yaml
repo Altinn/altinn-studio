@@ -19,8 +19,14 @@ on:
         default: 'dev'
 
 permissions:
-      id-token: write
-      contents: read
+  contents: read
+
+# A push run replaces the previous push run of this workflow, with the environments it still has waiting
+# for approval, so an older commit cannot be deployed after a newer one. Manual runs and re-runs are left
+# alone, so re-running a job of a replaced run takes that build further.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'push' && github.run_attempt == 1 && github.ref || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   construct-environments-array:
@@ -37,16 +43,19 @@ jobs:
         id: determine-tag
         run: |
           SHORT_SHA="${GITHUB_SHA::10}"
-          if [ "${{ github.ref }}" == "refs/heads/main" ]; then
+          if [ "$GITHUB_REF" == "refs/heads/main" ]; then
             echo "tag=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
           else
-            sanitized_branch_name=$(echo "${{ github.ref_name }}" | tr -d '()' | tr '/' '-')
+            sanitized_branch_name=$(echo "$GITHUB_REF_NAME" | tr -d '()' | tr '/' '-')
             echo "tag=${sanitized_branch_name}-${SHORT_SHA}" >> "$GITHUB_OUTPUT"
           fi
 
   docker-build-push:
     needs: determine-tag
     uses: ./.github/workflows/template-docker-push.yaml
+    permissions:
+      contents: read
+      id-token: write
     with:
       tags: ${{ needs.determine-tag.outputs.tag }},latest
       registry-name: altinntjenestercontainerregistry.azurecr.io
@@ -62,6 +71,9 @@ jobs:
   helm-push:
     needs: determine-tag
     uses: ./.github/workflows/template-helm-push.yaml
+    permissions:
+      contents: read
+      id-token: write
     with:
       tag: 0.1.0+${{ needs.determine-tag.outputs.tag }} # Helm version needs to be valid semantic version
       chart-name: altinn-loadbalancer
@@ -78,6 +90,9 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.construct-environments-array.outputs.result) }}
     uses: ./.github/workflows/template-flux-config-push.yaml
+    permissions:
+      contents: read
+      id-token: write
     with:
       tag: ${{ needs.determine-tag.outputs.tag }}
       registry-name: altinntjenestercontainerregistry.azurecr.io

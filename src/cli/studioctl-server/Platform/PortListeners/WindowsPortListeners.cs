@@ -12,7 +12,6 @@ internal sealed partial class WindowsPortListeners : IPortListenerSource
     private const uint AddressFamilyInet6 = 23;
     private const uint ErrorInsufficientBuffer = 122;
     private const uint MaxTableSize = 10u << 20;
-    private const uint TcpStateListen = 2;
     private readonly Dictionary<int, string> _processNames = [];
     private readonly Dictionary<int, string?> _commandLines = [];
 
@@ -54,33 +53,33 @@ internal sealed partial class WindowsPortListeners : IPortListenerSource
     }
 
     private static IReadOnlyList<PortListener> ReadTcp4Listeners() =>
-        ReadTcpListeners(
+        ReadTcpListeners<MibTcpRowOwnerPid>(
             AddressFamilyInet,
-            static rowPtr => Marshal.PtrToStructure<MibTcpRowOwnerPid>(rowPtr),
-            TryCreateListener
+            static row =>
+                PortListener.FromAddress((int)row.OwningPid, ReadPort(row.LocalPort), ReadIpv4Address(row.LocalAddress))
         );
 
     private static IReadOnlyList<PortListener> ReadTcp6Listeners() =>
-        ReadTcpListeners(
+        ReadTcpListeners<MibTcp6RowOwnerPid>(
             AddressFamilyInet6,
-            static rowPtr => Marshal.PtrToStructure<MibTcp6RowOwnerPid>(rowPtr),
-            TryCreateListener
+            static row => PortListener.FromAddress((int)row.OwningPid, ReadPort(row.LocalPort), ReadIpv6Address(row))
         );
 
     private static unsafe IReadOnlyList<PortListener> ReadTcpListeners<TRow>(
         uint addressFamily,
-        Func<IntPtr, TRow> readRow,
-        Func<TRow, PortListener?> createListener
+        Func<TRow, PortListener> createListener
     )
         where TRow : struct
     {
+        // Some Windows 11 builds return the correct listeners with an incorrect dwState.
+        // Use membership in the listener table to decide which sockets to report.
         var bufferSize = 0u;
         var result = GetExtendedTcpTable(
             IntPtr.Zero,
             ref bufferSize,
             sort: true,
             addressFamily,
-            TcpTableClass.OwnerPidAll,
+            TcpTableClass.OwnerPidListener,
             0
         );
         if (result != ErrorInsufficientBuffer || bufferSize == 0)
@@ -96,7 +95,7 @@ internal sealed partial class WindowsPortListeners : IPortListenerSource
                 ref bufferSize,
                 sort: true,
                 addressFamily,
-                TcpTableClass.OwnerPidAll,
+                TcpTableClass.OwnerPidListener,
                 0
             );
             if (result != 0)
@@ -109,14 +108,8 @@ internal sealed partial class WindowsPortListeners : IPortListenerSource
 
             for (var i = 0; i < rowCount; i++)
             {
-                var row = readRow(rowPtr);
+                listeners.Add(createListener(Marshal.PtrToStructure<TRow>(rowPtr)));
                 rowPtr = IntPtr.Add(rowPtr, rowSize);
-
-                var listener = createListener(row);
-                if (listener is null)
-                    continue;
-
-                listeners.Add(listener);
             }
 
             return listeners;
@@ -125,22 +118,6 @@ internal sealed partial class WindowsPortListeners : IPortListenerSource
         {
             NativeMemory.Free((void*)buffer);
         }
-    }
-
-    private static PortListener? TryCreateListener(MibTcpRowOwnerPid row)
-    {
-        if (row.State != TcpStateListen)
-            return null;
-
-        return PortListener.FromAddress((int)row.OwningPid, ReadPort(row.LocalPort), ReadIpv4Address(row.LocalAddress));
-    }
-
-    private static PortListener? TryCreateListener(MibTcp6RowOwnerPid row)
-    {
-        if (row.State != TcpStateListen)
-            return null;
-
-        return PortListener.FromAddress((int)row.OwningPid, ReadPort(row.LocalPort), ReadIpv6Address(row));
     }
 
     private static int ReadPort(uint localPort)
@@ -300,7 +277,7 @@ internal sealed partial class WindowsPortListeners : IPortListenerSource
 
     private enum TcpTableClass
     {
-        OwnerPidAll = 5,
+        OwnerPidListener = 3,
     }
 
     [StructLayout(LayoutKind.Sequential)]

@@ -7,8 +7,11 @@ namespace WorkflowEngine.App.Commands.AppCommand;
 /// </summary>
 internal sealed record AppWorkflowContext
 {
+    /// <summary>
+    /// Echoed in the callback for apps that still send it. Newer apps carry the actor in the callback token.
+    /// </summary>
     [JsonPropertyName("actor")]
-    public required Actor Actor { get; init; }
+    public Actor? Actor { get; init; }
 
     [JsonPropertyName("org")]
     public required string Org { get; init; }

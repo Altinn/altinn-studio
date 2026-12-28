@@ -28,11 +28,17 @@ public static class Guard
     public static void AssertValidateOrganization(string org)
     {
         AssertNotNullOrEmpty(org, nameof(org));
-        if (!AltinnRegexes.AltinnOrganizationNameRegex().IsMatch(org))
+        if (!IsValidOrganization(org))
         {
             throw new ArgumentException("Provided organization name is not valid");
         }
     }
+
+    /// <summary>
+    /// Whether an organization name is valid, as <see cref="AssertValidateOrganization"/> asserts.
+    /// </summary>
+    public static bool IsValidOrganization(string org) =>
+        !string.IsNullOrEmpty(org) && AltinnRegexes.AltinnOrganizationNameRegex().IsMatch(org);
 
     /// <summary>
     /// Asserts value not null.
@@ -149,11 +155,17 @@ public static class Guard
     /// <param name="repoName">The repository name.</param>
     public static void AssertValidAppRepoName(string repoName)
     {
-        if (string.IsNullOrEmpty(repoName) || !AltinnRegexes.AltinnAppNameRegex().IsMatch(repoName))
+        if (!IsValidAppRepoName(repoName))
         {
             throw new ArgumentException($"The repository name {repoName} is invalid.");
         }
     }
+
+    /// <summary>
+    /// Whether a repository name is valid, as <see cref="AssertValidAppRepoName"/> asserts.
+    /// </summary>
+    public static bool IsValidAppRepoName(string repoName) =>
+        !string.IsNullOrEmpty(repoName) && AltinnRegexes.AltinnAppNameRegex().IsMatch(repoName);
 
     public static void AssertValidRepoBranchName(string branchName)
     {

@@ -15,6 +15,7 @@ public class AppVersionServiceTests
     [InlineData("app-with-layoutsets-v9", true)] // Altinn.App.Api 9.0.0
     [InlineData("app-with-layoutsets", false)] // Altinn.App.Api 8.0.0
     [InlineData("empty-app", false)] // No csproj, so no version can be resolved
+    [InlineData("org-content", false)] // No App folder
     public void IsV9App_ReturnsExpected(string repo, bool expected)
     {
         // Arrange

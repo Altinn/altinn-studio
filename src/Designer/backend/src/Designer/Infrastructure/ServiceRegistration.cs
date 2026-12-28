@@ -2,6 +2,7 @@
 using System.Net.Http;
 using Altinn.Common.AccessTokenClient.Services;
 using Altinn.Studio.AppDist;
+using Altinn.Studio.Common;
 using Altinn.Studio.DataModeling.Converter.Csharp;
 using Altinn.Studio.DataModeling.Converter.Interfaces;
 using Altinn.Studio.DataModeling.Converter.Json;
@@ -12,6 +13,7 @@ using Altinn.Studio.Designer.Configuration;
 using Altinn.Studio.Designer.Configuration.Extensions;
 using Altinn.Studio.Designer.Evaluators;
 using Altinn.Studio.Designer.Factories;
+using Altinn.Studio.Designer.Infrastructure.GitRepository;
 using Altinn.Studio.Designer.Repository;
 using Altinn.Studio.Designer.Repository.Implementation;
 using Altinn.Studio.Designer.Repository.ORMImplementation;
@@ -20,15 +22,15 @@ using Altinn.Studio.Designer.Services.Implementation;
 using Altinn.Studio.Designer.Services.Implementation.Assistant;
 using Altinn.Studio.Designer.Services.Implementation.GitOps;
 using Altinn.Studio.Designer.Services.Implementation.Organisation;
-using Altinn.Studio.Designer.Services.Implementation.Preview;
 using Altinn.Studio.Designer.Services.Implementation.ProcessModeling;
 using Altinn.Studio.Designer.Services.Implementation.Validation;
 using Altinn.Studio.Designer.Services.Interfaces;
 using Altinn.Studio.Designer.Services.Interfaces.Assistant;
 using Altinn.Studio.Designer.Services.Interfaces.GitOps;
 using Altinn.Studio.Designer.Services.Interfaces.Organisation;
-using Altinn.Studio.Designer.Services.Interfaces.Preview;
 using Altinn.Studio.Designer.Services.Interfaces.Validation;
+using Altinn.Studio.Designer.Services.Runtime;
+using Altinn.Studio.Designer.Telemetry;
 using Altinn.Studio.Designer.TypedHttpClients.ImageClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -54,6 +56,7 @@ public static class ServiceRegistration
     )
     {
         services.AddTransient<IRepository, RepositoryService>();
+        services.AddTransient<IAppRepositorySearchService, AppRepositorySearchService>();
         services.AddTransient<ISchemaModelService, SchemaModelService>();
         services.AddTransient<IPrefillService, PrefillService>();
         services.AddTransient<IAltinnGitRepositoryFactory, AltinnGitRepositoryFactory>();
@@ -63,6 +66,8 @@ public static class ServiceRegistration
         services.AddTransient<RepositoryCleanupCandidateProcessor>();
         services.AddTransient<RepositoryFileTimestampScanner>();
         services.AddTransient<IRepositoryDirectoryCleaner, RepositoryDirectoryCleaner>();
+        services.AddTransient<IRepositoryRepackService, RepositoryRepackService>();
+        services.AddSingleton<GitCommandLine>();
 
         services.AddTransient<ISourceControl, SourceControlService>();
 
@@ -112,15 +117,20 @@ public static class ServiceRegistration
         services.AddScoped<ICanUseFeatureEvaluator, CanUseAiAssistantEvaluator>();
         services.AddScoped<ICanUseAiAssistantEvaluator, CanUseAiAssistantEvaluator>();
         services.AddTransient<IReleaseService, ReleaseService>();
+        // Designer embeds the contract files it was built with, through src/common/app-contract/app-contract.props.
+        services.AddSingleton(_ => AppContractResources.Read(typeof(ReleaseAcceptor).Assembly));
+        services.AddTransient<IReleaseAcceptor, ReleaseAcceptor>();
         services.AddTransient<IDeploymentService, DeploymentService>();
+        services.AddTransient<AppRuntime>();
         services.AddTransient<IAppScopesService, AppScopesService>();
         services.AddTransient<IAppSettingsService, AppSettingsService>();
         services.AddTransient<IContactPointsService, ContactPointsService>();
         services.AddTransient<IChatService, ChatService>();
         services.AddTransient<IAppInactivityUndeployService, AppInactivityUndeployService>();
-        services.AddTransient<IKubernetesDeploymentsService, KubernetesDeploymentsService>();
         services.AddTransient<IAppResourcesService, AppResourcesService>();
         services.AddTransient<INotificationService, NotificationService>();
+        services.AddSingleton<NotificationMetrics>();
+        services.AddSingleton<AppDeployMetrics>();
         services.AddTransient<IAlertsService, AlertsService>();
         services.AddTransient<IBranchService, BranchService>();
         services.AddTransient<IMetricsService, MetricsService>();
@@ -137,6 +147,7 @@ public static class ServiceRegistration
         services.AddTransient<IOrgCodeListService, OrgCodeListService>();
         services.AddTransient<IOrgContentService, OrgContentService>();
         services.AddTransient<IEnvironmentsService, EnvironmentsService>();
+        services.AddTransient<IResourceEnvironmentsService, ResourceEnvironmentsService>();
         services.AddSingleton<IStudioctlInstallScriptService, StudioctlInstallScriptService>();
         services.AddScoped<StudioctlAuthService>();
         services.AddHttpClient<IOrgService, OrgService>();
@@ -146,18 +157,15 @@ public static class ServiceRegistration
         services.AddTransient<IUiFoldersService, UiFoldersService>();
         services.AddTransient<ILayoutReferenceUpdater, LayoutReferenceUpdater>();
         services.AddTransient<ITaskNavigationService, TaskNavigationService>();
-        services.AddTransient<IPreviewService, PreviewService>();
-        services.AddTransient<IPreviewBootstrapService, PreviewBootstrapService>();
-        services.AddTransient<IDataService, DataService>();
-        services.AddTransient<IInstanceService, InstanceService>();
         services.AddTransient<IProcessModelingService, ProcessModelingService>();
         services.AddTransient<IImagesService, ImagesService>();
         services.AddTransient<ILayoutService, LayoutService>();
         services.AddTransient<IOrgTextsService, OrgTextsService>();
         services.AddTransient<CanUseFeatureEvaluatorRegistry>();
         services.AddSingleton<IAssistantWebSocketService, AssistantWebSocketService>();
-        services.AddSingleton<AssistantAttachmentBuffer>();
         services.AddHttpClient<IAssistantServiceClient, AssistantServiceClient>();
+        services.AddTransient<IAssistantWorkflowService, AssistantWorkflowService>();
+        services.AddTransient<IAssistantWorkingCopy, AssistantWorkingCopy>();
         services.RegisterDatamodeling(configuration);
         services.AddTransient<IGiteaContentLibraryService, GiteaContentLibraryService>();
         services.AddTransient<IGitOpsConfigurationManager, GitRepoGitOpsConfigurationManager>();

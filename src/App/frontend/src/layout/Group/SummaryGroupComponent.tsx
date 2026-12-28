@@ -1,4 +1,5 @@
-import React, { useCallback } from 'react';
+import { useCallback } from 'react';
+import type { FC } from 'react';
 
 import { CompCategory } from '@app/layout-contract';
 import { Expressions } from '@app/layout-contract/generated/expressions.generated';
@@ -83,7 +84,7 @@ export function SummaryGroupComponent({
     if (def.category !== CompCategory.Form) {
       return;
     }
-    const RenderCompactSummary = def.renderCompactSummary.bind(def) as React.FC<SummaryRendererProps>;
+    const RenderCompactSummary = def.renderCompactSummary.bind(def) as FC<SummaryRendererProps>;
     return (
       <RenderCompactSummary
         onChangeClick={onChangeClick}
@@ -98,24 +99,24 @@ export function SummaryGroupComponent({
     <>
       <div
         data-testid='summary-group-component'
-        style={{ width: '100%' }}
+        className={classes.container}
       >
-        <div className={classes.container}>
-          <span className={classes.label}>
-            <Lang id={summaryTitle ?? title} />
-          </span>
+        <span className={classes.label}>
+          <Lang id={summaryTitle ?? title} />
+        </span>
 
-          {!display?.hideChangeButton && (
+        <div className={classes.values}>
+          <div className={classes.border}>{childSummaryComponents}</div>
+        </div>
+        {!display?.hideChangeButton && (
+          <span className={classes.editBtn}>
             <EditButton
               onClick={onChangeClick}
               editText={changeText}
               label={ariaLabel}
             />
-          )}
-        </div>
-        <div style={{ width: '100%' }}>
-          <div className={classes.border}>{childSummaryComponents}</div>
-        </div>
+          </span>
+        )}
       </div>
 
       {groupHasErrors && !display?.hideValidationMessages && (

@@ -70,6 +70,7 @@ public class CorrespondenceClientMappingTests
             .WithIgnoreReservation(true)
             .WithIsConfirmationNeeded(true)
             .WithIsConfidential(true)
+            .WithAllowForwarding(true)
             .WithPropertyList(
                 new Dictionary<string, string> { ["prop-key-1"] = "prop-value-1", ["prop-key-2"] = "prop-value-2" }
             )
@@ -148,6 +149,7 @@ public class CorrespondenceClientMappingTests
         corr.GetProperty("ignoreReservation").GetBoolean().Should().BeTrue();
         corr.GetProperty("isConfirmationNeeded").GetBoolean().Should().BeTrue();
         corr.GetProperty("isConfidential").GetBoolean().Should().BeTrue();
+        corr.GetProperty("allowForwarding").GetBoolean().Should().BeTrue();
 
         var content = corr.GetProperty("content");
         content.GetProperty("language").GetString().Should().Be("nb");
@@ -570,7 +572,7 @@ public class CorrespondenceClientMappingTests
                 services.AddSingleton(mockHttpClientFactory.Object);
                 services.AddSingleton(mockMaskinportenClient.Object);
                 services.AddSingleton(authenticationContextMock.Object);
-                services.Configure<PlatformSettings>(_ => { });
+                services.Configure<PlatformSettings>(settings => TestRuntimeConfiguration.Fill(settings));
                 services.Configure<GeneralSettings>(options =>
                 {
                     options.HostName = "tt02.altinn.no";

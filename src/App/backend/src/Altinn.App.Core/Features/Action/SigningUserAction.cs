@@ -3,6 +3,7 @@ using Altinn.App.Core.Exceptions;
 using Altinn.App.Core.Features.Auth;
 using Altinn.App.Core.Features.Correspondence.Models;
 using Altinn.App.Core.Features.Signing.Exceptions;
+using Altinn.App.Core.Features.Signing.Helpers;
 using Altinn.App.Core.Features.Signing.Services;
 using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Internal.App;
@@ -85,9 +86,11 @@ internal class SigningUserAction : IUserAction
             );
         }
 
+        var (instanceOwnerPartyId, instanceGuid) = InstanceLogIds.Of(context.Instance);
         _logger.LogInformation(
-            "Signing action handler invoked for instance {Id}. In task: {CurrentTaskId}",
-            context.Instance.Id,
+            "Signing action handler invoked for instance {altinn.instance.owner.party.id}/{altinn.instance.guid} in task {altinn.process.task.id}",
+            instanceOwnerPartyId,
+            instanceGuid,
             currentTask.Id
         );
 
@@ -101,7 +104,7 @@ internal class SigningUserAction : IUserAction
         List<DataType>? dataTypesToSign =
             appMetadata.DataTypes?.Where(d => dataTypeIds.Contains(d.Id, StringComparer.OrdinalIgnoreCase)).ToList()
             ?? throw new ApplicationConfigException(
-                "Faulty configuration for signing task. Unable to data types to sign."
+                "Faulty configuration for signing task. Unable to get data types to sign."
             );
 
         string signatureDataType =
@@ -109,6 +112,21 @@ internal class SigningUserAction : IUserAction
             ?? throw new ApplicationConfigException(
                 "Faulty configuration for signing task. Unable to get data type for signature."
             );
+
+        if (
+            !context.RunsInProcessNext
+            && SignatureConfigurationHelper.SignsOwnFormData(signatureConfiguration, appMetadata, currentTask.Id)
+        )
+        {
+            return UserActionResult.FailureResult(
+                error: new ActionError()
+                {
+                    Code = "SignBySubmitting",
+                    Message = "This task signs its own form data, so it must be signed by submitting it.",
+                },
+                errorType: ProcessErrorType.Conflict
+            );
+        }
 
         List<DataElementSignature>? dataElementSignatures = GetDataElementSignatures(
             context.Instance.Data,
@@ -181,9 +199,9 @@ internal class SigningUserAction : IUserAction
         if (res.Success)
         {
             _logger.LogInformation(
-                "Correspondence successfully sent to {Recipients} with id {Id}",
-                string.Join(", ", res.Ok.Correspondences.Select(x => x.Recipient)),
-                res.Ok.Correspondences[0].CorrespondenceId
+                "Correspondence {altinn.correspondence.id} sent to {altinn.correspondence.count} recipients",
+                res.Ok.Correspondences[0].CorrespondenceId,
+                res.Ok.Correspondences.Count
             );
         }
         else if (res.Error is ConfigurationException configurationException)
@@ -191,14 +209,13 @@ internal class SigningUserAction : IUserAction
             // TODO: What do we do here? Probably nothing.
             _logger.LogError(
                 configurationException,
-                "Correspondence send failed: {Exception}",
-                configurationException.Message
+                "Could not send the signature receipt, because the correspondence configuration is invalid"
             );
         }
         else
         {
             // TODO: What do we do here? This failure is pretty silent... but throwing would cause havoc
-            _logger.LogWarning("Correspondence configuration error: {Exception}", res.Error.Message);
+            _logger.LogWarning(res.Error, "Could not send the signature receipt");
         }
 
         return UserActionResult.SuccessResult();
@@ -219,8 +236,8 @@ internal class SigningUserAction : IUserAction
         if (userId is null)
         {
             _logger.LogWarning(
-                "Unsupported authentication type for signing on behalf of {OrganizationNumber}",
-                context.OnBehalfOf
+                "Unsupported authentication type for signing on behalf of {altinn.organization.number}",
+                LogSanitizer.Sanitize(context.OnBehalfOf)
             );
             return false;
         }
@@ -237,11 +254,17 @@ internal class SigningUserAction : IUserAction
 
         if (isAuthorized)
         {
-            _logger.LogInformation("User is authorized to sign on behalf of {OrganizationNumber}", context.OnBehalfOf);
+            _logger.LogInformation(
+                "User is authorized to sign on behalf of {altinn.organization.number}",
+                LogSanitizer.Sanitize(context.OnBehalfOf)
+            );
         }
         else
         {
-            _logger.LogWarning("User is not authorized to sign on behalf of {OrganizationNumber}", context.OnBehalfOf);
+            _logger.LogWarning(
+                "User is not authorized to sign on behalf of {altinn.organization.number}",
+                LogSanitizer.Sanitize(context.OnBehalfOf)
+            );
         }
 
         return isAuthorized;

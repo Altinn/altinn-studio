@@ -5,14 +5,19 @@ using Microsoft.Extensions.Options;
 namespace Altinn.App.Core.Internal.WorkflowEngine.Authentication;
 
 /// <summary>
-/// Fails host startup when no usable <c>WorkflowEngineCallback</c> app-code is configured. The workflow
-/// engine is mandatory, so every app must be able to mint and validate callback tokens. In the cloud the
-/// operator provisions these codes; locally studioctl supplies a dev code.
+/// <para>Whether the app can use its <c>WorkflowEngineCallback</c> app codes. The workflow engine is mandatory, so
+/// every app must be able to mint and validate callback tokens. In the cloud the operator provisions these codes;
+/// locally studioctl supplies a dev code.</para>
+/// <para>As an options validator it checks the codes themselves: that there are some, that each is long enough, and
+/// that their Ids are unique. It runs whenever the codes are read, and a deployed app is not ready while it fails.
+/// <see cref="ValidateNotAllExpired"/> checks that they have not all expired, which only
+/// <see cref="AppCodesStartupCheck"/> adds: expired codes stop the host at startup, but codes that expire while the app
+/// runs fail only the workflow engine's callbacks, not the app.</para>
 /// </summary>
 internal sealed class WorkflowCallbackAppCodesValidator : IValidateOptions<AppCodesSettings>
 {
-    // HS256 requires a key of at least 128 bits; shorter codes make token signing throw at enqueue time.
-    private const int MinCodeBytes = 16;
+    // The callback tokens are signed with HS256, whose signer refuses a key shorter than 256 bits.
+    private const int MinCodeBytes = 32;
 
     public ValidateOptionsResult Validate(string? name, AppCodesSettings options)
     {
@@ -26,20 +31,11 @@ internal sealed class WorkflowCallbackAppCodesValidator : IValidateOptions<AppCo
             );
         }
 
-        var now = DateTimeOffset.UtcNow;
-        if (!codes.Exists(c => c.ExpiresAt > now))
-        {
-            return ValidateOptionsResult.Fail(
-                "AppCodes:WorkflowEngineCallback contains only expired codes. At least one non-expired callback "
-                    + "code is required."
-            );
-        }
-
         if (codes.Exists(c => Encoding.UTF8.GetByteCount(c.Code) < MinCodeBytes))
         {
             return ValidateOptionsResult.Fail(
                 $"AppCodes:WorkflowEngineCallback contains a code shorter than {MinCodeBytes} bytes. Callback "
-                    + "tokens are signed with HMAC-SHA256, which requires a key of at least 128 bits."
+                    + "tokens are signed with HMAC-SHA256, which requires a key of at least 256 bits."
             );
         }
 
@@ -60,4 +56,18 @@ internal sealed class WorkflowCallbackAppCodesValidator : IValidateOptions<AppCo
 
         return ValidateOptionsResult.Success;
     }
+
+    /// <summary>
+    /// Fails when every one of <paramref name="options"/>' callback codes has expired at <paramref name="now"/>.
+    /// It expects codes that <see cref="Validate"/> accepts.
+    /// </summary>
+    /// <param name="options">The app codes.</param>
+    /// <param name="now">The time to check the codes against.</param>
+    public static ValidateOptionsResult ValidateNotAllExpired(AppCodesSettings options, DateTimeOffset now) =>
+        options.WorkflowEngineCallback.Exists(c => c.ExpiresAt > now)
+            ? ValidateOptionsResult.Success
+            : ValidateOptionsResult.Fail(
+                "AppCodes:WorkflowEngineCallback contains only expired codes. At least one non-expired callback "
+                    + "code is required."
+            );
 }

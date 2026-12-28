@@ -44,7 +44,7 @@ internal static class QueryPlanHelper
         await reader.ReadAsync(ct);
         var json = reader.GetString(0);
 
-        return JsonDocument.Parse(json).RootElement;
+        return JsonElement.Parse(json);
     }
 
     /// <summary>
@@ -78,7 +78,7 @@ internal static class QueryPlanHelper
         await reader.ReadAsync(ct);
         var json = reader.GetString(0);
 
-        return JsonDocument.Parse(json).RootElement;
+        return JsonElement.Parse(json);
     }
 
     /// <summary>

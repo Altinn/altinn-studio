@@ -262,9 +262,13 @@ namespace Altinn.Platform.Authorization.Controllers
         {
             var systemUserAttrValue = systemUserAttr.AttributeValues.Single();
             var testData = await _testDataService.GetTestData();
-            // Generate XACML policy in memory where the system user has access to the party associated 
-            // with the organization number of the systemuser
+            // Generate an XACML policy in memory that permits the system user's actions on the requested resource,
+            // whatever its party
             if (!testData.Authorization.SystemUsers.TryGetValue(systemUserAttrValue.Value, out var systemUser))
+                return appPolicyResponse;
+
+            // A rule without actions in its target would permit every action
+            if (systemUser.Actions?.Any() != true)
                 return appPolicyResponse;
 
             var suPolicy = CreateSystemUserPolicy(systemUserAttrValue, resourceAttributes, systemUser.Actions, appPolicy);

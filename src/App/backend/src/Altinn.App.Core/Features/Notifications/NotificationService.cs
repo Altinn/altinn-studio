@@ -76,14 +76,12 @@ internal sealed class NotificationService : INotificationService
         NotificationOrderResponse orderResponse = await _notificationOrderClient.Order(orderRequest, cancellationToken);
 
         _logger.LogInformation(
-            "Notification order created. OrderId: {OrderId}, ShipmentId: {ShipmentId}, Reference: {SendersReference}, ReminderCount: {ReminderCount}, ReminderShipmentIds: {ReminderShipmentIds}",
+            "Notification order {altinn.notification.order.id} created with shipment {altinn.notification.shipment.id} and {altinn.notification.reminders.count} reminders {altinn.notification.reminders.shipment_ids}, reference {altinn.notification.senders_reference}",
             orderResponse.OrderChainId,
             orderResponse.Notification.ShipmentId,
-            orderRequest.SendersReference,
             orderRequest.Reminders?.Count ?? 0,
-            orderResponse.Reminders.Count > 0
-                ? string.Join(", ", orderResponse.Reminders.Select(r => r.ShipmentId))
-                : "none"
+            orderResponse.Reminders.Select(r => r.ShipmentId).ToArray(),
+            orderRequest.SendersReference
         );
     }
 

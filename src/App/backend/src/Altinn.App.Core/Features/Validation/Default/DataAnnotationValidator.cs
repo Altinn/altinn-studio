@@ -19,7 +19,7 @@ internal sealed class DataAnnotationValidator : IFormDataValidator // TODO: This
     private readonly IHttpContextAccessor _httpContextAccessor;
     private readonly IObjectModelValidator _objectModelValidator;
     private readonly GeneralSettings _generalSettings;
-    private readonly bool _removeHiddenData;
+    private readonly bool _validateCleanData;
 
     /// <summary>
     /// Constructor
@@ -34,7 +34,7 @@ internal sealed class DataAnnotationValidator : IFormDataValidator // TODO: This
         _httpContextAccessor = httpContextAccessor;
         _objectModelValidator = objectModelValidator;
         _generalSettings = generalSettings.Value;
-        _removeHiddenData = appSettings.Value.RemoveHiddenData;
+        _validateCleanData = appSettings.Value.RemoveHiddenData || appSettings.Value.ValidateWithoutHiddenData;
     }
 
     /// <summary>
@@ -55,9 +55,10 @@ internal sealed class DataAnnotationValidator : IFormDataValidator // TODO: This
     /// <summary>
     /// When <see cref="AppSettings.RemoveHiddenData"/> is enabled, data from hidden components is removed before
     /// the task completes, so validation runs on the same cleaned data to avoid reporting errors on fields
-    /// that will be removed anyway.
+    /// that will be removed anyway. <see cref="AppSettings.ValidateWithoutHiddenData"/> enables this
+    /// without removing the hidden data, so users aren't shown errors on fields they can't see.
     /// </summary>
-    public bool ShouldRunAfterRemovingHiddenData => _removeHiddenData;
+    public bool ShouldRunAfterRemovingHiddenData => _validateCleanData;
 
     /// <inheritdoc />
     public Task<List<ValidationIssue>> ValidateFormData(

@@ -50,8 +50,8 @@ internal sealed class StorageProcessStatusConflictException : PlatformHttpExcept
             return null;
         }
 
-        string message = $"{(int)response.StatusCode} - {response.ReasonPhrase} - {content}";
+        // The body is on Response. The message names the conflict, but leaves the body out of logs.
         PlatformHttpResponse snapshot = await PlatformHttpResponse.Snapshot(response, cancellationToken);
-        return new StorageProcessStatusConflictException(snapshot, message);
+        return new StorageProcessStatusConflictException(snapshot, $"{snapshot.BuildMessage()} - {ErrorCode}");
     }
 }

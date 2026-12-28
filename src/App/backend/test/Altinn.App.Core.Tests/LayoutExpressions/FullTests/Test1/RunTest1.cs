@@ -30,7 +30,7 @@ public class RunTest1
             },
             "Test1"
         );
-        var hidden = await LayoutEvaluator.GetHiddenFieldsForRemoval(state);
+        var hidden = await LayoutEvaluator.GetHiddenFieldsForRemoval(state, evaluateRemoveWhenHidden: false);
         hidden.Should().BeEmpty();
     }
 
@@ -47,7 +47,7 @@ public class RunTest1
             },
             "Test1"
         );
-        var hidden = await LayoutEvaluator.GetHiddenFieldsForRemoval(state);
+        var hidden = await LayoutEvaluator.GetHiddenFieldsForRemoval(state, evaluateRemoveWhenHidden: false);
         hidden
             .Should()
             .BeEquivalentTo([

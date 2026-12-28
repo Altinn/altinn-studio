@@ -74,17 +74,21 @@ internal static class ObservabilityProxyMetricsExtensions
     /// nothing else there: no proxy route, no health endpoint. Call it before anything else that
     /// handles requests, and before the reverse proxy is mapped.
     /// </summary>
-    public static WebApplication UseObservabilityProxyMetrics(this WebApplication app)
+    public static async Task UseObservabilityProxyMetricsAsync(this WebApplication app)
     {
         ArgumentNullException.ThrowIfNull(app);
 
         // Metrics are collected from host start, when options are validated, but the reverse proxy
-        // sends its first health probes as its routes are mapped, before that. A probe that finishes
-        // around the time collection starts can then be counted as finished but not as started,
-        // which leaves the backend's http.client.active_requests below zero for good. Validating now
-        // starts collection first; the host does not validate twice. Covered by
+        // sends its first health probes as its routes are mapped, before that. Collection that
+        // started after the probes would miss them, and on .NET 11, starting it while they are under
+        // way can fail host start with a corrupted dictionary in Microsoft.Extensions.Diagnostics.
+        // Validating now starts collection first; the options cache keeps the host's own validation
+        // from starting it again. Covered by
         // StartupMetricsTests.HealthProbesUnderWayAtStartup_LeaveNoActiveRequestsBehind.
-        app.Services.GetService<IStartupValidator>()?.Validate();
+        if (app.Services.GetService<IAsyncStartupValidator>() is { } startupValidator)
+        {
+            await startupValidator.ValidateAsync();
+        }
 
         // The observable instruments exist once this is created, and nothing else asks for it.
         app.Services.GetRequiredService<ReadDestinationMetrics>();
@@ -120,7 +124,5 @@ internal static class ObservabilityProxyMetricsExtensions
                 });
             }
         );
-
-        return app;
     }
 }

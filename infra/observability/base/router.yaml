@@ -9,7 +9,12 @@ spec:
   image: ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.161.0
   serviceAccount: otel-collector
   upgradeStrategy: automatic
-  replicas: 1
+  # All of a cluster's telemetry passes through this collector, so a second pod keeps it flowing
+  # while one is evicted or cannot be scheduled on a full node. The constraints below spread them
+  # over the nodes, and over the zones where they can.
+  replicas: 2
+  podDisruptionBudget:
+    maxUnavailable: 1
   resources:
     requests:
       cpu: 50m
@@ -17,13 +22,32 @@ spec:
     limits:
       cpu: 200m
       memory: 256Mi
+  # As in gateway.yaml.
   topologySpreadConstraints:
+    - maxSkew: 1
+      topologyKey: kubernetes.io/hostname
+      whenUnsatisfiable: DoNotSchedule
+      nodeTaintsPolicy: Honor
+      labelSelector:
+        matchLabels:
+          altinn.studio/otel-collector: otel-router
+      matchLabelKeys:
+        - pod-template-hash
     - maxSkew: 1
       topologyKey: topology.kubernetes.io/zone
       whenUnsatisfiable: ScheduleAnyway
       labelSelector:
         matchLabels:
           altinn.studio/otel-collector: otel-router
+  tolerations:
+    - key: node.kubernetes.io/not-ready
+      operator: Exists
+      effect: NoExecute
+      tolerationSeconds: 60
+    - key: node.kubernetes.io/unreachable
+      operator: Exists
+      effect: NoExecute
+      tolerationSeconds: 60
   # On deletion the pod first leaves the Service and the gateway's headless DNS and keeps
   # working, retries included, while its queues drain; then the Collector shuts down and
   # flushes, with one attempt per remaining batch. Telemetry can wait, so both are generous.
@@ -35,6 +59,12 @@ spec:
   terminationGracePeriodSeconds: 120 # 60s above, 30s to shut down, a sidecar's drain, margin
   livenessProbe:
     terminationGracePeriodSeconds: 10 # a failed liveness probe restarts without the 60s drain
+  # The pod's UID, which the Collector's own metrics carry (service.telemetry below).
+  env:
+    - name: POD_UID
+      valueFrom:
+        fieldRef:
+          fieldPath: metadata.uid
   config:
     extensions:
       # The operator derives the readiness and liveness probes from this extension, so a pod counts
@@ -49,6 +79,19 @@ spec:
           http:
             endpoint: 0.0.0.0:4318
     processors:
+      # Refuses new data while the Collector's memory is near the container's limit, instead of the
+      # pod being OOM-killed with everything it holds. A collector that sends here, such as the
+      # platform's, retries what is refused. Our .NET services don't by default: their OTLP
+      # exporter retries only with OTEL_DOTNET_EXPERIMENTAL_OTLP_RETRY set, so they lose the
+      # refused export, which is still less than an OOM kill loses. Percentages of
+      # the container's limit: refuse above 70% (the limit less the spike allowance), and force a
+      # garbage collection above 85%.
+      # One per process: whichever pipeline fills the memory, every pipeline that uses it refuses.
+      # Put it first in each pipeline that starts at a receiver.
+      memory_limiter:
+        check_interval: 1s
+        limit_percentage: 85
+        spike_limit_percentage: 15
       # Processor definitions sourced from https://github.com/dis-way/gitops-manifests/blob/1b96cf749be6e5cedfbfc09eb6caf3bd72bfb4c0/oci/otel-collector/base/collector.yaml to keep parity with existing collector behavior.
       resource_detection/aks:
         detectors: [aks]
@@ -93,6 +136,18 @@ spec:
         logs:
           log_record:
             - 'severity_number < SEVERITY_NUMBER_WARN'
+      # A service's OTLP exports to this router are HTTP calls too, and .NET's HttpClient counts
+      # them in http.client.*. They're the pipeline's work, not the service's, so they're dropped
+      # here for every service rather than in each query. The SDK already keeps them out of traces.
+      filter/exporter_calls:
+        error_mode: ignore
+        metrics:
+          datapoint:
+            - 'IsMatch(metric.name, "^http\\.client\\.") and IsMatch(datapoint.attributes["server.address"], "^otel-router\\.(runtime-obs|observability|product-studio-obs)\\.svc\\.cluster\\.local$")'
+      # Apps keep their instrumentation scope, which tells the app libraries' telemetry from the
+      # service owner's own (the gateway's apps pipelines in the runtime overlay). Only the
+      # runtime router sets altinn.telemetry.route, before this processor. Spans and log records
+      # keep their scope's name, which says which library or logger made them.
       transform/drop:
         metric_statements:
           - context: datapoint
@@ -101,8 +156,8 @@ spec:
               - delete_key(resource.attributes, "process.command_args")
               - delete_key(datapoint.attributes, "instrumentationlibrary.name")
               - delete_key(resource.attributes, "instrumentationlibrary.name")
-              - set(instrumentation_scope.name, "")
-              - set(instrumentation_scope.version, "")
+              - set(instrumentation_scope.name, "") where resource.attributes["altinn.telemetry.route"] != "apps"
+              - set(instrumentation_scope.version, "") where resource.attributes["altinn.telemetry.route"] != "apps"
               - delete_key(datapoint.attributes, "network.peer.port")
               - delete_key(resource.attributes, "network.peer.port")
               - delete_key(datapoint.attributes, "network.protocol.version")
@@ -138,8 +193,7 @@ spec:
               - delete_key(resource.attributes, "process.command_args")
               - delete_key(span.attributes, "instrumentationlibrary.name")
               - delete_key(resource.attributes, "instrumentationlibrary.name")
-              - set(instrumentation_scope.name, "")
-              - set(instrumentation_scope.version, "")
+              - set(instrumentation_scope.version, "") where resource.attributes["altinn.telemetry.route"] != "apps"
               - delete_key(span.attributes, "network.peer.port")
               - delete_key(resource.attributes, "network.peer.port")
               - delete_key(span.attributes, "network.protocol.version")
@@ -174,8 +228,7 @@ spec:
               - delete_key(resource.attributes, "process.command_args")
               - delete_key(spanevent.attributes, "instrumentationlibrary.name")
               - delete_key(resource.attributes, "instrumentationlibrary.name")
-              - set(instrumentation_scope.name, "")
-              - set(instrumentation_scope.version, "")
+              - set(instrumentation_scope.version, "") where resource.attributes["altinn.telemetry.route"] != "apps"
               - delete_key(spanevent.attributes, "network.peer.port")
               - delete_key(resource.attributes, "network.peer.port")
               - delete_key(spanevent.attributes, "network.protocol.version")
@@ -211,8 +264,7 @@ spec:
               - delete_key(resource.attributes, "process.command_args")
               - delete_key(log.attributes, "instrumentationlibrary.name")
               - delete_key(resource.attributes, "instrumentationlibrary.name")
-              - set(instrumentation_scope.name, "")
-              - set(instrumentation_scope.version, "")
+              - set(instrumentation_scope.version, "") where resource.attributes["altinn.telemetry.route"] != "apps"
               - delete_key(log.attributes, "network.peer.port")
               - delete_key(resource.attributes, "network.peer.port")
               - delete_key(log.attributes, "network.protocol.version")
@@ -241,6 +293,48 @@ spec:
               - delete_key(resource.attributes, "telemetry.sdk.name")
               - delete_key(log.attributes, "telemetry.sdk.version")
               - delete_key(resource.attributes, "telemetry.sdk.version")
-      batch: {}
+      # A batch must fit in the load_balancing exporter's queue, which refuses a request larger
+      # than its queue_size (8 MiB), and in the gateway's gRPC receive limit
+      # (max_recv_msg_size_mib in gateway.yaml). Both refusals drop the data. Without
+      # send_batch_max_size, a batch can grow to send_batch_size plus whatever arrives with the
+      # request that fills it, and in a test, a batch of 8,192 records of about 1.2 KB was refused.
+      # The cap is in records, not bytes: the exporter's own byte cap would drop a record larger
+      # than it.
+      batch:
+        send_batch_size: 2048
+        send_batch_max_size: 2048
+      # Metrics keep the defaults: when the batch processor splits a metric's points, all parts
+      # but the last lose its metadata field (batchprocessor's splitMetric in 0.161.0).
+      batch/metrics: {}
     service:
       extensions: [health_check]
+      # The Collector's own metrics, such as its exporters' queue sizes and failed sends. Listing
+      # readers replaces the Collector's default one, so the first repeats it: kubectl
+      # port-forward to :8888 still reads them all. The second sends them every 30s into this
+      # router's own receiver over loopback, so they take the path app telemetry takes and get
+      # the same cluster, environment and pod attributes; the gateway's filter/metrics_allowlist
+      # keeps a few of them for Victoria. Each round is one point per series, whatever the points
+      # count, so the router counting its own metrics doesn't make them grow.
+      telemetry:
+        # The inline map, which the Collector logs a warning about, rather than the attributes
+        # list it prefers: the operator (0.151.0) parses only this form, and wherever it applies
+        # its defaults it replaces a telemetry section it cannot parse with them. service.name
+        # tells the router's metrics from the gateway's. k8s_attributes finds this pod by its
+        # UID, as the connection, over loopback here and through Linkerd's proxy for the
+        # gateway, doesn't come from the pod's address.
+        resource:
+          service.name: otel-router
+          k8s.pod.uid: $${env:POD_UID}
+        metrics:
+          readers:
+            - pull:
+                exporter:
+                  prometheus:
+                    host: localhost
+                    port: 8888
+            - periodic:
+                interval: 30000
+                exporter:
+                  otlp:
+                    protocol: http/protobuf
+                    endpoint: http://localhost:4318

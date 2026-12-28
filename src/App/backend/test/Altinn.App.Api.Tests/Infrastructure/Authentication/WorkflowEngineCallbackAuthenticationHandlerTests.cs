@@ -1,5 +1,6 @@
 using System.Text.Encodings.Web;
 using Altinn.App.Api.Infrastructure.Authentication;
+using Altinn.App.Api.Tests.Controllers;
 using Altinn.App.Core.Constants;
 using Altinn.App.Core.Internal.WorkflowEngine.Authentication;
 using Microsoft.AspNetCore.Authentication;
@@ -124,18 +125,23 @@ public class WorkflowEngineCallbackAuthenticationHandlerTests
     }
 
     [Fact]
-    public async Task ValidToken_Succeeds_AndCarriesTheBoundActorForTheController()
+    public async Task ValidToken_Succeeds_AndCarriesTheTokensActor()
     {
         var instanceGuid = Guid.NewGuid();
         _validatorMock
             .Setup(x => x.ValidateToken("good-token", instanceGuid, CommandKey))
-            .ReturnsAsync(new ValidatedWorkflowCallbackToken("actor-hash"));
+            .ReturnsAsync(new ValidatedWorkflowCallbackToken(WorkflowEngineCallbackTokens.DefaultActor));
 
         var (result, _) = await Authenticate("good-token", instanceGuid);
 
         Assert.True(result.Succeeded);
         Assert.Equal(instanceGuid.ToString(), result.Principal!.FindFirst(JwtClaimTypes.JwtId)!.Value);
-        Assert.Equal("actor-hash", result.Principal.FindFirst(JwtClaimTypes.WorkflowCallback.ActorHash)!.Value);
+        Assert.Equal(
+            WorkflowEngineCallbackTokens.DefaultActor,
+            WorkflowCallbackActorClaim.Deserialize(
+                result.Principal.FindFirst(JwtClaimTypes.WorkflowCallback.Actor)!.Value
+            )
+        );
     }
 
     [Fact]

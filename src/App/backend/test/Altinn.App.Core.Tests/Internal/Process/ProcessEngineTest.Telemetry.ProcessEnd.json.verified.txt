@@ -1,62 +1,53 @@
 ﻿{
   Activities: [
     {
-      Name: Process.MoveToNext,
+      Name: process.end,
       IdFormat: W3C,
       Tags: [
         {
-          instance.guid: Guid_1
+          altinn.instance.guid: Guid_1
         }
       ],
       HasParent: true
     },
     {
-      Name: Process.Next,
+      Name: process.generate_change_event,
       IdFormat: W3C,
-      Status: Ok,
       Tags: [
         {
-          instance.guid: Guid_1
+          altinn.instance.guid: Guid_1
+        },
+        {
+          altinn.process.event.type: process_EndTask
         }
       ],
-      Events: [
+      HasParent: true
+    },
+    {
+      Name: process.move_to_next,
+      IdFormat: W3C,
+      Tags: [
         {
-          Name: change,
-          Timestamp: DateTimeOffset_1,
-          Tags: [
-            {},
-            {},
-            {},
-            {},
-            {}
-          ]
+          altinn.instance.guid: Guid_1
+        }
+      ],
+      HasParent: true
+    },
+    {
+      Name: process.next,
+      IdFormat: W3C,
+      Tags: [
+        {
+          altinn.instance.guid: Guid_1
+        },
+        {
+          altinn.process.from.task.id: Task_2
+        },
+        {
+          altinn.process.from.task.type: confirmation
         }
       ],
       HasParent: false
-    },
-    {
-      Name: Process.Next,
-      IdFormat: W3C,
-      Status: Ok,
-      Tags: [
-        {
-          instance.guid: Guid_1
-        }
-      ],
-      Events: [
-        {
-          Name: change,
-          Timestamp: DateTimeOffset_2,
-          Tags: [
-            {},
-            {},
-            {},
-            {},
-            {}
-          ]
-        }
-      ],
-      HasParent: true
     }
   ]
 }

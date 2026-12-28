@@ -90,6 +90,6 @@ export const mergeRepos = ({
 };
 
 export const validateRepoName = (repoName: string) => {
-  const appNameRegex = /^(?!datamodels$)[a-z][a-z0-9-]{1,28}[a-z0-9]$/;
+  const appNameRegex = /^(?!datamodels$)(?!.*--)[a-z][a-z0-9-]{1,28}[a-z0-9]$/;
   return appNameRegex.test(repoName);
 };

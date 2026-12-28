@@ -1,16 +1,15 @@
 using System.Security.Claims;
-using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Features.Auth;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Auth;
 using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Pdf;
 using Altinn.App.Core.Internal.Process;
+using Altinn.App.Core.Internal.WorkflowEngine.Authentication;
 using Altinn.App.Core.Models;
 using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.AspNetCore.Http;
-using Microsoft.Extensions.Options;
 using Moq;
 
 namespace Altinn.App.Core.Tests.Internal.Data;
@@ -98,6 +97,90 @@ public class DataElementAccessCheckerTest
         Assert.Equal(result1.Detail, result2.Detail);
         Assert.Equal(StatusCodes.Status403Forbidden, result1.Status!.Value);
         Assert.Contains("Access denied", result1.Detail);
+    }
+
+    [Fact]
+    public async Task RequiredActions_InACallback_AreAllowedWithoutAskingAuthorization()
+    {
+        // Arrange
+        var fixture = Fixture.Create();
+        var instance = fixture.Data.DefaultInstance;
+        instance.Org = TestAuthentication.DefaultOrg;
+        var dataType = fixture.Data.DataTypeA;
+        dataType.ActionRequiredToRead = "read-sensitive";
+        dataType.ActionRequiredToWrite = "write-sensitive";
+        fixture
+            .Mocks.HttpContextAccessorMock.Setup(x => x.HttpContext)
+            .Returns(
+                new DefaultHttpContext
+                {
+                    User = new ClaimsPrincipal(new ClaimsIdentity(WorkflowCallbackAuthentication.Scheme)),
+                }
+            );
+        fixture
+            .Mocks.AuthenticationContextMock.Setup(x => x.Current)
+            .Returns(TestAuthentication.GetAppAuthentication());
+
+        // Act
+        var canRead = await fixture.DataElementAccessChecker.CanRead(instance, dataType);
+        var canUpdate = await fixture.DataElementAccessChecker.CanUpdate(instance, dataType);
+
+        // Assert
+        Assert.True(canRead);
+        Assert.True(canUpdate);
+        fixture.Mocks.AuthorizationServiceMock.Verify(
+            x =>
+                x.AuthorizeAction(
+                    It.IsAny<AppIdentifier>(),
+                    It.IsAny<InstanceIdentifier>(),
+                    It.IsAny<ClaimsPrincipal>(),
+                    It.IsAny<string>(),
+                    It.IsAny<string>()
+                ),
+            Times.Never
+        );
+    }
+
+    [Fact]
+    public async Task RequiredActions_TheOwningServiceOwnerThroughTheApi_IsAskedForAuthorization()
+    {
+        // Arrange
+        var fixture = Fixture.Create();
+        var instance = fixture.Data.DefaultInstance;
+        instance.Org = TestAuthentication.DefaultOrg;
+        var dataType = fixture.Data.DataTypeA;
+        dataType.ActionRequiredToRead = "read-sensitive";
+        dataType.ActionRequiredToWrite = "write-sensitive";
+        fixture
+            .Mocks.HttpContextAccessorMock.Setup(x => x.HttpContext)
+            .Returns(
+                new DefaultHttpContext
+                {
+                    User = TestAuthentication.GetServiceOwnerPrincipal(org: TestAuthentication.DefaultOrg),
+                }
+            );
+        fixture
+            .Mocks.AuthenticationContextMock.Setup(x => x.Current)
+            .Returns(TestAuthentication.GetServiceOwnerAuthentication(org: TestAuthentication.DefaultOrg));
+
+        // Act
+        var canRead = await fixture.DataElementAccessChecker.CanRead(instance, dataType);
+        var canUpdate = await fixture.DataElementAccessChecker.CanUpdate(instance, dataType);
+
+        // Assert
+        Assert.False(canRead);
+        Assert.False(canUpdate);
+        fixture.Mocks.AuthorizationServiceMock.Verify(
+            x =>
+                x.AuthorizeAction(
+                    It.IsAny<AppIdentifier>(),
+                    It.IsAny<InstanceIdentifier>(),
+                    It.IsAny<ClaimsPrincipal>(),
+                    "read-sensitive",
+                    It.IsAny<string>()
+                ),
+            Times.Once
+        );
     }
 
     [Theory]
@@ -361,6 +444,59 @@ public class DataElementAccessCheckerTest
         Assert.False(canDelete);
     }
 
+    [Theory]
+    [InlineData(null, "Task_1", null)]
+    [InlineData(null, null, null)]
+    [InlineData(new string[0], "Task_2", null)]
+    [InlineData(new[] { "Task_1" }, "Task_1", null)]
+    [InlineData(new[] { "Task_1" }, "Task_2", "Task_1")]
+    [InlineData(new[] { "Task_1" }, null, "Task_1")]
+    [InlineData(new[] { "Task_1" }, "task_1", "Task_1")]
+    [InlineData(new[] { "Task_1", "Task_2" }, "Task_2", null)]
+    [InlineData(new[] { "Task_1", "Task_2" }, "Task_3", "Task_1, Task_2")]
+    [InlineData(new[] { "Task_1", "Task_2" }, null, "Task_1, Task_2")]
+    public async Task Mutators_AreAllowedOnlyInTheTasksTheDataTypeBelongsTo(
+        string[]? taskIds,
+        string? currentTaskId,
+        string? expectedTasksInProblem
+    )
+    {
+        // Arrange
+        var fixture = Fixture.Create();
+        var instance = fixture.Data.DefaultInstance;
+        var dataType = fixture.Data.DataTypeA;
+        dataType.TaskIds = taskIds?.ToList();
+        instance.Process = new ProcessState
+        {
+            CurrentTask = currentTaskId is null ? null : new ProcessElementInfo { ElementId = currentTaskId },
+        };
+
+        // Act
+        var createResult = await fixture.DataElementAccessChecker.GetCreateProblem(instance, dataType);
+        var updateResult = await fixture.DataElementAccessChecker.GetUpdateProblem(instance, dataType);
+        var deleteResult = await fixture.DataElementAccessChecker.GetDeleteProblem(instance, dataType, Guid.Empty);
+
+        // Assert
+        if (expectedTasksInProblem is null)
+        {
+            Assert.Null(createResult);
+            Assert.Null(updateResult);
+            Assert.Null(deleteResult);
+            return;
+        }
+
+        string currentTask = currentTaskId is null ? "no current task" : $"current task {currentTaskId}";
+        foreach (var problem in new[] { createResult, updateResult, deleteResult })
+        {
+            Assert.NotNull(problem);
+            Assert.Equal(StatusCodes.Status409Conflict, problem.Status);
+            Assert.Equal(
+                $"Data element of type {dataType.Id} can only be modified in {expectedTasksInProblem} ({currentTask})",
+                problem.Detail
+            );
+        }
+    }
+
     [Fact]
     public async Task Mutators_BlockPdfDataType()
     {
@@ -428,8 +564,7 @@ public class DataElementAccessCheckerTest
                     mocks.AuthorizationServiceMock.Object,
                     mocks.HttpContextAccessorMock.Object,
                     mocks.AuthenticationContextMock.Object,
-                    mocks.AppMetadataMock.Object,
-                    Options.Create(data.AppSettings)
+                    mocks.AppMetadataMock.Object
                 ),
             };
         }
@@ -450,8 +585,6 @@ public class DataElementAccessCheckerTest
             public DataElement DataElementA { get; }
             public DataElement DataElementB { get; }
             public ApplicationMetadata AppMetadata { get; }
-
-            public AppSettings AppSettings { get; } = new() { EnforceDataTypeTaskId = true };
 
             public FixtureData()
             {

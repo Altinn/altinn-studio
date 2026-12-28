@@ -1,0 +1,68 @@
+#nullable disable
+
+using System;
+using System.IO;
+using Altinn.Platform.Storage.Interface.Models;
+using Newtonsoft.Json;
+
+namespace Altinn.Platform.Storage.UnitTest.Utils;
+
+public class TestDataUtil
+{
+    public static readonly object DataLock = new object();
+
+    public static Instance GetInstance(Guid instanceGuid)
+    {
+        string path = GetInstancePath(instanceGuid);
+        if (!File.Exists(path))
+        {
+            return null;
+        }
+
+        string content = File.ReadAllText(path);
+        Instance instance = JsonConvert.DeserializeObject<Instance>(content);
+        return instance;
+    }
+
+    public static DataElement GetDataElement(string dataGuid)
+    {
+        string dataElementPath = Path.Combine(GetDataPath(), dataGuid + ".json");
+
+        string content = File.ReadAllText(dataElementPath);
+        DataElement dataElement = JsonConvert.DeserializeObject<DataElement>(content);
+        return dataElement;
+    }
+
+    private static string GetInstancePath(Guid instanceGuid)
+    {
+        string unitTestFolder = Path.GetDirectoryName(
+            new Uri(typeof(TestDataUtil).Assembly.Location).LocalPath
+        );
+        return Path.Combine(
+            unitTestFolder,
+            "..",
+            "..",
+            "..",
+            "data",
+            "postgresdata",
+            "instances",
+            instanceGuid + @".json"
+        );
+    }
+
+    private static string GetDataPath()
+    {
+        string unitTestFolder = Path.GetDirectoryName(
+            new Uri(typeof(TestDataUtil).Assembly.Location).LocalPath
+        );
+        return Path.Combine(
+            unitTestFolder,
+            "..",
+            "..",
+            "..",
+            "data",
+            "postgresdata",
+            "dataelements"
+        );
+    }
+}

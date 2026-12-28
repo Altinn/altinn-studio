@@ -52,7 +52,7 @@ export default function (data) {
     'Instance created by looking up SSN in register': (r) => r.status === 201,
   });
 
-  //Test regiter party lookup indirectly by creating an instance with app api and ssn details
+  //Test register party lookup indirectly by creating an instance with app api and org details
   res = appInstances.postCreateInstanceWithSsnOrOrg(runtimeToken, 'org', orgNr, appOwner, level2App);
   check(res, {
     'Instance created by looking up Org in register': (r) => r.status === 201,
