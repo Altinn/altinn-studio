@@ -9,6 +9,10 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ## [Unreleased]
 
+### Added
+
+- `studioctl app run` points the app's Nets payments at localtest's fake Nets Easy, so a payment task can be paid locally and Nets' callback reaches the app. To use Nets' test environment instead, set `NetsPaymentSettings__BaseUrl` in your shell and keep the key in user secrets. The app then asks for no callback, which Nets could not deliver.
+
 ## [0.1.0-preview.39] - 2026-12-22
 
 ### Added

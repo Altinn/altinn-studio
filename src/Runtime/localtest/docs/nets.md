@@ -2,8 +2,8 @@
 
 Localtest fakes Nets Easy (Nexi Checkout), the payment provider of the app libraries' Nets payment processor, so an
 app with a payment task can be paid locally without a Nets account. studioctl points the app's `NetsPaymentSettings`
-at Localtest unless the shell sets `NetsPaymentSettings__BaseUrl`. To test against Nets' own test environment, set
-`NetsPaymentSettings__BaseUrl` and `NetsPaymentSettings__SecretApiKey` in the shell.
+at Localtest unless the shell sets `NetsPaymentSettings__BaseUrl`, as
+[Running against Nets' test environment](#running-against-nets-test-environment) describes.
 
 ## What the fake covers
 
@@ -29,3 +29,17 @@ payment methods, refunds, subscriptions or the embedded checkout.
 `/nets/payments` lists the payments since Localtest started, with the request the app sent and each webhook delivery
 with the status code the app answered. Webhook secrets are hidden. Localtest keeps payments in memory, so a restart
 forgets them, and an instance waiting on a payment from before the restart must start the payment again.
+
+## Running against Nets' test environment
+
+To try an app against Nets' own test environment from a local run, with Nets' test card page instead of the fake's:
+
+- Set `NetsPaymentSettings__BaseUrl=https://test.api.dibspayment.eu/` in the shell that runs `studioctl app run`.
+  studioctl then leaves out all of the fake: its settings and the development `PaymentsCallback` code.
+- Store the service owner's Nets test key as the .NET user secret `NetsPaymentSettings:SecretApiKey` in the app's
+  project. Never commit it.
+- Keep the app's own `TermsUrl` in `NetsPaymentSettings`.
+
+Without the callback code the app registers no webhook, as Nets requires an HTTPS address it can reach, and a local
+app has neither. The process then moves on when the payer comes back to the app. Test the webhook itself against the
+fake, or in TT02 against Nets' test environment. A local run against Nets' production environment is not supported.

@@ -9,6 +9,8 @@
   "GeneralSettings__ExternalAppBaseUrl": "http://local.altinn.cloud:8000/{org}/{app}/",
   "GeneralSettings__HostName": "custom.altinn.example",
   "Kestrel__EndPoints__Http__Url": "http://127.0.0.1:6000",
+  "NetsPaymentSettings__BaseUrl": "http://local.altinn.cloud:8000/",
+  "NetsPaymentSettings__SecretApiKey": "localtest-nets-fake-key",
   "OTEL_EXPORTER_OTLP_ENDPOINT": "http://mine:4318",
   "OTEL_METRIC_EXPORT_INTERVAL": "15000",
   "PATH": "/usr/bin",

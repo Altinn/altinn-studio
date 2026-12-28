@@ -3,15 +3,24 @@ package appsecrets_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"altinn.studio/studioctl/internal/appsecrets"
 )
 
-// wantAppCodesJSON is the file exactly as studioctl provisions it: the operator's shape, with only the
-// workflow engine's callback codes, since that is the only callback an app both mints and verifies locally.
+// wantAppCodesJSON is the file exactly as studioctl provisions it: the operator's shape, with codes for the
+// callbacks a local run can receive, the payment webhook and the workflow engine's callbacks.
 const wantAppCodesJSON = `{
   "AppCodes": {
+    "PaymentsCallback": [
+      {
+        "Code": "LOCAL-DEV-ONLY-payments-callback-secret",
+        "ExpiresAt": "2999-01-01T00:00:00Z",
+        "Id": "local-dev",
+        "IssuedAt": "2020-01-01T00:00:00Z"
+      }
+    ],
     "WorkflowEngineCallback": [
       {
         "Code": "LOCAL-DEV-ONLY-workflow-engine-callback-secret",
@@ -29,7 +38,7 @@ func TestWriteDevelopmentAppCodes_WritesTheProvisionedShapeForTheOwnerOnly(t *te
 
 	dir := filepath.Join(t.TempDir(), "apps", "ttd-app", "secrets")
 
-	if err := appsecrets.WriteDevelopmentAppCodes(dir); err != nil {
+	if err := appsecrets.WriteDevelopmentAppCodes(dir, true); err != nil {
 		t.Fatalf("WriteDevelopmentAppCodes() error = %v", err)
 	}
 
@@ -57,7 +66,7 @@ func TestWriteDevelopmentAppCodes_DoesNotRewriteAnUnchangedFile(t *testing.T) {
 
 	// A rewrite would touch the file every run, and the app polls it: an unchanged file must stay untouched.
 	dir := t.TempDir()
-	if err := appsecrets.WriteDevelopmentAppCodes(dir); err != nil {
+	if err := appsecrets.WriteDevelopmentAppCodes(dir, true); err != nil {
 		t.Fatalf("WriteDevelopmentAppCodes() error = %v", err)
 	}
 	path := appsecrets.AppCodesPath(dir)
@@ -66,7 +75,7 @@ func TestWriteDevelopmentAppCodes_DoesNotRewriteAnUnchangedFile(t *testing.T) {
 		t.Fatalf("Stat() error = %v", err)
 	}
 
-	if writeErr := appsecrets.WriteDevelopmentAppCodes(dir); writeErr != nil {
+	if writeErr := appsecrets.WriteDevelopmentAppCodes(dir, true); writeErr != nil {
 		t.Fatalf("second WriteDevelopmentAppCodes() error = %v", writeErr)
 	}
 
@@ -92,7 +101,7 @@ func TestWriteDevelopmentAppCodes_ReplacesADifferentFile(t *testing.T) {
 		t.Fatalf("WriteFile() error = %v", err)
 	}
 
-	if err := appsecrets.WriteDevelopmentAppCodes(dir); err != nil {
+	if err := appsecrets.WriteDevelopmentAppCodes(dir, true); err != nil {
 		t.Fatalf("WriteDevelopmentAppCodes() error = %v", err)
 	}
 
@@ -119,7 +128,7 @@ func TestWriteDevelopmentAppCodes_LeavesAStoredMaskinportenClientAlone(t *testin
 		t.Fatalf("StoreMaskinportenClient() error = %v", storeErr)
 	}
 
-	if writeErr := appsecrets.WriteDevelopmentAppCodes(dir); writeErr != nil {
+	if writeErr := appsecrets.WriteDevelopmentAppCodes(dir, true); writeErr != nil {
 		t.Fatalf("WriteDevelopmentAppCodes() error = %v", writeErr)
 	}
 
@@ -129,5 +138,26 @@ func TestWriteDevelopmentAppCodes_LeavesAStoredMaskinportenClientAlone(t *testin
 	}
 	if loaded.ClientID != "client-7" {
 		t.Fatalf("ClientID = %q, want client-7", loaded.ClientID)
+	}
+}
+
+func TestWriteDevelopmentAppCodes_WithoutThePaymentsCallbackCode(t *testing.T) {
+	t.Parallel()
+
+	// For an app pointed at Nets itself: without the code, the app registers no webhook Nets could not deliver.
+	dir := t.TempDir()
+	if err := appsecrets.WriteDevelopmentAppCodes(dir, true); err != nil {
+		t.Fatalf("WriteDevelopmentAppCodes() error = %v", err)
+	}
+	if err := appsecrets.WriteDevelopmentAppCodes(dir, false); err != nil {
+		t.Fatalf("WriteDevelopmentAppCodes() error = %v", err)
+	}
+
+	data, err := os.ReadFile(appsecrets.AppCodesPath(dir))
+	if err != nil {
+		t.Fatalf("ReadFile() error = %v", err)
+	}
+	if strings.Contains(string(data), "PaymentsCallback") || !strings.Contains(string(data), "WorkflowEngineCallback") {
+		t.Fatalf("file =\n%s\nwant the workflow engine's code only", data)
 	}
 }
