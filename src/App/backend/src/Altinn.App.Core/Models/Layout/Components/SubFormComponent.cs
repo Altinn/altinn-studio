@@ -14,7 +14,7 @@ public sealed class SubFormComponent : Base.BaseLayoutComponent
     /// <remarks>
     /// Note that some properties are commented out, as they are currently not used, and might allow expressions in the future
     /// </remarks>
-    public static SubFormComponent Parse(JsonElement componentElement, string pageId, string layoutId)
+    internal static SubFormComponent Parse(JsonElement componentElement, string pageId, string layoutId)
     {
         if (
             !componentElement.TryGetProperty("layoutSet", out JsonElement layoutSetIdElement)

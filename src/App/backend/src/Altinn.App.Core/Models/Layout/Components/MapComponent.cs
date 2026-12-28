@@ -41,7 +41,7 @@ public sealed class MapComponent : Base.NoReferenceComponent
     /// <summary>
     /// Parser for MapComponent
     /// </summary>
-    public static MapComponent Parse(JsonElement componentElement, string pageId, string layoutId)
+    internal static MapComponent Parse(JsonElement componentElement, string pageId, string layoutId)
     {
         var id = ParseId(componentElement);
         var dataModelBindings = ParseDataModelBindings(componentElement);

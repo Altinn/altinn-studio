@@ -14,7 +14,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 - Breaking: layout components are read-only, and your app can't subclass them: ([#21278](https://github.com/Altinn/altinn-studio/pull/21278))
   - container children are components: use `Children` instead of `ChildReferences`, and `RepeatingChildren` instead of `RepeatingChildReferences`
-  - lists such as `GridComponent.Rows`, `OptionsComponent.Options` and `UiFolderComponent.Pages` are `ImmutableArray`, and classes such as `GridRowConfig` take theirs in the constructor
+  - lists such as `GridComponent.Rows`, `OptionsComponent.Options` and `UiFolderComponent.Pages` are `ImmutableArray`
   - `Expression.Args` throws on a literal value; check `IsLiteralValue` instead of `Args == null`
 - Breaking: `LayoutModel`, `UiFolderComponent` and `LayoutEvaluatorState` use the ID of the default data type instead of its `DataType`, such as `DefaultDataTypeId`, `GetDefaultDataTypeId()` and the `UiFolderComponent` constructor. ([#21278](https://github.com/Altinn/altinn-studio/pull/21278))
 - Breaking: a layout where a component contains itself, directly or through other containers, now fails to load with an error. Such components were previously left out of expressions and validation. Remove the loop from the layout. ([#21278](https://github.com/Altinn/altinn-studio/pull/21278))
@@ -29,7 +29,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Removed
 
-- Breaking: remove `RepeatingGroupRowComponent.FromGroup`, the public `Parse` methods on container components, such as `GridComponent.Parse`, `ClaimChildren` on all layout components, and the `Expression` constructor taking `Expression[]`. Use `RepeatingGroupComponent.RowComponent`, `PageComponent.Parse` to parse a page, and arguments such as `[arg1, arg2]`. ([#21278](https://github.com/Altinn/altinn-studio/pull/21278))
+- Breaking: remove the parsing API of layout components, such as `GridComponent.Parse`, `ClaimChildren`, the `Parse*` helpers on `BaseComponent` and the `GridRowConfig` constructor, and `RepeatingGroupRowComponent.FromGroup` and the `Expression` constructor taking `Expression[]`. Use `PageComponent.Parse`, `RepeatingGroupComponent.RowComponent` and arguments such as `[arg1, arg2]`. ([#21278](https://github.com/Altinn/altinn-studio/pull/21278))
 
 ## [9.0.0-preview.20] - 2026-12-22
 

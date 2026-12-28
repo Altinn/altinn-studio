@@ -23,7 +23,7 @@ public sealed class LikertComponent : Base.NoReferenceComponent
     /// <summary>
     /// Parser for LikertComponent
     /// </summary>
-    public static LikertComponent Parse(JsonElement componentElement, string pageId, string layoutId)
+    internal static LikertComponent Parse(JsonElement componentElement, string pageId, string layoutId)
     {
         var dataModelBindings = ParseDataModelBindings(componentElement);
 

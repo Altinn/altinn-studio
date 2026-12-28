@@ -74,14 +74,6 @@ public sealed class CardsComponent : ReferenceComponent
 /// </summary>
 public sealed class CardsConfig
 {
-    /// <summary>
-    /// Create the configuration for a card
-    /// </summary>
-    public CardsConfig(ImmutableArray<string> children)
-    {
-        Children = children.IsDefault ? [] : children;
-    }
-
     [JsonConstructor]
     private CardsConfig(ImmutableArray<string>? jsonChildren)
     {

@@ -69,34 +69,8 @@ public sealed class PageComponent : BaseComponent
             nodes.Add(node);
         }
 
-        // Every child must exist and have exactly one parent
+        // Pass 2: build children before their parents. Each component is resolved once, so each claim is seen once.
         var claimedBy = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var node in nodes)
-        {
-            foreach (var childId in node.ChildIds)
-            {
-                if (!nodeLookup.ContainsKey(childId))
-                {
-                    throw LocatedException(
-                        pageId,
-                        layoutId,
-                        node,
-                        $"Attempted to claim child with id \"{childId}\" to component \"{node.Id}\", but the componentId does not exist",
-                        null
-                    );
-                }
-                if (!claimedBy.TryAdd(childId, node.Id))
-                {
-                    var message =
-                        claimedBy[childId] == node.Id
-                            ? $"Component with id {childId} is claimed twice by {node.Id}."
-                            : $"Attempted to claim child with id \"{childId}\" to component \"{node.Id}\", but it has already been claimed by \"{claimedBy[childId]}\".";
-                    throw LocatedException(pageId, layoutId, node, message, null);
-                }
-            }
-        }
-
-        // Pass 2: build children before their parents
         var built = new Dictionary<string, BaseLayoutComponent>(StringComparer.Ordinal);
         var inProgress = new HashSet<string>(StringComparer.Ordinal);
         BaseLayoutComponent Resolve(ComponentNode node)
@@ -119,7 +93,25 @@ public sealed class PageComponent : BaseComponent
             var children = ImmutableArray.CreateBuilder<BaseLayoutComponent>(node.ChildIds.Length);
             foreach (var childId in node.ChildIds)
             {
-                children.Add(Resolve(nodeLookup[childId]));
+                if (!nodeLookup.TryGetValue(childId, out var childNode))
+                {
+                    throw LocatedException(
+                        pageId,
+                        layoutId,
+                        node,
+                        $"Attempted to claim child with id \"{childId}\" to component \"{node.Id}\", but the componentId does not exist",
+                        null
+                    );
+                }
+                if (!claimedBy.TryAdd(childId, node.Id))
+                {
+                    var message =
+                        claimedBy[childId] == node.Id
+                            ? $"Component with id {childId} is claimed twice by {node.Id}."
+                            : $"Attempted to claim child with id \"{childId}\" to component \"{node.Id}\", but it has already been claimed by \"{claimedBy[childId]}\".";
+                    throw LocatedException(pageId, layoutId, node, message, null);
+                }
+                children.Add(Resolve(childNode));
             }
             var component = WithLocation(
                 pageId,
@@ -154,26 +146,14 @@ public sealed class PageComponent : BaseComponent
         IReadOnlyList<BaseLayoutComponent> allComponents
     )
     {
-        var parents = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var component in allComponents)
-        {
-            if (component is not ReferenceComponent referenceComponent)
-            {
-                continue;
-            }
-            foreach (var child in referenceComponent.Children)
-            {
-                if (!parents.TryAdd(child.Id, component.Id))
-                {
-                    throw new ArgumentException(
-                        $"Component \"{child.Id}\" on page \"{pageId}\" has two parents: \"{parents[child.Id]}\" and \"{component.Id}\"."
-                    );
-                }
-            }
-        }
+        var childIds = allComponents
+            .OfType<ReferenceComponent>()
+            .SelectMany(c => c.Children)
+            .Select(c => c.Id)
+            .ToHashSet(StringComparer.Ordinal);
 
         var all = allComponents.ToImmutableArray();
-        var childComponents = all.Where(c => !parents.ContainsKey(c.Id)).ToImmutableArray();
+        var childComponents = all.Where(c => !childIds.Contains(c.Id)).ToImmutableArray();
         return new PageComponent()
         {
             // BaseComponent properties

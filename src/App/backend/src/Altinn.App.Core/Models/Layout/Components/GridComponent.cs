@@ -98,14 +98,6 @@ public sealed class GridComponent : ReferenceComponent
     /// </summary>
     public sealed class GridRowConfig
     {
-        /// <summary>
-        /// Create a grid row
-        /// </summary>
-        public GridRowConfig(ImmutableArray<GridCellConfig?> cells)
-        {
-            Cells = cells.IsDefault ? [] : cells;
-        }
-
         [JsonConstructor]
         private GridRowConfig(ImmutableArray<GridCellConfig?>? jsonCells)
         {

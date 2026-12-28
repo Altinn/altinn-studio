@@ -34,7 +34,7 @@ public sealed class OptionsComponent : Base.NoReferenceComponent
     /// <summary>
     /// Parser for OptionsComponent
     /// </summary>
-    public static OptionsComponent Parse(JsonElement componentElement, string pageId, string layoutId)
+    internal static OptionsComponent Parse(JsonElement componentElement, string pageId, string layoutId)
     {
         var optionsId = ParseStringOrNull(componentElement, "optionsId");
 

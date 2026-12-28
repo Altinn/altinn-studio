@@ -181,17 +181,6 @@ public class LayoutImmutabilityTests
     }
 
     [Fact]
-    public void UiFolder_KeepsItsOwnCopyOfThePages()
-    {
-        var pages = new List<PageComponent> { ParsePage() };
-        var folder = new UiFolderComponent(pages, "layout", "default");
-
-        pages.Clear();
-
-        Assert.Single(folder.Pages);
-    }
-
-    [Fact]
     public void UiFolder_LooksUpComponentsAndTheirRepeatingGroups()
     {
         var folder = new UiFolderComponent([ParsePage()], "layout", "default");

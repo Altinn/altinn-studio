@@ -74,14 +74,6 @@ public sealed class TabsComponent : ReferenceComponent
 /// </summary>
 public sealed class TabsConfig
 {
-    /// <summary>
-    /// Create the configuration for a tab
-    /// </summary>
-    public TabsConfig(ImmutableArray<string> children)
-    {
-        Children = children.IsDefault ? [] : children;
-    }
-
     [JsonConstructor]
     private TabsConfig(ImmutableArray<string>? jsonChildren)
     {

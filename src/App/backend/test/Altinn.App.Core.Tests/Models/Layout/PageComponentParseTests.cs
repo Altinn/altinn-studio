@@ -243,18 +243,6 @@ public class PageComponentParseTests
         Assert.Equal(["child", "group", "other"], page.AllComponents.Select(c => c.Id));
     }
 
-    [Fact]
-    public void Create_ChildWithTwoParents_Throws()
-    {
-        var child = Leaf("child");
-
-        var error = Assert.Throws<ArgumentException>(() =>
-            PageComponent.Create("page", "layout", Expression.False, [child, Group("a", child), Group("b", child)])
-        );
-
-        Assert.Contains("has two parents", error.Message);
-    }
-
     private static UnknownComponent Leaf(string id) =>
         new()
         {

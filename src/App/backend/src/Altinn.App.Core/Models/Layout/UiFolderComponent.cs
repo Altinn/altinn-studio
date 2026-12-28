@@ -22,7 +22,7 @@ public sealed class UiFolderComponent
     public UiFolderComponent(IEnumerable<PageComponent> pages, string id, string defaultDataTypeId)
     {
         Pages = pages.ToImmutableArray();
-        _pagesLookup = Pages.ToDictionary(p => p.PageId).ToFrozenDictionary();
+        _pagesLookup = Pages.ToFrozenDictionary(p => p.PageId);
         ComponentsById = FindComponents(Pages);
         RepeatingGroupBindings = FindRepeatingGroupBindings(Pages);
         Name = id;

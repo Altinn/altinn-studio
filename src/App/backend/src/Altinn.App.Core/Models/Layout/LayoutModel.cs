@@ -22,7 +22,7 @@ public sealed class LayoutModel
     public LayoutModel(IEnumerable<UiFolderComponent> folders, string? defaultFolder)
     {
         var folderList = folders.ToList();
-        _layoutsLookup = folderList.ToDictionary(l => l.Name).ToFrozenDictionary();
+        _layoutsLookup = folderList.ToFrozenDictionary(l => l.Name);
         _defaultFolder = defaultFolder is not null ? _layoutsLookup[defaultFolder] : folderList[0];
     }
 
