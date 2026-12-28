@@ -25,6 +25,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Changed
 
+- In `Development`, a Nets payment asks Nets to call the app back when it is completed if the app has an `AppCodes:PaymentsCallback` code, which `studioctl` provides, so the callback can be tested locally against localtest. Without a code, it starts without the callback, as before.
 - Breaking: A v9 app gets its platform settings from Altinn Studio or `studioctl` and does not start without them. Run it locally with `studioctl app run`, or have `studioctl` on `PATH` when you use `dotnet run` or start it from an IDE. ([#22365](https://github.com/Altinn/altinn-studio/pull/22365), [#22373](https://github.com/Altinn/altinn-studio/pull/22373))
 - Breaking: `PlatformSettings`, `GeneralSettings` and `AppSettings` have no default values for platform addresses, `HostName` and `EFormidlingSender`. Tests that create these classes must set the values they use. ([#22373](https://github.com/Altinn/altinn-studio/pull/22373))
 - Breaking: New v9 apps have no Dockerfile, since Studio supplies one. A deployed v9 app does not run as root and can write files only to `/tmp`. `studioctl app upgrade v9` updates your app's Dockerfile, or removes it if the app doesn't need its own. ([#19786](https://github.com/Altinn/altinn-studio/issues/19786), [#22377](https://github.com/Altinn/altinn-studio/pull/22377))
