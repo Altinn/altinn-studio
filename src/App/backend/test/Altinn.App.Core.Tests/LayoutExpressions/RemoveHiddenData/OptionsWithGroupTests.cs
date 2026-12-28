@@ -215,7 +215,8 @@ public class OptionsWithGroupTests
         Assert.Equal("label1", cleanData.Group[0].Label);
         Assert.Equal("value1", cleanData.Group[0].Value);
         Assert.Equal("unmapped1", cleanData.Group[0].Unmapped);
-        Assert.Null(cleanData.Group[1]);
+        // The hidden row is deleted, not set to null
+        Assert.Single(cleanData.Group);
     }
 
     [Fact]

@@ -5,11 +5,11 @@ import {
   NEXT_V9_VERSION,
 } from 'app-shared/constants';
 import { useVersionStatus } from './useVersionStatus';
-import { type FeatureFlag } from '@studio/feature-flags';
+import { type FeatureFlag } from '@designer/feature-flags';
 
 const mockUseFeatureFlag = vi.fn();
-vi.mock('@studio/feature-flags', async () => ({
-  ...(await vi.importActual('@studio/feature-flags')),
+vi.mock('@designer/feature-flags', async () => ({
+  ...(await vi.importActual('@designer/feature-flags')),
   useFeatureFlag: (flag: FeatureFlag) => mockUseFeatureFlag(flag),
 }));
 
@@ -46,5 +46,14 @@ describe('useVersionStatus', () => {
       maxFrontendVersion: NEXT_V9_VERSION,
       maxBackendVersion: NEXT_V9_VERSION,
     });
+  });
+
+  it.each([
+    { frontendVersion: MAXIMUM_SUPPORTED_FRONTEND_VERSION.toString(), backendVersion: null },
+    { frontendVersion: null, backendVersion: MAXIMUM_SUPPORTED_BACKEND_VERSION.toString() },
+  ])('does not count an unknown version as old: %o', (version) => {
+    mockUseFeatureFlag.mockReturnValue(false);
+
+    expect(useVersionStatus(version)).toMatchObject({ isUnsupported: false, isOutdated: false });
   });
 });

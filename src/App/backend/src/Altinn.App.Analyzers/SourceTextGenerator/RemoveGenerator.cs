@@ -12,10 +12,7 @@ internal static class RemoveGenerator
                 """
 
                     /// <inheritdoc />
-                    public void RemoveField(
-                        global::System.ReadOnlySpan<char> path,
-                        global::Altinn.App.Core.Helpers.RowRemovalOption rowRemovalOption
-                    ) { }
+                    public void RemoveField(global::System.ReadOnlySpan<char> path) { }
 
                 """
             );
@@ -25,17 +22,14 @@ internal static class RemoveGenerator
             """
 
                 /// <inheritdoc />
-                public void RemoveField(
-                    global::System.ReadOnlySpan<char> path,
-                    global::Altinn.App.Core.Helpers.RowRemovalOption rowRemovalOption
-                )
+                public void RemoveField(global::System.ReadOnlySpan<char> path)
                 {
                     if (path.IsEmpty)
                     {
                         return;
                     }
 
-                    RemoveRecursive(_dataModel, path, 0, rowRemovalOption);
+                    RemoveRecursive(_dataModel, path, 0);
                 }
 
             """
@@ -59,8 +53,7 @@ internal static class RemoveGenerator
                         {{modelPathNode.ListTypeWithNullable}} model,
                         global::System.ReadOnlySpan<char> path,
                         int offset,
-                        int index,
-                        global::Altinn.App.Core.Helpers.RowRemovalOption rowRemovalOption
+                        int index
                     )
                     {
                         if (model is null)
@@ -80,15 +73,7 @@ internal static class RemoveGenerator
             {
                 builder.Append(
                     """
-                                switch (rowRemovalOption)
-                                {
-                                    case global::Altinn.App.Core.Helpers.RowRemovalOption.DeleteRow:
-                                        model.RemoveAt(index);
-                                        break;
-                                    case global::Altinn.App.Core.Helpers.RowRemovalOption.SetToNull:
-                                        model[index] = default!;
-                                        break;
-                                }
+                                model.RemoveAt(index);
                             }
                     """
                 );
@@ -112,7 +97,7 @@ internal static class RemoveGenerator
                             else
                             {
                                 var item = {{itemAccessor}};
-                                RemoveRecursive(item, path, offset, rowRemovalOption);
+                                RemoveRecursive(item, path, offset);
                             }
                     """
                 );
@@ -142,8 +127,7 @@ internal static class RemoveGenerator
                 private static void RemoveRecursive(
                     {{modelPathNode.TypeName}}? model,
                     global::System.ReadOnlySpan<char> path,
-                    int offset,
-                    global::Altinn.App.Core.Helpers.RowRemovalOption rowRemovalOption
+                    int offset
                 )
                 {
                     if (model is null)
@@ -163,20 +147,40 @@ internal static class RemoveGenerator
                 continue;
             }
 
-            builder.Append(
-                $"""
-                            case "{child.JsonName}" when (nextOffset is -1) && (literalIndex is -1):
-                                model.{child.CSharpName} = default;
-                                break;
+            var defaultValue = modelPathNode.DefaultValueOf(child);
+            if (defaultValue == "default")
+            {
+                builder.Append(
+                    $"""
+                                case "{child.JsonName}" when (nextOffset is -1) && (literalIndex is -1):
+                                    model.{child.CSharpName} = default;
+                                    break;
 
-                """
-            );
+                    """
+                );
+            }
+            else
+            {
+                // A field that cannot hold null gets the value it has in a new object, as when JSON without it is
+                // deserialized. The block lets csharpier-ignore apply, as type names can be longer than the line width.
+                builder.Append(
+                    $$"""
+                                case "{{child.JsonName}}" when (nextOffset is -1) && (literalIndex is -1):
+                                {
+                                    // csharpier-ignore
+                                    model.{{child.CSharpName}} = {{defaultValue}};
+                                    break;
+                                }
+
+                    """
+                );
+            }
             if (child.ListType is not null)
             {
                 builder.Append(
                     $"""
                                 case "{child.JsonName}":
-                                    RemoveRecursive(model.{child.CSharpName}, path, nextOffset, literalIndex, rowRemovalOption);
+                                    RemoveRecursive(model.{child.CSharpName}, path, nextOffset, literalIndex);
                                     break;
 
                     """
@@ -187,7 +191,7 @@ internal static class RemoveGenerator
                 builder.Append(
                     $"""
                                 case "{child.JsonName}":
-                                    RemoveRecursive(model.{child.CSharpName}, path, nextOffset, rowRemovalOption);
+                                    RemoveRecursive(model.{child.CSharpName}, path, nextOffset);
                                     break;
 
                     """

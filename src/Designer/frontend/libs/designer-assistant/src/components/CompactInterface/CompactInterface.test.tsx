@@ -1,0 +1,64 @@
+import { describe, expect, it, vi } from 'vitest';
+import { CompactInterface } from './CompactInterface';
+import { render, screen } from '@testing-library/react';
+import type { CompactInterfaceProps } from './CompactInterface';
+import { mockTexts } from '../../mocks/mockTexts';
+
+// Test data
+const onSubmitMessage = vi.fn();
+
+describe('CompactInterface', () => {
+  it('should render the heading', () => {
+    renderCompactInterface();
+    const heading = screen.getByRole('heading', { level: 2, name: mockTexts.heading });
+
+    expect(heading).toBeInTheDocument();
+  });
+
+  it('should render the chat input', () => {
+    renderCompactInterface();
+    const textarea = screen.getByPlaceholderText(mockTexts.textarea.placeholder);
+
+    expect(textarea).toBeInTheDocument();
+  });
+
+  it('should render the send button', () => {
+    renderCompactInterface();
+    const sendButton = screen.getByRole('button', { name: mockTexts.send });
+
+    expect(sendButton).toBeInTheDocument();
+  });
+
+  it('should render the greeting message', () => {
+    renderCompactInterface();
+    const greetingMessage = screen.getByText(mockTexts.assistantFirstMessage);
+
+    expect(greetingMessage).toBeInTheDocument();
+  });
+
+  it('should render the attachment button', () => {
+    renderCompactInterface();
+    const attachmentButton = screen.getByRole('button', { name: mockTexts.addAttachment });
+
+    expect(attachmentButton).toBeInTheDocument();
+  });
+
+  it('should render the "allow app changes" switch', () => {
+    renderCompactInterface();
+    const allowAppChangesSwitch = screen.getByRole('switch', {
+      name: mockTexts.allowAppChangesSwitch,
+    });
+
+    expect(allowAppChangesSwitch).toBeInTheDocument();
+  });
+});
+
+const defaultProps: CompactInterfaceProps = {
+  texts: mockTexts,
+  assistantDocsUrl: 'https://docs.altinn.studio/assistant/',
+  onSubmitMessage,
+};
+
+const renderCompactInterface = (props?: Partial<CompactInterfaceProps>): void => {
+  render(<CompactInterface {...defaultProps} {...props} />);
+};

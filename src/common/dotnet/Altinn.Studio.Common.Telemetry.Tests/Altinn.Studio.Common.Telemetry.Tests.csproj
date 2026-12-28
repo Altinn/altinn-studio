@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../Altinn.Studio.Common.Tests.props" />
+
+  <PropertyGroup>
+    <!-- The service.version the tests expect. -->
+    <InformationalVersion>test-build</InformationalVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The version in Altinn.Studio.Common.Telemetry/Directory.Packages.props, written here too: the shared test
+         packages leave central package management off. -->
+    <PackageReference Include="OpenTelemetry.Exporter.InMemory" Version="1.22.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Altinn.Studio.Common.Telemetry/Altinn.Studio.Common.Telemetry.csproj" />
+  </ItemGroup>
+</Project>

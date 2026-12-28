@@ -1,5 +1,6 @@
 using System;
 using System.Threading.Tasks;
+using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Studio.Designer.Repository.ORMImplementation;
 using Designer.Tests.DbIntegrationTests.ReleaseEntityRepository.Base;
 using Designer.Tests.Fixtures;
@@ -19,7 +20,12 @@ public class CreateIntegrationTests : ReleaseEntityIntegrationTestsBase
     {
         var repository = new ReleaseRepository(DbFixture.DbContext);
         var buildId = Guid.NewGuid();
-        var releaseEntity = EntityGenerationUtils.Release.GenerateReleaseEntity(org, buildId: buildId.ToString());
+        var releaseEntity = EntityGenerationUtils.Release.GenerateReleaseEntity(
+            org,
+            buildId: buildId.ToString(),
+            branch: "feature/new-layout",
+            appStatus: AppStatus.Completed
+        );
         await repository.Create(releaseEntity);
         var dbRecord = await DbFixture
             .DbContext.Releases.AsNoTracking()

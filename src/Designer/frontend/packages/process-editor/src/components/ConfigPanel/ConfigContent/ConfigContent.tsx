@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useBpmnContext } from '../../../contexts/BpmnContext';
 import { EditTaskId } from './EditTaskId/EditTaskId';
 import { EditTaskName } from './EditTaskName';
-import { StudioDetails, useStudioRecommendedNextActionContext } from '@studio/components';
+import { StudioDetails, useStudioRecommendedNextActionContext } from '@designer/components';
 import { EditDataTypes } from './EditDataTypes';
 import { useBpmnApiContext } from '../../../contexts/BpmnApiContext';
 import { EditActions } from './EditActions';
@@ -32,7 +32,7 @@ export const ConfigContent = (): React.ReactElement => {
   const existingDataTypeForTask = layoutSet?.dataType;
   const isSigningTask = bpmnDetails.taskType === 'signing';
   const isUserControlledSigningTask = TaskUtils.isUserControlledSigning(bpmnDetails.element);
-  const shouldDisplayEditDataTypesToSign = isSigningTask || isUserControlledSigningTask;
+  const shouldDisplaySigningConfig = isSigningTask || isUserControlledSigningTask;
 
   const taskHasConnectedLayoutSet = Boolean(layoutSet);
   const { shouldDisplayAction } = useStudioRecommendedNextActionContext();
@@ -66,7 +66,7 @@ export const ConfigContent = (): React.ReactElement => {
           />
         )}
         <EditTaskName />
-        {shouldDisplayEditDataTypesToSign && (
+        {shouldDisplaySigningConfig && (
           <>
             <EditDataTypesToSign key={`${bpmnDetails.id}-dataTypes`} />
             {!isFirstSigningTask && (
@@ -76,13 +76,14 @@ export const ConfigContent = (): React.ReactElement => {
             {isSigningTask && (
               <EditRunDefaultValidator key={`${bpmnDetails.id}-runDefaultValidator`} />
             )}
+            <EditCorrespondenceResource
+              isUserControlledSigningTask={isUserControlledSigningTask}
+              key={`${bpmnDetails.id}-correspondenceResource`}
+            />
           </>
         )}
         {isUserControlledSigningTask && (
-          <>
-            <EditUserControlledImplementation key={`${bpmnDetails.id}-interfaceImplementation`} />
-            <EditCorrespondenceResource key={`${bpmnDetails.id}-correspondenceResource`} />
-          </>
+          <EditUserControlledImplementation key={`${bpmnDetails.id}-interfaceImplementation`} />
         )}
         <div>
           {taskHasConnectedLayoutSet && (

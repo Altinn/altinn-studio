@@ -9,7 +9,6 @@ using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Instances;
 using Altinn.App.Core.Internal.Process;
 using Altinn.App.Core.Internal.Registers;
-using Altinn.App.Core.Internal.Storage;
 using Altinn.App.Core.Internal.WorkflowEngine;
 using Altinn.App.Core.Models.Process;
 using Altinn.Platform.Storage.Interface.Models;
@@ -27,10 +26,8 @@ namespace Altinn.App.Api.Controllers;
 [ApiController]
 [Authorize]
 [AutoValidateAntiforgeryTokenIfAuthCookie]
-public class ProcessController : ControllerBase
+internal class ProcessController : ControllerBase
 {
-    private const int MaxIterationsAllowed = 100;
-
     private readonly ILogger<ProcessController> _logger;
     private readonly IInstanceClient _instanceClient;
     private readonly IInstanceClientWithStorageMetadata _instanceClientWithStorageMetadata;
@@ -117,7 +114,6 @@ public class ProcessController : ControllerBase
         }
         catch (Exception exception)
         {
-            _logger.LogError($"Failed to access process for {instanceOwnerPartyId}/{instanceGuid}");
             return ExceptionResponse(exception, $"Failed to access process for {instanceOwnerPartyId}/{instanceGuid}");
         }
     }
@@ -138,6 +134,8 @@ public class ProcessController : ControllerBase
     [HttpPut("next")]
     [ProducesResponseType(typeof(AppProcessState), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(EnrichedInstanceResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(AppProcessState), StatusCodes.Status202Accepted)]
+    [ProducesResponseType(typeof(EnrichedInstanceResponse), StatusCodes.Status202Accepted)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(
         typeof(ProblemDetails),
@@ -189,7 +187,7 @@ public class ProcessController : ControllerBase
             if (returnInstance)
             {
                 // Reload the instance so data elements, dataValues, presentationTexts etc.
-                // reflect any mutations the process engine made (e.g. generated PDF, locked elements).
+                // reflect any mutations the process engine made (e.g. generated PDF).
                 instance = await _instanceClient.GetInstance(
                     app,
                     org,
@@ -204,9 +202,10 @@ public class ProcessController : ControllerBase
                     instanceOwnerPartyId,
                     cancellationToken: cancellationToken
                 );
+                // The workflow can move on before the reload, so describe the reloaded process.
                 var processStateTask = _processStateEnricher.Enrich(
                     instance,
-                    result.ProcessStateChange.NewProcessState,
+                    instance.Process,
                     User,
                     cancellationToken: cancellationToken
                 );
@@ -218,17 +217,18 @@ public class ProcessController : ControllerBase
                     await processStateTask
                 );
 
-                return Ok(dto);
+                return ProcessChangeResponse(result, dto);
             }
 
+            // The instance after the transition, so the workflow annotation describes the process it answers with.
             AppProcessState appProcessState = await _processStateEnricher.Enrich(
-                instance,
+                result.MutatedInstance ?? instance,
                 result.ProcessStateChange.NewProcessState,
                 User,
                 cancellationToken: cancellationToken
             );
 
-            return Ok(appProcessState);
+            return ProcessChangeResponse(result, appProcessState);
         }
         catch (WorkflowSubmissionFailedException exception) when (exception.StatusCode == HttpStatusCode.Conflict)
         {
@@ -236,8 +236,11 @@ public class ProcessController : ControllerBase
         }
         catch (PlatformHttpException e)
         {
-            _logger.LogError("Platform exception when processing next. {Message}", e.Message);
             return HandlePlatformHttpException(e, "Process next failed.");
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception exception) when (exception is not InstanceStateConflictException)
         {
@@ -250,6 +253,7 @@ public class ProcessController : ControllerBase
     /// </summary>
     [HttpPost("resume")]
     [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(AppProcessState), StatusCodes.Status202Accepted)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<ActionResult<AppProcessState>> ResumeCurrentTask(
@@ -297,156 +301,24 @@ public class ProcessController : ControllerBase
                 cancellationToken: cancellationToken
             );
 
-            return Ok(appProcessState);
+            return ProcessChangeResponse(result, appProcessState);
+        }
+        catch (WorkflowSubmissionFailedException exception) when (exception.StatusCode == HttpStatusCode.Conflict)
+        {
+            return ConcurrentTransitionConflict(exception);
         }
         catch (PlatformHttpException e)
         {
-            _logger.LogError("Platform exception when resuming current task. {Message}", e.Message);
             return HandlePlatformHttpException(e, "Resume current task failed.");
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception exception) when (exception is not InstanceStateConflictException)
         {
             return ExceptionResponse(exception, "Resume current task failed.");
         }
-    }
-
-    /// <summary>
-    /// Attempts to end the process by running next until an end event is reached.
-    /// Notice that process must have been started.
-    /// </summary>
-    /// <param name="org">unique identifier of the organization responsible for the app</param>
-    /// <param name="app">application identifier which is unique within an organization</param>
-    /// <param name="instanceOwnerPartyId">unique id of the party that is the owner of the instance</param>
-    /// <param name="instanceGuid">unique id to identify the instance</param>
-    /// <param name="language">The currently used language by the user (or null if not available)</param>
-    /// <returns>current process status</returns>
-    [HttpPut("completeProcess")]
-    [ProducesResponseType(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
-    [ProducesResponseType(
-        typeof(ProblemDetails),
-        StatusCodes.Status409Conflict,
-        ProcessStatusProblemResult.ContentType,
-        "application/json"
-    )]
-    public async Task<ActionResult<AppProcessState>> CompleteProcess(
-        [FromRoute] string org,
-        [FromRoute] string app,
-        [FromRoute] int instanceOwnerPartyId,
-        [FromRoute] Guid instanceGuid,
-        [FromQuery] string? language = null
-    )
-    {
-        Instance instance;
-        StorageVersionMetadata versions;
-
-        try
-        {
-            var fetchedInstance = await _instanceClientWithStorageMetadata.GetInstanceWithStorageMetadata(
-                app,
-                org,
-                instanceOwnerPartyId,
-                instanceGuid,
-                authenticationMethod: null,
-                CancellationToken.None
-            );
-            instance = fetchedInstance.Instance;
-            versions = fetchedInstance.Metadata;
-        }
-        catch (PlatformHttpException e)
-        {
-            return HandlePlatformHttpException(e, "Could not complete process.");
-        }
-
-        if (instance.Process == null)
-        {
-            return Conflict(
-                new ProblemDetails()
-                {
-                    Status = StatusCodes.Status409Conflict,
-                    Title = "Process is not started. Use start!",
-                }
-            );
-        }
-        else
-        {
-            if (instance.Process.Ended.HasValue)
-            {
-                return Conflict($"Process is ended. It cannot be restarted.");
-            }
-        }
-
-        string currentTaskId = instance.Process.CurrentTask?.ElementId ?? instance.Process.StartEvent;
-
-        if (currentTaskId == null)
-        {
-            return Conflict($"Instance does not have valid currentTask");
-        }
-
-        // do next until end event is reached or task cannot be completed.
-        int counter = 0;
-        string? requestedLanguage = language ?? GetLangQueryAlias();
-
-        while (
-            instance.Process.EndEvent is null
-            && instance.Process.CurrentTask is not null
-            && counter++ < MaxIterationsAllowed
-        )
-        {
-            try
-            {
-                ProcessNextRequest request = new()
-                {
-                    Instance = instance,
-                    InstanceVersions = versions,
-                    User = User,
-                    Action = Altinn.App.Core.Internal.Process.ProcessEngine.ConvertTaskTypeToAction(
-                        instance.Process.CurrentTask.AltinnTaskType
-                    ),
-                    Language = requestedLanguage,
-                    Mode = ProcessNextMode.CompleteProcess,
-                };
-                ProcessChangeResult result = await _processEngine.Next(request);
-
-                if (!result.Success)
-                {
-                    if (result.CompleteProcessAuthorizationFailed)
-                    {
-                        return Forbid();
-                    }
-
-                    return GetResultForError(result);
-                }
-
-                if (result.MutatedInstance is { } mutatedInstance)
-                {
-                    instance = mutatedInstance;
-                    versions = result.MutatedInstanceVersions;
-                }
-            }
-            catch (WorkflowSubmissionFailedException exception) when (exception.StatusCode == HttpStatusCode.Conflict)
-            {
-                return ConcurrentTransitionConflict(exception);
-            }
-            catch (Exception ex) when (ex is not InstanceStateConflictException)
-            {
-                return ExceptionResponse(ex, "Complete process failed.");
-            }
-        }
-
-        if (counter >= MaxIterationsAllowed)
-        {
-            _logger.LogError(
-                $"More than {MaxIterationsAllowed} iterations detected in process. Possible loop. Fix app's process definition!"
-            );
-            return StatusCode(
-                500,
-                $"More than {counter} iterations detected in process. Possible loop. Fix app process definition!"
-            );
-        }
-
-        AppProcessState appProcessState = await _processStateEnricher.Enrich(instance, instance.Process, User);
-        return Ok(appProcessState);
     }
 
     /// <summary>
@@ -474,10 +346,7 @@ public class ProcessController : ControllerBase
         }
         catch (PlatformHttpException e)
         {
-            return HandlePlatformHttpException(
-                e,
-                $"Unable to find retrieve process history for instance {instanceOwnerPartyId}/{instanceGuid}. Exception: {e}"
-            );
+            return HandlePlatformHttpException(e, "Failed to retrieve process history.");
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -485,19 +354,13 @@ public class ProcessController : ControllerBase
         }
         catch (Exception processException)
         {
-            _logger.LogError(
-                $"Unable to find retrieve process history for instance {instanceOwnerPartyId}/{instanceGuid}. Exception: {processException}"
-            );
-            return ExceptionResponse(
-                processException,
-                $"Unable to find retrieve process history for instance {instanceOwnerPartyId}/{instanceGuid}. Exception: {processException}"
-            );
+            return ExceptionResponse(processException, "Failed to retrieve process history.");
         }
     }
 
     /// <summary>
-    /// The <c>lang</c> query parameter, which process/next and completeProcess honored as the language while PDFs were
-    /// generated inside these requests and the PDF service read either name from the query.
+    /// The <c>lang</c> query parameter, which process/next honored as the language while PDFs were generated inside
+    /// the request and the PDF service read either name from the query.
     /// </summary>
     private string? GetLangQueryAlias() =>
         HttpContext is not null && HttpContext.Request.Query.TryGetValue("lang", out StringValues lang)
@@ -515,29 +378,15 @@ public class ProcessController : ControllerBase
         {
             int statusCode = result.WorkflowFailure.Kind switch
             {
-                WorkflowFailureKind.AcquireConflict => StatusCodes.Status409Conflict,
                 WorkflowFailureKind.Timeout => StatusCodes.Status504GatewayTimeout,
                 _ => StatusCodes.Status500InternalServerError,
             };
-
-            // The raw failure detail originates from exception/callback messages and can carry
-            // internal infrastructure text, so it is logged server-side and never serialized to
-            // clients - the response ships a stable generic message plus the sanitized structured
-            // failure, mirroring the read-path annotation rule (see AppProcessWorkflowFailure).
-            _logger.LogError(
-                "Process action failed with a workflow failure ({WorkflowFailureKind}): {WorkflowFailureDetail}",
-                result.WorkflowFailure.Kind,
-                result.ErrorMessage
-            );
 
             var problemDetails = new ProblemDetails
             {
                 Detail = CreateClientWorkflowFailureDetail(result.WorkflowFailure.Kind),
                 Status = statusCode,
-                Title =
-                    result.WorkflowFailure.Kind == WorkflowFailureKind.AcquireConflict
-                        ? "The instance changed before the transition started."
-                        : "Something went wrong while moving to the next task.",
+                Title = "Something went wrong while moving to the next task.",
             };
             problemDetails.Extensions["workflowFailure"] = SanitizeWorkflowFailureForClient(result.WorkflowFailure);
             if (result.ProcessStateOnFailure is not null)
@@ -587,6 +436,15 @@ public class ProcessController : ControllerBase
                         Title = result.ErrorTitle ?? "Unauthorized",
                     }
                 );
+            case ProcessErrorType.BadRequest:
+                return BadRequest(
+                    new ProblemDetails()
+                    {
+                        Detail = result.ErrorMessage,
+                        Status = StatusCodes.Status400BadRequest,
+                        Title = result.ErrorTitle ?? "Bad request",
+                    }
+                );
             default:
                 return StatusCode(
                     500,
@@ -600,59 +458,49 @@ public class ProcessController : ControllerBase
         }
     }
 
+    // A parked chain goes on without the request, so the change is accepted rather than done. The body is the same
+    // process state, whose workflow annotation says the task is processing; GET process tells when it is done.
+    private ObjectResult ProcessChangeResponse(ProcessChangeResult result, object body) =>
+        result.WorkflowParked ? Accepted(body) : Ok(body);
+
     private ObjectResult ConcurrentTransitionConflict(WorkflowSubmissionFailedException exception)
     {
         _logger.LogWarning(
             exception,
             "Workflow engine rejected a process transition because the enqueue idempotency key was already used with different transition content."
         );
-        return Conflict(
-            new ProblemDetails
-            {
-                Title = "Concurrent process transition attempt.",
-                Detail =
-                    "Another process transition was submitted from the same instance version. Refresh the instance and try again.",
-                Status = StatusCodes.Status409Conflict,
-            }
-        );
+        var problem = new ProblemDetails
+        {
+            Title = "Concurrent process transition attempt.",
+            Detail =
+                "Another process transition was submitted from the same instance version. Refresh the instance and try again.",
+            Status = StatusCodes.Status409Conflict,
+        };
+        problem.Extensions["processNextState"] = ToProcessNextStateValue(ProcessNextState.ConcurrentTransition);
+        return Conflict(problem);
     }
 
     private ObjectResult ExceptionResponse(Exception exception, string message)
     {
-        _logger.LogError(exception, message);
-
-        if (exception is PlatformHttpException phe)
+        int statusCode = exception switch
         {
-            return StatusCode(
-                (int)phe.StatusCode,
-                new ProblemDetails()
-                {
-                    Detail = phe.Message,
-                    Status = (int)phe.StatusCode,
-                    Title = message,
-                }
-            );
-        }
-
-        if (exception is ServiceException se)
+            PlatformHttpException platform => (int)platform.StatusCode,
+            ServiceException service => (int)service.StatusCode,
+            _ => StatusCodes.Status500InternalServerError,
+        };
+        if (statusCode >= StatusCodes.Status500InternalServerError)
         {
-            return StatusCode(
-                (int)se.StatusCode,
-                new ProblemDetails()
-                {
-                    Detail = se.Message,
-                    Status = (int)se.StatusCode,
-                    Title = message,
-                }
-            );
+            _logger.LogError(exception, "Process request failed with status {http.response.status_code}", statusCode);
         }
 
         return StatusCode(
-            500,
-            new ProblemDetails()
+            statusCode,
+            new ProblemDetails
             {
-                Detail = exception.Message,
-                Status = 500,
+                Detail = exception is PlatformHttpException platformException
+                    ? platformException.ClientDetail
+                    : exception.Message,
+                Status = statusCode,
                 Title = message,
             }
         );
@@ -683,19 +531,19 @@ public class ProcessController : ControllerBase
         {
             ProcessNextState.Retrying => "retrying",
             ProcessNextState.ResumeRequired => "resumeRequired",
+            ProcessNextState.InstanceChanged => "instanceChanged",
+            ProcessNextState.ConcurrentTransition => "concurrentTransition",
             _ => throw new ArgumentOutOfRangeException(nameof(processNextState), processNextState, null),
         };
 
     /// <summary>
     /// A stable, generic <c>detail</c> for a failed process action, derived only from the coarse
     /// failure classification. The underlying error message is deliberately not used: it can carry
-    /// internal infrastructure text and is logged server-side instead.
+    /// internal infrastructure text.
     /// </summary>
     private static string CreateClientWorkflowFailureDetail(WorkflowFailureKind kind) =>
         kind switch
         {
-            WorkflowFailureKind.AcquireConflict =>
-                "The instance changed before the process transition could start. Refresh the instance and try again.",
             WorkflowFailureKind.Timeout => "Timeout while waiting for workflows to complete.",
             WorkflowFailureKind.DependencyFailed => "A workflow failed because a workflow it depends on failed.",
             WorkflowFailureKind.EngineFault => "The workflow engine failed while performing the process action.",
@@ -706,8 +554,7 @@ public class ProcessController : ControllerBase
     /// Projects a workflow failure for client serialization: the recorded error
     /// (<see cref="WorkflowFailure.LastError"/>) is stripped because its message originates from
     /// exception/callback text that can carry internal detail - clients get only the coarse
-    /// classification and the structured retry metadata. Full detail stays server-side (the log
-    /// entry above and the engine's step error history).
+    /// classification and the structured retry metadata. Full detail stays in the engine's step error history.
     /// </summary>
     private static WorkflowFailure SanitizeWorkflowFailureForClient(WorkflowFailure workflowFailure) =>
         new()

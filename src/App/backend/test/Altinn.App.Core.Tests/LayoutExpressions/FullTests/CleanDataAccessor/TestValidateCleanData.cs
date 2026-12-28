@@ -120,23 +120,11 @@ public class TestValidateCleanData(ITestOutputHelper outputHelper)
         var changes = dataMutator.GetDataElementChanges(initializeAltinnRowId: true);
         if (incremental)
         {
-            await validationService.ValidateIncrementalFormData(
-                dataMutator,
-                DataAccessorFixture.TaskId,
-                changes,
-                [],
-                "test-language"
-            );
+            await validationService.ValidateIncrementalFormData(dataMutator, DataAccessorFixture.TaskId, changes, []);
         }
         else
         {
-            await validationService.ValidateInstanceAtTask(
-                dataMutator,
-                DataAccessorFixture.TaskId,
-                [],
-                null,
-                "test-language"
-            );
+            await validationService.ValidateInstanceAtTask(dataMutator, DataAccessorFixture.TaskId, [], null);
         }
         await Verify(validatorMock)
             .IgnoreMember(nameof(DataElementChanges.FormDataChanges)) // Also included in AllChanges

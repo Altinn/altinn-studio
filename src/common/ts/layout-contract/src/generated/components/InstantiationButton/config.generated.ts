@@ -1,5 +1,6 @@
-import { CompCategory, ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
-import { ComponentBase, IQueryParameters } from '@app/layout-contract/generated/common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { ComponentBase, IQueryParameters } from '../../common.generated';
+import { CompCategory } from '../../../types';
 
 export interface CompInstantiationButtonExternal extends ComponentBase {
   type: 'InstantiationButton';
@@ -36,4 +37,4 @@ export type TypeConfig = {
   summaryOverridesWithRef: undefined;
 };
 
-// Source hash: ffa71431f213aa05eb5a29dfd100da22d0d2a6a7b284fabe1431e9b573905cbe
+// Source hash: 78bdcd68a84e14e7af9251d52d861f358560bcb1775813bdea876ffa3e100cc8

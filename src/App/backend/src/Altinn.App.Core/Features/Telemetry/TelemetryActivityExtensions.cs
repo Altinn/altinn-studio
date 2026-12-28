@@ -1,8 +1,6 @@
 using System.Diagnostics;
 using Altinn.App.Core.Features.Auth;
-using Altinn.App.Core.Features.Correspondence.Models;
 using Altinn.App.Core.Models;
-using Altinn.App.Core.Models.Process;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.AspNetCore.Mvc;
 using InternalLabels = Altinn.App.Core.Features.Telemetry.InternalLabels;
@@ -15,6 +13,21 @@ namespace Altinn.App.Core.Features;
 /// </summary>
 public static class TelemetryActivityExtensions
 {
+    private const string AlwaysSampleValue = "always";
+
+    /// <summary>
+    /// <para>Sets <see cref="Labels.Sampling"/> to <c>always</c>, so that the collectors keep the span's whole trace.</para>
+    /// <para>Mark only units of work that are rare and where each one matters, such as a payment or a shipment that
+    /// failed in an unusual way, never an app's ordinary traffic.</para>
+    /// </summary>
+    /// <param name="activity">Activity</param>
+    /// <returns>Activity</returns>
+    public static Activity SetAlwaysSample(this Activity activity)
+    {
+        activity.SetTag(Labels.Sampling, AlwaysSampleValue);
+        return activity;
+    }
+
     /// <summary>
     /// Sets the user ID as a tag/attribute on the activity/span
     /// </summary>
@@ -41,21 +54,6 @@ public static class TelemetryActivityExtensions
         if (userPartyId is not null)
         {
             activity.SetTag(Labels.UserPartyId, userPartyId.Value);
-        }
-        return activity;
-    }
-
-    /// <summary>
-    /// Sets the username as a tag/attribute on the activity/span
-    /// </summary>
-    /// <param name="activity">Activity</param>
-    /// <param name="username">Username</param>
-    /// <returns>Activity</returns>
-    public static Activity SetUsername(this Activity activity, string? username)
-    {
-        if (!string.IsNullOrWhiteSpace(username))
-        {
-            activity.SetTag(Labels.UserName, username);
         }
         return activity;
     }
@@ -268,86 +266,11 @@ public static class TelemetryActivityExtensions
         return activity;
     }
 
-    internal static Activity SetCorrespondence(this Activity activity, SendCorrespondenceResponse? response)
-    {
-        if (response is not null)
-        {
-            if (response.Correspondences is { Count: 1 })
-            {
-                activity.SetTag(Labels.CorrespondenceId, response.Correspondences[0].CorrespondenceId);
-            }
-
-            var tags = new ActivityTagsCollection();
-            tags.Add("ids", response.Correspondences?.Select(c => c.CorrespondenceId.ToString()) ?? []);
-            tags.Add("statuses", response.Correspondences?.Select(c => c.Status.ToString()) ?? []);
-            tags.Add("count", response.Correspondences?.Count ?? 0);
-            tags.Add("attachments", response.AttachmentIds?.Count ?? 0);
-            tags.Add("operation", "send");
-            activity.AddEvent(new ActivityEvent("correspondence", tags: tags));
-        }
-
-        return activity;
-    }
-
     internal static Activity SetProblemDetails(this Activity activity, ProblemDetails problemDetails)
     {
-        // Leave activity status to ASP.NET Core, as it will be set depending on status code?
-        // activity.SetStatus(ActivityStatusCode.Error, problemDetails.Title);
-
         activity.SetTag(InternalLabels.ProblemType, problemDetails.Type);
         activity.SetTag(InternalLabels.ProblemTitle, problemDetails.Title);
         activity.SetTag(InternalLabels.ProblemStatus, problemDetails.Status);
-
-        // Is it safe to use detail here? In some cases the detail field is set from exception message
-        // activity.SetTag(InternalLabels.ProblemDetail, problemDetails.Detail);
-
-        return activity;
-    }
-
-    internal static Activity? SetProcessChangeResult(this Activity? activity, ProcessChangeResult result)
-    {
-        if (activity is null)
-            return null;
-
-        if (result.Success)
-        {
-            activity.SetStatus(ActivityStatusCode.Ok);
-        }
-        else
-        {
-            activity.SetStatus(ActivityStatusCode.Error, result.ErrorMessage);
-            activity.SetTag(InternalLabels.ProcessErrorType, result.ErrorType.ToString());
-        }
-
-        var change = result.ProcessStateChange;
-
-        if (change is not null)
-        {
-            var tags = new ActivityTagsCollection();
-            tags.Add("events", change.Events?.Select(e => $"Type={e.EventType} DataId={e.DataId}"));
-            var from = change.OldProcessState;
-            if (from is not null)
-            {
-                tags.Add("from.started", from.Started);
-                tags.Add("from.ended", from.Ended);
-                var fromTask = from.CurrentTask;
-                if (fromTask is not null)
-                {
-                    tags.Add("from.task.name", fromTask.Name);
-                }
-            }
-            var to = change.NewProcessState;
-            if (to is not null)
-            {
-                tags.Add("to.started", to.Started);
-                var toTask = to.CurrentTask;
-                if (toTask is not null)
-                {
-                    tags.Add("to.task.name", toTask.Name);
-                }
-            }
-            activity.AddEvent(new ActivityEvent("change", tags: tags));
-        }
 
         return activity;
     }
@@ -377,6 +300,9 @@ public static class TelemetryActivityExtensions
             }
             case Authenticated.Org auth:
             {
+                // enduser.id is whoever the request acts for, in the ID that authenticated them: for an
+                // organization, its organization number, as Maskinporten has it.
+                activity.SetTag(Labels.UserId, auth.OrgNo);
                 activity.SetOrganizationNumber(auth.OrgNo);
                 activity.SetAuthenticationMethod(auth.AuthenticationMethod);
                 activity.SetAuthenticationLevel(auth.AuthenticationLevel);
@@ -384,6 +310,7 @@ public static class TelemetryActivityExtensions
             }
             case Authenticated.ServiceOwner auth:
             {
+                activity.SetTag(Labels.UserId, auth.OrgNo);
                 activity.SetOrganizationNumber(auth.OrgNo);
                 activity.SetOrganizationName(auth.Name);
                 activity.SetAuthenticationMethod(auth.AuthenticationMethod);
@@ -407,23 +334,17 @@ public static class TelemetryActivityExtensions
         return activity;
     }
 
-    /// <summary>
-    /// Used to record an exception on the activity.
-    /// Should be used when
-    /// * Calling into user code fails
-    /// * ?
-    /// Typically, whenever we record an exception,
-    /// two spans in a trace will be marked as errored: the root span and this span.
-    /// </summary>
-    /// <param name="activity">Activity</param>
-    /// <param name="exception">Exception</param>
-    /// <param name="error">Error message</param>
-    internal static void Errored(this Activity activity, Exception? exception = null, string? error = null)
+    // The handler that reports the failure logs the exception once. Its message can contain input data.
+    internal static void Errored(this Activity activity, Exception exception)
     {
-        activity.SetStatus(ActivityStatusCode.Error, error);
-        if (exception is not null)
-        {
-            activity.AddException(exception);
-        }
+        string errorType = exception.GetType().FullName ?? exception.GetType().Name;
+        activity.Errored(errorType, errorType);
+    }
+
+    internal static void Errored(this Activity activity, string errorType, string description)
+    {
+        activity.SetStatus(ActivityStatusCode.Error, description);
+        activity.SetTag(InternalLabels.ErrorType, errorType);
+        RequestSpanSummary.Current?.RecordFailure(activity);
     }
 }

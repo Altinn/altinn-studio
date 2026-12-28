@@ -1,0 +1,26 @@
+.row {
+  display: flex;
+  align-items: flex-start;
+}
+
+.user {
+  flex-direction: row-reverse;
+}
+
+.content {
+  /* Keeps the visually hidden heading inside the scroll area. */
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-size-2);
+}
+
+.user .content {
+  align-items: flex-end;
+  max-width: 100ch;
+}
+
+.assistant .content {
+  max-width: 100%;
+  width: 100%;
+}

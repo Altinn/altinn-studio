@@ -12,7 +12,6 @@ using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Auth;
 using Altinn.App.Core.Models;
-using Altinn.Common.AccessTokenClient.Services;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Moq;
@@ -23,6 +22,8 @@ namespace Altinn.App.Core.Tests.Eformidling.Implementation;
 public class EFormidlingClientTests
 {
     private const string BaseUrl = "https://platform.example/eformidling/";
+    private const string IntegrationPointTokenHeader = "AltinnIntegrationPointToken";
+    private const string SubscriptionKeyHeader = "Ocp-Apim-Subscription-Key";
 
     /// <summary>
     /// A structurally valid JWT: <see cref="JwtToken.Parse"/> rejects anything else, and the gateway
@@ -62,22 +63,14 @@ public class EFormidlingClientTests
                 }
             );
 
-        var appMetadata = new Mock<IAppMetadata>();
-        appMetadata.Setup(a => a.ApplicationMetadata).Returns(new ApplicationMetadata("ttd/test-app") { Org = "ttd" });
-
-        var accessTokenGenerator = new Mock<IAccessTokenGenerator>();
-        accessTokenGenerator.Setup(t => t.GenerateAccessToken("ttd", "test-app")).Returns("access-token");
-
         var tokenResolver = new Mock<IAuthenticationTokenResolver>();
         tokenResolver
             .Setup(r => r.GetAccessToken(It.IsAny<AuthenticationMethod>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(JwtToken.Parse(ServiceOwnerToken));
 
         var services = new ServiceCollection();
-        services.AddSingleton(appMetadata.Object);
-        services.AddSingleton(accessTokenGenerator.Object);
         services.AddSingleton(tokenResolver.Object);
-        services.AddSingleton(Options.Create(new PlatformSettings { SubscriptionKey = "subscription-key" }));
+        services.AddSingleton(Options.Create(TestRuntimeConfiguration.PlatformSettings()));
         services.AddSingleton(Options.Create(new EFormidlingClientSettings { BaseUrl = baseUrl }));
 
         var httpClient = new HttpClient(handler.Object);
@@ -100,14 +93,15 @@ public class EFormidlingClientTests
         Assert.Equal(new Uri(BaseUrl + "messages/out"), request.RequestUri);
         Assert.Equal("Bearer", request.Headers.Authorization?.Scheme);
         Assert.Equal(ServiceOwnerToken, request.Headers.Authorization?.Parameter);
-        Assert.Equal("access-token", HeaderValue(request, General.EFormidlingAccessTokenHeaderName));
-        Assert.Equal("subscription-key", HeaderValue(request, General.SubscriptionKeyHeaderName));
+        // The platform proxy adds the platform access token and the subscription key.
+        Assert.False(request.Headers.Contains(IntegrationPointTokenHeader));
+        Assert.False(request.Headers.Contains(SubscriptionKeyHeader));
     }
 
     [Fact]
-    public async Task GetMessageStatusById_sends_only_the_subscription_key()
+    public async Task GetMessageStatusById_sends_no_credentials()
     {
-        // The status read is a gateway read, not an operation on the instance's behalf, so it mints
+        // The status read is a gateway read, not an operation on the instance's behalf, so it resolves
         // none of the tokens the send path needs. That matters: the poll runs from a workflow-engine
         // callback, where there is no end user to borrow a token from.
         var harness = CreateClient(responseBody: """{"content":[]}""");
@@ -117,9 +111,9 @@ public class EFormidlingClientTests
         HttpRequestMessage request = harness.Request;
         Assert.Equal(HttpMethod.Get, request.Method);
         Assert.Equal(new Uri(BaseUrl + "statuses?messageId=message-id"), request.RequestUri);
-        Assert.Equal("subscription-key", HeaderValue(request, General.SubscriptionKeyHeaderName));
         Assert.Null(request.Headers.Authorization);
-        Assert.False(request.Headers.Contains(General.EFormidlingAccessTokenHeaderName));
+        Assert.False(request.Headers.Contains(IntegrationPointTokenHeader));
+        Assert.False(request.Headers.Contains(SubscriptionKeyHeader));
     }
 
     [Fact]
@@ -194,10 +188,16 @@ public class EFormidlingClientTests
     [InlineData(null)]
     [InlineData("")]
     [InlineData("not a url")]
-    public void An_unusable_base_url_is_a_configuration_error(string? baseUrl)
+    public async Task An_unusable_base_url_is_a_configuration_error_when_the_client_sends(string? baseUrl)
     {
-        var exception = Assert.Throws<ConfigurationException>(() => CreateClient(baseUrl: baseUrl));
+        // Created without one, as for an app whose eFormidling task is turned off where the runtime has no address.
+        var harness = CreateClient(baseUrl: baseUrl);
+
+        var exception = await Assert.ThrowsAsync<ConfigurationException>(() =>
+            harness.Client.SendMessage("message-id")
+        );
 
         Assert.Contains(nameof(EFormidlingClientSettings.BaseUrl), exception.Message);
+        Assert.Empty(harness.Requests);
     }
 }

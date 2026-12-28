@@ -1,6 +1,7 @@
 using Altinn.App.Clients.Fiks.Exceptions;
 using Altinn.App.Clients.Fiks.Extensions;
 using Altinn.App.Core.Configuration;
+using Altinn.App.Tests.Common;
 using Altinn.Platform.Storage.Interface.Models;
 
 namespace Altinn.App.Clients.Fiks.Tests.Extensions;
@@ -79,7 +80,7 @@ public class InstanceExtensionsTests
     public void GetInstanceUrl_ProducesCorrectUrl()
     {
         // Arrange
-        var generalSettings = new GeneralSettings();
+        var generalSettings = TestRuntimeConfiguration.GeneralSettings();
         var instanceId = $"12345/{Guid.NewGuid()}";
         var appId = "ttd/the-app";
         var expectedUrl = $"http://{generalSettings.HostName}/{appId}/instances/{instanceId}";

@@ -1,5 +1,5 @@
-import { ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
-import { ComponentBase } from '@app/layout-contract/generated/common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { ComponentBase } from '../../common.generated';
 
 export type CompSigningActionsSerialized = {
   type: 'SigningActions';
@@ -30,4 +30,4 @@ export type CompSigningActionsSerialized = {
   dataModelBindings?: undefined;
 } & ComponentBase;
 
-// Source hash: 67b0b9b47c3d603df22bd137b62db5e5295ac4df331c9599050e002f489363ff
+// Source hash: 83293bda48762ea9744f842bbf07a3f453bc391a75da55e448d96def9c47c57c

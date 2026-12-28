@@ -1,11 +1,10 @@
 using System.Diagnostics;
 using System.Net;
-using System.Text.Json.Nodes;
 using Altinn.App.Api.Models;
 using Altinn.App.Core.EFormidling;
+using Altinn.App.Core.Internal.Process.Elements;
+using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Platform.Storage.Interface.Models;
-using Json.Patch;
-using Json.Pointer;
 using Xunit.Abstractions;
 
 namespace Altinn.App.Integration.Tests.WorkflowEngine;
@@ -15,7 +14,9 @@ namespace Altinn.App.Integration.Tests.WorkflowEngine;
 /// the concluding step defers while the integrasjonspunkt has nothing to report, and the process
 /// advances only when delivery is confirmed. The classification, the backoff ladder and the
 /// pipeline's expansion are unit-tested in isolation — what this adds is that the send survives two
-/// real parks without being repeated, which is the whole reason the send has its own stage.
+/// real parks without being repeated, which is the whole reason the send has its own stage. The scenario
+/// also sets <c>onProcessEnd.confirm</c> and grants <c>complete</c> only at the end event, so the confirmation
+/// passes Storage only after the process has ended.
 /// </summary>
 [Trait("Category", "Integration")]
 [Collection(WorkflowEngineTestCollection.Name)]
@@ -54,9 +55,13 @@ public class WorkflowEngineEFormidlingTests(ITestOutputHelper output, AppFixture
                 [
                     new(
                         dataElementId,
-                        new JsonPatch(
-                            PatchOperation.Replace(JsonPointer.Create("property1"), JsonNode.Parse("\"2\"")),
-                            PatchOperation.Replace(JsonPointer.Create("property2"), JsonNode.Parse("\"2\""))
+                        JsonPatchOperation.ParseList(
+                            """
+                            [
+                                { "op": "replace", "path": "/property1", "value": "2" },
+                                { "op": "replace", "path": "/property2", "value": "2" }
+                            ]
+                            """
                         )
                     ),
                 ],
@@ -67,14 +72,17 @@ public class WorkflowEngineEFormidlingTests(ITestOutputHelper output, AppFixture
         Assert.Equal(HttpStatusCode.OK, readPatchResponse.Response.StatusCode);
 
         // The delivery wait parks the workflow in Waiting, which releases the synchronous
-        // process/next early with the ordinary success shape — so this response may show either the
-        // committed eFormidling task (released while parked) or the end event (delivery confirmed
+        // process/next early with 202 Accepted — so this response is either 202 with the committed
+        // eFormidling task (released while parked) or 200 with the end event (delivery confirmed
         // before the release). Both are correct; the settled state is asserted by polling below.
         try
         {
             using var processNextResponse = await fixture.Instances.ProcessNext(token, instance);
             using var processState = await processNextResponse.Read<AppProcessState>();
-            Assert.Equal(HttpStatusCode.OK, processState.Response.StatusCode);
+            Assert.Equal(
+                processState.Data.Model!.Ended is null ? HttpStatusCode.Accepted : HttpStatusCode.OK,
+                processState.Response.StatusCode
+            );
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
@@ -105,9 +113,9 @@ public class WorkflowEngineEFormidlingTests(ITestOutputHelper output, AppFixture
         Assert.NotNull(settled.DataValues);
         Assert.Equal("levert", settled.DataValues[EformidlingConstants.ShipmentStatusDataValueKey]);
 
-        // The service owner has what it needed from this instance.
+        // The scenario's onProcessEnd.confirm confirms it for the service owner.
         Assert.NotNull(settled.CompleteConfirmations);
-        Assert.NotEmpty(settled.CompleteConfirmations);
+        Assert.Equal("ttd", Assert.Single(settled.CompleteConfirmations).StakeholderId);
     }
 
     private static async Task<Instance> WaitForProcessEnd(
@@ -124,7 +132,8 @@ public class WorkflowEngineEFormidlingTests(ITestOutputHelper output, AppFixture
         {
             using var refreshedResponse = await fixture.Instances.Get(token, instance);
             using var refreshed = await refreshedResponse.Read<Instance>();
-            if (refreshed.Data.Model?.Process?.EndEvent == "EndEvent_1")
+            // The confirmation is saved after the end event, before the release to idle.
+            if (refreshed.Data.Model?.Process is { EndEvent: "EndEvent_1", Status: null or ProcessStatus.Idle })
             {
                 return refreshed.Data.Model;
             }
@@ -135,7 +144,7 @@ public class WorkflowEngineEFormidlingTests(ITestOutputHelper output, AppFixture
 
         string logs = await fixture.GetSnapshotAppLogs();
         Assert.Fail(
-            $"Process did not reach EndEvent_1 within the deadline (last seen task: {lastSeenTask}).\n"
+            $"Process did not reach EndEvent_1 and idle within the deadline (last seen task: {lastSeenTask}).\n"
                 + $"----- SNAPSHOT LOGS -----\n{logs}"
         );
         throw new UnreachableException();

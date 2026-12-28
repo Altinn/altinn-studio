@@ -168,7 +168,7 @@ func csprojHasAltinnRef(path string) bool {
 	if err != nil {
 		return false
 	}
-	return bytes.Contains(content, []byte("Altinn.App"))
+	return bytes.Contains(bytes.ToLower(content), []byte("altinn.app"))
 }
 
 func isStudioRepoRoot(_ context.Context, dir string) bool {

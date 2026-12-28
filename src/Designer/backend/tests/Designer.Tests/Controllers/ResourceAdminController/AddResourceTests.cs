@@ -4,6 +4,7 @@ using System.Net.Http;
 using System.Threading.Tasks;
 using Altinn.Studio.Designer.Enums;
 using Altinn.Studio.Designer.Models;
+using Designer.Tests.Controllers.ApiTests;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Moq;
@@ -73,5 +74,22 @@ public class AddResourceTests
         //Assert
         RepositoryMock.VerifyAll();
         Assert.Equal(HttpStatusCode.Created, res.StatusCode);
+    }
+
+    [Fact]
+    public async Task AddServiceResource_WithoutAnAntiforgeryToken_IsRefused()
+    {
+        using HttpClient clientWithoutXsrf = CreateTestClientWithAuthHandler<TestAuthHandler>();
+
+        using HttpRequestMessage request = new(HttpMethod.Post, $"{VersionPrefix}/ttd/resources/addresource");
+        request.Content = new StringContent(
+            JsonConvert.SerializeObject(new ServiceResource { Identifier = "resource1" }),
+            System.Text.Encoding.UTF8,
+            "application/json"
+        );
+        using HttpResponseMessage response = await clientWithoutXsrf.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        RepositoryMock.VerifyNoOtherCalls();
     }
 }

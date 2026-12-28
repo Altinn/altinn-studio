@@ -62,6 +62,30 @@ public class CopyAppTests(WebApplicationFactory<Program> factory)
     }
 
     [Fact]
+    public async Task CopyApp_SourceRepoNameWithDoubleHyphen_Created()
+    {
+        // Arrange
+        string uri = $"{UrlPrefix}/copy-app?sourceRepository=claims--archive&targetRepository={ValidTargetRepo}";
+
+        _repositoryMock
+            .Setup(r =>
+                r.CopyRepository("ttd", "claims--archive", ValidTargetRepo, It.IsAny<string>(), It.IsAny<string>())
+            )
+            .ReturnsAsync(
+                new Repository { RepositoryCreatedStatus = HttpStatusCode.Created, CloneUrl = "https://www.vg.no" }
+            );
+
+        using HttpRequestMessage httpRequestMessage = new(HttpMethod.Post, uri);
+
+        // Act
+        using HttpResponseMessage res = await HttpClient.SendAsync(httpRequestMessage);
+
+        // Assert
+        _repositoryMock.VerifyAll();
+        Assert.Equal(HttpStatusCode.Created, res.StatusCode);
+    }
+
+    [Fact]
     public async Task CopyApp_TargetRepoAlreadyExists_ConflictIsReturned()
     {
         // Arrange
@@ -137,11 +161,13 @@ public class CopyAppTests(WebApplicationFactory<Program> factory)
         Assert.Equal(HttpStatusCode.InternalServerError, res.StatusCode);
     }
 
-    [Fact]
-    public async Task CopyApp_InvalidTargetRepoName_BadRequest()
+    [Theory]
+    [InlineData("2022-cloned-app")]
+    [InlineData("cloned--app")]
+    public async Task CopyApp_InvalidTargetRepoName_BadRequest(string targetRepository)
     {
         // Arrange
-        string uri = $"{UrlPrefix}/copy-app?sourceRepository={ValidSourceRepo}&targetRepository=2022-{ValidTargetRepo}";
+        string uri = $"{UrlPrefix}/copy-app?sourceRepository={ValidSourceRepo}&targetRepository={targetRepository}";
 
         using HttpRequestMessage httpRequestMessage = new(HttpMethod.Post, uri);
 

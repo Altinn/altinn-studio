@@ -14,8 +14,6 @@ namespace Designer.Tests.Controllers.ChatController;
 
 public class ThreadOwnershipTests : ChatControllerTestsBase<ThreadOwnershipTests>
 {
-    private const string OtherDeveloper = "otherDeveloper";
-
     public ThreadOwnershipTests(WebApplicationFactory<Program> factory, DesignerDbFixture designerDbFixture)
         : base(factory, designerDbFixture) { }
 

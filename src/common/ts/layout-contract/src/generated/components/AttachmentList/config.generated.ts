@@ -1,8 +1,6 @@
-import { CompCategory, ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
-import {
-  ComponentBase,
-  ISummaryOverridesCommon,
-} from '@app/layout-contract/generated/common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { ComponentBase, ISummaryOverridesCommon } from '../../common.generated';
+import { CompCategory } from '../../../types';
 
 export type AttachmentListSummaryOverridesWithRef =
   | ({ componentId: string } & ISummaryOverridesCommon)
@@ -46,4 +44,4 @@ export type TypeConfig = {
   summaryOverridesWithRef: AttachmentListSummaryOverridesWithRef;
 };
 
-// Source hash: 6ad62af2120e1167611ed995a3a2d3b85fa16a4fe7f5052de5a0c03fdcf2cf0e
+// Source hash: ea8f0e9b0105e79afbc5af0478c32d69e63f4f23c51b6635b7af0c00355a2ab9

@@ -24,7 +24,7 @@ namespace Altinn.App.Api.Controllers;
 /// </summary>
 [AutoValidateAntiforgeryTokenIfAuthCookie]
 [ApiController]
-public class FormBootstrapController : ControllerBase
+internal class FormBootstrapController : ControllerBase
 {
     private readonly FormBootstrapService _formBootstrapService;
     private readonly IInstanceClientWithStorageMetadata _instanceClientWithStorageMetadata;
@@ -129,11 +129,17 @@ public class FormBootstrapController : ControllerBase
         }
         catch (ServiceException ex)
         {
-            _logger.LogWarning(
-                ex,
-                "Failed to bootstrap form for instance {InstanceId}",
-                $"{instanceOwnerPartyId}/{instanceGuid}"
-            );
+            const string Message =
+                "Failed to bootstrap form for instance {altinn.instance.owner.party.id}/{altinn.instance.guid}";
+            if ((int)ex.StatusCode >= StatusCodes.Status500InternalServerError)
+            {
+                _logger.LogError(ex, Message, instanceOwnerPartyId, instanceGuid);
+            }
+            else
+            {
+                _logger.LogWarning(ex, Message, instanceOwnerPartyId, instanceGuid);
+            }
+
             return StatusCode(
                 (int)ex.StatusCode,
                 new ProblemDetails
@@ -143,15 +149,6 @@ public class FormBootstrapController : ControllerBase
                     Status = (int)ex.StatusCode,
                 }
             );
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(
-                ex,
-                "Failed to bootstrap form for instance {InstanceId}",
-                $"{instanceOwnerPartyId}/{instanceGuid}"
-            );
-            throw;
         }
     }
 
@@ -256,23 +253,15 @@ public class FormBootstrapController : ControllerBase
             }
         }
 
-        try
-        {
-            var response = await _formBootstrapService.GetStatelessFormBootstrap(
-                uiFolder,
-                language,
-                referencedDataTypes,
-                prefillFromQueryParams,
-                cancellationToken
-            );
+        var response = await _formBootstrapService.GetStatelessFormBootstrap(
+            uiFolder,
+            language,
+            referencedDataTypes,
+            prefillFromQueryParams,
+            cancellationToken
+        );
 
-            return Ok(response);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Failed to bootstrap stateless form");
-            throw;
-        }
+        return Ok(response);
     }
 
     private LayoutSettings? GetLayoutSettings(string uiFolder)
@@ -306,7 +295,7 @@ public class FormBootstrapController : ControllerBase
         if (response?.Response == null)
         {
             _logger.LogInformation(
-                "// Form Bootstrap Controller // Authorization of action {action} failed for party {partyId}.",
+                "Authorization of action {altinn.authorization.action} for party {altinn.party.id} got no decision",
                 "read",
                 partyId.Value
             );

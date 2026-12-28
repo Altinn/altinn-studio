@@ -16,6 +16,7 @@ namespace Altinn.Studio.Designer.Controllers.Organisation;
 /// </summary>
 [ApiController]
 [Authorize]
+[AutoValidateAntiforgeryToken]
 [Route("designer/api/{org}/text")]
 public class OrgTextController : ControllerBase
 {

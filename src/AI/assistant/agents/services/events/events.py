@@ -3,7 +3,6 @@ from typing import Any, Literal
 from pydantic import BaseModel
 
 EventType = Literal[
-    "plan_proposed",
     "error",
     "status",
     "assistant_message",

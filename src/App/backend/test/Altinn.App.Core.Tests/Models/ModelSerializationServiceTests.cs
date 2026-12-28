@@ -1,5 +1,6 @@
 using Altinn.App.Core.Helpers.Serialization;
 using Altinn.App.Core.Internal.AppModel;
+using Altinn.App.Core.Internal.Data;
 using Altinn.Platform.Storage.Interface.Models;
 using Moq;
 
@@ -59,26 +60,6 @@ public class ModelSerializationServiceTests
         var json = System.Text.Encoding.UTF8.GetString(data.Span);
 
         Assert.Equal("{\"name\":\"Test\",\"value\":42}", json);
-    }
-
-    [Fact]
-    public void SerializeToStorage_SerializesXmlWithObsoleteMethod()
-    {
-        // Arrange
-        var testObject = new TestDataModel { Name = "Test", Value = 42 };
-
-        var dataType = CreateDataType(["application/xml"]);
-
-        // Act
-        var (data, _) = _sut.SerializeToStorage(testObject, dataType);
-
-        // Assert
-        var xml = System.Text.Encoding.UTF8.GetString(data.Span);
-
-        Assert.Equal(
-            "<?xml version=\"1.0\" encoding=\"utf-8\"?><TestDataModel xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\"><Name>Test</Name><Value>42</Value></TestDataModel>",
-            xml
-        );
     }
 
     [Fact]
@@ -160,6 +141,29 @@ public class ModelSerializationServiceTests
     }
 
     [Fact]
+    public void SerializeToStorage_ThrowsOnWrapperPassedAsModel()
+    {
+        var dataType = CreateDataType(["application/xml"]);
+        var wrapper = FormDataWrapperFactory.Create(new TestDataModel(), dataType, null);
+
+        var exception = Assert.Throws<ArgumentException>(() => _sut.SerializeToStorage(wrapper, dataType, null));
+
+        Assert.Equal("model", exception.ParamName);
+        Assert.Contains(nameof(IFormDataWrapper), exception.Message);
+    }
+
+    [Fact]
+    public void SerializeToXml_SerializesWrapperPassedAsModel()
+    {
+        var model = new TestDataModel { Name = "Test", Value = 42 };
+        object wrapper = FormDataWrapperFactory.Create(model, CreateDataType(["application/xml"]), null);
+
+        var data = _sut.SerializeToXml(wrapper);
+
+        Assert.Equal(_sut.SerializeToXml(model).ToArray(), data.ToArray());
+    }
+
+    [Fact]
     public void SerializeToStorage_MultipleAllowedContentTypes_PicksTheFirstOne()
     {
         // Arrange
@@ -179,18 +183,19 @@ public class ModelSerializationServiceTests
     {
         // Arrange
         var testObject = new TestDataModel { Name = "Test", Value = 42 };
-        var data = _sut.SerializeToJson(testObject);
+        var data = _sut.SerializeToXml(testObject);
 
         var mismatchingDataType = new DataType()
         {
             Id = "mismatching",
             AppLogic = new ApplicationLogic() { ClassRef = _otherClassRef },
         };
+        var dataElement = new DataElement() { ContentType = "application/xml" };
 
         // Act
         var act = () =>
         {
-            _sut.DeserializeFromStorage(data.Span, mismatchingDataType);
+            _sut.DeserializeFromStorage(data.Span, mismatchingDataType, dataElement);
         };
 
         // Assert
@@ -229,25 +234,6 @@ public class ModelSerializationServiceTests
 
         // Act
         var result = _sut.DeserializeFromStorage(data.Span, dataType, dataElement);
-
-        // Assert
-        Assert.IsType<TestDataModel>(result);
-        var model = (TestDataModel)result;
-        Assert.Equal("Test", model.Name);
-        Assert.Equal(42, model.Value);
-    }
-
-    [Fact]
-    public void DeserializeFromStorage_WithDefaultContentType_DeserializesXml()
-    {
-        // Arrange
-        var testObject = new TestDataModel { Name = "Test", Value = 42 };
-        var data = _sut.SerializeToXml(testObject);
-
-        var dataType = CreateDataType(["application/xml"]);
-
-        // Act
-        var result = _sut.DeserializeFromStorage(data.Span, dataType);
 
         // Assert
         Assert.IsType<TestDataModel>(result);

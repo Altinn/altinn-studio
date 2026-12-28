@@ -9,8 +9,9 @@ import {
   TRBFormComp,
   TRBLabel,
   TRBSummarizable,
-} from '@app/layout-contract/generated/common.generated';
-import { CompCategory, ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
+} from '../../common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { CompCategory } from '../../../types';
 
 export interface CompMultipleSelectExternal
   extends ComponentBase, FormComponentProps, ISelectionComponentFull, LabeledComponentProps {
@@ -32,6 +33,7 @@ export interface IDataModelBindingsForGroupMultiselect extends IDataModelBinding
 }
 
 export interface MultipleSelectSummaryOverrides extends ISummaryOverridesCommon {
+  showNextButton?: boolean;
   displayType?: 'list' | 'string';
 }
 
@@ -67,4 +69,4 @@ export type TypeConfig = {
   summaryOverridesWithRef: MultipleSelectSummaryOverridesWithRef;
 };
 
-// Source hash: a3edb66a98042f64682ec1131f16ddaf8950725ef01f01444cebd66909c98a83
+// Source hash: 27c57f1e47fa1ea7cd982ae889e6347b2e0f331061d9f4e58dddac8e7a84dac6

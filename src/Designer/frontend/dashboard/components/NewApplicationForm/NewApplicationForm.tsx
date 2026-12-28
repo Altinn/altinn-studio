@@ -5,7 +5,7 @@ import type { AppTemplate } from 'app-shared/types/AppTemplate';
 import { AppTemplateSelector } from '../AppTemplateSelector/AppTemplateSelector';
 import { useAppTemplatesQuery } from '../../hooks/queries/useAppTemplatesQuery';
 import classes from './NewApplicationForm.module.css';
-import { StudioButton, StudioHeading, StudioSpinner } from '@studio/components';
+import { StudioButton, StudioHeading, StudioSpinner } from '@designer/components';
 import { useTranslation } from 'react-i18next';
 import { ServiceOwnerSelector } from '../ServiceOwnerSelector';
 import { RepoNameInput } from '../RepoNameInput';
@@ -17,7 +17,7 @@ import { type NewAppForm } from '../../types/NewAppForm';
 import { useCreateAppFormValidation } from './hooks/useCreateAppFormValidation';
 import { Link } from 'react-router-dom';
 import { useUserOrgPermissionsQuery } from 'app-shared/hooks/queries/useUserOrgPermissionsQuery';
-import { FeatureFlag, useFeatureFlag } from '@studio/feature-flags';
+import { FeatureFlag, useFeatureFlag } from '@designer/feature-flags';
 import type { CreateServiceFormError } from 'dashboard/pages/CreateService/CreateService';
 
 type CancelButton = {
@@ -59,8 +59,6 @@ export const NewApplicationForm = ({
   const { t } = useTranslation();
   const selectedContext = useSelectedContext();
   const isCustomTemplatesEnabled = useFeatureFlag(FeatureFlag.CustomTemplates);
-  const isAppTemplatesEnabled = useFeatureFlag(FeatureFlag.AppTemplates);
-  const canSelectAppTemplate: boolean = isAppTemplatesEnabled && shouldUseAppTemplate;
   const { validateRepoOwnerName, validateRepoName } = useCreateAppFormValidation();
   const defaultSelectedOrgOrUser: string =
     selectedContext === SelectedContextType.Self || selectedContext === SelectedContextType.All
@@ -69,10 +67,12 @@ export const NewApplicationForm = ({
   const [currentSelectedOrg, setCurrentSelectedOrg] = useState<string>(defaultSelectedOrgOrUser);
   const [selectedTemplate, setSelectedTemplate] = useState<CustomTemplate>();
   const [selectedAppTemplate, setSelectedAppTemplate] = useState<AppTemplate>();
-  const { data: appTemplates } = useAppTemplatesQuery({ enabled: canSelectAppTemplate });
+  const { data: appTemplates } = useAppTemplatesQuery({ enabled: shouldUseAppTemplate });
+  const availableAppTemplates: AppTemplate[] = appTemplates ?? [];
+  const shouldOfferAppTemplates = shouldUseAppTemplate && availableAppTemplates.length > 1;
   // Without a choice offered, the backend applies its configured default.
-  const effectiveAppTemplate: AppTemplate | undefined = canSelectAppTemplate
-    ? (selectedAppTemplate ?? appTemplates?.[0])
+  const effectiveAppTemplate: AppTemplate | undefined = shouldOfferAppTemplates
+    ? (selectedAppTemplate ?? availableAppTemplates[0])
     : undefined;
   const { data: userOrgPermissions, isFetching } = useUserOrgPermissionsQuery(currentSelectedOrg, {
     enabled: Boolean(currentSelectedOrg),
@@ -148,9 +148,9 @@ export const NewApplicationForm = ({
         errorMessage={formError.repoName}
         onChange={validateTextValue}
       />
-      {canSelectAppTemplate && appTemplates?.length > 0 && (
+      {shouldOfferAppTemplates && (
         <AppTemplateSelector
-          appTemplates={appTemplates}
+          appTemplates={availableAppTemplates}
           selectedAppTemplate={effectiveAppTemplate}
           onChange={setSelectedAppTemplate}
         />

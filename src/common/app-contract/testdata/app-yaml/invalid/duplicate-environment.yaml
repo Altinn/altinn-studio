@@ -1,0 +1,11 @@
+# expect: /spec/environments/tt02 9:5-9:9 DuplicateField name=tt02
+apiVersion: altinn.studio/v1
+kind: App
+spec:
+  environments:
+    tt02:
+      secrets:
+        all: true
+    tt02:
+      secrets:
+        names: []

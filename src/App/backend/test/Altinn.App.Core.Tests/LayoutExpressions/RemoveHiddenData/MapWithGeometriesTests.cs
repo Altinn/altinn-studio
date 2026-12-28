@@ -324,7 +324,7 @@ public class MapWithGeometriesTests
 
         var state = dataMutator.GetLayoutEvaluatorState();
         Assert.NotNull(state);
-        await LayoutEvaluator.RemoveHiddenData(state, RowRemovalOption.DeleteRow, evaluateRemoveWhenHidden: true);
+        await LayoutEvaluator.RemoveHiddenData(state, evaluateRemoveWhenHidden: true);
 
         var data = await dataMutator.GetFormData<SkjemaModel>();
         Assert.NotNull(data);
@@ -344,7 +344,7 @@ public class MapWithGeometriesTests
 
         var state = dataMutator.GetLayoutEvaluatorState();
         Assert.NotNull(state);
-        await LayoutEvaluator.RemoveHiddenData(state, RowRemovalOption.DeleteRow, evaluateRemoveWhenHidden: true);
+        await LayoutEvaluator.RemoveHiddenData(state, evaluateRemoveWhenHidden: true);
 
         var data = await dataMutator.GetFormData<SkjemaModel>();
         Assert.NotNull(data);

@@ -342,22 +342,23 @@ public class MailboxDeliveryBufferTests
             await Task.WhenAll(tasks);
 
             Assert.Equal(3, batchSizes.Count);
-
-            // 5 ÷ 3 = 1.67. A counter carrying the other's units would read 1.00 here and hide the split.
-            Assert.Equal(
-                new Dictionary<string, long>(StringComparer.Ordinal) { ["delivery"] = 5 },
-                meters.ByTag("engine.mailbox_buffer.flushed", "operation")
-            );
-            Assert.Equal(
-                new Dictionary<string, long>(StringComparer.Ordinal) { ["delivery"] = 3 },
-                meters.ByTag("engine.mailbox_buffer.batches", "operation")
-            );
         }
         finally
         {
             using var stopCts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
             await buffer.StopAsync(stopCts.Token);
         }
+
+        // A flush counts after it has answered its callers, and the stop waits for it.
+        // 5 ÷ 3 = 1.67. A counter carrying the other's units would read 1.00 here and hide the split.
+        Assert.Equal(
+            new Dictionary<string, long>(StringComparer.Ordinal) { ["delivery"] = 5 },
+            meters.ByTag("altinn.workflow_engine.mailbox_buffer.flushed", "altinn.workflow_engine.mailbox.operation")
+        );
+        Assert.Equal(
+            new Dictionary<string, long>(StringComparer.Ordinal) { ["delivery"] = 3 },
+            meters.ByTag("altinn.workflow_engine.mailbox_buffer.batches", "altinn.workflow_engine.mailbox.operation")
+        );
     }
 
     [Fact]
@@ -703,16 +704,6 @@ public class MailboxDeliveryBufferTests
         {
             await Task.WhenAll(answered);
 
-            Assert.Equal(
-                new Dictionary<string, long>(StringComparer.Ordinal) { ["delivery"] = 3 },
-                meters.ByTag("engine.mailbox_buffer.flushed", "operation")
-            );
-
-            Assert.Equal(
-                new Dictionary<string, long>(StringComparer.Ordinal) { ["delivery"] = 1 },
-                meters.ByTag("engine.mailbox_buffer.batches", "operation")
-            );
-
             repo.Reset();
             repo.Setup(r =>
                     r.BatchDeliverToMailboxes(
@@ -726,20 +717,21 @@ public class MailboxDeliveryBufferTests
             await Assert.ThrowsAsync<InvalidOperationException>(() =>
                 Deliver(buffer, "faulted", TestContext.Current.CancellationToken)
             );
-
-            Assert.Equal(
-                new Dictionary<string, long>(StringComparer.Ordinal) { ["delivery"] = 3 },
-                meters.ByTag("engine.mailbox_buffer.flushed", "operation")
-            );
-            Assert.Equal(
-                new Dictionary<string, long>(StringComparer.Ordinal) { ["delivery"] = 1 },
-                meters.ByTag("engine.mailbox_buffer.batches", "operation")
-            );
         }
         finally
         {
             using var stopCts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
             await buffer.StopAsync(stopCts.Token);
         }
+
+        // A flush counts after it has answered its callers, and the stop waits for it.
+        Assert.Equal(
+            new Dictionary<string, long>(StringComparer.Ordinal) { ["delivery"] = 3 },
+            meters.ByTag("altinn.workflow_engine.mailbox_buffer.flushed", "altinn.workflow_engine.mailbox.operation")
+        );
+        Assert.Equal(
+            new Dictionary<string, long>(StringComparer.Ordinal) { ["delivery"] = 1 },
+            meters.ByTag("altinn.workflow_engine.mailbox_buffer.batches", "altinn.workflow_engine.mailbox.operation")
+        );
     }
 }

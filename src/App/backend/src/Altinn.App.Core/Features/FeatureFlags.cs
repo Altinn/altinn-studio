@@ -11,9 +11,4 @@ public static class FeatureFlags
     /// Enables adding instance identifier to layout requests.
     /// </summary>
     public const string AddInstanceIdentifierToLayoutRequests = "addInstanceIdentifierToLayoutRequests";
-
-    /// <summary>
-    /// Enables experimental SimpleTable component
-    /// </summary>
-    public const string SimpleTableEnabled = "SimpleTableEnabled";
 }

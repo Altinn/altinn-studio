@@ -1,9 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
 import type { MonthCaption } from 'react-day-picker';
 
-import { DatePickerControl, getDateFormat } from '@app/form-component/app-components/Datepicker';
 import { Radio, Textfield } from '@digdir/designsystemet-react';
 import type { JSONSchema7, JSONSchema7Definition } from 'json-schema';
+
+import { DatePickerControl, getDateFormat } from '../Datepicker';
 
 export type FormDataValue =
   string | number | boolean | null | FormDataValue[] | { [key: string]: FormDataValue };
@@ -85,7 +87,7 @@ interface FieldRendererProps {
   handleChange: (key: string, value: FormDataValue) => void;
   schema: JSONSchema7;
   component?: Component;
-  renderFields?: (currentSchema: JSONSchema7) => React.ReactNode | null;
+  renderFields?: (currentSchema: JSONSchema7) => ReactNode | null;
   locale?: string;
   DropdownCaption: typeof MonthCaption;
   buttonAriaLabel: string;

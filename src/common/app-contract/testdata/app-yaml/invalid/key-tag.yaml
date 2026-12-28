@@ -1,0 +1,6 @@
+# expect: /spec 5:3-5:8 Tag
+apiVersion: altinn.studio/v1
+kind: App
+spec:
+  !!str secrets:
+    all: true

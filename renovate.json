@@ -3,6 +3,7 @@
   "extends": [
     "local>Altinn/renovate-config",
     ":prHourlyLimit4",
+    "customManagers:makefileVersions",
     "helpers:pinGitHubActionDigestsToSemver"
   ],
   "customManagers": [
@@ -31,30 +32,6 @@
     },
     {
       "customType": "regex",
-      "description": "Track the Claude Code release installed into the Agent images",
-      "managerFilePatterns": ["/^agents/Dockerfile$/"],
-      "matchStrings": ["ARG CLAUDE_CODE_VERSION=(?<currentValue>[\\w.-]+)"],
-      "datasourceTemplate": "npm",
-      "depNameTemplate": "@anthropic-ai/claude-code"
-    },
-    {
-      "customType": "regex",
-      "description": "Track the Codex release installed into the Agent images",
-      "managerFilePatterns": ["/^agents/Dockerfile$/"],
-      "matchStrings": ["ARG CODEX_VERSION=(?<currentValue>[\\w.-]+)"],
-      "datasourceTemplate": "npm",
-      "depNameTemplate": "@openai/codex"
-    },
-    {
-      "customType": "regex",
-      "description": "Track the Playwright CLI installed into the full Agent image; it pins the playwright package and browser build",
-      "managerFilePatterns": ["/^agents/Dockerfile$/"],
-      "matchStrings": ["ARG PLAYWRIGHT_CLI_VERSION=(?<currentValue>[\\w.-]+)"],
-      "datasourceTemplate": "npm",
-      "depNameTemplate": "@playwright/cli"
-    },
-    {
-      "customType": "regex",
       "description": "Track the Rust toolchain copies that cannot read rust-toolchain.toml: image build ARGs, the workspace rust-version and the cargo-deny container",
       "managerFilePatterns": [
         "/^Cargo\\.toml$/",
@@ -68,6 +45,49 @@
       ],
       "datasourceTemplate": "rust-version",
       "depNameTemplate": "rust"
+    },
+    {
+      "customType": "regex",
+      "description": "Track the Go toolchain copies that cannot read go.mod: the Go releases the runner and Agent images install",
+      "managerFilePatterns": ["/(^|/)Dockerfile$/"],
+      "matchStrings": ["ARG GO_VERSION=(?<currentValue>\\d+\\.\\d+\\.\\d+)"],
+      "datasourceTemplate": "golang-version",
+      "depNameTemplate": "go"
+    },
+    {
+      "customType": "regex",
+      "description": "Update versions that Go code pins below a renovate comment, as customManagers:makefileVersions does for Makefiles",
+      "managerFilePatterns": ["/\\.go$/"],
+      "matchStrings": [
+        "// renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>\\S+)\\s+\\w+\\s*=\\s*\"(?<currentValue>[^\"]+)\""
+      ]
+    },
+    {
+      "customType": "regex",
+      "description": "Update the kubectl, kind, helm and flux releases that Dockerfiles and workflows pin below a renovate comment, as customManagers:makefileVersions does for Makefiles",
+      "managerFilePatterns": ["/(^|/)Dockerfile$/", "/^\\.github/workflows/[^/]+\\.ya?ml$/"],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>\\S+)\\s+(?:ARG\\s+)?\\w+_VERSION\\s*[=:]\\s*\"?v?(?<currentValue>\\d+\\.\\d+\\.\\d+)"
+      ],
+      "extractVersionTemplate": "^v?(?<version>.+)$"
+    },
+    {
+      "customType": "regex",
+      "description": "The Kubernetes node image of the kind fixture, which follows the runtime clusters",
+      "managerFilePatterns": ["/^src/Runtime/devenv/pkg/runtimecluster/runtime-cluster\\.json$/"],
+      "matchStrings": [
+        "\"nodeImage\": \"(?<depName>kindest/node):(?<currentValue>v[\\d.]+)@(?<currentDigest>sha256:[a-f0-9]{64})\""
+      ],
+      "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "Container images that Storage's tests start through Testcontainers",
+      "managerFilePatterns": ["/^src/platform/storage/test/UnitTest/Fixture/TestContainers\\.cs$/"],
+      "matchStrings": [
+        "\"(?<depName>[^\"\\s:@]+):(?<currentValue>[^\"\\s@]+)@(?<currentDigest>sha256:[a-f0-9]{64})\""
+      ],
+      "datasourceTemplate": "docker"
     }
   ],
   "separateMultipleMajor": true,
@@ -82,6 +102,12 @@
       "minimumReleaseAgeBehaviour": "timestamp-optional"
     },
     {
+      "description": "ghcr.io publishes no release timestamps, so the minimumReleaseAge check would keep version updates of these images pending forever and leave them out of every branch",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["ghcr.io/digdir/agentctl-base", "ghcr.io/digdir/agentctl", "ghcr.io/astral-sh/uv"],
+      "minimumReleaseAgeBehaviour": "timestamp-optional"
+    },
+    {
       "matchManagers": ["gomod", "pep621"],
       "groupName": "{{manager}} non-major dependencies",
       "matchPackageNames": ["*"],
@@ -89,35 +115,92 @@
       "groupSlug": "{{manager}}-minor-patch"
     },
     {
-      "description": "Require explicit approval for Helm Go dependency updates because even patch releases can change Kubernetes client minor versions",
-      "matchManagers": ["gomod"],
-      "matchPackageNames": ["helm.sh/helm/v3"],
-      "dependencyDashboardApproval": true
-    },
-    {
-      "description": "Group Kubernetes, Flux, and cluster tooling Go dependency patches so related release trains move together",
-      "matchManagers": ["gomod"],
+      "description": "Offer the patches of the Kubernetes and Flux client libraries' minor version apart from the next minor version, which waits for approval",
+      "matchManagers": ["gomod", "custom.regex"],
       "matchPackageNames": [
         "/^k8s\\.io\\//",
-        "/^sigs\\.k8s\\.io\\/(controller-runtime|gateway-api|kind)$/",
-        "/^sigs\\.k8s\\.io\\/(kustomize|structured-merge-diff)\\//",
-        "/^github\\.com\\/fluxcd\\/(flux2\\/v2|.*-controller\\/api|pkg\\/.*)$/"
+        "/^sigs\\.k8s\\.io\\/(controller-runtime|controller-tools|gateway-api)$/",
+        "/^sigs\\.k8s\\.io\\/structured-merge-diff\\//",
+        "/^github\\.com\\/fluxcd\\/(.*-controller\\/api|pkg\\/.*)$/"
+      ],
+      "separateMinorPatch": true
+    },
+    {
+      "description": "Kubernetes and Flux client libraries take patches together, so that the modules of one release stay on one version",
+      "matchManagers": ["gomod", "custom.regex"],
+      "matchPackageNames": [
+        "/^k8s\\.io\\//",
+        "/^sigs\\.k8s\\.io\\/(controller-runtime|controller-tools|gateway-api)$/",
+        "/^sigs\\.k8s\\.io\\/structured-merge-diff\\//",
+        "/^github\\.com\\/fluxcd\\/(.*-controller\\/api|pkg\\/.*)$/"
       ],
       "matchUpdateTypes": ["patch"],
-      "groupName": "Kubernetes, Flux, and cluster tooling Go dependency patches",
+      "groupName": "Kubernetes and Flux client library patches",
       "groupSlug": "k8s-flux-runtime-go-patches"
     },
     {
-      "description": "Require explicit approval for Kubernetes, Flux, and cluster tooling Go dependency minor/major updates after checking target cluster compatibility",
-      "matchManagers": ["gomod"],
+      "description": "A new minor version of the Kubernetes client libraries is one pull request of its own, created after approval: it has to stay within one minor version of the runtime clusters' Kubernetes (src/Runtime/devenv/pkg/runtimecluster)",
+      "matchManagers": ["gomod", "custom.regex"],
       "matchPackageNames": [
         "/^k8s\\.io\\//",
-        "/^sigs\\.k8s\\.io\\/(controller-runtime|gateway-api|kind)$/",
-        "/^sigs\\.k8s\\.io\\/(kustomize|structured-merge-diff)\\//",
-        "/^github\\.com\\/fluxcd\\/(flux2\\/v2|.*-controller\\/api|pkg\\/.*)$/"
+        "/^sigs\\.k8s\\.io\\/(controller-runtime|controller-tools|gateway-api)$/",
+        "/^sigs\\.k8s\\.io\\/structured-merge-diff\\//"
       ],
       "matchUpdateTypes": ["minor", "major"],
+      "groupName": "Kubernetes client libraries",
+      "groupSlug": "kubernetes-client-libraries",
       "dependencyDashboardApproval": true
+    },
+    {
+      "description": "A new minor version of the Flux API modules is one pull request of its own, created after approval: the runtime clusters' Flux has to know the fields it adds",
+      "matchManagers": ["gomod"],
+      "matchPackageNames": ["/^github\\.com\\/fluxcd\\/(.*-controller\\/api|pkg\\/.*)$/"],
+      "matchUpdateTypes": ["minor", "major"],
+      "groupName": "Flux API modules",
+      "groupSlug": "flux-api-modules",
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "A major version of the Kubernetes client for .NET follows a Kubernetes minor version, so it is created after approval, as the Go client libraries are",
+      "matchManagers": ["nuget"],
+      "matchPackageNames": ["KubernetesClient", "KubernetesClient.Aot"],
+      "matchUpdateTypes": ["major"],
+      "groupName": "Kubernetes client for .NET",
+      "groupSlug": "kubernetes-client-dotnet",
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "The kubectl, kind, helm and flux binaries of the Agent image, the runner image and the workflows update together. They are tools, which do not have to match the runtime clusters",
+      "matchManagers": ["custom.regex"],
+      "matchFileNames": ["agents/Dockerfile", "src/ci/github-runner/Dockerfile", ".github/workflows/**"],
+      "matchPackageNames": ["kubernetes/kubernetes", "kubernetes-sigs/kind", "helm/helm", "fluxcd/flux2"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "Kubernetes tools",
+      "groupSlug": "kubernetes-tools"
+    },
+    {
+      "description": "kubectl takes the patches of its minor version",
+      "matchManagers": ["custom.regex"],
+      "matchPackageNames": ["kubernetes/kubernetes"],
+      "separateMinorPatch": true
+    },
+    {
+      "description": "kubectl supports clusters within one minor version of its own, so its minor version changes with the runtime clusters', by hand",
+      "matchManagers": ["custom.regex"],
+      "matchPackageNames": ["kubernetes/kubernetes"],
+      "matchUpdateTypes": ["minor", "major"],
+      "enabled": false
+    },
+    {
+      "description": "The kind fixture takes patches of its Kubernetes minor version, as the runtime clusters do",
+      "matchFileNames": ["src/Runtime/devenv/pkg/runtimecluster/runtime-cluster.json"],
+      "separateMinorPatch": true
+    },
+    {
+      "description": "The kind fixture's Kubernetes minor version changes when the runtime clusters' does, by hand",
+      "matchFileNames": ["src/Runtime/devenv/pkg/runtimecluster/runtime-cluster.json"],
+      "matchUpdateTypes": ["minor", "major"],
+      "enabled": false
     },
     {
       "groupName": "LibGit2Sharp dependency",
@@ -149,17 +232,47 @@
       "pinDigests": true
     },
     {
+      "description": "Read the Gitea runner base image tag as an Ubuntu release (ubuntu-24.04). Docker versioning treats it as unversioned and would only ever move its digest, so a newer Ubuntu release would never be offered",
+      "matchManagers": ["dockerfile"],
+      "matchFileNames": ["src/ci/gitea-runner/Dockerfile"],
+      "matchPackageNames": ["docker.io/gitea/runner-images"],
+      "versioning": "regex:^ubuntu-(?<major>\\d+)\\.(?<minor>\\d+)$"
+    },
+    {
+      "description": "Moving service owners' Gitea Actions jobs to a new Ubuntu release is a deliberate choice: give it its own PR, named after the new tag, and create it only after approval on the Dependency Dashboard",
+      "matchManagers": ["dockerfile"],
+      "matchFileNames": ["src/ci/gitea-runner/Dockerfile"],
+      "matchPackageNames": ["docker.io/gitea/runner-images"],
+      "matchUpdateTypes": ["major", "minor"],
+      "groupSlug": "gitea-runner-ubuntu",
+      "commitMessageTopic": "Gitea runner base image",
+      "commitMessageExtra": "to {{{newValue}}}",
+      "dependencyDashboardApproval": true
+    },
+    {
       "description": "Only update nginx Docker images to stable release lines because installed nginx.org modules come from the stable package repository",
       "matchManagers": ["dockerfile"],
-      "matchPackageNames": ["nginx"],
+      "matchPackageNames": ["nginx", "docker.io/library/nginx"],
       "allowedVersions": "/^\\d+\\.(?:\\d*[02468])\\./"
     },
     {
-      "description": "Move uv in the Studio Assistant CI and image, and .python-version, in one PR. uv installs the Python in .python-version, so uv must know that Python release",
+      "description": "Keep the version-pinned .NET images of kubernetes-wrapper and localtest on the latest patch. Docker versioning reads -alpine3.23 as a compatibility suffix and never leaves it, but new .NET patches ship only for the newest Alpine, so read the Alpine release as part of the version. MCR publishes no release timestamps, so minimumReleaseAge would hold these updates pending forever",
+      "matchManagers": ["dockerfile"],
       "matchFileNames": [
-        ".github/workflows/altinity-build-test.yaml",
+        "src/Runtime/kubernetes-wrapper/src/Dockerfile",
+        "src/Runtime/localtest/Dockerfile"
+      ],
+      "matchPackageNames": ["mcr.microsoft.com/dotnet/aspnet", "mcr.microsoft.com/dotnet/sdk"],
+      "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)-alpine(?<build>\\d+)\\.(?<revision>\\d+)$",
+      "minimumReleaseAgeBehaviour": "timestamp-optional"
+    },
+    {
+      "description": "Move uv in the Studio Assistant CI and image, the Agent images, and .python-version, in one PR. uv installs the Python in .python-version, so uv must know that Python release",
+      "matchFileNames": [
+        ".github/workflows/assistant-build-test.yaml",
         ".github/workflows/assistant-evals.yaml",
         ".github/workflows/assistant-prompts.yaml",
+        "agents/Dockerfile",
         "src/AI/assistant/dockerfile",
         "src/AI/assistant/.python-version"
       ],
@@ -203,31 +316,94 @@
       "automerge": true
     },
     {
-      "description": "Automerge non-major Altinn app template package updates (v9). Separate from v8 so the two templates never share a PR.",
+      "description": "app-template-update.yaml moves the v9 app template's Altinn.App packages to each app release, so Renovate leaves them alone",
       "matchManagers": ["nuget"],
       "matchFileNames": ["src/App/template/v9/src/App/App.csproj"],
-      "matchPackageNames": ["Altinn.App.Api", "Altinn.App.Core"],
-      "matchUpdateTypes": ["minor", "patch"],
-      "groupName": "Altinn app template NuGet packages (v9)",
-      "groupSlug": "app-template-nuget-v9",
+      "matchPackageNames": ["/^Altinn\\.App\\./"],
+      "enabled": false
+    },
+    {
+      "description": "Keep the v8 app template on .NET 10: it targets net10.0, so its SDK and both Dockerfile images stay on 10.x. The src/App/** rule further down excludes the v8 template, since it allows 11",
+      "matchFileNames": ["src/App/template/v8/global.json", "src/App/template/v8/src/Dockerfile"],
+      "matchPackageNames": [
+        "dotnet-sdk",
+        "mcr.microsoft.com/dotnet/sdk",
+        "mcr.microsoft.com/dotnet/aspnet"
+      ],
+      "allowedVersions": "<11"
+    },
+    {
+      "description": "Don't pin digests in the app templates' Dockerfiles: Designer copies the Dockerfile into each new app once, so a pinned digest would keep that app on the base image from the day it was created",
+      "matchManagers": ["dockerfile"],
+      "matchFileNames": ["src/App/template/*/src/Dockerfile"],
+      "pinDigests": false
+    },
+    {
+      "description": "The forms app base images wrap Microsoft's images by digest, with one pull request when they move (src/App/base-images). A person approves each one, so it does not wait for a release age",
+      "matchManagers": ["dockerfile"],
+      "matchFileNames": ["src/App/base-images/[0-9]*/*/Dockerfile"],
+      "pinDigests": true,
+      "automerge": false,
+      "groupName": "forms app base images",
+      "groupSlug": "forms-app-base-images",
+      "minimumReleaseAge": null
+    },
+    {
+      "description": "A new .NET version for the forms app base images is a new tag folder beside the current one, which keeps getting patches while apps move. Renovate lists it on the Dependency Dashboard rather than opening a pull request. A new Ubuntu release has another tag suffix, which Renovate does not propose",
+      "matchManagers": ["dockerfile"],
+      "matchFileNames": ["src/App/base-images/[0-9]*/*/Dockerfile"],
+      "matchUpdateTypes": ["major", "minor", "patch"],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "Apps and the base images' own tests name the forms app base images by the tag that moves with every publish, on purpose",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": [
+        "ghcr.io/altinn/altinn-studio/forms-app-dotnet",
+        "ghcr.io/altinn/altinn-studio/forms-app-dotnet-build"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "The Agent images build on the agentctl base image of an agentctl release, such as ubuntu-26.04-v0.1.0-preview.14. Docker versioning would read the preview as a compatibility suffix and never update it, so the preview number is the build. A new release is not automerged: its release notes can ask for changes to the manifests in agents/",
+      "matchManagers": ["dockerfile"],
+      "matchFileNames": ["agents/Dockerfile"],
+      "matchPackageNames": ["ghcr.io/digdir/agentctl-base"],
+      "versioning": "regex:^ubuntu-26\\.04-v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)-preview\\.(?<build>\\d+)$"
+    },
+    {
+      "description": "Automerge agentctl base image updates into the Agent images: the base carries the harness versions agentctl is tested with and is tested where it is built, and the image build, agent-image-check and smoke test gate the update",
+      "matchManagers": ["dockerfile"],
+      "matchFileNames": ["agents/Dockerfile"],
+      "matchPackageNames": ["ghcr.io/digdir/agentctl-base"],
+      "matchUpdateTypes": ["digest"],
       "addLabels": ["approve"],
       "automerge": true
     },
     {
-      "description": "Keep the v8 app template's .NET SDK on 8.x: it targets net8.0 and its Dockerfile builds with the 8.0 SDK image",
-      "matchManagers": ["nuget"],
-      "matchFileNames": ["src/App/template/v8/global.json"],
-      "matchPackageNames": ["dotnet-sdk"],
-      "allowedVersions": "<9"
+      "description": "agentctl and agentd in the desktop Agent image follow agentctl's releases, which are semver previews such as v0.1.0-preview.13; Docker versioning would read the preview as a compatibility suffix and never update it",
+      "matchManagers": ["dockerfile"],
+      "matchFileNames": ["agents/Dockerfile"],
+      "matchPackageNames": ["ghcr.io/digdir/agentctl"],
+      "versioning": "semver",
+      "ignoreUnstable": false
     },
     {
-      "description": "Automerge non-major harness releases installed into the Agent images so the published images track current Claude Code and Codex",
+      "description": "The Agent images install the newest SDK of each .NET major that something they build pins in global.json, so the SDKs move in one pull request, each within its major",
       "matchManagers": ["custom.regex"],
       "matchFileNames": ["agents/Dockerfile"],
-      "matchPackageNames": ["@anthropic-ai/claude-code", "@openai/codex"],
+      "matchPackageNames": ["dotnet-sdk"],
       "matchUpdateTypes": ["minor", "patch"],
-      "addLabels": ["approve"],
-      "automerge": true
+      "groupName": "Agent image .NET SDKs",
+      "groupSlug": "agents-dotnet-sdks"
+    },
+    {
+      "description": "A new .NET major in the Agent images is an SDK of its own, added by hand when global.json first pins it",
+      "matchManagers": ["custom.regex"],
+      "matchFileNames": ["agents/Dockerfile"],
+      "matchPackageNames": ["dotnet-sdk"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
     },
     {
       "matchFileNames": ["src/Runtime/localtest/**"],
@@ -241,14 +417,15 @@
       "commitMessageSuffix": ""
     },
     {
-      "matchFileNames": ["src/App/**"],
+      "description": "Keep .NET in src/App on 11, the version the app libraries and the v9 template target. The next version changes their target frameworks too, so it is a change by hand",
+      "matchFileNames": ["src/App/**", "!src/App/template/v8/**", "!src/App/base-images/**"],
       "matchPackageNames": [
         "/dotnet(-|\\/)sdk/",
         "/^Microsoft\\.AspNetCore/",
         "/^Microsoft\\.Extensions/",
         "!Microsoft.Extensions.Caching.Hybrid"
       ],
-      "allowedVersions": "<=8"
+      "allowedVersions": "<12"
     },
     {
       "matchFileNames": ["src/App/**"],
@@ -294,7 +471,8 @@
         "src/Runtime/localtest/**",
         "src/App/backend/**",
         "src/App/fileanalyzers/**",
-        "src/App/codelists/**"
+        "src/App/codelists/**",
+        "src/common/dotnet/Altinn.Studio.Common.Telemetry/**"
       ],
       "dependencyDashboardApproval": true
     },
@@ -318,12 +496,60 @@
       "enabled": false
     },
     {
-      "description": "Move rust-toolchain.toml and every copy of its version in one pull request, so CI, the runner image and the Agent images build with the toolchain the checkout selects.",
-      "matchDatasources": ["rust-version"],
-      "matchPackageNames": ["rust"],
+      "description": "Move rust-toolchain.toml, every copy of its version and the rust build image in one pull request, so CI, the runner images and the Agent images build with the toolchain the checkout selects.",
+      "matchDatasources": ["rust-version", "docker"],
+      "matchPackageNames": ["rust", "docker.io/library/rust"],
       "groupName": "Rust toolchain",
       "groupSlug": "rust-toolchain",
       "enabled": true
+    },
+    {
+      "description": "Move the go.mod go directives, every copy of their version and the golang build images in one pull request, so CI, the shipped binaries, the runner images and the Agent images build with the Go release the modules declare. Renovate treats the go directive as a minimum and leaves it alone unless rangeStrategy is bump. Patch releases get their own pull request, so security fixes are not held back while a minor release waits for approval.",
+      "matchDatasources": ["golang-version", "docker"],
+      "matchPackageNames": ["go", "golang", "docker.io/library/golang"],
+      "groupName": "Go toolchain",
+      "groupSlug": "go-toolchain",
+      "rangeStrategy": "bump",
+      "separateMinorPatch": true
+    },
+    {
+      "description": "Refresh the golang image digests in the patch pull request, so they are not held back while a Go minor release waits for approval",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["golang", "docker.io/library/golang"],
+      "matchUpdateTypes": ["digest", "pinDigest"],
+      "groupSlug": "patch-go-toolchain"
+    },
+    {
+      "description": "Require approval for new Go minor releases: raising the go directive changes the language version and the GODEBUG defaults the modules run with, and golangci-lint must support the release first.",
+      "matchDatasources": ["golang-version", "docker"],
+      "matchPackageNames": ["go", "golang", "docker.io/library/golang"],
+      "matchUpdateTypes": ["major", "minor"],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "Let the go directives and GO_VERSION arguments wait longer than the golang images, which are published a day or two after a Go release, so a Go toolchain pull request does not pair a new go directive with the previous image and fail to build under the images' GOTOOLCHAIN=local",
+      "matchDatasources": ["golang-version"],
+      "matchPackageNames": ["go"],
+      "minimumReleaseAge": "5 days"
+    },
+    {
+      "description": "Move the golangci-lint every Go module's Makefile installs in one pull request, so the modules lint with the same release",
+      "matchManagers": ["custom.regex"],
+      "matchPackageNames": ["github.com/golangci/golangci-lint/v2"],
+      "groupName": "golangci-lint",
+      "groupSlug": "golangci-lint"
+    },
+    {
+      "description": "PDFsharp 6.5.0 switched from MIT to AGPL-3.0/commercial and throws at runtime without a licence call. Hold at 6.2.x until a licensing decision is made",
+      "matchDatasources": ["nuget"],
+      "matchFileNames": ["src/platform/storage/**"],
+      "matchPackageNames": ["PDFsharp"],
+      "allowedVersions": "<6.5.0"
+    },
+    {
+      "description": "altinn-storage still builds, tests and updates Storage. An update made here would run none of Storage's tests and would conflict with the next sync from altinn-storage. Remove this rule when Storage's workflows move here",
+      "matchFileNames": ["src/platform/storage/**"],
+      "enabled": false
     }
   ],
   "schedule": ["* 7-15 * * 1-5"],

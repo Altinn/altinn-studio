@@ -21,7 +21,7 @@ func TestKindClusterResourceDependencies(t *testing.T) {
 			Endpoint: Ref(registry),
 		}},
 	}
-	flux := &FluxInstallation{Name: "cluster", Cluster: Ref(cluster)}
+	flux := &FluxInstallation{Name: "cluster", Version: "v2.0.0", Cluster: Ref(cluster)}
 	baseObjects := &KubernetesObjectSet{
 		Name:      "base-infra",
 		Cluster:   Ref(cluster),
@@ -132,8 +132,13 @@ func TestKindClusterResourceValidation(t *testing.T) {
 			want: errRegistryMirrorEndpointRequired,
 		},
 		{
+			name:     "flux requires version",
+			resource: &FluxInstallation{Name: "cluster", Cluster: Ref(&KindCluster{Name: "cluster"})},
+			want:     errFluxVersionRequired,
+		},
+		{
 			name:     "flux requires cluster",
-			resource: &FluxInstallation{Name: "cluster"},
+			resource: &FluxInstallation{Name: "cluster", Version: "v2.0.0"},
 			want:     errClusterReferenceRequired,
 		},
 		{

@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Net;
 using System.Net.Http;
+using System.Net.Http.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Studio.Designer.Clients.Interfaces;
@@ -195,4 +197,18 @@ public class UpdateSharedResourcesTests(WebApplicationFactory<Program> factory)
     }
 
     private static string ApiUrl() => $"/designer/api/{Org}/shared-resources";
+
+    [Fact]
+    public async Task UpdateSharedResources_WithoutAnAntiforgeryToken_IsRefused()
+    {
+        _userOrganizationServiceMock.Setup(s => s.UserIsMemberOfOrganization(It.IsAny<string>())).ReturnsAsync(true);
+        using HttpClient clientWithoutXsrf = CreateTestClientWithAuthHandler<TestAuthHandler>();
+
+        using HttpRequestMessage request = new(HttpMethod.Put, ApiUrl());
+        request.Content = JsonContent.Create(new UpdateSharedResourceRequest([], "abc123", "message"));
+        using HttpResponseMessage response = await clientWithoutXsrf.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        _orgLibraryServiceMock.VerifyNoOtherCalls();
+    }
 }

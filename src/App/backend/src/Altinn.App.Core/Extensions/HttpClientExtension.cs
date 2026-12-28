@@ -14,7 +14,6 @@ public static class HttpClientExtension
     /// <param name="authorizationToken">the authorization token (jwt)</param>
     /// <param name="requestUri">The request Uri</param>
     /// <param name="content">The http content</param>
-    /// <param name="platformAccessToken">The platformAccess tokens</param>
     /// <param name="cancellationToken">The cancellation token</param>
     /// <returns>A HttpResponseMessage</returns>
     public static Task<HttpResponseMessage> PostAsync(
@@ -22,7 +21,6 @@ public static class HttpClientExtension
         string authorizationToken,
         string requestUri,
         HttpContent? content,
-        string? platformAccessToken = null,
         CancellationToken cancellationToken = default
     ) =>
         httpClient.PostAsync(
@@ -30,7 +28,6 @@ public static class HttpClientExtension
             requestUri,
             content,
             idempotencyKey: null,
-            platformAccessToken: platformAccessToken,
             cancellationToken: cancellationToken
         );
 
@@ -44,7 +41,6 @@ public static class HttpClientExtension
     /// <param name="requestUri">The request Uri</param>
     /// <param name="content">The http content</param>
     /// <param name="idempotencyKey">The key identifying this request across its retries, or null to send none</param>
-    /// <param name="platformAccessToken">The platformAccess tokens</param>
     /// <param name="cancellationToken">The cancellation token</param>
     /// <returns>A HttpResponseMessage</returns>
     internal static async Task<HttpResponseMessage> PostAsync(
@@ -53,7 +49,6 @@ public static class HttpClientExtension
         string requestUri,
         HttpContent? content,
         Guid? idempotencyKey,
-        string? platformAccessToken = null,
         CancellationToken cancellationToken = default
     )
     {
@@ -66,11 +61,6 @@ public static class HttpClientExtension
             Constants.AuthorizationSchemes.Bearer,
             authorizationToken
         );
-
-        if (!string.IsNullOrEmpty(platformAccessToken))
-        {
-            request.Headers.Add(Constants.General.PlatformAccessTokenHeaderName, platformAccessToken);
-        }
 
         if (idempotencyKey.HasValue)
         {
@@ -87,7 +77,6 @@ public static class HttpClientExtension
     /// <param name="authorizationToken">the authorization token (jwt)</param>
     /// <param name="requestUri">The request Uri</param>
     /// <param name="content">The http content</param>
-    /// <param name="platformAccessToken">The platformAccess tokens</param>
     /// <param name="cancellationToken">The cancellation token</param>
     /// <returns>A HttpResponseMessage</returns>
     public static Task<HttpResponseMessage> PutAsync(
@@ -95,7 +84,6 @@ public static class HttpClientExtension
         string authorizationToken,
         string requestUri,
         HttpContent? content,
-        string? platformAccessToken = null,
         CancellationToken cancellationToken = default
     ) =>
         httpClient.PutAsync(
@@ -103,7 +91,6 @@ public static class HttpClientExtension
             requestUri,
             content,
             skipTaskDataCleanup: false,
-            platformAccessToken: platformAccessToken,
             cancellationToken: cancellationToken
         );
 
@@ -117,7 +104,6 @@ public static class HttpClientExtension
     /// <param name="requestUri">The request Uri</param>
     /// <param name="content">The http content</param>
     /// <param name="skipTaskDataCleanup">When true, adds the <c>deleteGeneratedElements=false</c> query parameter that opts out of Storage's task-generated data cleanup</param>
-    /// <param name="platformAccessToken">The platformAccess tokens</param>
     /// <param name="cancellationToken">The cancellation token</param>
     /// <returns>A HttpResponseMessage</returns>
     internal static async Task<HttpResponseMessage> PutAsync(
@@ -126,7 +112,6 @@ public static class HttpClientExtension
         string requestUri,
         HttpContent? content,
         bool skipTaskDataCleanup,
-        string? platformAccessToken = null,
         CancellationToken cancellationToken = default
     )
     {
@@ -144,11 +129,6 @@ public static class HttpClientExtension
             authorizationToken
         );
 
-        if (!string.IsNullOrEmpty(platformAccessToken))
-        {
-            request.Headers.Add(Constants.General.PlatformAccessTokenHeaderName, platformAccessToken);
-        }
-
         return await httpClient.SendAsync(request, cancellationToken);
     }
 
@@ -158,14 +138,12 @@ public static class HttpClientExtension
     /// <param name="httpClient">The HttpClient</param>
     /// <param name="authorizationToken">the authorization token (jwt)</param>
     /// <param name="requestUri">The request Uri</param>
-    /// <param name="platformAccessToken">The platformAccess tokens</param>
     /// <param name="cancellationToken">The cancellation token</param>
     /// <returns>A HttpResponseMessage</returns>
     public static async Task<HttpResponseMessage> GetAsync(
         this HttpClient httpClient,
         string authorizationToken,
         string requestUri,
-        string? platformAccessToken = null,
         CancellationToken cancellationToken = default
     )
     {
@@ -178,11 +156,6 @@ public static class HttpClientExtension
             authorizationToken
         );
 
-        if (!string.IsNullOrEmpty(platformAccessToken))
-        {
-            request.Headers.Add(Constants.General.PlatformAccessTokenHeaderName, platformAccessToken);
-        }
-
         return await httpClient.SendAsync(request, HttpCompletionOption.ResponseContentRead, cancellationToken);
     }
 
@@ -193,7 +166,6 @@ public static class HttpClientExtension
     /// <param name="httpClient">The HttpClient</param>
     /// <param name="authorizationToken">the authorization token (jwt)</param>
     /// <param name="requestUri">The request Uri</param>
-    /// <param name="platformAccessToken">The platformAccess tokens</param>
     /// <param name="cancellationToken">The cancellation token</param>
     /// <returns>A HttpResponseMessage</returns>
     /// <remarks>When using GetStreamingAsync() for large file downloads, ensure your HttpClient
@@ -202,7 +174,6 @@ public static class HttpClientExtension
         this HttpClient httpClient,
         string authorizationToken,
         string requestUri,
-        string? platformAccessToken = null,
         CancellationToken cancellationToken = default
     )
     {
@@ -212,11 +183,6 @@ public static class HttpClientExtension
             Constants.AuthorizationSchemes.Bearer,
             authorizationToken
         );
-
-        if (!string.IsNullOrEmpty(platformAccessToken))
-        {
-            request.Headers.Add(Constants.General.PlatformAccessTokenHeaderName, platformAccessToken);
-        }
 
         return await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
     }
@@ -228,7 +194,6 @@ public static class HttpClientExtension
     /// <param name="authorizationToken">the authorization token (jwt)</param>
     /// <param name="requestUri">The request Uri</param>
     /// <param name="content">The http content</param>
-    /// <param name="platformAccessToken">The platformAccess tokens</param>
     /// <param name="cancellationToken">The cancellation token</param>
     /// <returns>A HttpResponseMessage</returns>
     public static async Task<HttpResponseMessage> PatchAsync(
@@ -236,7 +201,6 @@ public static class HttpClientExtension
         string authorizationToken,
         string requestUri,
         HttpContent? content,
-        string? platformAccessToken = null,
         CancellationToken cancellationToken = default
     )
     {
@@ -248,11 +212,6 @@ public static class HttpClientExtension
             authorizationToken
         );
 
-        if (!string.IsNullOrEmpty(platformAccessToken))
-        {
-            request.Headers.Add(Constants.General.PlatformAccessTokenHeaderName, platformAccessToken);
-        }
-
         return await httpClient.SendAsync(request, cancellationToken);
     }
 
@@ -262,14 +221,12 @@ public static class HttpClientExtension
     /// <param name="httpClient">The HttpClient</param>
     /// <param name="authorizationToken">the authorization token (jwt)</param>
     /// <param name="requestUri">The request Uri</param>
-    /// <param name="platformAccessToken">The platformAccess tokens</param>
     /// <param name="cancellationToken">The cancellation token</param>
     /// <returns>A HttpResponseMessage</returns>
     public static async Task<HttpResponseMessage> DeleteAsync(
         this HttpClient httpClient,
         string authorizationToken,
         string requestUri,
-        string? platformAccessToken = null,
         CancellationToken cancellationToken = default
     )
     {
@@ -279,11 +236,6 @@ public static class HttpClientExtension
             Constants.AuthorizationSchemes.Bearer,
             authorizationToken
         );
-
-        if (!string.IsNullOrEmpty(platformAccessToken))
-        {
-            request.Headers.Add(Constants.General.PlatformAccessTokenHeaderName, platformAccessToken);
-        }
 
         return await httpClient.SendAsync(request, cancellationToken);
     }

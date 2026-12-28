@@ -1,0 +1,8 @@
+# The app also answers under other paths on its service owner's host.
+apiVersion: altinn.studio/v1
+kind: App
+spec:
+  routes:
+    paths:
+      - /example-app/api/
+      - /example-app/openapi/

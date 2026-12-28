@@ -1,0 +1,7 @@
+# One instance, which a deploy stops before it starts the new one.
+apiVersion: altinn.studio/v1
+kind: App
+spec:
+  scaling:
+    horizontal:
+      single: {}

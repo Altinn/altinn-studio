@@ -91,7 +91,7 @@ public class RootSpanTests
         };
         using var activity = new Activity("test");
 
-        RootSpan.Enrich(activity, httpContext.Response);
+        RootSpan.Enrich(activity, httpContext);
 
         Assert.Equal("testUser", activity.GetTagItem(ServiceTelemetry.Attributes.EndUserId));
     }
@@ -130,7 +130,7 @@ public class RootSpanTests
         );
         using var activity = new Activity("test");
 
-        RootSpan.Enrich(activity, httpContext.Response);
+        RootSpan.Enrich(activity, httpContext);
 
         Assert.Equal("ttd", activity.GetTagItem(ServiceTelemetry.Attributes.ServiceOwner));
         Assert.Equal("my-app", activity.GetTagItem(ServiceTelemetry.Attributes.App));
@@ -149,6 +149,17 @@ public class RootSpanTests
         RootSpan.EnrichJobRun(activity, "OnStartActivity", jobDetail);
 
         Assert.Equal("execute DeploymentPipelinePollingJob", activity.DisplayName);
+    }
+
+    [Fact]
+    public void EnrichJobRun_FailedRun_SetsTheJobsExceptionAsErrorType()
+    {
+        using var activity = new Activity("Quartz.Job.Execute");
+        var exception = new JobExecutionException(new InvalidOperationException("Failed"));
+
+        RootSpan.EnrichJobRun(activity, "OnException", exception);
+
+        Assert.Equal("System.InvalidOperationException", activity.GetTagItem("error.type"));
     }
 
     [Fact]
@@ -178,7 +189,7 @@ public class RootSpanTests
         var httpContext = new DefaultHttpContext();
         httpContext.Request.RouteValues = routeValues;
         var activity = new Activity("test");
-        RootSpan.Enrich(activity, httpContext.Response);
+        RootSpan.Enrich(activity, httpContext);
         return activity;
     }
 }

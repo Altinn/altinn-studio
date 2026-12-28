@@ -1,0 +1,10 @@
+<Project>
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <AltinnAppLibVersion>[[appLibVersion]]</AltinnAppLibVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageVersion Include="Altinn.App.Api" Version="$(AltinnAppLibVersion)" />
+    <PackageVersion Include="Altinn.App.Core" Version="$(AltinnAppLibVersion)" />
+  </ItemGroup>
+</Project>

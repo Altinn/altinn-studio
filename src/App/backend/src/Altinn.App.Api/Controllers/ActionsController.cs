@@ -4,6 +4,7 @@ using Altinn.App.Api.Models;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Action;
 using Altinn.App.Core.Features.Auth;
+using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Instances;
 using Altinn.App.Core.Internal.Process;
@@ -24,7 +25,7 @@ namespace Altinn.App.Api.Controllers;
 /// </summary>
 [AutoValidateAntiforgeryTokenIfAuthCookie]
 [Route("{org}/{app}/instances/{instanceOwnerPartyId:int}/{instanceGuid:guid}/actions")]
-public class ActionsController : ControllerBase
+internal class ActionsController : ControllerBase
 {
     private readonly IAuthorizationService _authorization;
     private readonly IInstanceClientWithStorageMetadata _instanceClientWithStorageMetadata;
@@ -170,6 +171,7 @@ public class ActionsController : ControllerBase
         IUserAction? actionHandler = _userActionService.GetActionHandler(action);
         if (actionHandler is null)
         {
+            SelfLinkHelper.SetInstanceAppSelfLinks(instance, Request);
             return new NotFoundObjectResult(
                 new UserActionResponse()
                 {
@@ -192,6 +194,7 @@ public class ActionsController : ControllerBase
 
         if (result.ResultType is ResultType.Failure)
         {
+            SelfLinkHelper.SetInstanceAppSelfLinks(instance, Request);
             return StatusCode(
                 statusCode: result.ErrorType switch
                 {
@@ -216,42 +219,17 @@ public class ActionsController : ControllerBase
             );
         }
 
-#pragma warning disable CS0618 // Type or member is obsolete
-
-        // Ensure that the data mutator has the previous binary data for the data elements
-        // that were updated so that it shows up in diff for validation
-        // and ensures that it gets saved to storage
-        if (result.UpdatedDataModels is { Count: > 0 })
-        {
-            await Task.WhenAll(
-                result.UpdatedDataModels.Select(row => dataMutator.GetFormData(new DataElementIdentifier(row.Key)))
-            );
-            foreach (var (elementId, data) in result.UpdatedDataModels)
-            {
-                // If the data mutator missed a that was returned with the deprecated UpdatedDataModels
-                // we still need to return it to the frontend, but we assume it was already saved to storage
-                var elementIdentifier = new DataElementIdentifier(elementId);
-                var dataElement = dataMutator.GetDataElement(elementIdentifier);
-                var dataType = dataMutator.GetDataType(elementIdentifier);
-                dataMutator.SetFormData(elementIdentifier, FormDataWrapperFactory.Create(data, dataType, dataElement));
-            }
-        }
-#pragma warning restore CS0618 // Type or member is obsolete
-
         var changes = dataMutator.GetDataElementChanges(initializeAltinnRowId: true);
 
         await dataMutator.SaveChanges(changes);
 
-        var validationIssues = await GetIncrementalValidations(
-            dataMutator,
-            changes,
-            actionRequest.IgnoredValidators,
-            language
-        );
+        var validationIssues = await GetIncrementalValidations(dataMutator, changes, actionRequest.IgnoredValidators);
 
         var updatedDataModels = changes
             .FormDataChanges.Where(c => c.Type != ChangeType.Deleted)
             .ToDictionary(c => c.DataElementIdentifier.Id, c => c.CurrentFormData);
+
+        SelfLinkHelper.SetInstanceAppSelfLinks(instance, Request);
 
         return Ok(
             new UserActionResponse()
@@ -271,8 +249,7 @@ public class ActionsController : ControllerBase
     >?> GetIncrementalValidations(
         InstanceDataUnitOfWork dataAccessor,
         DataElementChanges changes,
-        List<string>? ignoredValidators,
-        string? language
+        List<string>? ignoredValidators
     )
     {
         var taskId =
@@ -282,8 +259,7 @@ public class ActionsController : ControllerBase
             dataAccessor,
             taskId,
             changes,
-            ignoredValidators,
-            language
+            ignoredValidators
         );
 
         // For historical reasons the validation issues from actions controller is separated per data element

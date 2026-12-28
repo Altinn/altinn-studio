@@ -51,7 +51,17 @@ class ToolResultBlock:
     type: Literal["tool_result"] = "tool_result"
 
 
-ContentBlock = TextBlock | ToolUseBlock | ToolResultBlock
+@dataclass(frozen=True)
+class AttachmentBlock:
+    """A PDF or an image the user uploaded, as base64. A text file goes as a `TextBlock`."""
+
+    name: str
+    media_type: str
+    data: str
+    type: Literal["attachment"] = "attachment"
+
+
+ContentBlock = TextBlock | ToolUseBlock | ToolResultBlock | AttachmentBlock
 
 
 @dataclass

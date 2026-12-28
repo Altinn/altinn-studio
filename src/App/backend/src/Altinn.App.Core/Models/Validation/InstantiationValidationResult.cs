@@ -5,7 +5,7 @@ namespace Altinn.App.Core.Models.Validation;
 /// <summary>
 /// A status returned when validating instantiation
 /// </summary>
-public class InstantiationValidationResult
+public sealed record InstantiationValidationResult
 {
     /// <summary>
     /// Gets or sets if the validation was valid

@@ -14,10 +14,11 @@ public sealed class StartupMetricsTests
     public async Task HealthProbesUnderWayAtStartup_LeaveNoActiveRequestsBehind()
     {
         // The reverse proxy sends its first health probes as its routes are mapped, before the host
-        // starts. Unless metrics are collected from before then, a probe that finishes around host
-        // start can be counted as finished but not as started, which leaves the backend's
-        // http.client.active_requests below zero for good. On one start that happens about every
-        // other time, so several proxies start at once, each with probes that take two seconds.
+        // starts. Unless metrics are collected from before then, those probes go uncounted, and on
+        // .NET 11 the host can fail to start. On .NET 10, a probe that finished around host start
+        // could also be counted as finished but not as started, which left the backend's
+        // http.client.active_requests below zero for good. Each of these happens on some starts and
+        // not others, so several proxies start at once, each with probes that take two seconds.
         var results = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => StartWithSlowProbesAsync()));
 
         Assert.All(
@@ -39,14 +40,17 @@ public sealed class StartupMetricsTests
                 await Task.Delay(TimeSpan.FromSeconds(2), context.RequestAborted);
             }
         });
-        await using var proxy = await TestWebApplication.StartProxyAsync(
-            ProxyConfiguration.WithBothTokens(slowHealth.Address)
-        );
+        var configuration = ProxyConfiguration.WithBothTokens(slowHealth.Address);
+        // A later round must never make up for an uncounted startup probe.
+        configuration["ObservabilityProxy:Downstreams:Storage:HealthCheckIntervalSeconds"] = "3600";
+        await using var proxy = await TestWebApplication.StartProxyAsync(configuration);
         var backend = ("server_port", new Uri(slowHealth.Address).Port.ToString(CultureInfo.InvariantCulture));
 
-        // The first probe of each of the three storage pairs.
+        // The exporter observes active requests before it snapshots durations. A probe finishing
+        // in between can appear in both. Allow a fresh scrape, but still fail on a negative count.
         var metrics = await proxy.ScrapeUntilAsync(scraped =>
             scraped.Sum("http_client_request_duration_seconds_count", backend) >= 3
+            && scraped.Sum("http_client_active_requests", backend) <= 0
         );
         return (
             metrics.Sum("http_client_request_duration_seconds_count", backend),

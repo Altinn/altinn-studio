@@ -1,0 +1,7 @@
+# expect: / 7:9-7:9 NotYaml reason=NeedsQuotes
+apiVersion: altinn.studio/v1
+kind: App
+spec:
+  secrets:
+    names:
+      - @Shared-ApiKey

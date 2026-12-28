@@ -168,4 +168,15 @@ public class DeleteInstanceTests
             .ReturnsAsync(AuditEntryId);
 
     private static string ApiUrl(string org) => $"designer/api/v1/admin/instances/{org}/{Env}/{App}/{InstanceId}";
+
+    [Fact]
+    public async Task DeleteInstance_WithoutAnAntiforgeryToken_IsRefused()
+    {
+        using HttpClient clientWithoutXsrf = CreateTestClientWithAuthHandler<TestAuthHandler>();
+
+        using var response = await clientWithoutXsrf.DeleteAsync(ApiUrl(OwnedOrg));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        _instancesClientMock.VerifyNoOtherCalls();
+    }
 }

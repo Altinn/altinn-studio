@@ -1,8 +1,6 @@
-import { CompCategory, ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
-import {
-  ComponentBase,
-  ISummaryOverridesCommon,
-} from '@app/layout-contract/generated/common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { ComponentBase, ISummaryOverridesCommon } from '../../common.generated';
+import { CompCategory } from '../../../types';
 
 export interface AudioSrc {
   nb?: string;
@@ -54,4 +52,4 @@ export type TypeConfig = {
   summaryOverridesWithRef: AudioSummaryOverridesWithRef;
 };
 
-// Source hash: 92dbc2622b19fa100e3c234475aa33ac27f100814d45f8a6bb92fbebc552a6b2
+// Source hash: 3aa22a80f4c2ad4b0ca82cf0964ea04e1184f93116fb5c6bd8dfcb676249e0d0

@@ -21,9 +21,6 @@
       Transfer-Encoding: [
         chunked
       ],
-      Request-Context: [
-        appId=
-      ],
       X-Frame-Options: [
         deny
       ],

@@ -366,7 +366,8 @@ public class InstancesController_CopyInstanceTests
         Assert.IsType<ObjectResult>(actual);
         ObjectResult objectResult = (ObjectResult)actual;
         Assert.Equal(403, objectResult.StatusCode);
-        Assert.Same(instantiationValidationResult, objectResult.Value);
+        var response = Assert.IsType<InstantiationValidationResult>(objectResult.Value);
+        Assert.False(response.Valid);
 
         fixture.Mock<IAppMetadata>().VerifyAll();
         fixture.Mock<IPDP>().VerifyAll();
@@ -449,7 +450,9 @@ public class InstancesController_CopyInstanceTests
         // Assert
         ObjectResult objectResult = Assert.IsType<ObjectResult>(actual);
         Assert.Equal(403, objectResult.StatusCode);
-        Assert.Same(copyInstanceValidationResult, objectResult.Value);
+        var response = Assert.IsType<InstantiationValidationResult>(objectResult.Value);
+        Assert.False(response.Valid);
+        Assert.Equal("Copy not allowed", response.Message);
 
         fixture.Mock<IAppMetadata>().VerifyAll();
         fixture.Mock<IPDP>().VerifyAll();
@@ -1450,39 +1453,6 @@ public class InstancesController_CopyInstanceTests
             .Verify(
                 p =>
                     p.GetFormData(
-                        It.IsAny<Guid>(),
-                        It.IsAny<Type?>()!,
-                        It.IsAny<string>(),
-                        It.IsAny<string>(),
-                        It.IsAny<int>(),
-                        It.IsAny<Guid>(),
-                        It.IsAny<StorageAuthenticationMethod?>(),
-                        It.IsAny<CancellationToken>()
-                    ),
-                Times.Never
-            );
-        fixture
-            .Mock<IDataClient>()
-            .Verify(
-                p =>
-                    p.InsertFormData(
-                        It.IsAny<object>(),
-                        It.IsAny<Guid>(),
-                        It.IsAny<Type?>()!,
-                        It.IsAny<string>(),
-                        It.IsAny<string>(),
-                        It.IsAny<int>(),
-                        It.IsAny<string>(),
-                        It.IsAny<StorageAuthenticationMethod?>(),
-                        It.IsAny<CancellationToken>()
-                    ),
-                Times.Never
-            );
-        fixture
-            .Mock<IDataClient>()
-            .Verify(
-                p =>
-                    p.GetFormData(
                         It.IsAny<Instance>(),
                         It.IsAny<DataElement>(),
                         It.IsAny<StorageAuthenticationMethod?>(),
@@ -1673,39 +1643,6 @@ public class InstancesController_CopyInstanceTests
             );
 
         // No form data calls should have been made
-        fixture
-            .Mock<IDataClient>()
-            .Verify(
-                p =>
-                    p.GetFormData(
-                        It.IsAny<Guid>(),
-                        It.IsAny<Type?>()!,
-                        It.IsAny<string>(),
-                        It.IsAny<string>(),
-                        It.IsAny<int>(),
-                        It.IsAny<Guid>(),
-                        It.IsAny<StorageAuthenticationMethod?>(),
-                        It.IsAny<CancellationToken>()
-                    ),
-                Times.Never
-            );
-        fixture
-            .Mock<IDataClient>()
-            .Verify(
-                p =>
-                    p.InsertFormData(
-                        It.IsAny<object>(),
-                        It.IsAny<Guid>(),
-                        It.IsAny<Type?>()!,
-                        It.IsAny<string>(),
-                        It.IsAny<string>(),
-                        It.IsAny<int>(),
-                        It.IsAny<string>(),
-                        It.IsAny<StorageAuthenticationMethod?>(),
-                        It.IsAny<CancellationToken>()
-                    ),
-                Times.Never
-            );
     }
 
     [Fact]
@@ -2062,20 +1999,20 @@ public class InstancesController_CopyInstanceTests
                 {
                     Id = "data_type_1",
                     AppLogic = new ApplicationLogic { ClassRef = "App.Models.Skjema" },
-                    TaskId = "First",
+                    TaskIds = ["First"],
                 },
                 // Binary data types (no AppLogic.ClassRef)
                 new DataType
                 {
                     Id = "attachment",
-                    TaskId = "First",
+                    TaskIds = ["First"],
                     MaxSize = 25 * 1024 * 1024,
                     MaxCount = 10,
                 },
                 new DataType
                 {
                     Id = "sensitive-attachment",
-                    TaskId = "First",
+                    TaskIds = ["First"],
                     MaxSize = 10 * 1024 * 1024,
                     MaxCount = 5,
                 },

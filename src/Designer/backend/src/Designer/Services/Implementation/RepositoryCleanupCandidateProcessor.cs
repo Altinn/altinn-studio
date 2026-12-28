@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -77,6 +78,28 @@ internal sealed class RepositoryCleanupCandidateProcessor
         }
     }
 
+    /// <summary>
+    /// Deletes a leftover folder without a lock: no request works in a renamed folder. A failure is returned rather
+    /// than logged, so a run that fails on many leftovers logs it once.
+    /// </summary>
+    public bool TryDeleteLeftover(RepositoryCleanupLeftover leftover, [NotNullWhen(false)] out Exception? exception)
+    {
+        try
+        {
+            _directoryCleaner.Delete(leftover.RepositoryPath);
+        }
+        catch (Exception deleteException) when (deleteException is IOException or UnauthorizedAccessException)
+        {
+            exception = deleteException;
+            return false;
+        }
+
+        _directoryCleaner.TryDeleteIfEmpty(leftover.OrganizationPath);
+        _directoryCleaner.TryDeleteIfEmpty(leftover.DeveloperPath);
+        exception = null;
+        return true;
+    }
+
     private async Task<RepositoryCleanupCandidateOutcome> ProcessLockedAsync(
         RepositoryCleanupCandidate candidate,
         DateTimeOffset cutoff,
@@ -89,17 +112,18 @@ internal sealed class RepositoryCleanupCandidateProcessor
         }
 
         if (
-            !_timestampScanner.TryGetLatestModification(
+            !_timestampScanner.TryFindModificationSince(
                 candidate.RepositoryPath,
+                cutoff,
                 cancellationToken,
-                out DateTimeOffset latestModification
+                out bool modified
             )
         )
         {
             return RepositoryCleanupCandidateOutcome.Failed;
         }
 
-        if (latestModification >= cutoff)
+        if (modified)
         {
             return RepositoryCleanupCandidateOutcome.Skipped;
         }

@@ -167,7 +167,7 @@ internal static class BuiltInValidationIssues
     public static ValidationIssue TooManyDataElements(int maxCount, string dataType) =>
         TooManyDataElementsDefinition.Create(
             dataElementId: null,
-            field: dataType,
+            field: null,
             [maxCount.ToString(CultureInfo.InvariantCulture), dataType]
         );
 
@@ -191,7 +191,7 @@ internal static class BuiltInValidationIssues
     public static ValidationIssue TooFewDataElements(int minCount, string dataType) =>
         TooFewDataElementsDefinition.Create(
             dataElementId: null,
-            field: dataType,
+            field: null,
             [minCount.ToString(CultureInfo.InvariantCulture), dataType]
         );
 
@@ -258,6 +258,28 @@ internal static class BuiltInValidationIssues
             field: null,
             [dataElementId, filename ?? "", dataType ?? ""]
         );
+
+    // Payment
+
+    public static readonly ValidationIssueDefinition PaymentNotCompletedDefinition = new()
+    {
+        Code = "PaymentNotCompleted",
+        Severity = ValidationIssueSeverity.Error,
+        Description =
+            "The payment task does not have exactly one payment record that is paid or, for a free order, skipped.",
+        TextResource = new()
+        {
+            Key = "validation_errors.payment_not_completed",
+            Texts = new LocalizedText(
+                nb: "Betalingen er ikke fullført.",
+                nn: "Betalinga er ikkje fullført.",
+                en: "The payment is not complete."
+            ),
+        },
+    };
+
+    public static ValidationIssue PaymentNotCompleted() =>
+        PaymentNotCompletedDefinition.Create(dataElementId: null, field: null, []);
 
     // Data model
 
@@ -343,6 +365,7 @@ internal static class BuiltInValidationIssues
         TooFewDataElementsDefinition,
         MissingSignaturesDefinition,
         InvalidSignatureHashDefinition,
+        PaymentNotCompletedDefinition,
         RequiredDefinition,
         XsdValidationDefinition,
     ];

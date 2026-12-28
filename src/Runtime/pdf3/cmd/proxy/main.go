@@ -16,6 +16,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	sharedserviceowner "altinn.studio/common/domain/serviceowner"
 	"altinn.studio/pdf3/internal/appurl"
 	"altinn.studio/pdf3/internal/assert"
 	"altinn.studio/pdf3/internal/auth"
@@ -43,11 +44,7 @@ func main() {
 	logger.Info("Starting", attr.GoMaxProcs, runtime.GOMAXPROCS(0), attr.NumCPU, runtime.NumCPU())
 
 	cfg := config.ReadConfig()
-	otelShutdown, err := telemetry.ConfigureOTel(
-		context.Background(),
-		cfg.Environment,
-		config.ResolveOTelSignals(cfg.Environment),
-	)
+	otelShutdown, err := telemetry.ConfigureOTel(context.Background(), cfg.Environment)
 	if err != nil {
 		logger.Error("Failed to initialize telemetry", attr.Error, err)
 		os.Exit(1)
@@ -87,11 +84,15 @@ func main() {
 	})
 
 	pdfHandler := generatePdf(logger, httpClient, workerHTTPAddr, cfg.AppHostname, cfg.ServiceOwner)
+	// Behind the API key like /pdf, so a relay's check also covers its key.
+	healthHandler := workerHealth(logger, workerHTTPAddr, host.IsShuttingDown)
 	if apiKeys != nil {
 		go apiKeys.Watch(host.ServerContext(), auth.ReloadInterval)
 		pdfHandler = auth.RequireAPIKey(logger, apiKeys, pdfHandler)
+		healthHandler = auth.RequireAPIKey(logger, apiKeys, healthHandler)
 	}
 	http.Handle("/pdf", telemetry.WrapHandler("POST /pdf", pdfHandler))
+	http.HandleFunc("/pdf/health", healthHandler)
 
 	// Only register test output endpoint in test internals mode
 	if iruntime.IsTestInternalsMode {
@@ -149,7 +150,7 @@ func loadAPIKeys(logger *slog.Logger, cfg *config.Config) *auth.KeyFile {
 		// Without PDF3_SERVICEOWNER, a proxy in an environment is shared by all service owners and
 		// reachable from the internet, so it must not start without API keys. Tenant clusters set
 		// PDF3_SERVICEOWNER, and local clusters and localtest have no app hostname.
-		if cfg.AppHostname != "" && cfg.ServiceOwner == "" {
+		if cfg.AppHostname != "" && cfg.ServiceOwner.IsZero() {
 			logger.Error(
 				"PDF3_API_KEYS_FILE must be set where PDF3_SERVICEOWNER is not, in a cluster shared by all service owners",
 				attr.ConfigEnvVar,
@@ -181,14 +182,15 @@ func generatePdf(
 	client *http.Client,
 	workerAddr string,
 	appHostname string,
-	configuredServiceOwner string,
+	configuredServiceOwner sharedserviceowner.Code,
 ) func(http.ResponseWriter, *http.Request) {
 	return func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		// The worker resolves it the same way, so the proxy's and the worker's spans agree.
 		serviceOwner := serviceowner.Resolve(configuredServiceOwner, r.Header.Get(serviceowner.Header))
-		if serviceOwner != "" {
-			trace.SpanFromContext(r.Context()).SetAttributes(attribute.String(attr.ServiceOwner, serviceOwner))
+		if !serviceOwner.IsZero() {
+			trace.SpanFromContext(r.Context()).
+				SetAttributes(attribute.String(attr.ServiceOwner, serviceOwner.String()))
 		}
 		if r.Method != http.MethodPost {
 			ihttp.WriteProblemDetails(logger, w, r, http.StatusMethodNotAllowed, ihttp.ProblemDetails{
@@ -327,7 +329,7 @@ func callWorker(
 	attempt int,
 	maxRetries int,
 	reqBody []byte,
-	serviceOwner string,
+	serviceOwner sharedserviceowner.Code,
 ) bool {
 	// Call worker via HTTP
 	//nolint:gosec // workerEndpoint comes from trusted runtime configuration, not an external client input.
@@ -346,8 +348,8 @@ func callWorker(
 	// Done manually because we don't use otelhttp.NewTransport (it would mark each
 	// retried 429 response as a span error, creating false error noise).
 	otel.GetTextMapPropagator().Inject(ctx, propagation.HeaderCarrier(httpReq.Header))
-	if serviceOwner != "" {
-		httpReq.Header.Set(serviceowner.Header, serviceOwner)
+	if !serviceOwner.IsZero() {
+		httpReq.Header.Set(serviceowner.Header, serviceOwner.String())
 	}
 	if iruntime.IsTestInternalsMode && testing.HasTestHeader(r.Header) {
 		testing.CopyTestInput(httpReq.Header, r.Header)
@@ -373,7 +375,8 @@ func callWorker(
 		if attempt < maxRetries && ctx.Err() == nil {
 			// This is an error condition that may hit if the worker
 			// crashes or similar. Worthwhile to retry here. Retries are logged at INFO, so they
-			// are not exported; running out of them is logged as an error below.
+			// are not exported; they are counted, and running out of them is logged as an error below.
+			telemetry.CountRetry(ctx, telemetry.ProxyWorkerRetriesMetric, telemetry.RetryTransportError)
 			logger.InfoContext(
 				ctx,
 				"Worker request failed, will retry",
@@ -432,6 +435,7 @@ func callWorker(
 
 	// Check if this is a retryable error (429 - queue full)
 	if resp.StatusCode == http.StatusTooManyRequests && attempt < maxRetries {
+		telemetry.CountRetry(ctx, telemetry.ProxyWorkerRetriesMetric, telemetry.RetryQueueFull)
 		logger.InfoContext(
 			ctx,
 			"Worker queue full, retrying",

@@ -96,13 +96,13 @@ public class FiksArkivSubscriberTest
         // Act
         await fixture.FiksArkivSubscriber.StartAsync(CancellationToken.None);
         await messageListenerRegistered.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        await AdvanceTimeUntil(fakeTime, reconnectCalled.Task, TimeSpan.FromMinutes(11));
+        await AdvanceTimeUntil(fakeTime, reconnectCalled.Task, TimeSpan.FromSeconds(16));
 
         // Assert
         fiksIOClientMock.Verify(x => x.IsHealthy(), Times.Once);
         fiksIOClientMock.Verify(x => x.Reconnect(), Times.Once);
         loggerMock.Verify(
-            TestHelpers.MatchLogEntry(LogLevel.Error, "FiksIO Client is unhealthy, reconnecting.", loggerMock.Object),
+            TestHelpers.MatchLogEntry(LogLevel.Warning, "FiksIO Client is unhealthy, reconnecting.", loggerMock.Object),
             Times.Once
         );
     }
@@ -113,7 +113,7 @@ public class FiksArkivSubscriberTest
     [InlineData(FiksArkivMeldingtype.Ikkefunnet)]
     [InlineData(FiksArkivMeldingtype.ArkivmeldingOpprettMottatt)]
     [InlineData(FiksArkivMeldingtype.ArkivmeldingOpprettKvittering)]
-    public async Task ExecuteAsync_RegistersMessageReceivedHandler_ForwardsEveryMessageIntoTheMailbox(
+    public async Task ExecuteAsync_RegistersMessageReceivedHandler_ForwardsEveryMessageToTheReplyAddress(
         string messageType
     )
     {
@@ -121,12 +121,12 @@ public class FiksArkivSubscriberTest
         var fiksIOClientMock = new Mock<IFiksIOClient>();
         var forwarder = RecordingForwarder(out var forwarded);
         var messageId = Guid.NewGuid();
-        var mailboxId = Guid.Parse("c0ffee11-1111-4a1a-9c3d-4d5e6f708192");
+        var replyAddressId = Guid.Parse("c0ffee11-1111-4a1a-9c3d-4d5e6f708192");
         var svarSenderMock = new Mock<ISvarSender>();
         FiksIOReceivedMessage message = ReceivedMessage(
             messageType,
             messageId,
-            mailboxId.ToString().ToUrlSafeBase64(),
+            replyAddressId.ToString().ToUrlSafeBase64(),
             svarSenderMock
         );
         MessageReceivedCallback? messageReceivedCallback = null;
@@ -154,7 +154,7 @@ public class FiksArkivSubscriberTest
         await messageReceivedCallback!.Invoke(message);
 
         var delivery = Assert.Single(forwarded);
-        Assert.Equal(mailboxId, delivery.MailboxId);
+        Assert.Equal(replyAddressId, delivery.ReplyAddressId);
         Assert.Equal(fixture.FiksArkivServiceTask.Type, delivery.ServiceTaskType);
         Assert.Equal(messageId.ToString(), delivery.IdempotencyKey);
         var stored = JsonSerializer.Deserialize<StoredFiksArkivMessage>(delivery.Payload);
@@ -200,32 +200,30 @@ public class FiksArkivSubscriberTest
 
         Assert.Empty(forwarded);
         svarSenderMock.Verify(x => x.AckAsync(), Times.Once);
-        svarSenderMock.Verify(x => x.NackWithRequeueAsync(), Times.Never);
+        svarSenderMock.Verify(x => x.RejectWithRequeueAsync(), Times.Never);
         loggerMock.Verify(
-            TestHelpers.MatchLogEntry(LogLevel.Error, "no usable correlation id", loggerMock.Object),
+            TestHelpers.MatchLogEntry(LogLevel.Error, "no usable correlation ID", loggerMock.Object),
             Times.Once
         );
     }
 
     [Theory]
-    // Nothing left the app and the next attempt can succeed.
-    [InlineData(ServiceTaskReplyForwardOutcome.EngineUnavailable, true)]
-    [InlineData(ServiceTaskReplyForwardOutcome.SigningUnavailable, true)]
-    // Settled: no amount of redelivery places this message anywhere, so requeuing only loops the queue.
-    [InlineData(ServiceTaskReplyForwardOutcome.Unroutable, false)]
-    [InlineData(ServiceTaskReplyForwardOutcome.Late, false)]
-    [InlineData(ServiceTaskReplyForwardOutcome.PayloadTooLarge, false)]
-    [InlineData(ServiceTaskReplyForwardOutcome.MailboxFull, false)]
-    [InlineData(ServiceTaskReplyForwardOutcome.Rejected, false)]
-    public async Task IncomingMessageListener_RedeliveryFollowsTheForwardingOutcome(
+    [InlineData(ServiceTaskReplyForwardOutcome.EngineUnavailable, 2)]
+    [InlineData(ServiceTaskReplyForwardOutcome.SigningUnavailable, 2)]
+    [InlineData(ServiceTaskReplyForwardOutcome.Unroutable, 1)]
+    [InlineData(ServiceTaskReplyForwardOutcome.Late, 1)]
+    [InlineData(ServiceTaskReplyForwardOutcome.PayloadTooLarge, 1)]
+    [InlineData(ServiceTaskReplyForwardOutcome.TooManyReplies, 1)]
+    [InlineData(ServiceTaskReplyForwardOutcome.Rejected, 1)]
+    public async Task IncomingMessageListener_RetriesOnlyTransientOutcomes(
         ServiceTaskReplyForwardOutcome outcome,
-        bool expectRedelivery
+        int expectedCalls
     )
     {
-        var mailboxId = Guid.Parse("c0ffee11-1111-4a1a-9c3d-4d5e6f708192");
+        var fakeTime = new FakeTimeProvider();
         var forwarder = new Mock<IServiceTaskReplyForwarder>(MockBehavior.Strict);
         forwarder
-            .Setup(x =>
+            .SetupSequence(x =>
                 x.ForwardReply(
                     It.IsAny<Guid>(),
                     It.IsAny<string>(),
@@ -234,14 +232,13 @@ public class FiksArkivSubscriberTest
                     It.IsAny<CancellationToken>()
                 )
             )
-            .ThrowsAsync(
-                new ServiceTaskReplyForwardException(outcome, mailboxId, "key", $"forwarding failed: {outcome}")
-            );
+            .ThrowsAsync(new ServiceTaskReplyForwardException(outcome, _replyAddressId, "key", outcome.ToString()))
+            .Returns(Task.CompletedTask);
         var svarSenderMock = new Mock<ISvarSender>();
         FiksIOReceivedMessage message = ReceivedMessage(
             FiksArkivMeldingtype.ArkivmeldingOpprettKvittering,
             Guid.NewGuid(),
-            mailboxId.ToString().ToUrlSafeBase64(),
+            _replyAddressId.ToString().ToUrlSafeBase64(),
             svarSenderMock
         );
 
@@ -249,29 +246,34 @@ public class FiksArkivSubscriberTest
         {
             services.AddFiksArkiv();
             services.AddSingleton(forwarder.Object);
+            services.AddSingleton<TimeProvider>(fakeTime);
         });
 
-        await fixture.FiksArkivSubscriber.IncomingMessageListener(message);
+        Task listening = fixture.FiksArkivSubscriber.IncomingMessageListener(message);
+        fakeTime.Advance(TimeSpan.FromSeconds(1));
+        await listening.WaitAsync(TimeSpan.FromSeconds(5));
 
-        svarSenderMock.Verify(x => x.NackWithRequeueAsync(), expectRedelivery ? Times.Once : Times.Never);
-        svarSenderMock.Verify(x => x.AckAsync(), expectRedelivery ? Times.Never : Times.Once);
+        Assert.Equal(expectedCalls, forwarder.Invocations.Count);
+        svarSenderMock.Verify(x => x.AckAsync(), Times.Once);
+        svarSenderMock.Verify(x => x.RejectWithRequeueAsync(), Times.Never);
     }
 
     [Theory]
-    [InlineData("Development", true)]
-    [InlineData("Staging", true)]
-    [InlineData("Production", false)]
-    [InlineData("Unknown", true)]
-    public async Task MessageReceivedHandler_HandlesErrorIfThrown(string environment, bool shouldAck)
+    [InlineData("Development")]
+    [InlineData("Staging")]
+    [InlineData("Unknown")]
+    public async Task IncomingMessageListener_OutsideProduction_AcknowledgesAMessageThatFailsUnexpectedly(
+        string environment
+    )
     {
-        // Resolving the unregistered forwarder throws something that is not a forwarding verdict — the
-        // unrecoverable class — after the message has been read and logged.
+        // Resolving the unregistered forwarder throws something that is not a forwarding verdict, after the
+        // message has been read and logged.
         var loggerMock = new Mock<ILogger<FiksArkivSubscriber>>();
         var svarSenderMock = new Mock<ISvarSender>();
         FiksIOReceivedMessage message = ReceivedMessage(
             FiksArkivMeldingtype.ArkivmeldingOpprettKvittering,
             Guid.NewGuid(),
-            Guid.Parse("c0ffee11-1111-4a1a-9c3d-4d5e6f708192").ToString().ToUrlSafeBase64(),
+            _replyAddressId.ToString().ToUrlSafeBase64(),
             svarSenderMock
         );
 
@@ -284,21 +286,76 @@ public class FiksArkivSubscriberTest
             hostEnvironment: environment
         );
 
-        await fixture.FiksArkivSubscriber.IncomingMessageListener(message);
+        await fixture.FiksArkivSubscriber.IncomingMessageListener(message).WaitAsync(TimeSpan.FromSeconds(5));
 
-        svarSenderMock.Verify(x => x.AckAsync(), shouldAck ? Times.Once : Times.Never);
-        loggerMock.Verify(
-            TestHelpers.MatchLogEntry(LogLevel.Information, "received message", loggerMock.Object),
-            Times.Once
-        );
+        svarSenderMock.Verify(x => x.AckAsync(), Times.Once);
+        svarSenderMock.Verify(x => x.RejectWithRequeueAsync(), Times.Never);
         loggerMock.Verify(
             TestHelpers.MatchLogEntry(LogLevel.Error, "failed with unrecoverable error", loggerMock.Object),
             Times.Once
         );
     }
 
+    [Fact]
+    public async Task IncomingMessageListener_InProduction_PropagatesAnUnreadableEnvelopeWithoutAcknowledging()
+    {
+        var envelope = new Mock<IMottattMelding>();
+        envelope.Setup(x => x.MeldingType).Throws(new FormatException());
+        var responder = new Mock<ISvarSender>();
+        var message = new FiksIOReceivedMessage(new MottattMeldingArgs(envelope.Object, responder.Object));
+        await using var fixture = TestFixture.Create(
+            services => services.AddFiksArkiv(),
+            hostEnvironment: "Production"
+        );
+
+        await Assert.ThrowsAsync<FormatException>(() => fixture.FiksArkivSubscriber.IncomingMessageListener(message));
+
+        responder.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task IncomingMessageListener_InProduction_RetriesAFailedDownloadWithoutATimeLimit()
+    {
+        var fakeTime = new FakeTimeProvider();
+        var forwarder = RecordingForwarder(out var forwarded);
+        var svarSenderMock = new Mock<ISvarSender>();
+        var mottattMeldingMock = new Mock<IMottattMelding>();
+        mottattMeldingMock.Setup(x => x.MeldingType).Returns(FiksArkivMeldingtype.ArkivmeldingOpprettKvittering);
+        mottattMeldingMock.Setup(x => x.MeldingId).Returns(Guid.NewGuid());
+        mottattMeldingMock.Setup(x => x.KlientKorrelasjonsId).Returns(_replyAddressId.ToString().ToUrlSafeBase64());
+        mottattMeldingMock.Setup(x => x.HasPayload).Returns(true);
+        mottattMeldingMock
+            .SetupSequence(x => x.DecryptedPayloads)
+            .ThrowsAsync(new IOException("Dokumentlager download failed"))
+            .ReturnsAsync([new StreamPayload(Stream.Null, "dummy.txt")]);
+        var message = new FiksIOReceivedMessage(
+            new MottattMeldingArgs(mottattMeldingMock.Object, svarSenderMock.Object)
+        );
+
+        await using var fixture = TestFixture.Create(
+            services =>
+            {
+                services.AddFiksArkiv();
+                services.AddSingleton(forwarder.Object);
+                services.AddSingleton<TimeProvider>(fakeTime);
+            },
+            hostEnvironment: "Production"
+        );
+
+        Task listening = fixture.FiksArkivSubscriber.IncomingMessageListener(message);
+        fakeTime.Advance(TimeSpan.FromDays(1));
+        await listening.WaitAsync(TimeSpan.FromSeconds(5));
+
+        mottattMeldingMock.VerifyGet(x => x.DecryptedPayloads, Times.Exactly(2));
+        Assert.Single(forwarded);
+        svarSenderMock.Verify(x => x.AckAsync(), Times.Once);
+        svarSenderMock.VerifyNoOtherCalls();
+    }
+
+    private static readonly Guid _replyAddressId = Guid.Parse("c0ffee11-1111-4a1a-9c3d-4d5e6f708192");
+
     private static Mock<IServiceTaskReplyForwarder> RecordingForwarder(
-        out List<(Guid MailboxId, string ServiceTaskType, string Payload, string IdempotencyKey)> forwarded
+        out List<(Guid ReplyAddressId, string ServiceTaskType, string Payload, string IdempotencyKey)> forwarded
     )
     {
         var recorded = new List<(Guid, string, string, string)>();
@@ -315,8 +372,13 @@ public class FiksArkivSubscriberTest
                 )
             )
             .Callback(
-                (Guid mailboxId, string serviceTaskType, string payload, string idempotencyKey, CancellationToken _) =>
-                    recorded.Add((mailboxId, serviceTaskType, payload, idempotencyKey))
+                (
+                    Guid replyAddressId,
+                    string serviceTaskType,
+                    string payload,
+                    string idempotencyKey,
+                    CancellationToken _
+                ) => recorded.Add((replyAddressId, serviceTaskType, payload, idempotencyKey))
             )
             .Returns(Task.CompletedTask);
         return forwarder;
@@ -361,7 +423,7 @@ public class FiksArkivSubscriberTest
             var currentStep = remaining > step ? step : remaining;
             timeProvider.Advance(currentStep);
             remaining -= currentStep;
-            await Task.WhenAny(signal, Task.Delay(10));
+            await Task.WhenAny(signal, Task.Delay(2));
         }
 
         await signal.WaitAsync(TimeSpan.FromSeconds(5));

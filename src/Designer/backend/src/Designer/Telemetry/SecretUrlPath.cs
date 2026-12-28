@@ -1,6 +1,9 @@
 using System;
 using System.Diagnostics;
 using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
+using OpenTelemetry;
 
 namespace Altinn.Studio.Designer.Telemetry;
 
@@ -10,20 +13,46 @@ namespace Altinn.Studio.Designer.Telemetry;
 /// </summary>
 internal static class SecretUrlPath
 {
+    private const string HttpClientSource = "System.Net.Http";
     private const string RedactedPath = "/REDACTED";
 
-    private static readonly HttpRequestOptionsKey<bool> s_key = new("altinn.designer.secret_url_path");
+    private static readonly AsyncLocal<bool> s_sending = new();
 
-    public static void MarkSecretUrlPath(this HttpRequestMessage request) => request.Options.Set(s_key, true);
-
-    public static void Redact(Activity activity, HttpRequestMessage request)
+    /// <summary>
+    /// Sends a request whose URL path is a secret, and records its URL with the path redacted.
+    /// </summary>
+    public static async Task<HttpResponseMessage> SendWithSecretUrlPathAsync(
+        this HttpClient httpClient,
+        HttpRequestMessage request,
+        CancellationToken cancellationToken
+    )
     {
-        if (request.Options.TryGetValue(s_key, out bool isSecret) && isSecret && request.RequestUri is { } uri)
+        // Set in this method's own execution context, so that only this request sees it.
+        s_sending.Value = true;
+        return await httpClient.SendAsync(request, cancellationToken);
+    }
+
+    /// <summary>
+    /// Redacts the URL path of client spans sent with <see cref="SendWithSecretUrlPathAsync" />. It runs when the span
+    /// ends, since the HTTP client sets the URL after the span starts, and before the exporters.
+    /// </summary>
+    internal sealed class Processor : BaseProcessor<Activity>
+    {
+        public override void OnEnd(Activity data)
         {
-            activity.SetTag(
-                ServiceTelemetry.Attributes.UrlFull,
-                uri.GetComponents(UriComponents.SchemeAndServer, UriFormat.UriEscaped) + RedactedPath
-            );
+            if (
+                s_sending.Value
+                && data.Kind == ActivityKind.Client
+                && data.Source.Name == HttpClientSource
+                && data.GetTagItem(ServiceTelemetry.Attributes.UrlFull) is string url
+                && Uri.TryCreate(url, UriKind.Absolute, out Uri? uri)
+            )
+            {
+                data.SetTag(
+                    ServiceTelemetry.Attributes.UrlFull,
+                    uri.GetComponents(UriComponents.SchemeAndServer, UriFormat.UriEscaped) + RedactedPath
+                );
+            }
         }
     }
 }

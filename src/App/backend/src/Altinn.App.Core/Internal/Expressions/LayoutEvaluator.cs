@@ -1,4 +1,3 @@
-using System.Globalization;
 using Altinn.App.Core.Features.Validation.Default;
 using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Models.Expressions;
@@ -12,13 +11,6 @@ namespace Altinn.App.Core.Internal.Expressions;
 /// </summary>
 public static class LayoutEvaluator
 {
-    /// <summary>
-    /// Get a list of fields that are only referenced in hidden components in <see cref="LayoutEvaluatorState" />
-    /// </summary>
-    [Obsolete("Use the overload with evaluateRemoveWhenHidden parameter")]
-    public static async Task<List<DataReference>> GetHiddenFieldsForRemoval(LayoutEvaluatorState state) =>
-        await GetHiddenFieldsForRemoval(state, evaluateRemoveWhenHidden: false);
-
     /// <summary>
     /// Get a list of fields that are only referenced in hidden components in <see cref="LayoutEvaluatorState" />
     /// </summary>
@@ -100,18 +92,14 @@ public static class LayoutEvaluator
     /// <summary>
     /// Remove fields that are only referenced from hidden fields from the data object in the state.
     /// </summary>
-    public static async Task RemoveHiddenData(
-        LayoutEvaluatorState state,
-        RowRemovalOption rowRemovalOption,
-        bool evaluateRemoveWhenHidden
-    )
+    public static async Task RemoveHiddenData(LayoutEvaluatorState state, bool evaluateRemoveWhenHidden)
     {
         var fields = await GetHiddenFieldsForRemoval(state, evaluateRemoveWhenHidden);
 
         // Ensure fields with higher row numbers are removed before fields with lower row numbers.
         foreach (var dataReference in OrderByListIndexReverse(fields))
         {
-            await state.RemoveDataField(dataReference, rowRemovalOption);
+            await state.RemoveDataField(dataReference);
         }
     }
 
@@ -192,19 +180,14 @@ public static class LayoutEvaluator
         }
     }
 
-#if NET10_0_OR_GREATER
-    private static readonly IComparer<string> _naturalStringComparer = StringComparer.Create(
-        CultureInfo.InvariantCulture,
-        CompareOptions.NumericOrdering
-    );
-#else
-    private static readonly IComparer<string> _naturalStringComparer = NaturalStringComparerPolyfill.Instance;
-#endif
-
+    /// <summary>
+    /// Order fields so that removing them in order never moves a row that is still to be removed: rows with higher
+    /// indexes first, and fields in a row before the row itself.
+    /// </summary>
     internal static IEnumerable<DataReference> OrderByListIndexReverse(List<DataReference> fields)
     {
         return fields
             .OrderByDescending(f => f.DataElementIdentifier.Guid)
-            .ThenByDescending(f => f.Field, _naturalStringComparer);
+            .ThenByDescending(f => f.Field, NaturalStringComparer.Instance);
     }
 }

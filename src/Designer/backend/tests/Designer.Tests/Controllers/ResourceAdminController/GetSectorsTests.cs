@@ -35,6 +35,10 @@ public class GetSectorsTests
 
         //Assert
         Assert.Equal(HttpStatusCode.OK, res.StatusCode);
-        Assert.NotEmpty(dataThemes);
+        Assert.Equal(
+            "https://data.norge.no/reference-data/eu/data-themes",
+            Assert.Single(DataNorge.Requests).ToString()
+        );
+        Assert.Equal(14, dataThemes.Count);
     }
 }

@@ -1,0 +1,52 @@
+.userMessage {
+  max-width: 100ch;
+  border: none;
+}
+
+.messageBody {
+  margin: 0;
+  line-height: 1.6;
+}
+
+.userAttachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ds-size-2);
+  margin: var(--ds-size-2) 0 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.userAttachmentItem {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-size-2);
+  padding: var(--ds-size-2) var(--ds-size-3);
+  border: 1px solid var(--ds-color-border-subtle);
+  max-width: 12rem;
+  overflow: hidden;
+}
+
+.userAttachmentImage {
+  width: 40px;
+  height: 40px;
+  object-fit: cover;
+  border: 1px solid var(--ds-color-border-subtle);
+  background: var(--ds-color-surface-default);
+}
+
+.userAttachmentIcon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  color: var(--ds-color-text-subtle);
+}
+
+.userAttachmentLabel {
+  color: var(--ds-color-text-subtle);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

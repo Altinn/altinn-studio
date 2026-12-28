@@ -46,9 +46,30 @@ describe('FormLayoutSettings', () => {
       };
       expect(layoutSettings.getLayoutSettings()).toEqual(expectedStructure);
     });
+
+    it('Should remove a group left without pages', () => {
+      const layoutSettings = setupFormLayoutSettings({
+        pages: { groups: [{ order: ['side1', 'side2'] }, { name: 'group', order: ['side3'] }] },
+      });
+
+      layoutSettings.deletePageFromOrder('side3');
+
+      const expectedStructure = { pages: { groups: [{ order: ['side1', 'side2'] }] } };
+      expect(layoutSettings.getLayoutSettings()).toEqual(expectedStructure);
+    });
   });
 
   describe('addPageToOrder', () => {
+    it('Should add the page in a new group when no group is left', () => {
+      const layoutSettings = setupFormLayoutSettings({ pages: { groups: [{ order: ['side1'] }] } });
+
+      layoutSettings.deletePageFromOrder('side1');
+      layoutSettings.addPageToOrder('side1');
+
+      const expectedStructure = { pages: { groups: [{ order: ['side1'] }] } };
+      expect(layoutSettings.getLayoutSettings()).toEqual(expectedStructure);
+    });
+
     it('Should add page to order in groups', () => {
       const layoutSettings = setupFormLayoutSettings({
         pages: { groups: [{ order: ['side1', 'side2'] }, { order: ['side3', 'side4'] }] },

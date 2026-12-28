@@ -70,19 +70,16 @@ public class TestGeneratedRemoval
         Assert.Equivalent(data, copy);
         Assert.NotSame(data.Skjemainnhold, copy.Skjemainnhold);
 
-        wrapper.RemoveField("skjemainnhold[0].navn", RowRemovalOption.Ignore);
+        wrapper.RemoveField("skjemainnhold[0].navn");
         Assert.Equal("Ola", copy.Skjemainnhold?[0]?.Navn);
         Assert.Null(data.Skjemainnhold[0]!.Navn);
 
         Assert.Equal(3, data.Skjemainnhold!.Count);
-        wrapper.RemoveField("skjemainnhold[0]", RowRemovalOption.SetToNull);
-        Assert.Equal(3, data.Skjemainnhold!.Count);
-        Assert.Null(data.Skjemainnhold[0]);
-        wrapper.RemoveField("skjemainnhold[1]", RowRemovalOption.DeleteRow);
+        wrapper.RemoveField("skjemainnhold[1]");
         Assert.Equal(2, data.Skjemainnhold!.Count);
         Assert.Equal("Per", data.Skjemainnhold?[1]?.Navn);
 
-        wrapper.RemoveField("skjemainnhold", RowRemovalOption.Ignore);
+        wrapper.RemoveField("skjemainnhold");
         Assert.Null(data.Skjemainnhold);
     }
 }

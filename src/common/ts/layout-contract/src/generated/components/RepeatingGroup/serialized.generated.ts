@@ -1,4 +1,4 @@
-import { ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
 import {
   AllowedValidationMasks,
   ComponentBase,
@@ -8,7 +8,7 @@ import {
   IRawDataModelBinding,
   ITableColumnProperties,
   TRBSummarizable,
-} from '@app/layout-contract/generated/common.generated';
+} from '../../common.generated';
 
 export interface IDataModelBindingsForGroup {
   group: IRawDataModelBinding;
@@ -72,4 +72,4 @@ export type CompRepeatingGroupSerialized = {
   children: string[];
 } & ComponentBase;
 
-// Source hash: eb9cb89e34b4ba8484e00c69bb006ad218669d576b642db5e8ca12eb10b77cad
+// Source hash: 4216e03ceb93da6000aadb137fba9d2ca8d6c2b0d542b3b604722bb017c58d99

@@ -2,7 +2,6 @@ using System.Formats.Tar;
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
-using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -130,7 +129,11 @@ public sealed partial class OciRegistrySource : IAppDistSource
         {
             var parts = link.Split(';');
             var target = parts[0].Trim();
-            if (parts.Length < 2 || !target.StartsWith('<') || !target.EndsWith('>'))
+            if (
+                parts.Length < 2
+                || !target.StartsWith('<', StringComparison.Ordinal)
+                || !target.EndsWith('>', StringComparison.Ordinal)
+            )
                 continue;
             if (!parts.Skip(1).Any(p => p.Trim() is "rel=\"next\"" or "rel=next"))
                 continue;
@@ -228,7 +231,7 @@ public sealed partial class OciRegistrySource : IAppDistSource
         var files = new List<AppDistFileEntry>();
         using var gzip = new GZipStream(archive, CompressionMode.Decompress, leaveOpen: true);
         using var reader = new TarReader(gzip);
-        while (reader.GetNextEntry() is { } entry)
+        while (NextEntry(reader) is { } entry)
         {
             var isFile =
                 entry.EntryType
@@ -243,6 +246,20 @@ public sealed partial class OciRegistrySource : IAppDistSource
             files.Add(new AppDistFileEntry(path, content.ToArray()));
         }
         return files;
+    }
+
+    // From .NET 11 the tar reader refuses a PAX or GNU header of more than 1 MiB, and says so with an
+    // InvalidOperationException, which is an archive that cannot be read as any other.
+    private static TarEntry? NextEntry(TarReader reader)
+    {
+        try
+        {
+            return reader.GetNextEntry();
+        }
+        catch (InvalidOperationException ex)
+        {
+            throw new InvalidDataException(ex.Message, ex);
+        }
     }
 
     private static string NormalizeEntryPath(string name)

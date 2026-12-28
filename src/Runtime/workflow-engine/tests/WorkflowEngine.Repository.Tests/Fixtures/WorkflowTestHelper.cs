@@ -132,29 +132,36 @@ internal static class WorkflowTestHelper
 
         var workflow = await EnqueueWorkflow(repository, context, request, metadata, ns: tid, labels: labels);
 
-        // Update status directly via raw SQL. Non-Enqueued rows in production have a LeaseToken
-        // (issued by the fetch CTE when they first transitioned out of Enqueued), so mirror that
-        // invariant here by stamping one whenever we synthesize a non-Enqueued row.
+        // Write the row the engine would have: only a claimed (Processing) workflow holds a lease and a heartbeat,
+        // and a completed one completed its steps.
         var statusInt = (int)status;
-        if (status == PersistentItemStatus.Enqueued)
+        if (status == PersistentItemStatus.Processing)
+        {
+            var leaseToken = Guid.NewGuid();
+            await context.Database.ExecuteSqlAsync(
+                $"""
+                UPDATE engine.workflows
+                SET status = {statusInt}, lease_token = {leaseToken}, heartbeat_at = now()
+                WHERE id = {workflow.DatabaseId}
+                """,
+                TestContext.Current.CancellationToken
+            );
+            workflow.LeaseToken = leaseToken;
+        }
+        else
         {
             await context.Database.ExecuteSqlAsync(
                 $"UPDATE engine.workflows SET status = {statusInt} WHERE id = {workflow.DatabaseId}",
                 TestContext.Current.CancellationToken
             );
         }
-        else
+
+        if (status == PersistentItemStatus.Completed)
         {
-            var leaseToken = Guid.NewGuid();
             await context.Database.ExecuteSqlAsync(
-                $"""
-                UPDATE engine.workflows
-                SET status = {statusInt}, lease_token = {leaseToken}
-                WHERE id = {workflow.DatabaseId}
-                """,
+                $"UPDATE engine.steps SET status = {statusInt} WHERE job_id = {workflow.DatabaseId}",
                 TestContext.Current.CancellationToken
             );
-            workflow.LeaseToken = leaseToken;
         }
 
         return workflow;

@@ -1,4 +1,4 @@
-import { CompCategory, ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
 import {
   AllowedValidationMasks,
   ComponentBase,
@@ -9,7 +9,8 @@ import {
   ISummaryOverridesCommon,
   ITableColumnProperties,
   TRBSummarizable,
-} from '@app/layout-contract/generated/common.generated';
+} from '../../common.generated';
+import { CompCategory } from '../../../types';
 
 export interface CompRepeatingGroupExternal extends ComponentBase {
   type: 'RepeatingGroup';
@@ -74,6 +75,7 @@ export interface IGroupEditProperties {
 }
 
 export interface RepeatingGroupSummaryOverrides extends ISummaryOverridesCommon {
+  showNextButton?: boolean;
   display?: 'table' | 'full';
 }
 
@@ -109,4 +111,4 @@ export type TypeConfig = {
   summaryOverridesWithRef: RepeatingGroupSummaryOverridesWithRef;
 };
 
-// Source hash: 56e1ea2e47c7c44566d34788e918a493cdd45831dbdb6910e86df0d540cf5051
+// Source hash: 21afb1eda778cea630c2ae86581b263e6c6c01434f5a2d042ec4018a65ae3d5c

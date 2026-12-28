@@ -1,0 +1,15 @@
+{
+  "app": "myapp",
+  "vault": [
+    {
+      "name": "MyApp--Token",
+      "value": "own-token"
+    }
+  ],
+  "file": {
+    "Token": "own-token"
+  },
+  "configuration": {
+    "Token": "own-token"
+  }
+}

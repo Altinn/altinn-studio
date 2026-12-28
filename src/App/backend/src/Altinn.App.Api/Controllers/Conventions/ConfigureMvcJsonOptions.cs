@@ -7,7 +7,7 @@ namespace Altinn.App.Api.Controllers.Conventions;
 /// <summary>
 /// Configures MVC options to use a specific JSON serialization settings for enum-to-number conversion.
 /// </summary>
-public class ConfigureMvcJsonOptions : IConfigureOptions<MvcOptions>
+internal class ConfigureMvcJsonOptions : IConfigureOptions<MvcOptions>
 {
     private readonly string _jsonSettingsName;
     private readonly IOptionsMonitor<JsonOptions> _jsonOptions;

@@ -1,0 +1,9 @@
+# Each replica is guaranteed a quarter of a core and 384 MiB.
+apiVersion: altinn.studio/v1
+kind: App
+spec:
+  scaling:
+    vertical:
+      fixed:
+        cpu: 250m
+        memory: 384Mi

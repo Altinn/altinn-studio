@@ -43,13 +43,11 @@ public class InstanceEventClientTests
             .ReturnsAsync(JwtToken.Parse(ValidJwtToken));
 
         var services = new ServiceCollection();
-        services.AddSingleton(
-            Options.Create(
-                new PlatformSettings
-                {
-                    ApiStorageEndpoint = "https://local.platform.altinn.no/api/storage/",
-                    SubscriptionKey = "test-subscription-key",
-                }
+        services.AddSingleton<IOptionsMonitor<PlatformSettings>>(
+            new TestOptionsMonitor<PlatformSettings>(
+                TestRuntimeConfiguration.Fill(
+                    new PlatformSettings { ApiStorageEndpoint = "https://local.platform.altinn.no/api/storage/" }
+                )
             )
         );
         services.AddSingleton(tokenResolver.Object);
@@ -79,10 +77,8 @@ public class InstanceEventClientTests
         );
         Assert.Equal("Bearer", platformRequest.Headers.Authorization!.Scheme);
         Assert.Equal(ValidJwtToken, platformRequest.Headers.Authorization.Parameter);
-        Assert.Equal(
-            "test-subscription-key",
-            Assert.Single(platformRequest.Headers.GetValues(General.SubscriptionKeyHeaderName))
-        );
+        // The platform proxy adds the app's subscription key.
+        Assert.False(platformRequest.Headers.Contains("Ocp-Apim-Subscription-Key"));
         Assert.Equal("application/json", platformRequest.Content!.Headers.ContentType!.MediaType);
         Assert.NotNull(requestBody);
         InstanceEvent serializedEvent =

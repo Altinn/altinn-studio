@@ -22,6 +22,7 @@ namespace Altinn.Studio.Designer.Controllers.Organisation;
 /// </summary>
 [ApiController]
 [Authorize]
+[AutoValidateAntiforgeryToken]
 [Route("designer/api/{org}/code-lists")]
 public class OrgCodeListController : ControllerBase
 {
@@ -77,7 +78,7 @@ public class OrgCodeListController : ControllerBase
     [ProducesResponseType(typeof(PublishedVersionResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [Route("new/publish")]
-    [Authorize(Policy = AltinnPolicy.MustBelongToOrganization)]
+    [Authorize(Policy = AltinnPolicy.MustHaveOrganizationPermission)]
     public async Task<ActionResult<PublishedVersionResponse>> PublishCodeList(
         string org,
         [FromBody] PublishCodeListRequest requestBody,

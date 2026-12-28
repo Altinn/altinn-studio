@@ -95,7 +95,7 @@ func TestDiagnoseChecksHealthWhenLocaltestIsRunning(t *testing.T) {
 		"http://local.altinn.cloud:8000/health",
 		"http://127.0.0.1:5101/health",
 		"http://pdf.local.altinn.cloud:8000/health/ready",
-		"http://workflow-engine.local.altinn.cloud:8000/api/v1/health/ready",
+		"http://workflow-engine.local.altinn.cloud:8000/health/ready",
 	}
 	for _, url := range wantURLs {
 		if !requested[url] {

@@ -1,5 +1,6 @@
 import { evalExpr } from 'src/features/expressions';
 import { ExprVal } from 'src/features/expressions/types';
+import { isRepeatingParent } from 'src/features/form/layout/utils/repeating';
 import { getDerivedNodeDescendantIds } from 'src/utils/layout/derivedNodeTraversal';
 import { deriveRuntimeNodeRefs, type RuntimeNodeRef } from 'src/utils/layout/deriveRuntimeNodeRefs';
 import { collectHiddenSources, evaluateHiddenSources } from 'src/utils/layout/hiddenUtils';
@@ -32,6 +33,24 @@ function getRuntimeNodes(state: FormStoreState, pageKeys: Iterable<string> | und
   return indexed;
 }
 
+/** Uses the runtime's selected rows, including filters, independently of the validation query's node scope. */
+export function getRuntimeRowIndexes(
+  state: FormStoreState,
+  inputs: DeriveNodesInputs,
+  node: RuntimeNodeRef,
+): ReadonlySet<number> | undefined {
+  const lookups = state.bootstrap.layoutLookups;
+  const item = lookups.getComponent(node.baseId);
+  if (!(lookups.componentToChildren[node.baseId] ?? []).some((id) => isRepeatingParent(item, id))) {
+    return undefined;
+  }
+  return new Set(
+    getRuntimeNodes(state, inputs.includedPageKeys)
+      .nodes.filter((child) => child.parentId === node.id)
+      .flatMap((child) => child.rowContexts[node.rowContexts.length]?.rowIndex ?? []),
+  );
+}
+
 export interface DerivedValidationNode extends RuntimeNodeRef {
   hidden: boolean;
   isValid: boolean;
@@ -43,11 +62,12 @@ export interface DeriveNodesInputs {
   includedNodeIds?: Iterable<string>;
   descendantScope?: { nodeId: string; includeSelf: boolean; restriction?: number };
   pdfLayoutName: string | undefined;
+  pdfExcludedComponents?: readonly string[];
   hiddenDataSources: ExpressionDataSources;
 }
 
 /**
- * Creates expression data sources scoped to the current repeating-group row.
+ * Creates expression data sources scoped to the current repeating row.
  * Expressions use this runtime path to resolve relative data model references.
  */
 export function withCurrentDataModelPath(
@@ -77,7 +97,7 @@ export function deriveNodes(state: FormStoreState, inputs: DeriveNodesInputs): D
       return cached;
     }
 
-    const hiddenSources = collectHiddenSources(baseId, state.bootstrap.layoutLookups);
+    const hiddenSources = collectHiddenSources(baseId, state.bootstrap.layoutLookups, inputs.pdfExcludedComponents);
     hiddenSourcesByBaseId.set(baseId, hiddenSources);
     return hiddenSources;
   }

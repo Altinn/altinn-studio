@@ -15,7 +15,6 @@ using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Storage;
 using Altinn.App.Core.Models;
 using Altinn.Platform.Storage.Interface.Models;
-using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -49,40 +48,14 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
         _authenticationTokenResolver = serviceProvider.GetRequiredService<IAuthenticationTokenResolver>();
         _appMetadata = serviceProvider.GetRequiredService<IAppMetadata>();
         _modelSerializationService = serviceProvider.GetRequiredService<ModelSerializationService>();
-        _platformSettings = serviceProvider.GetRequiredService<IOptions<PlatformSettings>>().Value;
+        _platformSettings = serviceProvider.GetRequiredService<IOptionsMonitor<PlatformSettings>>().CurrentValue;
         _logger = serviceProvider.GetRequiredService<ILogger<DataClient>>();
         _telemetry = serviceProvider.GetService<Telemetry>();
         httpClient.BaseAddress = new Uri(_platformSettings.ApiStorageEndpoint);
-        httpClient.DefaultRequestHeaders.Add(General.SubscriptionKeyHeaderName, _platformSettings.SubscriptionKey);
         httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/xml"));
         httpClient.Timeout = Timeout.InfiniteTimeSpan;
         _client = httpClient;
-    }
-
-    /// <inheritdoc />
-    [Obsolete("Use InsertFormData with Instance parameter instead")]
-    public async Task<DataElement> InsertFormData<T>(
-        T dataToSerialize,
-        Guid instanceGuid,
-        Type type,
-        string org,
-        string app,
-        int instanceOwnerPartyId,
-        string dataType,
-        StorageAuthenticationMethod? authenticationMethod = null,
-        CancellationToken cancellationToken = default
-    )
-        where T : notnull
-    {
-        if (type != dataToSerialize.GetType())
-        {
-            throw new ArgumentException(
-                $"The provided type {type.FullName} does not match the type of dataToSerialize {dataToSerialize.GetType().FullName}"
-            );
-        }
-        Instance instance = new() { Id = $"{instanceOwnerPartyId}/{instanceGuid}" };
-        return await InsertFormData(instance, dataType, dataToSerialize, authenticationMethod, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -112,71 +85,6 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
             authenticationMethod,
             cancellationToken
         );
-    }
-
-    /// <inheritdoc />
-    [Obsolete("Use the UpdateFormData method with Instance parameter instead")]
-    public async Task<DataElement> UpdateData<T>(
-        T dataToSerialize,
-        Guid instanceGuid,
-        Type type,
-        string org,
-        string app,
-        int instanceOwnerPartyId,
-        Guid dataId,
-        StorageAuthenticationMethod? authenticationMethod = null,
-        CancellationToken cancellationToken = default
-    )
-        where T : notnull
-    {
-        using var cts = cancellationToken.WithTimeout(_httpOperationTimeout);
-        using var activity = _telemetry?.StartUpdateDataActivity(instanceGuid, dataId);
-        // Verify that all dataTypes uses XML serialization so that the deprecated method might work as expected without access to dataElement.ContentType
-        if (type != dataToSerialize.GetType())
-        {
-            throw new ArgumentException(
-                $"The provided type {type.FullName} does not match the type of dataToSerialize {dataToSerialize.GetType().FullName}"
-            );
-        }
-        var classRef = type.FullName;
-        var appMetadata = _appMetadata.ApplicationMetadata;
-        if (TypeAllowsJson(classRef, appMetadata))
-        {
-            throw new InvalidOperationException(
-                $"The data type {classRef} is configured to use JSON serialization and must use UpdateFormData method instead"
-            );
-        }
-
-        string instanceIdentifier = $"{instanceOwnerPartyId}/{instanceGuid}";
-        string apiUrl = $"instances/{instanceIdentifier}/data/{dataId}";
-
-        JwtToken token = await _authenticationTokenResolver.GetAccessToken(
-            authenticationMethod ?? _defaultAuthenticationMethod,
-            cancellationToken: cts.Token
-        );
-
-        var serializedBytes = _modelSerializationService.SerializeToXml(dataToSerialize);
-        var contentType = "application/xml";
-
-        StreamContent streamContent = new(new MemoryAsStream(serializedBytes));
-        streamContent.Headers.ContentType = MediaTypeHeaderValue.Parse(contentType);
-
-        using HttpResponseMessage response = await _client.PutAsync(
-            token,
-            apiUrl,
-            streamContent,
-            cancellationToken: cts.Token
-        );
-
-        if (response.IsSuccessStatusCode)
-        {
-            string instanceData = await response.Content.ReadAsStringAsync(cts.Token);
-            // ! TODO: this null-forgiving operator should be fixed/removed for the next major release
-            DataElement dataElement = JsonConvert.DeserializeObject<DataElement>(instanceData)!;
-            return dataElement;
-        }
-
-        throw await PlatformHttpException.Create(response, cts.Token);
     }
 
     /// <inheritdoc />
@@ -280,57 +188,6 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
         {
             throw await PlatformHttpException.Create(response, cts.Token);
         }
-    }
-
-    /// <inheritdoc />
-    [Obsolete("Use the overload with Instance parameter instead")]
-    public async Task<object> GetFormData(
-        Guid instanceGuid,
-        Type type,
-        string org,
-        string app,
-        int instanceOwnerPartyId,
-        Guid dataId,
-        StorageAuthenticationMethod? authenticationMethod = null,
-        CancellationToken cancellationToken = default
-    )
-    {
-        using var cts = cancellationToken.WithTimeout(_httpOperationTimeout);
-        using var activity = _telemetry?.StartGetFormDataActivity(instanceGuid, instanceOwnerPartyId);
-        string instanceIdentifier = $"{instanceOwnerPartyId}/{instanceGuid}";
-        string apiUrl = $"instances/{instanceIdentifier}/data/{dataId}";
-
-        JwtToken token = await _authenticationTokenResolver.GetAccessToken(
-            authenticationMethod ?? _defaultAuthenticationMethod,
-            cancellationToken: cts.Token
-        );
-
-        var classRef = type.FullName;
-        var appMetadata = _appMetadata.ApplicationMetadata;
-        if (TypeAllowsJson(classRef, appMetadata))
-        {
-            throw new InvalidOperationException(
-                $"The data type {classRef} is configured to use JSON serialization and must use GetFormData with dataElement argument instead"
-            );
-        }
-
-        using HttpResponseMessage response = await _client.GetAsync(token, apiUrl, cancellationToken: cts.Token);
-        if (response.IsSuccessStatusCode)
-        {
-            var bytes = await response.Content.ReadAsByteArrayAsync(cts.Token);
-
-            try
-            {
-                return _modelSerializationService.DeserializeXml(bytes, type);
-            }
-            catch (Exception e)
-            {
-                _logger.LogError(e, "Error deserializing form data");
-                throw new ServiceException(HttpStatusCode.Conflict, "Error deserializing form data", e);
-            }
-        }
-
-        throw await PlatformHttpException.Create(response, cts.Token);
     }
 
     /// <inheritdoc />
@@ -460,8 +317,6 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
             return attachmentList;
         }
 
-        _logger.Log(LogLevel.Error, "Unable to fetch attachment list {StatusCode}", response.StatusCode);
-
         throw await PlatformHttpException.Create(response, cts.Token);
     }
 
@@ -555,13 +410,47 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
             return new DeleteDataWithStorageMetadata(true, StorageResponseMetadata.ReadVersionMetadata(response));
         }
 
-        _logger.LogError(
-            $"Deleting data element {dataGuid} for instance {instanceIdentifier} failed with status code {response.StatusCode}"
-        );
         throw await PlatformHttpException.Create(response, cts.Token);
     }
 
     async Task<InstanceMutationWithStorageMetadata> IInstanceMutationClient.CommitInstanceMutationWithStorageMetadata(
+        int instanceOwnerPartyId,
+        Guid instanceGuid,
+        StorageInstanceMutationRequest mutation,
+        IReadOnlyDictionary<string, StorageInstanceMutationContent> contentParts,
+        StorageAuthenticationMethod? authenticationMethod,
+        StorageWritePreconditions? preconditions,
+        CancellationToken cancellationToken
+    ) =>
+        await PostInstanceMutation(
+            instanceOwnerPartyId,
+            instanceGuid,
+            mutation,
+            contentParts,
+            authenticationMethod,
+            preconditions,
+            cancellationToken
+        ) ?? throw new JsonException("Storage answered an instance mutation with no content");
+
+    // Storage reads a mutation with no operations under an idempotency key as a lookup.
+    Task<InstanceMutationWithStorageMetadata?> IInstanceMutationClient.LookUpCommittedInstanceMutation(
+        int instanceOwnerPartyId,
+        Guid instanceGuid,
+        StorageAuthenticationMethod authenticationMethod,
+        StorageWritePreconditions preconditions,
+        CancellationToken cancellationToken
+    ) =>
+        PostInstanceMutation(
+            instanceOwnerPartyId,
+            instanceGuid,
+            new StorageInstanceMutationRequest(),
+            new Dictionary<string, StorageInstanceMutationContent>(),
+            authenticationMethod,
+            preconditions,
+            cancellationToken
+        );
+
+    private async Task<InstanceMutationWithStorageMetadata?> PostInstanceMutation(
         int instanceOwnerPartyId,
         Guid instanceGuid,
         StorageInstanceMutationRequest mutation,
@@ -581,7 +470,7 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
         );
 
         using HttpContent content = CreateInstanceMutationContent(mutation, contentParts);
-        HttpResponseMessage response = await SendStorageRequest(
+        using HttpResponseMessage response = await SendStorageRequest(
             HttpMethod.Post,
             token,
             apiUrl,
@@ -589,6 +478,11 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
             preconditions,
             cts.Token
         );
+
+        if (response.StatusCode == HttpStatusCode.NoContent)
+        {
+            return null;
+        }
 
         if (response.IsSuccessStatusCode)
         {
@@ -604,7 +498,8 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
                 instance,
                 StorageResponseMetadata.ReadVersionMetadata(response),
                 mutationResponse.CreatedDataElementIds,
-                mutationResponse.Replayed
+                mutationResponse.Replayed,
+                mutationResponse.CallerResult
             );
         }
 
@@ -646,53 +541,6 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
         }
 
         return multipart;
-    }
-
-    /// <inheritdoc />
-    [Obsolete("The overload that takes a HttpRequest is deprecated, use the overload that takes a Stream instead")]
-    public async Task<DataElement> InsertBinaryData(
-        string org,
-        string app,
-        int instanceOwnerPartyId,
-        Guid instanceGuid,
-        string dataType,
-        HttpRequest request,
-        StorageAuthenticationMethod? authenticationMethod = null,
-        CancellationToken cancellationToken = default
-    )
-    {
-        using var cts = cancellationToken.WithTimeout(_httpOperationTimeout);
-        using var activity = _telemetry?.StartInsertBinaryDataActivity(instanceGuid, instanceOwnerPartyId);
-        string instanceIdentifier = $"{instanceOwnerPartyId}/{instanceGuid}";
-        string apiUrl =
-            $"{_platformSettings.ApiStorageEndpoint}instances/{instanceIdentifier}/data?dataType={dataType}";
-
-        JwtToken token = await _authenticationTokenResolver.GetAccessToken(
-            authenticationMethod ?? _defaultAuthenticationMethod,
-            cancellationToken: cts.Token
-        );
-
-        StreamContent content = request.CreateContentStream();
-        using HttpResponseMessage response = await _client.PostAsync(
-            token,
-            apiUrl,
-            content,
-            cancellationToken: cts.Token
-        );
-
-        if (response.IsSuccessStatusCode)
-        {
-            string instancedata = await response.Content.ReadAsStringAsync(cts.Token);
-            // ! TODO: this null-forgiving operator should be fixed/removed for the next major release
-            DataElement dataElement = JsonConvert.DeserializeObject<DataElement>(instancedata)!;
-
-            return dataElement;
-        }
-
-        _logger.LogError(
-            $"Storing attachment for instance {instanceGuid} failed with status code {response.StatusCode}"
-        );
-        throw await PlatformHttpException.Create(response, cts.Token);
     }
 
     /// <inheritdoc />
@@ -777,12 +625,6 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
                 );
         }
 
-        _logger.LogError(
-            "Storing attachment for instance {InstanceId} failed with status code {StatusCode} - content {Content}",
-            instanceId,
-            response.StatusCode,
-            await response.Content.ReadAsStringAsync(cts.Token)
-        );
         throw await PlatformHttpException.Create(response, cts.Token);
     }
 
@@ -849,7 +691,7 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
             preconditions,
             cts.Token
         );
-        _logger.LogInformation("Update binary data result: {ResultCode}", response.StatusCode);
+        _logger.LogInformation("Update binary data result: {http.response.status_code}", (int)response.StatusCode);
         if (response.IsSuccessStatusCode)
         {
             string instancedata = await response.Content.ReadAsStringAsync(cts.Token);
@@ -939,18 +781,12 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
         );
 
         _logger.LogDebug(
-            "Locking data element {DataGuid} for instance {InstanceIdentifier} URL: {Url}",
+            "Locking data element {altinn.data.guid} of instance {altinn.instance.owner.party.id}/{altinn.instance.guid}",
             dataGuid,
-            instanceIdentifier,
-            apiUrl
+            instanceIdentifier.InstanceOwnerPartyId,
+            instanceIdentifier.InstanceGuid
         );
-        using HttpResponseMessage response = await _client.PutAsync(
-            token,
-            apiUrl,
-            content: null,
-            platformAccessToken: null,
-            cts.Token
-        );
+        using HttpResponseMessage response = await _client.PutAsync(token, apiUrl, content: null, cts.Token);
         if (response.IsSuccessStatusCode)
         {
             // ! TODO: this null-forgiving operator should be fixed/removed for the next major release
@@ -959,12 +795,6 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
             )!;
             return result;
         }
-        _logger.LogError(
-            "Locking data element {DataGuid} for instance {InstanceIdentifier} failed with status code {StatusCode}",
-            dataGuid,
-            instanceIdentifier,
-            response.StatusCode
-        );
         throw await PlatformHttpException.Create(response, cts.Token);
     }
 
@@ -986,10 +816,10 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
         );
 
         _logger.LogDebug(
-            "Unlocking data element {DataGuid} for instance {InstanceIdentifier} URL: {Url}",
+            "Unlocking data element {altinn.data.guid} of instance {altinn.instance.owner.party.id}/{altinn.instance.guid}",
             dataGuid,
-            instanceIdentifier,
-            apiUrl
+            instanceIdentifier.InstanceOwnerPartyId,
+            instanceIdentifier.InstanceGuid
         );
         using HttpResponseMessage response = await _client.DeleteAsync(token, apiUrl, cancellationToken: cts.Token);
         if (response.IsSuccessStatusCode)
@@ -1000,12 +830,6 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
             )!;
             return result;
         }
-        _logger.LogError(
-            "Unlocking data element {DataGuid} for instance {InstanceIdentifier} failed with status code {StatusCode}",
-            dataGuid,
-            instanceIdentifier,
-            response.StatusCode
-        );
         throw await PlatformHttpException.Create(response, cts.Token);
     }
 

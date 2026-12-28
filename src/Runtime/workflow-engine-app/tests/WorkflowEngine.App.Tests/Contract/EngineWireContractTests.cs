@@ -44,10 +44,10 @@ public class EngineWireContractTests
             typeof(WorkflowStatusResponse),
             typeof(StepStatusResponse),
             typeof(PaginatedResponse<WorkflowStatusResponse>),
+            typeof(WorkflowCollectionListResponse),
             typeof(WorkflowCollectionDetailResponse),
             typeof(CancelWorkflowResponse),
             typeof(ResumeWorkflowResponse),
-            typeof(AbandonWorkflowResponse),
             typeof(NudgeWorkflowResponse),
             typeof(NamespaceThrottleResponse),
             // Mailbox mint/read/close — one response shape for all three

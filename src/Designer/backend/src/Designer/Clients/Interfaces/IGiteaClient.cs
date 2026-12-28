@@ -1,5 +1,7 @@
 #nullable disable
 using System.Collections.Generic;
+using System.IO;
+using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Studio.Designer.Models;
@@ -85,7 +87,8 @@ public interface IGiteaClient
     /// <param name="org">Unique identifier of the organization responsible for the app.</param>
     /// <param name="repository">The name of repository</param>
     /// <param name="branch">Name of branch</param>
-    /// <returns>The branch info</returns>
+    /// <returns>The branch info, or null if the branch does not exist in Gitea.</returns>
+    /// <exception cref="System.Net.Http.HttpRequestException">Gitea returned an error other than not found.</exception>
     Task<Branch> GetBranch(string org, string repository, string branch);
 
     /// <summary>
@@ -122,19 +125,50 @@ public interface IGiteaClient
     );
 
     /// <summary>
-    /// Takes in a ServiceResource-object and uses it to create a ListviewServiceResource-object that contains some additional fields not stored in the resourceregistry
+    /// Opens the archive of a repository at a commit, as gzipped tar, to be read as Gitea sends it. The caller disposes
+    /// the stream.
     /// </summary>
-    /// <param name="org">The org</param>
-    /// <param name="repo">The repository</param>
-    /// <param name="serviceResource">The ServiceResource that is to be converted into a ListviewServiceResource</param>
-    /// <param name="cancellationToken">Cancellation token</param>
-    /// <returns>Returns the ListviewServiceResource based on the information from input and additional fields</returns>
-    Task<ListviewServiceResource> MapServiceResourceToListViewResource(
+    /// <param name="org">The repository's owner.</param>
+    /// <param name="repository">The repository.</param>
+    /// <param name="commit">The commit's SHA.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <exception cref="HttpRequestException">Gitea did not send the archive.</exception>
+    Task<Stream> GetArchiveAsync(
         string org,
-        string repo,
-        ServiceResource serviceResource,
-        CancellationToken cancellationToken
+        string repository,
+        string commit,
+        CancellationToken cancellationToken = default
     );
+
+    /// <summary>
+    /// Replaces the content of an existing file by committing to the given branch.
+    /// </summary>
+    /// <param name="org">Unique identifier of the organization responsible for the app.</param>
+    /// <param name="app">The name of repository</param>
+    /// <param name="filePath">Path to the file</param>
+    /// <param name="content">The new content of the file</param>
+    /// <param name="sha">The blob sha of the file being replaced, which Gitea uses to reject concurrent changes</param>
+    /// <param name="branch">The branch to commit to</param>
+    /// <param name="message">The commit message</param>
+    /// <param name="cancellationToken">The cancellation token</param>
+    /// <returns>The sha of the created commit</returns>
+    Task<string> UpdateFileAsync(
+        string org,
+        string app,
+        string filePath,
+        string content,
+        string sha,
+        string branch,
+        string message,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>
+    /// Gets the full name of a Gitea user, cached in memory.
+    /// </summary>
+    /// <param name="username">The username</param>
+    /// <returns>The full name, or the username when the user has no full name</returns>
+    Task<string> GetUserFullName(string username);
 
     /// <summary>
     /// Gets a list of files in a folder from a folder path. Note that the file content is not returned, only metadata.

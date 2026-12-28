@@ -25,7 +25,6 @@ public class ExpressionsExclusiveGatewayTests
     private readonly Mock<IAppMetadata> _appMetadata = new(MockBehavior.Strict);
     private readonly Mock<IDataClientWithStorageMetadata> _dataClient = new(MockBehavior.Strict);
     private readonly Mock<IInstanceMutationClient> _mutationClient;
-    private readonly Mock<IInstanceClientWithStorageMetadata> _instanceClient = new(MockBehavior.Strict);
 
     private const string Org = "ttd";
     private const string App = "test";
@@ -171,13 +170,13 @@ public class ExpressionsExclusiveGatewayTests
             new()
             {
                 Id = "not-found",
-                TaskId = TaskId,
+                TaskIds = [TaskId],
                 AppLogic = new() { ClassRef = "Altinn.App.Core.Tests.Internal.Process.TestData.NotFound" },
             },
             new()
             {
                 Id = DefaultDataTypeName,
-                TaskId = TaskId,
+                TaskIds = [TaskId],
                 AppLogic = new() { ClassRef = _classRef },
             },
         };
@@ -320,7 +319,6 @@ public class ExpressionsExclusiveGatewayTests
             storageVersionMetadata: StorageVersionMetadata.Empty,
             dataClient: _dataClient.Object,
             mutationClient: _mutationClient.Object,
-            instanceClient: _instanceClient.Object,
             appMetadata: appMetadata,
             translationService: null!,
             modelSerializationService: modelSerializationService,

@@ -844,7 +844,7 @@ public class FiksArkivConfigResolverTest
         // Assert
         Assert.Null(result);
         loggerMock.Verify(
-            TestHelpers.MatchLogEntry(LogLevel.Error, "Could not retrieve party information", loggerMock.Object),
+            TestHelpers.MatchLogEntry(LogLevel.Warning, "Could not retrieve party information", loggerMock.Object),
             Times.Once
         );
     }

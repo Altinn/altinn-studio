@@ -41,6 +41,13 @@ export const useCreateAppFormValidation = (): UseCreateAppFormValidation => {
       };
     }
 
+    if (repoName.includes('--')) {
+      return {
+        errorMessage: t('dashboard.service_name_has_double_hyphen'),
+        isValid: false,
+      };
+    }
+
     if (!isRepoNameValid(repoName)) {
       return {
         errorMessage: t('dashboard.service_name_has_illegal_characters'),

@@ -1,0 +1,4 @@
+# Values from an older chart's values.yaml. The deploy overrides the image, the Service and the IngressRoute.
+org: ttd
+app: legacy-values
+environments: [production]

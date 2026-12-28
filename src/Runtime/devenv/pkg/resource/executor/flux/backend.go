@@ -46,7 +46,7 @@ type kubernetesOperations interface {
 }
 
 type fluxOperations interface {
-	Install(ctx context.Context, components []string, installOpts flux.InstallOptions) error
+	Install(ctx context.Context, version string, components []string, installOpts flux.InstallOptions) error
 }
 
 // New creates a Flux resource backend.
@@ -140,7 +140,7 @@ func (b *Backend) applyFluxInstallation(ctx context.Context, installation *resou
 	if len(components) == 0 {
 		components = []string{"source-controller", "helm-controller", "kustomize-controller"}
 	}
-	if err := clients.flux.Install(ctx, components, flux.LocalInstallOptions()); err != nil {
+	if err := clients.flux.Install(ctx, installation.Version, components, flux.LocalInstallOptions()); err != nil {
 		return fmt.Errorf("install flux controllers: %w", err)
 	}
 	for _, component := range components {

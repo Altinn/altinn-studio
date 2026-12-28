@@ -7,6 +7,7 @@ internal static class ServiceCollectionExtensions
         services.AddSingleton<AppUpgradeService>();
         services.AddSingleton<RegisterApp>();
         services.AddSingleton<UnregisterApp>();
+        services.AddSingleton<LocalRunAcceptance>();
         return services;
     }
 }

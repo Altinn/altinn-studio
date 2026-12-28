@@ -6,11 +6,14 @@ on:
     paths:
       - 'src/common/dotnet/**'
       - 'src/common/expression-tests/**'
+      # RuntimeContractGenerator reads the app contract.
+      - 'src/common/app-contract/**'
       - 'src/App/backend/**'
       - 'src/App/PackageVersioning.props'
       - 'src/Runtime/common/dotnet/**'
       - 'src/Runtime/localtest/**'
       - 'src/Runtime/workflow-engine-app/tests/WorkflowEngine.App.Tests/Contract/**'
+      - 'src/Designer/frontend/admin/features/apps/utils/appWorkflowLabels.json'
       - '.github/workflows/app-backend-tests.yml'
       - '!**/AGENTS.md'
       - '!**/README.md'

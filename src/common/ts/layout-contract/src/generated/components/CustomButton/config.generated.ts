@@ -1,5 +1,6 @@
-import { ComponentBase, PageValidation } from '@app/layout-contract/generated/common.generated';
-import { CompCategory, ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
+import { ComponentBase, PageValidation } from '../../common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { CompCategory } from '../../../types';
 
 export type ButtonColor = 'first' | 'second' | 'success' | 'danger';
 
@@ -86,4 +87,4 @@ export type TypeConfig = {
   summaryOverridesWithRef: undefined;
 };
 
-// Source hash: 413294d28ab8ba2e567a02b51a6b44ef38c7cb86d0533284420c169421f00d50
+// Source hash: 5b33dbbf974878e40772bba28f93a68d7e848bf2c8e4d3b61a6bfaca10b97e61

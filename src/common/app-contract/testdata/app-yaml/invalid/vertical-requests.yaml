@@ -1,0 +1,13 @@
+# expect: /spec/scaling/vertical/fixed/requests 10:9-10:17 UnknownField name=requests known=cpu,memory
+# expect: /spec/scaling/vertical/fixed 10:9-13:22 NoneSet fields=cpu,memory
+# expect: /spec/scaling/vertical/fixed/limits 12:9-12:15 UnknownField name=limits known=cpu,memory
+apiVersion: altinn.studio/v1
+kind: App
+spec:
+  scaling:
+    vertical:
+      fixed:
+        requests:
+          cpu: 250m
+        limits:
+          memory: 1Gi

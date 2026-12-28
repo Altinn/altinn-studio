@@ -1,0 +1,11 @@
+# expect: / 9:6-9:6 NotYaml reason=Indentation
+apiVersion: altinn.studio/v1
+kind: App
+spec:
+  scaling:
+    horizontal:
+      fixed:
+        replicas: 2
+     vertical:
+      fixed:
+        cpu: 250m

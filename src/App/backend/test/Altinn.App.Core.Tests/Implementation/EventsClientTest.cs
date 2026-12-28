@@ -8,7 +8,6 @@ using Altinn.App.Core.Infrastructure.Clients.Events;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Auth;
 using Altinn.App.Core.Models;
-using Altinn.Common.AccessTokenClient.Services;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -21,20 +20,18 @@ public class EventsClientTest
 {
     private readonly Mock<HttpMessageHandler> handlerMock;
     private readonly Mock<IAuthenticationTokenResolver> authenticationTokenResolverMock;
-    private readonly Mock<IAccessTokenGenerator> accessTokenGeneratorMock;
     private readonly Mock<IAppMetadata> _appMetadataMock;
-    private readonly IOptions<PlatformSettings> platformSettingsOptions;
+    private readonly IOptionsMonitor<PlatformSettings> platformSettingsOptions;
     private readonly IOptions<GeneralSettings> generalSettingsOptions;
 
     public EventsClientTest()
     {
-        platformSettingsOptions = Microsoft.Extensions.Options.Options.Create<PlatformSettings>(new());
+        platformSettingsOptions = new TestOptionsMonitor<PlatformSettings>(new());
         generalSettingsOptions = Microsoft.Extensions.Options.Options.Create<GeneralSettings>(
             new() { ExternalAppBaseUrl = "https://{org}.apps.{hostName}/{org}/{app}/" }
         );
         handlerMock = new Mock<HttpMessageHandler>(MockBehavior.Strict);
         authenticationTokenResolverMock = new Mock<IAuthenticationTokenResolver>();
-        accessTokenGeneratorMock = new Mock<IAccessTokenGenerator>();
         _appMetadataMock = new Mock<IAppMetadata>();
     }
 
@@ -44,7 +41,6 @@ public class EventsClientTest
         services.AddSingleton(platformSettingsOptions);
         services.AddSingleton(generalSettingsOptions);
         services.AddSingleton(authenticationTokenResolverMock.Object);
-        services.AddSingleton(accessTokenGeneratorMock.Object);
         services.AddSingleton(_appMetadataMock.Object);
         if (telemetry != null)
             services.AddSingleton(telemetry);
@@ -275,8 +271,7 @@ public class EventsClientTest
 
     private void InitializeMocks(HttpResponseMessage httpResponseMessage, Action<HttpRequestMessage> callback)
     {
-        platformSettingsOptions.Value.ApiEventsEndpoint = "http://localhost:5101/events/api/v1/";
-        platformSettingsOptions.Value.SubscriptionKey = "key";
+        platformSettingsOptions.CurrentValue.ApiEventsEndpoint = "http://localhost:5101/events/api/v1/";
 
         generalSettingsOptions.Value.HostName = "at22.altinn.cloud";
 
@@ -286,10 +281,6 @@ public class EventsClientTest
         authenticationTokenResolverMock
             .Setup(a => a.GetAccessToken(It.IsAny<AuthenticationMethod>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(JwtToken.Parse(validJwtToken));
-
-        accessTokenGeneratorMock
-            .Setup(at => at.GenerateAccessToken(It.IsAny<string>(), It.IsAny<string>()))
-            .Returns("dummy access token");
 
         ApplicationMetadata app = new ApplicationMetadata("ttd/best-app") { Id = "ttd/best-app", Org = "ttd" };
         _appMetadataMock.Setup(ar => ar.ApplicationMetadata).Returns(app);
@@ -301,7 +292,14 @@ public class EventsClientTest
                 ItExpr.IsAny<HttpRequestMessage>(),
                 ItExpr.IsAny<CancellationToken>()
             )
-            .Callback<HttpRequestMessage, CancellationToken>((request, _) => callback(request))
+            .Callback<HttpRequestMessage, CancellationToken>(
+                (request, _) =>
+                {
+                    // The platform proxy adds the app's platform access token.
+                    Assert.False(request.Headers.Contains("PlatformAccessToken"));
+                    callback(request);
+                }
+            )
             .ReturnsAsync(httpResponseMessage)
             .Verifiable();
     }

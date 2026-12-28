@@ -8,9 +8,9 @@ import {
   TRBFormComp,
   TRBLabel,
   TRBSummarizable,
-} from '@app/layout-contract/generated/common.generated';
-import { ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
-import { IDataModelBindingsOptionsSimple } from '@app/layout-contract/generated/serialized-common.generated';
+} from '../../common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { IDataModelBindingsOptionsSimple } from '../../serialized-common.generated';
 
 export interface IDataModelBindingsForGroupCheckbox extends IDataModelBindingsOptionsSimple {
   group?: IRawDataModelBinding;
@@ -35,4 +35,4 @@ export type CompCheckboxesSerialized = {
   ISelectionComponentFull &
   LabeledComponentProps;
 
-// Source hash: e6023753519cc87cc5ca244e11509be56a47ef2804cd242e80b2f74199a7fbb4
+// Source hash: cc372628f5ae1256d4ff2440d26d193ea6cbf14662cb454589a5b6d842f78fed

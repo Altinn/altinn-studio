@@ -161,8 +161,7 @@ internal sealed class SigningReceiptService(
         {
             _logger.LogWarning(
                 e,
-                "Unable to fetch custom message correspondence message content, falling back to default values: {Exception}",
-                e.Message
+                "Unable to fetch custom message correspondence message content, falling back to default values"
             );
         }
 

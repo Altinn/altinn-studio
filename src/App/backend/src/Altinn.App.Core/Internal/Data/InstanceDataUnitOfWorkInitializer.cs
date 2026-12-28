@@ -2,7 +2,6 @@ using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Helpers.Serialization;
 using Altinn.App.Core.Internal.App;
-using Altinn.App.Core.Internal.Instances;
 using Altinn.App.Core.Internal.Storage;
 using Altinn.App.Core.Internal.Texts;
 using Altinn.Platform.Storage.Interface.Models;
@@ -17,7 +16,6 @@ internal class InstanceDataUnitOfWorkInitializer
 {
     private readonly IDataClientWithStorageMetadata _dataClient;
     private readonly IInstanceMutationClient _mutationClient;
-    private readonly IInstanceClientWithStorageMetadata _instanceClient;
     private readonly ITranslationService _translationService;
     private readonly ModelSerializationService _modelSerializationService;
     private readonly IAppResources _appResources;
@@ -31,7 +29,6 @@ internal class InstanceDataUnitOfWorkInitializer
     public InstanceDataUnitOfWorkInitializer(
         IDataClientWithStorageMetadata dataClient,
         IInstanceMutationClient mutationClient,
-        IInstanceClientWithStorageMetadata instanceClient,
         IAppMetadata applicationMetadata,
         ITranslationService translationService,
         ModelSerializationService modelSerializationService,
@@ -42,7 +39,6 @@ internal class InstanceDataUnitOfWorkInitializer
     {
         _dataClient = dataClient;
         _mutationClient = mutationClient;
-        _instanceClient = instanceClient;
         _translationService = translationService;
         _modelSerializationService = modelSerializationService;
         _appResources = appResources;
@@ -55,12 +51,41 @@ internal class InstanceDataUnitOfWorkInitializer
     /// Initializes an <see cref="InstanceDataUnitOfWork"/> with all the services it needs.
     /// This is marked as internal so that this class can only be used internally. Even if it is public for usage (as a DI service) in public classes.
     /// </summary>
-    internal async Task<InstanceDataUnitOfWork> Init(
+    internal Task<InstanceDataUnitOfWork> Init(
         Instance instance,
         StorageVersionMetadata versions,
         string? taskId,
         string? language,
         StorageAuthenticationMethod? authenticationMethodForAllDataTypes = null
+    ) => Init(instance, versions, taskId, language, authenticationMethodForAllDataTypes, isWorkflowCallback: false);
+
+    /// <summary>
+    /// Initializes the <see cref="InstanceDataUnitOfWork"/> of a workflow callback from the instance that its callback
+    /// state carries. It reads and writes as the service owner, and holds a data model it reads from Storage as the app
+    /// serializes it.
+    /// </summary>
+    internal Task<InstanceDataUnitOfWork> InitForWorkflowCallback(
+        Instance instance,
+        StorageVersionMetadata versions,
+        string? taskId,
+        string? language
+    ) =>
+        Init(
+            instance,
+            versions,
+            taskId,
+            language,
+            StorageAuthenticationMethod.ServiceOwner(),
+            isWorkflowCallback: true
+        );
+
+    private async Task<InstanceDataUnitOfWork> Init(
+        Instance instance,
+        StorageVersionMetadata versions,
+        string? taskId,
+        string? language,
+        StorageAuthenticationMethod? authenticationMethodForAllDataTypes,
+        bool isWorkflowCallback
     )
     {
         var applicationMetadata = _applicationMetadata.ApplicationMetadata;
@@ -69,7 +94,6 @@ internal class InstanceDataUnitOfWorkInitializer
             versions,
             _dataClient,
             _mutationClient,
-            _instanceClient,
             applicationMetadata,
             _translationService,
             _modelSerializationService,
@@ -77,7 +101,8 @@ internal class InstanceDataUnitOfWorkInitializer
             _frontEndSettings,
             taskId,
             language,
-            _telemetry
+            _telemetry,
+            isWorkflowCallback
         );
 
         if (authenticationMethodForAllDataTypes is not null)

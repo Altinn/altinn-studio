@@ -39,6 +39,11 @@ public class ProcessChangeResult
     /// </summary>
     public ProcessErrorType? ErrorType { get; init; }
 
+    // ProcessController.GetResultForError returns 500 for every error type it doesn't map to a 4xx.
+    internal bool IsServerError =>
+        !Success
+        && ErrorType is not (ProcessErrorType.Conflict or ProcessErrorType.Unauthorized or ProcessErrorType.BadRequest);
+
     /// <summary>
     /// Gets or sets the process state change if the process change was successful
     /// </summary>
@@ -47,17 +52,17 @@ public class ProcessChangeResult
     /// <summary>
     /// Structured workflow failure details when the async workflow execution failed.
     /// </summary>
-    public WorkflowFailure? WorkflowFailure { get; init; }
+    internal WorkflowFailure? WorkflowFailure { get; init; }
 
     /// <summary>
     /// Frontend-oriented status for the current task when a normal process-next call is blocked.
     /// </summary>
-    public ProcessNextState? ProcessNextState { get; init; }
+    internal ProcessNextState? ProcessNextState { get; init; }
 
     /// <summary>
     /// The persisted process state when a workflow failure happened after the process state was committed.
     /// </summary>
-    public ProcessState? ProcessStateOnFailure { get; init; }
+    internal ProcessState? ProcessStateOnFailure { get; init; }
 
     /// <summary>
     /// Initializes a new <see cref="ProcessChangeResult"/> instance.
@@ -75,14 +80,15 @@ public class ProcessChangeResult
     internal StorageVersionMetadata MutatedInstanceVersions { get; init; } = StorageVersionMetadata.Empty;
 
     /// <summary>
+    /// The process moved on, but the workflow chain the change started is parked: a service task deferred, or a
+    /// mailbox step waits for its message. The chain goes on without this request.
+    /// </summary>
+    internal bool WorkflowParked { get; init; }
+
+    /// <summary>
     /// The exact non-idle process status that blocked this user-facing request, if applicable.
     /// </summary>
     internal ProcessStatus? BlockingProcessStatus { get; init; }
-
-    /// <summary>
-    /// Indicates that CompleteProcess's legacy task-type authorization failed and must retain its bare 403 response.
-    /// </summary>
-    internal bool CompleteProcessAuthorizationFailed { get; init; }
 
     /// <summary>
     /// Initializes a new <see cref="ProcessChangeResult"/> instance with a mutated instance.
@@ -123,7 +129,7 @@ public enum ProcessErrorType
 /// <summary>
 /// Minimal state information for clients when a task cannot continue with a normal process-next.
 /// </summary>
-public enum ProcessNextState
+internal enum ProcessNextState
 {
     /// <summary>
     /// A workflow for the current task is still running or waiting for automatic retry.
@@ -134,12 +140,24 @@ public enum ProcessNextState
     /// The workflow for the current task failed and must be resumed before continuing.
     /// </summary>
     ResumeRequired,
+
+    /// <summary>
+    /// The instance changed after the request read it, so the process did not move on.
+    /// Refresh the instance and try again.
+    /// </summary>
+    InstanceChanged,
+
+    /// <summary>
+    /// Another call on the same instance version had already submitted a different transition, so this call did
+    /// nothing. Refresh the instance and try again.
+    /// </summary>
+    ConcurrentTransition,
 }
 
 /// <summary>
 /// Structured information about a workflow failure while moving process to the next task.
 /// </summary>
-public sealed class WorkflowFailure
+internal sealed record WorkflowFailure
 {
     /// <summary>
     /// The failure classification.
@@ -233,20 +251,13 @@ public enum WorkflowFailureKind
     /// Polling timed out before the workflow dependency graph reached a terminal state.
     /// </summary>
     Timeout,
-
-    /// <summary>
-    /// The first workflow step could not acquire process ownership because the captured
-    /// instance version or process status was no longer current. The workflow was written off
-    /// without side effects, so the caller should refresh the instance and retry the action.
-    /// </summary>
-    AcquireConflict,
 }
 
 /// <summary>
 /// Why the workflow engine did not accept a submitted workflow.
 /// </summary>
 [JsonConverter(typeof(JsonCamelCaseEnumConverter))]
-public enum WorkflowSubmissionFailureKind
+internal enum WorkflowSubmissionFailureKind
 {
     /// <summary>
     /// The workflow engine explicitly rejected the submission.
@@ -262,7 +273,7 @@ public enum WorkflowSubmissionFailureKind
 /// <summary>
 /// The latest error captured for a workflow failure.
 /// </summary>
-public sealed class WorkflowFailureError
+internal sealed class WorkflowFailureError
 {
     /// <summary>
     /// When the error happened.

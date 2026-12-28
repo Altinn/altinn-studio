@@ -1,7 +1,6 @@
-import { ParagraphText } from '@app/form-component/app-components';
-import { useTranslation } from '@app/form-component/LanguageTranslatorProvider';
-import { HelpTextContainer } from '@app/form-component/layout-components/common/HelpTextContainer';
-
+import { ParagraphText } from '../../app-components';
+import { useTranslation } from '../../LanguageTranslatorProvider';
+import { HelpTextContainer } from '../common/HelpTextContainer';
 import classes from './Paragraph.module.css';
 
 export interface ParagraphProps {
@@ -15,7 +14,7 @@ export function Paragraph({ id, title, help }: ParagraphProps) {
 
   return (
     <div className={classes.paragraphWrapper}>
-      <div id={id} data-testid={`paragraph-component-${id}`}>
+      <div id={id} data-testid={`paragraph-component-${id}`} className={classes.paragraphText}>
         <ParagraphText>{lang(title)}</ParagraphText>
       </div>
       {help && <HelpTextContainer id={id} title={title} helpText={lang(help)} />}

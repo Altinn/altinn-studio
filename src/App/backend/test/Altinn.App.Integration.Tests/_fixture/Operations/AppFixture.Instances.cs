@@ -286,6 +286,29 @@ public partial class AppFixture : IAsyncDisposable
             return new ApiResponse(_fixture, response);
         }
 
+        public async Task<ApiResponse> GetPdfPreview(
+            string token,
+            ReadApiResponse<Instance> instanceData,
+            string? taskId = null
+        )
+        {
+            var client = _fixture.GetAppClient();
+            if (instanceData.Data.Model is null)
+                throw new InvalidOperationException(CreateNullInstanceMessage(instanceData));
+            var instance = instanceData.Data.Model;
+            var instanceOwnerPartyId = int.Parse(instance.InstanceOwner.PartyId);
+            var instanceGuid = Guid.Parse(instance.Id.Split('/')[1]);
+            var endpoint = $"{_fixture.AppPath}/instances/{instanceOwnerPartyId}/{instanceGuid}/pdf/preview";
+            if (taskId is not null)
+                endpoint += $"?taskId={taskId}";
+
+            using var request = new HttpRequestMessage(HttpMethod.Get, endpoint);
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+            var response = await client.SendAsync(request);
+            return new ApiResponse(_fixture, response);
+        }
+
         public async Task<ApiResponse> GetProcess(string token, ReadApiResponse<Instance> instanceData)
         {
             var client = _fixture.GetAppClient();

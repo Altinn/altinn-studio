@@ -7,8 +7,9 @@ import {
   TRBFormComp,
   TRBLabel,
   TRBSummarizable,
-} from '@app/layout-contract/generated/common.generated';
-import { CompCategory, ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
+} from '../../common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { CompCategory } from '../../../types';
 
 export interface CompTimePickerExternal
   extends ComponentBase, FormComponentProps, LabeledComponentProps {
@@ -26,9 +27,13 @@ export interface CompTimePickerExternal
   maxTime?: ExprValToActualOrExpr<ExprVal.String> | string;
 }
 
+export interface TimePickerSummaryOverrides extends ISummaryOverridesCommon {
+  showNextButton?: boolean;
+}
+
 export type TimePickerSummaryOverridesWithRef =
-  | ({ componentId: string } & ISummaryOverridesCommon)
-  | ({ componentType: 'TimePicker' } & ISummaryOverridesCommon);
+  | ({ componentId: string } & TimePickerSummaryOverrides)
+  | ({ componentType: 'TimePicker' } & TimePickerSummaryOverrides);
 
 export const componentConfig = {
   category: CompCategory.Form,
@@ -54,8 +59,8 @@ export type TypeConfig = {
   category: typeof componentConfig.category;
   availability: typeof componentConfig.availability;
   layout: CompTimePickerExternal;
-  summaryOverrides: ISummaryOverridesCommon;
+  summaryOverrides: TimePickerSummaryOverrides;
   summaryOverridesWithRef: TimePickerSummaryOverridesWithRef;
 };
 
-// Source hash: 71c5d1e68bde42d62ed4c0955a3bbfdab210218a184b5f2b118d5a07810f0783
+// Source hash: 614a141aecccec5d800a8b81b111206e3cbef13fdc5479ac6db8749b57f22909

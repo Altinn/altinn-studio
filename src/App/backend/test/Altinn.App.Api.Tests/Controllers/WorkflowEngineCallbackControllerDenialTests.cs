@@ -11,7 +11,6 @@ using Altinn.App.Core.Internal.WorkflowEngine.Commands;
 using Altinn.App.Core.Internal.WorkflowEngine.Models;
 using Altinn.App.Core.Internal.WorkflowEngine.Models.AppCommand;
 using Altinn.Platform.Storage.Interface.Models;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit.Abstractions;
 
@@ -21,31 +20,28 @@ namespace Altinn.App.Api.Tests.Controllers;
 /// Covers the one branch that turns a bare platform 403 into an explanation: a command that fails
 /// because Altinn Authorization refused the app while it acted as the service owner.
 /// </summary>
-public class WorkflowEngineCallbackControllerDenialTests : ApiTestBase, IClassFixture<WebApplicationFactory<Program>>
+public class WorkflowEngineCallbackControllerDenialTests : ApiTestBase
 {
     private const string Org = "tdd";
     private const string App = "contributer-restriction";
     private const int InstanceOwnerPartyId = 500600;
 
-    public WorkflowEngineCallbackControllerDenialTests(
-        WebApplicationFactory<Program> factory,
-        ITestOutputHelper outputHelper
-    )
-        : base(factory, outputHelper) { }
+    public WorkflowEngineCallbackControllerDenialTests(ITestOutputHelper outputHelper)
+        : base(outputHelper) { }
 
     /// <summary>
     /// Stands in for any command whose platform call is refused. The status code is all the app has to
     /// go on, which is why the diagnosis is broad and its message states its own precondition.
     /// </summary>
-    private sealed class ForbiddenCommand : IWorkflowEngineCommand
+    private sealed class ForbiddenCommand : IUnitOfWorkCommand
     {
         internal const string Key = "test-forbidden-command";
 
         public string GetKey() => Key;
 
-        public Task<ProcessEngineCommandResult> Execute(ProcessEngineCommandContext context) =>
-            Task.FromResult<ProcessEngineCommandResult>(
-                FailedProcessEngineCommandResult.Retryable(
+        public Task<WorkflowEngineCommandResult> Execute(UnitOfWorkCommandContext context) =>
+            Task.FromResult<WorkflowEngineCommandResult>(
+                FailedWorkflowEngineCommandResult.Retryable(
                     new PlatformHttpException(HttpStatusCode.Forbidden, "Storage refused the request")
                 )
             );
@@ -82,7 +78,6 @@ public class WorkflowEngineCallbackControllerDenialTests : ApiTestBase, IClassFi
         var payload = new AppCallbackPayload
         {
             CommandKey = ForbiddenCommand.Key,
-            Actor = new Actor { Language = "nb" },
             ExecutionReferenceTime = DateTimeOffset.UnixEpoch,
             WorkflowId = Guid.NewGuid(),
             StepId = Guid.NewGuid(),
@@ -114,7 +109,7 @@ public class WorkflowEngineCallbackControllerDenialTests : ApiTestBase, IClassFi
 
         var snapshot = await GetTelemetrySnapshot(numberOfActivities: 1, numberOfMetrics: 0);
         Assert.NotNull(snapshot.Activities);
-        var callback = Assert.Single(snapshot.Activities, a => a.Name.EndsWith(".Callback", StringComparison.Ordinal));
+        var callback = Assert.Single(snapshot.Activities, a => a.Name == "process.callback");
         Assert.Contains(
             callback.Tags,
             tag =>

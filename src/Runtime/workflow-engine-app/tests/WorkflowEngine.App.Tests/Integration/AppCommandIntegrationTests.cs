@@ -50,14 +50,9 @@ public sealed partial class AppCommandIntegrationTests(AppTestFixture fixture) :
         Assert.Equal(PersistentItemStatus.Completed, status.OverallStatus);
         Assert.Equal(PersistentItemStatus.Completed, status.Steps[0].Status);
 
-        var logs = fixture.WireMock.LogEntries;
-        Assert.Single(logs);
-        Assert.Equal("POST", logs[0].RequestMessage.Method, ignoreCase: true);
-        Assert.Contains(
-            "/app-command-callback",
-            logs[0].RequestMessage.AbsolutePath,
-            StringComparison.OrdinalIgnoreCase
-        );
+        var callback = Assert.Single(fixture.WireMock.LogEntries).RequestMessage!;
+        Assert.Equal("POST", callback.Method, ignoreCase: true);
+        Assert.Contains("/app-command-callback", callback.AbsolutePath, StringComparison.OrdinalIgnoreCase);
     }
 
     [Theory]
@@ -129,10 +124,7 @@ public sealed partial class AppCommandIntegrationTests(AppTestFixture fixture) :
         var workflowId = response.Workflows.Single().DatabaseId;
         await _client.WaitForWorkflowStatus(workflowId, PersistentItemStatus.Completed);
 
-        var logs = fixture.WireMock.LogEntries;
-        Assert.Single(logs);
-
-        var body = logs[0].RequestMessage.Body;
+        var body = Assert.Single(fixture.WireMock.LogEntries).RequestMessage!.Body;
         Assert.NotNull(body);
 
         var payload = JsonSerializer.Deserialize<AppCallbackPayload>(body);

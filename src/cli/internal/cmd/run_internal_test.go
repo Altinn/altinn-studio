@@ -381,6 +381,39 @@ func TestParseRunFlagsRejectsNonPositiveStartupTimeout(t *testing.T) {
 	}
 }
 
+func TestParseRunFlagsReadsRuntimeVersion(t *testing.T) {
+	t.Parallel()
+
+	cmd := &RunCommand{out: ui.NewOutput(io.Discard, io.Discard, false)}
+	flags, _, _, err := cmd.parseRunFlags([]string{"--runtime-version", "9"}, "run")
+	if err != nil {
+		t.Fatalf("parseRunFlags() error = %v", err)
+	}
+	if flags.runtimeVersion != 9 {
+		t.Fatalf("runtimeVersion = %d, want 9", flags.runtimeVersion)
+	}
+
+	flags, _, _, err = cmd.parseRunFlags(nil, "run")
+	if err != nil {
+		t.Fatalf("parseRunFlags() error = %v", err)
+	}
+	if flags.runtimeVersion != 0 {
+		t.Fatalf("runtimeVersion = %d, want none", flags.runtimeVersion)
+	}
+}
+
+func TestParseRunFlagsRejectsARuntimeVersionThatIsNotAWholeNumber(t *testing.T) {
+	t.Parallel()
+
+	cmd := &RunCommand{out: ui.NewOutput(io.Discard, io.Discard, false)}
+	for _, value := range []string{"0", "-9", "9.0", "v9", ""} {
+		_, _, _, err := cmd.parseRunFlags([]string{"--runtime-version", value}, "run")
+		if err == nil || !strings.Contains(err.Error(), "-runtime-version: must be a positive whole number") {
+			t.Errorf("parseRunFlags(--runtime-version %q) error = %v, want the flag's error", value, err)
+		}
+	}
+}
+
 func TestBuildDotnetAppIfNeededSkipsBuildWhenRequested(t *testing.T) {
 	t.Parallel()
 
@@ -671,7 +704,7 @@ func TestPrepareDockerRunImagePullUsesProgressRenderer(t *testing.T) {
 		return nil
 	}
 
-	err := cmd.prepareDockerRunImage(t.Context(), client, repocontext.Detection{}, flags.imageTag, flags, progress)
+	err := cmd.prepareDockerRunImage(t.Context(), client, repocontext.Detection{}, nil, flags.imageTag, flags, progress)
 	if err != nil {
 		t.Fatalf("prepareDockerRunImage() error = %v", err)
 	}

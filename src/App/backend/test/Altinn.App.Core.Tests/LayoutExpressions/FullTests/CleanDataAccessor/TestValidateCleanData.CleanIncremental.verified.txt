@@ -34,11 +34,6 @@
     ReturnValue: true
   },
   {
-    Method: IValidator.get_ShouldRunAfterRemovingHiddenData(),
-    Arguments: {},
-    ReturnValue: true
-  },
-  {
     Method: IValidator.HasRelevantChanges(IInstanceDataAccessor dataAccessor, string taskId, DataElementChanges changes),
     Arguments: {
       Arguments: {
@@ -57,13 +52,11 @@
                     Description: row1 description,
                     HideName: false
                   },
-                  null,
                   {
                     HideRow: false,
                     Description: row3 description,
                     HideName: true
                   },
-                  null,
                   {
                     Name: row5,
                     HideRow: false
@@ -83,14 +76,12 @@
                     Description: row1 description,
                     HideName: false
                   },
-                  null,
                   {
                     AltinnRowId: Guid_2,
                     HideRow: false,
                     Description: row3 description,
                     HideName: true
                   },
-                  null,
                   {
                     AltinnRowId: Guid_3,
                     Name: row5,
@@ -110,7 +101,9 @@
                     DisallowUserCreate: false,
                     DisallowUserDelete: false
                   },
-                  TaskId: Task_1-access,
+                  TaskIds: [
+                    Task_1-access
+                  ],
                   MinCount: 0,
                   EnableFileScan: false,
                   ValidationErrorOnPendingFileScan: false
@@ -153,7 +146,9 @@
                   DisallowUserCreate: false,
                   DisallowUserDelete: false
                 },
-                TaskId: Task_1-access,
+                TaskIds: [
+                  Task_1-access
+                ],
                 MinCount: 0,
                 EnableFileScan: false,
                 ValidationErrorOnPendingFileScan: false
@@ -180,7 +175,9 @@
                     DisallowUserCreate: false,
                     DisallowUserDelete: false
                   },
-                  TaskId: Task_1-access,
+                  TaskIds: [
+                    Task_1-access
+                  ],
                   MaxCount: 0,
                   MinCount: 0,
                   EnableFileScan: false,
@@ -224,7 +221,9 @@
                   DisallowUserCreate: false,
                   DisallowUserDelete: false
                 },
-                TaskId: Task_1-access,
+                TaskIds: [
+                  Task_1-access
+                ],
                 MaxCount: 0,
                 MinCount: 0,
                 EnableFileScan: false,
@@ -262,7 +261,9 @@
                     DisallowUserCreate: false,
                     DisallowUserDelete: false
                   },
-                  TaskId: Task_1-access,
+                  TaskIds: [
+                    Task_1-access
+                  ],
                   MaxCount: 0,
                   MinCount: 0,
                   EnableFileScan: false,
@@ -306,7 +307,9 @@
                   DisallowUserCreate: false,
                   DisallowUserDelete: false
                 },
-                TaskId: Task_1-access,
+                TaskIds: [
+                  Task_1-access
+                ],
                 MaxCount: 0,
                 MinCount: 0,
                 EnableFileScan: false,
@@ -356,7 +359,9 @@
                 DisallowUserCreate: false,
                 DisallowUserDelete: false
               },
-              TaskId: Task_1-access,
+              TaskIds: [
+                Task_1-access
+              ],
               MinCount: 0,
               EnableFileScan: false,
               ValidationErrorOnPendingFileScan: false
@@ -370,7 +375,9 @@
                 DisallowUserCreate: false,
                 DisallowUserDelete: false
               },
-              TaskId: Task_1-access,
+              TaskIds: [
+                Task_1-access
+              ],
               MaxCount: 0,
               MinCount: 0,
               EnableFileScan: false,
@@ -432,7 +439,9 @@
                 DisallowUserCreate: false,
                 DisallowUserDelete: false
               },
-              TaskId: Task_1-access,
+              TaskIds: [
+                Task_1-access
+              ],
               MinCount: 0,
               EnableFileScan: false,
               ValidationErrorOnPendingFileScan: false
@@ -446,7 +455,9 @@
                 DisallowUserCreate: false,
                 DisallowUserDelete: false
               },
-              TaskId: Task_1-access,
+              TaskIds: [
+                Task_1-access
+              ],
               MaxCount: 0,
               MinCount: 0,
               EnableFileScan: false,

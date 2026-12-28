@@ -1,6 +1,7 @@
 using Altinn.App.Api.Helpers;
 using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Features.Auth;
+using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Internal.Auth;
 using Altinn.Platform.Register.Models;
 using Microsoft.AspNetCore.Authorization;
@@ -12,7 +13,7 @@ namespace Altinn.App.Api.Controllers;
 /// <summary>
 /// Exposes API endpoints related to authorization
 /// </summary>
-public class AuthorizationController : Controller
+internal class AuthorizationController : Controller
 {
     private readonly IAuthorizationClient _authorization;
     private readonly GeneralSettings _settings;
@@ -66,7 +67,7 @@ public class AuthorizationController : Controller
 
                 if (returnPartyObject)
                 {
-                    return Ok(PartySsnMasking.MaskParty(details.SelectedParty));
+                    return Ok(NationalIdentityNumberMasking.Mask(details.SelectedParty));
                 }
 
                 return Ok(details.SelectedParty.PartyId);
@@ -76,7 +77,7 @@ public class AuthorizationController : Controller
                 var details = await org.LoadDetails();
                 if (returnPartyObject)
                 {
-                    return Ok(PartySsnMasking.MaskParty(details.Party));
+                    return Ok(NationalIdentityNumberMasking.Mask(details.Party));
                 }
 
                 return Ok(details.Party.PartyId);
@@ -86,7 +87,7 @@ public class AuthorizationController : Controller
                 var details = await so.LoadDetails();
                 if (returnPartyObject)
                 {
-                    return Ok(PartySsnMasking.MaskParty(details.Party));
+                    return Ok(NationalIdentityNumberMasking.Mask(details.Party));
                 }
 
                 return Ok(details.Party.PartyId);
@@ -96,7 +97,7 @@ public class AuthorizationController : Controller
                 var details = await su.LoadDetails();
                 if (returnPartyObject)
                 {
-                    return Ok(PartySsnMasking.MaskParty(details.Party));
+                    return Ok(NationalIdentityNumberMasking.Mask(details.Party));
                 }
 
                 return Ok(details.Party.PartyId);

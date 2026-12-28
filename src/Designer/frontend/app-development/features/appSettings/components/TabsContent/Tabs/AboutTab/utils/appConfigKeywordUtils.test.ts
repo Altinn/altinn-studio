@@ -57,5 +57,12 @@ describe('appConfigKeywordUtils', () => {
       ];
       expect(mapStringToKeywords(input)).toEqual(expected);
     });
+
+    it.each(['test1, ', 'test1, , ', ' ,test1,,'])(
+      'leaves out keywords that are empty after trimming in "%s"',
+      (input: string) => {
+        expect(mapStringToKeywords(input)).toEqual([{ language: 'nb', word: 'test1' }]);
+      },
+    );
   });
 });

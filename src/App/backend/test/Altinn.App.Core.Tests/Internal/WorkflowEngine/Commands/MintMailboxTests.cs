@@ -8,27 +8,24 @@ using Altinn.App.Core.Internal.WorkflowEngine.Models.Engine;
 using Altinn.App.Core.Models;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.DependencyInjection;
-using Moq;
 using Xunit;
 
 namespace Altinn.App.Core.Tests.Internal.WorkflowEngine.Commands;
 
 /// <summary>
-/// The step that opens the mailbox: what keys the mint, what the carry ends up holding, and what each
-/// refusal — the engine's and the plain index-not-found guard — does to the step.
+/// The step that opens an external stage's mailbox before its send: what keys the mint, which timeout it asks for,
+/// what the carry ends up holding, and what each refusal — the engine's and the plain index-not-found guard — does
+/// to the step.
 /// </summary>
 public class MintMailboxTests
 {
     private static readonly Guid _instanceGuid = new("2b3e9260-24d9-4c0a-8b93-ef2c9c7dcbde");
 
-    /// <summary>The item index of the stage whose mailbox the mint step opens.</summary>
+    /// <summary>The item index of the external stage whose mailbox the mint step opens.</summary>
     private const int SendStageIndex = 0;
 
-    /// <summary>Answers mints idempotently on the key, so a test can tell "minted twice" from "replayed".</summary>
     private sealed class RecordingMailboxMinter : IWorkflowEngineClient
     {
-        private readonly Dictionary<string, MailboxResponse> _byKey = new(StringComparer.Ordinal);
-
         public List<(string Namespace, MailboxCreateRequest Request)> Mints { get; } = [];
 
         public MailboxMintResult? Answer { get; init; }
@@ -53,24 +50,20 @@ public class MintMailboxTests
                 return Task.FromResult(scripted);
             }
 
-            if (!_byKey.TryGetValue(request.IdempotencyKey, out MailboxResponse? mailbox))
+            DateTimeOffset createdAt = new(2026, 8, 19, 10, 0, 0, TimeSpan.Zero);
+            var mailbox = new MailboxResponse
             {
-                DateTimeOffset createdAt = new(2026, 8, 19, 10, 0, 0, TimeSpan.Zero);
-                mailbox = new MailboxResponse
-                {
-                    Id = Guid.NewGuid(),
-                    Namespace = ns,
-                    IdempotencyKey = request.IdempotencyKey,
-                    CollectionKey = request.CollectionKey,
-                    Timeout = request.Timeout,
-                    Deadline = createdAt + request.Timeout,
-                    Status = MailboxStatus.Open,
-                    NextIdx = 0,
-                    NextSeq = 0,
-                    CreatedAt = createdAt,
-                };
-                _byKey[request.IdempotencyKey] = mailbox;
-            }
+                Id = Guid.NewGuid(),
+                Namespace = ns,
+                IdempotencyKey = request.IdempotencyKey,
+                CollectionKey = request.CollectionKey,
+                Timeout = request.Timeout,
+                Deadline = createdAt + request.Timeout,
+                Status = MailboxStatus.Open,
+                NextIdx = 0,
+                NextSeq = 0,
+                CreatedAt = createdAt,
+            };
 
             return Task.FromResult<MailboxMintResult>(new MailboxMintResult.Minted(mailbox));
         }
@@ -90,6 +83,12 @@ public class MintMailboxTests
         ) => throw new NotSupportedException();
 
         public Task<WorkflowCollectionDetailResponse?> GetCollection(
+            string ns,
+            string key,
+            CancellationToken cancellationToken = default
+        ) => throw new NotSupportedException();
+
+        public IAsyncEnumerable<WorkflowCollectionDetailResponse> StreamCollectionEvents(
             string ns,
             string key,
             CancellationToken cancellationToken = default
@@ -116,9 +115,6 @@ public class MintMailboxTests
             CancellationToken cancellationToken = default
         ) => throw new NotSupportedException();
 
-        public Task<bool> AbandonWorkflow(string ns, Guid workflowId, CancellationToken cancellationToken = default) =>
-            throw new NotSupportedException();
-
         public Task<MailboxResponse?> CloseMailbox(
             string ns,
             Guid mailboxId,
@@ -133,54 +129,64 @@ public class MintMailboxTests
         ) => throw new NotSupportedException();
     }
 
-    private static readonly MailboxOptions _threeDays = new() { Timeout = TimeSpan.FromDays(3) };
+    private static Task<ServiceTaskResult> SendToArchive(StageContext context, ReplyAddress address) =>
+        Task.FromResult(ServiceTaskResult.Completed());
 
-    private static Task<ServiceTaskStageResult> Plain(ServiceTaskContext context) =>
-        Task.FromResult(ServiceTaskStageResult.Completed());
+    private static Task<ServiceTaskReplyResult> HandleArchiveReply(StageContext context, ServiceTaskReply reply) =>
+        Task.FromResult(ServiceTaskReplyResult.Completed());
 
-    private static Task<ServiceTaskOpeningStageResult> Send(ServiceTaskContext context, ServiceTaskMailbox mailbox) =>
-        Task.FromResult(ServiceTaskOpeningStageResult.Completed());
+    private static Task<ServiceTaskResult> RecordArchived(StageContext context) =>
+        Task.FromResult(ServiceTaskResult.Completed());
 
-    private static Task<ServiceTaskExchangeResult> OnMessage(ServiceTaskContext context, ServiceTaskReply reply) =>
-        Task.FromResult<ServiceTaskExchangeResult>(ServiceTaskResult.Success());
-
-    private static Task<ServiceTaskResult> OnClosed(ServiceTaskContext context, MailboxClosedReason reason) =>
-        Task.FromResult<ServiceTaskResult>(ServiceTaskResult.Success());
-
-    private static Task<ServiceTaskResult> Conclude(ServiceTaskContext context) =>
-        Task.FromResult<ServiceTaskResult>(ServiceTaskResult.Success());
-
-    /// <summary>The shape the mint step is emitted for: a stage that sends, answered by messages.</summary>
-    private sealed class ArchivingTask : IPipelineServiceTask
+    /// <summary>The shape the mint step is planned for: an external stage, here with a stage after it.</summary>
+    private sealed class ArchivingTask : IServiceTask
     {
         public string Type => "archiving";
 
-        public ServiceTaskPipeline Define(ServiceTaskPipelineBuilder pipeline) =>
+        public void DefineExecute(PipelineBuilder.ServiceTask pipeline) =>
             pipeline
-                .Stage(Send, _threeDays, out MailboxHandle archive)
-                .Stage(Plain)
-                .ConcludeOnReplies(archive, OnMessage, OnClosed);
+                .ExternalStage(SendToArchive, HandleArchiveReply, timeout: TimeSpan.FromDays(3))
+                .Stage(RecordArchived);
     }
 
-    /// <summary>Drift: the pipeline composes a plain stage where this workflow expects a declaring one.</summary>
-    private sealed class NoLongerDeclaringTask : IPipelineServiceTask
+    /// <summary>An external stage that gives no timeout of its own.</summary>
+    private sealed class DefaultTimeoutTask : IServiceTask
     {
         public string Type => "archiving";
 
-        public ServiceTaskPipeline Define(ServiceTaskPipelineBuilder pipeline) =>
-            pipeline.Stage(Plain).Finally(Conclude);
+        public void DefineExecute(PipelineBuilder.ServiceTask pipeline) =>
+            pipeline.ExternalStage(SendToArchive, HandleArchiveReply);
+    }
+
+    /// <summary>Two external stages with different timeouts: the mint reads the one at its own index.</summary>
+    private sealed class ArchiveThenJournalTask : IServiceTask
+    {
+        public string Type => "archiving";
+
+        public void DefineExecute(PipelineBuilder.ServiceTask pipeline) =>
+            pipeline
+                .ExternalStage(SendToArchive, HandleArchiveReply, timeout: TimeSpan.FromDays(3))
+                .ExternalStage(SendToArchive, HandleArchiveReply, timeout: TimeSpan.FromDays(5));
+    }
+
+    /// <summary>Drift: the pipeline composes a stage where this workflow expects an external one.</summary>
+    private sealed class NoLongerExternalTask : IServiceTask
+    {
+        public string Type => "archiving";
+
+        public void DefineExecute(PipelineBuilder.ServiceTask pipeline) => pipeline.Stage(RecordArchived);
     }
 
     /// <summary>Drift: nothing composes at this index at all.</summary>
-    private sealed class ShorterPipelineTask : IPipelineServiceTask
+    private sealed class ShorterPipelineTask : IServiceTask
     {
         public string Type => "archiving";
 
-        public ServiceTaskPipeline Define(ServiceTaskPipelineBuilder pipeline) =>
-            pipeline.Stage(Send, _threeDays, out MailboxHandle archive).ConcludeOnReplies(archive, OnMessage, OnClosed);
+        public void DefineExecute(PipelineBuilder.ServiceTask pipeline) =>
+            pipeline.ExternalStage(SendToArchive, HandleArchiveReply, timeout: TimeSpan.FromDays(3));
     }
 
-    private static MintMailbox CreateCommand(IPipelineServiceTask serviceTask, IWorkflowEngineClient client)
+    private static MintMailbox CreateCommand(IServiceTask serviceTask, IWorkflowEngineClient client)
     {
         var services = new ServiceCollection();
         services.AddSingleton<AppImplementationFactory>();
@@ -190,33 +196,19 @@ public class MintMailboxTests
         return new MintMailbox(sp.GetRequiredService<AppImplementationFactory>(), client);
     }
 
-    private static ProcessEngineCommandContext CreateContext(
-        Guid? stepId = null,
-        WorkflowCallbackStateCarry? carry = null
-    )
+    private static SnapshotCommandContext CreateContext(Guid? stepId = null, WorkflowCallbackStateCarry? carry = null)
     {
-        var instance = new Instance
-        {
-            Id = $"1337/{_instanceGuid}",
-            Org = "ttd",
-            AppId = "ttd/test-app",
-            InstanceOwner = new InstanceOwner { PartyId = "1337" },
-            Process = new ProcessState { CurrentTask = new ProcessElementInfo { ElementId = "Task_1" } },
-        };
-        var mutatorMock = new Mock<IInstanceDataMutator>();
-        mutatorMock.Setup(x => x.Instance).Returns(instance);
-
-        return new ProcessEngineCommandContext
+        return new SnapshotCommandContext
         {
             AppId = new AppIdentifier("ttd", "test-app"),
             InstanceId = new InstanceIdentifier(1337, _instanceGuid),
-            InstanceDataMutator = mutatorMock.Object,
+            Instance = new Instance { Id = $"1337/{_instanceGuid}" },
             CancellationToken = CancellationToken.None,
             StateCarry = carry ?? new WorkflowCallbackStateCarry(),
+            Actor = new Actor { UserId = 1337 },
             Payload = new AppCallbackPayload
             {
                 CommandKey = MintMailbox.Key,
-                Actor = new Actor { UserId = 1337 },
                 ExecutionReferenceTime = new DateTimeOffset(2026, 8, 19, 10, 0, 0, TimeSpan.Zero),
                 State = "{}",
                 WorkflowId = Guid.NewGuid(),
@@ -228,15 +220,15 @@ public class MintMailboxTests
     private static MintMailboxPayload Payload(int stageIndex = SendStageIndex) => new("archiving", stageIndex);
 
     [Fact]
-    public async Task Execute_MintsKeyedOnTheStepIdWithTheDeclaredTimeout()
+    public async Task Execute_MintsKeyedOnTheStepIdWithTheStagesTimeout()
     {
         var minter = new RecordingMailboxMinter();
         Guid stepId = Guid.NewGuid();
 
-        ProcessEngineCommandResult result = await CreateCommand(new ArchivingTask(), minter)
+        WorkflowEngineCommandResult result = await CreateCommand(new ArchivingTask(), minter)
             .Execute(CreateContext(stepId), Payload());
 
-        Assert.IsType<SuccessfulProcessEngineCommandResult>(result);
+        Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
 
         (string ns, MailboxCreateRequest request) = Assert.Single(minter.Mints);
         Assert.Equal("ttd/test-app", ns);
@@ -245,8 +237,28 @@ public class MintMailboxTests
         Assert.Equal(_instanceGuid.ToString(), request.CollectionKey);
     }
 
+    /// <summary>
+    /// A stage that gives no timeout still opens an address with one, the default, counted from the step's reference
+    /// time.
+    /// </summary>
     [Fact]
-    public async Task Execute_RecordsTheMintedMailboxOnTheCarryUnderTheOpeningIndex()
+    public async Task Execute_ForAStageThatGivesNoTimeout_MintsWithTheDefaultTimeout()
+    {
+        var minter = new RecordingMailboxMinter();
+        var carry = new WorkflowCallbackStateCarry();
+        SnapshotCommandContext context = CreateContext(carry: carry);
+
+        await CreateCommand(new DefaultTimeoutTask(), minter).Execute(context, Payload());
+
+        Assert.Equal(PipelineBuilder.ServiceTask.DefaultReplyTimeout, Assert.Single(minter.Mints).Request.Timeout);
+        Assert.Equal(
+            context.Payload.ExecutionReferenceTime + PipelineBuilder.ServiceTask.DefaultReplyTimeout,
+            carry.FindMailbox(SendStageIndex)?.Deadline
+        );
+    }
+
+    [Fact]
+    public async Task Execute_RecordsTheMintedMailboxOnTheCarryUnderTheStageIndex()
     {
         var minter = new RecordingMailboxMinter();
         var carry = new WorkflowCallbackStateCarry();
@@ -262,40 +274,24 @@ public class MintMailboxTests
     }
 
     /// <summary>
-    /// The property the whole step exists for: a replayed attempt lands on the mailbox the first one
-    /// published, so the stage after it can never publish a second address.
+    /// The mint reads the external stage at its own index: the second of two takes the second's timeout and is
+    /// carried under that index, never the first's.
     /// </summary>
     [Fact]
-    public async Task Execute_RetriedOnTheSameStep_ReplaysOntoTheSameMailbox()
-    {
-        var minter = new RecordingMailboxMinter();
-        Guid stepId = Guid.NewGuid();
-        var first = new WorkflowCallbackStateCarry();
-        var second = new WorkflowCallbackStateCarry();
-
-        await CreateCommand(new ArchivingTask(), minter).Execute(CreateContext(stepId, first), Payload());
-        await CreateCommand(new ArchivingTask(), minter).Execute(CreateContext(stepId, second), Payload());
-
-        Assert.Equal(first.FindMailbox(SendStageIndex)?.Id, second.FindMailbox(SendStageIndex)?.Id);
-        Assert.Equal(2, minter.Mints.Count);
-        Assert.All(minter.Mints, mint => Assert.Equal(stepId.ToString(), mint.Request.IdempotencyKey));
-    }
-
-    [Fact]
-    public async Task Execute_WithoutAStepId_FailsPermanentlyRatherThanMintingASharedMailbox()
+    public async Task Execute_ForALaterExternalStage_MintsWithItsTimeoutAndCarriesItUnderItsIndex()
     {
         var minter = new RecordingMailboxMinter();
         var carry = new WorkflowCallbackStateCarry();
 
-        ProcessEngineCommandResult result = await CreateCommand(new ArchivingTask(), minter)
-            .Execute(CreateContext(Guid.Empty, carry), Payload());
+        WorkflowEngineCommandResult result = await CreateCommand(new ArchiveThenJournalTask(), minter)
+            .Execute(CreateContext(carry: carry), Payload(stageIndex: 1));
 
-        FailedProcessEngineCommandResult failed = Assert.IsType<FailedProcessEngineCommandResult>(result);
-        Assert.True(failed.NonRetryable);
-        Assert.Equal("MailboxStepIdMissing", failed.ExceptionType);
-        Assert.Contains($"index {SendStageIndex}", failed.ErrorMessage, StringComparison.Ordinal);
-        Assert.Empty(minter.Mints);
-        Assert.Null(carry.Mailboxes);
+        Assert.IsType<SuccessfulWorkflowEngineCommandResult>(result);
+        Assert.Equal(TimeSpan.FromDays(5), Assert.Single(minter.Mints).Request.Timeout);
+        Assert.Null(carry.FindMailbox(SendStageIndex));
+        Assert.NotNull(carry.FindMailbox(1));
+        Assert.NotNull(carry.Mailboxes);
+        Assert.Equal("1", Assert.Single(carry.Mailboxes).Key);
     }
 
     [Fact]
@@ -309,10 +305,10 @@ public class MintMailboxTests
         };
         var carry = new WorkflowCallbackStateCarry();
 
-        ProcessEngineCommandResult result = await CreateCommand(new ArchivingTask(), minter)
+        WorkflowEngineCommandResult result = await CreateCommand(new ArchivingTask(), minter)
             .Execute(CreateContext(carry: carry), Payload());
 
-        FailedProcessEngineCommandResult failed = Assert.IsType<FailedProcessEngineCommandResult>(result);
+        FailedWorkflowEngineCommandResult failed = Assert.IsType<FailedWorkflowEngineCommandResult>(result);
         Assert.True(failed.NonRetryable);
         Assert.Equal("MailboxRejected", failed.ExceptionType);
         Assert.Contains($"index {SendStageIndex}", failed.ErrorMessage, StringComparison.Ordinal);
@@ -331,10 +327,10 @@ public class MintMailboxTests
         };
         var carry = new WorkflowCallbackStateCarry();
 
-        ProcessEngineCommandResult result = await CreateCommand(new ArchivingTask(), minter)
+        WorkflowEngineCommandResult result = await CreateCommand(new ArchivingTask(), minter)
             .Execute(CreateContext(carry: carry), Payload());
 
-        FailedProcessEngineCommandResult failed = Assert.IsType<FailedProcessEngineCommandResult>(result);
+        FailedWorkflowEngineCommandResult failed = Assert.IsType<FailedWorkflowEngineCommandResult>(result);
         Assert.False(failed.NonRetryable);
         Assert.Equal("MailboxAtCapacity", failed.ExceptionType);
         Assert.Contains($"index {SendStageIndex}", failed.ErrorMessage, StringComparison.Ordinal);
@@ -348,29 +344,30 @@ public class MintMailboxTests
         var minter = new RecordingMailboxMinter { Throws = new HttpRequestException("engine unreachable") };
         var carry = new WorkflowCallbackStateCarry();
 
-        ProcessEngineCommandResult result = await CreateCommand(new ArchivingTask(), minter)
+        WorkflowEngineCommandResult result = await CreateCommand(new ArchivingTask(), minter)
             .Execute(CreateContext(carry: carry), Payload());
 
-        FailedProcessEngineCommandResult failed = Assert.IsType<FailedProcessEngineCommandResult>(result);
+        FailedWorkflowEngineCommandResult failed = Assert.IsType<FailedWorkflowEngineCommandResult>(result);
         Assert.False(failed.NonRetryable);
         Assert.Null(carry.Mailboxes);
     }
 
     [Fact]
-    public async Task Execute_WhenNoDeclaringStageComposesAtIndex_FailsPermanentlyWithThePlainVerdict()
+    public async Task Execute_WhenAStageComposesAtIndex_FailsPermanentlyWithoutMinting()
     {
         var minter = new RecordingMailboxMinter();
+        var carry = new WorkflowCallbackStateCarry();
 
-        ProcessEngineCommandResult result = await CreateCommand(new NoLongerDeclaringTask(), minter)
-            .Execute(CreateContext(), Payload());
+        WorkflowEngineCommandResult result = await CreateCommand(new NoLongerExternalTask(), minter)
+            .Execute(CreateContext(carry: carry), Payload());
 
-        FailedProcessEngineCommandResult failed = Assert.IsType<FailedProcessEngineCommandResult>(result);
+        FailedWorkflowEngineCommandResult failed = Assert.IsType<FailedWorkflowEngineCommandResult>(result);
         Assert.True(failed.NonRetryable);
         Assert.Equal("MailboxDeclarationNotFound", failed.ExceptionType);
-        Assert.Contains($"from the stage at index {SendStageIndex}", failed.ErrorMessage, StringComparison.Ordinal);
-        Assert.Contains("no mailbox-opening stage at that index", failed.ErrorMessage, StringComparison.Ordinal);
-        Assert.DoesNotContain("now opened by stage", failed.ErrorMessage, StringComparison.Ordinal);
+        Assert.Contains($"an external stage at index {SendStageIndex}", failed.ErrorMessage, StringComparison.Ordinal);
+        Assert.Contains("now composes none at that index", failed.ErrorMessage, StringComparison.Ordinal);
         Assert.Empty(minter.Mints);
+        Assert.Null(carry.Mailboxes);
     }
 
     /// <summary>The same miss with nothing at the index at all.</summary>
@@ -379,18 +376,18 @@ public class MintMailboxTests
     {
         var minter = new RecordingMailboxMinter();
 
-        ProcessEngineCommandResult result = await CreateCommand(new ShorterPipelineTask(), minter)
+        WorkflowEngineCommandResult result = await CreateCommand(new ShorterPipelineTask(), minter)
             .Execute(CreateContext(), Payload(stageIndex: 1));
 
-        FailedProcessEngineCommandResult failed = Assert.IsType<FailedProcessEngineCommandResult>(result);
+        FailedWorkflowEngineCommandResult failed = Assert.IsType<FailedWorkflowEngineCommandResult>(result);
         Assert.True(failed.NonRetryable);
         Assert.Equal("MailboxDeclarationNotFound", failed.ExceptionType);
-        Assert.Contains("from the stage at index 1", failed.ErrorMessage, StringComparison.Ordinal);
+        Assert.Contains("an external stage at index 1", failed.ErrorMessage, StringComparison.Ordinal);
         Assert.Empty(minter.Mints);
     }
 
     [Fact]
-    public async Task Execute_WhenNoServiceTaskIsRegisteredForTheType_FailsRetryably()
+    public async Task Execute_WhenNoServiceTaskIsRegisteredForTheType_DefersWithoutMinting()
     {
         var minter = new RecordingMailboxMinter();
         var services = new ServiceCollection();
@@ -398,10 +395,10 @@ public class MintMailboxTests
         ServiceProvider sp = services.BuildServiceProvider();
         var command = new MintMailbox(sp.GetRequiredService<AppImplementationFactory>(), minter);
 
-        ProcessEngineCommandResult result = await command.Execute(CreateContext(), Payload());
+        WorkflowEngineCommandResult result = await command.Execute(CreateContext(), Payload());
 
-        FailedProcessEngineCommandResult failed = Assert.IsType<FailedProcessEngineCommandResult>(result);
-        Assert.False(failed.NonRetryable);
+        DeferredWorkflowEngineCommandResult deferred = Assert.IsType<DeferredWorkflowEngineCommandResult>(result);
+        Assert.Contains("has no service task", deferred.Reason);
         Assert.Empty(minter.Mints);
     }
 
@@ -409,13 +406,11 @@ public class MintMailboxTests
     public async Task Execute_WithAMissingPayload_FailsPermanently()
     {
         var minter = new RecordingMailboxMinter();
-        IWorkflowEngineCommand command = CreateCommand(new ArchivingTask(), minter);
-        ProcessEngineCommandContext context = CreateContext();
-        context = context with { Payload = context.Payload with { Payload = null } };
+        ISnapshotCommand command = CreateCommand(new ArchivingTask(), minter);
 
-        ProcessEngineCommandResult result = await command.Execute(context);
+        WorkflowEngineCommandResult result = await command.Execute(CreateContext());
 
-        FailedProcessEngineCommandResult failed = Assert.IsType<FailedProcessEngineCommandResult>(result);
+        FailedWorkflowEngineCommandResult failed = Assert.IsType<FailedWorkflowEngineCommandResult>(result);
         Assert.True(failed.NonRetryable);
         Assert.Equal("InvalidPayloadException", failed.ExceptionType);
         Assert.Empty(minter.Mints);
