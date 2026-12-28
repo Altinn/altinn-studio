@@ -2701,7 +2701,12 @@ namespace Altinn.App.Core.Helpers.Serialization
         [return: System.Runtime.CompilerServices.TupleElementNames(new string[] {
                 "data",
                 "contentType"})]
+        public System.ValueTuple<System.ReadOnlyMemory<byte>, string> SerializeToStorage(Altinn.App.Core.Internal.Data.IFormDataWrapper formData) { }
+        [return: System.Runtime.CompilerServices.TupleElementNames(new string[] {
+                "data",
+                "contentType"})]
         public System.ValueTuple<System.ReadOnlyMemory<byte>, string> SerializeToStorage(object model, Altinn.Platform.Storage.Interface.Models.DataType dataType, Altinn.Platform.Storage.Interface.Models.DataElement? dataElement) { }
+        public System.ReadOnlyMemory<byte> SerializeToXml(Altinn.App.Core.Internal.Data.IFormDataWrapper formData) { }
         public System.ReadOnlyMemory<byte> SerializeToXml(object model) { }
     }
 }
@@ -2972,6 +2977,7 @@ namespace Altinn.App.Core.Internal.Data
         Altinn.App.Core.Internal.Data.IFormDataWrapper Copy();
         object? Get(System.ReadOnlySpan<char> path);
         void InitializeAltinnRowIds();
+        void PrepareModelForXmlStorage();
         void RemoveAltinnRowIds();
         void RemoveField(System.ReadOnlySpan<char> path);
         void ReplaceBackingData(object dataModel);

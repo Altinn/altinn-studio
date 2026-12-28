@@ -286,9 +286,7 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
                 case FormDataChange formDataChange:
                     // Serialized now, as data processors may have changed the form data since it was staged
                     var (serialized, _) = _modelSerializationService.SerializeToStorage(
-                        formDataChange.CurrentFormDataWrapper.BackingData<object>(),
-                        formDataChange.DataType,
-                        null
+                        formDataChange.CurrentFormDataWrapper
                     );
                     return serialized;
                 case BinaryDataChange binaryDataChange:
@@ -350,14 +348,15 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
         }
 
         ObjectUtils.InitializeAltinnRowId(model);
-        var (bytes, contentType) = _modelSerializationService.SerializeToStorage(model, dataType, null);
+        var currentFormDataWrapper = FormDataWrapperFactory.Create(model, dataType, null);
+        var (bytes, contentType) = _modelSerializationService.SerializeToStorage(currentFormDataWrapper);
 
         FormDataChange change = new FormDataChange(
             type: ChangeType.Created,
             dataElement: CreateStagedDataElement(dataType, contentType),
             dataType: dataType,
             contentType: contentType,
-            currentFormDataWrapper: FormDataWrapperFactory.Create(model, dataType, null),
+            currentFormDataWrapper: currentFormDataWrapper,
             previousFormDataWrapper: FormDataWrapperFactory.Create(
                 _modelSerializationService.GetEmpty(dataType),
                 dataType,
@@ -754,9 +753,7 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
                     formDataChange.CurrentFormDataWrapper.InitializeAltinnRowIds();
                 }
                 var (updatedBinary, _) = _modelSerializationService.SerializeToStorage(
-                    formDataChange.CurrentFormDataWrapper.BackingData<object>(),
-                    formDataChange.DataType,
-                    null
+                    formDataChange.CurrentFormDataWrapper
                 );
                 formDataChange.CurrentBinaryData = updatedBinary;
                 changes.Add(creationChange);

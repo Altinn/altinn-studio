@@ -160,11 +160,7 @@ internal sealed class WorkflowCallbackStateService
             object model = _modelSerializationService.DeserializeJson(jsonBytes, modelType);
             IFormDataWrapper wrapper = FormDataWrapperFactory.Create(model, dataType, dataElement);
 
-            (ReadOnlyMemory<byte> storageBytes, _) = _modelSerializationService.SerializeToStorage(
-                model,
-                dataType,
-                dataElement
-            );
+            (ReadOnlyMemory<byte> storageBytes, _) = _modelSerializationService.SerializeToStorage(wrapper);
 
             DataElementIdentifier identifier = dataElement;
             unitOfWork.PreloadFormData(identifier, wrapper);
