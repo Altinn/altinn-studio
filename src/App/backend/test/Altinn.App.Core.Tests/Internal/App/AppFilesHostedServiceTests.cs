@@ -209,8 +209,8 @@ public sealed class AppFilesHostedServiceTests : IDisposable
         Assert.Equal([LogLevel.Information, LogLevel.Warning], records.Select(r => r.Level));
         Assert.Equal(["config/texts/resource.nb.json: a", "ui/footer.json: b"], records.Select(r => r.Message));
         var state = records[1].StructuredState ?? throw new InvalidOperationException("No structured state");
-        Assert.Contains(new KeyValuePair<string, string?>("Path", "ui/footer.json"), state);
-        Assert.Contains(new KeyValuePair<string, string?>("Message", "b"), state);
+        Assert.Contains(new KeyValuePair<string, string?>("file.path", "ui/footer.json"), state);
+        Assert.Contains(new KeyValuePair<string, string?>("altinn.app_file.problem", "b"), state);
     }
 
     private static string Footer(AppFilesAccessor accessor) =>

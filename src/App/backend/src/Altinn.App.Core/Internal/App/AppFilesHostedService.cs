@@ -119,7 +119,7 @@ internal sealed class AppFilesHostedService : BackgroundService
     {
         foreach (var diagnostic in parsed.Diagnostics)
         {
-            logger.Log(diagnostic.Level, "{Path}: {Message}", diagnostic.Path, diagnostic.Message);
+            logger.Log(diagnostic.Level, "{file.path}: {altinn.app_file.problem}", diagnostic.Path, diagnostic.Message);
         }
     }
 
