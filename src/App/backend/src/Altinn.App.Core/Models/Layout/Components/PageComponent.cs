@@ -47,13 +47,25 @@ public sealed class PageComponent : BaseComponent
         {
             var index = nodes.Count;
             var id = WithLocation(pageId, layoutId, index, null, () => ReadId(componentElement));
-            var node = WithLocation(pageId, layoutId, index, id, () => ReadNode(componentElement, index, id));
-            if (!nodeLookup.TryAdd(node.Id, node))
+            if (nodeLookup.TryGetValue(id, out var first))
             {
-                throw new JsonException(
-                    $"Duplicate component id '{node.Id}' on page '{pageId}' in layout '{layoutId}'."
+                throw LocatedException(
+                    pageId,
+                    layoutId,
+                    index,
+                    id,
+                    $"the id is already used by the component at $.data.layout[{first.Index}].",
+                    null
                 );
             }
+            var node = WithLocation(
+                pageId,
+                layoutId,
+                index,
+                id,
+                () => ReadNode(componentElement, index, id, pageId, layoutId)
+            );
+            nodeLookup.Add(id, node);
             nodes.Add(node);
         }
 
@@ -114,7 +126,7 @@ public sealed class PageComponent : BaseComponent
                 layoutId,
                 node.Index,
                 node.Id,
-                () => ParseNode(node, pageId, layoutId, children.MoveToImmutable())
+                () => node.Build(children.MoveToImmutable())
             );
 
             inProgress.Remove(node.Id);
@@ -161,6 +173,7 @@ public sealed class PageComponent : BaseComponent
         }
 
         var all = allComponents.ToImmutableArray();
+        var childComponents = all.Where(c => !parents.ContainsKey(c.Id)).ToImmutableArray();
         return new PageComponent()
         {
             // BaseComponent properties
@@ -176,32 +189,19 @@ public sealed class PageComponent : BaseComponent
             TextResourceBindings = ImmutableDictionary<string, Expression>.Empty,
             // Custom properties
             // Preserve order but remove components that have a parent
-            ChildComponents = all.Where(c => !parents.ContainsKey(c.Id)).ToImmutableArray(),
-            AllComponents = all,
+            ChildComponents = childComponents,
+            AllComponents = ImmutableArray<BaseComponent>.CastUp(all),
         };
     }
 
-    private enum ComponentKind
-    {
-        NonRepeatingGroup,
-        RepeatingGroup,
-        Grid,
-        SubForm,
-        Tabs,
-        Cards,
-        Likert,
-        Map,
-        Options,
-        Unknown,
-    }
-
+    /// <summary>
+    /// A component read in the first pass: the ids of its children, and how to build it once they are built.
+    /// </summary>
     private sealed record ComponentNode(
         int Index,
         string Id,
-        ComponentKind Kind,
-        int MaxCount,
-        JsonElement Element,
-        ImmutableArray<string> ChildIds
+        ImmutableArray<string> ChildIds,
+        Func<ImmutableArray<BaseLayoutComponent>, BaseLayoutComponent> Build
     );
 
     private static string ReadId(JsonElement componentElement)
@@ -214,7 +214,16 @@ public sealed class PageComponent : BaseComponent
         return ParseId(componentElement);
     }
 
-    private static ComponentNode ReadNode(JsonElement componentElement, int index, string id)
+    /// <summary>
+    /// Read the type of a component and the settings that name its children, so they are read only once.
+    /// </summary>
+    private static ComponentNode ReadNode(
+        JsonElement componentElement,
+        int index,
+        string id,
+        string pageId,
+        string layoutId
+    )
     {
         var type = ParseType(componentElement);
 
@@ -229,63 +238,68 @@ public sealed class PageComponent : BaseComponent
             throw new JsonException($"Invalid maxCount={maxCount}, must be positive.");
         }
 
-        var kind = type.ToLowerInvariant() switch
+        switch (type.ToLowerInvariant())
         {
-            "group" when maxCount == 1 => ComponentKind.NonRepeatingGroup,
-            "group" => ComponentKind.RepeatingGroup,
-            "repeatinggroup" => ComponentKind.RepeatingGroup,
-            "accordion" => ComponentKind.NonRepeatingGroup,
-            "grid" => ComponentKind.Grid,
-            "subform" => ComponentKind.SubForm,
-            "tabs" => ComponentKind.Tabs,
-            "cards" => ComponentKind.Cards,
-            "likert" => ComponentKind.Likert,
-            "map" => ComponentKind.Map,
-            "checkboxes" or "radiobuttons" or "dropdown" or "multipleselect" => ComponentKind.Options,
-            _ => ComponentKind.Unknown,
-        };
+            case "group" when maxCount == 1:
+            case "accordion":
+                return Node(
+                    ParseChildReferences(componentElement),
+                    children => NonRepeatingGroupComponent.Parse(componentElement, pageId, layoutId, children)
+                );
+            case "group":
+            case "repeatinggroup":
+                var childLayout = RepeatingGroupComponent.ParseChildLayout(componentElement);
+                return Node(
+                    childLayout.ChildIds,
+                    children =>
+                        RepeatingGroupComponent.Parse(
+                            componentElement,
+                            pageId,
+                            layoutId,
+                            maxCount,
+                            childLayout,
+                            children
+                        )
+                );
+            case "grid":
+                var rows = GridComponent.ParseRows(componentElement);
+                return Node(
+                    GridComponent.GetComponentIds(rows),
+                    children => GridComponent.Parse(componentElement, pageId, layoutId, rows, children)
+                );
+            case "tabs":
+                var tabs = TabsComponent.ParseTabs(componentElement);
+                return Node(
+                    [.. tabs.SelectMany(t => t.Children)],
+                    children => TabsComponent.Parse(componentElement, pageId, layoutId, tabs, children)
+                );
+            case "cards":
+                var cards = CardsComponent.ParseCards(componentElement);
+                return Node(
+                    [.. cards.SelectMany(c => c.Children)],
+                    children => CardsComponent.Parse(componentElement, pageId, layoutId, cards, children)
+                );
+            case "subform":
+                return Leaf(() => SubFormComponent.Parse(componentElement, pageId, layoutId));
+            case "likert":
+                return Leaf(() => LikertComponent.Parse(componentElement, pageId, layoutId));
+            case "map":
+                return Leaf(() => MapComponent.Parse(componentElement, pageId, layoutId));
+            case "checkboxes":
+            case "radiobuttons":
+            case "dropdown":
+            case "multipleselect":
+                return Leaf(() => OptionsComponent.Parse(componentElement, pageId, layoutId));
+            default:
+                return Leaf(() => UnknownComponent.Parse(componentElement, pageId, layoutId));
+        }
 
-        IEnumerable<string> childIds = kind switch
-        {
-            ComponentKind.NonRepeatingGroup => NonRepeatingGroupComponent.ClaimChildren(componentElement),
-            ComponentKind.RepeatingGroup => RepeatingGroupComponent.ClaimChildren(componentElement),
-            ComponentKind.Grid => GridComponent.ClaimChildren(componentElement),
-            ComponentKind.Tabs => TabsComponent.ClaimChildren(componentElement),
-            ComponentKind.Cards => CardsComponent.ClaimChildren(componentElement),
-            _ => [],
-        };
+        ComponentNode Node(
+            ImmutableArray<string> childIds,
+            Func<ImmutableArray<BaseLayoutComponent>, BaseLayoutComponent> build
+        ) => new(index, id, childIds, build);
 
-        return new ComponentNode(index, id, kind, maxCount, componentElement, [.. childIds]);
-    }
-
-    private static BaseLayoutComponent ParseNode(
-        ComponentNode node,
-        string pageId,
-        string layoutId,
-        ImmutableArray<BaseLayoutComponent> children
-    )
-    {
-        var element = node.Element;
-        return node.Kind switch
-        {
-            ComponentKind.NonRepeatingGroup => NonRepeatingGroupComponent.Parse(element, pageId, layoutId, children),
-            ComponentKind.RepeatingGroup => RepeatingGroupComponent.Parse(
-                element,
-                pageId,
-                layoutId,
-                node.MaxCount,
-                children
-            ),
-            ComponentKind.Grid => GridComponent.Parse(element, pageId, layoutId, children),
-            ComponentKind.Tabs => TabsComponent.Parse(element, pageId, layoutId, children),
-            ComponentKind.Cards => CardsComponent.Parse(element, pageId, layoutId, children),
-            ComponentKind.SubForm => SubFormComponent.Parse(element, pageId, layoutId),
-            ComponentKind.Likert => LikertComponent.Parse(element, pageId, layoutId),
-            ComponentKind.Map => MapComponent.Parse(element, pageId, layoutId),
-            ComponentKind.Options => OptionsComponent.Parse(element, pageId, layoutId),
-            ComponentKind.Unknown => UnknownComponent.Parse(element, pageId, layoutId),
-            _ => throw new InvalidOperationException($"Unknown component kind {node.Kind}"),
-        };
+        ComponentNode Leaf(Func<BaseLayoutComponent> build) => new(index, id, [], _ => build());
     }
 
     /// <summary>
@@ -334,12 +348,12 @@ public sealed class PageComponent : BaseComponent
     /// <summary>
     /// A read-only collection of the components that are part of this page.
     /// </summary>
-    public required IReadOnlyList<BaseLayoutComponent> ChildComponents { get; init; }
+    public required ImmutableArray<BaseLayoutComponent> ChildComponents { get; init; }
 
     /// <summary>
     /// A read-only collection of all components associated with this page, including those that are referenced or claimed by other components.
     /// </summary>
-    public required IReadOnlyList<BaseComponent> AllComponents { get; init; }
+    public required ImmutableArray<BaseComponent> AllComponents { get; init; }
 
     /// <summary>
     /// Get the context for this page component

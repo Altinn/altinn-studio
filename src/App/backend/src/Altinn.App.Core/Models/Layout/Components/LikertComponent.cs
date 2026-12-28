@@ -36,7 +36,7 @@ public sealed class LikertComponent : Base.NoReferenceComponent
         if (string.IsNullOrWhiteSpace(questionsModelBinding.Field))
         {
             throw new JsonException(
-                $"Component {layoutId}.{pageId}.{ParseId(componentElement)} must have 'dataModelBindings.questions' which is a non-empty string or object with a non-empty 'field'."
+                "must have 'dataModelBindings.questions' which is a non-empty string or object with a non-empty 'field'."
             );
         }
 

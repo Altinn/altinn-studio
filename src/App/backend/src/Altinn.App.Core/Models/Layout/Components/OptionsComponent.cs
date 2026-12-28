@@ -19,7 +19,7 @@ public sealed class OptionsComponent : Base.NoReferenceComponent
     /// <summary>
     /// Alternative to <see cref="OptionsId" /> where the options are listed inline instead of referencing an external generator
     /// </summary>
-    public required IReadOnlyList<AppOption>? Options { get; init; }
+    public required ImmutableArray<AppOption>? Options { get; init; }
 
     /// <summary>
     /// Alternative to <see cref="OptionsId" /> where the options are sourced from a repeating group in the datamodel
@@ -38,7 +38,7 @@ public sealed class OptionsComponent : Base.NoReferenceComponent
     {
         var optionsId = ParseStringOrNull(componentElement, "optionsId");
 
-        IReadOnlyList<AppOption>? options = ParseOrNull<List<AppOption>>(componentElement, "options") is { } optionList
+        ImmutableArray<AppOption>? options = ParseOrNull<List<AppOption>>(componentElement, "options") is { } optionList
             ? optionList.ToImmutableArray()
             : null;
         var optionsSource = ParseOrNull<OptionsSource>(componentElement, "source");
@@ -46,9 +46,8 @@ public sealed class OptionsComponent : Base.NoReferenceComponent
 
         if (optionsId is null && options is null && optionsSource is null)
         {
-            var id = ParseId(componentElement);
             throw new JsonException(
-                $"\"optionsId\" or \"options\" or \"source\" is required on checkboxes, radiobuttons and dropdowns in component {layoutId}.{pageId}.{id}"
+                "\"optionsId\" or \"options\" or \"source\" is required on checkboxes, radiobuttons and dropdowns"
             );
         }
         if (optionsId is not null && options is not null)

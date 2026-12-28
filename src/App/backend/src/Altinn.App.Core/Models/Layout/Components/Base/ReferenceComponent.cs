@@ -17,36 +17,7 @@ public abstract class ReferenceComponent : BaseLayoutComponent
     /// <summary>
     /// The components this component contains, in the order they are referenced in the layout.
     /// </summary>
-    public required IReadOnlyList<BaseLayoutComponent> Children { get; init; }
-
-    /// <summary>
-    /// Find children by id in the children passed to a component's parser.
-    /// </summary>
-    private protected static ImmutableArray<BaseLayoutComponent> FindChildren(
-        IReadOnlyList<BaseLayoutComponent> children,
-        ImmutableArray<string> ids
-    )
-    {
-        var result = ImmutableArray.CreateBuilder<BaseLayoutComponent>(ids.Length);
-        foreach (var id in ids)
-        {
-            result.Add(FindChild(children, id));
-        }
-        return result.MoveToImmutable();
-    }
-
-    private static BaseLayoutComponent FindChild(IReadOnlyList<BaseLayoutComponent> children, string id)
-    {
-        foreach (var child in children)
-        {
-            if (child.Id == id)
-            {
-                return child;
-            }
-        }
-
-        throw new ArgumentException($"Child component with id \"{id}\" was not claimed.");
-    }
+    public required ImmutableArray<BaseLayoutComponent> Children { get; init; }
 
     /// <inheritdoc />
     public override async Task<ComponentContext> GetContext(
@@ -56,7 +27,7 @@ public abstract class ReferenceComponent : BaseLayoutComponent
         IReadOnlyDictionary<string, UiFolderComponent> layoutsLookup
     )
     {
-        List<ComponentContext> childContexts = new(Children.Count);
+        List<ComponentContext> childContexts = new(Children.Length);
         foreach (var child in Children)
         {
             childContexts.Add(

@@ -4535,7 +4535,7 @@ namespace Altinn.App.Core.Models.Layout.Components.Base
     }
     public abstract class ReferenceComponent : Altinn.App.Core.Models.Layout.Components.Base.BaseLayoutComponent
     {
-        public required System.Collections.Generic.IReadOnlyList<Altinn.App.Core.Models.Layout.Components.Base.BaseLayoutComponent> Children { get; init; }
+        public required System.Collections.Immutable.ImmutableArray<Altinn.App.Core.Models.Layout.Components.Base.BaseLayoutComponent> Children { get; init; }
         public override System.Threading.Tasks.Task<Altinn.App.Core.Models.Expressions.ComponentContext> GetContext(Altinn.App.Core.Features.IInstanceDataAccessor dataAccessor, Altinn.App.Core.Models.DataElementIdentifier defaultDataElementIdentifier, int[]? rowIndexes, System.Collections.Generic.IReadOnlyDictionary<string, Altinn.App.Core.Models.Layout.UiFolderComponent> layoutsLookup) { }
     }
 }
@@ -4544,19 +4544,20 @@ namespace Altinn.App.Core.Models.Layout.Components
     public sealed class CardsComponent : Altinn.App.Core.Models.Layout.Components.Base.ReferenceComponent
     {
         public CardsComponent() { }
-        public required System.Collections.Generic.IReadOnlyList<Altinn.App.Core.Models.Layout.Components.CardsConfig> Cards { get; init; }
+        public required System.Collections.Immutable.ImmutableArray<Altinn.App.Core.Models.Layout.Components.CardsConfig> Cards { get; init; }
     }
     public sealed class CardsConfig
     {
         [System.Text.Json.Serialization.JsonConstructor]
-        public CardsConfig(System.Collections.Generic.IReadOnlyList<string>? children) { }
+        public CardsConfig(System.Collections.Immutable.ImmutableArray<string> children) { }
+        [System.Text.Json.Serialization.JsonConverter(typeof(Altinn.App.Core.Models.Layout.Components.NullAsDefaultImmutableArrayConverter<string>))]
         [System.Text.Json.Serialization.JsonPropertyName("children")]
-        public System.Collections.Generic.IReadOnlyList<string> Children { get; }
+        public System.Collections.Immutable.ImmutableArray<string> Children { get; }
     }
     public sealed class GridComponent : Altinn.App.Core.Models.Layout.Components.Base.ReferenceComponent
     {
         public GridComponent() { }
-        public required System.Collections.Generic.IReadOnlyList<Altinn.App.Core.Models.Layout.Components.GridComponent.GridRowConfig> Rows { get; init; }
+        public required System.Collections.Immutable.ImmutableArray<Altinn.App.Core.Models.Layout.Components.GridComponent.GridRowConfig> Rows { get; init; }
         public sealed class GridCellConfig
         {
             public GridCellConfig() { }
@@ -4566,9 +4567,10 @@ namespace Altinn.App.Core.Models.Layout.Components
         public sealed class GridRowConfig
         {
             [System.Text.Json.Serialization.JsonConstructor]
-            public GridRowConfig(System.Collections.Generic.IReadOnlyList<Altinn.App.Core.Models.Layout.Components.GridComponent.GridCellConfig?>? cells) { }
+            public GridRowConfig(System.Collections.Immutable.ImmutableArray<Altinn.App.Core.Models.Layout.Components.GridComponent.GridCellConfig?> cells) { }
+            [System.Text.Json.Serialization.JsonConverter(typeof(Altinn.App.Core.Models.Layout.Components.NullAsDefaultImmutableArrayConverter<Altinn.App.Core.Models.Layout.Components.GridComponent.GridCellConfig>))]
             [System.Text.Json.Serialization.JsonPropertyName("cells")]
-            public System.Collections.Generic.IReadOnlyList<Altinn.App.Core.Models.Layout.Components.GridComponent.GridCellConfig?> Cells { get; }
+            public System.Collections.Immutable.ImmutableArray<Altinn.App.Core.Models.Layout.Components.GridComponent.GridCellConfig?> Cells { get; }
         }
     }
     public sealed class LikertComponent : Altinn.App.Core.Models.Layout.Components.Base.NoReferenceComponent
@@ -4602,7 +4604,7 @@ namespace Altinn.App.Core.Models.Layout.Components
     public sealed class OptionsComponent : Altinn.App.Core.Models.Layout.Components.Base.NoReferenceComponent
     {
         public OptionsComponent() { }
-        public required System.Collections.Generic.IReadOnlyList<Altinn.App.Core.Models.AppOption>? Options { get; init; }
+        public required System.Collections.Immutable.ImmutableArray<Altinn.App.Core.Models.AppOption>? Options { get; init; }
         public required string? OptionsId { get; init; }
         public required Altinn.App.Core.Models.Layout.Components.OptionsSource? OptionsSource { get; init; }
         public required bool Secure { get; init; }
@@ -4624,23 +4626,23 @@ namespace Altinn.App.Core.Models.Layout.Components
     public sealed class PageComponent : Altinn.App.Core.Models.Layout.Components.Base.BaseComponent
     {
         public PageComponent() { }
-        public required System.Collections.Generic.IReadOnlyList<Altinn.App.Core.Models.Layout.Components.Base.BaseComponent> AllComponents { get; init; }
-        public required System.Collections.Generic.IReadOnlyList<Altinn.App.Core.Models.Layout.Components.Base.BaseLayoutComponent> ChildComponents { get; init; }
+        public required System.Collections.Immutable.ImmutableArray<Altinn.App.Core.Models.Layout.Components.Base.BaseComponent> AllComponents { get; init; }
+        public required System.Collections.Immutable.ImmutableArray<Altinn.App.Core.Models.Layout.Components.Base.BaseLayoutComponent> ChildComponents { get; init; }
         public System.Threading.Tasks.Task<Altinn.App.Core.Models.Expressions.ComponentContext> GetContextForPage(Altinn.App.Core.Features.IInstanceDataAccessor dataAccessor, Altinn.App.Core.Models.DataElementIdentifier defaultDataElementIdentifier, int[]? rowIndexes, System.Collections.Generic.IReadOnlyDictionary<string, Altinn.App.Core.Models.Layout.UiFolderComponent> layoutsLookup) { }
         public static Altinn.App.Core.Models.Layout.Components.PageComponent Parse(System.Text.Json.JsonElement outerElement, string pageId, string layoutId) { }
     }
     public sealed class RepeatingGroupComponent : Altinn.App.Core.Models.Layout.Components.Base.ReferenceComponent
     {
         public RepeatingGroupComponent() { }
-        public required System.Collections.Generic.IReadOnlyList<Altinn.App.Core.Models.Layout.Components.Base.BaseLayoutComponent> AfterChildren { get; init; }
-        public required System.Collections.Generic.IReadOnlyList<Altinn.App.Core.Models.Layout.Components.Base.BaseLayoutComponent> BeforeChildren { get; init; }
+        public required System.Collections.Immutable.ImmutableArray<Altinn.App.Core.Models.Layout.Components.Base.BaseLayoutComponent> AfterChildren { get; init; }
+        public required System.Collections.Immutable.ImmutableArray<Altinn.App.Core.Models.Layout.Components.Base.BaseLayoutComponent> BeforeChildren { get; init; }
         public required Altinn.App.Core.Models.Layout.ModelBinding GroupModelBinding { get; init; }
         public required Altinn.App.Core.Models.Expressions.Expression HiddenRow { get; init; }
         public required int MaxCount { get; init; }
-        public required System.Collections.Generic.IReadOnlyList<Altinn.App.Core.Models.Layout.Components.Base.BaseLayoutComponent> RepeatingChildren { get; init; }
+        public required System.Collections.Immutable.ImmutableArray<Altinn.App.Core.Models.Layout.Components.Base.BaseLayoutComponent> RepeatingChildren { get; init; }
         public required Altinn.App.Core.Models.Layout.Components.RepeatingGroupRowComponent RowComponent { get; init; }
-        public required System.Collections.Generic.IReadOnlyList<Altinn.App.Core.Models.Layout.Components.GridComponent.GridRowConfig> RowsAfter { get; init; }
-        public required System.Collections.Generic.IReadOnlyList<Altinn.App.Core.Models.Layout.Components.GridComponent.GridRowConfig> RowsBefore { get; init; }
+        public required System.Collections.Immutable.ImmutableArray<Altinn.App.Core.Models.Layout.Components.GridComponent.GridRowConfig> RowsAfter { get; init; }
+        public required System.Collections.Immutable.ImmutableArray<Altinn.App.Core.Models.Layout.Components.GridComponent.GridRowConfig> RowsBefore { get; init; }
         public override System.Threading.Tasks.Task<Altinn.App.Core.Models.Expressions.ComponentContext> GetContext(Altinn.App.Core.Features.IInstanceDataAccessor dataAccessor, Altinn.App.Core.Models.DataElementIdentifier defaultDataElementIdentifier, int[]? rowIndexes, System.Collections.Generic.IReadOnlyDictionary<string, Altinn.App.Core.Models.Layout.UiFolderComponent> layoutsLookup) { }
     }
     public sealed class RepeatingGroupRowComponent : Altinn.App.Core.Models.Layout.Components.Base.BaseComponent
@@ -4659,14 +4661,15 @@ namespace Altinn.App.Core.Models.Layout.Components
     public sealed class TabsComponent : Altinn.App.Core.Models.Layout.Components.Base.ReferenceComponent
     {
         public TabsComponent() { }
-        public required System.Collections.Generic.IReadOnlyList<Altinn.App.Core.Models.Layout.Components.TabsConfig> Tabs { get; init; }
+        public required System.Collections.Immutable.ImmutableArray<Altinn.App.Core.Models.Layout.Components.TabsConfig> Tabs { get; init; }
     }
     public sealed class TabsConfig
     {
         [System.Text.Json.Serialization.JsonConstructor]
-        public TabsConfig(System.Collections.Generic.IReadOnlyList<string>? children) { }
+        public TabsConfig(System.Collections.Immutable.ImmutableArray<string> children) { }
+        [System.Text.Json.Serialization.JsonConverter(typeof(Altinn.App.Core.Models.Layout.Components.NullAsDefaultImmutableArrayConverter<string>))]
         [System.Text.Json.Serialization.JsonPropertyName("children")]
-        public System.Collections.Generic.IReadOnlyList<string> Children { get; }
+        public System.Collections.Immutable.ImmutableArray<string> Children { get; }
     }
 }
 namespace Altinn.App.Core.Models.Layout

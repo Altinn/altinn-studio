@@ -107,7 +107,40 @@ public class PageComponentParseTests
             """
         );
 
-        Assert.Contains("Duplicate component id 'same' on page 'page' in layout 'layout'", error.Message);
+        Assert.Equal("$.data.layout[1]", error.Path);
+        Assert.Equal(
+            "Component \"same\" at $.data.layout[1] on page \"page\" in layout \"layout\": the id is already used by the component at $.data.layout[0].",
+            error.Message
+        );
+    }
+
+    [Fact]
+    public void TabsAndCardsWithoutChildren_HaveNoChildren()
+    {
+        var page = Parse(
+            """
+            { "id": "tabs", "type": "Tabs", "tabs": [{ "id": "a" }, { "id": "b", "children": null }] },
+            { "id": "cards", "type": "Cards", "cards": [{}, { "children": null }] }
+            """
+        );
+
+        var tabs = Assert.IsType<TabsComponent>(page.ChildComponents[0]);
+        Assert.All(tabs.Tabs, tab => Assert.Empty(tab.Children));
+        Assert.Empty(tabs.Children);
+        var cards = Assert.IsType<CardsComponent>(page.ChildComponents[1]);
+        Assert.All(cards.Cards, card => Assert.Empty(card.Children));
+        Assert.Empty(cards.Children);
+    }
+
+    [Fact]
+    public void InvalidLeafComponent_Throws_WithLocationOnce()
+    {
+        var error = ParseError("""{ "id": "map", "type": "Map", "dataModelBindings": { "foo": "bar" } }""");
+
+        Assert.Equal(
+            "Component \"map\" at $.data.layout[0] on page \"page\" in layout \"layout\": has unknown 'dataModelBindings.foo'.",
+            error.Message
+        );
     }
 
     [Fact]

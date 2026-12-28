@@ -11,19 +11,19 @@ namespace Altinn.App.Core.Models.Layout.Components;
 public sealed class GridComponent : ReferenceComponent
 {
     /// <summary>
-    /// The ids of the components this component claims as children.
-    /// </summary>
-    internal static IEnumerable<string> ClaimChildren(JsonElement componentElement) =>
-        GetComponentIds(ParseRows(componentElement));
-
-    /// <summary>
     /// Parser for GridComponent
     /// </summary>
+    /// <param name="componentElement">The component in the layout</param>
+    /// <param name="pageId">The page the component is on</param>
+    /// <param name="layoutId">The layout folder of the page</param>
+    /// <param name="rows">The rows from <see cref="ParseRows"/></param>
+    /// <param name="children">The components in the cells of <paramref name="rows"/>, in order</param>
     internal static GridComponent Parse(
         JsonElement componentElement,
         string pageId,
         string layoutId,
-        IReadOnlyList<BaseLayoutComponent> children
+        ImmutableArray<GridRowConfig> rows,
+        ImmutableArray<BaseLayoutComponent> children
     )
     {
         return new GridComponent
@@ -40,12 +40,15 @@ public sealed class GridComponent : ReferenceComponent
             DataModelBindings = ParseDataModelBindings(componentElement),
             TextResourceBindings = ParseTextResourceBindings(componentElement),
             // GridComponent properties
-            Rows = ParseRows(componentElement),
+            Rows = rows,
             Children = children,
         };
     }
 
-    private static ImmutableArray<GridRowConfig> ParseRows(JsonElement componentElement)
+    /// <summary>
+    /// Parse the "rows" property, whose cells name the children of the grid.
+    /// </summary>
+    internal static ImmutableArray<GridRowConfig> ParseRows(JsonElement componentElement)
     {
         if (!componentElement.TryGetProperty("rows", out JsonElement rowsElement))
         {
@@ -71,13 +74,13 @@ public sealed class GridComponent : ReferenceComponent
     /// <summary>
     /// The component ids referenced by the cells of the rows, in order.
     /// </summary>
-    internal static IEnumerable<string> GetComponentIds(IEnumerable<GridRowConfig> rows) =>
-        rows.SelectMany(r => r.Cells).Select(c => c?.ComponentId).OfType<string>();
+    internal static ImmutableArray<string> GetComponentIds(ImmutableArray<GridRowConfig> rows) =>
+        [.. rows.SelectMany(r => r.Cells).Select(c => c?.ComponentId).OfType<string>()];
 
     /// <summary>
     /// Content from the "rows" property in the JSON representation of the grid component.
     /// </summary>
-    public required IReadOnlyList<GridRowConfig> Rows { get; init; }
+    public required ImmutableArray<GridRowConfig> Rows { get; init; }
 
     /// <summary>
     /// Class for parsing a Grid component's rows and cells and extracting the child component IDs
@@ -88,20 +91,21 @@ public sealed class GridComponent : ReferenceComponent
         /// Create a grid row
         /// </summary>
         [JsonConstructor]
-        public GridRowConfig(IReadOnlyList<GridCellConfig?>? cells)
+        public GridRowConfig(ImmutableArray<GridCellConfig?> cells)
         {
-            if (cells is null)
+            if (cells.IsDefault)
             {
                 throw new JsonException("Each grid row must have a \"cells\" array.");
             }
-            Cells = cells.ToImmutableArray();
+            Cells = cells;
         }
 
         /// <summary>
         /// List of cells in the grid row, each cell can optionally refer to a component ID (or static headers we don't care about in backend)
         /// </summary>
         [JsonPropertyName("cells")]
-        public IReadOnlyList<GridCellConfig?> Cells { get; }
+        [JsonConverter(typeof(NullAsDefaultImmutableArrayConverter<GridCellConfig?>))]
+        public ImmutableArray<GridCellConfig?> Cells { get; }
     }
 
     /// <summary>

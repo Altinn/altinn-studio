@@ -11,19 +11,19 @@ namespace Altinn.App.Core.Models.Layout.Components;
 public sealed class TabsComponent : ReferenceComponent
 {
     /// <summary>
-    /// The ids of the components this component claims as children.
-    /// </summary>
-    internal static IEnumerable<string> ClaimChildren(JsonElement componentElement) =>
-        ParseTabs(componentElement).SelectMany(t => t.Children);
-
-    /// <summary>
     /// Parser for TabsComponent
     /// </summary>
+    /// <param name="componentElement">The component in the layout</param>
+    /// <param name="pageId">The page the component is on</param>
+    /// <param name="layoutId">The layout folder of the page</param>
+    /// <param name="tabs">The tabs from <see cref="ParseTabs"/></param>
+    /// <param name="children">The components named in <paramref name="tabs"/>, in order</param>
     internal static TabsComponent Parse(
         JsonElement componentElement,
         string pageId,
         string layoutId,
-        IReadOnlyList<BaseLayoutComponent> children
+        ImmutableArray<TabsConfig> tabs,
+        ImmutableArray<BaseLayoutComponent> children
     )
     {
         return new TabsComponent()
@@ -40,12 +40,15 @@ public sealed class TabsComponent : ReferenceComponent
             DataModelBindings = ParseDataModelBindings(componentElement),
             TextResourceBindings = ParseTextResourceBindings(componentElement),
             // TabsComponent properties
-            Tabs = ParseTabs(componentElement),
+            Tabs = tabs,
             Children = children,
         };
     }
 
-    private static ImmutableArray<TabsConfig> ParseTabs(JsonElement componentElement)
+    /// <summary>
+    /// Parse the "tabs" property, which names the children of the component.
+    /// </summary>
+    internal static ImmutableArray<TabsConfig> ParseTabs(JsonElement componentElement)
     {
         if (
             !componentElement.TryGetProperty("tabs", out JsonElement tabsElement)
@@ -63,7 +66,7 @@ public sealed class TabsComponent : ReferenceComponent
     /// <summary>
     /// Configuration for the tabs in the TabsComponent.
     /// </summary>
-    public required IReadOnlyList<TabsConfig> Tabs { get; init; }
+    public required ImmutableArray<TabsConfig> Tabs { get; init; }
 }
 
 /// <summary>
@@ -75,14 +78,15 @@ public sealed class TabsConfig
     /// Create the configuration for a tab
     /// </summary>
     [JsonConstructor]
-    public TabsConfig(IReadOnlyList<string>? children)
+    public TabsConfig(ImmutableArray<string> children)
     {
-        Children = children?.ToImmutableArray() ?? [];
+        Children = children.IsDefault ? [] : children;
     }
 
     /// <summary>
     /// List of child component IDs that belong to this tab.
     /// </summary>
     [JsonPropertyName("children")]
-    public IReadOnlyList<string> Children { get; }
+    [JsonConverter(typeof(NullAsDefaultImmutableArrayConverter<string>))]
+    public ImmutableArray<string> Children { get; }
 }

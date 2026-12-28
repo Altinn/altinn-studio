@@ -14,7 +14,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 - Breaking: parsed layouts cannot be changed, and layout components such as `GridComponent` cannot be subclassed in your app: ([#21278](https://github.com/Altinn/altinn-studio/pull/21278))
   - containers list child components: use `Children` instead of `ChildReferences`, and `RepeatingChildren` instead of `RepeatingChildReferences`
-  - collections such as `GridComponent.Rows` and `Expression.Args` are read-only; check `IsLiteralValue` instead of `Args == null`
+  - collections such as `GridComponent.Rows`, `PageComponent.ChildComponents` and `Expression.Args` are `ImmutableArray`; check `IsLiteralValue` instead of `Args == null`
   - `LayoutModel` and `UiFolderComponent` have `DefaultDataTypeId` instead of `DefaultDataType`
 - Breaking: a layout where a component contains itself, directly or through other containers, now fails to load with an error. Such components were previously left out of expressions and validation. Remove the loop from the layout. ([#21278](https://github.com/Altinn/altinn-studio/pull/21278))
 - Layout errors name the component id, its position, such as `$.data.layout[3]`, the page and the layout folder. ([#21278](https://github.com/Altinn/altinn-studio/pull/21278))

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Text.Json;
 using Altinn.App.Core.Models.Layout.Components.Base;
 
@@ -9,19 +10,13 @@ namespace Altinn.App.Core.Models.Layout.Components;
 public sealed class NonRepeatingGroupComponent : ReferenceComponent
 {
     /// <summary>
-    /// The ids of the components this component claims as children.
-    /// </summary>
-    internal static IEnumerable<string> ClaimChildren(JsonElement componentElement) =>
-        ParseChildReferences(componentElement);
-
-    /// <summary>
     /// Parser for NonRepeatingGroupComponent.
     /// </summary>
     internal static NonRepeatingGroupComponent Parse(
         JsonElement componentElement,
         string pageId,
         string layoutId,
-        IReadOnlyList<BaseLayoutComponent> children
+        ImmutableArray<BaseLayoutComponent> children
     )
     {
         return new NonRepeatingGroupComponent()

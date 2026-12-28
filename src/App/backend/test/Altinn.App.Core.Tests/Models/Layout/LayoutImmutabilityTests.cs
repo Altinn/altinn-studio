@@ -103,6 +103,10 @@ public class LayoutImmutabilityTests
                 IsMutableCollection(property.PropertyType),
                 $"{type.Name}.{property.Name} is a mutable collection type"
             );
+            Assert.False(
+                IsReadOnlyListInterface(property.PropertyType),
+                $"{type.Name}.{property.Name} is a read-only list interface, which can wrap a mutable list; use ImmutableArray"
+            );
         }
 
         foreach (var field in type.GetFields(Declared))
@@ -292,6 +296,19 @@ public class LayoutImmutabilityTests
             || definition == typeof(IDictionary<,>);
     }
 
+    private static bool IsReadOnlyListInterface(Type type)
+    {
+        if (Nullable.GetUnderlyingType(type) is { } underlying)
+        {
+            type = underlying;
+        }
+        return type.IsGenericType
+            && (
+                type.GetGenericTypeDefinition() == typeof(IReadOnlyList<>)
+                || type.GetGenericTypeDefinition() == typeof(IReadOnlyCollection<>)
+            );
+    }
+
     private static void AssertCollectionsImmutable(object value, string path)
     {
         foreach (var property in value.GetType().GetProperties(BindingFlags.Instance | BindingFlags.Public))
@@ -308,6 +325,12 @@ public class LayoutImmutabilityTests
 
             var propertyPath = $"{path}.{property.Name}";
             var type = propertyValue.GetType();
+            if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(ImmutableArray<>))
+            {
+                // A missing list is an empty array, so consumers never have to check IsDefault
+                var isDefault = (bool)type.GetProperty(nameof(ImmutableArray<int>.IsDefault))!.GetValue(propertyValue)!;
+                Assert.False(isDefault, $"{propertyPath} is a default ImmutableArray");
+            }
             var isImmutable =
                 type.IsGenericType
                 && (

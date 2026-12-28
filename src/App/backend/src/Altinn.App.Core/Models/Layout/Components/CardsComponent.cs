@@ -11,19 +11,19 @@ namespace Altinn.App.Core.Models.Layout.Components;
 public sealed class CardsComponent : ReferenceComponent
 {
     /// <summary>
-    /// The ids of the components this component claims as children.
-    /// </summary>
-    internal static IEnumerable<string> ClaimChildren(JsonElement componentElement) =>
-        ParseCards(componentElement).SelectMany(t => t.Children);
-
-    /// <summary>
     /// Parser for CardsComponent
     /// </summary>
+    /// <param name="componentElement">The component in the layout</param>
+    /// <param name="pageId">The page the component is on</param>
+    /// <param name="layoutId">The layout folder of the page</param>
+    /// <param name="cards">The cards from <see cref="ParseCards"/></param>
+    /// <param name="children">The components named in <paramref name="cards"/>, in order</param>
     internal static CardsComponent Parse(
         JsonElement componentElement,
         string pageId,
         string layoutId,
-        IReadOnlyList<BaseLayoutComponent> children
+        ImmutableArray<CardsConfig> cards,
+        ImmutableArray<BaseLayoutComponent> children
     )
     {
         return new CardsComponent()
@@ -40,12 +40,15 @@ public sealed class CardsComponent : ReferenceComponent
             DataModelBindings = ParseDataModelBindings(componentElement),
             TextResourceBindings = ParseTextResourceBindings(componentElement),
             // CardsComponent properties
-            Cards = ParseCards(componentElement),
+            Cards = cards,
             Children = children,
         };
     }
 
-    private static ImmutableArray<CardsConfig> ParseCards(JsonElement componentElement)
+    /// <summary>
+    /// Parse the "cards" property, which names the children of the component.
+    /// </summary>
+    internal static ImmutableArray<CardsConfig> ParseCards(JsonElement componentElement)
     {
         if (
             !componentElement.TryGetProperty("cards", out JsonElement cardsElement)
@@ -63,7 +66,7 @@ public sealed class CardsComponent : ReferenceComponent
     /// <summary>
     /// Configuration for the cards in the CardsComponent.
     /// </summary>
-    public required IReadOnlyList<CardsConfig> Cards { get; init; }
+    public required ImmutableArray<CardsConfig> Cards { get; init; }
 }
 
 /// <summary>
@@ -75,14 +78,15 @@ public sealed class CardsConfig
     /// Create the configuration for a card
     /// </summary>
     [JsonConstructor]
-    public CardsConfig(IReadOnlyList<string>? children)
+    public CardsConfig(ImmutableArray<string> children)
     {
-        Children = children?.ToImmutableArray() ?? [];
+        Children = children.IsDefault ? [] : children;
     }
 
     /// <summary>
     /// List of child component IDs that belong to this card.
     /// </summary>
     [JsonPropertyName("children")]
-    public IReadOnlyList<string> Children { get; }
+    [JsonConverter(typeof(NullAsDefaultImmutableArrayConverter<string>))]
+    public ImmutableArray<string> Children { get; }
 }

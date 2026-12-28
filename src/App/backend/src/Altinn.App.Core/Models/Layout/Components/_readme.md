@@ -59,10 +59,10 @@ paths, and what defaults apply when a binding is omitted).
 
 ### Checklist
 
-1. Register the type in `PageComponent`: add a `ComponentKind`, map the lower-case type name to it in `ReadNode`,
-   and call the class's `Parse` in `ParseNode`.
+1. Register the lower-case type name in the `switch` in `PageComponent.ReadNode`.
 2. Make the class `public sealed` and extend `NoReferenceComponent` (no children) or `ReferenceComponent` (children).
-   A container also needs a `ClaimChildren` method for `ReadNode`, and gets its finished children in `Parse`.
+   A container parses the settings that name its children in `ReadNode`, and gets them with the finished children
+   in `Parse`.
 3. Add tests under `test/Altinn.App.Core.Tests/LayoutExpressions/RemoveHiddenData/` using `MockedServiceCollection`
    and `LayoutEvaluator.GetHiddenFieldsForRemoval`, covering the component alone and together with a repeating group
    bound to the same list, plus the parse validation.

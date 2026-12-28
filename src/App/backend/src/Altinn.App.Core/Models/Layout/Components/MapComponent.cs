@@ -44,14 +44,13 @@ public sealed class MapComponent : Base.NoReferenceComponent
     public static MapComponent Parse(JsonElement componentElement, string pageId, string layoutId)
     {
         var id = ParseId(componentElement);
-        var componentPath = $"{layoutId}.{pageId}.{id}";
         var dataModelBindings = ParseDataModelBindings(componentElement);
 
         foreach (var bindingName in dataModelBindings.Keys)
         {
             if (bindingName != SimpleBindingName && !MapGeometriesBinding.IsGeometriesBinding(bindingName))
             {
-                throw new JsonException($"Component {componentPath} has unknown 'dataModelBindings.{bindingName}'.");
+                throw new JsonException($"has unknown 'dataModelBindings.{bindingName}'.");
             }
         }
 
@@ -74,7 +73,7 @@ public sealed class MapComponent : Base.NoReferenceComponent
             SimpleBinding = dataModelBindings.TryGetValue(SimpleBindingName, out var simpleBinding)
                 ? simpleBinding
                 : null,
-            GeometriesBinding = MapGeometriesBinding.Parse(dataModelBindings, componentPath),
+            GeometriesBinding = MapGeometriesBinding.Parse(dataModelBindings),
         };
     }
 
@@ -215,10 +214,7 @@ public sealed record MapGeometriesBinding
     /// </remarks>
     /// <returns>null when the component has no <c>geometries</c> binding</returns>
     /// <exception cref="JsonException">A row binding is configured without <c>geometries</c>.</exception>
-    internal static MapGeometriesBinding? Parse(
-        IReadOnlyDictionary<string, ModelBinding> dataModelBindings,
-        string componentPath
-    )
+    internal static MapGeometriesBinding? Parse(IReadOnlyDictionary<string, ModelBinding> dataModelBindings)
     {
         if (!dataModelBindings.TryGetValue(GeometriesBindingName, out var geometries))
         {
@@ -227,7 +223,7 @@ public sealed record MapGeometriesBinding
                 if (dataModelBindings.ContainsKey(rowBinding.BindingName))
                 {
                     throw new JsonException(
-                        $"Component {componentPath} has 'dataModelBindings.{rowBinding.BindingName}', which requires 'dataModelBindings.{GeometriesBindingName}'."
+                        $"has 'dataModelBindings.{rowBinding.BindingName}', which requires 'dataModelBindings.{GeometriesBindingName}'."
                     );
                 }
             }
@@ -264,14 +260,14 @@ public sealed record MapGeometriesBinding
             // if (binding.DataType is not null && binding.DataType != geometries.DataType)
             // {
             //     throw new JsonException(
-            //         $"Component {componentPath} has 'dataModelBindings.{rowBinding.BindingName}' with dataType '{binding.DataType}', which must match the dataType of 'dataModelBindings.{GeometriesBindingName}'."
+            //         $"has 'dataModelBindings.{rowBinding.BindingName}' with dataType '{binding.DataType}', which must match the dataType of 'dataModelBindings.{GeometriesBindingName}'."
             //     );
             // }
             //
             // if (!binding.Field.StartsWith($"{geometries.Field}.", StringComparison.Ordinal))
             // {
             //     throw new JsonException(
-            //         $"Component {componentPath} has 'dataModelBindings.{rowBinding.BindingName}' = '{binding.Field}', which must point to a property inside the geometries list '{geometries.Field}'."
+            //         $"has 'dataModelBindings.{rowBinding.BindingName}' = '{binding.Field}', which must point to a property inside the geometries list '{geometries.Field}'."
             //     );
             // }
 
