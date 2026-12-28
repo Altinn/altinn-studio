@@ -189,7 +189,6 @@ public class LayoutImmutabilityTests
 
         pages.Clear();
 
-        Assert.IsType<ImmutableArray<PageComponent>>(folder.Pages);
         Assert.Single(folder.Pages);
     }
 

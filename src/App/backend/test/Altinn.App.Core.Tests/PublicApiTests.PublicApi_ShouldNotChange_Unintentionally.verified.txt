@@ -4696,7 +4696,7 @@ namespace Altinn.App.Core.Models.Layout
         public UiFolderComponent(System.Collections.Generic.IEnumerable<Altinn.App.Core.Models.Layout.Components.PageComponent> pages, string id, string defaultDataTypeId) { }
         public string DefaultDataTypeId { get; }
         public string Name { get; }
-        public System.Collections.Generic.IReadOnlyList<Altinn.App.Core.Models.Layout.Components.PageComponent> Pages { get; }
+        public System.Collections.Immutable.ImmutableArray<Altinn.App.Core.Models.Layout.Components.PageComponent> Pages { get; }
         public Altinn.App.Core.Models.DataElementIdentifier? GetDefaultDataElementId(Altinn.Platform.Storage.Interface.Models.Instance instance) { }
         public Altinn.App.Core.Models.Layout.Components.PageComponent GetPage(string pageName) { }
     }

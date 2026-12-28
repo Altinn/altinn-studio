@@ -13,9 +13,6 @@ public sealed class UiFolderComponent
 {
     private readonly FrozenDictionary<string, PageComponent> _pagesLookup;
 
-    // An ImmutableArray, boxed once here rather than on every read of Pages
-    private readonly IReadOnlyList<PageComponent> _pages;
-
     /// <summary>
     /// Create a new instance representing a single subfolder in App/ui/ (formerly called a layout-set)
     /// </summary>
@@ -24,11 +21,10 @@ public sealed class UiFolderComponent
     /// <param name="defaultDataTypeId">Id of the data type the pages are bound to by default</param>
     public UiFolderComponent(IEnumerable<PageComponent> pages, string id, string defaultDataTypeId)
     {
-        var pagesArray = pages.ToImmutableArray();
-        _pages = pagesArray;
-        _pagesLookup = pagesArray.ToDictionary(p => p.PageId).ToFrozenDictionary();
-        ComponentsById = FindComponents(pagesArray);
-        RepeatingGroupBindings = FindRepeatingGroupBindings(pagesArray);
+        Pages = pages.ToImmutableArray();
+        _pagesLookup = Pages.ToDictionary(p => p.PageId).ToFrozenDictionary();
+        ComponentsById = FindComponents(Pages);
+        RepeatingGroupBindings = FindRepeatingGroupBindings(Pages);
         Name = id;
         DefaultDataTypeId = defaultDataTypeId;
     }
@@ -58,7 +54,7 @@ public sealed class UiFolderComponent
     /// <summary>
     /// The pages/layouts in the folder, in order
     /// </summary>
-    public IReadOnlyList<PageComponent> Pages => _pages;
+    public ImmutableArray<PageComponent> Pages { get; }
 
     /// <summary>
     /// Get the <see cref="DataElementIdentifier"/> of the <see cref="DataElement"/> that is default for this layout
