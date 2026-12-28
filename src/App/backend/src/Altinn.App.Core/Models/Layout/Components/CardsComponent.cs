@@ -77,16 +77,25 @@ public sealed class CardsConfig
     /// <summary>
     /// Create the configuration for a card
     /// </summary>
-    [JsonConstructor]
     public CardsConfig(ImmutableArray<string> children)
     {
         Children = children.IsDefault ? [] : children;
     }
 
+    [JsonConstructor]
+    private CardsConfig(ImmutableArray<string>? jsonChildren)
+    {
+        Children = jsonChildren ?? [];
+    }
+
     /// <summary>
     /// List of child component IDs that belong to this card.
     /// </summary>
-    [JsonPropertyName("children")]
-    [JsonConverter(typeof(NullAsDefaultImmutableArrayConverter<string>))]
+    [JsonIgnore]
     public ImmutableArray<string> Children { get; }
+
+    // "children" in JSON. Nullable, so that the JSON constructor can read null, which an ImmutableArray can't be.
+    [JsonInclude]
+    [JsonPropertyName("children")]
+    internal ImmutableArray<string>? JsonChildren => Children;
 }

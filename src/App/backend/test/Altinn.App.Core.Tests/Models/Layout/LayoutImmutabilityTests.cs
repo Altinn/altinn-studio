@@ -21,12 +21,7 @@ public class LayoutImmutabilityTests
 {
     private const string LayoutNamespace = "Altinn.App.Core.Models.Layout";
 
-    private static readonly Type[] _otherSharedTypes =
-    [
-        typeof(Expression),
-        typeof(ExpressionValue),
-        typeof(ModelBinding),
-    ];
+    private static readonly Type[] _otherSharedTypes = [typeof(Expression), typeof(ExpressionValue)];
 
     /// <summary>
     /// A layout with every component type, including a repeating group with rows before and after.

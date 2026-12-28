@@ -61,11 +61,22 @@ public sealed class GridComponent : ReferenceComponent
     /// <summary>
     /// Deserialize a JSON array of grid rows (used for "rows" in Grid and "rowsBefore"/"rowsAfter" in RepeatingGroup).
     /// </summary>
+    /// <remarks>
+    /// A row must have <c>"cells"</c>, but <c>"cells": null</c> is a row without cells.
+    /// </remarks>
     internal static ImmutableArray<GridRowConfig> DeserializeRows(JsonElement rowsElement, string propertyName)
     {
         if (rowsElement.ValueKind != JsonValueKind.Array)
         {
             throw new JsonException($"\"{propertyName}\" must be an array.");
+        }
+
+        foreach (var rowElement in rowsElement.EnumerateArray())
+        {
+            if (rowElement.ValueKind == JsonValueKind.Object && !rowElement.TryGetProperty("cells", out _))
+            {
+                throw new JsonException($"Each row in \"{propertyName}\" must have a \"cells\" array.");
+            }
         }
 
         return rowsElement.Deserialize<ImmutableArray<GridRowConfig>>();
@@ -90,22 +101,27 @@ public sealed class GridComponent : ReferenceComponent
         /// <summary>
         /// Create a grid row
         /// </summary>
-        [JsonConstructor]
         public GridRowConfig(ImmutableArray<GridCellConfig?> cells)
         {
-            if (cells.IsDefault)
-            {
-                throw new JsonException("Each grid row must have a \"cells\" array.");
-            }
-            Cells = cells;
+            Cells = cells.IsDefault ? [] : cells;
+        }
+
+        [JsonConstructor]
+        private GridRowConfig(ImmutableArray<GridCellConfig?>? jsonCells)
+        {
+            Cells = jsonCells ?? [];
         }
 
         /// <summary>
         /// List of cells in the grid row, each cell can optionally refer to a component ID (or static headers we don't care about in backend)
         /// </summary>
-        [JsonPropertyName("cells")]
-        [JsonConverter(typeof(NullAsDefaultImmutableArrayConverter<GridCellConfig?>))]
+        [JsonIgnore]
         public ImmutableArray<GridCellConfig?> Cells { get; }
+
+        // "cells" in JSON. Nullable, so that the JSON constructor can read null, which an ImmutableArray can't be.
+        [JsonInclude]
+        [JsonPropertyName("cells")]
+        internal ImmutableArray<GridCellConfig?>? JsonCells => Cells;
     }
 
     /// <summary>

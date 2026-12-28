@@ -77,16 +77,25 @@ public sealed class TabsConfig
     /// <summary>
     /// Create the configuration for a tab
     /// </summary>
-    [JsonConstructor]
     public TabsConfig(ImmutableArray<string> children)
     {
         Children = children.IsDefault ? [] : children;
     }
 
+    [JsonConstructor]
+    private TabsConfig(ImmutableArray<string>? jsonChildren)
+    {
+        Children = jsonChildren ?? [];
+    }
+
     /// <summary>
     /// List of child component IDs that belong to this tab.
     /// </summary>
-    [JsonPropertyName("children")]
-    [JsonConverter(typeof(NullAsDefaultImmutableArrayConverter<string>))]
+    [JsonIgnore]
     public ImmutableArray<string> Children { get; }
+
+    // "children" in JSON. Nullable, so that the JSON constructor can read null, which an ImmutableArray can't be.
+    [JsonInclude]
+    [JsonPropertyName("children")]
+    internal ImmutableArray<string>? JsonChildren => Children;
 }

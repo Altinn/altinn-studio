@@ -4548,10 +4548,8 @@ namespace Altinn.App.Core.Models.Layout.Components
     }
     public sealed class CardsConfig
     {
-        [System.Text.Json.Serialization.JsonConstructor]
         public CardsConfig(System.Collections.Immutable.ImmutableArray<string> children) { }
-        [System.Text.Json.Serialization.JsonConverter(typeof(Altinn.App.Core.Models.Layout.Components.NullAsDefaultImmutableArrayConverter<string>))]
-        [System.Text.Json.Serialization.JsonPropertyName("children")]
+        [System.Text.Json.Serialization.JsonIgnore]
         public System.Collections.Immutable.ImmutableArray<string> Children { get; }
     }
     public sealed class GridComponent : Altinn.App.Core.Models.Layout.Components.Base.ReferenceComponent
@@ -4566,10 +4564,8 @@ namespace Altinn.App.Core.Models.Layout.Components
         }
         public sealed class GridRowConfig
         {
-            [System.Text.Json.Serialization.JsonConstructor]
             public GridRowConfig(System.Collections.Immutable.ImmutableArray<Altinn.App.Core.Models.Layout.Components.GridComponent.GridCellConfig?> cells) { }
-            [System.Text.Json.Serialization.JsonConverter(typeof(Altinn.App.Core.Models.Layout.Components.NullAsDefaultImmutableArrayConverter<Altinn.App.Core.Models.Layout.Components.GridComponent.GridCellConfig>))]
-            [System.Text.Json.Serialization.JsonPropertyName("cells")]
+            [System.Text.Json.Serialization.JsonIgnore]
             public System.Collections.Immutable.ImmutableArray<Altinn.App.Core.Models.Layout.Components.GridComponent.GridCellConfig?> Cells { get; }
         }
     }
@@ -4665,10 +4661,8 @@ namespace Altinn.App.Core.Models.Layout.Components
     }
     public sealed class TabsConfig
     {
-        [System.Text.Json.Serialization.JsonConstructor]
         public TabsConfig(System.Collections.Immutable.ImmutableArray<string> children) { }
-        [System.Text.Json.Serialization.JsonConverter(typeof(Altinn.App.Core.Models.Layout.Components.NullAsDefaultImmutableArrayConverter<string>))]
-        [System.Text.Json.Serialization.JsonPropertyName("children")]
+        [System.Text.Json.Serialization.JsonIgnore]
         public System.Collections.Immutable.ImmutableArray<string> Children { get; }
     }
 }

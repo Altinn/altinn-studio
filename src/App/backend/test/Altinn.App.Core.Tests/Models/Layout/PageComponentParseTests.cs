@@ -133,6 +133,68 @@ public class PageComponentParseTests
     }
 
     [Fact]
+    public void GridRowWithNullCells_HasNoCells()
+    {
+        var page = Parse(
+            """
+            { "id": "grid", "type": "Grid", "rows": [{ "cells": null }, { "cells": [{ "component": "child" }] }] },
+            { "id": "child", "type": "Input" }
+            """
+        );
+
+        var grid = Assert.IsType<GridComponent>(Assert.Single(page.ChildComponents));
+        Assert.Empty(grid.Rows[0].Cells);
+        Assert.Equal(["child"], grid.Children.Select(c => c.Id));
+    }
+
+    [Fact]
+    public void RepeatingGroupRowWithNullCells_HasNoCells()
+    {
+        var page = Parse(
+            """
+            {
+              "id": "group",
+              "type": "RepeatingGroup",
+              "dataModelBindings": { "group": "rows" },
+              "children": ["child"],
+              "rowsBefore": [{ "cells": null }, { "cells": [{ "component": "before" }] }],
+              "rowsAfter": [{ "cells": null }]
+            },
+            { "id": "child", "type": "Input" },
+            { "id": "before", "type": "Paragraph" }
+            """
+        );
+
+        var group = Assert.IsType<RepeatingGroupComponent>(Assert.Single(page.ChildComponents));
+        Assert.Empty(group.RowsBefore[0].Cells);
+        Assert.Equal(["before"], group.BeforeChildren.Select(c => c.Id));
+        Assert.Equal(["child"], group.RepeatingChildren.Select(c => c.Id));
+        Assert.Empty(Assert.Single(group.RowsAfter).Cells);
+    }
+
+    [Theory]
+    [InlineData("""{ "id": "grid", "type": "Grid", "rows": [{}] }""", "rows")]
+    [InlineData(
+        """{ "id": "grid", "type": "RepeatingGroup", "dataModelBindings": { "group": "rows" }, "children": [], "rowsAfter": [{}] }""",
+        "rowsAfter"
+    )]
+    public void GridRowWithoutCells_Throws(string component, string propertyName)
+    {
+        var error = ParseError(component);
+
+        Assert.Contains($"Each row in \"{propertyName}\" must have a \"cells\" array.", error.Message);
+    }
+
+    [Fact]
+    public void InvalidCell_Throws_WithPathToTheCell()
+    {
+        var error = ParseError("""{ "id": "grid", "type": "Grid", "rows": [{ "cells": [1] }] }""");
+
+        var inner = Assert.IsType<JsonException>(error.InnerException);
+        Assert.Equal("$[0].cells[0]", inner.Path);
+    }
+
+    [Fact]
     public void InvalidLeafComponent_Throws_WithLocationOnce()
     {
         var error = ParseError("""{ "id": "map", "type": "Map", "dataModelBindings": { "foo": "bar" } }""");
