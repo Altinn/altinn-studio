@@ -424,13 +424,12 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
         DataModelGeneratorOptions options
     )
     {
-        // XmlSerializer can't write a nullable value type as an attribute. Without the nullable workaround below, a
-        // date attribute stays a string, so that a missing date isn't written as 0001-01-01. A fixed date stays a
-        // string too, since its value is written as a literal.
-        if (!options.UseNullableValueTypeAttributes || element.FixedValue != null)
+        // XmlSerializer can't write a nullable value type as an attribute, so a date attribute stays a string. As a
+        // DateOnly, a missing date would be written as 0001-01-01.
+        options = options with
         {
-            options = options with { UseDateOnlyForDates = false };
-        }
+            UseDateOnlyForDates = false,
+        };
 
         string nullableReference = options.UseNullableReferenceTypes ? "?" : string.Empty;
         string dataType = "string";
@@ -440,14 +439,8 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
             (dataType, isValueType) = GetPropertyType(element.XsdValueType.Value, options);
         }
 
-        bool nullableValueTypeAttribute =
-            isValueType && element.FixedValue == null && options.UseNullableValueTypeAttributes;
-
         WriteRestrictionAnnotations(classBuilder, element, options);
-        if (!nullableValueTypeAttribute)
-        {
-            classBuilder.AppendLine(Indent(2) + "[XmlAttribute(\"" + element.XName + "\")]");
-        }
+        classBuilder.AppendLine(Indent(2) + "[XmlAttribute(\"" + element.XName + "\")]");
 
         if (element.FixedValue != null)
         {
@@ -480,43 +473,10 @@ public class JsonMetadataToCsharpConverter : IModelMetadataToCsharpConverter
                 classBuilder.AppendLine(Indent(2) + RequiredAnnotation(isValueType));
             }
 
-            if (nullableValueTypeAttribute)
-            {
-                WriteNullableValueTypeAttribute(classBuilder, element, dataType);
-                return;
-            }
-
             classBuilder.AppendLine(
                 $"{Indent(2)}public {dataType}{nullableReference} {element.Name} {{ get; set; }}\n"
             );
         }
-    }
-
-    /// <summary>
-    /// XmlSerializer can't write a nullable value type as an attribute, so the nullable property that JSON and
-    /// validation use is hidden from XML, and a property of the value type carries the attribute. Its ShouldSerialize
-    /// method leaves the attribute out when the value is null.
-    /// </summary>
-    /// <remarks>
-    /// Until https://github.com/Altinn/altinn-studio/issues/22722 is fixed, the app's
-    /// ObjectUtils.PrepareModelForXmlStorage sets the XML property to its default, which makes a missing value 0, as
-    /// it was before this workaround.
-    /// </remarks>
-    private void WriteNullableValueTypeAttribute(StringBuilder classBuilder, ElementMetadata element, string dataType)
-    {
-        string xmlProperty = element.Name + "XmlValue";
-        classBuilder.AppendLine(Indent(2) + "[XmlIgnore]");
-        classBuilder.AppendLine($"{Indent(2)}public {dataType}? {element.Name} {{ get; set; }}");
-        classBuilder.AppendLine();
-        classBuilder.AppendLine(Indent(2) + "[XmlAttribute(\"" + element.XName + "\")]");
-        classBuilder.AppendLine(Indent(2) + "[System.Text.Json.Serialization.JsonIgnore]");
-        classBuilder.AppendLine(Indent(2) + "[Newtonsoft.Json.JsonIgnore]");
-        classBuilder.AppendLine(
-            $"{Indent(2)}public {dataType} {xmlProperty} {{ get => {element.Name} ?? default; set => {element.Name} = value; }}"
-        );
-        classBuilder.AppendLine();
-        classBuilder.AppendLine($"{Indent(2)}public bool ShouldSerialize{xmlProperty}() => {element.Name}.HasValue;");
-        classBuilder.AppendLine();
     }
 
     /// <summary>

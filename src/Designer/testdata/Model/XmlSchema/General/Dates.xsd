@@ -8,7 +8,6 @@
         <xsd:element name="dateText" type="DateText" minOccurs="0" />
       </xsd:sequence>
       <xsd:attribute name="dateAttribute" type="xsd:date" />
-      <xsd:attribute name="countAttribute" type="xsd:int" />
     </xsd:complexType>
   </xsd:element>
   <xsd:complexType name="DateText">

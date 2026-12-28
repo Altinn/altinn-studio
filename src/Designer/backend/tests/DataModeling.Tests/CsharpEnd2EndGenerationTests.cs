@@ -337,10 +337,8 @@ public class CsharpEnd2EndGenerationTests : CsharpModelConversionTestsBase<Cshar
     [InlineData("DateText", "valueNullable", 2, typeof(DateOnly?))]
     [InlineData("DateText", "value", 2, typeof(DateOnly))]
     [InlineData("Root", "dateAttribute", 1, typeof(string))]
-    [InlineData("Root", "dateAttribute", 2, typeof(DateOnly?))]
-    // Before version 2, an attribute of a value type is not nullable.
-    [InlineData("Root", "countAttribute", 1, typeof(int))]
-    [InlineData("Root", "countAttribute", 2, typeof(int?))]
+    // An attribute can't be a nullable value type in XML, so a date attribute stays a string.
+    [InlineData("Root", "dateAttribute", 2, typeof(string))]
     public void Convert_Date_IsDateOnlyFromVersion2(
         string className,
         string propertyName,
@@ -362,9 +360,8 @@ public class CsharpEnd2EndGenerationTests : CsharpModelConversionTestsBase<Cshar
 
         Assert.NotNull(property);
         Assert.Equal(expectedType, property.PropertyType);
-        bool isDate = propertyName != "countAttribute";
         Assert.Equal(
-            isDate && expectedType == typeof(string),
+            expectedType == typeof(string),
             property.GetCustomAttribute<RegularExpressionAttribute>() is not null
         );
     }
@@ -389,8 +386,7 @@ public class CsharpEnd2EndGenerationTests : CsharpModelConversionTestsBase<Cshar
 
         Assert.Equal(new DateOnly(2024, 5, 17), GetValue(root, "requiredDate"));
         Assert.Null(GetValue(root, "optionalDate"));
-        Assert.Equal(new DateOnly(2024, 2, 29), GetValue(root, "dateAttribute"));
-        Assert.Null(GetValue(root, "countAttribute"));
+        Assert.Equal("2024-02-29", GetValue(root, "dateAttribute"));
         Assert.Equal(new DateOnly(1999, 12, 31), GetValue(GetValue(root, "dateText"), "valueNullable"));
 
         var written = new StringWriter();
@@ -398,17 +394,7 @@ public class CsharpEnd2EndGenerationTests : CsharpModelConversionTestsBase<Cshar
         Assert.Contains("<requiredDate>2024-05-17</requiredDate>", written.ToString());
         Assert.Contains("dateAttribute=\"2024-02-29\"", written.ToString());
         Assert.Contains(">1999-12-31</dateText>", written.ToString());
-        Assert.DoesNotContain("countAttribute", written.ToString());
         Assert.DoesNotContain("optionalDate", written.ToString());
-
-        // JSON has the nullable property under the attribute's name, and nothing of the XML workaround.
-        string json = System.Text.Json.JsonSerializer.Serialize(
-            root,
-            new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)
-        );
-        Assert.Contains("\"dateAttribute\":\"2024-02-29\"", json);
-        Assert.Contains("\"countAttribute\":null", json);
-        Assert.DoesNotContain("XmlValue", json);
     }
 
     [Theory]
