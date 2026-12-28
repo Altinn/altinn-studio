@@ -17,7 +17,9 @@ public class FailServiceTask : IServiceTask
 
     public string Type => "fail";
 
-    public async Task<ServiceTaskResult> Execute(ServiceTaskContext context)
+    public void DefineExecute(PipelineBuilder.ServiceTask pipeline) => pipeline.Stage(Execute);
+
+    public async Task<ServiceTaskResult> Execute(StageContext context)
     {
         Instance instance = context.InstanceDataMutator.Instance;
 
@@ -38,6 +40,6 @@ public class FailServiceTask : IServiceTask
             return ServiceTaskResult.FailedPermanent("Form data requested the service task to fail.");
         }
 
-        return ServiceTaskResult.Success();
+        return ServiceTaskResult.Completed();
     }
 }

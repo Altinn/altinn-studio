@@ -7,9 +7,9 @@ import {
   TRBFormComp,
   TRBLabel,
   TRBSummarizable,
-} from '@app/layout-contract/generated/common.generated';
-import { ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
-import { IDataModelBindingsSimple } from '@app/layout-contract/generated/serialized-common.generated';
+} from '../../common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { IDataModelBindingsSimple } from '../../serialized-common.generated';
 
 export type CompTextAreaSerialized = {
   type: 'TextArea';
@@ -27,4 +27,4 @@ export type CompTextAreaSerialized = {
   FormComponentProps &
   LabeledComponentProps;
 
-// Source hash: 51d902093d49a85b2c69fd3a54c03ad9300eddcbfd056098adfcda0963cc7fa4
+// Source hash: 5444fbe3c8e6cabbec0db8f9ee0bb783829a0f8a0d8c66d251da6bca8030e828

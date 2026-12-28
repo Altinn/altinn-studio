@@ -1,0 +1,13 @@
+# expect: /spec/scaling/horizontal/autoscaling/memoryUtilization 11:9-11:26 UnknownField name=memoryUtilization known=min,max,cpuUtilization
+# expect: /spec/scaling/horizontal/autoscaling/scaleDown 12:9-12:18 UnknownField name=scaleDown known=min,max,cpuUtilization
+apiVersion: altinn.studio/v1
+kind: App
+spec:
+  scaling:
+    horizontal:
+      autoscaling:
+        min: 2
+        max: 6
+        memoryUtilization: 80
+        scaleDown:
+          waitSeconds: 120

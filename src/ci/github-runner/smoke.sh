@@ -32,6 +32,9 @@ cargo machete --version
 shellcheck --version | sed -n 2p
 google-chrome --version
 kubectl version --client
+kind version
+helm version --short
+yq --version
 docker --version
 docker compose version
 

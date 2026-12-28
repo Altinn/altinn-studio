@@ -37,4 +37,14 @@
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" VersionOverride="4.10.0" />
     <PackageReference Include="PolySharp" PrivateAssets="all" IncludeAssets="runtime; build; native; contentfiles; analyzers; buildtransitive" />
   </ItemGroup>
+
+  <!--
+    RuntimeContractGenerator reads the contract files with the domain model from src/common, compiled into this
+    assembly, so the analyzer needs no assembly of its own beside it.
+  -->
+  <PropertyGroup>
+    <AltinnStudioCommonDomain>true</AltinnStudioCommonDomain>
+  </PropertyGroup>
+
+  <Import Project="../../../../common/dotnet/Altinn.Studio.Common.Sources.props" />
 </Project>

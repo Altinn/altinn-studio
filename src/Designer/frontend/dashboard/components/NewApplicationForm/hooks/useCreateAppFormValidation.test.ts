@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { renderHook } from '@testing-library/react';
 import { useCreateAppFormValidation } from './useCreateAppFormValidation';
-import { textMock } from '@studio/testing/mocks/i18nMock';
+import { textMock } from '@designer/testing/mocks/i18nMock';
 
 describe('useCreateAppFormValidation', () => {
   describe('validateRepoName', () => {
@@ -28,6 +28,20 @@ describe('useCreateAppFormValidation', () => {
 
         expect(current.validateRepoName(inputValue)).toEqual({
           errorMessage: textMock('dashboard.service_name_has_illegal_characters'),
+          isValid: false,
+        });
+      },
+    );
+
+    it.each(['claims--archive', 'a--b'])(
+      'should return double hyphen error message when input is %p',
+      (inputValue) => {
+        const {
+          result: { current },
+        } = renderHook(() => useCreateAppFormValidation());
+
+        expect(current.validateRepoName(inputValue)).toEqual({
+          errorMessage: textMock('dashboard.service_name_has_double_hyphen'),
           isValid: false,
         });
       },

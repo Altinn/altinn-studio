@@ -1,0 +1,15 @@
+# Build context: src/
+# Send only the shared Go modules and the operator's.
+**
+!common/go/**
+common/go/bin
+!common/app-contract/go.mod
+!common/app-contract/*.go
+!common/app-contract/*.json
+!common/app-contract/runtime-versions/*.json
+!Runtime/operator/go.mod
+!Runtime/operator/go.sum
+!Runtime/operator/api/**
+!Runtime/operator/cmd/**
+!Runtime/operator/internal/**
+!Runtime/operator/localtest.env

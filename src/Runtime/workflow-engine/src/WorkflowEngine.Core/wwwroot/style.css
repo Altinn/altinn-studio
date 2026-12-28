@@ -104,11 +104,6 @@ body {
     filter: drop-shadow(0 0 6px rgba(var(--red-rgb), 0.6));
     animation: none;
 }
-.engine-icon.disabled {
-    color: var(--gray);
-    filter: none;
-    animation: none;
-}
 .engine-icon.queue-full {
     color: var(--red);
     filter: drop-shadow(0 0 6px rgba(var(--red-rgb), 0.6));
@@ -928,7 +923,7 @@ body {
     opacity: 1;
     transition: all 0.15s;
 }
-.grafana-btn svg {
+.trace-btn svg {
     width: 12px;
     height: 12px;
 }
@@ -1043,12 +1038,6 @@ body {
     color: var(--gray);
     border: 1px solid var(--gray);
     background: rgba(var(--gray-rgb), 0.08);
-}
-.status-pill.Abandoned {
-    color: var(--gray);
-    border: 1px dashed var(--gray);
-    background: rgba(var(--gray-rgb), 0.08);
-    text-decoration: line-through;
 }
 .status-pill.scheduled {
     color: var(--amber);
@@ -2117,7 +2106,7 @@ body {
     font-size: 11px;
     margin-left: 8px;
 }
-.modal-grafana-link {
+.modal-trace-link {
     display: inline-block;
     font-size: 12px;
     color: var(--cyan);
@@ -2130,7 +2119,7 @@ body {
         background 0.2s,
         border-color 0.2s;
 }
-.modal-grafana-link:hover {
+.modal-trace-link:hover {
     background: rgba(var(--cyan-rgb), 0.08);
     border-color: var(--cyan);
 }
@@ -2569,7 +2558,7 @@ pre.diff-remove {
     animation: none;
 }
 
-/* ── Relation chips + side-chain badge ────────────────────── */
+/* ── Relation chips + auxiliary badge ─────────────────────── */
 .rel-chip {
     display: inline-flex;
     align-items: center;
@@ -2597,7 +2586,7 @@ pre.diff-remove {
     opacity: 0.55;
     font-style: italic;
 }
-.side-chain-badge {
+.auxiliary-badge {
     font-size: 0.68rem;
     padding: 1px 6px;
     border-radius: 8px;
@@ -2607,7 +2596,7 @@ pre.diff-remove {
     white-space: nowrap;
     flex-shrink: 0;
 }
-.workflow-card.side-chain {
+.workflow-card.auxiliary {
     border-style: dashed;
     border-color: rgba(var(--violet-rgb), 0.4);
     box-shadow: inset 3px 0 0 rgba(var(--violet-rgb), 0.45);
@@ -2671,13 +2660,13 @@ pre.diff-remove {
     background: var(--text-dim);
     transform: translateY(-50%);
 }
-.chain-node.chain-side {
+.chain-node.chain-auxiliary {
     margin-left: 34px;
     border-style: dashed;
     border-color: rgba(var(--violet-rgb), 0.4);
     box-shadow: inset 3px 0 0 rgba(var(--violet-rgb), 0.45);
 }
-.chain-node.chain-side::before {
+.chain-node.chain-auxiliary::before {
     left: -48px;
     width: 44px;
     height: 2px;
@@ -3052,7 +3041,7 @@ pre.diff-remove {
     box-shadow: var(--shadow-card);
     border-color: var(--border);
 }
-[data-theme='altinn'] .workflow-card.side-chain {
+[data-theme='altinn'] .workflow-card.auxiliary {
     border-color: rgba(var(--violet-rgb), 0.4);
     box-shadow:
         var(--shadow-card),

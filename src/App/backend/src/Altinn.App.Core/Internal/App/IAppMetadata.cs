@@ -27,22 +27,4 @@ public interface IAppMetadata
     /// </summary>
     /// <exception cref="ApplicationConfigException">When the app has no process file.</exception>
     public string ProcessDefinition { get; }
-
-    /// <summary>
-    /// <see cref="ApplicationMetadata"/> as a task, for code written when the file was read from disk.
-    /// </summary>
-    [Obsolete("The file is in memory. Use the ApplicationMetadata property.")]
-    public Task<ApplicationMetadata> GetApplicationMetadata() => Task.FromResult(ApplicationMetadata);
-
-    /// <summary>
-    /// <see cref="XacmlPolicy"/> as a task, for code written when the file was read from disk.
-    /// </summary>
-    [Obsolete("The file is in memory. Use the XacmlPolicy property.")]
-    public Task<string> GetApplicationXACMLPolicy() => Task.FromResult(XacmlPolicy);
-
-    /// <summary>
-    /// <see cref="ProcessDefinition"/> as a task, for code written when the file was read from disk.
-    /// </summary>
-    [Obsolete("The file is in memory. Use the ProcessDefinition property.")]
-    public Task<string> GetApplicationBPMNProcess() => Task.FromResult(ProcessDefinition);
 }

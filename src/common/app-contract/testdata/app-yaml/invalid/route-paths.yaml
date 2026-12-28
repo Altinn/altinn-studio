@@ -1,0 +1,11 @@
+# expect: /spec/routes/paths/0 9:9-9:13 NotARoutePath value=/api
+# expect: /spec/routes/paths/1 10:9-10:23 NotARoutePath value=/api/../admin/
+# expect: /spec/routes/paths/2 11:9-11:30 NotARoutePath value=/api/`)||Host(`x`)/
+apiVersion: altinn.studio/v1
+kind: App
+spec:
+  routes:
+    paths:
+      - /api
+      - /api/../admin/
+      - "/api/`)||Host(`x`)/"

@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Text;
 using Altinn.App.Core.Constants;
 using Altinn.App.Core.Features.Notifications.Exceptions;
@@ -36,12 +35,9 @@ internal sealed class NotificationConditionTokenGenerator(INotificationCondition
         {
             appCode = secretProvider.GetSigningSecret();
         }
-        catch (NotificationConditionSecretNotFoundException)
+        catch (NotificationConditionSecretNotFoundException ex)
         {
-            activity?.SetStatus(
-                ActivityStatusCode.Error,
-                "Generating token for notification callback failed - secret not found"
-            );
+            activity?.Errored(ex);
             throw;
         }
 

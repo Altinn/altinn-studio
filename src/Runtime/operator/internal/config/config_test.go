@@ -2,12 +2,10 @@ package config
 
 import (
 	"context"
-	"errors"
 	"os"
 	"testing"
 	"time"
 
-	"github.com/go-playground/validator/v10"
 	. "github.com/onsi/gomega"
 
 	"altinn.studio/operator/internal/operatorcontext"
@@ -34,10 +32,7 @@ func TestConfigMissingValuesFail(t *testing.T) {
 	environment := operatorcontext.EnvironmentLocal
 	cfg, err := GetConfig(ctx, environment, file.Name())
 	Expect(cfg).To(BeNil())
-	Expect(err).To(HaveOccurred())
-	var validationErrors validator.ValidationErrors
-	ok := errors.As(err, &validationErrors)
-	Expect(ok).To(BeTrue())
+	Expect(err).To(MatchError(HavePrefix("config validation failed: ")))
 }
 
 func TestConfigTestEnvLoadsOk(t *testing.T) {
@@ -102,6 +97,7 @@ maskinporten_controller.requeue_after=5m
 maskinporten_controller.jwk_rotation_threshold=1m
 maskinporten_controller.jwk_expiry=2m
 keyvault_sync_controller.poll_interval=5m
+app_secret_sync_controller.poll_interval=1m
 org_registry.url=http://localhost:8052/orgs/altinn-orgs.json`
 
 	_, err = file.WriteString(initialConfig)
@@ -128,6 +124,7 @@ maskinporten_controller.requeue_after=10m
 maskinporten_controller.jwk_rotation_threshold=1m
 maskinporten_controller.jwk_expiry=2m
 keyvault_sync_controller.poll_interval=5m
+app_secret_sync_controller.poll_interval=1m
 org_registry.url=http://localhost:8052/orgs/altinn-orgs.json`
 
 	err = os.WriteFile(file.Name(), []byte(updatedConfig), 0644)
@@ -161,6 +158,7 @@ maskinporten_controller.requeue_after=5m
 maskinporten_controller.jwk_rotation_threshold=1m
 maskinporten_controller.jwk_expiry=2m
 keyvault_sync_controller.poll_interval=5m
+app_secret_sync_controller.poll_interval=1m
 org_registry.url=http://localhost:8052/orgs/altinn-orgs.json`
 
 	_, err = file.WriteString(initialConfig)
@@ -185,7 +183,8 @@ maskinporten_api.scope=test:scope
 maskinporten_controller.requeue_after=5m
 maskinporten_controller.jwk_rotation_threshold=1m
 maskinporten_controller.jwk_expiry=2m
-keyvault_sync_controller.poll_interval=5m`
+keyvault_sync_controller.poll_interval=5m
+app_secret_sync_controller.poll_interval=1m`
 
 	err = os.WriteFile(file.Name(), []byte(invalidConfig), 0644)
 	Expect(err).NotTo(HaveOccurred())

@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Text;
 using Altinn.App.Core.Constants;
 using Altinn.App.Core.Features.Notifications.Exceptions;
@@ -33,7 +32,7 @@ internal sealed class NotificationConditionCodeValidator(
 
         if (string.IsNullOrWhiteSpace(code))
         {
-            logger.LogWarning("Notification condition code validation failed: no code provided.");
+            logger.LogWarning("Notification condition code validation failed: no code provided");
             return false;
         }
 
@@ -44,11 +43,8 @@ internal sealed class NotificationConditionCodeValidator(
         }
         catch (NotificationConditionSecretNotFoundException ex)
         {
-            logger.LogWarning(ex, "Notification condition code validation failed - secrets not found.");
-            activity?.SetStatus(
-                ActivityStatusCode.Error,
-                "Notification condition code validation failed - secrets not found."
-            );
+            logger.LogError(ex, "Cannot validate notification condition code without validation secrets");
+            activity?.Errored(ex);
             return false;
         }
 
@@ -60,14 +56,16 @@ internal sealed class NotificationConditionCodeValidator(
         {
             jwt = handler.ReadJsonWebToken(code);
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            logger.LogWarning(ex, "Notification condition code validation failed: could not read token.");
-            activity?.SetStatus(ActivityStatusCode.Error, "Could not read token.");
+            logger.LogWarning("Notification condition code validation failed: could not read token");
             return false;
         }
 
-        string? secretId = jwt.GetClaim(JwtClaimTypes.AppCode.SecretId)?.Value;
+        // GetClaim throws when the claim is missing. A token without it is signed with the first secret.
+        string? secretId = jwt.TryGetClaim(JwtClaimTypes.AppCode.SecretId, out var secretIdClaim)
+            ? secretIdClaim.Value
+            : null;
         AppCode? appCode = secretId is not null
             ? secrets.FirstOrDefault(s => s.Id == secretId)
             : secrets.FirstOrDefault();
@@ -75,13 +73,8 @@ internal sealed class NotificationConditionCodeValidator(
         if (appCode is null)
         {
             logger.LogWarning(
-                "Notification condition code validation failed: no secret found for secret_id {SecretId} for instance {InstanceGuid}.",
-                secretId,
+                "Notification condition code validation failed: unknown secret for instance {altinn.instance.guid}",
                 instanceGuid
-            );
-            activity?.SetStatus(
-                ActivityStatusCode.Error,
-                $"No secret found for token {JwtClaimTypes.AppCode.SecretId}."
             );
             return false;
         }
@@ -103,11 +96,9 @@ internal sealed class NotificationConditionCodeValidator(
         if (!result.IsValid)
         {
             logger.LogWarning(
-                "Notification condition code validation failed: token is invalid for instance {InstanceGuid}. Reason: {Reason}",
-                instanceGuid,
-                result.Exception?.Message
+                "Notification condition code validation failed: token is invalid for instance {altinn.instance.guid}",
+                instanceGuid
             );
-            activity?.SetStatus(ActivityStatusCode.Error, "Token validation failed.");
             return false;
         }
 
@@ -118,11 +109,9 @@ internal sealed class NotificationConditionCodeValidator(
         if (!jtiMatches)
         {
             logger.LogWarning(
-                "Notification condition code validation failed: jti claim {Jti} does not match instanceGuid {InstanceGuid}.",
-                jti,
+                "Notification condition code validation failed: token does not match instance {altinn.instance.guid}",
                 instanceGuid
             );
-            activity?.SetStatus(ActivityStatusCode.Error, "Token jti did not match instance guid.");
             return false;
         }
 

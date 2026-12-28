@@ -1,5 +1,5 @@
-import { ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
-import { ComponentBase } from '@app/layout-contract/generated/common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { ComponentBase } from '../../common.generated';
 
 export type AlertSeverity = 'success' | 'warning' | 'danger' | 'info';
 
@@ -13,4 +13,4 @@ export type CompAlertSerialized = {
   dataModelBindings?: undefined;
 } & ComponentBase;
 
-// Source hash: 5c2662d4cc7ee208ce3c2c383a20365b5e321174400259f7288e9d3dd856d453
+// Source hash: 2779e88f26af5fce78e37e7ae0889a5aff87bbb4b408dc1945cd2f65bf72f4da

@@ -12,6 +12,7 @@ using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Auth;
 using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Helpers.Serialization;
+using Altinn.App.Core.Infrastructure.Clients.Pdf;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.AppModel;
 using Altinn.App.Core.Internal.Data;
@@ -24,7 +25,6 @@ using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Result;
 using Altinn.App.Core.Models.Validation;
 using Altinn.Platform.Storage.Interface.Models;
-using Json.Patch;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Primitives;
@@ -38,7 +38,7 @@ namespace Altinn.App.Api.Controllers;
 [AutoValidateAntiforgeryTokenIfAuthCookie]
 [ApiController]
 [Route("{org}/{app}/instances/{instanceOwnerPartyId:int}/{instanceGuid:guid}/data")]
-public class DataController : ControllerBase
+internal class DataController : ControllerBase
 {
     private readonly ILogger<DataController> _logger;
     private readonly IDataClient _dataClient;
@@ -47,7 +47,6 @@ public class DataController : ControllerBase
     private readonly IAppModel _appModel;
     private readonly IAppMetadata _appMetadata;
     private readonly IPrefill _prefillService;
-    private readonly IFrontendFeatures _frontendFeatures;
     private readonly InternalPatchService _patchService;
     private readonly ModelSerializationService _modelDeserializer;
     private readonly InstanceDataUnitOfWorkInitializer _instanceDataUnitOfWorkInitializer;
@@ -69,8 +68,6 @@ public class DataController : ControllerBase
         IAppModel appModel,
         IPrefill prefillService,
         IAppMetadata appMetadata,
-        IFrontendFeatures frontendFeatures,
-        InternalPatchService patchService,
         ModelSerializationService modelDeserializer,
         IAuthenticationContext authenticationContext,
         IServiceProvider serviceProvider
@@ -84,8 +81,7 @@ public class DataController : ControllerBase
         _appModel = appModel;
         _appMetadata = appMetadata;
         _prefillService = prefillService;
-        _frontendFeatures = frontendFeatures;
-        _patchService = patchService;
+        _patchService = serviceProvider.GetRequiredService<InternalPatchService>();
         _modelDeserializer = modelDeserializer;
         _instanceDataUnitOfWorkInitializer = serviceProvider.GetRequiredService<InstanceDataUnitOfWorkInitializer>();
         _authenticationContext = authenticationContext;
@@ -109,6 +105,8 @@ public class DataController : ControllerBase
     [DisableFormValueModelBinding]
     [RequestSizeLimit(REQUEST_SIZE_LIMIT)]
     [ProducesResponseType(typeof(DataElement), 201)]
+    [ProducesResponseType(typeof(List<ValidationIssueWithSource>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     [ProducesResponseType(
         typeof(ProblemDetails),
         StatusCodes.Status409Conflict,
@@ -145,23 +143,22 @@ public class DataController : ControllerBase
         // Special case for compatibility with old clients
         if (response.Error is DataPostErrorResponse fileValidationError)
         {
-            return BadRequest(GetErrorDetails(fileValidationError.UploadValidationIssues));
+            return BadRequest(fileValidationError.UploadValidationIssues);
         }
         if (response.Error.Status == StatusCodes.Status400BadRequest)
         {
-            // Old clients will expect BadRequest to have a list of issues or a string
-            // not problem details.
-            return BadRequest(
-                GetErrorDetails([
-                    new ValidationIssueWithSource
-                    {
-                        Description = response.Error.Detail,
-                        Code = response.Error.Title,
-                        Severity = ValidationIssueSeverity.Error,
-                        Source = response.Error.Type ?? "DataController",
-                    },
-                ])
-            );
+            // Old clients expect BadRequest to have a list of issues, not problem details.
+            List<ValidationIssueWithSource> issues =
+            [
+                new ValidationIssueWithSource
+                {
+                    Description = response.Error.Detail,
+                    Code = response.Error.Title,
+                    Severity = ValidationIssueSeverity.Error,
+                    Source = response.Error.Type ?? "DataController",
+                },
+            ];
+            return BadRequest(issues);
         }
 
         return Problem(response.Error);
@@ -183,7 +180,7 @@ public class DataController : ControllerBase
     [HttpPost("{dataType}")] // Api for backwards compatibility
     [DisableFormValueModelBinding]
     [RequestSizeLimit(REQUEST_SIZE_LIMIT)]
-    [ProducesResponseType(typeof(DataPostResponse), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(DataPostResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(
         typeof(ProblemDetails),
         StatusCodes.Status409Conflict,
@@ -390,8 +387,7 @@ public class DataController : ControllerBase
                     dataMutator,
                     taskId,
                     finalChanges,
-                    ignoredValidators,
-                    language
+                    ignoredValidators
                 );
             }
 
@@ -409,12 +405,7 @@ public class DataController : ControllerBase
         }
         catch (PlatformHttpException e)
         {
-            return new ProblemDetails()
-            {
-                Title = "Platform error",
-                Detail = e.Message,
-                Status = (int)e.Response.StatusCode,
-            };
+            return PlatformProblem(e, "Platform error");
         }
     }
 
@@ -428,21 +419,6 @@ public class DataController : ControllerBase
                 formDataChange.CurrentFormData
             ))
             .ToList();
-    }
-
-    /// <summary>
-    /// File validation requires json object in response and is introduced in the
-    /// methods above validating files. In order to be consistent for the return types
-    /// of this controller, old methods are updated to return json object in response.
-    /// Since this is a breaking change, a feature flag is introduced to control the behavior,
-    /// and the developer need to opt in to the new behavior. Json object are by default
-    /// returned as part of file validation which is a new feature.
-    /// </summary>
-    private object GetErrorDetails(List<ValidationIssueWithSource> errors)
-    {
-        return _frontendFeatures.IsEnabled(FeatureFlags.JsonObjectInDataResponse)
-            ? errors
-            : string.Join(";", errors.Select(x => x.Description));
     }
 
     /// <summary>
@@ -460,6 +436,9 @@ public class DataController : ControllerBase
     [Authorize(Policy = AuthzConstants.POLICY_INSTANCE_READ)]
     [HttpGet("{dataGuid:guid}")]
     [HttpGet("{dataGuid:guid}/type/{dataType}")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<ActionResult> Get(
         [FromRoute] string org,
         [FromRoute] string app,
@@ -488,9 +467,7 @@ public class DataController : ControllerBase
 
             if (dataType is not null && dataTypeObject.Id != dataType)
             {
-                return BadRequest(
-                    $"Data type {dataType} does not match data element {dataGuid}, which is of type {dataTypeObject.Id}"
-                );
+                return Problem(DataTypeMismatch(dataType, dataGuid, dataTypeObject));
             }
 
             if (await _dataElementAccessChecker.GetReaderProblem(instance, dataTypeObject) is { } accessProblem)
@@ -523,6 +500,11 @@ public class DataController : ControllerBase
         }
         catch (ServiceException e)
         {
+            if ((int)e.StatusCode >= StatusCodes.Status500InternalServerError)
+            {
+                _logger.LogError(e, "Data request failed with status {http.response.status_code}", (int)e.StatusCode);
+            }
+
             return StatusCode((int)e.StatusCode, e.Message);
         }
     }
@@ -545,6 +527,9 @@ public class DataController : ControllerBase
     [RequestSizeLimit(REQUEST_SIZE_LIMIT)]
     [ProducesResponseType(typeof(DataElement), 201)]
     [ProducesResponseType(typeof(CalculationResult), 200)]
+    [ProducesResponseType(typeof(DataPostErrorResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status413RequestEntityTooLarge)]
     [ProducesResponseType(
         typeof(ProblemDetails),
         StatusCodes.Status409Conflict,
@@ -571,9 +556,7 @@ public class DataController : ControllerBase
 
             if (dataType is not null && dataTypeObject.Id != dataType)
             {
-                return BadRequest(
-                    $"Data type {dataType} does not match data element {dataGuid}, which is of type {dataTypeObject.Id}"
-                );
+                return Problem(DataTypeMismatch(dataType, dataGuid, dataTypeObject));
             }
 
             if (
@@ -612,7 +595,7 @@ public class DataController : ControllerBase
     /// <param name="instanceOwnerPartyId">unique id of the party that is the owner of the instance</param>
     /// <param name="instanceGuid">unique id to identify the instance</param>
     /// <param name="dataGuid">unique id to identify the data element to update</param>
-    /// <param name="dataPatchRequest">Container object for the <see cref="JsonPatch" /> and list of ignored validators</param>
+    /// <param name="dataPatchRequest">Container object for the patch operations and list of ignored validators</param>
     /// <param name="language">The language selected by the user.</param>
     /// <returns>A response object with the new full model and validation issues from all the groups that run</returns>
     [Authorize(Policy = AuthzConstants.POLICY_INSTANCE_WRITE)]
@@ -667,7 +650,7 @@ public class DataController : ControllerBase
     /// <param name="app">application identifier which is unique within an organization</param>
     /// <param name="instanceOwnerPartyId">unique id of the party that is the owner of the instance</param>
     /// <param name="instanceGuid">unique id to identify the instance</param>
-    /// <param name="dataPatchRequestMultiple">Container object for the <see cref="JsonPatch" /> and list of ignored validators</param>
+    /// <param name="dataPatchRequestMultiple">Container object for the patch operations and list of ignored validators</param>
     /// <param name="language">The language selected by the user.</param>
     /// <returns>A response object with the new full model and validation issues from all the groups that run</returns>
     [Authorize(Policy = AuthzConstants.POLICY_INSTANCE_WRITE)]
@@ -729,6 +712,7 @@ public class DataController : ControllerBase
 
             if (res.Success)
             {
+                SelfLinkHelper.SetInstanceAppSelfLinks(res.Ok.Instance, Request);
                 return Ok(
                     new DataPatchResponseMultiple()
                     {
@@ -765,6 +749,8 @@ public class DataController : ControllerBase
     [Authorize(Policy = AuthzConstants.POLICY_INSTANCE_WRITE)]
     [HttpDelete("{dataGuid:guid}")]
     [ProducesResponseType(typeof(DataPostResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     [ProducesResponseType(
         typeof(ProblemDetails),
         StatusCodes.Status409Conflict,
@@ -792,9 +778,7 @@ public class DataController : ControllerBase
 
             if (dataType is not null && dataTypeObject.Id != dataType)
             {
-                return BadRequest(
-                    $"Data type {dataType} does not match data element {dataGuid}, which is of type {dataTypeObject.Id}"
-                );
+                return Problem(DataTypeMismatch(dataType, dataGuid, dataTypeObject));
             }
 
             if (
@@ -838,8 +822,7 @@ public class DataController : ControllerBase
                     dataMutator,
                     instance.Process.CurrentTask.ElementId,
                     changes,
-                    ignoredValidatorsList,
-                    language
+                    ignoredValidatorsList
                 );
             }
 
@@ -861,21 +844,30 @@ public class DataController : ControllerBase
         }
     }
 
-    private ObjectResult ExceptionResponse(Exception exception, string message)
+    private ProblemDetails PlatformProblem(PlatformHttpException exception, string title)
     {
-        _logger.LogError(exception, message);
-
-        if (exception is PlatformHttpException phe)
+        LogPlatformFailure(exception);
+        return new ProblemDetails()
         {
-            return StatusCode((int)phe.Response.StatusCode, phe.Message);
-        }
+            Title = title,
+            Detail = exception.ClientDetail,
+            Status = (int)exception.Response.StatusCode,
+        };
+    }
 
-        if (exception is ServiceException se)
+    private ObjectResult PlatformFailure(PlatformHttpException exception)
+    {
+        LogPlatformFailure(exception);
+        return StatusCode((int)exception.Response.StatusCode, exception.ClientDetail);
+    }
+
+    private void LogPlatformFailure(PlatformHttpException exception)
+    {
+        int statusCode = (int)exception.Response.StatusCode;
+        if (statusCode >= StatusCodes.Status500InternalServerError)
         {
-            return StatusCode((int)se.StatusCode, se.Message);
+            _logger.LogError(exception, "Data request failed with status {http.response.status_code}", statusCode);
         }
-
-        return StatusCode(StatusCodes.Status500InternalServerError, $"{message}");
     }
 
     /// <summary>
@@ -946,6 +938,17 @@ public class DataController : ControllerBase
         string? language
     )
     {
+        Func<object, CancellationToken, Task>? persistFormData = includeRowId
+            ? (processedFormData, cancellationToken) =>
+                PersistFormDataWithRowIds(instance, dataElement, processedFormData, cancellationToken)
+            : (processedFormData, cancellationToken) =>
+                _dataClient.UpdateFormData(
+                    instance,
+                    processedFormData,
+                    dataElement,
+                    cancellationToken: cancellationToken
+                );
+
         object appModel = await _dataClient.GetFormData(instance, dataElement);
         appModel = await _formDataReader.ProcessLoadedFormData(
             instance,
@@ -953,16 +956,8 @@ public class DataController : ControllerBase
             appModel,
             includeRowId: includeRowId,
             language: language,
-            persistFormData: includeRowId
-                ? (processedFormData, cancellationToken) =>
-                    PersistFormDataWithRowIds(instance, dataElement, processedFormData, cancellationToken)
-                : (processedFormData, cancellationToken) =>
-                    _dataClient.UpdateFormData(
-                        instance,
-                        processedFormData,
-                        dataElement,
-                        cancellationToken: cancellationToken
-                    )
+            // A PDF preview can be rendered as the service owner, who may change more than the user
+            persistFormData: Request.Cookies.ContainsKey(PdfGeneratorClient.RenderCookieName) ? null : persistFormData
         );
 
         // This is likely not required as the instance is already read
@@ -999,6 +994,7 @@ public class DataController : ControllerBase
         }
         catch (PlatformHttpException exception) when (exception.Response.StatusCode is HttpStatusCode.Conflict)
         {
+            var instanceIdentifier = new InstanceIdentifier(instance);
             Instance? refreshedInstance = null;
             try
             {
@@ -1016,8 +1012,9 @@ public class DataController : ControllerBase
             {
                 _logger.LogWarning(
                     refreshException,
-                    "Could not refresh instance {InstanceId} after row-id persistence conflict.",
-                    instance.Id
+                    "Could not refresh instance {altinn.instance.owner.party.id}/{altinn.instance.guid} after row-id persistence conflict",
+                    instanceIdentifier.InstanceOwnerPartyId,
+                    instanceIdentifier.InstanceGuid
                 );
             }
 
@@ -1027,9 +1024,9 @@ public class DataController : ControllerBase
             }
 
             _logger.LogInformation(
-                "Skipping row-id persistence for {InstanceId} because the refreshed process status is {ProcessStatus}.",
-                instance.Id,
-                refreshedInstance.Process?.Status
+                "Skipping row-id persistence for instance {altinn.instance.owner.party.id}/{altinn.instance.guid} because its process is no longer idle",
+                instanceIdentifier.InstanceOwnerPartyId,
+                instanceIdentifier.InstanceGuid
             );
         }
     }
@@ -1049,30 +1046,39 @@ public class DataController : ControllerBase
 
         if (!validationRestrictionSuccess)
         {
-            return BadRequest(
-                GetErrorDetails(
-                    errors
-                        .Select(e => ValidationIssueWithSource.FromIssue(e, "DataRestrictionValidation", false))
-                        .ToList()
-                )
-            );
+            var issuesWithSource = errors
+                .Select(e => ValidationIssueWithSource.FromIssue(e, "DataRestrictionValidation", false))
+                .ToList();
+            return Problem(new DataPostErrorResponse("Common checks failed", issuesWithSource));
         }
 
         if (!Request.Headers.TryGetValue("Content-Disposition", out StringValues headerValues))
         {
-            return BadRequest("Invalid data provided. Error:  The request must include a Content-Disposition header");
+            return Problem(
+                new ProblemDetails()
+                {
+                    Title = "Missing Content-Disposition",
+                    Detail = "The request must include a Content-Disposition header.",
+                    Status = StatusCodes.Status400BadRequest,
+                }
+            );
         }
 
         var contentDispositionHeader = ContentDispositionHeaderValue.Parse(headerValues.ToString());
-        _logger.LogInformation("Content-Disposition: {ContentDisposition}", headerValues.ToString());
 
         var (bytes, actualLength) = await Request.ReadBodyAsByteArray(
             dataType.MaxSize * 1024 * 1024 ?? REQUEST_SIZE_LIMIT
         );
         if (bytes is null)
         {
-            return BadRequest(
-                $"The request body is too large. The content length is {actualLength} bytes, which exceeds the limit of {dataType.MaxSize} MB"
+            return Problem(
+                new ProblemDetails()
+                {
+                    Title = "Request too large",
+                    Detail =
+                        $"The request body is too large. The content length is {actualLength} bytes, which exceeds the limit of {dataType.MaxSize} MB",
+                    Status = StatusCodes.Status413RequestEntityTooLarge,
+                }
             );
         }
 
@@ -1138,9 +1144,10 @@ public class DataController : ControllerBase
         var dataMutator = await _instanceDataUnitOfWorkInitializer.Init(instance, versions, taskId, language);
 
         // Get the previous service model for dataProcessing to work
-        var oldServiceModel = await dataMutator.GetFormData(dataElement);
+        var formData = await dataMutator.GetFormDataWrapper(dataElement);
+        var oldServiceModel = formData.BackingData<object>();
         // Set the new service model so that dataAccessors see the new state
-        dataMutator.SetFormData(dataElement, FormDataWrapperFactory.Create(serviceModel, dataType, dataElement));
+        formData.ReplaceBackingData(serviceModel);
 
         var requestedChange = new FormDataChange(
             type: ChangeType.Updated,
@@ -1148,7 +1155,7 @@ public class DataController : ControllerBase
             contentType: dataElement.ContentType,
             dataType: dataType,
             previousFormDataWrapper: FormDataWrapperFactory.Create(oldServiceModel, dataType, dataElement),
-            currentFormDataWrapper: FormDataWrapperFactory.Create(serviceModel, dataType, dataElement),
+            currentFormDataWrapper: formData,
             previousBinaryData: await dataMutator.GetBinaryData(dataElement),
             currentBinaryData: null // We don't serialize to xml before running data processors
         );
@@ -1156,7 +1163,7 @@ public class DataController : ControllerBase
         // Run data processors keeping track of changes for diff return
         var jsonBeforeDataProcessors = JsonSerializer.Serialize(serviceModel);
         await _patchService.RunDataProcessors(dataMutator, new DataElementChanges([requestedChange]), taskId, language);
-        var jsonAfterDataProcessors = JsonSerializer.Serialize(serviceModel);
+        var jsonAfterDataProcessors = JsonSerializer.Serialize(formData.BackingData<object>());
 
         if (dataMutator.GetAbandonResponse() is { } abandonResponse)
         {
@@ -1192,9 +1199,23 @@ public class DataController : ControllerBase
         return e.Response.StatusCode switch
         {
             HttpStatusCode.Forbidden => Forbid(),
-            HttpStatusCode.NotFound => NotFound(),
-            HttpStatusCode.Conflict => Conflict(),
-            _ => ExceptionResponse(e, defaultMessage),
+            HttpStatusCode.NotFound => Problem(
+                new ProblemDetails()
+                {
+                    Title = "Not found",
+                    Detail = defaultMessage,
+                    Status = StatusCodes.Status404NotFound,
+                }
+            ),
+            HttpStatusCode.Conflict => Problem(
+                new ProblemDetails()
+                {
+                    Title = "Conflict",
+                    Detail = defaultMessage,
+                    Status = StatusCodes.Status409Conflict,
+                }
+            ),
+            _ => PlatformFailure(e),
         };
     }
 
@@ -1202,6 +1223,15 @@ public class DataController : ControllerBase
     {
         return StatusCode(error.Status ?? StatusCodes.Status500InternalServerError, error);
     }
+
+    private static ProblemDetails DataTypeMismatch(string dataType, Guid dataGuid, DataType dataTypeObject) =>
+        new()
+        {
+            Title = "Data type mismatch",
+            Detail =
+                $"Data type {dataType} does not match data element {dataGuid}, which is of type {dataTypeObject.Id}",
+            Status = StatusCodes.Status400BadRequest,
+        };
 
     private async Task<
         ServiceResult<
@@ -1262,12 +1292,7 @@ public class DataController : ControllerBase
         }
         catch (PlatformHttpException e)
         {
-            return new ProblemDetails()
-            {
-                Title = "Instance Not Found",
-                Detail = e.Message,
-                Status = (int)e.Response.StatusCode,
-            };
+            return PlatformProblem(e, "Instance Not Found");
         }
     }
 
@@ -1344,12 +1369,7 @@ public class DataController : ControllerBase
         }
         catch (PlatformHttpException e)
         {
-            return new ProblemDetails()
-            {
-                Title = "Instance Not Found",
-                Detail = e.Message,
-                Status = (int)e.Response.StatusCode,
-            };
+            return PlatformProblem(e, "Instance Not Found");
         }
     }
 
@@ -1403,12 +1423,7 @@ public class DataController : ControllerBase
         }
         catch (PlatformHttpException e)
         {
-            return new ProblemDetails()
-            {
-                Title = "Instance Not Found",
-                Detail = e.Message,
-                Status = (int)e.Response.StatusCode,
-            };
+            return PlatformProblem(e, "Instance Not Found");
         }
     }
 }

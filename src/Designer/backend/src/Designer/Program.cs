@@ -18,6 +18,7 @@ using Altinn.Studio.Designer.Infrastructure;
 using Altinn.Studio.Designer.Infrastructure.Authorization;
 using Altinn.Studio.Designer.Infrastructure.DeveloperSession;
 using Altinn.Studio.Designer.Infrastructure.ExceptionHandling;
+using Altinn.Studio.Designer.Infrastructure.GitRepository;
 using Altinn.Studio.Designer.Infrastructure.Maskinporten;
 using Altinn.Studio.Designer.Middleware;
 using Altinn.Studio.Designer.Middleware.UserRequestSynchronization;
@@ -29,6 +30,7 @@ using Altinn.Studio.Designer.TypedHttpClients;
 using Azure.Identity;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Diagnostics;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Headers;
@@ -49,6 +51,7 @@ WebApplicationBuilder builder;
 WebApplication app;
 try
 {
+    LibGit2Configuration.DisableSymbolicLinks();
     builder = WebApplication.CreateBuilder(args);
     builder.Services.AddGracefulShutdown(
         builder.Environment,
@@ -94,11 +97,6 @@ void SetConfigurationProviders(ConfigurationManager config, IWebHostEnvironment 
     string basePath = Directory.GetParent(Directory.GetCurrentDirectory()).FullName;
     bool reloadOnChange = config.GetValue(ReloadConfigOnChangeKey, true);
     config.SetBasePath(basePath);
-    config.AddJsonFile(
-        basePath + "app/altinn-appsettings/altinn-appsettings-secret.json",
-        optional: true,
-        reloadOnChange: reloadOnChange
-    );
     string envName = hostingEnvironment.EnvironmentName;
 
     if (basePath == "/")
@@ -199,7 +197,7 @@ void ConfigureServices(IServiceCollection services, IConfiguration configuration
 
     CreateDirectory(configuration);
 
-    services.ConfigureDataProtection(configuration, logger);
+    services.ConfigureDataProtection(configuration, env, logger);
     services.ConfigureMvc();
     services.AddProblemDetails();
     services.AddExceptionHandler<GlobalExceptionHandler>();
@@ -216,7 +214,9 @@ void ConfigureServices(IServiceCollection services, IConfiguration configuration
     services.ConfigureLocalization();
     services.AddPolicyBasedAuthorization();
 
-    services.AddOpenApi("v1");
+    // ASP.NET Core 11 writes OpenAPI 3.2 by default. The document stays on 3.1, which the Stoplight Elements page at
+    // /designer/openapi.html reads.
+    services.AddOpenApi("v1", options => options.OpenApiVersion = Microsoft.OpenApi.OpenApiSpecVersion.OpenApi3_1);
 
     // Auto register all settings classes
     services.RegisterSettingsByBaseType<ISettingsMarker>(configuration);
@@ -302,9 +302,9 @@ void Configure(IConfiguration configuration)
 
     if (!app.Environment.IsDevelopment())
     {
+        // No UseHsts or UseHttpsRedirection: the load balancer terminates TLS, sets the HSTS policy and redirects
+        // HTTP to HTTPS (src/load-balancer/k8s). The health probes and in-cluster callers use plain HTTP.
         app.UseForwardedHeaders();
-        app.UseHsts();
-        app.UseHttpsRedirection();
     }
 
     app.UseAuthentication();
@@ -316,7 +316,14 @@ void Configure(IConfiguration configuration)
 
     app.MapControllers().WithTelemetryRoute();
 
-    app.MapHealthChecks("/health").DisableHttpMetrics();
+    // The probes, as every service answers them: liveness runs no checks, readiness the checks tagged ready, and
+    // /health every check. The shared telemetry setup keeps them out of traces and request metrics.
+    app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
+    app.MapHealthChecks(
+        "/health/ready",
+        new HealthCheckOptions { Predicate = check => check.Tags.Contains(HealthCheck.ReadyTag) }
+    );
+    app.MapHealthChecks("/health");
     app.MapHubs();
 
     app.UseMiddleware<RequestSynchronizationMiddleware>();

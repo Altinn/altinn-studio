@@ -67,8 +67,16 @@ internal sealed class HeartbeatService(
                 try
                 {
                     var leases = tracker.GetSnapshotLeases();
-                    await repo.BatchUpdateHeartbeats(leases, interval, safetyCts.Token);
+                    var lostIds = await repo.BatchUpdateHeartbeats(leases, interval, safetyCts.Token);
                     logger.HeartbeatSweepCompleted(leases.Count);
+
+                    if (lostIds.Count > 0)
+                    {
+                        var lostSet = lostIds.ToHashSet();
+                        var canceled = tracker.CancelLostLeases(leases.Where(l => lostSet.Contains(l.WorkflowId)));
+                        if (canceled > 0)
+                            logger.HeartbeatFoundLostLeases(canceled);
+                    }
                 }
                 catch (OperationCanceledException) when (safetyCts.IsCancellationRequested)
                 {
@@ -100,6 +108,12 @@ internal static partial class HeartbeatServiceLogs
 
     [LoggerMessage(LogLevel.Warning, "Heartbeat sweep failed — in-flight workflows may appear stale")]
     internal static partial void HeartbeatSweepFailed(this ILogger<HeartbeatService> logger, Exception ex);
+
+    [LoggerMessage(
+        LogLevel.Warning,
+        "Heartbeat found {Count} in-flight workflows whose lease this host no longer holds; canceling them"
+    )]
+    internal static partial void HeartbeatFoundLostLeases(this ILogger<HeartbeatService> logger, int count);
 
     [LoggerMessage(LogLevel.Warning, "HeartbeatService safety timeout expired — exiting despite non-empty tracker")]
     internal static partial void HeartbeatServiceSafetyTimeout(this ILogger<HeartbeatService> logger);

@@ -23,6 +23,12 @@ public class PlatformHttpException : AltinnException
     public HttpStatusCode StatusCode => Response.StatusCode;
 
     /// <summary>
+    /// The detail an endpoint returns to its client: the message, or for a captured response, its status,
+    /// reason phrase and body. Never log it, because the body can contain personal data.
+    /// </summary>
+    internal string ClientDetail { get; private init; }
+
+    /// <summary>
     /// Creates a new <see cref="PlatformHttpException"/> without an underlying response — for a synthetic
     /// failure, or for faking one in a test.
     /// </summary>
@@ -42,11 +48,12 @@ public class PlatformHttpException : AltinnException
     {
         ArgumentNullException.ThrowIfNull(response);
         Response = response;
+        ClientDetail = message;
     }
 
     /// <summary>
     /// Creates a new <see cref="PlatformHttpException"/> by snapshotting <paramref name="response"/>,
-    /// deriving the message from its status, reason phrase and body.
+    /// deriving the message from its status and reason phrase. The body is on <see cref="Response"/>.
     /// </summary>
     /// <remarks>
     /// The body is read with a bounded streaming read, so the exception carries the diagnostic content
@@ -101,6 +108,9 @@ public class PlatformHttpException : AltinnException
         // and the caller's `using` must stay in charge. The snapshot is what keeps the exception readable
         // once they do dispose it.
         PlatformHttpResponse snapshot = await PlatformHttpResponse.Snapshot(response, cancellationToken);
-        return new PlatformHttpException(snapshot, message ?? snapshot.BuildMessage(), innerException);
+        return new PlatformHttpException(snapshot, message ?? snapshot.BuildMessage(), innerException)
+        {
+            ClientDetail = message ?? snapshot.BuildClientDetail(),
+        };
     }
 }

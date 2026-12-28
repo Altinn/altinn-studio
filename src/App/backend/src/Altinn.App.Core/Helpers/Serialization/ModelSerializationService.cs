@@ -4,8 +4,8 @@ using System.Text.Json;
 using System.Xml;
 using System.Xml.Serialization;
 using Altinn.App.Core.Features;
-using Altinn.App.Core.Infrastructure.Clients.Storage;
 using Altinn.App.Core.Internal.AppModel;
+using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Models.Result;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.AspNetCore.Http;
@@ -38,25 +38,6 @@ public sealed class ModelSerializationService
     /// </summary>
     /// <param name="data">The binary data</param>
     /// <param name="dataType">The data type used to get content type and the classRef for the object to be returned</param>
-    /// <returns>The model specified in </returns>
-    [Obsolete("DeserializeFromStorage needs a DataElement parameter to support json in storage")]
-    public object DeserializeFromStorage(ReadOnlySpan<byte> data, DataType dataType)
-    {
-        if (DataClient.TypeAllowsJson(dataType))
-        {
-            throw new InvalidOperationException(
-                $"Data type {dataType.Id} allows application/json and must use DeserializeFromStorage with DataElement specified"
-            );
-        }
-        var type = GetModelTypeForDataType(dataType);
-        return DeserializeXml(data, type);
-    }
-
-    /// <summary>
-    /// Deserialize binary data from storage to a model of the classRef specified in the dataType
-    /// </summary>
-    /// <param name="data">The binary data</param>
-    /// <param name="dataType">The data type used to get content type and the classRef for the object to be returned</param>
     /// <param name="dataElement"></param>
     /// <returns>The model specified in </returns>
     public object DeserializeFromStorage(ReadOnlySpan<byte> data, DataType dataType, DataElement dataElement)
@@ -81,34 +62,37 @@ public sealed class ModelSerializationService
     /// </summary>
     /// <param name="model">The object to serialize (must match the classRef in DataType)</param>
     /// <param name="dataType">The data type</param>
-    /// <returns>the binary data and the content type (currently only application/xml, but likely also json in the future)</returns>
-    /// <exception cref="InvalidOperationException">If the classRef in dataType does not match type of the model</exception>
-    [Obsolete("SerializeToStorage needs a DataElement parameter to support json in storage")]
-    public (ReadOnlyMemory<byte> data, string contentType) SerializeToStorage(object model, DataType dataType)
-    {
-        if (DataClient.TypeAllowsJson(dataType))
-        {
-            throw new InvalidOperationException(
-                $"Data type {dataType.Id} allows application/json and must use SerializeToStorage with DataElement specified"
-            );
-        }
-        return SerializeToStorage(model, dataType, null);
-    }
-
-    /// <summary>
-    /// Serialize an object to binary data for storage, respecting classRef and content type in dataType
-    /// </summary>
-    /// <param name="model">The object to serialize (must match the classRef in DataType)</param>
-    /// <param name="dataType">The data type</param>
     /// <param name="dataElement">The existing data element to preserve content type</param>
     /// <returns>the binary data and the content type (application/xml or application/json)</returns>
     /// <exception cref="InvalidOperationException">If the classRef in dataType does not match type of the model</exception>
+    /// <exception cref="ArgumentException">If the model is an <see cref="IFormDataWrapper"/></exception>
     public (ReadOnlyMemory<byte> data, string contentType) SerializeToStorage(
         object model,
         DataType dataType,
         DataElement? dataElement
     )
     {
+        if (model is IFormDataWrapper)
+        {
+            throw new ArgumentException(
+                $"The model is an {nameof(IFormDataWrapper)}. Use {nameof(SerializeToStorage)}({nameof(IFormDataWrapper)}), which takes the data type and data element from the wrapper.",
+                nameof(model)
+            );
+        }
+        return SerializeToStorage(FormDataWrapperFactory.Create(model, dataType, dataElement));
+    }
+
+    /// <summary>
+    /// Serialize form data to binary data for storage, respecting the classRef and content type of its data type, and
+    /// the content type of its data element when it has one
+    /// </summary>
+    /// <param name="formData">The form data to serialize (its model must match the classRef in its data type)</param>
+    /// <returns>the binary data and the content type (application/xml or application/json)</returns>
+    /// <exception cref="InvalidOperationException">If the classRef in the data type does not match type of the model</exception>
+    public (ReadOnlyMemory<byte> data, string contentType) SerializeToStorage(IFormDataWrapper formData)
+    {
+        var dataType = formData.DataType;
+        var model = formData.BackingData<object>();
         var type = GetModelTypeForDataType(dataType);
         if (type != model.GetType())
         {
@@ -117,30 +101,59 @@ public sealed class ModelSerializationService
             );
         }
 
-        var contentType = dataElement is not null ? dataElement.ContentType : FindFirstContentType(dataType);
+        var contentType = formData.DataElement is { } dataElement
+            ? dataElement.ContentType
+            : FindFirstContentType(dataType);
 
         return contentType?.ToLowerInvariant() switch
         {
             "application/json" => (SerializeToJson(model), "application/json"),
             // When the content type is missing, default to xml for backward compatibility
-            "application/xml" or "" or null => (SerializeToXml(model), "application/xml"),
+            "application/xml" or "" or null => (SerializeToXml(formData), "application/xml"),
             _ => throw new InvalidOperationException($"Unsupported content type {contentType}"),
         };
     }
 
     /// <summary>
+    /// Serialize form data to xml
+    /// </summary>
+    /// <remarks>
+    /// Changes the data model with <see cref="IFormDataWrapper.PrepareModelForXmlStorage"/> before writing it, so that
+    /// it matches what reading the XML back gives.
+    /// </remarks>
+    /// <param name="formData">The form data to serialize</param>
+    /// <returns>The bytes of the serialized xml in UTF8 encoding</returns>
+    public ReadOnlyMemory<byte> SerializeToXml(IFormDataWrapper formData)
+    {
+        formData.PrepareModelForXmlStorage();
+        return WriteXml(formData.BackingData<object>());
+    }
+
+    /// <summary>
     /// Serialize an object to xml
     /// </summary>
+    /// <remarks>
+    /// Changes the object with <see cref="IFormDataWrapper.PrepareModelForXmlStorage"/> of the wrapper registered for
+    /// its type before writing it, so that it matches what reading the XML back gives. A model that is an
+    /// <see cref="IFormDataWrapper"/> is serialized as one.
+    /// </remarks>
     /// <param name="model">The object to serialize</param>
     /// <returns>The bytes of the serialized xml in UTF8 encoding</returns>
     public ReadOnlyMemory<byte> SerializeToXml(object model)
     {
+        if (model is IFormDataWrapper formData)
+        {
+            return SerializeToXml(formData);
+        }
+        return SerializeToXml(
+            FormDataWrapperFactory.Create(model, new DataType { Id = model.GetType().Name }, dataElement: null)
+        );
+    }
+
+    private ReadOnlyMemory<byte> WriteXml(object model)
+    {
         var modelType = model.GetType();
         using var activity = _telemetry?.StartSerializeToXmlActivity(modelType);
-
-        // Ensure that model is mutated in the same way it would be when deserialized from storage
-        // (evaluate ShouldSerialize* methods, set empty strings to null, etc.)
-        ObjectUtils.PrepareModelForXmlStorage(model);
 
         XmlWriterSettings xmlWriterSettings = new XmlWriterSettings()
         {
@@ -196,7 +209,6 @@ public sealed class ModelSerializationService
             {
                 // XML deserialization can throw a variety of exceptions,
                 // all of which should result in a 400 response
-                // The actual exception is logged by the DeserializeXml method
                 var message = e.InnerException is null ? e.Message : $"{e.Message} {e.InnerException.Message}";
                 return new ProblemDetails()
                 {
@@ -246,16 +258,8 @@ public sealed class ModelSerializationService
     public object DeserializeJson(ReadOnlySpan<byte> data, Type modelType)
     {
         using var activity = _telemetry?.StartDeserializeFromJsonActivity(modelType);
-        try
-        {
-            return JsonSerializer.Deserialize(data.RemoveBom(), modelType, _jsonSerializerOptions)
-                ?? throw new JsonException("Json deserialization returned null");
-        }
-        catch (Exception ex)
-        {
-            activity?.AddException(ex);
-            throw;
-        }
+        return JsonSerializer.Deserialize(data.RemoveBom(), modelType, _jsonSerializerOptions)
+            ?? throw new JsonException("Json deserialization returned null");
     }
 
     /// <summary>
@@ -264,36 +268,28 @@ public sealed class ModelSerializationService
     public object DeserializeXml(ReadOnlySpan<byte> data, Type modelType)
     {
         using var activity = _telemetry?.StartDeserializeFromXmlActivity(modelType);
+        // convert to UTF16 string as it seems to be preferred by the XmlTextReader
+        // and aligns with previous implementation
+        string streamContent = Encoding.UTF8.GetString(data.RemoveBom());
+        if (string.IsNullOrWhiteSpace(streamContent))
+        {
+            throw new ArgumentException("No XML content read from stream");
+        }
         try
         {
-            // convert to UTF16 string as it seems to be preferred by the XmlTextReader
-            // and aligns with previous implementation
-            string streamContent = Encoding.UTF8.GetString(data.RemoveBom());
-            if (string.IsNullOrWhiteSpace(streamContent))
-            {
-                throw new ArgumentException("No XML content read from stream");
-            }
-            try
-            {
-                using XmlTextReader xmlTextReader = new XmlTextReader(new StringReader(streamContent));
-                XmlSerializer serializer = _xmlSerializer.GetSerializer(modelType);
+            using XmlTextReader xmlTextReader = new XmlTextReader(new StringReader(streamContent));
+            XmlSerializer serializer = _xmlSerializer.GetSerializer(modelType);
 
-                return serializer.Deserialize(xmlTextReader)
-                    ?? throw new InvalidOperationException("Deserialization returned null");
-            }
-            catch (InvalidOperationException)
-            {
-                using XmlTextReader xmlTextReader = new XmlTextReader(new StringReader(streamContent));
-                XmlSerializer serializer = _xmlSerializer.GetSerializerIgnoreNamespace(modelType);
-
-                return serializer.Deserialize(xmlTextReader)
-                    ?? throw new InvalidOperationException("Deserialization returned null");
-            }
+            return serializer.Deserialize(xmlTextReader)
+                ?? throw new InvalidOperationException("Deserialization returned null");
         }
-        catch (Exception ex)
+        catch (InvalidOperationException)
         {
-            activity?.AddException(ex);
-            throw;
+            using XmlTextReader xmlTextReader = new XmlTextReader(new StringReader(streamContent));
+            XmlSerializer serializer = _xmlSerializer.GetSerializerIgnoreNamespace(modelType);
+
+            return serializer.Deserialize(xmlTextReader)
+                ?? throw new InvalidOperationException("Deserialization returned null");
         }
     }
 

@@ -1,0 +1,5 @@
+# For an app that is not a forms app. A forms app that sets it is refused when Designer accepts its release.
+apiVersion: altinn.studio/v1
+kind: App
+spec:
+  runtimeVersion: 9

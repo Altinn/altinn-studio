@@ -28,6 +28,7 @@ import (
 	kubernetesbackend "altinn.studio/devenv/pkg/resource/executor/kubernetes"
 	localbackend "altinn.studio/devenv/pkg/resource/executor/local"
 	ocibackend "altinn.studio/devenv/pkg/resource/executor/oci"
+	"altinn.studio/devenv/pkg/runtimecluster"
 	"altinn.studio/devenv/pkg/runtimes/kind/manifests"
 )
 
@@ -114,6 +115,13 @@ type KindContainerRuntimeOptions struct {
 	// When true, linkerd-crds and linkerd-control-plane are deployed.
 	IncludeLinkerd bool
 
+	// IncludeApps controls whether the cluster gives apps what a runtime cluster does, so that tests deploy apps on
+	// this checkout's app chart. When true, the chart is in the cluster's registry and the syncroot's OCIRepository
+	// follows it, and the cluster has AppsEnvironment's apps-config, with the startup values of runtime version 9,
+	// the volumes apps mount, the platform proxy's namespace and AppStandInImage. It needs the Altinn
+	// Studio repository, which it finds from the working directory. An app's HelmRelease depends on AppsRef.
+	IncludeApps bool
+
 	// IncludeFluxNotificationController controls whether the Flux notification-controller is installed.
 	// When false (default), notification-controller is not deployed (saves startup time).
 	// When true, notification-controller is deployed (needed for Gateway alerts).
@@ -186,6 +194,7 @@ func (r *KindContainerRuntime) Graph() (*resource.Graph, error) {
 
 	fluxInstall := &resource.FluxInstallation{
 		Name:       r.clusterName,
+		Version:    runtimecluster.Current().Flux.Version,
 		Cluster:    resource.Ref(cluster),
 		Components: fluxComponents(r.options),
 	}
@@ -215,10 +224,8 @@ func (r *KindContainerRuntime) Graph() (*resource.Graph, error) {
 		return nil, addErr
 	}
 
-	if r.options.IncludeMonitoring {
-		if addErr := r.addMonitoring(graph, baseInfra); addErr != nil {
-			return nil, addErr
-		}
+	if addErr := r.addOptional(graph, baseInfra); addErr != nil {
+		return nil, addErr
 	}
 
 	return graph, nil
@@ -252,25 +259,20 @@ func baseInfrastructureObjectSet(
 }
 
 func baseInfrastructureReadiness(options KindContainerRuntimeOptions) []resource.KubernetesReadinessCheck {
-	checks := make([]resource.KubernetesReadinessCheck, 0, 5)
+	checks := make([]resource.KubernetesReadinessCheck, 0, 4)
 	if options.IncludeLinkerd {
-		checks = append(checks, resource.KubernetesReadinessCheck{
-			Kind:      resource.KubernetesReadinessFluxHelmRelease,
-			Namespace: "linkerd",
-			Name:      "linkerd-crds",
-		})
-	}
-	checks = append(checks, resource.KubernetesReadinessCheck{
-		Kind:      resource.KubernetesReadinessFluxHelmRelease,
-		Namespace: "traefik",
-		Name:      "traefik-crds",
-	})
-	if options.IncludeLinkerd {
-		checks = append(checks, resource.KubernetesReadinessCheck{
-			Kind:      resource.KubernetesReadinessFluxHelmRelease,
-			Namespace: "linkerd",
-			Name:      "linkerd-control-plane",
-		})
+		checks = append(checks,
+			resource.KubernetesReadinessCheck{
+				Kind:      resource.KubernetesReadinessFluxHelmRelease,
+				Namespace: "linkerd",
+				Name:      "linkerd-crds",
+			},
+			resource.KubernetesReadinessCheck{
+				Kind:      resource.KubernetesReadinessFluxHelmRelease,
+				Namespace: "linkerd",
+				Name:      "linkerd-control-plane",
+			},
+		)
 	}
 	checks = append(checks,
 		resource.KubernetesReadinessCheck{
@@ -366,11 +368,7 @@ func (r *KindContainerRuntime) Executor() (*executor.Executor, error) {
 	if registerErr := exec.RegisterBackend(kubernetesbackend.New()); registerErr != nil {
 		return nil, fmt.Errorf("register Kubernetes backend: %w", registerErr)
 	}
-	ociBackend, err := ocibackend.New()
-	if err != nil {
-		return nil, fmt.Errorf("create OCI backend: %w", err)
-	}
-	if registerErr := exec.RegisterBackend(ociBackend); registerErr != nil {
+	if registerErr := exec.RegisterBackend(ocibackend.New()); registerErr != nil {
 		return nil, fmt.Errorf("register OCI backend: %w", registerErr)
 	}
 	exec.SetObserver(graphObserver(r))
@@ -514,21 +512,13 @@ func initialize(cachePath string, isLoad bool) (*KindContainerRuntime, []string,
 		return nil, nil, fmt.Errorf("couldn't get current clusters: %w", err)
 	}
 
-	// plainHTTP for local registry without TLS
-	helmClient, err := helm.NewClient(true)
-	if err != nil {
-		return nil, nil, fmt.Errorf("failed to create helm client: %w", err)
-	}
-
-	ociClient := oci.NewClient()
-
 	return &KindContainerRuntime{
 		cachePath: cachePath,
 
 		ContainerClient: containerClient,
-		HelmClient:      helmClient,
+		HelmClient:      helm.NewClient(),
 		KindClient:      kindClient,
-		OCIClient:       ociClient,
+		OCIClient:       oci.NewClient(),
 	}, clusters, nil
 }
 
@@ -676,6 +666,21 @@ func (r *KindContainerRuntime) BaseInfrastructureRef() resource.ResourceRef {
 	return resource.RefID(resource.KubernetesObjectSetID(baseInfrastructureName))
 }
 
+// addOptional adds what the options include besides the cluster's base: the monitoring stack and what apps need.
+func (r *KindContainerRuntime) addOptional(graph *resource.Graph, baseInfra *resource.KubernetesObjectSet) error {
+	if r.options.IncludeMonitoring {
+		if err := r.addMonitoring(graph, baseInfra); err != nil {
+			return err
+		}
+	}
+	if r.options.IncludeApps {
+		if err := r.addApps(graph, baseInfra); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (r *KindContainerRuntime) addMonitoring(graph *resource.Graph, baseInfra *resource.KubernetesObjectSet) error {
 	root, err := projectroot.Find(projectroot.RepositoryMarker)
 	if err != nil {
@@ -684,7 +689,7 @@ func (r *KindContainerRuntime) addMonitoring(graph *resource.Graph, baseInfra *r
 	if err = addMonitoringResources(graph, root, r.ClusterRef(), r.RegistryRef(), baseInfra); err != nil {
 		return err
 	}
-	dashboards, err := resolveDashboardsRepository(r.options.DashboardsRepository, r.cachePath)
+	dashboards, err := resolveDashboardsRepository(context.Background(), r.options.DashboardsRepository, r.cachePath)
 	if err != nil {
 		return err
 	}

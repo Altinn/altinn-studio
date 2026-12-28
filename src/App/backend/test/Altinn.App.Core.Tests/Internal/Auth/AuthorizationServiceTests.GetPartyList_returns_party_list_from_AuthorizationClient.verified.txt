@@ -1,7 +1,7 @@
 ﻿{
   Activities: [
     {
-      Name: Authorization.Service.GetPartyList,
+      Name: authorization.get_party_list,
       IdFormat: W3C,
       HasParent: false
     }

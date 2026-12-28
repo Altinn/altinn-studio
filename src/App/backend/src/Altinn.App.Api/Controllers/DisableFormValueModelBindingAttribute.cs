@@ -8,7 +8,7 @@ namespace Altinn.App.Api.Controllers;
 /// Turns of binding of attachment
 /// </summary>
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Method)]
-public class DisableFormValueModelBindingAttribute : Attribute, IResourceFilter
+internal class DisableFormValueModelBindingAttribute : Attribute, IResourceFilter
 {
     /// <summary>
     /// Called before resource is processed and turns of formvalue provider an jquery provider

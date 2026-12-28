@@ -1,7 +1,7 @@
 ﻿{
   Activities: [
     {
-      Name: AccessManagementClient.Delegate,
+      Name: access_management.delegate,
       IdFormat: W3C,
       HasParent: false
     }

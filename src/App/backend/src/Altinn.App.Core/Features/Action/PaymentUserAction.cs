@@ -48,9 +48,11 @@ internal class PaymentUserAction : IUserAction
             );
         }
 
+        var (instanceOwnerPartyId, instanceGuid) = InstanceLogIds.Of(context.Instance);
         _logger.LogInformation(
-            "Payment action handler invoked for instance {Id}. In task: {CurrentTaskId}",
-            context.Instance.Id,
+            "Payment action handler invoked for instance {altinn.instance.owner.party.id}/{altinn.instance.guid} in task {altinn.process.task.id}",
+            instanceOwnerPartyId,
+            instanceGuid,
             currentTask.Id
         );
 

@@ -1,0 +1,4 @@
+# An app without deployment/values.yaml gets the chart's defaults.
+org: ttd
+app: No-Values-App
+environments: [tt02]

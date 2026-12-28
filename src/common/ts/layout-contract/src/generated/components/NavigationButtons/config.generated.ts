@@ -1,5 +1,6 @@
-import { CompCategory, ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
-import { ComponentBase, PageValidation } from '@app/layout-contract/generated/common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { ComponentBase, PageValidation } from '../../common.generated';
+import { CompCategory } from '../../../types';
 
 export interface CompNavigationButtonsExternal extends ComponentBase {
   type: 'NavigationButtons';
@@ -10,6 +11,7 @@ export interface CompNavigationButtonsExternal extends ComponentBase {
   };
   showBackButton?: boolean;
   validateOnNext?: PageValidation;
+  validateOnBackToSummary?: PageValidation;
   validateOnPrevious?: PageValidation;
   dataModelBindings?: undefined;
 }
@@ -42,4 +44,4 @@ export type TypeConfig = {
   summaryOverridesWithRef: undefined;
 };
 
-// Source hash: 2b5f5ad7f7b43ea1c7f4575fb39ca519052ffccca196ae870ba08d12631ea38e
+// Source hash: b285d7e174f2b48145f24fd717f484b2b45081e84aac4084fb040a522a3b2544

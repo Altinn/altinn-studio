@@ -1,0 +1,7 @@
+# expect: / 7:17-7:17 NotYaml reason=InvalidEscape
+apiVersion: altinn.studio/v1
+kind: App
+spec:
+  secrets:
+    names:
+      - "Shared\ApiKey"

@@ -795,16 +795,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "capng"
-version = "0.2.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7a26766f93f07f7e8b8309ed2824fa2a68f5d12d219de855e24688e9fbe89e85"
-dependencies = [
- "bitflags 1.3.2",
- "libc",
-]
-
-[[package]]
 name = "caps"
 version = "0.5.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -958,6 +948,16 @@ checksum = "ba5a308b75df32fe02788e748662718f03fde005016435c444eea572398219fd"
 dependencies = [
  "bytes",
  "memchr",
+]
+
+[[package]]
+name = "common"
+version = "0.1.0"
+source = "git+https://github.com/digdir/digdir-agents.git?rev=52a9b8215083dfb3da1cc87fdd9c6ed0f9625ccf#52a9b8215083dfb3da1cc87fdd9c6ed0f9625ccf"
+dependencies = [
+ "thiserror 2.0.20",
+ "tokio",
+ "tokio-util",
 ]
 
 [[package]]
@@ -1169,7 +1169,7 @@ dependencies = [
  "derive_more",
  "document-features",
  "mio",
- "parking_lot",
+ "parking_lot 0.12.5",
  "rustix",
  "signal-hook",
  "signal-hook-mio",
@@ -1577,9 +1577,9 @@ checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 
 [[package]]
 name = "form_urlencoded"
-version = "1.2.2"
+version = "1.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cb4cb245038516f5f85277875cdaa4f7d2c9a0fa0468de06ed190163b1581fcf"
+checksum = "afa489199eaffb1211795df1c6236ce1ad0d41a6fa45250add73e3b02420f06e"
 dependencies = [
  "percent-encoding",
 ]
@@ -1665,8 +1665,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1d930c203dd0b6ff06e0201a4a2fe9149b43c684fd4420555b26d21b1a02956f"
 dependencies = [
  "futures-core",
- "lock_api",
- "parking_lot",
+ "lock_api 0.4.14",
+ "parking_lot 0.12.5",
 ]
 
 [[package]]
@@ -1784,9 +1784,8 @@ dependencies = [
  "jsonwebtoken",
  "reqwest",
  "sandbox",
- "sandbox-microsandbox",
+ "sandbox-hosting",
  "serde",
- "tempfile",
  "tokio",
 ]
 
@@ -1919,9 +1918,9 @@ checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
 
 [[package]]
 name = "hickory-net"
-version = "0.26.1"
+version = "0.26.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e2295ed2f9c31e471e1428a8f88a3f0e1f4b27c15049592138d1eebe9c35b183"
+checksum = "c480823ed7c2c5d0f09c41020cb6b7c28029ce60ec42dc942158dcf22f8e0a4d"
 dependencies = [
  "async-trait",
  "bytes",
@@ -1946,9 +1945,9 @@ dependencies = [
 
 [[package]]
 name = "hickory-proto"
-version = "0.26.1"
+version = "0.26.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0bab31817bfb44672a252e97fe81cd0c18d1b2cf892108922f6818820df8c643"
+checksum = "12b92608f679a6fa515dd1d15c1ff89443026e391200a2c840c7afcba482893d"
 dependencies = [
  "data-encoding",
  "idna",
@@ -2630,9 +2629,9 @@ dependencies = [
 
 [[package]]
 name = "libc"
-version = "0.2.189"
+version = "0.2.191"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3eaf3ede3fee6db1a4c2ee091bf8a8b4dccdc6d17f656fb07896ee72867612f2"
+checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
 
 [[package]]
 name = "libloading"
@@ -2698,6 +2697,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "lock_api"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "65d91b22da179613dcf4d6ec8349563f52a363f6849e03b00dd0a185ec4a59af"
+dependencies = [
+ "scopeguard",
+]
+
+[[package]]
 name = "log"
 version = "0.4.33"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2708,6 +2716,15 @@ name = "lru"
 version = "0.18.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d2f2f9b4ba7e6b24d95e7e899329d35be83bcded72c8540cdd5368932d1d90a"
+dependencies = [
+ "hashbrown 0.17.1",
+]
+
+[[package]]
+name = "lru"
+version = "0.19.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d4e2a1b977b42ee8b53a2a4adbd1183431c493f1d1960b7ccd893e2f0b9407ba"
 dependencies = [
  "hashbrown 0.17.1",
 ]
@@ -2792,8 +2809,8 @@ dependencies = [
 
 [[package]]
 name = "microsandbox"
-version = "0.7.4-digdir.3"
-source = "git+https://github.com/digdir/microsandbox.git?rev=37a477d1921bf94f8c444e59d9f3e94a0ba3fe9c#37a477d1921bf94f8c444e59d9f3e94a0ba3fe9c"
+version = "0.7.14-digdir.4"
+source = "git+https://github.com/digdir/microsandbox.git?rev=3c08f414403b6991f2374eefb439470a3fff61de#3c08f414403b6991f2374eefb439470a3fff61de"
 dependencies = [
  "astral-tokio-tar",
  "async-compression",
@@ -2835,7 +2852,7 @@ dependencies = [
  "serde_ignored",
  "serde_json",
  "sha2 0.11.0",
- "sqlx",
+ "socket2",
  "tar",
  "tempfile",
  "thiserror 2.0.20",
@@ -2849,13 +2866,14 @@ dependencies = [
 
 [[package]]
 name = "microsandbox-agent-client"
-version = "0.7.4-digdir.3"
-source = "git+https://github.com/digdir/microsandbox.git?rev=37a477d1921bf94f8c444e59d9f3e94a0ba3fe9c#37a477d1921bf94f8c444e59d9f3e94a0ba3fe9c"
+version = "0.7.14-digdir.4"
+source = "git+https://github.com/digdir/microsandbox.git?rev=3c08f414403b6991f2374eefb439470a3fff61de#3c08f414403b6991f2374eefb439470a3fff61de"
 dependencies = [
  "bytes",
  "ciborium",
  "libc",
  "memmap2",
+ "microsandbox-control-client",
  "microsandbox-protocol",
  "microsandbox-protocol-client",
  "nix 0.31.3",
@@ -2868,8 +2886,8 @@ dependencies = [
 
 [[package]]
 name = "microsandbox-control-client"
-version = "0.7.4-digdir.3"
-source = "git+https://github.com/digdir/microsandbox.git?rev=37a477d1921bf94f8c444e59d9f3e94a0ba3fe9c#37a477d1921bf94f8c444e59d9f3e94a0ba3fe9c"
+version = "0.7.14-digdir.4"
+source = "git+https://github.com/digdir/microsandbox.git?rev=3c08f414403b6991f2374eefb439470a3fff61de#3c08f414403b6991f2374eefb439470a3fff61de"
 dependencies = [
  "microsandbox-protocol",
  "microsandbox-protocol-client",
@@ -2884,29 +2902,34 @@ dependencies = [
 
 [[package]]
 name = "microsandbox-db"
-version = "0.7.4-digdir.3"
-source = "git+https://github.com/digdir/microsandbox.git?rev=37a477d1921bf94f8c444e59d9f3e94a0ba3fe9c#37a477d1921bf94f8c444e59d9f3e94a0ba3fe9c"
+version = "0.7.14-digdir.4"
+source = "git+https://github.com/digdir/microsandbox.git?rev=3c08f414403b6991f2374eefb439470a3fff61de#3c08f414403b6991f2374eefb439470a3fff61de"
 dependencies = [
  "async-trait",
+ "libc",
  "microsandbox-types",
+ "microsandbox-utils",
  "sea-orm",
  "semver",
  "serde_json",
  "sqlx",
+ "tempfile",
  "tokio",
  "tracing",
 ]
 
 [[package]]
 name = "microsandbox-filesystem"
-version = "0.7.4-digdir.3"
-source = "git+https://github.com/digdir/microsandbox.git?rev=37a477d1921bf94f8c444e59d9f3e94a0ba3fe9c#37a477d1921bf94f8c444e59d9f3e94a0ba3fe9c"
+version = "0.7.14-digdir.4"
+source = "git+https://github.com/digdir/microsandbox.git?rev=3c08f414403b6991f2374eefb439470a3fff61de#3c08f414403b6991f2374eefb439470a3fff61de"
 dependencies = [
  "bincode",
+ "crossbeam-channel",
  "hex",
  "libc",
  "microsandbox-utils",
  "msb_krun",
+ "msb_krun_utils",
  "scopeguard",
  "serde",
  "sha2 0.11.0",
@@ -2918,8 +2941,8 @@ dependencies = [
 
 [[package]]
 name = "microsandbox-image"
-version = "0.7.4-digdir.3"
-source = "git+https://github.com/digdir/microsandbox.git?rev=37a477d1921bf94f8c444e59d9f3e94a0ba3fe9c#37a477d1921bf94f8c444e59d9f3e94a0ba3fe9c"
+version = "0.7.14-digdir.4"
+source = "git+https://github.com/digdir/microsandbox.git?rev=3c08f414403b6991f2374eefb439470a3fff61de#3c08f414403b6991f2374eefb439470a3fff61de"
 dependencies = [
  "astral-tokio-tar",
  "async-compression",
@@ -2931,10 +2954,12 @@ dependencies = [
  "microsandbox-types",
  "microsandbox-utils",
  "msb-imago",
+ "msb_krun",
  "oci-client",
  "oci-spec",
  "rand 0.10.2",
  "rustls-pki-types",
+ "scc",
  "scopeguard",
  "serde",
  "serde_json",
@@ -2949,8 +2974,8 @@ dependencies = [
 
 [[package]]
 name = "microsandbox-metrics"
-version = "0.7.4-digdir.3"
-source = "git+https://github.com/digdir/microsandbox.git?rev=37a477d1921bf94f8c444e59d9f3e94a0ba3fe9c#37a477d1921bf94f8c444e59d9f3e94a0ba3fe9c"
+version = "0.7.14-digdir.4"
+source = "git+https://github.com/digdir/microsandbox.git?rev=3c08f414403b6991f2374eefb439470a3fff61de#3c08f414403b6991f2374eefb439470a3fff61de"
 dependencies = [
  "chrono",
  "libc",
@@ -2960,8 +2985,8 @@ dependencies = [
 
 [[package]]
 name = "microsandbox-migration"
-version = "0.7.4-digdir.3"
-source = "git+https://github.com/digdir/microsandbox.git?rev=37a477d1921bf94f8c444e59d9f3e94a0ba3fe9c#37a477d1921bf94f8c444e59d9f3e94a0ba3fe9c"
+version = "0.7.14-digdir.4"
+source = "git+https://github.com/digdir/microsandbox.git?rev=3c08f414403b6991f2374eefb439470a3fff61de#3c08f414403b6991f2374eefb439470a3fff61de"
 dependencies = [
  "microsandbox-db",
  "sea-orm-migration",
@@ -2970,8 +2995,8 @@ dependencies = [
 
 [[package]]
 name = "microsandbox-network"
-version = "0.7.4-digdir.3"
-source = "git+https://github.com/digdir/microsandbox.git?rev=37a477d1921bf94f8c444e59d9f3e94a0ba3fe9c#37a477d1921bf94f8c444e59d9f3e94a0ba3fe9c"
+version = "0.7.14-digdir.4"
+source = "git+https://github.com/digdir/microsandbox.git?rev=3c08f414403b6991f2374eefb439470a3fff61de#3c08f414403b6991f2374eefb439470a3fff61de"
 dependencies = [
  "base64 0.22.1",
  "bytes",
@@ -2983,13 +3008,14 @@ dependencies = [
  "httparse",
  "ipnetwork",
  "libc",
- "lru",
+ "lru 0.19.2",
  "microsandbox-protocol",
  "microsandbox-types",
  "microsandbox-utils",
  "msb_krun",
  "msb_krun_utils",
- "parking_lot",
+ "msb_smoltcp",
+ "parking_lot 0.13.0",
  "pem",
  "percent-encoding",
  "rcgen",
@@ -2999,7 +3025,6 @@ dependencies = [
  "rustls-pki-types",
  "serde",
  "serde_json",
- "smoltcp",
  "socket2",
  "thiserror 2.0.20",
  "time",
@@ -3013,8 +3038,8 @@ dependencies = [
 
 [[package]]
 name = "microsandbox-protocol"
-version = "0.7.4-digdir.3"
-source = "git+https://github.com/digdir/microsandbox.git?rev=37a477d1921bf94f8c444e59d9f3e94a0ba3fe9c#37a477d1921bf94f8c444e59d9f3e94a0ba3fe9c"
+version = "0.7.14-digdir.4"
+source = "git+https://github.com/digdir/microsandbox.git?rev=3c08f414403b6991f2374eefb439470a3fff61de#3c08f414403b6991f2374eefb439470a3fff61de"
 dependencies = [
  "bytes",
  "chrono",
@@ -3030,8 +3055,8 @@ dependencies = [
 
 [[package]]
 name = "microsandbox-protocol-client"
-version = "0.7.4-digdir.3"
-source = "git+https://github.com/digdir/microsandbox.git?rev=37a477d1921bf94f8c444e59d9f3e94a0ba3fe9c#37a477d1921bf94f8c444e59d9f3e94a0ba3fe9c"
+version = "0.7.14-digdir.4"
+source = "git+https://github.com/digdir/microsandbox.git?rev=3c08f414403b6991f2374eefb439470a3fff61de#3c08f414403b6991f2374eefb439470a3fff61de"
 dependencies = [
  "microsandbox-protocol",
  "serde",
@@ -3042,10 +3067,11 @@ dependencies = [
 
 [[package]]
 name = "microsandbox-runtime"
-version = "0.7.4-digdir.3"
-source = "git+https://github.com/digdir/microsandbox.git?rev=37a477d1921bf94f8c444e59d9f3e94a0ba3fe9c#37a477d1921bf94f8c444e59d9f3e94a0ba3fe9c"
+version = "0.7.14-digdir.4"
+source = "git+https://github.com/digdir/microsandbox.git?rev=3c08f414403b6991f2374eefb439470a3fff61de#3c08f414403b6991f2374eefb439470a3fff61de"
 dependencies = [
  "base64 0.23.1",
+ "cap-primitives",
  "chrono",
  "ciborium-ll",
  "hex",
@@ -3074,8 +3100,8 @@ dependencies = [
 
 [[package]]
 name = "microsandbox-types"
-version = "0.7.4-digdir.3"
-source = "git+https://github.com/digdir/microsandbox.git?rev=37a477d1921bf94f8c444e59d9f3e94a0ba3fe9c#37a477d1921bf94f8c444e59d9f3e94a0ba3fe9c"
+version = "0.7.14-digdir.4"
+source = "git+https://github.com/digdir/microsandbox.git?rev=3c08f414403b6991f2374eefb439470a3fff61de#3c08f414403b6991f2374eefb439470a3fff61de"
 dependencies = [
  "chrono",
  "hex",
@@ -3091,8 +3117,8 @@ dependencies = [
 
 [[package]]
 name = "microsandbox-types-macros"
-version = "0.7.4-digdir.3"
-source = "git+https://github.com/digdir/microsandbox.git?rev=37a477d1921bf94f8c444e59d9f3e94a0ba3fe9c#37a477d1921bf94f8c444e59d9f3e94a0ba3fe9c"
+version = "0.7.14-digdir.4"
+source = "git+https://github.com/digdir/microsandbox.git?rev=3c08f414403b6991f2374eefb439470a3fff61de#3c08f414403b6991f2374eefb439470a3fff61de"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -3101,12 +3127,13 @@ dependencies = [
 
 [[package]]
 name = "microsandbox-utils"
-version = "0.7.4-digdir.3"
-source = "git+https://github.com/digdir/microsandbox.git?rev=37a477d1921bf94f8c444e59d9f3e94a0ba3fe9c#37a477d1921bf94f8c444e59d9f3e94a0ba3fe9c"
+version = "0.7.14-digdir.4"
+source = "git+https://github.com/digdir/microsandbox.git?rev=3c08f414403b6991f2374eefb439470a3fff61de#3c08f414403b6991f2374eefb439470a3fff61de"
 dependencies = [
  "dirs",
  "libc",
  "reflink-copy",
+ "tokio",
  "windows-sys 0.61.2",
 ]
 
@@ -3176,9 +3203,9 @@ dependencies = [
 
 [[package]]
 name = "msb_krun"
-version = "0.1.39"
+version = "0.1.45"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0944407a6ae125935e64dcf9be666e56d2cca0907b9e34be6648784db453490c"
+checksum = "4c54e843e347b50d02486b875f62eb53f0aced39b035a6a9221bbc987c549082"
 dependencies = [
  "crossbeam-channel",
  "kvm-bindings",
@@ -3196,9 +3223,9 @@ dependencies = [
 
 [[package]]
 name = "msb_krun_arch"
-version = "0.1.39"
+version = "0.1.45"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0b0ef48fe491098f6ffefe0f00a8813ba88b9c79f339b85f5acd597e7cad95e9"
+checksum = "d1bb287de30d9c21ba5190041b9240db5a612fbfeaa4c4b7f5b26a97c53d04fa"
 dependencies = [
  "kvm-bindings",
  "kvm-ioctls",
@@ -3211,15 +3238,15 @@ dependencies = [
 
 [[package]]
 name = "msb_krun_arch_gen"
-version = "0.1.39"
+version = "0.1.47"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c702db3ef885cba2c206e367889fdea4db6c7990b5e1cface8dfcab297a3262c"
+checksum = "4399ae2f7bf3c644f007b5344b9f47499d8ce5432339f5a6e234aaf4d4b7e560"
 
 [[package]]
 name = "msb_krun_cpuid"
-version = "0.1.39"
+version = "0.1.47"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "defe5de4f6aeeeb521847db53a36f6d0e931e9a2f5eb7f7851610cafb707115b"
+checksum = "8ce13209384bb11da7c217b63386450e3950acb7d9429547120d4e68ffe02472"
 dependencies = [
  "kvm-bindings",
  "kvm-ioctls",
@@ -3228,13 +3255,12 @@ dependencies = [
 
 [[package]]
 name = "msb_krun_devices"
-version = "0.1.39"
+version = "0.1.45"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "221db60cf824f4054eb84a1dd594081fe33d82e69ffcf752fbe1927aa99abd17"
+checksum = "ffb4fda83418620437b18c3f1c575f25829dbefcb1f70aabb277ab9c01cbbf33"
 dependencies = [
  "bincode",
  "bitflags 1.3.2",
- "capng",
  "caps",
  "crossbeam-channel",
  "kvm-bindings",
@@ -3242,7 +3268,7 @@ dependencies = [
  "libc",
  "libloading",
  "log",
- "lru",
+ "lru 0.18.2",
  "msb-imago",
  "msb-vm-memory",
  "msb_krun_arch",
@@ -3260,9 +3286,9 @@ dependencies = [
 
 [[package]]
 name = "msb_krun_hvf"
-version = "0.1.39"
+version = "0.1.45"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "90cb8f89a777a0ef25a2124132ef0a056c600930a5baa103694b65245f34b3e8"
+checksum = "b3ed138696b26935e7d9a2b07788c3d8d9f1f82ee3ed6a86d2e373eb9ed1a338"
 dependencies = [
  "crossbeam-channel",
  "libloading",
@@ -3273,9 +3299,9 @@ dependencies = [
 
 [[package]]
 name = "msb_krun_kernel"
-version = "0.1.39"
+version = "0.1.45"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e40dd7265831b32e0addac577b8228a2661eeacaf81041ef8ed6e3a8d6482f11"
+checksum = "6bd03e85ccbe19fc38508cb6c63b82c36638c3d3e8516ba1fdad9a8ab8903651"
 dependencies = [
  "msb-vm-memory",
  "msb_krun_utils",
@@ -3283,9 +3309,9 @@ dependencies = [
 
 [[package]]
 name = "msb_krun_polly"
-version = "0.1.39"
+version = "0.1.45"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "855a130299a20fba964686040286e2ff6495852bc72f8d067730f33c842034e9"
+checksum = "80e7a9ca2ab99f774d90ea0f7bae76c960321fc0eb710a752cc0877fd64757e9"
 dependencies = [
  "libc",
  "msb_krun_utils",
@@ -3293,18 +3319,18 @@ dependencies = [
 
 [[package]]
 name = "msb_krun_smbios"
-version = "0.1.39"
+version = "0.1.47"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c76e3cf0714e1a1d36703b5e8597f67def7925105437cda14fc95da275e83445"
+checksum = "2b8e3ec9302047b6775b3603b774b9d7e82ad41a459f92e37f38c9ea65291889"
 dependencies = [
  "msb-vm-memory",
 ]
 
 [[package]]
 name = "msb_krun_utils"
-version = "0.1.39"
+version = "0.1.45"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0c5691e655d7ee9394d8c741dceee8e0422ce27c526f792e91d4cb0c5f60c951"
+checksum = "5dc2f9660580e9542ab05b0418e29da598ff1791497d5835b7f6ef09ed66529b"
 dependencies = [
  "bitflags 1.3.2",
  "crossbeam-channel",
@@ -3318,9 +3344,9 @@ dependencies = [
 
 [[package]]
 name = "msb_krun_vmm"
-version = "0.1.39"
+version = "0.1.45"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a1e512641c4b2300886a0ee77d0d728a1080cf11a924a4c76b0c11f6817da014"
+checksum = "9f9a33357faca2693ae49ea4c4844e88b7c2b5439b0860791ef313672832e17d"
 dependencies = [
  "bincode",
  "bzip2",
@@ -3344,6 +3370,20 @@ dependencies = [
  "serde",
  "windows-sys 0.61.2",
  "zstd",
+]
+
+[[package]]
+name = "msb_smoltcp"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b6e3b05b43a1011476dc573c30f6ae7d0b49af37d2a4d43252a86edbe14ee275"
+dependencies = [
+ "bitflags 1.3.2",
+ "byteorder",
+ "cfg-if",
+ "defmt",
+ "heapless",
+ "managed",
 ]
 
 [[package]]
@@ -3656,8 +3696,18 @@ version = "0.12.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "93857453250e3077bd71ff98b6a65ea6621a19bb0f559a85248955ac12c45a1a"
 dependencies = [
- "lock_api",
- "parking_lot_core",
+ "lock_api 0.4.14",
+ "parking_lot_core 0.9.12",
+]
+
+[[package]]
+name = "parking_lot"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a9cf937ca4e1d0b7578784559063422fc39ae7c5a00f02471f2614d5486fd226"
+dependencies = [
+ "lock_api 0.5.0",
+ "parking_lot_core 0.10.0",
 ]
 
 [[package]]
@@ -3668,7 +3718,19 @@ checksum = "2621685985a2ebf1c516881c026032ac7deafcda1a2c9b7850dc81e3dfcb64c1"
 dependencies = [
  "cfg-if",
  "libc",
- "redox_syscall",
+ "redox_syscall 0.5.18",
+ "smallvec",
+ "windows-link",
+]
+
+[[package]]
+name = "parking_lot_core"
+version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9cfff060068cc18aa7815010fcaf80c68c7fb9e85fc7f5c0f9bf142c21d19826"
+dependencies = [
+ "libc",
+ "redox_syscall 0.9.5",
  "smallvec",
  "windows-link",
 ]
@@ -3720,9 +3782,9 @@ dependencies = [
 
 [[package]]
 name = "pin-project-lite"
-version = "0.2.17"
+version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
+checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "pkg-config"
@@ -4066,6 +4128,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "redox_syscall"
+version = "0.9.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "580c875845b41ecb1564ad1ae4703044cef774145e3d7a94dc2b3fa7c97868fd"
+dependencies = [
+ "bitflags 2.13.1",
+]
+
+[[package]]
 name = "redox_users"
 version = "0.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4285,9 +4356,9 @@ dependencies = [
 
 [[package]]
 name = "rustls"
-version = "0.23.45"
+version = "0.23.46"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0d41d731c7d2f962d1ccc364cec258de3c0e93b38c2fb3ba97ac74513048d634"
+checksum = "48e13bd8c0e9365c43cfa5c9e8f9ad49d3c8444926c9aac819e0e4dc503c8fdf"
 dependencies = [
  "aws-lc-rs",
  "log",
@@ -4350,9 +4421,9 @@ checksum = "f87165f0995f63a9fbeea62b64d10b4d9d8e78ec6d7d51fb2125fda7bb36788f"
 
 [[package]]
 name = "rustls-webpki"
-version = "0.103.14"
+version = "0.103.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0527518605e68109d875e248ea259b6758801cf165e4b2c2733ae3b51f12535a"
+checksum = "4443b1b6d39d7c663139942cc4558262562d2c84123bb6282ef177009ca8b281"
 dependencies = [
  "aws-lc-rs",
  "ring",
@@ -4373,6 +4444,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
 
 [[package]]
+name = "saa"
+version = "5.6.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "50e6b0aa893a6b8f9706cf731a65c4400dd6e7362e3849579398d41b8cf32c32"
+
+[[package]]
 name = "same-file"
 version = "1.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4384,7 +4461,7 @@ dependencies = [
 [[package]]
 name = "sandbox"
 version = "0.1.0"
-source = "git+https://github.com/digdir/digdir-agents.git?rev=a58229f7f9125784b8c4a195329a124b2e1552f9#a58229f7f9125784b8c4a195329a124b2e1552f9"
+source = "git+https://github.com/digdir/digdir-agents.git?rev=52a9b8215083dfb3da1cc87fdd9c6ed0f9625ccf#52a9b8215083dfb3da1cc87fdd9c6ed0f9625ccf"
 dependencies = [
  "bytes",
  "futures-core",
@@ -4401,24 +4478,37 @@ dependencies = [
 [[package]]
 name = "sandbox-authorization"
 version = "0.1.0"
-source = "git+https://github.com/digdir/digdir-agents.git?rev=a58229f7f9125784b8c4a195329a124b2e1552f9#a58229f7f9125784b8c4a195329a124b2e1552f9"
+source = "git+https://github.com/digdir/digdir-agents.git?rev=52a9b8215083dfb3da1cc87fdd9c6ed0f9625ccf#52a9b8215083dfb3da1cc87fdd9c6ed0f9625ccf"
 dependencies = [
  "serde",
  "thiserror 2.0.20",
 ]
 
 [[package]]
+name = "sandbox-hosting"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "sandbox",
+ "sandbox-microsandbox",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "sandbox-microsandbox"
 version = "0.1.0"
-source = "git+https://github.com/digdir/digdir-agents.git?rev=a58229f7f9125784b8c4a195329a124b2e1552f9#a58229f7f9125784b8c4a195329a124b2e1552f9"
+source = "git+https://github.com/digdir/digdir-agents.git?rev=52a9b8215083dfb3da1cc87fdd9c6ed0f9625ccf#52a9b8215083dfb3da1cc87fdd9c6ed0f9625ccf"
 dependencies = [
  "bollard",
  "bytes",
+ "common",
  "futures-util",
  "ignore",
  "microsandbox",
  "microsandbox-image",
  "microsandbox-network",
+ "microsandbox-utils",
  "sandbox",
  "sandbox-authorization",
  "serde",
@@ -4431,6 +4521,16 @@ dependencies = [
  "tracing",
  "uuid",
  "zeroize",
+]
+
+[[package]]
+name = "scc"
+version = "3.8.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5d5f8ca67c4f6208caf824037a6a9df0211b4e0937fccc4f543441f294d04511"
+dependencies = [
+ "saa",
+ "sdd",
 ]
 
 [[package]]
@@ -4447,6 +4547,12 @@ name = "scopeguard"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
+
+[[package]]
+name = "sdd"
+version = "4.10.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "10aff4a76629f4e3dddd3afc9a649b1a757e0bffdf0b45093e7dd676a15c1d5f"
 
 [[package]]
 name = "sea-bae"
@@ -4879,20 +4985,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "smoltcp"
-version = "0.14.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b6f8b28ad56c6e35524a37dd492af5d1a47e31e1a4d175cd12f89c075f01980f"
-dependencies = [
- "bitflags 1.3.2",
- "byteorder",
- "cfg-if",
- "defmt",
- "heapless",
- "managed",
-]
-
-[[package]]
 name = "socket2"
 version = "0.6.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4908,7 +5000,7 @@ version = "0.9.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3763264f6b73151db08c50ff20d7d8a0b8796e021cdea7ceedad07b80155fa0e"
 dependencies = [
- "lock_api",
+ "lock_api 0.4.14",
 ]
 
 [[package]]
@@ -5391,9 +5483,9 @@ checksum = "1f3ccbac311fea05f86f61904b462b55fb3df8837a366dfc601a0161d0532f20"
 
 [[package]]
 name = "tokio"
-version = "1.53.1"
+version = "1.53.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "202caea871b69668250d242070849eb495be178ed697a3e98aebce5bc81a0bed"
+checksum = "ce3335fa71841cda333a58d7615b03901380ecf09d59b3296d21f8bbac0dde4e"
 dependencies = [
  "bytes",
  "libc",
@@ -5638,9 +5730,9 @@ checksum = "e421abadd41a4225275504ea4d6566923418b7f05506fbc9c0fe86ba7396114b"
 
 [[package]]
 name = "typed-path"
-version = "0.12.3"
+version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8e28f89b80c87b8fb0cf04ab448d5dd0dd0ade2f8891bae878de66a75a28600e"
+checksum = "9ce898823d8cd0f028662d2f349694b1af0a5cc9be83f1d213a00d3147445e1e"
 
 [[package]]
 name = "typenum"
@@ -5713,9 +5805,9 @@ checksum = "6d49784317cd0d1ee7ec5c716dd598ec5b4483ea832a2dced265471cc0f690ae"
 
 [[package]]
 name = "url"
-version = "2.5.8"
+version = "2.5.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ff67a8a4397373c3ef660812acab3268222035010ab8680ec4215f38ba3d0eed"
+checksum = "f00cd2407bb42c0ef17be88d4cf020f5cceffd121665bac9b8b9493a369b3b1a"
 dependencies = [
  "form_urlencoded",
  "idna",
@@ -5921,9 +6013,9 @@ dependencies = [
 
 [[package]]
 name = "webpki-roots"
-version = "1.0.9"
+version = "1.0.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7dcd9d09a39985f5344844e66b0c530a33843579125f23e21e9f0f220850f22a"
+checksum = "7265c9301c16a8711c992c2d8da90ee77ef54b1ed51482d6dfeb00dc756b1297"
 dependencies = [
  "rustls-pki-types",
 ]
@@ -6458,27 +6550,27 @@ checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
 
 [[package]]
 name = "zstd"
-version = "0.13.3"
+version = "0.13.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e91ee311a569c327171651566e07972200e76fcfe2242a4fa446149a3881c08a"
+checksum = "cdb02c3132d251ab1606e9fc913a7da6c6ed08cc263df15edf082e1dc497d157"
 dependencies = [
  "zstd-safe",
 ]
 
 [[package]]
 name = "zstd-safe"
-version = "7.2.4"
+version = "7.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8f49c4d5f0abb602a93fb8736af2a4f4dd9512e36f7f570d66e65ff867ed3b9d"
+checksum = "1c8ea04668f5de8d8d51051714ba560c9536519cadcdb8829bba4fe2ad159b03"
 dependencies = [
  "zstd-sys",
 ]
 
 [[package]]
 name = "zstd-sys"
-version = "2.0.16+zstd.1.5.7"
+version = "2.1.2+zstd.1.5.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "91e19ebc2adc8f83e43039e79776e3fda8ca919132d68a1fed6a5faca2683748"
+checksum = "481ada9c543b2323cbb7bbdbb5249177fbf0188ed959ed2c15e4b22421c84ed3"
 dependencies = [
  "cc",
  "pkg-config",

@@ -2,8 +2,10 @@ import type { IDataModelReference } from '@app/layout-contract/generated/common.
 
 import { evalExpr } from 'src/features/expressions';
 import { ExprVal } from 'src/features/expressions/types';
+import { getRepeatingBinding, isRepeatingComponent } from 'src/features/form/layout/utils/repeating';
 import {
   type AnyValidation,
+  type BackendComponentValidation,
   type FieldValidation,
   FrontendValidationSource,
   type NodeRefValidation,
@@ -12,6 +14,11 @@ import {
   type ValidationSeverity,
 } from 'src/features/validation';
 import { deriveNodes, withCurrentDataModelPath } from 'src/features/validation/deriveNodes';
+import {
+  deriveRepeatingRowValidations,
+  getRepeatingRowValidations,
+  type RepeatingRowValidations,
+} from 'src/features/validation/repeatingRowValidations';
 import { getInitialMaskFromItem, selectValidations } from 'src/features/validation/utils';
 import {
   type CompDef,
@@ -22,7 +29,12 @@ import {
   type ValidationFilter,
 } from 'src/layout';
 import { getDerivedNodeDescendantIds } from 'src/utils/layout/derivedNodeTraversal';
-import { getCurrentDataModelPath, getIndexedDataModelBindings } from 'src/utils/layout/rowContext';
+import {
+  getCurrentDataModelPath,
+  getIndexedDataModelBindings,
+  getIndexedDataModelReference,
+  getRowIndex,
+} from 'src/utils/layout/rowContext';
 import type { ExpressionDataSources } from 'src/features/expressions/runtime/useExpressionDataSources';
 import type { FormStoreState } from 'src/features/form/FormContext';
 import type { DerivedValidationNode, DeriveNodesInputs } from 'src/features/validation/deriveNodes';
@@ -31,6 +43,8 @@ import type { IData } from 'src/types/shared';
 
 type BindingEntry = [bindingKey: string, reference: IDataModelReference];
 type BoundFieldValidation = FieldValidation & { bindingKey: string };
+type ComponentLinkedValidation =
+  { validation: FieldValidation; dataType: string } | { validation: BackendComponentValidation; dataType?: undefined };
 
 export type ValidationVisibilityBreakdown = {
   initial: number;
@@ -47,6 +61,7 @@ export type DerivedValidationState = {
   nodeIdsByRowId: Map<string, string[]>;
   rawValidationsByNode: Map<string, AnyValidation[]>;
   visibleBreakdownByNode: Map<string, ValidationVisibilityBreakdown>;
+  repeatingRowsByNode: Map<string, RepeatingRowValidations[]>;
 };
 
 export interface DerivedValidationStateInputs extends DeriveNodesInputs {
@@ -188,6 +203,42 @@ function applyValidationFilters(
     : validations;
 }
 
+/**
+ * Indexes backend validations the backend linked to a specific component by the indexed component id.
+ * Validations linked to a data element that is not part of this form are left out.
+ */
+function getBackendValidationsByComponentId(state: FormStoreState): Map<string, ComponentLinkedValidation[]> {
+  const index = new Map<string, ComponentLinkedValidation[]>();
+  const add = (componentId: string, entry: ComponentLinkedValidation) => {
+    const entries = index.get(componentId);
+    if (entries) {
+      entries.push(entry);
+    } else {
+      index.set(componentId, [entry]);
+    }
+  };
+
+  const mountedDataElementIds = new Set<string>();
+  for (const [dataType, model] of Object.entries(state.data.models)) {
+    mountedDataElementIds.add(model.dataElementId ?? dataType);
+    for (const fieldValidations of Object.values(model.validations.backend)) {
+      for (const validation of fieldValidations) {
+        if (validation.componentId) {
+          add(validation.componentId, { validation, dataType });
+        }
+      }
+    }
+  }
+
+  for (const validation of state.validation.state.component) {
+    if (!validation.dataElementId || mountedDataElementIds.has(validation.dataElementId)) {
+      add(validation.componentId, { validation });
+    }
+  }
+
+  return index;
+}
+
 function getRawValidationsForNode(
   node: DerivedValidationNode,
   item: CompExternal,
@@ -195,6 +246,7 @@ function getRawValidationsForNode(
   dataSources: ExpressionDataSources,
   instanceData: IData[],
   taskId: string | undefined,
+  backendValidationsByComponentId: Map<string, ComponentLinkedValidation[]>,
 ): AnyValidation[] {
   if (!node.isValid || !shouldValidateNode(item)) {
     return emptyArray;
@@ -218,11 +270,34 @@ function getRawValidationsForNode(
     }
 
     const fieldValidations = [
-      ...(dataModel.validations.backend[reference.field] ?? emptyArray),
+      // Backend validations linked to a component are added below, only for that component
+      ...(dataModel.validations.backend[reference.field] ?? emptyArray).filter((validation) => !validation.componentId),
       ...(dataModel.validations.invalidData[reference.field] ?? emptyArray),
       ...(dataModel.validations.schema[reference.field] ?? emptyArray),
     ];
     validations.push(...fieldValidations.map((validation) => ({ ...validation, bindingKey })));
+  }
+
+  const repeatingBinding = isRepeatingComponent(item)
+    ? getRepeatingBinding(item.type, item.dataModelBindings)
+    : undefined;
+  const indexedRepeatingBinding = repeatingBinding
+    ? getIndexedDataModelReference(repeatingBinding, node.rowContexts)
+    : undefined;
+  for (const { validation, dataType } of backendValidationsByComponentId.get(node.id) ?? emptyArray) {
+    if (
+      indexedRepeatingBinding &&
+      'field' in validation &&
+      indexedRepeatingBinding.dataType === dataType &&
+      getRowIndex(validation.field, indexedRepeatingBinding) !== undefined
+    ) {
+      continue;
+    }
+    const binding =
+      'field' in validation
+        ? bindings.find(([, reference]) => reference.dataType === dataType && reference.field === validation.field)
+        : undefined;
+    validations.push(binding ? { ...validation, bindingKey: binding[0] } : validation);
   }
 
   validations.push(
@@ -276,11 +351,13 @@ export function buildDerivedValidationState(
   inputs: DerivedValidationStateInputs,
 ): DerivedValidationState {
   const nodes = deriveNodes(state, inputs);
+  const backendValidationsByComponentId = getBackendValidationsByComponentId(state);
   const nodeById = new Map<string, DerivedValidationNode>();
   const nodeIdsByPage = new Map<string, string[]>();
   const nodeIdsByRowId = new Map<string, string[]>();
   const rawValidationsByNode = new Map<string, AnyValidation[]>();
   const visibleBreakdownByNode = new Map<string, ValidationVisibilityBreakdown>();
+  const repeatingRowsByNode = new Map<string, RepeatingRowValidations[]>();
 
   for (const node of nodes) {
     const item = state.bootstrap.layoutLookups.getComponent(node.baseId);
@@ -292,9 +369,22 @@ export function buildDerivedValidationState(
 
     rawValidationsByNode.set(
       node.id,
-      getRawValidationsForNode(node, item, state, inputs.evalDataSources, inputs.instanceData, inputs.taskId),
+      getRawValidationsForNode(
+        node,
+        item,
+        state,
+        inputs.evalDataSources,
+        inputs.instanceData,
+        inputs.taskId,
+        backendValidationsByComponentId,
+      ),
     );
-    visibleBreakdownByNode.set(node.id, getVisibilityBreakdown(state, node, item));
+    const visibility = getVisibilityBreakdown(state, node, item);
+    visibleBreakdownByNode.set(node.id, visibility);
+    const rowValidations = deriveRepeatingRowValidations(state, node, item, inputs, visibility.effective);
+    if (rowValidations.length > 0) {
+      repeatingRowsByNode.set(node.id, rowValidations);
+    }
   }
 
   return {
@@ -304,6 +394,7 @@ export function buildDerivedValidationState(
     nodeIdsByRowId,
     rawValidationsByNode,
     visibleBreakdownByNode,
+    repeatingRowsByNode,
   };
 }
 
@@ -346,11 +437,23 @@ export function getNodeRefValidations(
   severity?: ValidationSeverity,
   includeHidden = false,
 ): NodeRefValidation[] {
+  return [
+    ...getOwnNodeRefValidations(derived, nodeId, mask, severity, includeHidden),
+    ...getRepeatingRowValidations(derived, nodeId, { mask, severity, includeHidden }),
+  ];
+}
+
+function getOwnNodeRefValidations(
+  derived: DerivedValidationState,
+  nodeId: string,
+  mask: NodeVisibility,
+  severity?: ValidationSeverity,
+  includeHidden = false,
+): NodeRefValidation[] {
   const node = derived.nodeById.get(nodeId);
   if (!node) {
     return emptyArray;
   }
-
   return getValidationsForNode(derived, nodeId, mask, severity, includeHidden).map((validation) => ({
     ...validation,
     baseComponentId: node.baseId,
@@ -368,4 +471,28 @@ export function getValidationDescendantIds(
   restriction?: number,
 ): string[] {
   return getDerivedNodeDescendantIds(derived.nodes, nodeId, restriction);
+}
+
+interface DeepValidationQuery {
+  mask: NodeVisibility;
+  severity?: ValidationSeverity;
+  /** Includes the node's own messages, not only those of its rows and descendants. */
+  includeSelf: boolean;
+  /** Limits a repeating component to one of its rows. */
+  rowIndex?: number;
+}
+
+/** Includes object validations owned by rows without including the array's own messages in row-only scopes. */
+export function getDeepNodeRefValidations(
+  derived: DerivedValidationState,
+  nodeId: string,
+  { mask, severity, includeSelf, rowIndex }: DeepValidationQuery,
+): NodeRefValidation[] {
+  return [
+    ...(includeSelf ? getOwnNodeRefValidations(derived, nodeId, mask, severity) : []),
+    ...getRepeatingRowValidations(derived, nodeId, { mask, severity, rowIndex }),
+    ...getValidationDescendantIds(derived, nodeId, rowIndex).flatMap((id) =>
+      getNodeRefValidations(derived, id, mask, severity),
+    ),
+  ];
 }

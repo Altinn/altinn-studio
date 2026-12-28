@@ -36,39 +36,85 @@ func (b *studioctlBuilder) Build(
 	ver *version.Version,
 	outputDir string,
 ) ([]string, error) {
-	if b.log == nil {
-		b.log = internal.NopLogger{}
-	}
-
-	git := internal.NewGitCLI()
-	root, err := git.RepoRoot(ctx)
+	buildDir, err := b.prepare(ctx, outputDir)
 	if err != nil {
-		return nil, fmt.Errorf("get repo root: %w", err)
-	}
-
-	buildDir := filepath.Join(root, "src/cli")
-
-	if err := internal.EnsureDir(outputDir); err != nil {
-		return nil, fmt.Errorf("create output directory: %w", err)
+		return nil, err
 	}
 
 	b.log.Info("Building studioctl distribution...")
 	manifestPath := filepath.Join(outputDir, distManifestFile)
-	if err := b.buildDistribution(ctx, ver.String(), buildDir, outputDir, manifestPath); err != nil {
+	if err := b.runDist(ctx, ver.String(), buildDir, outputDir, distPath{"-manifest", manifestPath}); err != nil {
 		return nil, fmt.Errorf("build studioctl distribution: %w", err)
 	}
 
 	return readStudioctlDistManifest(manifestPath)
 }
 
-func (b *studioctlBuilder) buildDistribution(ctx context.Context, ver, buildDir, outputDir, manifestPath string) error {
+// Stage builds the studioctl distribution without packing it, and copies the Windows files to sign to toSignDir.
+func (b *studioctlBuilder) Stage(ctx context.Context, ver *version.Version, outputDir, toSignDir string) error {
+	buildDir, err := b.prepare(ctx, outputDir)
+	if err != nil {
+		return err
+	}
+
+	b.log.Info("Staging studioctl distribution for signing...")
+	if err := b.runDist(ctx, ver.String(), buildDir, outputDir, distPath{"-to-sign", toSignDir}); err != nil {
+		return fmt.Errorf("stage studioctl distribution: %w", err)
+	}
+	return nil
+}
+
+// Finish packs the studioctl distribution staged in outputDir with the signed Windows files in signedDir.
+func (b *studioctlBuilder) Finish(
+	ctx context.Context,
+	ver *version.Version,
+	outputDir, signedDir string,
+) ([]string, error) {
+	buildDir, err := b.prepare(ctx, outputDir)
+	if err != nil {
+		return nil, err
+	}
+
+	b.log.Info("Packing signed studioctl distribution...")
+	manifestPath := filepath.Join(outputDir, distManifestFile)
+	if err := b.runDist(
+		ctx, ver.String(), buildDir, outputDir,
+		distPath{"-signed", signedDir},
+		distPath{"-manifest", manifestPath},
+	); err != nil {
+		return nil, fmt.Errorf("pack studioctl distribution: %w", err)
+	}
+
+	return readStudioctlDistManifest(manifestPath)
+}
+
+func (b *studioctlBuilder) prepare(ctx context.Context, outputDir string) (string, error) {
+	if b.log == nil {
+		b.log = internal.NopLogger{}
+	}
+
+	root, err := internal.NewGitCLI().RepoRoot(ctx)
+	if err != nil {
+		return "", fmt.Errorf("get repo root: %w", err)
+	}
+	if err := internal.EnsureDir(outputDir); err != nil {
+		return "", fmt.Errorf("create output directory: %w", err)
+	}
+	return filepath.Join(root, "src/cli"), nil
+}
+
+// distPath is a dist flag that takes a path.
+type distPath struct {
+	flag string
+	path string
+}
+
+// runDist runs the studioctl dist command for a release of all platforms. It makes the paths absolute, since the
+// command runs from buildDir.
+func (b *studioctlBuilder) runDist(ctx context.Context, ver, buildDir, outputDir string, paths ...distPath) error {
 	absOutputDir, err := filepath.Abs(outputDir)
 	if err != nil {
 		return fmt.Errorf("resolve output directory: %w", err)
-	}
-	absManifestPath, err := filepath.Abs(manifestPath)
-	if err != nil {
-		return fmt.Errorf("resolve manifest path: %w", err)
 	}
 
 	args := []string{
@@ -79,7 +125,13 @@ func (b *studioctlBuilder) buildDistribution(ctx context.Context, ver, buildDir,
 		"-output", absOutputDir,
 		"-platform", "all",
 		"-release",
-		"-manifest", absManifestPath,
+	}
+	for _, path := range paths {
+		absPath, absErr := filepath.Abs(path.path)
+		if absErr != nil {
+			return fmt.Errorf("resolve %s path: %w", path.flag, absErr)
+		}
+		args = append(args, path.flag, absPath)
 	}
 	//nolint:gosec // G204: command and arguments are fixed local tooling paths and release version.
 	cmd := exec.CommandContext(ctx, "go", args...)

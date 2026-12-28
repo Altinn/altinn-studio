@@ -1,13 +1,16 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
     <AssemblyName>Altinn.Studio.Gateway.Api</AssemblyName>
     <RootNamespace>Altinn.Studio.Gateway.Api</RootNamespace>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <PublishAot>true</PublishAot>
     <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- The telemetry's service.version: dev locally, and the image build's BUILD_VERSION otherwise. -->
+    <InformationalVersion>dev</InformationalVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
   </PropertyGroup>
 
   <ItemGroup>
@@ -21,17 +24,13 @@
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
     <PackageReference Include="Microsoft.Extensions.Http.Resilience" />
-    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
-    <PackageReference Include="OpenTelemetry.Extensions.Hosting" />
-    <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" />
-    <PackageReference Include="OpenTelemetry.Instrumentation.Http" />
-    <PackageReference Include="OpenTelemetry.Instrumentation.Runtime" />
     <PackageReference Include="Swashbuckle.AspNetCore.SwaggerUI" />
     <PackageReference Include="KubernetesClient.Aot" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\..\..\..\common\dotnet\Altinn.Studio.Common\Altinn.Studio.Common.csproj" />
+    <ProjectReference Include="..\..\..\..\common\dotnet\Altinn.Studio.Common.Telemetry\Altinn.Studio.Common.Telemetry.csproj" />
     <ProjectReference Include="..\Altinn.Studio.Gateway.Contracts\Altinn.Studio.Gateway.Contracts.csproj" />
   </ItemGroup>
 

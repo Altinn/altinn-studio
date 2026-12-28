@@ -49,6 +49,36 @@ public class LayoutAnalysisServiceTests
     }
 
     [Fact]
+    public void Layouts_With_Comments_And_Trailing_Commas_Are_Read()
+    {
+        // An app's own IAppResources may return the layout files as they are written
+        var layoutsJson = """
+            {
+                // The first page
+                "page1": {
+                    "data": {
+                        "layout": [
+                            {
+                                "id": "field1",
+                                "type": "Dropdown",
+                                /* bound to the second data model */
+                                "dataModelBindings": { "simpleBinding": { "field": "Name", "dataType": "model2", }, },
+                                "optionsId": "countries",
+                            },
+                        ],
+                    },
+                },
+            }
+            """;
+
+        var dataTypes = LayoutAnalysisService.GetReferencedDataTypes(layoutsJson, "default");
+        var options = LayoutAnalysisService.GetStaticOptionsReferences(layoutsJson);
+
+        Assert.Equal(new[] { "default", "model2" }, dataTypes.Order(StringComparer.Ordinal));
+        Assert.Equal("countries", Assert.Single(options.AllReferencedOptionIds));
+    }
+
+    [Fact]
     public void GetStaticOptionsReferences_ExtractsOptionsId_AndMarksStaticWhenNoConfig()
     {
         var layoutsJson = """

@@ -9,22 +9,269 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ## [Unreleased]
 
+## [0.1.0-preview.39] - 2026-12-22
+
 ### Added
 
-- `studioctl app upgrade v9` reports classes that implement the removed `IProcessEnd`, and their registrations, and points to `IOnProcessEndedHandler` instead. ([#21014](https://github.com/Altinn/altinn-studio/issues/21014))
-
-### Changed
-
-- `studioctl app upgrade v9` no longer asks you to grant the app owner task-specific actions in `policy.xml`, such as `confirm`, `reject` or an action named after a custom task type. ([#20943](https://github.com/Altinn/altinn-studio/issues/20943))
-- `studioctl app upgrade v9` now verifies that the app can use .NET SDK 11.0.100-rc.2 or newer before changing any files. ([#21229](https://github.com/Altinn/altinn-studio/pull/21229))
-- `studioctl app upgrade v9` keeps your validation message texts showing: ([#16705](https://github.com/Altinn/altinn-studio/issues/16705))
-  - renames your texts for built-in validation messages and PDF texts to their v9 keys, such as `DataElementTooLarge` to `validation_errors.file_too_large` and `pdfPreviewText` to `pdf.preview_text`
-  - moves a text key your code sets as a validation issue's `Description` to `CustomTextKey`, and removes a description that repeats the text key, also in `CreateValidationIssue` calls
+- `studioctl app upgrade v9` lists the code that uses the controllers, models and helpers of `Altinn.App.Api` that v9 makes internal, such as `ILogger<InstancesController>`, with what to write instead. ([#22740](https://github.com/Altinn/altinn-studio/pull/22740))
 
 ### Fixed
 
-- `studioctl app upgrade v9` moves app implementations of `IEFormidlingMetadata` and `IEFormidlingReceivers` to the v9 signatures, which take `IInstanceDataAccessor` instead of `Instance`. Before, the app did not build until they were changed by hand. The method reads the instance from the accessor, so the rest of its body is unchanged. ([#21009](https://github.com/Altinn/altinn-studio/pull/21009))
-- `studioctl app upgrade v9` also reports implementations of and calls to `SendEFormidlingShipment(Instance, ValidAltinnEFormidlingConfiguration)`, which v9 removed as well. ([#21009](https://github.com/Altinn/altinn-studio/pull/21009))
+- `studioctl self update` no longer installs an older release than the one you run, such as `1.0.0` over `1.1.0-rc.1`, unless you name it with `--version`. A prerelease newer than the latest stable release is now offered newer prereleases. ([#22733](https://github.com/Altinn/altinn-studio/pull/22733))
+
+## [0.1.0-preview.38] - 2026-12-21
+
+### Added
+
+- `studioctl app upgrade v9` removes the items in `App/App.csproj` that copy `RuleHandler.js`, as the v9 template has none. v9 does not read `RuleHandler.js`. ([#22679](https://github.com/Altinn/altinn-studio/pull/22679))
+
+### Changed
+
+- `studioctl app upgrade` ([upgrade guide](https://docs.altinn.studio/nb/altinn-studio/v9/new-in-v9/upgrade/), [#22648](https://github.com/Altinn/altinn-studio/pull/22648), [#22649](https://github.com/Altinn/altinn-studio/pull/22649))
+    - Selects one upgrade from the app directory when you omit the kind.
+    - Replaces `Altinn.App.Api.Experimental` and `Altinn.App.Core.Experimental` with regular packages on major upgrades.
+    - Shows live progress, groups changes by file and highlights blockers.
+    - `--dry-run` previews changes without editing or staging files.
+    - `--verbose` includes migration messages. `--json --summary` returns only the report and `exitCode`.
+- `studioctl self update` and the notice that a new version is available now offer release candidates, such as `1.0.0-rc.1`. ([#22695](https://github.com/Altinn/altinn-studio/pull/22695))
+
+### Fixed
+
+- `studioctl app upgrade` no longer warns "No instances of MSBuild could be detected" when the .NET 11 SDK is the only one installed. It compiles the app again, so the C# migrations leave less for you to check. ([#22702](https://github.com/Altinn/altinn-studio/pull/22702))
+
+## [0.1.0-preview.37] - 2026-12-18
+
+### Added
+
+- `studioctl app upgrade v9` removes the subscription key from the app's settings and code, and lists the platform access token, `JWTCookieAuthentication` and claim type code to change, with what to write instead. ([#21765](https://github.com/Altinn/altinn-studio/issues/21765))
+- `studioctl app upgrade v9` deletes unused usings of packages v9's app libraries no longer bring, such as the Azure SDK, MSAL and `Microsoft.Azure.KeyVault`, and lists the code that still uses them, such as `ConfigurationErrorsException`, with the package to reference, unless the app references it itself. ([#22656](https://github.com/Altinn/altinn-studio/pull/22656))
+- `studioctl app upgrade v9` replaces service classes that v9 makes internal, such as `DataClient` and `PdfService`, with their interface, and removes registrations like `AddTransient<IDataClient, DataClient>()` that repeat the libraries' own. It still lists uses it cannot replace, such as `new DataClient(...)`. ([#22610](https://github.com/Altinn/altinn-studio/pull/22610))
+- On Windows, the file properties of `studioctl.exe` and `studioctl-server.exe` show the product name `Altinn Studio`, the original file name and the release version. IT administrators can use these details in application control rules. ([#21082](https://github.com/Altinn/altinn-studio/issues/21082))
+- `studioctl app upgrade v9` converts v8 task and process hooks to separate v9 handlers and keeps their registration order, even when several run for the same task. It moves supported Storage calls to the instance data mutator, including form replacements whose result the app ignores. It lists calls that need manual changes. The upgrade requires Altinn.App 9.0.0-preview.18 or later. ([#21014](https://github.com/Altinn/altinn-studio/issues/21014))
+- `studioctl app upgrade v9` replaces a process-end hook that only deletes a single app-owned element per data type with `autoDeleteOnProcessEnd`. For a hook that unlocks a form in a later task, it explains the effects of adding that task to `taskIds` and leaves the decision to you. ([#21531](https://github.com/Altinn/altinn-studio/pull/21531))
+- Digitaliseringsdirektoratet signs the Windows versions of `studioctl`, `studioctl-server` and `install.ps1`. Organizations that restrict DLLs by publisher may need separate rules for bundled third-party libraries. ([#21082](https://github.com/Altinn/altinn-studio/issues/21082))
+- Localtest keeps the result a workflow step saves with its changes and returns it when the step repeats its save before the instance changes again, as Altinn Storage does. ([#22176](https://github.com/Altinn/altinn-studio/pull/22176))
+- `studioctl app upgrade v9` renames an app's assembly from `Altinn.App` to `Altinn.Application`, the name the template has, together with the Dockerfile and VS Code launch configuration that start it, and C# code that loads it by name. Namespaces stay `Altinn.App`. ([#19786](https://github.com/Altinn/altinn-studio/issues/19786))
+- `studioctl app upgrade v9` removes `App/JWTValidationCert.cer` and the item in `App/App.csproj` that copies it, as the v9 template has neither. Nothing reads the file. When your code names the file, the upgrade keeps both and tells you. ([#22379](https://github.com/Altinn/altinn-studio/pull/22379))
+- `studioctl app upgrade v9` sets up signing tasks for v9. Signature and signee-state data types get `allowedContributors` of `["app:owned"]`, `actionRequiredToRead` and `actionRequiredToWrite`, granted to the service owner in `policy.xml`, as v9 requires. A signing task that lists `sign` and requires no signature gets a `minCount` of 1, and `runDefaultValidator` with a signee provider, or else a to-do. ([#22207](https://github.com/Altinn/altinn-studio/pull/22207))
+- `studioctl app upgrade v9` reports each use of `IAppEvents`, which version 9 removes, and says which version 9 handler the code moves to. ([#21877](https://github.com/Altinn/altinn-studio/pull/21877))
+- Localtest lets a workflow step check whether its save is already committed before it runs again: a save with no changes under the step's key returns the committed result, or no content when nothing is committed, as Altinn Storage does. ([#22334](https://github.com/Altinn/altinn-studio/pull/22334))
+- `studioctl app upgrade v9` moves email and SMS orders from `IEmailNotificationClient` and `ISmsNotificationClient` to `INotificationOrderClient`, and lists the orders it cannot move. v9 no longer has the old clients. ([notifications](https://docs.altinn.studio/nb/altinn-studio/v9/develop-a-service/integration/notifications/), [Altinn/altinn-notifications#1483](https://github.com/Altinn/altinn-notifications/issues/1483))
+- `studioctl app upgrade v9` rewrites user id reads, such as `GetUserIdAsInt()` and the `urn:altinn:userid` claim, in `IInstantiationProcessor`, `ISigneeProvider`, eFormidling and Fiks Arkiv code to `IAuthenticationContext`, adding it to the constructor if needed. In v9, their HTTP context holds no user. ([#22435](https://github.com/Altinn/altinn-studio/issues/22435))
+- `studioctl app upgrade v9` handles the `language` parameter v9 removed from `IValidationService.ValidateInstanceAtTask` and `ValidateIncrementalFormData`: ([#22463](https://github.com/Altinn/altinn-studio/pull/22463))
+    - removes the argument from calls, and asks you to check that the data accessor has that language, which v9 validates in
+    - lists app classes that implement `IValidationService`, for you to remove the parameter
+- `studioctl app upgrade v9` handles the removed `RowRemovalOption`, since v9 always deletes hidden repeating group rows: ([#22463](https://github.com/Altinn/altinn-studio/pull/22463))
+    - removes the argument from `LayoutEvaluator.RemoveHiddenData`, `GetCleanAccessor`, `RemoveField` and `RemoveDataField`
+    - lists calls that kept hidden rows, such as `SetToNull` or `GetCleanAccessor()` without an argument, for you to check, since row indexes change
+- `studioctl app upgrade v9` lists where an app uses the components `SimpleTable` and `AddToList`, which v9 no longer has, and says what to replace them with. ([#22046](https://github.com/Altinn/altinn-studio/issues/22046))
+- `studioctl app upgrade v9` removes `UseOpenTelemetry`, `UseOpenTelemetryCollector`, `OTEL_*` and the `ApplicationInsights` settings from `appsettings*.json`, deletes unused `Microsoft.ApplicationInsights` usings, and reports other code that uses the Application Insights SDK or `UseOtlpExporter()`, with what to use instead. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
+- `studioctl app upgrade v9` removes `LoadAppConfig()` and the app's own `AddUserSecrets<T>()`, which v9 does in their place, and what that leaves empty. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
+- `studioctl app upgrade v9` removes the settings the runtime supplies, such as the platform addresses and the address the app listens on, from `appsettings*.json`. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
+- `studioctl app upgrade v9` writes `deployment/app.yaml` from `deployment/values*.yaml` and the IngressRoutes in `deployment/templates`, and lists in `secrets` the Key Vault secrets the code reads. It removes the files whose settings v9 applies, and names each setting it does not apply, with what to do instead. ([#22654](https://github.com/Altinn/altinn-studio/pull/22654))
+- `studioctl app upgrade v9` reads secrets from `IConfiguration` instead of `ISecretsClient`, which v9 removes: `await secrets.GetSecretAsync("Section--Key")` becomes `secrets["Section:Key"]`. It lists the calls whose secret name it cannot tell, and an app's own Key Vault configuration provider. ([#22655](https://github.com/Altinn/altinn-studio/pull/22655))
+- `studioctl app upgrade v9` removes `AddAzureKeyVaultAsConfigProvider()`, since the runtime puts the app's secrets into its configuration, and the `if` that leaves empty. ([#22655](https://github.com/Altinn/altinn-studio/pull/22655))
+- `studioctl app build` and `studioctl app run --mode container` build an app without a Dockerfile with Studio's default for its line of base images, as a deploy does. ([#22379](https://github.com/Altinn/altinn-studio/pull/22379))
+- `studioctl app upgrade v9` turns the eFormidling service task it adds off for Development with `<altinn:disabled env="development">`, since a local run has no eFormidling and v9 does not start locally with the task on. ([#22373](https://github.com/Altinn/altinn-studio/pull/22373))
+
+### Changed
+
+- `studioctl app upgrade v9` upgrades apps from v8 to v9 faster. ([#22643](https://github.com/Altinn/altinn-studio/pull/22643))
+- `studioctl app upgrade v9` moves the app's Dockerfile to the forms app base images, which carry .NET's patches, time zones and globalization data. It removes a Dockerfile that then builds as Studio's default does, unless a Compose file builds with it. A stage installing other packages stays on Microsoft's image, with a warning. You move `App/Dockerfile` yourself. ([#19786](https://github.com/Altinn/altinn-studio/issues/19786))
+- `studioctl app upgrade v9` awaits a synchronous `LayoutEvaluator.RemoveHiddenData` call in an async method, since v9 only has the async method. It still lists the calls it cannot await. ([#22463](https://github.com/Altinn/altinn-studio/pull/22463))
+- `studioctl app upgrade` stops before changing any files when Git ignores a destination path. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
+- `studioctl app upgrade v9` leaves the app untouched when it cannot select a target version, while still reporting independent checks. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
+- `studioctl app upgrade v9` removes every override of `form_filler.required_label`, with a warning that names the removed text, and keeps overrides of `form_filler.required_description`. ([#22356](https://github.com/Altinn/altinn-studio/issues/22356))
+- `studioctl app upgrade v9` no longer tells you to register only one `IOnProcessEndedHandler` when it reports `IProcessEnd` or `IAppEvents`, since version 9 now runs every one an app registers. ([#22575](https://github.com/Altinn/altinn-studio/pull/22575))
+- `studioctl app upgrade` for `frontend-v4`, `backend-v8` and `v9` ([#22618](https://github.com/Altinn/altinn-studio/pull/22618))
+    - reports what each step found and changed
+    - summarizes unchanged steps unless you use `--json`
+    - preserves formatting, comments and line endings in unchanged sections
+    - `v9` lists referenced v8 packages without a v9 version for you to update
+    - `v9` warns when your code loses a transitive dependency
+- `studioctl app upgrade v9` reports TODO only for steps you must finish by hand: ([#22616](https://github.com/Altinn/altinn-studio/pull/22616))
+    - notes on what still works as in v8, such as an obsolete setting it could not remove, are now WARN
+    - missing eFormidling registration or configuration, which stops v9 at startup, is now TODO
+- `studioctl app run` runs a v9 app with the setup Studio deploys it with, so the settings the runtime supplies, such as the platform's addresses, don't belong in `appsettings.json`. `studioctl app env` prints the same for an IDE. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
+- studioctl stops, and says why, when it can't tell which runtime version an app runs on, such as a forms app whose `deployment/app.yaml` sets `runtimeVersion`. For an app whose files don't show its library version, such as one on the libraries' source, name it with `--runtime-version N`. It warns when Studio would refuse to release the app. ([#19775](https://github.com/Altinn/altinn-studio/issues/19775))
+
+### Fixed
+
+- `studioctl app upgrade` now lists files, line numbers and symbols under `Found at:` for removed APIs. The `--json` output includes known locations for each message. ([#22677](https://github.com/Altinn/altinn-studio/pull/22677))
+- `studioctl app upgrade v9` preserves the UTF-8 byte order mark in C# files it rewrites. ([#21488](https://github.com/Altinn/altinn-studio/pull/21488))
+- On Windows, `studioctl app upgrade` stops before changing any files if another program has locked a file it needs to replace or delete. Close the named file and try again. ([#22595](https://github.com/Altinn/altinn-studio/pull/22595))
+- `studioctl app upgrade v9` no longer misses text resource files whose `resources`, `id`, or `value` JSON property names use different casing (such as `Resources` or `Id`). ([#22594](https://github.com/Altinn/altinn-studio/pull/22594))
+- `studioctl app upgrade v9` gives the `data` task type to a task that only has the old `altinn:tasktype="data"` attribute, and warns you to check it. v8 ignored the attribute and ran the task without a type. v9 stops at startup while a task has no type. The upgrade lists other tasks without a type for you to fix.
+- `studioctl app upgrade v9` gives a `Heading` without a `size` the size `S`, which was the default in v8. v9 requires `size`, and LocalTest, TT02 and Altinn Studio's preview show a configuration error in place of a heading without one. A heading an earlier upgrade left without a size gets it too.
+- `studioctl app upgrade v9` keeps one source of options per component: the one app-frontend uses, `source` before a non-empty `optionsId` before `options`. A form whose layout named more than one, such as an empty `optionsId` next to `options`, failed to open in v9. The upgrade warns where it removes a source that held something.
+- `studioctl app upgrade v9` removes component properties set to `null`, such as `"hidden": null`, which app-frontend reads as left out. Where v9 validates layouts, in LocalTest, TT02 and Altinn Studio's preview, it showed a configuration error in place of such a component. A `null` inside an expression stays.
+- `studioctl app upgrade v9` removes layout properties app-frontend never read: `autocomplete` on Dropdown and similar components, `isCompact` in a Summary2 override, and repeating-group texts and bindings on a Group. Altinn Studio's preview showed a configuration error in place of such a component.
+- `studioctl app upgrade v9` moves `Altinn.Codelists` to its newest version 9 release. An app that kept a version for v8 built, but stopped at startup with a `TypeLoadException` for `GetAppOptions`.
+- `studioctl app upgrade v9` no longer leaves partial edits on failure or repeats edits on rerun: ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
+    - skips layout pages with duplicate keys and keeps conflicting `taskId`/`taskIds` for review
+    - preserves non-UTF-8 C# bytes, existing JSON spacing, and hand-edited calculation processors
+- `studioctl app upgrade v9` accepts lowercase `version` attributes, reads JSON comments in settings files, and keeps higher `Altinn.App` package pins. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
+- `studioctl app upgrade backend-v8` no longer downgrades apps already on a newer `Altinn.App` version. ([#22541](https://github.com/Altinn/altinn-studio/pull/22541))
+- On affected Windows 11 installations, `studioctl app run` no longer times out with "no matching app metadata endpoint was discovered" when the app is already listening. ([#21931](https://github.com/Altinn/altinn-studio/pull/21931))
+- Requests to an app started with `studioctl run`, such as a long-running service task, no longer fail with 502 Bad Gateway after 100 seconds. They can now take up to 2 hours. ([#21382](https://github.com/Altinn/altinn-studio/issues/21382))
+- Localtest no longer half applies a save, or blocks its idempotency key, when the request is aborted during the save. A step that retries its save is no longer applied twice or refused. ([#22176](https://github.com/Altinn/altinn-studio/pull/22176))
+- `studioctl app upgrade backend-v8` no longer leaves an app that fails to restore with `NU1605` for `Swashbuckle.AspNetCore`, or to compile because a `using` directive is missing. ([#22618](https://github.com/Altinn/altinn-studio/pull/22618))
+
+## [0.1.0-preview.36] - 2026-12-08
+
+### Added
+
+- `studioctl app upgrade v9` tells you to deploy the first v9 version at a quiet time when the app has a feedback task, since v9 won't move on instances waiting there for an eFormidling or Fiks Arkiv receipt. ([#21261](https://github.com/Altinn/altinn-studio/pull/21261))
+- `studioctl app upgrade v9` sets `AppSettings:RemoveHiddenData` to `false` for apps whose layouts can hide fields that hold data, so hidden data is kept as in v8 instead of being deleted when a task ends. Remove the setting to use the v9 default. ([#21251](https://github.com/Altinn/altinn-studio/pull/21251))
+- `studioctl app upgrade v9` removes code in `ProcessDataRead` that unlocks, writes and locks the form being read, which v9 refuses while it creates the payment receipt. Changes the method makes to the form are still shown, but no longer saved. ([#21480](https://github.com/Altinn/altinn-studio/pull/21480))
+
+### Changed
+
+- The notice that a newer `studioctl` is available no longer delays commands. studioctl looks for new releases in the background and shows what it found from the next command. ([#22302](https://github.com/Altinn/altinn-studio/pull/22302))
+- `studioctl app env` and other commands that use Docker or Podman answer faster. ([#22301](https://github.com/Altinn/altinn-studio/pull/22301))
+- `studioctl run` and `studioctl app env` send the app's telemetry to the collector of `studioctl env up --monitoring` while it runs, with metrics every 15 seconds, so Grafana shows the app's traces, metrics and logs. Without the collector, the app gets no OpenTelemetry settings. ([#21524](https://github.com/Altinn/altinn-studio/pull/21524))
+- `studioctl app upgrade v9` tells you to remove a feedback task after a Fiks Arkiv task, as it already did after an eFormidling task. ([#21261](https://github.com/Altinn/altinn-studio/pull/21261))
+
+### Fixed
+
+- Service tasks and PDFs in local runs no longer fail when your app's `testData.json` replaces the built-in test users. Localtest knows every service owner as a party and gives a service owner's token the org's own organization number. ([#22366](https://github.com/Altinn/altinn-studio/pull/22366))
+
+## [0.1.0-preview.35] - 2026-11-30
+
+### Added
+
+- `studioctl auth token [--env ENV]` prints the API key you logged in with, so scripts and other tools can call Studio as you, for example with `$(studioctl auth token)`. ([#21867](https://github.com/Altinn/altinn-studio/pull/21867))
+- `studioctl app upgrade v9` names the custom task types in your process, such as `sftp`. Keep each one's `Type` string when you port its task class, or instances started under v8 can't finish that task. ([#21979](https://github.com/Altinn/altinn-studio/pull/21979))
+- `studioctl app upgrade v9` sets `"onProcessEnd": { "confirm": true }` in `applicationmetadata.json` for apps whose eFormidling task, or Fiks Arkiv task with `markInstanceComplete` on, confirmed instances as complete in v8. The v9 tasks no longer confirm by themselves. The upgrade removes `markInstanceComplete` from `appsettings*.json`. ([#21944](https://github.com/Altinn/altinn-studio/pull/21944))
+
+### Changed
+
+- Localtest lets apps delete locked data, and change locked data of a data type with `taskIds`, as Altinn Storage does. A change outside the data type's tasks is still refused with `409 Conflict`. ([#22098](https://github.com/Altinn/altinn-studio/pull/22098))
+- `studioctl app upgrade v9` reports `ProcessTaskDataLocker` and `IProcessTaskDataLocker` as removed in v9. Before, it pointed code that used the class to the interface. ([#22100](https://github.com/Altinn/altinn-studio/pull/22100))
+- `studioctl app upgrade v9` writes service tasks and process tasks for the current v9 pipeline API ([#22104](https://github.com/Altinn/altinn-studio/pull/22104)):
+    - run again, it rewrites code written for an earlier v9 preview, such as `Finally` and `ConcludeOnReplies` to `Stage` and `ExternalStage`, and reports what it cannot rewrite
+    - the `DefineStart`, `DefineEnd` or `DefineAbandon` it adds for v8 work takes `PipelineBuilder.Lifecycle`
+- `studioctl app upgrade v9` reports preview code that creates `SuccessfulHandlerResult` or `FailedHandlerResult`, or holds a factory's result as one, with the `HandlerResult` factory to use instead. Type tests such as `result is FailedHandlerResult` keep working and are left alone. ([#22131](https://github.com/Altinn/altinn-studio/pull/22131))
+
+### Fixed
+
+- `studioctl app upgrade v9` changes `pdf`, `subformPdf`, `eFormidling` and `fiksArkiv` tasks declared as `<bpmn:task>` in `process.bpmn` to the `<bpmn:serviceTask>` element v9 requires. Before, the app did not build after the upgrade. ([#21266](https://github.com/Altinn/altinn-studio/pull/21266))
+- `studioctl app upgrade v9` compiles apps that use C# 14 or C# 15 syntax, such as `extension` blocks, the `field` keyword and unions, so its C# migrations keep using exact symbol information instead of falling back to syntax-based detection, which may over-report. ([#22110](https://github.com/Altinn/altinn-studio/pull/22110))
+- In Localtest, a process transition no longer stays in `processing` when the workflow engine runs a step again after that step deleted or replaced a file, as the payment task does with an unfinished payment. Localtest now serves the file as it was, as Altinn Storage does. ([#21909](https://github.com/Altinn/altinn-studio/issues/21909))
+
+## [0.1.0-preview.34] - 2026-11-20
+
+### Added
+
+- `studioctl app upgrade v9` reports navigation validation settings that may behave differently or need review, including CustomButton actions configured in layouts. TODOs identify what to review and test. Your settings are kept. ([v9 migration guide](https://docs.altinn.studio/nb/altinn-studio/v9/new-in-v9/changes/#navigasjonskomponenter-bruker-egne-valideringsinnstillinger), [#21845](https://github.com/Altinn/altinn-studio/pull/21845), [#21848](https://github.com/Altinn/altinn-studio/pull/21848))
+- `studioctl env up --port <port>` serves localtest on a port other than 8000, and `run`, `app env` and `env status` use that port until `env down` or `env reset`. ([#21818](https://github.com/Altinn/altinn-studio/issues/21818))
+- `studioctl app upgrade v9` migrates calculations: ([#21928](https://github.com/Altinn/altinn-studio/pull/21928))
+    - converts `calculations` in `models/*.calculation.json` to the v9 list, keeping comments and formatting. A file whose calculations would not load in v9, such as one without an `expression`, is left as it is and reported as a TODO that says what to fix
+    - reports app code that calls the removed `IAppResources.GetCalculationConfiguration`
+
+### Changed
+
+- `studioctl app upgrade v9` converts supported legacy JavaScript calculations to expressions, so calculated values update in the browser before saving. ([#21291](https://github.com/Altinn/altinn-studio/pull/21291))
+- `studioctl app upgrade v9` removes `applicationUrl` from the `App` profile in `Properties/launchSettings.json`, since studioctl gives the app its address when it runs it. ([#21818](https://github.com/Altinn/altinn-studio/issues/21818))
+- `studioctl app upgrade v9` now requires the stable .NET SDK 11.0.100 or newer. Release candidates of .NET 11 are no longer accepted. ([#21863](https://github.com/Altinn/altinn-studio/pull/21863))
+
+### Fixed
+
+- `studioctl app upgrade v9` adds PDF service tasks only where v8 made a PDF ([#21998](https://github.com/Altinn/altinn-studio/pull/21998)):
+    - none when nothing in the app creates the task's data type
+    - on the `sign` branch of a gateway after a signing task
+    - a to-do instead for other gateways routing on `gatewayAction`
+- Apps upgraded with `studioctl app upgrade v9` show calculated totals and warnings for the current input instead of the previous edit. ([#21297](https://github.com/Altinn/altinn-studio/pull/21297))
+- `studioctl app upgrade v9` converts the remaining legacy calculations to readable C# methods on the app's data model, for the app developer to review and refine. ([#21291](https://github.com/Altinn/altinn-studio/pull/21291))
+- Behind a TLS-intercepting proxy, such as a corporate network, PDFs from `studioctl env up` no longer time out or render without fonts. Set `STUDIO_CA_BUNDLE` to a PEM bundle with your system's CAs and the proxy's CA, then run `studioctl env down` and `studioctl env up`. Certificates studioctl cannot read are left out, with a warning. ([#21843](https://github.com/Altinn/altinn-studio/pull/21843))
+- Installing studioctl on Windows: ([#21832](https://github.com/Altinn/altinn-studio/pull/21832))
+    - adds it to your PATH, so `studioctl` works in the PowerShell window you installed from and in new terminals. `studioctl self uninstall` removes it from your PATH
+    - no longer leaves strict mode and `$ErrorActionPreference = 'Stop'` on in that window
+
+## [0.1.0-preview.33] - 2026-11-09
+
+### Changed
+
+- `studioctl app upgrade v9` moves the Altinn.App packages to the latest v9 release, at least `9.0.0-preview.10`, also for apps already on v9. An app on `9.0.0-preview.8` or `9.0.0-preview.9` with `taskIds` in `applicationmetadata.json` has lost its data types' tasks: run the upgrade again. ([#21816](https://github.com/Altinn/altinn-studio/pull/21816))
+
+## [0.1.0-preview.32] - 2026-11-09
+
+### Added
+
+- `studioctl app upgrade v9` binds data types to tasks with `taskIds`:
+    - replaces `taskId` with `taskIds` in `applicationmetadata.json` ([#21475](https://github.com/Altinn/altinn-studio/pull/21475))
+    - removes `AppSettings:EnforceDataTypeTaskId` and points out when it was off, since the app APIs now always refuse writes to a data type outside its tasks ([#21464](https://github.com/Altinn/altinn-studio/pull/21464))
+
+### Changed
+
+- Localtest refuses, with `409 Conflict`, a change to a data type's data outside the tasks in its `taskIds`, as Altinn Storage does, also during a process transition. Once the process has ended it allows only the deletion `autoDeleteOnProcessEnd` asks for. ([#21434](https://github.com/Altinn/altinn-studio/pull/21434))
+
+### Fixed
+
+- `studioctl app upgrade v9` points the gateways after an eFormidling service task it adds at the data model of the task's layout set, as v8 evaluated them, instead of the task's first form in `applicationmetadata.json`. A gateway the PDF service task step already pinned keeps its value; without a layout-set data model it asks you to set it. ([#21475](https://github.com/Altinn/altinn-studio/pull/21475))
+
+## [0.1.0-preview.31] - 2026-11-06
+
+### Added
+
+- Localtest gives persons and system users the access packages (`accessPackages`) in `testData.json`, so app policy rules on access packages decide as in the platform. Roles also give the packages Access Management gives for them, such as most packages for daglig leder (`DAGL`). The built-in user Pengelens Partner holds `lonn` and `regnskapsforer-med-signeringsrettighet` for DDG Fitness. ([#21743](https://github.com/Altinn/altinn-studio/pull/21743))
+
+### Changed
+
+- Breaking: The built-in Localtest users no longer hold daglig leder (`DAGL`) for themselves, as a person cannot. They keep `REGNA` and `PRIV`, so an app policy that grants only `DAGL` no longer lets them act for themselves. ([#21743](https://github.com/Altinn/altinn-studio/pull/21743))
+- Breaking: Container runtimes must support Docker API 1.40 or newer for automatic version selection. Upgrade Docker Engine installations older than 19.03. ([#21702](https://github.com/Altinn/altinn-studio/pull/21702))
+- Set `DOCKER_API_VERSION` as `major.minor`, such as `1.41`. Malformed values such as `1.41.0` now prevent connections configured with `DOCKER_HOST`. ([#21702](https://github.com/Altinn/altinn-studio/pull/21702))
+
+### Fixed
+
+- In Localtest, a sub-unit gets the roles held for its main unit in authorization decisions, as in the platform, and every person gets the citizen access packages (`innbygger-*`) for themselves. ([#21743](https://github.com/Altinn/altinn-studio/pull/21743))
+- With Podman, `studioctl app build` and `studioctl run` leave out the files an app's `Dockerfile.dockerignore` excludes, as they do with Docker. ([#21584](https://github.com/Altinn/altinn-studio/issues/21584))
+- `studioctl doctor` shows the Docker API version in use as _Client_, such as 1.41 with Podman, instead of an incorrectly reported 1.51. ([#21702](https://github.com/Altinn/altinn-studio/pull/21702))
+- With app-localtest running, an app started with `dotnet run` or from an IDE reaches it again instead of reporting `Localtest API could not be reached` because studioctl is installed. ([#21731](https://github.com/Altinn/altinn-studio/pull/21731))
+
+## [0.1.0-preview.30] - 2026-10-29
+
+### Added
+
+- `studioctl app upgrade v9` removes the `Start`, `End` and `Abandon` members of app `IProcessTask` implementations that do nothing. For one that does work, it adds a `DefineStart`, `DefineEnd` or `DefineAbandon` that stops the build, with a comment on porting that work to stages. ([#21595](https://github.com/Altinn/altinn-studio/pull/21595))
+- `studioctl app upgrade v9` reports classes that implement the removed `IProcessEnd`, and their registrations, and points to `IOnProcessEndedHandler` instead. ([#21014](https://github.com/Altinn/altinn-studio/issues/21014))
+- `studioctl app upgrade v9` removes the `JsonObjectInDataResponse` feature flag from the appsettings files, and points out when it was off, since clients of the data API then get validation issues as JSON instead of text. ([#21166](https://github.com/Altinn/altinn-studio/pull/21166))
+- Localtest has a _Messages_ page that shows the messages apps have sent, with their attachments, and the emails and SMS messages that would have gone out. A button clears them without resetting the rest of your data. ([#21224](https://github.com/Altinn/altinn-studio/pull/21224))
+- Localtest answers the Correspondence API, so apps that send messages, such as the signing call to action and the receipt with the signed documents, work locally. Messages are published at once, and their email and SMS notifications are recorded, not sent. Localtest checks requests against selected rules of the real API, with the same error codes. ([#21177](https://github.com/Altinn/altinn-studio/pull/21177))
+- `studioctl env up --monitoring` shows the workflow engine's traces, metrics and logs, as service `workflow-engine-app`, and adds a Workflow Engine dashboard to Grafana. ([#21189](https://github.com/Altinn/altinn-studio/pull/21189))
+- `studioctl doctor` shows how much disk space studioctl uses for logs, localtest data and the studioctl server, and in total. `studioctl env reset` deletes the localtest data. ([#21447](https://github.com/Altinn/altinn-studio/pull/21447))
+- `studioctl app upgrade v9` moves subform PDF tasks to `subformUiFolder`, which names the subform's UI folder, and removes the Subform component copy from the task's own UI folder, along with the folder when nothing else in it is used. The PDFs carry the metadata key `subformUiFolder` instead of `subformComponentId`. ([#17467](https://github.com/Altinn/altinn-studio/issues/17467))
+
+### Changed
+
+- In an app run with `studioctl run`, the inbox and log-out links go to localtest's start page. Other Altinn links, such as profile and all forms, are not configured in localtest and show as broken links that say so when clicked. ([#21481](https://github.com/Altinn/altinn-studio/pull/21481))
+- `studioctl app upgrade v9` no longer asks you to grant the app owner task-specific actions in `policy.xml`, such as `confirm`, `reject` or an action named after a custom task type. ([#20943](https://github.com/Altinn/altinn-studio/issues/20943))
+- `studioctl app upgrade v9` now verifies that the app can use .NET SDK 11.0.100-rc.2 or newer before changing any files. ([#21229](https://github.com/Altinn/altinn-studio/pull/21229))
+- `studioctl app upgrade v9` keeps your validation message texts showing: ([#16705](https://github.com/Altinn/altinn-studio/issues/16705))
+    - renames your texts for built-in validation messages and PDF texts to their v9 keys, such as `DataElementTooLarge` to `validation_errors.file_too_large` and `pdfPreviewText` to `pdf.preview_text`
+    - moves a text key your code sets as a validation issue's `Description` to `CustomTextKey`, and removes a description that repeats the text key, also in `CreateValidationIssue` calls
+- `studioctl app upgrade v9` adds a PDF service task only for data types with `enablePdfCreation: true`. Apps that leave the flag out, which v8 treats as `true`, stop generating their PDF unless you set it to `true` before upgrading. ([#21518](https://github.com/Altinn/altinn-studio/pull/21518))
+- Breaking: `studioctl doctor --json` names the studioctl server checks `server_binary` and `server_state` instead of `appmgr_binary` and `appmgr_state`. Update scripts that look for the old names. ([#21463](https://github.com/Altinn/altinn-studio/pull/21463))
+- `studioctl doctor` shows the _Disk_ checks by name, such as _Home_ and _Server state_, without their paths. `studioctl doctor --json` still has the paths, and `studioctl -v doctor` shows those of failing checks. ([#21463](https://github.com/Altinn/altinn-studio/pull/21463))
+- studioctl keeps 30 days of logs, so they no longer grow without limit on disk: the studioctl server deletes its older log files when it starts and once a day, and `studioctl run` deletes app logs not written to for 30 days, for all your apps. ([#21435](https://github.com/Altinn/altinn-studio/pull/21435), [#21438](https://github.com/Altinn/altinn-studio/pull/21438))
+- `studioctl app upgrade v9` names `HandlerResult` instead of `HookResult` in its to-dos for v8 process hooks, to match the renamed type. ([#21554](https://github.com/Altinn/altinn-studio/pull/21554))
+- `studioctl app upgrade v9` cleans up service task UI folders, which v9 shows while the task runs: ([#21563](https://github.com/Altinn/altinn-studio/pull/21563))
+    - removes the "Noe gikk galt" page Altinn Studio generated, and the pages of subform PDF tasks and of PDF tasks with a `pdfLayoutName`, which v8 showed only when the task failed
+    - adds a to-do for any other page
+    - removes a folder left with nothing the app reads
+    - gives the PDF tasks it adds no page
+
+### Fixed
+
+- `studioctl app upgrade v9` handles the eFormidling APIs that v9 changed: ([#21009](https://github.com/Altinn/altinn-studio/pull/21009))
+    - moves app implementations of `IEFormidlingMetadata` and `IEFormidlingReceivers` to the v9 signatures, which take `IInstanceDataAccessor` instead of `Instance`, so the app builds without changing them by hand
+    - reports implementations of and calls to `SendEFormidlingShipment(Instance, ValidAltinnEFormidlingConfiguration)`, which v9 removed
+- `studioctl app upgrade v9` lists `using Altinn.App.Core.Internal.Maskinporten` directives among the removed Maskinporten APIs to replace. ([#19188](https://github.com/Altinn/altinn-studio/issues/19188))
+- `studioctl app upgrade v9` quotes the `dotnet restore` error when restore fails, instead of a line of dashes or the "Failed to restore" summary. ([#21404](https://github.com/Altinn/altinn-studio/pull/21404))
+- Running `studioctl app upgrade v9` again no longer adds a PDF service task, such as `PdfTask_Task_1`, for a data type that had `enablePdfCreation: false`. If 0.1.0-preview.28 or 0.1.0-preview.29 added one, remove it. ([#21518](https://github.com/Altinn/altinn-studio/pull/21518))
+- Localtest accepts delegating or revoking the same instance rights more than once, as Access Management does, so a delegated signing task that retries its delegation no longer fails locally. ([#21176](https://github.com/Altinn/altinn-studio/pull/21176))
+- Payment, signing and PDF tasks no longer fail to store the file they generate, such as the receipt after the user has paid, in apps upgraded with `studioctl app upgrade v9`. Run it again to fix an upgraded app. ([#21119](https://github.com/Altinn/altinn-studio/pull/21119))
+- After `studioctl app upgrade v9`, users could not open an instance, or retry a failed service task, while it was in a PDF or eFormidling service task the upgrade added, if `policy.xml` gave them read or write only in specific tasks. The upgrade now extends those rules. ([#21207](https://github.com/Altinn/altinn-studio/pull/21207))
 
 ## [0.1.0-preview.29] - 2026-10-14
 

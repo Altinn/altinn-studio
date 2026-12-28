@@ -1,0 +1,46 @@
+{
+  "app-secrets/secrets.json": {},
+  "runtime-config/10-common.json": {
+    "AppSettings": {
+      "RuntimeCookieName": "AltinnStudioRuntime"
+    },
+    "GeneralSettings": {
+      "AltinnPartyCookieName": "AltinnPartyId",
+      "ExternalAppBaseUrl": "http://local.altinn.cloud:8000/{org}/{app}/"
+    },
+    "PlatformFrontendSettings": {
+      "AltinnLogoUrl": "https://altinncdn.no/img/Altinn-logo-blue.svg",
+      "HelpCircleIllustrationUrl": "https://altinncdn.no/img/illustration-help-circle.svg",
+      "PostalCodesUrl": "https://altinncdn.no/postcodes/registry.json"
+    },
+    "PlatformSettings": {
+      "Altinn3LibraryApiEndpoint": "https://studioprodsc.blob.core.windows.net/studioprodsharedcontentcontainer/",
+      "ApiPdf2Endpoint": "http://pdf.local.altinn.cloud:8000/pdf",
+      "ApiWorkflowEngineEndpoint": "http://workflow-engine.local.altinn.cloud:8000/api/v1/"
+    }
+  },
+  "runtime-config/20-environment.json": {
+    "AppSettings": {
+      "OpenIdWellKnownEndpoint": "http://local.altinn.cloud:8000/authentication/api/v1/openid/"
+    },
+    "GeneralSettings": {
+      "HostName": "local.altinn.cloud"
+    },
+    "PlatformFrontendSettings": {
+      "ArbeidsflateInboxUrl": "http://local.altinn.cloud:8000/",
+      "LoginUrl": "http://local.altinn.cloud:8000/authentication/api/v1/authentication?goto={goTo}",
+      "LogoutUrl": "http://local.altinn.cloud:8000/"
+    },
+    "PlatformSettings": {
+      "ApiAccessManagementEndpoint": "http://local.altinn.cloud:8000/accessmanagement/api/v1/",
+      "ApiAuthenticationEndpoint": "http://local.altinn.cloud:8000/authentication/api/v1/",
+      "ApiAuthorizationEndpoint": "http://local.altinn.cloud:8000/authorization/api/v1/",
+      "ApiCorrespondenceEndpoint": "http://local.altinn.cloud:8000/correspondence/api/v1/",
+      "ApiEventsEndpoint": "http://local.altinn.cloud:8000/events/api/v1/",
+      "ApiNotificationEndpoint": "http://local.altinn.cloud:8000/notifications/api/v1/",
+      "ApiProfileEndpoint": "http://local.altinn.cloud:8000/profile/api/v1/",
+      "ApiRegisterEndpoint": "http://local.altinn.cloud:8000/register/api/v1/",
+      "ApiStorageEndpoint": "http://local.altinn.cloud:8000/storage/api/v1/"
+    }
+  }
+}

@@ -3,7 +3,11 @@ using Altinn.App.Api.Helpers;
 using Altinn.App.logic.DataProcessing;
 using Microsoft.OpenApi;
 
-void RegisterCustomAppServices(IServiceCollection services, IConfiguration config, IWebHostEnvironment env)
+void RegisterCustomAppServices(
+    IServiceCollection services,
+    IConfiguration config,
+    IWebHostEnvironment env
+)
 {
     // Register your apps custom service implementations here.
     services.AddTransient<IInstantiationProcessor, InstantiationProcessor>();
@@ -58,7 +62,9 @@ void Configure()
     string applicationId = StartupHelper.GetApplicationId();
     if (!string.IsNullOrEmpty(applicationId))
     {
-        app.UseSwagger(o => o.RouteTemplate = applicationId + "/swagger/{documentName}/swagger.json");
+        app.UseSwagger(o =>
+            o.RouteTemplate = applicationId + "/swagger/{documentName}/swagger.json"
+        );
 
         app.UseSwaggerUI(c =>
         {
@@ -67,15 +73,5 @@ void Configure()
         });
     }
 
-    app.UseDefaultSecurityHeaders();
-    app.UseRouting();
-    app.UseStaticFiles('/' + applicationId);
-    app.UseAuthentication();
-    app.UseAuthorization();
-
-    app.UseEndpoints(endpoints =>
-    {
-        endpoints.MapControllers();
-    });
-    app.UseHealthChecks("/health");
+    app.UseAltinnAppCommonConfiguration();
 }

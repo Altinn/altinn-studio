@@ -32,7 +32,7 @@ public class ContactPointConfiguration : IEntityTypeConfiguration<ContactPointDb
         builder.Property(e => e.IsActive).HasColumnName("is_active").HasDefaultValue(true).IsRequired();
 
         builder
-            .Property(e => e.Environments)
+            .PrimitiveCollection(e => e.Environments)
             .HasColumnType("text[]")
             .HasColumnName("environments")
             .HasDefaultValueSql("'{}'::text[]")

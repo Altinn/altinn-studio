@@ -13,7 +13,7 @@ internal sealed record AppCallbackPayload
     public required string CommandKey { get; init; }
 
     [JsonPropertyName("actor")]
-    public required Actor Actor { get; init; }
+    public Actor? Actor { get; init; }
 
     [JsonPropertyName("payload")]
     public string? Payload { get; init; }
@@ -89,6 +89,13 @@ internal sealed record AppCallbackPayload
     /// </summary>
     [JsonPropertyName("isFinalWaitCheck")]
     public bool IsFinalWaitCheck { get; init; }
+
+    /// <summary>
+    /// Whether an earlier attempt of this step may have done its work unrecorded: one failed or timed out, or a
+    /// shutdown, a cancellation or the reclaim sweep cut one off. Stays <c>true</c> until the step completes.
+    /// </summary>
+    [JsonPropertyName("earlierAttemptUnsettled")]
+    public bool EarlierAttemptUnsettled { get; init; }
 }
 
 /// <summary>

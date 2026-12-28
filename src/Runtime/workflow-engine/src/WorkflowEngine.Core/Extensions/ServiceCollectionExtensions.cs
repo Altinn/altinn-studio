@@ -22,8 +22,12 @@ public static class ServiceCollectionExtensions
         /// </summary>
         public IServiceCollection AddWorkflowEngineHost(string engineConfigSection = "EngineSettings")
         {
+            // A zero interval would make the collectors query the database back to back, so the defaults also apply
+            // to settings the host registered itself.
             if (!services.IsConfigured<EngineSettings>())
                 services.ConfigureEngine(engineConfigSection);
+            else
+                services.AddOptions<EngineSettings>().SetEngineSettingsDefaults();
 
             services.TryAddSingleton(TimeProvider.System);
 
@@ -60,7 +64,9 @@ public static class ServiceCollectionExtensions
 
             services.AddSingleton<AsyncSignal>();
             services.AddSingleton<StatusChangeSignal>();
-            services.AddHostedService(sp => sp.GetRequiredService<StatusChangeSignal>());
+            services.AddSingleton<CollectionEventHub>();
+            services.AddHostedService(sp => sp.GetRequiredService<CollectionEventHub>());
+            services.AddHostedService<DatabaseNotificationListener>();
             services.AddSingleton<InFlightTracker>();
 
             services.AddSingleton<WorkflowWriteBuffer>();
@@ -87,6 +93,7 @@ public static class ServiceCollectionExtensions
             services.AddHostedService<CancellationWatcherService>();
             services.AddHostedService<WorkflowProcessor>();
             services.AddHostedService<MetricsCollector>();
+            services.AddHostedService<WorkflowCountCollector>();
 
             services.AddScoped<WorkflowHandler>();
 
@@ -96,15 +103,15 @@ public static class ServiceCollectionExtensions
         /// <summary>
         /// Registers a command with the engine.
         /// </summary>
-        public IServiceCollection AddCommand<TDescriptor>()
-            where TDescriptor : class, ICommand
+        public IServiceCollection AddCommand<TCommand>()
+            where TCommand : class, ICommand
         {
-            services.AddSingleton<ICommand, TDescriptor>();
+            services.AddSingleton<ICommand, TCommand>();
             return services;
         }
 
         /// <summary>
-        /// Configures the process engine settings by binding to a configuration section.
+        /// Configures the workflow engine settings by binding to a configuration section.
         /// </summary>
         public IServiceCollection ConfigureEngine(string configSectionPath)
         {
@@ -118,7 +125,7 @@ public static class ServiceCollectionExtensions
         }
 
         /// <summary>
-        /// Configures the process engine settings using a delegate.
+        /// Configures the workflow engine settings using a delegate.
         /// </summary>
         public IServiceCollection ConfigureEngine(Action<EngineSettings> configureOptions)
         {
@@ -174,6 +181,9 @@ public static class OptionsBuilderExtensions
 
                 if (config.MetricsCollectionInterval <= TimeSpan.Zero)
                     config.MetricsCollectionInterval = Defaults.EngineSettings.MetricsCollectionInterval;
+
+                if (config.WorkflowCountCollectionInterval <= TimeSpan.Zero)
+                    config.WorkflowCountCollectionInterval = Defaults.EngineSettings.WorkflowCountCollectionInterval;
 
                 if (config.DefaultStepCommandTimeout <= TimeSpan.Zero)
                     config.DefaultStepCommandTimeout = Defaults.EngineSettings.DefaultStepCommandTimeout;
@@ -246,6 +256,15 @@ public static class OptionsBuilderExtensions
                         .EngineSettings
                         .Concurrency
                         .BackpressureThreshold;
+
+                if (config.CollectionEvents.MaxBatchSize <= 0)
+                    config.CollectionEvents.MaxBatchSize = Defaults.EngineSettings.CollectionEvents.MaxBatchSize;
+
+                if (config.CollectionEvents.SweepInterval <= TimeSpan.Zero)
+                    config.CollectionEvents.SweepInterval = Defaults.EngineSettings.CollectionEvents.SweepInterval;
+
+                if (config.CollectionEvents.MaxStreams <= 0)
+                    config.CollectionEvents.MaxStreams = Defaults.EngineSettings.CollectionEvents.MaxStreams;
 
                 if (config.Retention.RetentionPeriod <= TimeSpan.Zero)
                     config.Retention.RetentionPeriod = Defaults.EngineSettings.Retention.RetentionPeriod;
@@ -344,6 +363,17 @@ public static class OptionsBuilderExtensions
 
                 if (config.Throttling.MaxWindow <= TimeSpan.Zero)
                     config.Throttling.MaxWindow = Defaults.EngineSettings.Throttling.MaxWindow;
+
+                // A compose file passes an unset variable as an empty string.
+                config.Dashboard.TraceUrlTemplate = string.IsNullOrWhiteSpace(config.Dashboard.TraceUrlTemplate)
+                    ? null
+                    : config.Dashboard.TraceUrlTemplate.Trim();
+
+                if (string.IsNullOrWhiteSpace(config.Dashboard.GrafanaUrl))
+                    config.Dashboard.GrafanaUrl = null;
+
+                if (string.IsNullOrWhiteSpace(config.Dashboard.GrafanaTracesDatasourceUid))
+                    config.Dashboard.GrafanaTracesDatasourceUid = null;
             });
 
             return builder;
@@ -427,6 +457,21 @@ public static class OptionsBuilderExtensions
             );
 
             builder.Validate(
+                config => config.CollectionEvents.MaxBatchSize >= 2,
+                $"{ns}.{nameof(EngineSettings.CollectionEvents)}.{nameof(CollectionEventSettings.MaxBatchSize)} must be at least 2, so that a batch has room for a changed and a swept collection."
+            );
+
+            builder.Validate(
+                config => config.CollectionEvents.SweepInterval > TimeSpan.Zero,
+                $"{ns}.{nameof(EngineSettings.CollectionEvents)}.{nameof(CollectionEventSettings.SweepInterval)} must be greater than zero."
+            );
+
+            builder.Validate(
+                config => config.CollectionEvents.MaxStreams > 0,
+                $"{ns}.{nameof(EngineSettings.CollectionEvents)}.{nameof(CollectionEventSettings.MaxStreams)} must be greater than zero."
+            );
+
+            builder.Validate(
                 config => config.Retention.RetentionPeriod > TimeSpan.Zero,
                 $"{ns}.{nameof(EngineSettings.Retention)}.{nameof(RetentionSettings.RetentionPeriod)} must be greater than zero."
             );
@@ -464,6 +509,11 @@ public static class OptionsBuilderExtensions
             builder.Validate(
                 config => config.Throttling.InitialWindow <= config.Throttling.MaxWindow,
                 $"{ns}.{nameof(EngineSettings.Throttling)}.{nameof(ThrottlingSettings.InitialWindow)} must be less than or equal to {ns}.{nameof(EngineSettings.Throttling)}.{nameof(ThrottlingSettings.MaxWindow)}."
+            );
+
+            builder.Validate(
+                config => config.Dashboard.TraceUrlTemplate is not { } template || TraceUrlTemplate.IsValid(template),
+                $"{ns}.{nameof(EngineSettings.Dashboard)}.{nameof(DashboardSettings.TraceUrlTemplate)} must be an absolute http or https URL containing {DashboardSettings.TraceIdPlaceholder}."
             );
 
             return builder;

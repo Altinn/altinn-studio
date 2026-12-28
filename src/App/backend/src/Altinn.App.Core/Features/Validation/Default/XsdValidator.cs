@@ -1,11 +1,14 @@
 using System.Xml;
 using System.Xml.Schema;
+using Altinn.App.Core.Configuration;
+using Altinn.App.Core.Extensions;
 using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Helpers.Serialization;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Validation;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace Altinn.App.Core.Features.Validation.Default;
 
@@ -18,6 +21,7 @@ internal sealed class XsdValidator : IValidator
     private readonly IAppResources _appResourceService;
     private readonly IAppMetadata _appMetadata;
     private readonly ModelSerializationService _modelSerializationService;
+    private readonly bool _validateCleanData;
 
     /// <summary>
     /// Constructor for the XSD validator
@@ -26,13 +30,15 @@ internal sealed class XsdValidator : IValidator
         ILogger<XsdValidator> logger,
         IAppResources appResourceService,
         IAppMetadata appMetadata,
-        ModelSerializationService modelSerializationService
+        ModelSerializationService modelSerializationService,
+        IOptions<AppSettings> appSettings
     )
     {
         _logger = logger;
         _appResourceService = appResourceService;
         _appMetadata = appMetadata;
         _modelSerializationService = modelSerializationService;
+        _validateCleanData = appSettings.Value.RemoveHiddenData || appSettings.Value.ValidateWithoutHiddenData;
     }
 
     /// <summary>
@@ -45,7 +51,7 @@ internal sealed class XsdValidator : IValidator
     /// </summary>
     public bool ShouldRunForTask(string taskId) =>
         _appMetadata.ApplicationMetadata.DataTypes.Exists(dt =>
-            dt.TaskId == taskId && dt.AppLogic?.ClassRef is not null
+            dt.IsBoundToTask(taskId) && dt.AppLogic?.ClassRef is not null
         );
 
     /// <inheritdoc />
@@ -53,6 +59,13 @@ internal sealed class XsdValidator : IValidator
 
     /// <inheritdoc />
     public bool NoIncrementalValidation => true;
+
+    /// <summary>
+    /// When <see cref="AppSettings.RemoveHiddenData"/> or <see cref="AppSettings.ValidateWithoutHiddenData"/> is
+    /// enabled, validate the data with data from hidden components removed, so users aren't shown errors on
+    /// fields they can't see.
+    /// </summary>
+    public bool ShouldRunAfterRemovingHiddenData => _validateCleanData;
 
     /// <summary>
     /// This is not used for incremental validation
@@ -83,7 +96,7 @@ internal sealed class XsdValidator : IValidator
             if (schema is null)
             {
                 _logger.LogWarning(
-                    "No XSD schema found for data type {DataTypeId}, skipping XSD validation",
+                    "No XSD schema found for data type {altinn.data.type}, skipping XSD validation",
                     dataType.Id
                 );
                 continue;
@@ -92,7 +105,7 @@ internal sealed class XsdValidator : IValidator
             var formDataCopy = formData.Copy();
             formDataCopy.RemoveAltinnRowIds();
 
-            var serializedFormData = _modelSerializationService.SerializeToXml(formDataCopy.BackingData<object>());
+            var serializedFormData = _modelSerializationService.SerializeToXml(formDataCopy);
             var parsedSchema = new XmlSchemaSet { XmlResolver = null };
             var xsdReaderSettings = new XmlReaderSettings
             {
@@ -104,30 +117,38 @@ internal sealed class XsdValidator : IValidator
             {
                 parsedSchema.Add(null, xsdReader);
             }
-            var settings = new XmlReaderSettings
+            var readerSettings = new XmlReaderSettings
             {
-                ValidationType = ValidationType.Schema,
-                Schemas = parsedSchema,
                 DtdProcessing = DtdProcessing.Prohibit,
                 XmlResolver = null,
                 CloseInput = true,
             };
-            settings.ValidationEventHandler += (sender, e) =>
-            {
-                validationIssues.Add(
-                    BuiltInValidationIssues.XsdValidation(
-                        dataElementId: dataElement.Id,
-                        schema: dataType.Id,
-                        message: e.Message
-                    )
-                );
-            };
 
             try
             {
-                var xmlStream = new MemoryAsStream(serializedFormData);
-                using var reader = XmlReader.Create(xmlStream, settings);
-                while (reader.Read()) { }
+                // Validate a DOM instead of a streaming reader so that the validation events carry the
+                // offending node (SourceObject), which lets us report the full path of the invalid field.
+                // Whitespace-only text must be kept, otherwise values like "   " would validate as empty strings.
+                var document = new XmlDocument { XmlResolver = null, PreserveWhitespace = true };
+                using (var reader = XmlReader.Create(new MemoryAsStream(serializedFormData), readerSettings))
+                {
+                    document.Load(reader);
+                }
+                document.Schemas = parsedSchema;
+                document.Validate(
+                    (sender, e) =>
+                    {
+                        var node = (e.Exception as XmlSchemaValidationException)?.SourceObject as XmlNode;
+                        validationIssues.Add(
+                            BuiltInValidationIssues.XsdValidation(
+                                dataElementId: dataElement.Id,
+                                schema: dataType.Id,
+                                message: e.Message,
+                                path: XmlNodePath.Get(node)
+                            )
+                        );
+                    }
+                );
             }
             catch (XmlException ex)
             {
@@ -135,7 +156,8 @@ internal sealed class XsdValidator : IValidator
                     BuiltInValidationIssues.XsdValidation(
                         dataElementId: dataElement.Id,
                         schema: dataType.Id,
-                        message: ex.Message
+                        message: ex.Message,
+                        path: null
                     )
                 );
             }

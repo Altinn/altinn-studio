@@ -10,10 +10,9 @@ public class HttpClientExtensionTest
     private const string AuthorizationToken = "not-a-real-token";
 
     [Theory]
-    [InlineData(null, null)]
-    [InlineData("test", null)]
-    [InlineData("test", "platform-access-token")]
-    public async Task PostAsync_AddsRequiredHeaders(string? content, string? platformAccessToken)
+    [InlineData(null)]
+    [InlineData("test")]
+    public async Task PostAsync_AddsRequiredHeaders(string? content)
     {
         // Arrange
         HttpRequestMessage? capturedHttpRequestMessage = null;
@@ -24,12 +23,7 @@ public class HttpClientExtensionTest
         });
 
         // Act
-        var result = await fixture.HttpClient.PostAsync(
-            AuthorizationToken,
-            RequestUri,
-            httpContent,
-            platformAccessToken
-        );
+        var result = await fixture.HttpClient.PostAsync(AuthorizationToken, RequestUri, httpContent);
 
         // Assert
         Assert.NotNull(capturedHttpRequestMessage);
@@ -38,14 +32,13 @@ public class HttpClientExtensionTest
         Assert.Equal(httpContent, capturedHttpRequestMessage.Content);
         Assert.Equal(HttpMethod.Post, capturedHttpRequestMessage.Method);
 
-        AssertHeaders(capturedHttpRequestMessage, AuthorizationToken, platformAccessToken);
+        AssertHeaders(capturedHttpRequestMessage, AuthorizationToken);
     }
 
     [Theory]
-    [InlineData(null, null)]
-    [InlineData("test", null)]
-    [InlineData("test", "platform-access-token")]
-    public async Task PutAsync_AddsRequiredHeaders(string? content, string? platformAccessToken)
+    [InlineData(null)]
+    [InlineData("test")]
+    public async Task PutAsync_AddsRequiredHeaders(string? content)
     {
         // Arrange
         HttpRequestMessage? capturedHttpRequestMessage = null;
@@ -56,12 +49,7 @@ public class HttpClientExtensionTest
         });
 
         // Act
-        var result = await fixture.HttpClient.PutAsync(
-            AuthorizationToken,
-            RequestUri,
-            httpContent,
-            platformAccessToken
-        );
+        var result = await fixture.HttpClient.PutAsync(AuthorizationToken, RequestUri, httpContent);
 
         // Assert
         Assert.NotNull(capturedHttpRequestMessage);
@@ -70,7 +58,7 @@ public class HttpClientExtensionTest
         Assert.Equal(httpContent, capturedHttpRequestMessage.Content);
         Assert.Equal(HttpMethod.Put, capturedHttpRequestMessage.Method);
 
-        AssertHeaders(capturedHttpRequestMessage, AuthorizationToken, platformAccessToken);
+        AssertHeaders(capturedHttpRequestMessage, AuthorizationToken);
     }
 
     [Fact]
@@ -136,10 +124,8 @@ public class HttpClientExtensionTest
         Assert.Equal(RequestUri, capturedHttpRequestMessage!.RequestUri!.ToString());
     }
 
-    [Theory]
-    [InlineData(null)]
-    [InlineData("platform-access-token")]
-    public async Task GetAsync_AddsRequiredHeaders(string? platformAccessToken)
+    [Fact]
+    public async Task GetAsync_AddsRequiredHeaders()
     {
         // Arrange
         HttpRequestMessage? capturedHttpRequestMessage = null;
@@ -149,7 +135,7 @@ public class HttpClientExtensionTest
         });
 
         // Act
-        var result = await fixture.HttpClient.GetAsync(AuthorizationToken, RequestUri, platformAccessToken);
+        var result = await fixture.HttpClient.GetAsync(AuthorizationToken, RequestUri);
 
         // Assert
         Assert.NotNull(capturedHttpRequestMessage);
@@ -157,13 +143,11 @@ public class HttpClientExtensionTest
         Assert.Equal(RequestUri, capturedHttpRequestMessage!.RequestUri!.ToString());
         Assert.Equal(HttpMethod.Get, capturedHttpRequestMessage.Method);
 
-        AssertHeaders(capturedHttpRequestMessage, AuthorizationToken, platformAccessToken);
+        AssertHeaders(capturedHttpRequestMessage, AuthorizationToken);
     }
 
-    [Theory]
-    [InlineData(null)]
-    [InlineData("platform-access-token")]
-    public async Task DeleteAsync_AddsRequiredHeaders(string? platformAccessToken)
+    [Fact]
+    public async Task DeleteAsync_AddsRequiredHeaders()
     {
         // Arrange
         HttpRequestMessage? capturedHttpRequestMessage = null;
@@ -173,7 +157,7 @@ public class HttpClientExtensionTest
         });
 
         // Act
-        var result = await fixture.HttpClient.DeleteAsync(AuthorizationToken, RequestUri, platformAccessToken);
+        var result = await fixture.HttpClient.DeleteAsync(AuthorizationToken, RequestUri);
 
         // Assert
         Assert.NotNull(capturedHttpRequestMessage);
@@ -181,21 +165,14 @@ public class HttpClientExtensionTest
         Assert.Equal(RequestUri, capturedHttpRequestMessage!.RequestUri!.ToString());
         Assert.Equal(HttpMethod.Delete, capturedHttpRequestMessage.Method);
 
-        AssertHeaders(capturedHttpRequestMessage, AuthorizationToken, platformAccessToken);
+        AssertHeaders(capturedHttpRequestMessage, AuthorizationToken);
     }
 
-    private static void AssertHeaders(
-        HttpRequestMessage request,
-        string expectedAuthorizationToken,
-        string? expectedPlatformAccessToken = null
-    )
+    // The platform proxy adds the app's platform access token, so the libraries send none.
+    private static void AssertHeaders(HttpRequestMessage request, string expectedAuthorizationToken)
     {
         Assert.Equal($"Bearer {expectedAuthorizationToken}", request.Headers.GetValues("Authorization").Single());
-
-        if (expectedPlatformAccessToken is not null)
-        {
-            Assert.Equal(expectedPlatformAccessToken, request.Headers.GetValues("PlatformAccessToken").Single());
-        }
+        Assert.False(request.Headers.Contains("PlatformAccessToken"));
     }
 
     private static MockedHttpClient CreateMockedHttpClient(Action<HttpRequestMessage>? sendCallback = null)

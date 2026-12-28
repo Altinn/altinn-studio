@@ -4,6 +4,7 @@ using Altinn.App.Clients.Fiks.FiksArkiv.Models;
 using Altinn.App.Clients.Fiks.FiksIO;
 using Altinn.App.Clients.Fiks.FiksIO.Models;
 using Altinn.App.Core.Internal.AltinnCdn;
+using Microsoft.Extensions.Options;
 using Moq;
 
 namespace Altinn.App.Clients.Fiks.Tests.Extensions;
@@ -25,6 +26,20 @@ public class ServiceCollectionExtensionsTests
         Assert.NotNull(fiksIOSettings);
         Assert.IsType<FiksIOClient>(fiksIOClient);
         Assert.Equal(TestHelpers.DefaultFiksIOSettings, fiksIOSettings);
+    }
+
+    [Theory]
+    [InlineData("http://custom-api.fiks.test:443")]
+    [InlineData("https://custom-api.fiks.test:8443")]
+    [InlineData("custom-api.fiks.test")]
+    public async Task AddFiksIOClient_RejectsApiHostsWithoutHttpsOnPort443(string apiHost)
+    {
+        await using var fixture = TestFixture.Create(services =>
+            services.AddFiksIOClient().WithFiksIOConfig(settings => settings.ApiHost = apiHost)
+        );
+
+        var error = Assert.Throws<OptionsValidationException>(() => fixture.FiksIOSettings);
+        Assert.Contains("ApiHost", error.Message);
     }
 
     [Theory]
@@ -107,7 +122,6 @@ public class ServiceCollectionExtensionsTests
         var fiksArkivServiceTask = fixture.FiksArkivServiceTask;
         var fiksArkivConfigValidationService = fixture.FiksArkivConfigValidationService;
         var fiksArkivConfigResolver = fixture.FiksArkivConfigResolver;
-        var fiksArkivInstanceClient = fixture.FiksArkivInstanceClient;
         var fiksArkivPayloadGenerator = fixture.FiksArkivPayloadGenerator;
 
         // Assert
@@ -120,7 +134,6 @@ public class ServiceCollectionExtensionsTests
         Assert.NotNull(fiksArkivServiceTask);
         Assert.NotNull(fiksArkivConfigValidationService);
         Assert.NotNull(fiksArkivConfigResolver);
-        Assert.NotNull(fiksArkivInstanceClient);
         Assert.NotNull(fiksArkivPayloadGenerator);
         // No message handler is registered by default — the hook is optional.
         Assert.Null(fixture.FiksArkivMessageHandler);
@@ -132,7 +145,6 @@ public class ServiceCollectionExtensionsTests
         Assert.IsType<FiksArkivServiceTask>(fiksArkivServiceTask);
         Assert.IsType<FiksArkivConfigValidationService>(fiksArkivConfigValidationService);
         Assert.IsType<FiksArkivConfigResolver>(fiksArkivConfigResolver);
-        Assert.IsType<FiksArkivInstanceClient>(fiksArkivInstanceClient);
         Assert.IsType<FiksArkivDefaultPayloadGenerator>(fiksArkivPayloadGenerator);
     }
 

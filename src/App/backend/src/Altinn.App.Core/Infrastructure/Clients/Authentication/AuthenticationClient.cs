@@ -1,6 +1,5 @@
 using System.Net.Http.Headers;
 using Altinn.App.Core.Configuration;
-using Altinn.App.Core.Constants;
 using Altinn.App.Core.Extensions;
 using Altinn.App.Core.Features.Auth;
 using Altinn.App.Core.Internal.Auth;
@@ -26,15 +25,14 @@ internal sealed class AuthenticationClient : IAuthenticationClient
     /// <param name="httpClient">A HttpClient provided by the HttpClientFactory.</param>
     /// <param name="authenticationContext">The authentication context.</param>
     public AuthenticationClient(
-        IOptions<PlatformSettings> platformSettings,
+        IOptionsMonitor<PlatformSettings> platformSettings,
         ILogger<AuthenticationClient> logger,
         HttpClient httpClient,
         IAuthenticationContext authenticationContext
     )
     {
         _logger = logger;
-        httpClient.BaseAddress = new Uri(platformSettings.Value.ApiAuthenticationEndpoint);
-        httpClient.DefaultRequestHeaders.Add(General.SubscriptionKeyHeaderName, platformSettings.Value.SubscriptionKey);
+        httpClient.BaseAddress = new Uri(platformSettings.CurrentValue.ApiAuthenticationEndpoint);
         httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         _client = httpClient;
         _authenticationContext = authenticationContext;
@@ -58,7 +56,10 @@ internal sealed class AuthenticationClient : IAuthenticationClient
             return refreshedToken;
         }
 
-        _logger.LogError($"Refreshing JwtToken failed with status code {response.StatusCode}");
+        _logger.LogError(
+            "Refreshing the token failed with status code {http.response.status_code}",
+            (int)response.StatusCode
+        );
         return string.Empty;
     }
 }

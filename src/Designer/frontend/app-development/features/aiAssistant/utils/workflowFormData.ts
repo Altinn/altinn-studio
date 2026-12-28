@@ -1,0 +1,30 @@
+import type { UserAttachment } from '@designer/assistant';
+
+type WorkflowStart = {
+  goal: string;
+  allowAppChanges: boolean;
+  attachments?: UserAttachment[];
+};
+
+export function createWorkflowFormData({
+  goal,
+  allowAppChanges,
+  attachments = [],
+}: WorkflowStart): FormData {
+  const formData = new FormData();
+  formData.append('goal', goal);
+  formData.append('allowAppChanges', String(allowAppChanges));
+  attachments.forEach((attachment) =>
+    formData.append('attachments', toBlob(attachment), attachment.name),
+  );
+  return formData;
+}
+
+// The composer keeps each attached file as a base64 data URL.
+function toBlob({ dataBase64 = '', mimeType }: UserAttachment): Blob {
+  const base64 = dataBase64.includes(',') ? dataBase64.split(',')[1] : dataBase64;
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
+  return new Blob([bytes], { type: mimeType });
+}

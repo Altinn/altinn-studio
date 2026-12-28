@@ -10,13 +10,13 @@ import (
 	containerruntime "altinn.studio/devenv/pkg/container"
 	appsvc "altinn.studio/studioctl/internal/cmd/app"
 	"altinn.studio/studioctl/internal/config"
+	"altinn.studio/studioctl/internal/containerclient"
 	repocontext "altinn.studio/studioctl/internal/context"
 	"altinn.studio/studioctl/internal/osutil"
 	"altinn.studio/studioctl/internal/studioctlserver"
 	"altinn.studio/studioctl/internal/ui"
 )
 
-type containerClientFactory func(context.Context) (containerruntime.ContainerClient, error)
 type stopProcessFunc func(context.Context, int) error
 
 var (
@@ -29,7 +29,7 @@ type StopCommand struct {
 	out             *ui.Output
 	server          studioctlServerAccess
 	service         *appsvc.Service
-	containerClient containerClientFactory
+	containerClient containerclient.Connect
 	stopProcess     stopProcessFunc
 }
 
@@ -56,16 +56,21 @@ type appStopOutput struct {
 }
 
 // NewStopCommand creates a new top-level stop alias command.
-func NewStopCommand(cfg *config.Config, out *ui.Output) *StopCommand {
-	return newStopCommand(cfg, out, appsvc.NewService(cfg))
+func NewStopCommand(cfg *config.Config, out *ui.Output, containerClient containerclient.Connect) *StopCommand {
+	return newStopCommand(cfg, out, appsvc.NewService(cfg), containerClient)
 }
 
-func newStopCommand(cfg *config.Config, out *ui.Output, service *appsvc.Service) *StopCommand {
+func newStopCommand(
+	cfg *config.Config,
+	out *ui.Output,
+	service *appsvc.Service,
+	containerClient containerclient.Connect,
+) *StopCommand {
 	return &StopCommand{
 		out:             out,
 		server:          newStudioctlServerAccess(cfg),
 		service:         service,
-		containerClient: containerruntime.Detect,
+		containerClient: containerClient,
 		stopProcess: func(ctx context.Context, pid int) error {
 			return osutil.StopProcess(ctx, pid, dotnetShutdownTimeout)
 		},
@@ -168,19 +173,10 @@ func (c *StopCommand) stopApps(ctx context.Context, appID string, flags appStopF
 		return appStopOutput{Stopped: nil, Running: true, JSONOutput: flags.jsonOutput}.Print(c.out)
 	}
 
-	var containerClient containerruntime.ContainerClient
-	defer func() {
-		if containerClient != nil {
-			if err := containerClient.Close(); err != nil {
-				c.out.Verbosef("failed to close container client: %v", err)
-			}
-		}
-	}()
-
 	var stopped []stoppedAppOutput
 	var stopErrors []error
 	for _, app := range apps {
-		output, err := c.stopApp(ctx, app, &containerClient)
+		output, err := c.stopApp(ctx, app)
 		if err != nil {
 			stopErrors = append(stopErrors, fmt.Errorf("%s: %w", app.AppID, err))
 			continue
@@ -195,11 +191,7 @@ func (c *StopCommand) stopApps(ctx context.Context, appID string, flags appStopF
 	return errors.Join(stopErrors...)
 }
 
-func (c *StopCommand) stopApp(
-	ctx context.Context,
-	app studioctlserver.DiscoveredApp,
-	containerClient *containerruntime.ContainerClient,
-) (stoppedAppOutput, error) {
+func (c *StopCommand) stopApp(ctx context.Context, app studioctlserver.DiscoveredApp) (stoppedAppOutput, error) {
 	output := stoppedAppOutput{
 		AppID:       app.AppID,
 		Mode:        appMode(app),
@@ -231,10 +223,10 @@ func (c *StopCommand) stopApp(
 		}
 		output.ProcessID = pid
 	case runModeContainer:
-		if err := c.ensureContainerRuntime(ctx, containerClient); err != nil {
-			return stoppedAppOutput{}, err
+		client, err := c.containerClient(ctx)
+		if err != nil {
+			return stoppedAppOutput{}, fmt.Errorf("connect to container runtime: %w", err)
 		}
-		client := *containerClient
 		nameOrID := app.ContainerID
 		if nameOrID == "" {
 			nameOrID = app.Name
@@ -255,26 +247,6 @@ func (c *StopCommand) stopApp(
 	}
 
 	return output, nil
-}
-
-func (c *StopCommand) ensureContainerRuntime(
-	ctx context.Context,
-	containerClient *containerruntime.ContainerClient,
-) error {
-	if *containerClient != nil {
-		return nil
-	}
-
-	containerClientFactory := c.containerClient
-	if containerClientFactory == nil {
-		containerClientFactory = containerruntime.Detect
-	}
-	client, err := containerClientFactory(ctx)
-	if err != nil {
-		return fmt.Errorf("connect to container runtime: %w", err)
-	}
-	*containerClient = client
-	return nil
 }
 
 func (c *StopCommand) unregisterBestEffort(ctx context.Context, app studioctlserver.DiscoveredApp) {

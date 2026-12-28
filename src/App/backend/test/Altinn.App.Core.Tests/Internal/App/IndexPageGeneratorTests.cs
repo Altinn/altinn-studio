@@ -50,7 +50,7 @@ public sealed class IndexPageGeneratorTests : IDisposable
             ApplicationMetadata = new ApplicationMetadata("ttd/app"),
             Ui = new UiConfiguration { Folders = [] },
             AvailableLanguages = [],
-            PlatformFrontendSettings = new PlatformFrontendSettings(),
+            PlatformFrontendSettings = TestRuntimeConfiguration.PlatformFrontendSettings(),
         };
 
         var html = await generator.Generate("ttd", "app", globalState);
@@ -62,6 +62,39 @@ public sealed class IndexPageGeneratorTests : IDisposable
         Assert.True(html.IndexOf("a.css", StringComparison.Ordinal) < html.IndexOf("b.css", StringComparison.Ordinal));
         Assert.Contains("<script src=\"/ttd/app/custom-js/x.js\"></script>", html);
         Assert.False(generator.HasLegacyIndexCshtml);
+    }
+
+    [Theory]
+    [InlineData(true, "\"development\":true")]
+    [InlineData(false, "\"development\":false")]
+    [InlineData(null, null)]
+    public async Task The_development_setting_reaches_the_frontend_only_when_set(
+        bool? development,
+        string? expectedJson
+    )
+    {
+        var generator = CreateGenerator();
+        var globalState = new BootstrapGlobalResponse
+        {
+            ApplicationMetadata = new ApplicationMetadata("ttd/app"),
+            Ui = new UiConfiguration { Folders = [] },
+            AvailableLanguages = [],
+            PlatformFrontendSettings = TestRuntimeConfiguration.Fill(
+                new PlatformFrontendSettings { Development = development }
+            ),
+        };
+
+        var html = await generator.Generate("ttd", "app", globalState);
+
+        if (expectedJson is null)
+        {
+            // The frontend then decides from the host name.
+            Assert.DoesNotContain("\"development\"", html);
+        }
+        else
+        {
+            Assert.Contains(expectedJson, html);
+        }
     }
 
     [Fact]

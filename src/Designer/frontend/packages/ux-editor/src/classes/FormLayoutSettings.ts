@@ -15,20 +15,6 @@ export class FormLayoutSettings {
     return this.layoutSettings;
   }
 
-  public getLayoutsOrder(): string[] {
-    return this.layoutSettings.pages.order;
-  }
-
-  public isLayoutInOrder(layoutName: string): boolean {
-    return this.layoutSettings.pages.order.includes(layoutName);
-  }
-
-  public deleteLayoutFromOrder(layoutName: string): FormLayoutSettings {
-    const indexOfLayout = this.layoutSettings.pages.order.indexOf(layoutName);
-    this.layoutSettings.pages.order.splice(indexOfLayout, 1);
-    return this;
-  }
-
   public setPdfLayoutName(layoutName: string): FormLayoutSettings {
     this.layoutSettings.pages.pdfLayoutName = layoutName;
     return this;
@@ -44,33 +30,26 @@ export class FormLayoutSettings {
   }
 
   public addPageToOrder(layoutName: string): void {
-    if (this.layoutSettings.pages.groups) {
-      this.layoutSettings.pages.groups[0].order.push(layoutName);
-    } else {
+    const { groups } = this.layoutSettings.pages;
+    if (!groups) {
       this.layoutSettings.pages.order.push(layoutName);
+    } else if (groups.length === 0) {
+      groups.push({ order: [layoutName] });
+    } else {
+      groups[0].order.push(layoutName);
     }
   }
 
   public deletePageFromOrder(layoutName: string): void {
     if (this.layoutSettings.pages.groups) {
-      this.layoutSettings.pages.groups = this.layoutSettings.pages.groups.map((group) => ({
-        ...group,
-        order: group.order.filter((page) => page !== layoutName),
-      }));
+      // A group without pages goes, as when a page is deleted from the editor.
+      this.layoutSettings.pages.groups = this.layoutSettings.pages.groups
+        .map((group) => ({ ...group, order: group.order.filter((page) => page !== layoutName) }))
+        .filter((group) => group.order.length > 0);
     } else {
-      const indexOfLayout = this.layoutSettings.pages.order.indexOf(layoutName);
-      this.layoutSettings.pages.order.splice(indexOfLayout, 1);
+      this.layoutSettings.pages.order = this.layoutSettings.pages.order.filter(
+        (page) => page !== layoutName,
+      );
     }
-  }
-
-  public deleteLayoutByName(layoutName: string): FormLayoutSettings {
-    if (this.isLayoutInOrder(layoutName)) {
-      this.deleteLayoutFromOrder(layoutName);
-    }
-
-    if (this.getPdfLayoutName() === layoutName) {
-      this.deletePdfLayoutName();
-    }
-    return this;
   }
 }

@@ -261,69 +261,6 @@ public class GiteaClient(
     }
 
     /// <inheritdoc/>
-    public async Task<ListviewServiceResource> MapServiceResourceToListViewResource(
-        string org,
-        string repo,
-        ServiceResource serviceResource,
-        CancellationToken cancellationToken
-    )
-    {
-        ListviewServiceResource listviewResource = new()
-        {
-            Identifier = serviceResource.Identifier,
-            Title = serviceResource.Title,
-        };
-
-        string resourceFolder = ResourceAdminHelper.GetResourceFileStructureName(serviceResource.Identifier);
-
-        HttpResponseMessage fileResponse = await httpClient.GetAsync(
-            $"repos/{org}/{repo}/commits?path={resourceFolder}&stat=false&verification=false&files=false",
-            cancellationToken
-        );
-
-        if (fileResponse.StatusCode == HttpStatusCode.OK)
-        {
-            List<GiteaCommit> commitResponse = null;
-
-            try
-            {
-                commitResponse = await fileResponse.Content.ReadAsAsync<List<GiteaCommit>>(cancellationToken);
-            }
-            catch (JsonException)
-            {
-                // Not pushed to git
-            }
-            catch (Exception)
-            {
-                // Not pushed to git
-            }
-
-            if (commitResponse is not null)
-            {
-                string commitUserName = commitResponse.LastOrDefault().Commit?.Author?.Name;
-                string userFullName = await GetCachedUserFullName(commitUserName);
-                listviewResource.CreatedBy = userFullName;
-                listviewResource.LastChanged = DateTime.Parse(commitResponse.FirstOrDefault().Created);
-            }
-        }
-        else
-        {
-            string developer = AuthenticationHelper.GetDeveloperUserName(httpContextAccessor.HttpContext);
-            logger.LogError(
-                "User {Developer}, method {MethodName} failed with statuscode {StatusCode} for {Org}/{Repo} and resource folder {ResourceFolder}",
-                developer,
-                nameof(MapServiceResourceToListViewResource),
-                fileResponse.StatusCode,
-                org,
-                repo,
-                resourceFolder
-            );
-        }
-
-        return listviewResource;
-    }
-
-    /// <inheritdoc/>
     public async Task<SearchResults> SearchRepo(SearchOptions searchOption)
     {
         string giteaSearchUriString = BuildSearchQuery(searchOption);
@@ -425,6 +362,11 @@ public class GiteaClient(
             giteaSearchUriString += $"&page={searchOption.Page}";
         }
 
+        if (!searchOption.IncludeArchived)
+        {
+            giteaSearchUriString += "&archived=false";
+        }
+
         return giteaSearchUriString;
     }
 
@@ -495,21 +437,14 @@ public class GiteaClient(
         Guard.AssertValidAppRepoName(repository);
         Guard.AssertValidRepoBranchName(branch);
 
-        HttpResponseMessage response = await httpClient.GetAsync($"repos/{org}/{repository}/branches/{branch}");
-        if (response.StatusCode == HttpStatusCode.OK)
+        using HttpResponseMessage response = await httpClient.GetAsync($"repos/{org}/{repository}/branches/{branch}");
+        if (response.StatusCode == HttpStatusCode.NotFound)
         {
-            return await response.Content.ReadAsAsync<Branch>();
+            return null;
         }
 
-        string developer = AuthenticationHelper.GetDeveloperUserName(httpContextAccessor.HttpContext);
-        logger.LogError(
-            "User {Developer}, method {MethodName} failed with statuscode {StatusCode}",
-            developer,
-            nameof(GetBranch),
-            response.StatusCode
-        );
-
-        return null;
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadAsAsync<Branch>();
     }
 
     /// <inheritdoc />
@@ -598,6 +533,92 @@ public class GiteaClient(
         }
 
         return null;
+    }
+
+    /// <inheritdoc />
+    public async Task<string> UpdateFileAsync(
+        string org,
+        string app,
+        string filePath,
+        string content,
+        string sha,
+        string branch,
+        string message,
+        CancellationToken cancellationToken = default
+    )
+    {
+        UpdateFileRequest body = new(Convert.ToBase64String(Encoding.UTF8.GetBytes(content)), sha, branch, message);
+        using HttpResponseMessage response = await httpClient.PutAsJsonAsync(
+            $"repos/{org}/{app}/contents/{filePath}",
+            body,
+            s_jsonOptions,
+            cancellationToken
+        );
+
+        if (response.IsSuccessStatusCode)
+        {
+            UpdateFileResponse fileResponse = await response.Content.ReadFromJsonAsync<UpdateFileResponse>(
+                s_jsonOptions,
+                cancellationToken
+            );
+            return fileResponse?.Commit?.Sha
+                ?? throw new GiteaClientException($"Gitea did not return a commit when updating {filePath}.");
+        }
+
+        string developer = AuthenticationHelper.GetDeveloperUserName(httpContextAccessor.HttpContext);
+        logger.LogError(
+            "User {Developer}, method {MethodName} failed with statuscode {StatusCode} for {FilePath} on branch {BranchName} in repo {Org}/{Repo}",
+            developer,
+            nameof(UpdateFileAsync),
+            response.StatusCode,
+            filePath,
+            branch,
+            org.WithoutLineBreaks(),
+            app.WithoutLineBreaks()
+        );
+
+        // Gitea answers 409 or 422 when the file or branch has changed since the given sha was read
+        if (response.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.UnprocessableEntity)
+        {
+            throw new Microsoft.Rest.TransientFaultHandling.HttpRequestWithStatusException(
+                $"{filePath} was changed on {branch} while it was being updated."
+            )
+            {
+                StatusCode = HttpStatusCode.Conflict,
+            };
+        }
+
+        throw new GiteaClientException($"Failed to update {filePath} in Gitea: {response.StatusCode}.");
+    }
+
+    private sealed record UpdateFileRequest(string Content, string Sha, string Branch, string Message);
+
+    private sealed record UpdateFileResponse(GiteaCommit Commit);
+
+    /// <inheritdoc/>
+    public async Task<Stream> GetArchiveAsync(
+        string org,
+        string repository,
+        string commit,
+        CancellationToken cancellationToken = default
+    )
+    {
+        string url = $"repos/{org}/{repository}/archive/{Uri.EscapeDataString(commit)}.tar.gz";
+        HttpResponseMessage response = await httpClient.GetAsync(
+            url,
+            HttpCompletionOption.ResponseHeadersRead,
+            cancellationToken
+        );
+        try
+        {
+            response.EnsureSuccessStatusCode();
+            return new ResponseStream(response, await response.Content.ReadAsStreamAsync(cancellationToken));
+        }
+        catch
+        {
+            response.Dispose();
+            throw;
+        }
     }
 
     /// <inheritdoc/>
@@ -873,7 +894,8 @@ public class GiteaClient(
         return false;
     }
 
-    private async Task<string> GetCachedUserFullName(string username)
+    /// <inheritdoc/>
+    public async Task<string> GetUserFullName(string username)
     {
         string cacheKey = $"giteauser_fullname:{username}";
         MemoryCacheEntryOptions cacheEntryOptions = new();

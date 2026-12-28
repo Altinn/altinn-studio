@@ -1,5 +1,5 @@
-import { ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
-import { ComponentBase } from '@app/layout-contract/generated/common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { ComponentBase } from '../../common.generated';
 
 export interface SummaryDisplayProperties {
   hideChangeButton?: boolean;
@@ -19,4 +19,4 @@ export type CompSummarySerialized = {
   dataModelBindings?: undefined;
 } & ComponentBase;
 
-// Source hash: e18d705005067cb5ab673f6f9ceff265b5ddd71acf58b6eedd3be0f075291bf4
+// Source hash: b2a08e2d5bfcd6a370155f0c1702ca01f87c353ddeedd21f3fb2d17e92d6f154

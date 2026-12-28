@@ -1,7 +1,8 @@
-import type { PropCategories } from '@app/form-component/layout-components/common/storybook';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
+import { withComponentGrid } from '../common/storybook';
 import { Text } from './Text';
+import type { PropCategories } from '../common/storybook';
 import type { TextProps } from './Text';
 
 export const TEXT_PROP_CATEGORIES = {
@@ -19,6 +20,7 @@ export const TEXT_PROP_CATEGORIES = {
 const meta = {
   title: 'LayoutComponents/Text',
   component: Text,
+  decorators: [withComponentGrid],
   excludeStories: ['TEXT_PROP_CATEGORIES'],
   parameters: {
     layout: 'padded',

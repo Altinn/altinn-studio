@@ -5,7 +5,7 @@
   "amqpHost": "io.fiks.ks.no",
   "amqpPort": 5671,
   "applicationName": "altinn-studio-app-ttd-unit-testing",
-  "prefetchCount": 0,
+  "prefetchCount": 1,
   "integrationId": "930d98f0-57de-4606-a9e8-4a4427249967",
   "integrationPassord": "test-integration-password",
   "integrationScope": "ks:fiks",

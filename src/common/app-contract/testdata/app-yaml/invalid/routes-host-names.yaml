@@ -1,0 +1,8 @@
+# expect: /spec/routes/hostNames 7:5-7:14 UnknownField name=hostNames known=paths
+# expect: /spec/routes/paths 7:5-8:22 MissingField name=paths
+apiVersion: altinn.studio/v1
+kind: App
+spec:
+  routes:
+    hostNames:
+      - example-owner

@@ -1,8 +1,4 @@
-import {
-  ComponentBase,
-  LabeledComponentProps,
-  TRBLabel,
-} from '@app/layout-contract/generated/common.generated';
+import { ComponentBase, LabeledComponentProps, TRBLabel } from '../../common.generated';
 
 export type CompButtonGroupSerialized = {
   type: 'ButtonGroup';
@@ -12,4 +8,4 @@ export type CompButtonGroupSerialized = {
 } & ComponentBase &
   LabeledComponentProps;
 
-// Source hash: c06286679c3f4d09844bb962e08b27c2fe9515903d308dd82765638b8e95d908
+// Source hash: 0fae3e649beceb89c371da473e7b6de4b26f3629422a4151661a3c094385dc2e

@@ -9,7 +9,7 @@ namespace Altinn.App.Api.Controllers;
 /// Represents the Text resources API giving access to texts in different languages.
 /// </summary>
 [Route("{org}/{app}/api/v1/texts/{language}")]
-public class TextsController : ControllerBase
+internal class TextsController : ControllerBase
 {
     private readonly IAppResources _appResources;
 

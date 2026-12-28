@@ -1,5 +1,4 @@
 #nullable disable
-using System.IO;
 using Altinn.Studio.Designer.Infrastructure.GitRepository;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Services.Interfaces;
@@ -27,16 +26,6 @@ public class AppVersionService : IAppVersionService
         return repository.GetAppLibVersion();
     }
 
-    public bool IsV9App(AltinnRepoEditingContext altinnRepoEditingContext)
-    {
-        try
-        {
-            SemanticVersion version = GetAppLibVersion(altinnRepoEditingContext);
-            return version != null && version.Major >= 9;
-        }
-        catch (FileNotFoundException)
-        {
-            return true;
-        }
-    }
+    public bool IsV9App(AltinnRepoEditingContext altinnRepoEditingContext) =>
+        GetAppLibVersion(altinnRepoEditingContext) is { Major: >= 9 };
 }

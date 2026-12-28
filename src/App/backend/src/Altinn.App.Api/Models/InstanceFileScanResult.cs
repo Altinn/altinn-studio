@@ -8,7 +8,7 @@ namespace Altinn.App.Api.Models;
 /// <summary>
 /// Light weight model representing an instance and it's file scan result status.
 /// </summary>
-public class InstanceFileScanResult
+internal class InstanceFileScanResult
 {
     private readonly InstanceIdentifier _instanceIdentifier;
     private readonly List<DataElementFileScanResult> _dataElements;

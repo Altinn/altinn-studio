@@ -1,11 +1,11 @@
-import { ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
 import {
   ComponentBase,
   GridRows,
   LabeledComponentProps,
   TRBLabel,
   TRBSummarizable,
-} from '@app/layout-contract/generated/common.generated';
+} from '../../common.generated';
 
 export type CompGridSerialized = {
   type: 'Grid';
@@ -17,4 +17,4 @@ export type CompGridSerialized = {
 } & ComponentBase &
   LabeledComponentProps;
 
-// Source hash: 7b215691ce9bcfb47ff34e575982f4277e098c8032774f70f6c7a5a799fb4d1f
+// Source hash: 5e0f40e89c68bbc83d044317bcb3e5620c730c63dc45aaa3662a1595b073058f

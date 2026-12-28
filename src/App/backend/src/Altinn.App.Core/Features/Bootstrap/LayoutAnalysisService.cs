@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Altinn.App.Core.Internal.App;
 
 namespace Altinn.App.Core.Features.Bootstrap;
 
@@ -41,7 +42,7 @@ internal sealed class LayoutAnalysisService
 
         if (layoutsJson is string jsonString)
         {
-            return JsonElement.Parse(jsonString);
+            return JsonElement.Parse(jsonString, AppFileJson.DocumentOptions);
         }
 
         // Fallback: serialize and re-parse

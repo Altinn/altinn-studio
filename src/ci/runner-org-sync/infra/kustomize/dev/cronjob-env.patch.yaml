@@ -14,5 +14,3 @@ spec:
                   value: "ttd"
                 - name: RUNNER_ORG_SYNC_KEYVAULT_NAME
                   value: "altinn-studio-dev-kv"
-                - name: OTEL_RESOURCE_ATTRIBUTES
-                  value: "service.namespace=studio-runners,deployment.environment=dev"

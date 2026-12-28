@@ -1,0 +1,8 @@
+# expect: /spec/routes/paths/1 8:9-8:14 DuplicateValue value=/api/
+apiVersion: altinn.studio/v1
+kind: App
+spec:
+  routes:
+    paths:
+      - /api/
+      - /api/

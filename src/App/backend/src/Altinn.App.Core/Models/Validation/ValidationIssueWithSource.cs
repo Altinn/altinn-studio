@@ -19,14 +19,13 @@ public class ValidationIssueWithSource
             Severity = issue.Severity,
             DataElementId = issue.DataElementId,
             Field = issue.Field,
+            ComponentId = issue.ComponentId,
+            RowIndexes = issue.RowIndexes,
             Code = issue.Code,
             Description = issue.Description,
             Source = source,
             NoIncrementalUpdates = noIncrementalUpdates,
             CustomTextKey = issue.CustomTextKey,
-#pragma warning disable CS0618 // Type or member is obsolete
-            CustomTextParams = issue.CustomTextParams,
-#pragma warning restore CS0618 // Type or member is obsolete
             CustomTextParameters = issue.CustomTextParameters,
         };
     }
@@ -57,6 +56,23 @@ public class ValidationIssueWithSource
     /// </summary>
     [JsonPropertyName("field")]
     public string? Field { get; set; }
+
+    /// <summary>
+    /// The id of the component the issue should be displayed beside in the frontend, without row indexes.
+    /// </summary>
+    /// <remarks>
+    /// When it is not set, the frontend shows the issue on the components bound to <see cref="Field"/>.
+    /// </remarks>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("componentId")]
+    public string? ComponentId { get; set; }
+
+    /// <summary>
+    /// The repeating group row indexes of the component in <see cref="ComponentId"/>, outermost group first.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("rowIndexes")]
+    public IReadOnlyList<int>? RowIndexes { get; set; }
 
     /// <summary>
     /// A system readable identification of the type of issue.
@@ -90,19 +106,6 @@ public class ValidationIssueWithSource
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonPropertyName("customTextKey")]
     public string? CustomTextKey { get; set; }
-
-    /// <summary>
-    /// <see cref="CustomTextKey"/> might include some parameters (typically the field value, or some derived value)
-    /// that should be included in error message.
-    /// </summary>
-    /// <example>
-    /// The localized text for the key might be "Date must be between {0} and {1}"
-    /// and the param will provide the dynamical range of allowable dates (eg the reporting period)
-    /// </example>
-    [Obsolete("Use customTextParameters instead")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    [JsonPropertyName("customTextParams")]
-    public List<string>? CustomTextParams { get; set; }
 
     /// <summary>
     /// <see cref="CustomTextKey"/> might include some parameters (typically the field value, or some derived value)

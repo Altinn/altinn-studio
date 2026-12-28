@@ -9,6 +9,14 @@
   margin-bottom: var(--ds-size-10);
 }
 
+.searchGroup {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--ds-size-3);
+}
+
 .search {
   width: 100%;
   max-width: var(--studio-search-max-width);

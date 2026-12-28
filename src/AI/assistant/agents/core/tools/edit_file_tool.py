@@ -1,8 +1,4 @@
-"""`edit_file` — replace a literal string in one file.
-
-When the exact text is not found, the tool tries once more and ignores
-whitespace around punctuation.
-"""
+"""`edit_file`: replace a literal string in one file."""
 
 from __future__ import annotations
 
@@ -14,8 +10,9 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from agents.core.tool import LoopContext, ToolResult, WriteTool
 
-from .utils.repo_files import PathError, is_read, mark_changed, resolve_repo_path
+from .utils.repo_files import PathError, file_key, is_read, mark_changed, resolve_repo_path
 from .utils.studio_json import describe_formatting, format_json_like_studio
+from .utils.text_parts import record_edit
 
 _STRUCTURAL_CHARS = frozenset("{}[](),:;")
 _QUOTE_CHARS = frozenset("\"'`")
@@ -64,7 +61,7 @@ class EditFileTool(WriteTool[EditFileArgs]):
         "  - `new_string equals old_string` — nothing to do.\n\n"
         "Each successful edit lands on disk immediately and the file is "
         "marked as changed — call `verify_changes` once your set of edits "
-        "is complete, then `commit_session_branch`."
+        "is complete, then `save_changes`."
     )
     input_schema = EditFileArgs
     is_concurrency_safe = False  # writes — must serialize
@@ -90,6 +87,7 @@ class EditFileTool(WriteTool[EditFileArgs]):
             return ToolResult(content=f"Write failed: {exc}", is_error=True)
 
         mark_changed(ctx, args.path)
+        record_edit(ctx, file_key(args.path), text, formatted_text)
         note = describe_formatting(
             is_reformatted=formatted_text != edit.new_text,
             matched_on_whitespace=edit.matched_on_whitespace,

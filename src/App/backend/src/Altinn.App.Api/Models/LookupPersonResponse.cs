@@ -5,7 +5,7 @@ namespace Altinn.App.Api.Models;
 /// <summary>
 /// Contains the result of a person search request.
 /// </summary>
-public class LookupPersonResponse
+internal class LookupPersonResponse
 {
     /// <summary>
     /// Creates a new instance of <see cref="LookupPersonResponse"/> from a person and sets the <see cref="Success"/> and <see cref="PersonDetails"/> properties accordingly.
@@ -33,7 +33,7 @@ public class LookupPersonResponse
 /// <summary>
 /// Contains details about a person
 /// </summary>
-public class PersonDetails
+internal class PersonDetails
 {
     /// <summary>
     /// The social security number

@@ -1,0 +1,7 @@
+﻿{
+  Exception: {
+    $type: FormatException,
+    Type: FormatException,
+    Message: JSON did not contain required data.
+  }
+}

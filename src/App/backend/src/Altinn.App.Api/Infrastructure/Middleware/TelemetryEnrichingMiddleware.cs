@@ -1,5 +1,6 @@
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Auth;
+using Altinn.Studio.Common.Telemetry;
 using Microsoft.AspNetCore.Http.Features;
 using Labels = Altinn.App.Core.Features.Telemetry.Labels;
 using Tag = System.Collections.Generic.KeyValuePair<string, object?>;
@@ -28,6 +29,13 @@ internal sealed class TelemetryEnrichingMiddleware
     /// <param name="context">The HTTP context.</param>
     public async Task InvokeAsync(HttpContext context)
     {
+        if (RequestTelemetry.IsProbe(context.Request))
+        {
+            // Probes are not traffic: the shared telemetry setup keeps them out of traces and request metrics.
+            await _next(context);
+            return;
+        }
+
         var activity = context.Features.Get<IHttpActivityFeature>()?.Activity;
 
         if (activity is not null)
@@ -49,22 +57,19 @@ internal sealed class TelemetryEnrichingMiddleware
                 }
 
                 var routeValues = context.Request.RouteValues;
-                if (
-                    routeValues.TryGetValue("instanceGuid", out var instanceGuidObj)
-                    && instanceGuidObj is Guid instanceGuid
-                )
+                if (TryGetGuid(routeValues, "instanceGuid", out var instanceGuid))
                 {
                     activity.SetInstanceId(instanceGuid);
                 }
 
-                if (routeValues.TryGetValue("dataGuid", out var dataGuidObj) && dataGuidObj is Guid dataGuid)
+                if (TryGetGuid(routeValues, "dataGuid", out var dataGuid))
                 {
                     activity.SetDataElementId(dataGuid);
                 }
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "An error occurred while enriching trace telemetry.");
+                _logger.LogWarning(ex, "An error occurred while enriching trace telemetry.");
             }
         }
 
@@ -80,16 +85,31 @@ internal sealed class TelemetryEnrichingMiddleware
                 tags.Add(new Tag(Labels.UserAuthenticationType, auth.GetType().Name));
                 tags.Add(new Tag(Labels.UserAuthenticationTokenIssuer, auth.TokenIssuer));
                 tags.Add(new Tag(Labels.UserAuthenticationTokenIsExchanged, auth.TokenIsExchanged));
-                if (auth.ClientId is not null)
-                    tags.Add(new Tag(Labels.UserAuthenticationTokenClientId, auth.ClientId));
+                // Not the token's client ID, which has a value for every integration: it stays on the span.
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "An error occurred while enriching metric telemetry.");
+                _logger.LogWarning(ex, "An error occurred while enriching metric telemetry.");
             }
         }
 
         await _next(context);
+    }
+
+    // Route values are strings until model binding converts them, which happens after this middleware.
+    private static bool TryGetGuid(RouteValueDictionary routeValues, string key, out Guid value)
+    {
+        switch (routeValues.TryGetValue(key, out var raw) ? raw : null)
+        {
+            case Guid guid:
+                value = guid;
+                return true;
+            case string text:
+                return Guid.TryParse(text, out value);
+            default:
+                value = default;
+                return false;
+        }
     }
 }
 

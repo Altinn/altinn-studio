@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 
-import { ErrorValidations } from '@app/form-component/app-components/ErrorValidations';
-import { SoftValidations } from '@app/form-component/app-components/SoftValidations';
+import { ErrorValidations } from '../ErrorValidations';
+import { SoftValidations } from '../SoftValidations';
 
 export type ValidationSeverity = 'error' | 'warning' | 'info' | 'success';
 
@@ -16,7 +16,7 @@ export interface ValidationMessageItem {
 export interface ValidationMessagesProps {
   /** Rendered as the wrapper div id  */
   id?: string;
-  /** Rendered as the `data-validation` attribute */
+  /** Rendered as the `data-validation` attribute. `visuallyHiddenValidations` in the app frontend depends on it to hide the message in repeating-group table cells. */
   dataValidation?: string;
   validations: ValidationMessageItem[];
 }

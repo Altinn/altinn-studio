@@ -93,28 +93,6 @@ public class AppCommandValidationTests
         Assert.Contains("workflow context", invalid.Message, StringComparison.OrdinalIgnoreCase);
     }
 
-    [Fact]
-    public void Validate_NullActor_Rejects()
-    {
-        var context = ValidContext with { Actor = null! };
-
-        var result = Command.Validate(ValidData, context);
-
-        var invalid = Assert.IsType<CommandValidationResult.Invalid>(result);
-        Assert.Contains("actor", invalid.Message, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
-    public void Validate_ActorWithoutIdentity_Rejects()
-    {
-        var context = ValidContext with { Actor = new Actor() };
-
-        var result = Command.Validate(ValidData, context);
-
-        var invalid = Assert.IsType<CommandValidationResult.Invalid>(result);
-        Assert.Contains("identity", invalid.Message, StringComparison.OrdinalIgnoreCase);
-    }
-
     [Theory]
     [InlineData(null, "test-app")]
     [InlineData("", "test-app")]

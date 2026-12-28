@@ -41,6 +41,8 @@ type MaskinportenClientStatus struct {
 	ClientId  string   `json:"clientId,omitempty"`
 	Authority string   `json:"authority,omitempty"`
 	KeyIds    []string `json:"keyIds,omitempty"`
+	// ActiveKeyExpiresAt is when the key the app signs with expires. The operator rotates it well before then.
+	ActiveKeyExpiresAt *metav1.Time `json:"activeKeyExpiresAt,omitempty"`
 	// PendingSecretRotationFingerprint identifies a rotated Maskinporten secret that still needs an app rollout.
 	PendingSecretRotationFingerprint string `json:"pendingSecretRotationFingerprint,omitempty"`
 	// PendingSecretRotationDetectedAt is when the pending rotated secret was observed.

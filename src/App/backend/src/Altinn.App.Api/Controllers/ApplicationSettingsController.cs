@@ -10,7 +10,7 @@ namespace Altinn.App.Api.Controllers;
 /// Controller that exposes application config
 /// </summary>
 [ApiController]
-public class ApplicationSettingsController : ControllerBase
+internal class ApplicationSettingsController : ControllerBase
 {
     private static readonly JsonSerializerOptions _jsonSerializerOptions = new()
     {

@@ -1,5 +1,5 @@
-import { ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
-import { ComponentBase } from '@app/layout-contract/generated/common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { ComponentBase } from '../../common.generated';
 
 export type CompHeadingSerialized = {
   type: 'Heading';
@@ -11,4 +11,4 @@ export type CompHeadingSerialized = {
   dataModelBindings?: undefined;
 } & ComponentBase;
 
-// Source hash: a028292cea83e4d5eae9499c30bf35299d44f643211ba85eb64cd96e1c329349
+// Source hash: 9cccdafbedc0b03cde272edd775c1d13d62718d436a0122f1877af7ed771c498

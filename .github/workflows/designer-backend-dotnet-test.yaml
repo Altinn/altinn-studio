@@ -5,6 +5,7 @@ on:
     types: [opened, reopened, synchronize, ready_for_review, converted_to_draft, closed]
     paths:
       - 'src/common/dotnet/**'
+      - 'src/common/app-contract/**'
       - 'src/cli/common/dotnet/**'
       - 'src/Designer/backend/**'
       - 'src/Designer/testdata/**'

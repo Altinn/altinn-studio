@@ -17,44 +17,6 @@ namespace Altinn.App.Core.Internal.Expressions;
 public static partial class ExpressionEvaluator
 {
     /// <summary>
-    /// Shortcut for evaluating a boolean expression on a given property on a <see cref="Models.Layout.Components.Base.BaseComponent" />
-    /// </summary>
-    [Obsolete("Use ComponentContext.IsHidden or ComponentContext.EvaluateExpression instead")]
-    public static async Task<bool> EvaluateBooleanExpression(
-        LayoutEvaluatorState state,
-        ComponentContext context,
-        string property,
-        bool defaultReturn
-    )
-    {
-        try
-        {
-            ArgumentNullException.ThrowIfNull(context.Component);
-            if (property is "hidden")
-            {
-                return await context.IsHidden(evaluateRemoveWhenHidden: false);
-            }
-            var expr = property switch
-            {
-                "required" => context.Component.Required,
-                "removeWhenHidden" => context.Component.RemoveWhenHidden,
-                _ => throw new ExpressionEvaluatorTypeErrorException($"unknown boolean expression property {property}"),
-            };
-
-            var result = await EvaluateExpression_internal(state, expr, context);
-
-            return result.ToBoolLoose() ?? defaultReturn;
-        }
-        catch (Exception e)
-        {
-            throw new ExpressionEvaluatorTypeErrorException(
-                $"Error while evaluating \"{property}\" on \"{context.Component?.PageId}.{context.Component?.Id}\"",
-                e
-            );
-        }
-    }
-
-    /// <summary>
     /// Evaluate a <see cref="Expression" /> from a given <see cref="IInstanceDataAccessor" /> in a <see cref="ComponentContext" />
     /// </summary>
     public static async Task<ExpressionValue> EvaluateExpressionToExpressionValue(
@@ -914,17 +876,30 @@ public static partial class ExpressionEvaluator
     /// </summary>
     internal static double? ParseNumber(string s, bool throwException = true)
     {
-        if (NumberRegex().IsMatch(s) && double.TryParse(s, NumberStyles.Any, CultureInfo.InvariantCulture, out var d))
+        // Surrounding whitespace is ignored, as the frontend does. Anything else, such as a thousands separator,
+        // makes the string not a number.
+        var trimmed = s.Trim();
+        if (
+            NumberRegex().IsMatch(trimmed)
+            && double.TryParse(trimmed, NumberStyles.Float, CultureInfo.InvariantCulture, out var d)
+        )
         {
             return d;
         }
 
         if (throwException)
         {
-            throw new ExpressionEvaluatorTypeErrorException($"Expected number, got value \"{s}\"");
+            throw new ExpressionEvaluatorTypeErrorException($"Expected number, got value \"{s}\"{NumberHint(s)}");
         }
         return null;
     }
+
+    /// <summary>
+    /// The most common reason a string is not a number is a comma as the decimal separator. Say so, with the same
+    /// words as the frontend.
+    /// </summary>
+    internal static string NumberHint(string s) =>
+        s.Contains(',') ? " (a comma is not a decimal separator, use a period)" : "";
 
     private static bool LessThan(ExpressionValue[] args)
     {
@@ -1160,17 +1135,7 @@ public static partial class ExpressionEvaluator
         }
     }
 
-    private static decimal ToDecimal(double value)
-    {
-        if (!double.IsFinite(value))
-        {
-            throw new OverflowException($"{value} cannot be represented as a decimal");
-        }
-
-        Span<char> text = stackalloc char[32];
-        value.TryFormat(text, out int length, provider: CultureInfo.InvariantCulture);
-        return decimal.Parse(text[..length], NumberStyles.Float, CultureInfo.InvariantCulture);
-    }
+    private static decimal ToDecimal(double value) => ExpressionValue.DoubleToDecimal(value);
 
     [GeneratedRegex(@"^[-+]?[0-9]*\.?[0-9]+([eE][-+]?[0-9]+)?$")]
     private static partial Regex NumberRegex();

@@ -5,9 +5,9 @@ import {
   TRBFormComp,
   TRBLabel,
   TRBSummarizable,
-} from '@app/layout-contract/generated/common.generated';
-import { ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
-import { IDataModelBindingsSimple } from '@app/layout-contract/generated/serialized-common.generated';
+} from '../../common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { IDataModelBindingsSimple } from '../../serialized-common.generated';
 
 export type CompDatepickerSerialized = {
   type: 'Datepicker';
@@ -39,4 +39,4 @@ export type CompDatepickerSerialized = {
   FormComponentProps &
   LabeledComponentProps;
 
-// Source hash: 284792b8fca622c6b402da38867b528de7effe543fa2e420eb50a86553b6952e
+// Source hash: 3012b01e30dd602e3f08b6f567e8b391963986aa5b78aec21ba56957ffa519e3

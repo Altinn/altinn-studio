@@ -1,11 +1,12 @@
-import { CompCategory, ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
 import {
   ComponentBase,
   ISelectionComponent,
   ISummaryOverridesCommon,
   TRBLabel,
   TRBSummarizable,
-} from '@app/layout-contract/generated/common.generated';
+} from '../../common.generated';
+import { CompCategory } from '../../../types';
 
 export interface CompOptionExternal extends ComponentBase, ISelectionComponent {
   type: 'Option';
@@ -49,4 +50,4 @@ export type TypeConfig = {
   summaryOverridesWithRef: OptionSummaryOverridesWithRef;
 };
 
-// Source hash: de3b312f6b152cd76483fbc48efb747782cfe572d681508fc2f5e348fb8bcbd6
+// Source hash: 73960b75312b521c32665bcafe969b4356c3a606d68ce6554d834239e6941c1e

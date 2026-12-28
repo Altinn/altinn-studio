@@ -1,0 +1,12 @@
+# expect: /spec/environments/prod 7:5-7:9 UnknownEnvironment name=prod
+# expect: /spec/environments/prod 10:5-10:9 UnknownEnvironment name=prod
+apiVersion: altinn.studio/v1
+kind: App
+spec:
+  environments:
+    prod:
+      secrets:
+        all: true
+    prod:
+      secrets:
+        all: true

@@ -1,0 +1,4 @@
+# One replica without autoscaling, a long shutdown, and startup probe timings of its own.
+org: ttd
+app: fixed-replicas
+environments: [production]

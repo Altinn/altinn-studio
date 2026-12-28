@@ -1,4 +1,5 @@
-﻿using System.Net.Http;
+﻿using System.Net;
+using System.Net.Http;
 using System.Text;
 using System.Threading.Tasks;
 using Altinn.Studio.PolicyAdmin.Models;
@@ -68,5 +69,24 @@ public class UpdateApplicationPolicyTests
         }
 
         Assert.NotEmpty(responseBody);
+    }
+
+    [Fact]
+    public async Task Update_AppPolicy_WithoutAnAntiforgeryToken_IsRefused()
+    {
+        var targetRepository = TestDataHelper.GenerateTestRepoName();
+        await CopyRepositoryForTest("ttd", "apps-test", "testUser", targetRepository);
+        using HttpClient clientWithoutXsrf = CreateTestClientWithAuthHandler<TestAuthHandler>();
+        ResourcePolicy resourcePolicy = TestPolicyHelper.GenerateTestPolicy("ttd", targetRepository);
+
+        using HttpRequestMessage request = new(HttpMethod.Put, $"{_versionPrefix}/ttd/{targetRepository}/policy");
+        request.Content = new StringContent(
+            JsonConvert.SerializeObject(resourcePolicy),
+            Encoding.UTF8,
+            "application/json"
+        );
+        using HttpResponseMessage response = await clientWithoutXsrf.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
 }

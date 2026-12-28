@@ -6,7 +6,7 @@ namespace Altinn.App.Api.Models;
 /// <summary>
 /// Represents the response from the set tags API endpoint providing a list of tags and current validation issues.
 /// </summary>
-public sealed class SetTagsResponse
+internal sealed class SetTagsResponse
 {
     /// <summary>
     /// A list of tags represented as string values.

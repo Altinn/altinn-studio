@@ -1,0 +1,17 @@
+# The startup values every app on runtime version 9 gets (src/common/app-contract), which the app chart reads with
+# envFrom. They have a ConfigMap of their own because only apps on that runtime version read it: in
+# apps-runtime-common-config-env, which v8 apps read, OTEL_* would make v8 apps export too.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: runtime-version-9-startup-values
+  namespace: default
+data:
+  ASPNETCORE_ENVIRONMENT: Staging
+  ASPNETCORE_HTTP_PORTS: ""
+  Kestrel__EndPoints__Http__Url: http://*:5005
+  ALTINN_RUNTIME_DIRECTORY: /mnt/altinn-runtime
+  ALTINN_KEYS_DIRECTORY: /mnt/keys
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-router.runtime-obs.svc.cluster.local:4317
+  OTEL_EXPORTER_OTLP_PROTOCOL: grpc
+  OTEL_METRIC_EXPORT_INTERVAL: "15000"

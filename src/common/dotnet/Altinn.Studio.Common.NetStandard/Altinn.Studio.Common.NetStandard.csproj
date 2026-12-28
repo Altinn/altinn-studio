@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Compiles the domain model as the App backend's analyzers would, so that it stays within what they can compile.
+    Altinn.Studio.Common.NetStandard.Tests runs the tests on it.
+  -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <LangVersion>12</LangVersion>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <IsPackable>false</IsPackable>
+    <NuGetAudit>true</NuGetAudit>
+    <NuGetAuditMode>all</NuGetAuditMode>
+    <AltinnStudioCommonDomain>true</AltinnStudioCommonDomain>
+  </PropertyGroup>
+
+  <Import Project="../Altinn.Studio.Common.Sources.props" />
+
+  <!--
+    No central package management reaches this directory, so the versions are pinned here.
+    Nullable.Extended.Analyzer is what refuses the ! operator in the App backend.
+  -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="Altinn.Studio.Common.NetStandard.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Nullable.Extended.Analyzer" Version="1.15.6581" PrivateAssets="all" />
+    <PackageReference Include="System.Memory" Version="4.6.3" />
+  </ItemGroup>
+</Project>

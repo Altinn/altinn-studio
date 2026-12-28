@@ -1,8 +1,9 @@
-import { Button } from '@app/form-component/app-components';
-import type { PropCategories } from '@app/form-component/layout-components/common/storybook';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
+import { Button } from '../../app-components';
+import { withComponentGrid } from '../common/storybook';
 import { ButtonGroupLayout } from './ButtonGroupLayout';
+import type { PropCategories } from '../common/storybook';
 import type { ButtonGroupLayoutProps } from './ButtonGroupLayout';
 
 export const BUTTON_GROUP_PROP_CATEGORIES = {
@@ -24,6 +25,7 @@ export const BUTTON_GROUP_PROP_CATEGORIES = {
 const meta = {
   title: 'LayoutComponents/ButtonGroup',
   component: ButtonGroupLayout,
+  decorators: [withComponentGrid],
   excludeStories: ['BUTTON_GROUP_PROP_CATEGORIES'],
   parameters: {
     layout: 'padded',

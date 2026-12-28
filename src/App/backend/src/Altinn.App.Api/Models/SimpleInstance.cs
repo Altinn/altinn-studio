@@ -3,7 +3,7 @@ namespace Altinn.App.Api.Models;
 /// <summary>
 /// A simplified instance model used for presentation of key instance information.
 /// </summary>
-public class SimpleInstance
+internal class SimpleInstance
 {
     /// <summary>
     /// The instance identifier formatted as {instanceOwner.partyId}/{instanceGuid}.

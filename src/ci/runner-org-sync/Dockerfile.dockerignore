@@ -1,0 +1,9 @@
+# Build context: src/
+# Send only the shared Go module and runner-org-sync's.
+**
+!common/go/**
+common/go/bin
+!ci/runner-org-sync/go.mod
+!ci/runner-org-sync/go.sum
+!ci/runner-org-sync/cmd/**
+!ci/runner-org-sync/internal/**

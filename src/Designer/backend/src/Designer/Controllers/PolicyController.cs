@@ -14,6 +14,7 @@ using PolicyAdmin.Models;
 namespace Altinn.Studio.Designer.Controllers;
 
 [ApiController]
+[AutoValidateAntiforgeryToken]
 [Route("/designer/api/{org}/{app:regex(^(?!datamodels$)[[a-z]][[a-z0-9-]]{{1,28}}[[a-z0-9]]$)}/policy")]
 public class PolicyController : ControllerBase
 {
@@ -171,15 +172,6 @@ public class PolicyController : ControllerBase
     {
         List<SubjectOption> subjectOptions = await _policyOptions.GetSubjectOptions(cancellationToken);
         return Ok(subjectOptions);
-    }
-
-    [HttpGet]
-    [Route("actionoptions")]
-    public async Task<ActionResult> GetActionOptions(string org, string app, CancellationToken cancellationToken)
-    {
-        List<ActionOption> actionOptions = await _policyOptions.GetActionOptions(cancellationToken);
-
-        return Ok(actionOptions);
     }
 
     [HttpGet]

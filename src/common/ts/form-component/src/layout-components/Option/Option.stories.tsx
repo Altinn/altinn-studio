@@ -1,7 +1,8 @@
-import type { PropCategories } from '@app/form-component/layout-components/common/storybook';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
+import { withComponentGrid } from '../common/storybook';
 import { Option } from './Option';
+import type { PropCategories } from '../common/storybook';
 import type { OptionProps } from './Option';
 
 export const OPTION_PROP_CATEGORIES = {
@@ -22,6 +23,7 @@ export const OPTION_PROP_CATEGORIES = {
 const meta = {
   title: 'LayoutComponents/Option',
   component: Option,
+  decorators: [withComponentGrid],
   excludeStories: ['OPTION_PROP_CATEGORIES'],
   parameters: {
     layout: 'padded',

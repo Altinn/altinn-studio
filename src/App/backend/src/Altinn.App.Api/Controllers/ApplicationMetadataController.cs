@@ -11,7 +11,7 @@ namespace Altinn.App.Api.Controllers;
 /// </summary>
 [AllowAnonymous]
 [ApiController]
-public class ApplicationMetadataController : ControllerBase
+internal class ApplicationMetadataController : ControllerBase
 {
     private readonly IAppMetadata _appMetadata;
     private readonly ILogger<ApplicationMetadataController> _logger;
@@ -119,7 +119,7 @@ public class ApplicationMetadataController : ControllerBase
         }
         catch (ApplicationConfigException ex)
         {
-            _logger.LogError(ex, "Failed to read process from file for appId: ${WantedApp}", wantedAppId);
+            _logger.LogError(ex, "Failed to read the app's process definition");
             return NotFound();
         }
     }

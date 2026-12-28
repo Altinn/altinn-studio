@@ -1,0 +1,6 @@
+# expect: /spec/identity/azure/clientId 6:12-6:14 MissingField name=clientId
+apiVersion: altinn.studio/v1
+kind: App
+spec:
+  identity:
+    azure: {}

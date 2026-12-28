@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Microsoft.Extensions.Logging;
 using WorkflowEngine.Models;
 
 namespace WorkflowEngine.Core;
@@ -10,7 +11,7 @@ namespace WorkflowEngine.Core;
 /// Each tracked workflow is associated with a <see cref="CancellationTokenSource"/>
 /// that can be triggered for explicit cancellation.
 /// </summary>
-internal sealed class InFlightTracker(TimeProvider timeProvider)
+internal sealed class InFlightTracker(TimeProvider timeProvider, ILogger<InFlightTracker> logger)
 {
     private readonly ConcurrentDictionary<Guid, (CancellationTokenSource Cts, Workflow Workflow)> _workflows = new();
 
@@ -35,14 +36,7 @@ internal sealed class InFlightTracker(TimeProvider timeProvider)
         // Stamp the in-memory workflow before firing the CTS so the handler sees it
         entry.Workflow.CancellationRequestedAt ??= timeProvider.GetUtcNow();
 
-        try
-        {
-            entry.Cts.Cancel();
-        }
-        catch (ObjectDisposedException)
-        {
-            // CTS was already disposed by the worker finishing — benign race
-        }
+        _ = Cancel(workflowId, entry.Cts);
 
         return true;
     }
@@ -56,6 +50,56 @@ internal sealed class InFlightTracker(TimeProvider timeProvider)
         foreach (var id in workflowIds)
         {
             TryCancel(id);
+        }
+    }
+
+    /// <summary>
+    /// Cancels the in-flight workflows whose lease the database no longer shows, so this host stops running a
+    /// workflow another worker may hold. Returns how many it canceled.
+    /// </summary>
+    /// <remarks>
+    /// A workflow counts only if it is still tracked under the same lease and is still <c>Processing</c> in memory.
+    /// The handler sets a new status in memory before the write-back that clears its own lease, so a workflow this
+    /// host has just finished is never taken for one it lost. A workflow tracked again under a new lease is left
+    /// alone too.
+    /// </remarks>
+    public int CancelLostLeases(IEnumerable<(Guid WorkflowId, Guid LeaseToken)> lost)
+    {
+        var canceled = 0;
+        foreach (var (workflowId, leaseToken) in lost)
+        {
+            if (!_workflows.TryGetValue(workflowId, out var entry))
+                continue;
+
+            var workflow = entry.Workflow;
+            if (workflow.LeaseToken != leaseToken || workflow.Status != PersistentItemStatus.Processing)
+                continue;
+
+            workflow.LeaseLost = true;
+            _ = Cancel(workflowId, entry.Cts);
+            canceled++;
+        }
+
+        return canceled;
+    }
+
+    /// <summary>
+    /// Requests the cancellation before it returns, but runs the token's callbacks on the thread pool. They belong to
+    /// the command, so one that blocks or throws must not hold up the heartbeats or the other workflows' cancellations.
+    /// </summary>
+    private async Task Cancel(Guid workflowId, CancellationTokenSource cts)
+    {
+        try
+        {
+            await cts.CancelAsync();
+        }
+        catch (ObjectDisposedException)
+        {
+            // CTS was already disposed by the worker finishing — benign race
+        }
+        catch (Exception ex)
+        {
+            logger.CancellationCallbackFailed(workflowId, ex);
         }
     }
 
@@ -98,4 +142,14 @@ internal sealed class InFlightTracker(TimeProvider timeProvider)
         workflow = null;
         return false;
     }
+}
+
+internal static partial class InFlightTrackerLogs
+{
+    [LoggerMessage(LogLevel.Warning, "Workflow {WorkflowId} was canceled, but a cancellation callback threw")]
+    internal static partial void CancellationCallbackFailed(
+        this ILogger<InFlightTracker> logger,
+        Guid workflowId,
+        Exception ex
+    );
 }

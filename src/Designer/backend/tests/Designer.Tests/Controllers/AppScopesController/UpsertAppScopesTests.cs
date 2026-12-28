@@ -170,6 +170,24 @@ public class UpsertAppScopesTests
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
 
+    [Fact]
+    public async Task UpsertAppScopes_WithAnInvalidAntiforgeryToken_IsRefused()
+    {
+        string app = TestDataHelper.GenerateTestRepoName();
+        using var request = new HttpRequestMessage(HttpMethod.Put, VersionPrefix(Org, app));
+        request.Headers.Add("X-XSRF-TOKEN", "invalid");
+        request.Content = new StringContent(
+            JsonSerializer.Serialize(CreatePayload([AccessibleForAllScope])),
+            Encoding.UTF8,
+            MediaTypeNames.Application.Json
+        );
+
+        using var response = await HttpClient.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.False(await DesignerDbFixture.DbContext.AppScopes.AnyAsync(x => x.App == app && x.Org == Org));
+    }
+
     private async Task<HttpResponseMessage> SendUpsertRequest(string org, string app, AppScopesUpsertRequest payload)
     {
         using var httpRequestMessage = new HttpRequestMessage(HttpMethod.Put, VersionPrefix(org, app));

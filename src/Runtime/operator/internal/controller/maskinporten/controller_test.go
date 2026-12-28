@@ -131,6 +131,15 @@ var _ = Describe("MaskinportenClient Controller", func() {
 			Expect(resource.Status.ClientId).To(Equal(secretState.ClientId))
 			Expect(secretState.Jwk.KeyID()).To(Equal(secretState.Jwks.Keys[0].KeyID()))
 			Expect(secretState.Jwk.KeyID()).To(Equal(resource.Status.KeyIds[0]))
+
+			By("reconciling again with nothing to do")
+			result, err := controllerReconciler.Reconcile(ctx, reconcile.Request{
+				NamespacedName: typeNamespacedName,
+			})
+			Expect(err).NotTo(HaveOccurred())
+			// Periodic resyncs are filtered out, so a quiet reconcile must requeue
+			// to keep checking for key rotation and changes in Maskinporten.
+			Expect(result.RequeueAfter).To(BeNumerically(">", 0))
 		})
 	})
 })

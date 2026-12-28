@@ -1,5 +1,5 @@
 .PHONY: help build test test-e2e test-verbose test-coverage test-race clean tidy fmt lint lint-fix lint-config check
-.PHONY: run run-monitoring stop diagnostics golangci-lint
+.PHONY: run run-monitoring stop diagnostics update-runtime-cluster golangci-lint
 .DEFAULT_GOAL := help
 
 CACHE_DIR := .cache
@@ -86,6 +86,9 @@ stop: ## Stop the standard variant of the container runtime fixture
 diagnostics: ## Collect diagnostics for an unhealthy runtime fixture
 	@./scripts/fixture-diagnostics.sh
 
+update-runtime-cluster: ## Take the platform packages' versions from their ring into runtime-cluster.json
+	@go run ./cmd/runtimecluster
+
 ##@ Dependencies
 
 LOCALBIN ?= $(shell pwd)/bin
@@ -93,7 +96,8 @@ $(LOCALBIN):
 	mkdir -p "$(LOCALBIN)"
 
 GOLANGCI_LINT = $(LOCALBIN)/golangci-lint
-GOLANGCI_LINT_VERSION ?= v2.11.2
+# renovate: datasource=go depName=github.com/golangci/golangci-lint/v2
+GOLANGCI_LINT_VERSION ?= v2.15.0
 
 .PHONY: golangci-lint
 golangci-lint: $(GOLANGCI_LINT) ## Download golangci-lint locally if necessary.

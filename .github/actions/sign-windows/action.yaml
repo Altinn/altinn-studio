@@ -1,0 +1,89 @@
+name: "Sign Windows files"
+description: >-
+  Authenticode-signs every executable, library and PowerShell script in a folder with Azure Artifact Signing, then
+  fails unless each has a valid, timestamped signature from the expected publisher. The calling job needs
+  id-token: write and an environment whose federated credential has the Certificate Profile Signer role.
+inputs:
+  folder:
+    description: "Folder with the files to sign, searched recursively. Every file in it must be an exe, dll or ps1."
+    required: true
+  azure-client-id:
+    description: "Client ID of the identity that holds the federated credential"
+    required: true
+  azure-tenant-id:
+    description: "Tenant ID of that identity"
+    required: true
+  endpoint:
+    description: "Artifact Signing account endpoint, such as https://neu.codesigning.azure.net/"
+    required: true
+  signing-account:
+    description: "Artifact Signing account name"
+    required: true
+  certificate-profile:
+    description: "Certificate profile name"
+    required: true
+  expected-subject:
+    description: "Subject the signing certificate must have"
+    required: false
+    default: "CN=Digitaliseringsdirektoratet, O=Digitaliseringsdirektoratet, L=Oslo, C=NO"
+runs:
+  using: "composite"
+  steps:
+    - name: Azure login
+      uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2.3.1
+      with:
+        client-id: ${{ inputs.azure-client-id }}
+        tenant-id: ${{ inputs.azure-tenant-id }}
+        allow-no-subscriptions: true
+
+    - name: Sign
+      uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+      with:
+        endpoint: ${{ inputs.endpoint }}
+        signing-account-name: ${{ inputs.signing-account }}
+        certificate-profile-name: ${{ inputs.certificate-profile }}
+        files-folder: ${{ inputs.folder }}
+        files-folder-filter: exe,dll,ps1
+        files-folder-recurse: true
+        file-digest: SHA256
+        # The certificates are valid for three days, so a signature only outlives them with a timestamp.
+        timestamp-rfc3161: http://timestamp.acs.microsoft.com
+        timestamp-digest: SHA256
+        exclude-environment-credential: true
+        exclude-workload-identity-credential: true
+        exclude-managed-identity-credential: true
+        exclude-shared-token-cache-credential: true
+        exclude-visual-studio-credential: true
+        exclude-visual-studio-code-credential: true
+        exclude-azure-cli-credential: false
+        exclude-azure-powershell-credential: true
+        exclude-azure-developer-cli-credential: true
+        exclude-interactive-browser-credential: true
+
+    - name: Verify signatures
+      shell: pwsh
+      env:
+        FOLDER: ${{ inputs.folder }}
+        EXPECTED_SUBJECT: ${{ inputs.expected-subject }}
+      run: |
+        $files = @(Get-ChildItem -LiteralPath $env:FOLDER -File -Recurse)
+        if ($files.Count -eq 0) {
+          Write-Error "No files to verify in $env:FOLDER"
+          exit 1
+        }
+        $failed = 0
+        foreach ($file in $files) {
+          $signature = Get-AuthenticodeSignature -LiteralPath $file.FullName
+          $relative = [System.IO.Path]::GetRelativePath($env:FOLDER, $file.FullName)
+          if ($signature.Status -ne 'Valid' -or
+              -not $signature.TimeStamperCertificate -or
+              $signature.SignerCertificate.Subject -ne $env:EXPECTED_SUBJECT) {
+            Write-Host "::error::${relative}: $($signature.Status), signer '$($signature.SignerCertificate.Subject)', timestamped: $([bool]$signature.TimeStamperCertificate)"
+            $failed++
+          }
+        }
+        if ($failed -gt 0) {
+          Write-Error "$failed of $($files.Count) files are not signed as expected"
+          exit 1
+        }
+        Write-Host "Verified $($files.Count) signed files from $env:EXPECTED_SUBJECT"

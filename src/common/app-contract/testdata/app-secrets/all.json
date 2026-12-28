@@ -1,0 +1,44 @@
+{
+  "app": "myapp",
+  "secrets": {
+    "all": true
+  },
+  "vault": [
+    {
+      "name": "myapp--ApiKey",
+      "value": "own-key"
+    },
+    {
+      "name": "otherapp--ApiKey",
+      "value": "other"
+    },
+    {
+      "name": "Shared-ApiKey",
+      "value": "shared-key"
+    },
+    {
+      "name": "Section--Key",
+      "value": "section-key"
+    }
+  ],
+  "file": {
+    "ApiKey": "own-key",
+    "myapp": {
+      "ApiKey": "own-key"
+    },
+    "otherapp": {
+      "ApiKey": "other"
+    },
+    "Shared-ApiKey": "shared-key",
+    "Section": {
+      "Key": "section-key"
+    }
+  },
+  "configuration": {
+    "ApiKey": "own-key",
+    "myapp:ApiKey": "own-key",
+    "otherapp:ApiKey": "other",
+    "Section:Key": "section-key",
+    "Shared-ApiKey": "shared-key"
+  }
+}

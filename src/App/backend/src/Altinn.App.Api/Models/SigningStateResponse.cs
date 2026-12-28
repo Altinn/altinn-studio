@@ -5,7 +5,7 @@ namespace Altinn.App.Api.Models;
 /// <summary>
 /// Contains the result of a get signees request.
 /// </summary>
-public class SigningStateResponse
+internal class SigningStateResponse
 {
     /// <summary>
     /// The signees for the current task.
@@ -16,7 +16,7 @@ public class SigningStateResponse
 /// <summary>
 /// Contains information about a signee and the current signing status.
 /// </summary>
-public class SigneeState
+internal class SigneeState
 {
     /// <summary>
     /// The name of the signee.
@@ -59,7 +59,7 @@ public class SigneeState
 /// Represents the state of a notification.
 /// </summary>
 [JsonConverter(typeof(JsonStringEnumConverter<NotificationStatus>))]
-public enum NotificationStatus
+internal enum NotificationStatus
 {
     /// <summary>
     /// Notification has not been configures and thus has not been sent.

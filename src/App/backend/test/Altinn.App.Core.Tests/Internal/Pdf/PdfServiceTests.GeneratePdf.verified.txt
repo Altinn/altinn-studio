@@ -1,0 +1,17 @@
+﻿{
+  Activities: [
+    {
+      Name: pdf.generate,
+      IdFormat: W3C,
+      Tags: [
+        {
+          altinn.instance.guid: Guid_1
+        },
+        {
+          altinn.process.task.id: Task_1
+        }
+      ],
+      HasParent: false
+    }
+  ]
+}

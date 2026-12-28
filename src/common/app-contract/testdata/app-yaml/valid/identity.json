@@ -1,0 +1,11 @@
+{
+  "apiVersion": "altinn.studio/v1",
+  "kind": "App",
+  "spec": {
+    "identity": {
+      "azure": {
+        "clientId": "0f8fad5b-d9cb-469f-a165-70867728950e"
+      }
+    }
+  }
+}

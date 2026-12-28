@@ -1,27 +1,29 @@
 using System.Net;
-using System.Text.Json.Nodes;
 using Altinn.App.Api.Models;
+using Altinn.App.Core.Internal.Process.Elements;
 using Altinn.Platform.Storage.Interface.Models;
-using Json.Patch;
-using Json.Pointer;
 using Xunit.Abstractions;
 
 namespace Altinn.App.Integration.Tests.WorkflowEngine;
 
 [Trait("Category", "Integration")]
 [Collection(WorkflowEngineTestCollection.Name)]
-public class WorkflowEngineSuccessTests(ITestOutputHelper output, AppFixtureClassFixture classFixture)
-    : IClassFixture<AppFixtureClassFixture>
+public class WorkflowEngineSuccessTests(ITestOutputHelper output)
 {
-    [Fact]
-    public async Task ProcessNext_ServiceTaskSuccess_AdvancesToEnd()
+    /// <summary>
+    /// Production leaves the data models out of the callback state, and other environments carry them by default.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ProcessNext_ServiceTaskSuccess_AdvancesToEnd(bool cacheFormData)
     {
-        await using var fixtureScope = await classFixture.Get(
+        await using var fixture = await AppFixture.Create(
             output,
             TestApps.Basic,
-            scenario: "workflow-engine-success"
+            scenario: "workflow-engine-success",
+            environmentVariables: WorkflowEngineTestCollection.CacheFormData(cacheFormData)
         );
-        var fixture = fixtureScope.Fixture;
 
         string token = await fixture.Auth.GetUserToken(userId: 1337);
 
@@ -42,9 +44,13 @@ public class WorkflowEngineSuccessTests(ITestOutputHelper output, AppFixtureClas
                 [
                     new(
                         dataElementId,
-                        new JsonPatch(
-                            PatchOperation.Replace(JsonPointer.Create("property1"), JsonNode.Parse("\"2\"")),
-                            PatchOperation.Replace(JsonPointer.Create("property2"), JsonNode.Parse("\"2\""))
+                        JsonPatchOperation.ParseList(
+                            """
+                            [
+                                { "op": "replace", "path": "/property1", "value": "2" },
+                                { "op": "replace", "path": "/property2", "value": "2" }
+                            ]
+                            """
                         )
                     ),
                 ],

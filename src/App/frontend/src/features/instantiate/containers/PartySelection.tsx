@@ -1,5 +1,6 @@
-import React from 'react';
+import { useState } from 'react';
 import { useMatch, useNavigate } from 'react-router';
+import type { ChangeEvent } from 'react';
 
 import { Button, Flex, Input } from '@app/form-component';
 import { Checkbox, Heading, Paragraph } from '@digdir/designsystemet-react';
@@ -7,6 +8,8 @@ import { PlusIcon } from '@navikt/aksel-icons';
 import cn from 'classnames';
 
 import { AltinnParty } from 'src/components/altinnParty';
+import { platformLinkHref } from 'src/components/PlatformLink/PlatformLink';
+import { useCurrentProcessKey, useProcessingMutationWithKey } from 'src/core/queries/processing';
 import { useAppName, useAppOwner } from 'src/core/texts/appTexts';
 import { getApplicationMetadata } from 'src/features/applicationMetadata';
 import { InstantiationContainer } from 'src/features/instantiate/containers/InstantiationContainer';
@@ -19,13 +22,11 @@ import {
   useSetHasSelectedParty,
   useSetSelectedParty,
 } from 'src/features/party/PartiesProvider';
-import { useCurrentProcessKey, useProcessingMutationWithKey } from 'src/hooks/useProcessingMutation';
 import { AltinnPalette } from 'src/theme/altinnAppTheme';
 import { changeBodyBackground } from 'src/utils/bodyStyling';
 import { getPageTitle } from 'src/utils/getPageTitle';
 import { HttpStatusCodes } from 'src/utils/network/networking';
 import { capitalizeName } from 'src/utils/stringHelper';
-import { returnUrlToPartiesSettings } from 'src/utils/urls/urlHelper';
 import type { ApplicationMetadata } from 'src/features/applicationMetadata/types';
 import type { IParty } from 'src/types/shared';
 
@@ -46,13 +47,13 @@ export const PartySelection = () => {
   const defaultShowDeleted = partiesAllowedToInstantiate.every((party) => party.isDeleted);
 
   const appPromptForPartyOverride = appMetadata.promptForParty;
-  const partiesSettingsUrl = returnUrlToPartiesSettings(window.location.host);
+  const partiesSettingsUrl = platformLinkHref('ArbeidsflatePartiesUrl');
   const { langAsString } = useLanguage();
 
-  const [filterString, setFilterString] = React.useState('');
-  const [numberOfPartiesShown, setNumberOfPartiesShown] = React.useState(4);
-  const [showSubUnits, setShowSubUnits] = React.useState(true);
-  const [showDeleted, setShowDeleted] = React.useState(defaultShowDeleted);
+  const [filterString, setFilterString] = useState('');
+  const [numberOfPartiesShown, setNumberOfPartiesShown] = useState(4);
+  const [showSubUnits, setShowSubUnits] = useState(true);
+  const [showDeleted, setShowDeleted] = useState(defaultShowDeleted);
   const navigate = useNavigate();
 
   const appName = useAppName();
@@ -124,7 +125,7 @@ export const PartySelection = () => {
     );
   }
 
-  const onFilterStringChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+  const onFilterStringChange = (event: ChangeEvent<HTMLInputElement>) => {
     setFilterString(event.target.value);
   };
 
@@ -214,7 +215,7 @@ export const PartySelection = () => {
           </Flex>
         </Flex>
         {renderParties()}
-        {errorCode === 'explained' && (appPromptForPartyOverride === 'always' || partiesSettingsUrl) && (
+        {errorCode === 'explained' && (
           <Flex style={{ padding: 12 }}>
             <Heading
               level={2}

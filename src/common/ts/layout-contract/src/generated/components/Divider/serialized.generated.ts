@@ -1,4 +1,4 @@
-import { ComponentBase } from '@app/layout-contract/generated/common.generated';
+import { ComponentBase } from '../../common.generated';
 
 export type CompDividerSerialized = {
   type: 'Divider';
@@ -6,4 +6,4 @@ export type CompDividerSerialized = {
   textResourceBindings?: undefined;
 } & ComponentBase;
 
-// Source hash: e59722ff7cb113316895eabd9f7055aa68d1fb39168cefbd7e7ec2a59469cfd0
+// Source hash: 0d0c32c5d3358dca4816e46795a2ceb190043edf34e1decd533e40d7ea7200e1

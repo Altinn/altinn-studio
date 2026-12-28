@@ -4,6 +4,7 @@ using Altinn.App.Core.Extensions;
 using Altinn.App.Core.Features.Auth;
 using Altinn.App.Core.Features.Bootstrap.Models;
 using Altinn.App.Core.Features.Redirect;
+using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Internal.AltinnCdn;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Language;
@@ -32,10 +33,9 @@ internal sealed class BootstrapGlobalService(
     ILogger<BootstrapGlobalService> _logger
 )
 {
-    private static readonly JsonSerializerOptions _jsonSerializerOptions = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-    };
+    private static readonly JsonSerializerOptions _jsonSerializerOptions = AppFileJson.CreateSerializerOptions(
+        new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase }
+    );
 
     private const string DefaultLanguage = LanguageConst.Nb;
 
@@ -84,10 +84,11 @@ internal sealed class BootstrapGlobalService(
             Ui = ui,
             FrontEndSettings = _frontEndSettings.Value,
             ReturnUrl = validatedUrl.DecodedUrl is not null ? validatedUrl.DecodedUrl : null,
-            UserProfile = await userProfileTask,
+            // The page source must not show more than the profile and party endpoints return
+            UserProfile = NationalIdentityNumberMasking.Mask(await userProfileTask),
             OrgName = orgName,
             OrgLogoUrl = orgLogoUrl,
-            SelectedParty = await currentPartyTask,
+            SelectedParty = NationalIdentityNumberMasking.Mask(await currentPartyTask),
             PlatformFrontendSettings = _platformFrontendSettings.CurrentValue,
         };
     }
@@ -227,7 +228,11 @@ internal sealed class BootstrapGlobalService(
         }
         catch (JsonException ex)
         {
-            _logger.LogWarning(ex, "Language cookie with key {CookieKey} found, but failed deserialize it.", cookieKey);
+            _logger.LogWarning(
+                ex,
+                "Language cookie of user {altinn.user.party.id} found, but failed to deserialize it",
+                user.UserPartyId
+            );
             return null;
         }
     }

@@ -52,6 +52,8 @@ spec:
             value: "operator"
           - name: OTEL_EXPORTER_OTLP_ENDPOINT
             value: "http://otel-router.runtime-obs.svc.cluster.local:4317"
+          - name: OTEL_METRIC_EXPORT_INTERVAL
+            value: "15000"
           - name: OPERATOR_UPGRADE_CHANNEL
             valueFrom:
               configMapKeyRef:
@@ -80,13 +82,13 @@ spec:
             - "ALL"
         livenessProbe:
           httpGet:
-            path: /healthz
+            path: /health/live
             port: 8081
           initialDelaySeconds: 15
           periodSeconds: 20
         readinessProbe:
           httpGet:
-            path: /readyz
+            path: /health/ready
             port: 8081
           initialDelaySeconds: 5
           periodSeconds: 10

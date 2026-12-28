@@ -1,0 +1,5 @@
+# expect: /spec 5:3-5:8 AnchorOrAlias
+apiVersion: altinn.studio/v1
+kind: App
+spec:
+  *name : true

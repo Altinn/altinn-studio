@@ -1,8 +1,12 @@
+using System.Data;
+using System.Diagnostics;
+using System.Globalization;
+using System.Text.Json;
+using Altinn.Studio.Common.Telemetry;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
-using OpenTelemetry.Logs;
 using OpenTelemetry.Metrics;
-using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
 
 namespace WorkflowEngine.Telemetry.Extensions;
@@ -12,59 +16,47 @@ namespace WorkflowEngine.Telemetry.Extensions;
 /// </summary>
 public static class ServiceCollectionExtensions
 {
+    /// <summary>
+    /// Room for every series of <see cref="Metrics.WorkflowCount"/>: up to 1,001 namespaces with 9 statuses each. The
+    /// SDK's default of 2,000 series would fold the rest into one.
+    /// </summary>
+    private const int WorkflowCountCardinalityLimit = 10_000;
+
     extension(IServiceCollection services)
     {
         /// <summary>
-        /// Registers the engine's OpenTelemetry pipeline (tracing, metrics, logs) and the OTLP exporter.
+        /// Registers the engine's OpenTelemetry pipeline (tracing, metrics, logs), and the OTLP exporter when the
+        /// deployment sets the OTLP endpoint.
         /// </summary>
+        /// <remarks>
+        /// The shared setup exports traces, metrics and logs exactly when <c>OTEL_EXPORTER_OTLP_ENDPOINT</c> is set, as
+        /// <see cref="AltinnStudioOpenTelemetry"/> describes. The instrumentation, sources and meters are registered
+        /// either way.
+        /// </remarks>
+        /// <param name="configuration">The host's configuration, from which the OTLP endpoint variable is read.</param>
         /// <param name="emitQueryParameters">Include EF Core SQL parameter values on database spans. Disable in production to avoid PII leakage.</param>
         /// <param name="enableDatabaseInstrumentation">Enable EF Core and Npgsql tracing instrumentation. Implies <paramref name="enableDatabaseMetrics"/>.</param>
         /// <param name="enableDatabaseMetrics">Enable Npgsql connection pool and command metrics.</param>
-        /// <param name="traceSamplingRate">Trace sampling rate between 0.0 (drop all) and 1.0 (keep all). Metrics and logs are always exported at full fidelity.</param>
         public IServiceCollection AddTelemetry(
+            IConfiguration configuration,
             bool emitQueryParameters = false,
             bool enableDatabaseInstrumentation = false,
-            bool enableDatabaseMetrics = true,
-            double traceSamplingRate = 1.0
+            bool enableDatabaseMetrics = true
         )
         {
             services
-                .AddOpenTelemetry()
-                .ConfigureResource(r =>
-                    r.AddService(
-                        serviceName: Metrics.ServiceName,
-                        serviceVersion: Metrics.ServiceVersion,
-                        serviceInstanceId: Environment.MachineName
-                    )
+                .AddAltinnStudioOpenTelemetry(
+                    configuration,
+                    new AltinnStudioOpenTelemetryOptions
+                    {
+                        InstrumentationName = Metrics.ServiceName,
+                        ServiceAssembly = Metrics.ServiceAssembly,
+                        DefaultServiceName = Metrics.ServiceName,
+                        ExcludeRequestFromTraces = IsDashboardOrOldHealthCheck,
+                    }
                 )
                 .WithTracing(builder =>
                 {
-                    if (traceSamplingRate < 1.0)
-                    {
-                        builder.SetSampler(
-                            new ParentBasedSampler(
-                                new TraceIdRatioBasedSampler(Math.Clamp(traceSamplingRate, 0.0, 1.0))
-                            )
-                        );
-                    }
-
-                    builder
-                        .AddSource(Metrics.ServiceName)
-                        .AddHttpClientInstrumentation(opts =>
-                        {
-                            opts.RecordException = true;
-                        })
-                        .AddAspNetCoreInstrumentation(opts =>
-                        {
-                            opts.RecordException = true;
-                            opts.Filter = httpContext =>
-                            {
-                                var path = httpContext.Request.Path.Value ?? "";
-                                string[] excludedPaths = ["/health", "/dashboard"];
-                                return !excludedPaths.Any(p => path.Contains(p, StringComparison.OrdinalIgnoreCase));
-                            };
-                        });
-
                     if (enableDatabaseInstrumentation)
                     {
                         builder.AddSource("Npgsql");
@@ -87,28 +79,13 @@ public static class ServiceCollectionExtensions
 
                                 activity.DisplayName = $"SQL EFCore: {commandType} @ {command.Connection?.Database}";
 
-                                if (emitQueryParameters && command.Parameters.Count > 0)
+                                if (emitQueryParameters)
                                 {
-                                    var paramDict = new Dictionary<string, object?>(command.Parameters.Count);
-                                    foreach (System.Data.IDbDataParameter param in command.Parameters)
-                                        paramDict[param.ParameterName] = param.Value is DBNull ? null : param.Value;
-
-                                    activity.SetTag(
-                                        "db.statement.parameters",
-                                        System.Text.Json.JsonSerializer.Serialize(paramDict)
-                                    );
+                                    SetQueryParameterTags(activity, command.Parameters);
                                 }
                             };
                         });
                     }
-
-                    builder.AddOtlpExporter(opts =>
-                    {
-                        opts.BatchExportProcessorOptions.MaxQueueSize = 2048;
-                        opts.BatchExportProcessorOptions.MaxExportBatchSize = 512;
-                        opts.BatchExportProcessorOptions.ScheduledDelayMilliseconds = 2000;
-                        opts.BatchExportProcessorOptions.ExporterTimeoutMilliseconds = 5000;
-                    });
                 })
                 .WithMetrics(builder =>
                 {
@@ -196,8 +173,6 @@ public static class ServiceCollectionExtensions
                     ];
                     var waitBudgetView = new ExplicitBucketHistogramConfiguration { Boundaries = waitBudgetBuckets };
 
-                    builder.AddMeter(Metrics.ServiceName);
-
                     if (enableDatabaseInstrumentation)
                     {
                         builder.AddMeter("Microsoft.EntityFrameworkCore");
@@ -208,39 +183,65 @@ public static class ServiceCollectionExtensions
                         builder.AddMeter("Npgsql");
                     }
 
+                    // Views match by instrument name, so they take it from the instrument: a stale name would
+                    // silently leave the instrument on the SDK's default buckets.
                     builder
-                        .AddView("engine.workflows.time.queue", durationView)
-                        .AddView("engine.workflows.time.service", durationView)
-                        .AddView("engine.workflows.time.total", durationView)
-                        .AddView("engine.steps.time.queue", durationView)
-                        .AddView("engine.steps.time.service", durationView)
-                        .AddView("engine.steps.time.total", durationView)
-                        .AddView("engine.mainloop.time.queue", durationView)
-                        .AddView("engine.mainloop.time.service", durationView)
-                        .AddView("engine.mainloop.time.total", durationView)
-                        .AddView("engine.mailboxes.receivers.wake_latency", wakeLatencyView)
-                        .AddView("engine.steps.wait.duration", waitBudgetView)
-                        .AddRuntimeInstrumentation()
-                        .AddHttpClientInstrumentation()
-                        .AddAspNetCoreInstrumentation()
-                        .AddOtlpExporter(
-                            (_, reader) =>
-                            {
-                                reader.PeriodicExportingMetricReaderOptions.ExportIntervalMilliseconds = 10_000;
-                            }
+                        .AddView(Metrics.WorkflowQueueTime.Name, durationView)
+                        .AddView(Metrics.WorkflowServiceTime.Name, durationView)
+                        .AddView(Metrics.WorkflowTotalTime.Name, durationView)
+                        .AddView(Metrics.StepQueueTime.Name, durationView)
+                        .AddView(Metrics.StepServiceTime.Name, durationView)
+                        .AddView(Metrics.StepTotalTime.Name, durationView)
+                        .AddView(Metrics.EngineMainLoopQueueTime.Name, durationView)
+                        .AddView(Metrics.EngineMainLoopServiceTime.Name, durationView)
+                        .AddView(Metrics.EngineMainLoopTotalTime.Name, durationView)
+                        .AddView(Metrics.CollectionEventReadDuration.Name, durationView)
+                        .AddView(Metrics.MailboxReceiverWakeLatency.Name, wakeLatencyView)
+                        .AddView(Metrics.StepWaitDuration.Name, waitBudgetView)
+                        .AddView(
+                            Metrics.WorkflowCount.Name,
+                            new MetricStreamConfiguration { CardinalityLimit = WorkflowCountCardinalityLimit }
                         );
                 });
-
-            services.AddLogging(logging =>
-            {
-                logging.AddOpenTelemetry(options =>
-                {
-                    options.IncludeFormattedMessage = true;
-                    options.AddOtlpExporter();
-                });
-            });
 
             return services;
         }
     }
+
+    /// <summary>
+    /// Whether a request comes from the dashboard, or probes the old health paths under <c>/api/v1/health</c>. Neither
+    /// is the engine's work, so both stay out of traces. The shared setup leaves out the probes under <c>/health</c>.
+    /// </summary>
+    internal static bool IsDashboardOrOldHealthCheck(HttpRequest request) =>
+        request.Path.StartsWithSegments("/dashboard", StringComparison.OrdinalIgnoreCase)
+        || request.Path.StartsWithSegments("/api/v1/health", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Sets one <c>db.query.parameter.&lt;name&gt;</c> attribute per parameter, as the semantic conventions name
+    /// them: keyed by the parameter's name without its <c>@</c> placeholder prefix, or by its 0-based index when
+    /// it has none, with a string representation of the value. A null value sets nothing.
+    /// </summary>
+    private static void SetQueryParameterTags(Activity activity, IDataParameterCollection parameters)
+    {
+        int index = 0;
+        foreach (IDataParameter parameter in parameters)
+        {
+            var name = parameter.ParameterName.TrimStart('@');
+            var key =
+                TelemetryAttributes.DbQueryParameterPrefix
+                + (name.Length > 0 ? name : index.ToString(CultureInfo.InvariantCulture));
+
+            activity.SetTag(key, FormatQueryParameterValue(parameter.Value));
+            index++;
+        }
+    }
+
+    private static string? FormatQueryParameterValue(object? value) =>
+        value switch
+        {
+            null or DBNull => null,
+            string text => text,
+            IFormattable formattable => formattable.ToString(null, CultureInfo.InvariantCulture),
+            _ => JsonSerializer.Serialize(value),
+        };
 }

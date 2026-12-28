@@ -1,5 +1,5 @@
-import { ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
-import { ComponentBase } from '@app/layout-contract/generated/common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { ComponentBase } from '../../common.generated';
 
 export type GridJustification =
   'flex-start' | 'center' | 'flex-end' | 'space-between' | 'space-around' | 'space-evenly';
@@ -27,4 +27,4 @@ export type CompImageSerialized = {
   dataModelBindings?: undefined;
 } & ComponentBase;
 
-// Source hash: 18f1d69ebf9b363fc68c236e0da8eb5af3fdede1d2e44565edd4fba4b10d963b
+// Source hash: c6145b753fcb74b96fa94b0542ec84b31f92913345b6b42a5ad179b8ae079fe2

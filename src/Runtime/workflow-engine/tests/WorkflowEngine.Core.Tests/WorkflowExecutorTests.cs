@@ -293,6 +293,35 @@ public class WorkflowExecutorTests
         Assert.Equal(firstDeferredAt.AddHours(6), capture.ObservedWaitDeadline);
     }
 
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, true)]
+    public async Task Execute_TellsTheCommandWhetherAnEarlierAttemptOfTheStepIsUnsettled(
+        bool failedBefore,
+        bool interruptedBefore,
+        bool expected
+    )
+    {
+        var capture = new StateCapturingCommand();
+        using var fixture = WorkflowEngineTestFixture.Create(services =>
+        {
+            services.AddSingleton<ICommand>(capture);
+        });
+        var executor = fixture.ServiceProvider.GetRequiredService<IWorkflowExecutor>();
+        var step = CaptureStep(order: 0);
+        // A deferral since leaves the marks in place.
+        step.DeferCount = 1;
+        if (failedBefore)
+            step.ErrorHistory.Add(new ErrorEntry(DateTimeOffset.UnixEpoch, "failed", 500, WasRetryable: true));
+        if (interruptedBefore)
+            step.InterruptedAt = DateTimeOffset.UnixEpoch;
+
+        await executor.Execute(WorkflowWith(step), step, TestContext.Current.CancellationToken);
+
+        Assert.Equal(expected, capture.ObservedEarlierAttemptUnsettled);
+    }
+
     [Fact]
     public async Task Execute_ReportsExecutionDeadlineMatchingTheStepTimeout()
     {
@@ -430,6 +459,8 @@ internal sealed class StateCapturingCommand : ICommand
 
     public bool? ObservedIsFinalWaitCheck { get; private set; }
 
+    public bool? ObservedEarlierAttemptUnsettled { get; private set; }
+
     public CommandValidationResult Validate(object? commandData, object? workflowContext) =>
         new CommandValidationResult.Valid();
 
@@ -439,6 +470,7 @@ internal sealed class StateCapturingCommand : ICommand
         ObservedExecutionDeadline = context.ExecutionDeadline;
         ObservedWaitDeadline = context.WaitDeadline;
         ObservedIsFinalWaitCheck = context.IsFinalWaitCheck;
+        ObservedEarlierAttemptUnsettled = context.EarlierAttemptUnsettled;
         return Task.FromResult(ExecutionResult.Success());
     }
 }

@@ -7,9 +7,9 @@ import {
   TRBFormComp,
   TRBLabel,
   TRBSummarizable,
-} from '@app/layout-contract/generated/common.generated';
-import { ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
-import { IDataModelBindingsOptionsSimple } from '@app/layout-contract/generated/serialized-common.generated';
+} from '../../common.generated';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
+import { IDataModelBindingsOptionsSimple } from '../../serialized-common.generated';
 
 export type CompRadioButtonsSerialized = {
   type: 'RadioButtons';
@@ -29,4 +29,4 @@ export type CompRadioButtonsSerialized = {
   ISelectionComponentFull &
   LabeledComponentProps;
 
-// Source hash: 7b9f656004d6efa39ee49531dabaff0e9e6bbd5eacb2b92c89c6fd30571cd73b
+// Source hash: 5290a8561a9d451d440683f095be15b7786b3325bdf3c73d656f3c9f4daec897

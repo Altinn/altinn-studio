@@ -1,14 +1,11 @@
 using System.Net.Http.Headers;
 using Altinn.App.Core.Configuration;
-using Altinn.App.Core.Constants;
 using Altinn.App.Core.Extensions;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Helpers;
-using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Auth;
 using Altinn.App.Core.Internal.Registers;
 using Altinn.App.Core.Models;
-using Altinn.Common.AccessTokenClient.Services;
 using Altinn.Platform.Register.Models;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -23,9 +20,7 @@ internal sealed class RegisterERClient : IOrganizationClient
 {
     private readonly ILogger _logger;
     private readonly HttpClient _client;
-    private readonly IAppMetadata _appMetadata;
     private readonly Telemetry? _telemetry;
-    private readonly IAccessTokenGenerator _accessTokenGenerator;
     private readonly IAuthenticationTokenResolver _authenticationTokenResolver;
 
     private readonly AuthenticationMethod _defaultAuthenticationMethod = StorageAuthenticationMethod.CurrentUser();
@@ -39,13 +34,10 @@ internal sealed class RegisterERClient : IOrganizationClient
     {
         _logger = serviceProvider.GetRequiredService<ILogger<RegisterERClient>>();
         _authenticationTokenResolver = serviceProvider.GetRequiredService<IAuthenticationTokenResolver>();
-        _appMetadata = serviceProvider.GetRequiredService<IAppMetadata>();
-        _accessTokenGenerator = serviceProvider.GetRequiredService<IAccessTokenGenerator>();
         _telemetry = serviceProvider.GetService<Telemetry>();
 
-        var platformSettings = serviceProvider.GetRequiredService<IOptions<PlatformSettings>>().Value;
+        var platformSettings = serviceProvider.GetRequiredService<IOptionsMonitor<PlatformSettings>>().CurrentValue;
         httpClient.BaseAddress = new Uri(platformSettings.ApiRegisterEndpoint);
-        httpClient.DefaultRequestHeaders.Add(General.SubscriptionKeyHeaderName, platformSettings.SubscriptionKey);
         httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         _client = httpClient;
     }
@@ -66,13 +58,7 @@ internal sealed class RegisterERClient : IOrganizationClient
             cancellationToken
         );
 
-        ApplicationMetadata application = _appMetadata.ApplicationMetadata;
-        using HttpResponseMessage response = await _client.GetAsync(
-            token,
-            endpointUrl,
-            _accessTokenGenerator.GenerateAccessToken(application.Org, application.AppIdentifier.App),
-            cancellationToken
-        );
+        using HttpResponseMessage response = await _client.GetAsync(token, endpointUrl, cancellationToken);
 
         if (response.StatusCode == System.Net.HttpStatusCode.OK)
         {
@@ -84,9 +70,9 @@ internal sealed class RegisterERClient : IOrganizationClient
         else
         {
             _logger.LogError(
-                "Getting organization with orgnr {OrgNr} failed with statuscode {StatusCode}",
+                "Getting organization {altinn.organization.number} failed with status code {http.response.status_code}",
                 OrgNr,
-                response.StatusCode
+                (int)response.StatusCode
             );
         }
 

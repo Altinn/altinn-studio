@@ -1,8 +1,5 @@
-import {
-  ComponentBase,
-  ISummaryOverridesCommon,
-} from '@app/layout-contract/generated/common.generated';
-import { CompCategory } from '@app/layout-contract';
+import { ComponentBase, ISummaryOverridesCommon } from '../../common.generated';
+import { CompCategory } from '../../../types';
 
 export interface CompDividerExternal extends ComponentBase {
   type: 'Divider';
@@ -42,4 +39,4 @@ export type TypeConfig = {
   summaryOverridesWithRef: DividerSummaryOverridesWithRef;
 };
 
-// Source hash: 5d2a7b7921d98bbae16ae33f2b870af1120667b6690030b624a2a8e2e32e6b22
+// Source hash: f5acc7b39b12b64ed139582ba8e9cdc2f0d748c4d2417392b5cd6ea186a59478

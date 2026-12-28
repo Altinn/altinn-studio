@@ -1,4 +1,3 @@
-import React from 'react';
 import type { PropsWithChildren } from 'react';
 
 import layoutSchema from '@app/layout-contract/schemas/json/layout/layout.schema.v1.json';
@@ -6,6 +5,7 @@ import { screen } from '@testing-library/react';
 import dotenv from 'dotenv';
 import path from 'node:path';
 import type { JSONSchema7 } from 'json-schema';
+import type { Mock } from 'vitest';
 
 import { ignoredConsoleMessages } from 'test/e2e/support/fail-on-console-log';
 
@@ -17,7 +17,6 @@ import { ensureAppsDirIsSet, getAllApps } from 'src/test/allApps';
 import { renderWithInstanceAndLayout } from 'src/test/renderWithProviders';
 import type { ExternalAppUiFolder } from 'src/test/allApps';
 
-vi.mock('src/queries/queries');
 vi.mock('src/features/options/useSourceOptions', () => ({
   useSourceOptions: () => [{ label: 'Test option', value: 'test' }],
 }));
@@ -89,13 +88,10 @@ const consoleLoggers = ['error', 'warn', 'log'];
 
 describe('All known UI folders should render successfully', () => {
   let pathnameWas: string;
-  let featureTogglesWere: typeof window.featureToggles;
   let forceLayoutPropertiesValidationWas: typeof window.forceLayoutPropertiesValidation;
   beforeAll(() => {
     forceLayoutPropertiesValidationWas = window.forceLayoutPropertiesValidation;
     window.forceLayoutPropertiesValidation = 'on';
-    featureTogglesWere = window.featureToggles;
-    window.featureToggles = { ...window.featureToggles, simpleTableEnabled: true };
     pathnameWas = window.location.pathname.toString();
     for (const func of windowLoggers) {
       vi
@@ -119,7 +115,6 @@ describe('All known UI folders should render successfully', () => {
 
   afterAll(() => {
     window.forceLayoutPropertiesValidation = forceLayoutPropertiesValidationWas;
-    window.featureToggles = featureTogglesWere;
     window.history.replaceState({}, '', pathnameWas);
     vi.restoreAllMocks();
   });
@@ -170,7 +165,9 @@ describe('All known UI folders should render successfully', () => {
       initialPage,
       renderer: () =>
         subformComponent ? <SubformTestWrapper baseId={subformComponent.id}>{children}</SubformTestWrapper> : children,
+      alwaysRouteToChildren: true,
       queries: {
+        getInstance: async () => ({ ...uiFolder.simulateInstance(), process: mainFolder.simulateProcessData() }),
         fetchFormData: async (url) => uiFolder.getModel({ url }).simulateDataModel(),
         fetchFormBootstrapForInstance: async (options) =>
           getFormBootstrapMock((obj) => {
@@ -191,12 +188,6 @@ describe('All known UI folders should render successfully', () => {
           }),
         fetchLayoutSchema: async () => layoutSchema as unknown as JSONSchema7,
       },
-      apis: {
-        instanceApi: {
-          getInstance: async () => ({ ...uiFolder.simulateInstance(), process: mainFolder.simulateProcessData() }),
-        },
-      },
-      alwaysRouteToChildren: true,
     });
 
     // If errors are not found in the DOM, but there are errors in the loggers, output those instead
@@ -272,4 +263,3 @@ function filterAndCleanMockCalls(mock: Mock): string[] {
     .filter((x) => x)
     .map((x) => (x ?? []).join('\n'));
 }
-import type { Mock } from 'vitest';

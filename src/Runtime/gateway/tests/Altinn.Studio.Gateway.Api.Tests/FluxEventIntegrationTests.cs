@@ -1,5 +1,4 @@
 using System.Text.Json;
-using System.Text.Json.Serialization.Metadata;
 using Altinn.Studio.Gateway.Api.Tests.Models;
 using k8s;
 using k8s.Models;
@@ -13,7 +12,6 @@ namespace Altinn.Studio.Gateway.Api.Tests;
 [Trait("Category", "Kubernetes")]
 public sealed class FluxEventIntegrationTests : IAsyncLifetime
 {
-    private const string KindContextName = "kind-runtime-fixture-kind-minimal";
     private const string TestNamespace = "default";
     private static readonly TimeSpan FluxEventTimeout = TimeSpan.FromMinutes(2);
     private static readonly TimeSpan FluxEventPollInterval = TimeSpan.FromSeconds(1);
@@ -23,16 +21,7 @@ public sealed class FluxEventIntegrationTests : IAsyncLifetime
 
     public FluxEventIntegrationTests()
     {
-        // Register our custom types with the k8s JSON serializer for AOT compatibility
-        KubernetesJson.AddJsonOptions(options =>
-        {
-#pragma warning disable NX0003 // TypeInfoResolver is guaranteed to be non-null after KubernetesJson initializes options
-            options.TypeInfoResolver = JsonTypeInfoResolver.Combine(TestJsonContext.Default, options.TypeInfoResolver!);
-#pragma warning restore NX0003
-        });
-
-        var config = KubernetesClientConfiguration.BuildConfigFromConfigFile(currentContext: KindContextName);
-        _client = new Kubernetes(config);
+        _client = KindKubernetesClient.Create();
     }
 
     public ValueTask InitializeAsync() => ValueTask.CompletedTask;
@@ -64,12 +53,101 @@ public sealed class FluxEventIntegrationTests : IAsyncLifetime
     public async Task FluxWebhook_WhenHelmReleaseCreated_ReceivesEvent()
     {
         var ct = TestContext.Current.CancellationToken;
+        var (helmReleaseName, _) = await CreateMetricsServerHelmReleaseAsync(new HelmReleaseInstall(), ct);
+
+        await WaitForHelmReleaseReasonAsync(helmReleaseName, "InstallFailed", ct);
+
+        // The webhook should log the InstallFailed event after Flux notification-controller delivers it.
+        await WaitForGatewayLogAsync($"Received Flux event: InstallFailed for HelmRelease/{helmReleaseName}", ct);
+    }
+
+    [Fact]
+    public async Task FluxWebhook_WhenAFailedInstallIsUninstalledToRetry_DoesNotPassTheUninstallOn()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        // As for apps: helm-controller uninstalls each failed install and tries again, without a limit.
+        var (_, appName) = await CreateMetricsServerHelmReleaseAsync(
+            new HelmReleaseInstall { Remediation = new HelmReleaseInstallRemediation { Retries = -1 } },
+            ct
+        );
+
+        await WaitForGatewayLogAsync(
+            $"Not passing on UninstallSucceeded for ttd/{appName}, which ends no undeploy: remediation",
+            ct
+        );
+    }
+
+    [Fact]
+    public async Task FluxWebhook_WhenADeletedHelmReleaseIsUninstalled_PassesTheUninstallOn()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (helmReleaseName, appName) = await CreateMetricsServerHelmReleaseAsync(
+            new HelmReleaseInstall { DisableWait = true },
+            ct
+        );
+        await WaitForHelmReleaseReasonAsync(helmReleaseName, "InstallSucceeded", ct);
+        // The install's event is passed on first, so that the log of passing on that follows the uninstall's event is
+        // the uninstall's.
+        await WaitForGatewayLogsAsync(
+            logs => PassedOn(logs, $"Received Flux event: InstallSucceeded for HelmRelease/{helmReleaseName}", appName),
+            $"the install of HelmRelease/{helmReleaseName} passed on",
+            ct
+        );
+
+        await _client.CustomObjects.DeleteNamespacedCustomObjectAsync(
+            group: FluxApi.HelmReleaseGroup,
+            version: FluxApi.V2,
+            namespaceParameter: TestNamespace,
+            plural: FluxApi.HelmReleasePlural,
+            name: helmReleaseName,
+            cancellationToken: ct
+        );
+
+        var logs = await WaitForGatewayLogsAsync(
+            logs =>
+                PassedOn(logs, $"Received Flux event: UninstallSucceeded for HelmRelease/{helmReleaseName}", appName),
+            $"the uninstall of HelmRelease/{helmReleaseName} passed on",
+            ct
+        );
+        Assert.DoesNotContain($"Not passing on UninstallSucceeded for ttd/{appName}", logs, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Whether the gateway logged that it passed an event on to Designer after it logged receiving it. Designer may not
+    /// run in the test cluster, so passing it on can fail.
+    /// </summary>
+    private static bool PassedOn(string logs, string received, string appName)
+    {
+        int receivedAt = logs.IndexOf(received, StringComparison.Ordinal);
+        return receivedAt >= 0
+            && (
+                logs.IndexOf(
+                    $"Successfully sent deploy event to Designer for ttd/{appName}",
+                    receivedAt,
+                    StringComparison.Ordinal
+                ) >= 0
+                || logs.IndexOf($"Failed to send deploy event for ttd/{appName}", receivedAt, StringComparison.Ordinal)
+                    >= 0
+            );
+    }
+
+    /// <summary>
+    /// Creates a HelmRelease of the metrics-server chart, which flux-system already has a HelmRepository for. Its pods
+    /// never become ready in the test cluster, so an install that waits for them fails after 10 seconds.
+    /// </summary>
+    private async Task<(string HelmReleaseName, string AppName)> CreateMetricsServerHelmReleaseAsync(
+        HelmReleaseInstall install,
+        CancellationToken ct
+    )
+    {
         var org = "ttd";
         var appName = "app-" + Guid.NewGuid().ToString("N")[..5];
-        var helmReleaseName = $"ttd-hr-{appName}-staging";
+        // Named as the deploy pipeline names them, so that the gateway finds the same app from the name alone when the
+        // HelmRelease is already gone.
+        var helmReleaseName = $"{org}-{appName}-staging";
         _helmReleasesToCleanup.Add(helmReleaseName);
+        install.Timeout ??= "10s";
 
-        // Create a HelmRelease using real metrics-server chart from flux-system HelmRepository
         var helmRelease = new HelmRelease
         {
             Metadata = new V1ObjectMeta
@@ -89,7 +167,7 @@ public sealed class FluxEventIntegrationTests : IAsyncLifetime
             {
                 Interval = "5m",
                 Timeout = "10s",
-                Install = new HelmReleaseInstall { Timeout = "10s" },
+                Install = install,
                 Chart = new HelmChartTemplate
                 {
                     Spec = new HelmChartTemplateSpec
@@ -99,10 +177,15 @@ public sealed class FluxEventIntegrationTests : IAsyncLifetime
                         SourceRef = new CrossNamespaceObjectReference
                         {
                             Kind = "HelmRepository",
-                            Name = "metrics-server", // this is something that already exists in flux-system. It will produce a valid Fail event
+                            Name = "metrics-server",
                             Namespace = FluxApi.FluxSystemNamespace,
                         },
                     },
+                },
+                // The APIService is cluster-wide and has a fixed name, so releases of the chart would conflict on it.
+                Values = new System.Text.Json.Nodes.JsonObject
+                {
+                    ["apiService"] = new System.Text.Json.Nodes.JsonObject { ["create"] = false },
                 },
             },
         };
@@ -116,10 +199,7 @@ public sealed class FluxEventIntegrationTests : IAsyncLifetime
             cancellationToken: ct
         );
 
-        await WaitForHelmReleaseReasonAsync(helmReleaseName, "InstallFailed", ct);
-
-        // The webhook should log the InstallFailed event after Flux notification-controller delivers it.
-        await WaitForGatewayLogAsync($"Received Flux event: InstallFailed for HelmRelease/{helmReleaseName}", ct);
+        return (helmReleaseName, appName);
     }
 
     private async Task WaitForHelmReleaseReasonAsync(string helmReleaseName, string reason, CancellationToken ct)
@@ -155,7 +235,22 @@ public sealed class FluxEventIntegrationTests : IAsyncLifetime
         );
     }
 
-    private async Task WaitForGatewayLogAsync(string expectedLogEntry, CancellationToken ct)
+    private async Task<string> WaitForGatewayLogAsync(string expectedLogEntry, CancellationToken ct)
+    {
+        var logs = await WaitForGatewayLogsAsync(
+            logs => logs.Contains(expectedLogEntry, StringComparison.Ordinal),
+            $"gateway log entry '{expectedLogEntry}'",
+            ct
+        );
+        Assert.Contains(expectedLogEntry, logs, StringComparison.Ordinal);
+        return logs;
+    }
+
+    private async Task<string> WaitForGatewayLogsAsync(
+        Func<string, bool> condition,
+        string description,
+        CancellationToken ct
+    )
     {
         var deadline = TimeProvider.System.GetUtcNow() + FluxEventTimeout;
         string? lastLogs = null;
@@ -163,17 +258,15 @@ public sealed class FluxEventIntegrationTests : IAsyncLifetime
         while (TimeProvider.System.GetUtcNow() < deadline)
         {
             lastLogs = await ReadGatewayLogsAsync(ct);
-            if (lastLogs.Contains(expectedLogEntry, StringComparison.Ordinal))
+            if (condition(lastLogs))
             {
-                return;
+                return lastLogs;
             }
 
             await Task.Delay(FluxEventPollInterval, ct);
         }
 
-        throw new TimeoutException(
-            $"Timed out waiting for gateway log entry '{expectedLogEntry}'. Last logs: {lastLogs ?? "<none>"}"
-        );
+        throw new TimeoutException($"Timed out waiting for {description}. Last logs: {lastLogs ?? "<none>"}");
     }
 
     private async Task<string> ReadGatewayLogsAsync(CancellationToken ct)

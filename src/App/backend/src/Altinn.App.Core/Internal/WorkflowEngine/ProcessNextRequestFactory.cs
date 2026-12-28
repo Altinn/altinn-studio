@@ -1,9 +1,13 @@
 using System.Globalization;
+using System.Net;
 using System.Text.Json;
 using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Auth;
 using Altinn.App.Core.Features.Process;
+using Altinn.App.Core.Helpers;
+using Altinn.App.Core.Internal.App;
+using Altinn.App.Core.Internal.Process.ProcessTasks;
 using Altinn.App.Core.Internal.WorkflowEngine.Authentication;
 using Altinn.App.Core.Internal.WorkflowEngine.Commands;
 using Altinn.App.Core.Internal.WorkflowEngine.Models.AppCommand;
@@ -30,26 +34,26 @@ internal sealed record WorkflowEnqueueEnvelope(
 
 /// <summary>
 /// Factory for creating WorkflowEnqueueRequest objects from process state changes.
-/// Maps instance events to command sequences and assembles the complete request.
+/// Maps instance events to steps and assembles the complete request.
 /// </summary>
 internal sealed class ProcessNextRequestFactory
 {
-    /// <summary>
-    /// Composite process-next id (<c>"{taskId}:{flow}"</c>, see <see cref="CreateProcessNextId(string, int)"/>)
-    /// of the task the transition left. Absent on initial task start.
-    /// </summary>
-    internal const string ProcessNextSourceIdLabel = "processNextSourceId";
+    // The Studio admin panel groups an instance's workflows into transitions by the source task, source flow
+    // and target task labels below, and attributes steps by the element label. AdminPanelLabelsTests fails
+    // when one of them is renamed here without the panel's appWorkflowLabels.json.
 
     /// <summary>
-    /// Composite process-next id (<c>"{taskId}:{flow}"</c>) of the task the transition moves to.
-    /// Absent on process end. Together with the source id this lets current-task lookups match a
-    /// transition leaving or entering the task.
+    /// Element id of the task the transition left. Absent on initial task start.
     /// </summary>
-    internal const string ProcessNextTargetIdLabel = "processNextTargetId";
+    internal const string ProcessNextSourceTaskLabel = "processNextSourceTask";
 
     /// <summary>
-    /// Bare element id of the task the transition moves to, so status reads never have to parse the
-    /// <c>":{flow}"</c> suffix back off <see cref="ProcessNextTargetIdLabel"/>. Absent on process end.
+    /// Invariant flow number of the task visit the transition left. Absent on initial task start.
+    /// </summary>
+    internal const string ProcessNextSourceFlowLabel = "processNextSourceFlow";
+
+    /// <summary>
+    /// Element id of the task the transition moves to. Absent on process end.
     /// </summary>
     internal const string ProcessNextTargetTaskLabel = "processNextTargetTask";
 
@@ -67,45 +71,54 @@ internal sealed class ProcessNextRequestFactory
     /// labels; this is what lets a consumer attribute a step to an element without knowing what any
     /// command is called.
     ///
-    /// Carried only by the pre-commit lifecycle steps, which is exactly the run the dashboard brackets
-    /// under one element name. The transition-level steps around them (<c>AcquireProcessingStatus</c>,
-    /// <c>MutateProcessState</c>, <c>CommitProcessState</c>, <c>EnqueueSideEffectsWorkflow</c>) belong to
-    /// the transition rather than to either element and stay unlabeled, and so do the post-commit and
-    /// side-effect steps: labeling those would draw the entering element's name a second time, after the
-    /// commit, around work the first bracket already named.
+    /// Carried only by the task-end, abandon and task-start lifecycle steps, which are exactly the runs the
+    /// dashboard brackets under one element name. The transition-level steps around them
+    /// (<c>AcquireProcessingStatus</c>, <c>CommitProcessState</c>, <c>EnqueueAuxiliaryWorkflows</c>) belong
+    /// to the transition rather than to either element and stay unlabeled, and so do the post-commit and
+    /// auxiliary steps: labeling those would draw the entering element's name a second time, after the
+    /// task start, around work the first bracket already named.
     /// </summary>
     internal const string ProcessNextElementLabel = "processNextElement";
 
     /// <summary>
-    /// OperationId prefix for the Main process-next workflow (the visible collection head carrying
-    /// the pre-commit, commit, and post-commit steps).
+    /// OperationId prefix for the transition's primary process-next workflow (the one the process waits on,
+    /// carrying the task-end, commit, task-start and post-commit steps).
     /// </summary>
-    internal const string MainOperationIdPrefix = "Process next:";
+    internal const string PrimaryOperationIdPrefix = "Process next:";
 
     /// <summary>
-    /// OperationId prefix for the fire-and-forget side-effects workflows (one single-step workflow
-    /// per side effect, enqueued as an atomic batch at the commit boundary by
-    /// <see cref="EnqueueSideEffectsWorkflow"/>; each OperationId carries the command key as a
-    /// suffix). A human-readable naming convention for ops queries and logs only - identification
-    /// (wait/settle scoping, failure classification) is by the engine-persisted
-    /// <c>IsHead == false</c> directive (see <see cref="WorkflowEngineService.IsSideEffectsWorkflow"/>),
-    /// not by this string.
+    /// How long a step of the workflow that creates an instance is retried, so that a step that keeps failing fails
+    /// the workflow while the request that creates the instance waits for it.
     /// </summary>
-    internal const string SideEffectsOperationIdPrefix = "Process next side-effects:";
+    internal static readonly TimeSpan InstantiationStepRetryDuration = TimeSpan.FromSeconds(30);
 
     /// <summary>
-    /// OperationId prefix for a receive workflow — enqueued by <see cref="MailboxRelay"/>, never by this
-    /// factory; the constant lives here beside its siblings. A naming convention for ops and logs; nothing
-    /// identifies a receiver by it.
+    /// The longest one attempt of a step of the workflow that creates an instance may take.
+    /// </summary>
+    internal static readonly TimeSpan InstantiationStepMaxExecutionTime = TimeSpan.FromSeconds(20);
+
+    /// <summary>
+    /// OperationId prefix for the auxiliary workflows (one single-step workflow per auxiliary step,
+    /// enqueued as an atomic batch after the task start by <see cref="EnqueueAuxiliaryWorkflows"/>; each
+    /// OperationId carries the command key as a suffix). A human-readable naming convention for ops queries
+    /// and logs only - identification (wait/settle scoping, failure classification) is by the workflow role
+    /// the engine reports (see <see cref="WorkflowEngineService.IsAuxiliaryWorkflow"/>), not by this string.
+    /// </summary>
+    internal const string AuxiliaryOperationIdPrefix = "Process next auxiliary:";
+
+    /// <summary>
+    /// OperationId prefix for a receive workflow — enqueued by <see cref="ServiceTaskRelay"/>, never by this
+    /// factory; the constant lives here beside its siblings. A display name: the waits tell these workflows by
+    /// their steps, not by this string.
     /// </summary>
     internal const string MailboxReceiveOperationIdPrefix = "Mailbox receive:";
 
     /// <summary>
-    /// OperationId prefix for a workflow running a pipeline segment after an exchange concluded — enqueued by
-    /// <see cref="MailboxRelay"/>, never by this factory. A naming convention for ops and logs; nothing
-    /// identifies a continuation by it.
+    /// OperationId prefix for the workflow of a service task's pipeline item after the first, followed by the task and
+    /// the item's index — enqueued by <see cref="ServiceTaskRelay"/>, never by this factory. A display name, like the
+    /// receive prefix above.
     /// </summary>
-    internal const string MailboxContinueOperationIdPrefix = "Mailbox continue:";
+    internal const string ServiceTaskStageOperationIdPrefix = "Service task stage:";
 
     private readonly AppImplementationFactory _appImplementationFactory;
     private readonly IAuthenticationContext _authenticationContext;
@@ -113,6 +126,8 @@ internal sealed class ProcessNextRequestFactory
     private readonly AppSettings _appSettings;
     private readonly IWorkflowCallbackTokenGenerator _callbackTokenGenerator;
     private readonly ProcessStepOptionsResolver _stepOptionsResolver;
+    private readonly WorkflowDataEncryptor _encryptor;
+    private readonly IAppMetadata _appMetadata;
 
     public ProcessNextRequestFactory(
         AppImplementationFactory appImplementationFactory,
@@ -120,7 +135,9 @@ internal sealed class ProcessNextRequestFactory
         AppIdentifier appIdentifier,
         IOptions<AppSettings> appSettings,
         IWorkflowCallbackTokenGenerator callbackTokenGenerator,
-        ProcessStepOptionsResolver stepOptionsResolver
+        ProcessStepOptionsResolver stepOptionsResolver,
+        WorkflowDataEncryptor encryptor,
+        IAppMetadata appMetadata
     )
     {
         _appImplementationFactory = appImplementationFactory;
@@ -129,6 +146,8 @@ internal sealed class ProcessNextRequestFactory
         _appSettings = appSettings.Value;
         _callbackTokenGenerator = callbackTokenGenerator;
         _stepOptionsResolver = stepOptionsResolver;
+        _encryptor = encryptor;
+        _appMetadata = appMetadata;
     }
 
     /// <summary>
@@ -162,13 +181,11 @@ internal sealed class ProcessNextRequestFactory
         );
 
     /// <summary>
-    /// Claims the instance before the callback computes and enqueues the transition's steps.
-    /// Only the source task is known until acquisition succeeds and the callback computes the transition.
-    /// <paramref name="language"/> is the language process/next was called with (see <see cref="ExtractActor"/>).
+    /// Creates the acquire-only workflow for process/next.
     /// </summary>
     public async Task<WorkflowEnqueueEnvelope> CreateAcquire(
         Instance instance,
-        string? action,
+        ProcessStateChange processStateChange,
         string state,
         string idempotencyKey,
         string? language
@@ -181,29 +198,33 @@ internal sealed class ProcessNextRequestFactory
         [
             new WorkflowRequest
             {
-                OperationId = $"{MainOperationIdPrefix} Mark instance as processing",
-                Steps = [CreateCommand(AcquireProcessingStatus.Key, new AcquireProcessingStatusPayload(action))],
+                OperationId = $"{PrimaryOperationIdPrefix} Mark instance as processing",
+                Steps =
+                [
+                    CreateStep(
+                        instanceId.InstanceGuid,
+                        ProcessingStatusAcquirer.Key,
+                        new AcquireProcessingStatusPayload(processStateChange)
+                    ),
+                ],
                 State = state,
             },
         ];
         var context = new AppWorkflowContext
         {
-            Actor = actor,
             Org = _appIdentifier.Org,
             App = _appIdentifier.App,
             InstanceOwnerPartyId = instanceId.InstanceOwnerPartyId,
             InstanceGuid = instanceId.InstanceGuid,
             CallbackToken = _callbackTokenGenerator.GenerateToken(instanceId.InstanceGuid, actor, workflows),
         };
-        var labels = new Dictionary<string, string>(StringComparer.Ordinal);
-        if (CreateProcessNextId(instance.Process?.CurrentTask) is { } sourceId)
-        {
-            labels[ProcessNextSourceIdLabel] = sourceId;
-        }
-        labels[ProcessNextInstanceGuidLabel] = instanceId.InstanceGuid.ToString("N", CultureInfo.InvariantCulture);
         var request = new WorkflowEnqueueRequest
         {
-            Labels = labels,
+            Labels = CreateProcessNextLabels(
+                instanceId,
+                instance.Process?.CurrentTask,
+                processStateChange.NewProcessState?.CurrentTask?.ElementId
+            ),
             Context = JsonSerializer.SerializeToElement(context),
             Workflows = workflows,
         };
@@ -256,7 +277,9 @@ internal sealed class ProcessNextRequestFactory
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(idempotencyKey);
 
-        AssembledCommands commands = AssembleCommandSequence(
+        InstanceIdentifier instanceId = new(instance);
+        AssembledSteps assembled = AssembleSteps(
+            instanceId.InstanceGuid,
             processStateChange,
             acquireProcessingStatus,
             isInstantiation,
@@ -273,60 +296,75 @@ internal sealed class ProcessNextRequestFactory
             ?? "End event";
 
         Actor resolvedActor = actor ?? await ExtractActor(language);
-        InstanceIdentifier instanceId = new(instance);
 
         string ns = $"{_appIdentifier.Org}/{_appIdentifier.App}";
         string? collectionKey = CreateCollectionKey(instanceId);
-        Dictionary<string, string> labels =
-            CreateProcessNextLabels(processStateChange) ?? new Dictionary<string, string>(StringComparer.Ordinal);
-        labels[ProcessNextInstanceGuidLabel] = instanceId.InstanceGuid.ToString("N", CultureInfo.InvariantCulture);
+        Dictionary<string, string> labels = CreateProcessNextLabels(
+            instanceId,
+            processStateChange.OldProcessState?.CurrentTask,
+            processStateChange.NewProcessState?.CurrentTask?.ElementId
+        );
 
-        // One EnqueueSideEffectsWorkflow step after the CommitProcessState commit schedules the
-        // transition's side effects, so they exist if and only if the transition committed.
-        List<StepRequest> sideEffects = [];
-        if (commands.SideEffects.Count > 0)
+        // One EnqueueAuxiliaryWorkflows step after the entered task's start schedules the transition's
+        // auxiliary workflows, so they exist only once the transition has committed and the task started.
+        List<StepRequest> auxiliary = [];
+        if (assembled.Auxiliary.Count > 0)
         {
-            var sideEffectsEnqueueRequest = new WorkflowEnqueueRequest
+            var auxiliaryEnqueueRequest = new WorkflowEnqueueRequest
             {
                 Labels = labels,
                 // Runtime authentication is added by the enqueue command. Embedding a freshly minted
                 // callback token here would change the parent's hashed payload on every reconstruction.
-                // One single-step workflow per side effect: the effects are independent
+                // One single-step workflow per auxiliary step: the steps are independent
                 // outcomes, so each gets its own failure containment - a dead-lettered event
                 // registration must not starve the notification behind it - and its own retry
-                // pacing, alert row, and redrive. Should a side effect ever need ordering
+                // pacing, alert row, and redrive. Should an auxiliary step ever need ordering
                 // relative to another, express it explicitly via DependsOn rather than as an
                 // accident of step-list position.
-                Workflows = commands
-                    .SideEffects.Select(step => new WorkflowRequest
+                Workflows = assembled
+                    .Auxiliary.Select(step => new WorkflowRequest
                     {
-                        OperationId = $"{SideEffectsOperationIdPrefix} {fromTaskId} -> {toTaskId} · {step.OperationId}",
+                        OperationId = $"{AuxiliaryOperationIdPrefix} {fromTaskId} -> {toTaskId} · {step.OperationId}",
                         Steps = [step],
                         // The command injects State (this step's commit-time state blob) and
-                        // Links (the Main workflow id) when it executes.
-                        // Invisible to the collection heads frontier and started immediately:
-                        // independent roots that neither consume nor become heads, so the
-                        // ProcessNext wait and the next transition never key off them.
+                        // Links (the primary workflow id) when it executes.
+                        // Auxiliary and started immediately: independent roots that neither consume
+                        // nor become collection heads, so the ProcessNext wait and the next
+                        // transition never key off them.
                         IsHead = false,
                         DependsOnHeads = false,
                     })
                     .ToList(),
             };
-            sideEffects.Add(CreateEnqueueSideEffectsWorkflowCommand(sideEffectsEnqueueRequest));
+            auxiliary.Add(CreateEnqueueAuxiliaryWorkflowsStep(instanceId.InstanceGuid, auxiliaryEnqueueRequest));
         }
 
-        // Side effects announce a transition once it is complete. A task transition is complete at
-        // the commit, so they go before slow post-commit work such as a service task. A process end
-        // is complete only after its post-commit steps release the instance, so they wait for those.
-        List<StepRequest> steps = commands.EndsProcess
-            ? [.. commands.ThroughCommit, .. commands.CriticalPostCommit, .. sideEffects]
-            : [.. commands.ThroughCommit, .. sideEffects, .. commands.CriticalPostCommit];
+        // Auxiliary workflows announce a transition once it is complete. A task transition is complete
+        // once the entered task has started, so they go before slow post-commit work such as a service
+        // task. A process end is complete only after its post-commit steps release the instance, so they
+        // wait for those.
+        List<StepRequest> throughTaskStart = assembled.ThroughTaskStart;
+        List<StepRequest> primaryPostCommit = assembled.PrimaryPostCommit;
+        if (isInstantiation)
+        {
+            // A service task that is the first task runs in this workflow too, and keeps its own retries
+            throughTaskStart = [.. throughTaskStart.Select(WithInstantiationLimits)];
+            auxiliary = [.. auxiliary.Select(WithInstantiationLimits)];
+            primaryPostCommit =
+            [
+                .. primaryPostCommit.Select(step => IsServiceTaskStep(step) ? step : WithInstantiationLimits(step)),
+            ];
+        }
+
+        List<StepRequest> steps = assembled.EndsProcess
+            ? [.. throughTaskStart, .. primaryPostCommit, .. auxiliary]
+            : [.. throughTaskStart, .. auxiliary, .. primaryPostCommit];
 
         List<WorkflowRequest> workflows =
         [
             new WorkflowRequest
             {
-                OperationId = $"{MainOperationIdPrefix} {fromTaskId} -> {toTaskId}",
+                OperationId = $"{PrimaryOperationIdPrefix} {fromTaskId} -> {toTaskId}",
                 Steps = steps,
                 State = state,
                 DependsOn = dependsOn,
@@ -334,7 +372,6 @@ internal sealed class ProcessNextRequestFactory
         ];
         var context = new AppWorkflowContext
         {
-            Actor = resolvedActor,
             Org = _appIdentifier.Org,
             App = _appIdentifier.App,
             InstanceOwnerPartyId = instanceId.InstanceOwnerPartyId,
@@ -362,43 +399,44 @@ internal sealed class ProcessNextRequestFactory
     internal static string CreateCollectionKey(InstanceIdentifier instanceIdentifier) =>
         $"{instanceIdentifier.InstanceGuid}";
 
-    internal static string? CreateProcessNextId(ProcessElementInfo? currentTask) =>
-        currentTask?.ElementId is { Length: > 0 } taskId ? CreateProcessNextId(taskId, currentTask.Flow ?? 0) : null;
-
-    internal static string CreateProcessNextId(string taskId, int flow) => $"{taskId}:{flow}";
-
-    internal static Dictionary<string, string>? CreateProcessNextLabels(ProcessStateChange processStateChange)
+    internal static Dictionary<string, string> CreateProcessNextLabels(
+        InstanceIdentifier instanceId,
+        ProcessElementInfo? sourceTask,
+        string? targetTaskId
+    )
     {
         var labels = new Dictionary<string, string>(StringComparer.Ordinal);
 
-        if (CreateProcessNextId(processStateChange.OldProcessState?.CurrentTask) is { } sourceId)
+        if (sourceTask is { ElementId.Length: > 0 })
         {
-            labels[ProcessNextSourceIdLabel] = sourceId;
+            labels[ProcessNextSourceTaskLabel] = sourceTask.ElementId;
+            labels[ProcessNextSourceFlowLabel] = (sourceTask.Flow ?? 0).ToString(CultureInfo.InvariantCulture);
         }
 
-        if (processStateChange.NewProcessState?.CurrentTask is { ElementId.Length: > 0 } targetTask)
+        if (targetTaskId is { Length: > 0 })
         {
-            labels[ProcessNextTargetIdLabel] = CreateProcessNextId(targetTask.ElementId, targetTask.Flow ?? 0);
-            labels[ProcessNextTargetTaskLabel] = targetTask.ElementId;
+            labels[ProcessNextTargetTaskLabel] = targetTaskId;
         }
 
-        return labels.Count > 0 ? labels : null;
+        labels[ProcessNextInstanceGuidLabel] = instanceId.InstanceGuid.ToString("N", CultureInfo.InvariantCulture);
+        return labels;
     }
 
     /// <summary>
-    /// The assembled step lists for one transition: the Main workflow's sequence through the
-    /// CommitProcessState commit, the critical post-commit commands that follow it, and the
-    /// non-critical side-effect steps destined for the separate side-effects workflow (enqueued at
-    /// the commit boundary by <see cref="EnqueueSideEffectsWorkflow"/>).
+    /// The assembled step lists for one transition: the primary workflow's sequence through the entered
+    /// task's start (task end, the CommitProcessState commit, task start), the primary post-commit steps
+    /// that follow it, and the auxiliary steps destined for the separate auxiliary workflows (enqueued after
+    /// the task start by <see cref="EnqueueAuxiliaryWorkflows"/>).
     /// </summary>
-    private readonly record struct AssembledCommands(
-        List<StepRequest> ThroughCommit,
-        List<StepRequest> CriticalPostCommit,
-        List<StepRequest> SideEffects,
+    private readonly record struct AssembledSteps(
+        List<StepRequest> ThroughTaskStart,
+        List<StepRequest> PrimaryPostCommit,
+        List<StepRequest> Auxiliary,
         bool EndsProcess
     );
 
-    private AssembledCommands AssembleCommandSequence(
+    private AssembledSteps AssembleSteps(
+        Guid instanceGuid,
         ProcessStateChange processStateChange,
         bool acquireProcessingStatus,
         bool isInstantiation,
@@ -408,8 +446,8 @@ internal sealed class ProcessNextRequestFactory
     {
         var taskEndSteps = new List<StepRequest>();
         var taskStartSteps = new List<StepRequest>();
-        var criticalPostCommitSteps = new List<StepRequest>();
-        var sideEffectSteps = new List<StepRequest>();
+        var primaryPostCommitSteps = new List<StepRequest>();
+        var auxiliarySteps = new List<StepRequest>();
         bool endsProcess = false;
         bool serviceTaskFollowsCommit = false;
 
@@ -428,96 +466,81 @@ internal sealed class ProcessNextRequestFactory
             string? altinnTaskType = instanceEvent.ProcessInfo?.CurrentTask?.AltinnTaskType;
             string? serviceTaskType = GetServiceTaskType(altinnTaskType);
 
-            WorkflowCommandSet? workflowCommands = GetWorkflowStepsForInstanceEvent(
+            WorkflowStepSet? eventSteps = GetWorkflowStepsForInstanceEvent(
                 instanceEvent,
                 instanceEventType,
+                altinnTaskType,
                 serviceTaskType,
                 isInitialTaskStart,
                 isInstantiation,
                 prefill,
                 notification
             );
-            if (workflowCommands != null)
+            if (eventSteps != null)
             {
-                if (workflowCommands.ServiceTaskFollowsCommit)
+                if (eventSteps.ServiceTaskFollowsCommit)
                 {
                     serviceTaskFollowsCommit = true;
                 }
 
-                // The task this event's commands run against (start hooks/service task read the entering
-                // task; end/abandon hooks read the leaving task). This is the same id each hook feeds into
-                // ShouldRunForTask at execute time, so resolving the handler here yields the same match.
-                string? eventTaskId = instanceEvent.ProcessInfo?.CurrentTask?.ElementId;
-
-                // The BPMN element these commands run for, which is the task for every event that has one
+                // The BPMN element these steps run for, which is the task for every event that has one
                 // and the end event for process end — where CurrentTask is deliberately null, the ended
-                // state having no current task. Options resolution stays keyed on the task alone: an end
-                // event is not a task and configures none of the per-task step options.
-                string? eventElementId = eventTaskId ?? instanceEvent.ProcessInfo?.EndEvent;
+                // state having no current task.
+                string? eventElementId =
+                    instanceEvent.ProcessInfo?.CurrentTask?.ElementId ?? instanceEvent.ProcessInfo?.EndEvent;
 
-                // Task-end/abandon commands go in the first group (they need OLD CurrentTask).
-                // Task-start and process-end commands go in the second group (they need NEW CurrentTask).
-                // MutateProcessState is inserted between the two groups to transition in-memory state.
+                // Task-end/abandon steps go in the first group, task-start steps in the second.
+                // CommitProcessState goes between them, so each group runs while Storage holds the task it
+                // belongs to: Storage checks a data type's taskIds against the stored current task.
                 if (instanceEventType is InstanceEventType.process_EndTask or InstanceEventType.process_AbandonTask)
                 {
                     taskEndSteps.AddRange(
-                        workflowCommands
-                            .Commands.ApplyStepOptions(_stepOptionsResolver, eventTaskId, serviceTaskType)
+                        eventSteps
+                            .LifecycleSteps.ToStepRequests(_stepOptionsResolver, _encryptor, instanceGuid)
                             .WithProcessElement(eventElementId)
                     );
                 }
                 else
                 {
                     taskStartSteps.AddRange(
-                        workflowCommands
-                            .Commands.ApplyStepOptions(_stepOptionsResolver, eventTaskId, serviceTaskType)
+                        eventSteps
+                            .LifecycleSteps.ToStepRequests(_stepOptionsResolver, _encryptor, instanceGuid)
                             .WithProcessElement(eventElementId)
                     );
                 }
 
-                criticalPostCommitSteps.AddRange(
-                    workflowCommands.CriticalPostCommitCommands.ApplyStepOptions(
-                        _stepOptionsResolver,
-                        eventTaskId,
-                        serviceTaskType
-                    )
+                primaryPostCommitSteps.AddRange(
+                    eventSteps.PrimaryPostCommitSteps.ToStepRequests(_stepOptionsResolver, _encryptor, instanceGuid)
                 );
-                sideEffectSteps.AddRange(
-                    workflowCommands.SideEffectCommands.ApplyStepOptions(
-                        _stepOptionsResolver,
-                        eventTaskId,
-                        serviceTaskType
-                    )
+                auxiliarySteps.AddRange(
+                    eventSteps.AuxiliarySteps.ToStepRequests(_stepOptionsResolver, _encryptor, instanceGuid)
                 );
             }
         }
 
-        var commands = new List<StepRequest>();
+        var throughTaskStart = new List<StepRequest>();
         if (acquireProcessingStatus)
         {
-            commands.Add(CreateCommand(AcquireProcessingStatus.Key));
+            throughTaskStart.Add(CreateStep(instanceGuid, ProcessingStatusAcquirer.Key));
         }
-        commands.AddRange(taskEndSteps);
-        if (taskEndSteps.Count > 0)
-        {
-            commands.Add(CreateMutateProcessStateCommand(processStateChange));
-        }
-        commands.AddRange(taskStartSteps);
-        commands.Add(CreateCommitProcessStateCommand(processStateChange));
+        throughTaskStart.AddRange(taskEndSteps);
+        throughTaskStart.Add(CreateCommitProcessStateStep(instanceGuid, processStateChange));
+        throughTaskStart.AddRange(taskStartSteps);
 
         // The last step releases the instance, unless a service task follows: its continuation workflow
         // carries on the transition and releases when it finishes.
         if (!serviceTaskFollowsCommit)
         {
-            criticalPostCommitSteps.Add(CreateCommand(ReleaseProcessingStatus.Key));
+            primaryPostCommitSteps.Add(CreateStep(instanceGuid, ReleaseProcessingStatus.Key));
         }
 
-        return new AssembledCommands(commands, criticalPostCommitSteps, sideEffectSteps, endsProcess);
+        return new AssembledSteps(throughTaskStart, primaryPostCommitSteps, auxiliarySteps, endsProcess);
     }
 
-    private WorkflowCommandSet? GetWorkflowStepsForInstanceEvent(
+    private WorkflowStepSet? GetWorkflowStepsForInstanceEvent(
         InstanceEvent instanceEvent,
         InstanceEventType eventType,
+        string? altinnTaskType,
         string? serviceTaskType,
         bool isInitialTaskStart,
         bool isInstantiation,
@@ -531,11 +554,16 @@ internal sealed class ProcessNextRequestFactory
                 return null;
             case InstanceEventType.process_StartTask:
             {
-                return WorkflowCommandSet.GetTaskStartSteps(
+                string taskId = GetRequiredEventTaskId(instanceEvent, eventType);
+                return WorkflowStepSet.GetTaskStartSteps(
                     new TaskStartContext
                     {
-                        TaskId = GetRequiredEventTaskId(instanceEvent, eventType),
+                        StartPipeline = ResolveProcessTaskPipeline(altinnTaskType, LifecyclePhase.Start),
                         ServiceTask = ResolveServiceTask(serviceTaskType),
+                        StartingHook = FindTaskHook<IOnTaskStartingHandler>(
+                            taskId,
+                            (hook, id) => hook.ShouldRunForTask(id)
+                        ),
                         IsInitialTaskStart = isInitialTaskStart,
                         IsInstantiation = isInstantiation,
                         Prefill = isInitialTaskStart ? prefill : null,
@@ -545,17 +573,41 @@ internal sealed class ProcessNextRequestFactory
                 );
             }
             case InstanceEventType.process_EndTask:
-                return WorkflowCommandSet.GetTaskEndSteps(GetRequiredEventTaskId(instanceEvent, eventType));
+            {
+                string taskId = GetRequiredEventTaskId(instanceEvent, eventType);
+                return WorkflowStepSet.GetTaskEndSteps(
+                    ResolveProcessTaskPipeline(altinnTaskType, LifecyclePhase.End),
+                    FindTaskHook<IOnTaskEndingHandler>(taskId, (hook, id) => hook.ShouldRunForTask(id))
+                );
+            }
             case InstanceEventType.process_AbandonTask:
-                return WorkflowCommandSet.GetTaskAbandonSteps();
+                return WorkflowStepSet.GetTaskAbandonSteps(
+                    ResolveProcessTaskPipeline(altinnTaskType, LifecyclePhase.Abandon),
+                    FindTaskHook<IOnTaskAbandoningHandler>(
+                        GetRequiredEventTaskId(instanceEvent, eventType),
+                        (hook, id) => hook.ShouldRunForTask(id)
+                    )
+                );
             case InstanceEventType.process_EndEvent:
-                return WorkflowCommandSet.GetProcessEndSteps(
-                    new ProcessEndContext { RegisterEvents = _appSettings.RegisterEventsWithEventsComponent }
+                return WorkflowStepSet.GetProcessEndSteps(
+                    new ProcessEndContext
+                    {
+                        ProcessEndedHook = HandlerForStepOptions(
+                            _appImplementationFactory.GetAll<IOnProcessEndedHandler>()
+                        ),
+                        RegisterEvents = _appSettings.RegisterEventsWithEventsComponent,
+                        ConfirmComplete = _appMetadata.ApplicationMetadata.OnProcessEnd?.Confirm is true,
+                    }
                 );
             default:
                 return null;
         }
     }
+
+    /// <summary>
+    /// Whether <paramref name="altinnTaskType"/> names a service task the app registers.
+    /// </summary>
+    internal bool IsServiceTask(string? altinnTaskType) => GetServiceTaskType(altinnTaskType) is not null;
 
     private string? GetServiceTaskType(string? altinnTaskType)
     {
@@ -568,14 +620,51 @@ internal sealed class ProcessNextRequestFactory
     /// <summary>
     /// The service task and its composed pipeline, or null when this is not a service task (or names a
     /// type no implementation is registered for). Read at enqueue time: this is the moment the pipeline's
-    /// shape is fixed for the workflow's lifetime — callback dispatch is by item index, and whether the
-    /// transition ends with a concluding step or with a receive workflow is decided here.
+    /// shape is fixed for the transition's workflow — callback dispatch is by item index.
     /// </summary>
     private ResolvedServiceTask? ResolveServiceTask(string? serviceTaskType) =>
         serviceTaskType is not null
         && _appImplementationFactory.FindServiceTask(serviceTaskType)?.ResolvePipeline() is { } pipeline
             ? new ResolvedServiceTask(serviceTaskType, pipeline)
             : null;
+
+    /// <summary>
+    /// The lifecycle pipeline the task type composes for <paramref name="phase"/>, resolved the same way the
+    /// step resolves it when it runs. Read at enqueue time to plan one step per stage. A type with no registered
+    /// implementation (startup validation rejects that) gets a single step, which reports the missing
+    /// implementation when it runs.
+    /// </summary>
+    private ProcessTaskPipeline ResolveProcessTaskPipeline(string? altinnTaskType, LifecyclePhase phase) =>
+        new ProcessTaskResolver(_appImplementationFactory).FindProcessTaskInstance(altinnTaskType) is { } task
+            ? task.ResolvePipeline(phase)
+            : _unresolvedTaskPipeline;
+
+    private static readonly ProcessTaskPipeline _unresolvedTaskPipeline = new PipelineBuilder.Lifecycle()
+        .Stage(_ => Task.FromResult(StageResult.Completed()))
+        .ToPipeline();
+
+    /// <summary>
+    /// The <typeparamref name="THandler"/> the task's hook step takes its options from, or null when none runs for
+    /// the task and no step is planned. The step runs against the same task id, so it runs the handlers this chose
+    /// among.
+    /// </summary>
+    private THandler? FindTaskHook<THandler>(string taskId, Func<THandler, string, bool> runsForTask)
+        where THandler : class =>
+        HandlerForStepOptions(
+            _appImplementationFactory.GetAll<THandler>().Where(handler => runsForTask(handler, taskId))
+        );
+
+    /// <summary>
+    /// The handler whose step options the hook step carries: the first that declares any, since the one step runs
+    /// all of them, or else the first. Null when there is none.
+    /// </summary>
+    private static THandler? HandlerForStepOptions<THandler>(IEnumerable<THandler> handlers)
+        where THandler : class
+    {
+        List<THandler> all = handlers.ToList();
+        return all.FirstOrDefault(handler => handler is IProcessStepConfigurable { StepOptions: not null })
+            ?? all.FirstOrDefault();
+    }
 
     private static string GetRequiredEventTaskId(InstanceEvent instanceEvent, InstanceEventType eventType) =>
         instanceEvent.ProcessInfo?.CurrentTask?.ElementId
@@ -588,7 +677,7 @@ internal sealed class ProcessNextRequestFactory
     /// The language the caller chose in the app, sent with process/next or instantiation, or null when the request
     /// has none. Every callback of the chain restores its data mutator in the actor's language, so the caller's
     /// profile language (nb for anyone but a user) is only the fallback. Like the rest of the actor it
-    /// rides in the context, outside the engine's idempotency hash and the callback token's actor hash.
+    /// rides in the callback token, in the context that the engine leaves out of its idempotency hash.
     /// </param>
     private async Task<Actor> ExtractActor(string? language)
     {
@@ -608,8 +697,10 @@ internal sealed class ProcessNextRequestFactory
         string resolvedLanguage = await currentAuth.GetLanguage(language);
         return currentAuth switch
         {
-            // Organization authentication currently emits an empty PlatformUser in process events.
-            Authenticated.Org => new Actor { Language = resolvedLanguage },
+            Authenticated.Org => throw new ServiceException(
+                HttpStatusCode.Forbidden,
+                "An organization that is not a service owner cannot create instances or move the process. Use a system user."
+            ),
             Authenticated.ServiceOwner serviceOwner => new Actor
             {
                 OrgId = serviceOwner.Name,
@@ -628,61 +719,61 @@ internal sealed class ProcessNextRequestFactory
         };
     }
 
-    private StepRequest CreateMutateProcessStateCommand(ProcessStateChange processStateChange)
-    {
-        var payload = new ProcessStateChangePayload(processStateChange);
-        string? serializedPayload = CommandPayloadSerializer.Serialize(payload);
-        var step = new StepRequest
-        {
-            OperationId = MutateProcessState.Key,
-            Command = CommandDefinition.Create(
-                "app",
-                new AppCommandData { CommandKey = MutateProcessState.Key, Payload = serializedPayload }
-            ),
-        };
-        return step.ApplyStepOptions(_stepOptionsResolver, taskId: null, serviceTaskType: null);
-    }
+    private StepRequest CreateCommitProcessStateStep(Guid instanceGuid, ProcessStateChange processStateChange) =>
+        CreateStep(instanceGuid, CommitProcessState.Key, new ProcessStateChangePayload(processStateChange));
 
-    private StepRequest CreateCommitProcessStateCommand(ProcessStateChange processStateChange)
-    {
-        var payload = new ProcessStateChangePayload(processStateChange);
-        string? serializedPayload = CommandPayloadSerializer.Serialize(payload);
-        var step = new StepRequest
-        {
-            OperationId = CommitProcessState.Key,
-            Command = CommandDefinition.Create(
-                "app",
-                new AppCommandData { CommandKey = CommitProcessState.Key, Payload = serializedPayload }
-            ),
-        };
-        return step.ApplyStepOptions(_stepOptionsResolver, taskId: null, serviceTaskType: null);
-    }
+    private StepRequest CreateEnqueueAuxiliaryWorkflowsStep(
+        Guid instanceGuid,
+        WorkflowEnqueueRequest auxiliaryEnqueueRequest
+    ) =>
+        CreateStep(
+            instanceGuid,
+            EnqueueAuxiliaryWorkflows.Key,
+            new EnqueueAuxiliaryWorkflowsPayload(auxiliaryEnqueueRequest)
+        );
 
-    private StepRequest CreateEnqueueSideEffectsWorkflowCommand(WorkflowEnqueueRequest sideEffectsEnqueueRequest)
-    {
-        var payload = new EnqueueSideEffectsWorkflowPayload(sideEffectsEnqueueRequest);
-        string? serializedPayload = CommandPayloadSerializer.Serialize(payload);
-        var step = new StepRequest
-        {
-            OperationId = EnqueueSideEffectsWorkflow.Key,
-            Command = CommandDefinition.Create(
-                "app",
-                new AppCommandData { CommandKey = EnqueueSideEffectsWorkflow.Key, Payload = serializedPayload }
-            ),
-        };
-        return step.ApplyStepOptions(_stepOptionsResolver, taskId: null, serviceTaskType: null);
-    }
+    private static bool IsServiceTaskStep(StepRequest step) =>
+        step.OperationId.StartsWith($"{ExecuteServiceTask.Key}:", StringComparison.Ordinal)
+        || step.OperationId.StartsWith($"{MintMailbox.Key}:", StringComparison.Ordinal);
 
-    private StepRequest CreateCommand(string commandKey, CommandRequestPayload? payload = null)
-    {
-        var step = new StepRequest
+    /// <summary>
+    /// Limits a step of the workflow that creates an instance to <see cref="InstantiationStepRetryDuration"/> of
+    /// retries and <see cref="InstantiationStepMaxExecutionTime"/> an attempt, or less when the step asks for less.
+    /// </summary>
+    private static StepRequest WithInstantiationLimits(StepRequest step) =>
+        step with
         {
+            Command = step.Command with
+            {
+                MaxExecutionTime =
+                    step.Command.MaxExecutionTime is { } ownTime && ownTime < InstantiationStepMaxExecutionTime
+                        ? ownTime
+                        : InstantiationStepMaxExecutionTime,
+            },
+            RetryStrategy = step.RetryStrategy is { } strategy
+                ? strategy with
+                {
+                    MaxDuration =
+                        strategy.MaxDuration is { } ownDuration && ownDuration < InstantiationStepRetryDuration
+                            ? ownDuration
+                            : InstantiationStepRetryDuration,
+                }
+                : RetryStrategy.Exponential(
+                    baseInterval: TimeSpan.FromSeconds(1),
+                    maxDelay: TimeSpan.FromSeconds(10),
+                    maxDuration: InstantiationStepRetryDuration
+                ),
+        };
+
+    /// <summary>
+    /// A step of the transition's own, which runs for no task and declares no options, so it gets the command's
+    /// default options and otherwise the engine's.
+    /// </summary>
+    private StepRequest CreateStep(Guid instanceGuid, string commandKey, CommandRequestPayload? payload = null) =>
+        new PlannedStep
+        {
+            CommandKey = commandKey,
             OperationId = commandKey,
-            Command = CommandDefinition.Create(
-                "app",
-                new AppCommandData { CommandKey = commandKey, Payload = CommandPayloadSerializer.Serialize(payload) }
-            ),
-        };
-        return step.ApplyStepOptions(_stepOptionsResolver, taskId: null, serviceTaskType: null);
-    }
+            Payload = payload,
+        }.ToStepRequest(_stepOptionsResolver, _encryptor, instanceGuid);
 }

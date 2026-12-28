@@ -7,7 +7,7 @@ import type { User } from 'app-shared/types/Repository';
 import type { Organization } from 'app-shared/types/Organization';
 import { useSearchReposQuery } from 'dashboard/hooks/queries/useSearchReposQuery';
 import { useSelectedContext } from 'dashboard/hooks/useSelectedContext';
-import { StudioHeading } from '@studio/components';
+import { StudioHeading } from '@designer/components';
 import { useStarredReposQuery } from 'dashboard/hooks/queries';
 import { DATA_MODEL_REPO_IDENTIFIER } from '../../constants';
 import { TableSortStorageKey } from '../../types/TableSortStorageKey';
@@ -15,8 +15,13 @@ import { TableSortStorageKey } from '../../types/TableSortStorageKey';
 type DataModelsReposListProps = {
   user: User;
   organizations: Organization[];
+  includeArchived?: boolean;
 };
-export const DataModelsReposList = ({ user, organizations }: DataModelsReposListProps) => {
+export const DataModelsReposList = ({
+  user,
+  organizations,
+  includeArchived = false,
+}: DataModelsReposListProps) => {
   const selectedContext = useSelectedContext();
   const { t } = useTranslation();
 
@@ -30,6 +35,7 @@ export const DataModelsReposList = ({ user, organizations }: DataModelsReposList
   const { data: dataModelRepos, isPending: hasPendingDataModels } = useSearchReposQuery({
     uid: uid as number,
     keyword: DATA_MODEL_REPO_IDENTIFIER,
+    includeArchived,
   });
 
   const dataModelsIncludingStarredData = useAugmentReposWithStarred({

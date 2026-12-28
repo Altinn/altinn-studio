@@ -1,4 +1,4 @@
-import { ExprVal, ExprValToActualOrExpr } from '@app/layout-contract';
+import { ExprVal, ExprValToActualOrExpr } from '../../../expression-types';
 import {
   ComponentBase,
   FormComponentProps,
@@ -7,11 +7,11 @@ import {
   TRBFormComp,
   TRBLabel,
   TRBSummarizable,
-} from '@app/layout-contract/generated/common.generated';
+} from '../../common.generated';
 import {
   IDataModelBindingsList,
   IDataModelBindingsSimple,
-} from '@app/layout-contract/generated/serialized-common.generated';
+} from '../../serialized-common.generated';
 
 export type CompFileUploadSerialized = {
   type: 'FileUpload';
@@ -35,4 +35,4 @@ export type CompFileUploadSerialized = {
   LabeledComponentProps &
   ISelectionComponent;
 
-// Source hash: 17d558b1690e510cf20b88cd7ce50373fb24adc7a90ed792195a5bbe7d40ef3b
+// Source hash: c4644e5d94e3d224640f3fb60a482bec9879d80b4a3e901e0918f1f6df4d8364

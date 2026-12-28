@@ -1,4 +1,4 @@
-import React from 'react';
+import type { HTMLAttributes } from 'react';
 
 import { Button, useIsMobile } from '@app/form-component';
 import { CommonExpressions } from '@app/layout-contract/generated/expressions.generated';
@@ -11,7 +11,7 @@ import { useLanguage } from 'src/features/language/useLanguage';
 import { usePdfModeActive } from 'src/features/pdf/PdfWrapper';
 import { useCurrentView, useNavigateToComponent } from 'src/hooks/useNavigatePage';
 import { useIsEditableInRepGroup } from 'src/layout/RepeatingGroup/Summary2/RepGroupSummaryEditableContext';
-import { useSummaryProp } from 'src/layout/Summary2/summaryStoreContext';
+import { useSummaryOverrides, useSummaryProp } from 'src/layout/Summary2/summaryStoreContext';
 import { useIndexedId } from 'src/utils/layout/DataModelLocation';
 import { useIsHidden } from 'src/utils/layout/hidden';
 import { useComponentConfig } from 'src/utils/layout/hooks';
@@ -21,7 +21,7 @@ export type EditButtonProps = {
   targetBaseComponentId: string;
   navigationOverride?: (() => Promise<void> | void) | null;
   skipLastIdMutator?: boolean;
-} & React.HTMLAttributes<HTMLButtonElement>;
+} & HTMLAttributes<HTMLButtonElement>;
 
 /**
  * Render an edit button for the first visible (non-hidden) and editable component in a list of possible IDs
@@ -115,7 +115,9 @@ export function EditButton({
     CommonExpressions.TRBLabel.title,
   );
 
-  const isReadOnly = 'readOnly' in config && readOnly === true;
+  // While the instance is locked, components without a readOnly setting are read-only too
+  const instanceLocked = FormStore.useIsInstanceLocked();
+  const isReadOnly = instanceLocked || ('readOnly' in config && readOnly === true);
   const accessibleTitle = title ? langAsString(title) : '';
 
   const overrides = useTaskOverrides();
@@ -123,6 +125,9 @@ export function EditButton({
   const overriddenDataElementId = overrides?.dataModelElementId;
   const indexedId = useIndexedId(targetBaseComponentId, skipLastIdMutator);
   const summary2Id = useSummaryProp('id');
+  const summaryOverrides = useSummaryOverrides(targetBaseComponentId);
+  const showNextButton =
+    summaryOverrides && 'showNextButton' in summaryOverrides ? summaryOverrides.showNextButton : undefined;
 
   // Check if we're in a repeating group row and if this component is editable
   const editableInRepGroup = useIsEditableInRepGroup(targetBaseComponentId);
@@ -153,7 +158,7 @@ export function EditButton({
       });
     }
 
-    setReturnToView?.(currentPageId);
+    setReturnToView?.(currentPageId ? { pageId: currentPageId, showNextButton } : undefined);
     setNodeOfOrigin?.(summary2Id);
   };
   return (

@@ -34,7 +34,7 @@
         "allowUserDelete": false,
         "allowInSubform": false
       },
-      "taskId": "Task_1",
+      "taskIds": ["Task_1"],
       "maxCount": 1,
       "minCount": 1,
       "enableFileScan": false,
@@ -44,16 +44,18 @@
     },
     {
       "id": "signature1",
+      "actionRequiredToRead": "signature-access",
+      "actionRequiredToWrite": "signature-access",
       "allowedContentTypes": [
         "application/json"
       ],
       "allowedContributors": [
         "app:owned"
       ],
-      "taskId": "Task_2",
+      "taskIds": ["Task_2"],
       "maxSize": 25,
       "maxCount": 1,
-      "minCount": 0,
+      "minCount": 1,
       "enableFileScan": false,
       "validationErrorOnPendingFileScan": false,
       "enabledFileAnalysers": [],
@@ -61,16 +63,18 @@
     },
     {
       "id": "signature2",
+      "actionRequiredToRead": "signature-access",
+      "actionRequiredToWrite": "signature-access",
       "allowedContentTypes": [
         "application/json"
       ],
       "allowedContributors": [
         "app:owned"
       ],
-      "taskId": "Task_3",
+      "taskIds": ["Task_3"],
       "maxSize": 25,
       "maxCount": 1,
-      "minCount": 0,
+      "minCount": 1,
       "enableFileScan": false,
       "validationErrorOnPendingFileScan": false,
       "enabledFileAnalysers": [],
