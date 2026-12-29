@@ -21,14 +21,14 @@
   "DataTypes": [
     {
       "Id": "vedlegg",
-      "Description": null,
+      "Description": {},
       "AllowedContentTypes": [
         "application/pdf",
         "image/png",
         "image/jpeg"
       ],
       "AllowedContributers": null,
-      "AllowedContributors": null,
+      "AllowedContributors": [],
       "ActionRequiredToRead": null,
       "ActionRequiredToWrite": null,
       "AppLogic": null,
@@ -44,16 +44,16 @@
       "ValidationErrorOnPendingFileScan": false,
       "EnabledFileAnalysers": [],
       "EnabledFileValidators": [],
-      "AllowedKeysForUserDefinedMetadata": null
+      "AllowedKeysForUserDefinedMetadata": []
     },
     {
       "Id": "ref-data-as-pdf",
-      "Description": null,
+      "Description": {},
       "AllowedContentTypes": [
         "application/pdf"
       ],
       "AllowedContributers": null,
-      "AllowedContributors": null,
+      "AllowedContributors": [],
       "ActionRequiredToRead": null,
       "ActionRequiredToWrite": null,
       "AppLogic": null,
@@ -69,7 +69,7 @@
       "ValidationErrorOnPendingFileScan": false,
       "EnabledFileAnalysers": [],
       "EnabledFileValidators": [],
-      "AllowedKeysForUserDefinedMetadata": null
+      "AllowedKeysForUserDefinedMetadata": []
     }
   ],
   "PartyTypesAllowed": {
@@ -80,8 +80,8 @@
   },
   "AutoDeleteOnProcessEnd": false,
   "PreventInstanceDeletionForDays": null,
-  "PresentationFields": null,
-  "DataFields": null,
+  "PresentationFields": [],
+  "DataFields": [],
   "EFormidling": null,
   "MessageBoxConfig": null,
   "CopyInstanceSettings": null,
@@ -89,13 +89,13 @@
   "StorageAccountNumber": null,
   "DisallowUserInstantiation": false,
   "Homepage": null,
-  "Keywords": null,
-  "Description": null,
+  "Keywords": [],
+  "Description": {},
   "Access": null,
-  "ContactPoints": null,
+  "ContactPoints": [],
   "Status": null,
-  "Created": "2019-09-16T22:22:22",
-  "CreatedBy": "username",
+  "Created": null,
+  "CreatedBy": null,
   "LastChanged": null,
   "LastChangedBy": null,
   "foo": {

@@ -6,6 +6,9 @@ using Altinn.App.Core.Models;
 using Altinn.App.Core.Tests.Internal.App;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
 
 namespace Altinn.App.Core.Tests.Extensions;
 
@@ -42,8 +45,20 @@ public sealed class ApplicationIdentifierRegistrationTests : IDisposable
         Core.Extensions.ServiceCollectionExtensions.AddApplicationIdentifier(services);
         await using var provider = services.BuildServiceProvider();
 
-        // Resolving the enriched metadata constructs the client, which resolves the identifier, which must not
-        // come back through the metadata
+        // Starting the app files service reads the external API ids, which constructs the client, which resolves the
+        // identifier, which must not come back through the metadata
+        var env = new Mock<IHostEnvironment>();
+        env.SetupGet(e => e.EnvironmentName).Returns("Production");
+        env.SetupGet(e => e.ContentRootPath).Returns(_appDir.FullName);
+        var appFilesService = new AppFilesHostedService(
+            provider.GetRequiredService<AppFilesAccessor>(),
+            env.Object,
+            NullLogger<AppFilesHostedService>.Instance,
+            frontendFeatures: provider.GetRequiredService<IFrontendFeatures>(),
+            externalApiFactory: provider.GetRequiredService<IExternalApiFactory>()
+        );
+        await appFilesService.StartAsync(CancellationToken.None);
+        await appFilesService.StopAsync(CancellationToken.None);
         var metadata = provider.GetRequiredService<IAppMetadata>().ApplicationMetadata;
 
         Assert.Equal("app", provider.GetRequiredService<AppIdentifier>().App);

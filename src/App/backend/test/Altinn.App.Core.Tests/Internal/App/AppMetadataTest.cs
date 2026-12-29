@@ -49,15 +49,23 @@ public class AppMetadataTest
         IAppMetadata appMetadata = SetupAppMetadata(appFiles);
         ApplicationMetadata expected = new("tdd/bestilling")
         {
+            // A list or dictionary the file leaves out is empty in the copy
+            Description = [],
+            PresentationFields = [],
+            DataFields = [],
+            Keywords = [],
+            ContactPoints = [],
+            UnmappedProperties = [],
             Id = "tdd/bestilling",
             Org = "tdd",
-            Created = DateTime.Parse("2019-09-16T22:22:22"),
-            CreatedBy = "username",
             Title = new Dictionary<string, string>() { { "nb", "Bestillingseksempelapp" } },
             DataTypes =
             [
                 new()
                 {
+                    Description = [],
+                    AllowedContributors = [],
+                    AllowedKeysForUserDefinedMetadata = [],
                     Id = "vedlegg",
                     AllowedContentTypes = new List<string>() { "application/pdf", "image/png", "image/jpeg" },
                     MinCount = 0,
@@ -65,6 +73,9 @@ public class AppMetadataTest
                 },
                 new()
                 {
+                    Description = [],
+                    AllowedContributors = [],
+                    AllowedKeysForUserDefinedMetadata = [],
                     Id = "ref-data-as-pdf",
                     AllowedContentTypes = new List<string>() { "application/pdf" },
                     MinCount = 1,
@@ -88,7 +99,7 @@ public class AppMetadataTest
     }
 
     [Fact]
-    public async Task GetApplicationMetadata_second_read_from_cache()
+    public async Task GetApplicationMetadata_every_read_returns_a_copy_of_its_own()
     {
         AppFiles appFiles = GetAppFiles("AppMetadata", "default.applicationmetadata.json");
         Mock<IFrontendFeatures> appFeaturesMock = new();
@@ -96,15 +107,23 @@ public class AppMetadataTest
         IAppMetadata appMetadata = SetupAppMetadata(appFiles, null, appFeaturesMock.Object);
         ApplicationMetadata expected = new("tdd/bestilling")
         {
+            // A list or dictionary the file leaves out is empty in the copy
+            Description = [],
+            PresentationFields = [],
+            DataFields = [],
+            Keywords = [],
+            ContactPoints = [],
+            UnmappedProperties = [],
             Id = "tdd/bestilling",
             Org = "tdd",
-            Created = DateTime.Parse("2019-09-16T22:22:22"),
-            CreatedBy = "username",
             Title = new Dictionary<string, string>() { { "nb", "Bestillingseksempelapp" } },
             DataTypes =
             [
                 new()
                 {
+                    Description = [],
+                    AllowedContributors = [],
+                    AllowedKeysForUserDefinedMetadata = [],
                     Id = "vedlegg",
                     AllowedContentTypes = ["application/pdf", "image/png", "image/jpeg"],
                     MinCount = 0,
@@ -112,6 +131,9 @@ public class AppMetadataTest
                 },
                 new()
                 {
+                    Description = [],
+                    AllowedContributors = [],
+                    AllowedKeysForUserDefinedMetadata = [],
                     Id = "ref-data-as-pdf",
                     AllowedContentTypes = ["application/pdf"],
                     MinCount = 1,
@@ -136,26 +158,9 @@ public class AppMetadataTest
         actual.Should().NotBeNull();
         actual.Should().BeEquivalentTo(expected);
         actual2.Should().BeEquivalentTo(expected);
-    }
-
-    [Fact]
-    public void GetApplicationMetadata_keeps_the_cache_for_equal_flags_and_rebuilds_when_a_flag_changes()
-    {
-        AppFiles appFiles = GetAppFiles("AppMetadata", "default.applicationmetadata.json");
-        var flags = new Dictionary<string, bool> { ["footer"] = true };
-        var frontendFeatures = new Mock<IFrontendFeatures>();
-        // A new dictionary on every read, as an app's own IFrontendFeatures might return
-        frontendFeatures.Setup(f => f.GetDictionary()).Returns(() => new Dictionary<string, bool>(flags));
-        IAppMetadata appMetadata = SetupAppMetadata(appFiles, null, frontendFeatures.Object);
-
-        var first = appMetadata.ApplicationMetadata;
-        Assert.Same(first, appMetadata.ApplicationMetadata);
-        Assert.True(first.Features!["footer"]);
-
-        flags["footer"] = false;
-        var second = appMetadata.ApplicationMetadata;
-        Assert.NotSame(first, second);
-        Assert.False(second.Features!["footer"]);
+        Assert.NotSame(actual, actual2);
+        actual.DataTypes[0].TaskIds.Add("changed");
+        Assert.Equal(["Task_1"], appMetadata.ApplicationMetadata.DataTypes[0].TaskIds);
     }
 
     [Fact]
@@ -167,15 +172,23 @@ public class AppMetadataTest
         IAppMetadata appMetadata = SetupAppMetadata(appFiles);
         ApplicationMetadata expected = new("tdd/bestilling")
         {
+            // A list or dictionary the file leaves out is empty in the copy
+            Description = [],
+            PresentationFields = [],
+            DataFields = [],
+            Keywords = [],
+            ContactPoints = [],
+            UnmappedProperties = [],
             Id = "tdd/bestilling",
             Org = "tdd",
-            Created = DateTime.Parse("2019-09-16T22:22:22"),
-            CreatedBy = "username",
             Title = new Dictionary<string, string>() { { "nb", "Bestillingseksempelapp" } },
             DataTypes =
             [
                 new()
                 {
+                    Description = [],
+                    AllowedContributors = [],
+                    AllowedKeysForUserDefinedMetadata = [],
                     Id = "vedlegg",
                     AllowedContentTypes = ["application/pdf", "image/png", "image/jpeg"],
                     MinCount = 0,
@@ -183,6 +196,9 @@ public class AppMetadataTest
                 },
                 new()
                 {
+                    Description = [],
+                    AllowedContributors = [],
+                    AllowedKeysForUserDefinedMetadata = [],
                     Id = "ref-data-as-pdf",
                     AllowedContentTypes = ["application/pdf"],
                     MinCount = 1,
@@ -225,15 +241,23 @@ public class AppMetadataTest
         IAppMetadata appMetadata = SetupAppMetadata(appFiles);
         ApplicationMetadata expected = new ApplicationMetadata("tdd/bestilling")
         {
+            // A list or dictionary the file leaves out is empty in the copy
+            Description = [],
+            PresentationFields = [],
+            DataFields = [],
+            Keywords = [],
+            ContactPoints = [],
+            UnmappedProperties = [],
             Id = "tdd/bestilling",
             Org = "tdd",
-            Created = DateTime.Parse("2019-09-16T22:22:22"),
-            CreatedBy = "username",
             Title = new Dictionary<string, string>() { { "nb", "Bestillingseksempelapp" } },
             DataTypes =
             [
                 new()
                 {
+                    Description = [],
+                    AllowedContributors = [],
+                    AllowedKeysForUserDefinedMetadata = [],
                     Id = "vedlegg",
                     AllowedContentTypes = ["application/pdf", "image/png", "image/jpeg"],
                     MinCount = 0,
@@ -241,6 +265,9 @@ public class AppMetadataTest
                 },
                 new()
                 {
+                    Description = [],
+                    AllowedContributors = [],
+                    AllowedKeysForUserDefinedMetadata = [],
                     Id = "ref-data-as-pdf",
                     AllowedContentTypes = ["application/pdf"],
                     MinCount = 1,
@@ -282,15 +309,23 @@ public class AppMetadataTest
         IAppMetadata appMetadata = SetupAppMetadata(appFiles);
         ApplicationMetadata expected = new ApplicationMetadata("tdd/bestilling")
         {
+            // A list or dictionary the file leaves out is empty in the copy
+            Description = [],
+            PresentationFields = [],
+            DataFields = [],
+            Keywords = [],
+            ContactPoints = [],
+            UnmappedProperties = [],
             Id = "tdd/bestilling",
             Org = "tdd",
-            Created = DateTime.Parse("2019-09-16T22:22:22"),
-            CreatedBy = "username",
             Title = new Dictionary<string, string>() { { "nb", "Bestillingseksempelapp" } },
             DataTypes =
             [
                 new()
                 {
+                    Description = [],
+                    AllowedContributors = [],
+                    AllowedKeysForUserDefinedMetadata = [],
                     Id = "vedlegg",
                     AllowedContentTypes = ["application/pdf", "image/png", "image/jpeg"],
                     MinCount = 0,
@@ -298,6 +333,9 @@ public class AppMetadataTest
                 },
                 new()
                 {
+                    Description = [],
+                    AllowedContributors = [],
+                    AllowedKeysForUserDefinedMetadata = [],
                     Id = "ref-data-as-pdf",
                     AllowedContentTypes = ["application/pdf"],
                     MinCount = 1,
@@ -340,15 +378,23 @@ public class AppMetadataTest
         IAppMetadata appMetadata = SetupAppMetadata(appFiles);
         ApplicationMetadata expected = new("tdd/bestilling")
         {
+            // A list or dictionary the file leaves out is empty in the copy
+            Description = [],
+            PresentationFields = [],
+            DataFields = [],
+            Keywords = [],
+            ContactPoints = [],
+            UnmappedProperties = [],
             Id = "tdd/bestilling",
             Org = "tdd",
-            Created = DateTime.Parse("2019-09-16T22:22:22"),
-            CreatedBy = "username",
             Title = new Dictionary<string, string>() { { "nb", "Bestillingseksempelapp" } },
             DataTypes =
             [
                 new()
                 {
+                    Description = [],
+                    AllowedContributors = [],
+                    AllowedKeysForUserDefinedMetadata = [],
                     Id = "vedlegg",
                     AllowedContentTypes = ["application/pdf", "image/png", "image/jpeg"],
                     MinCount = 0,
@@ -356,6 +402,9 @@ public class AppMetadataTest
                 },
                 new()
                 {
+                    Description = [],
+                    AllowedContributors = [],
+                    AllowedKeysForUserDefinedMetadata = [],
                     Id = "ref-data-as-pdf",
                     AllowedContentTypes = ["application/pdf"],
                     MinCount = 1,
@@ -409,6 +458,54 @@ public class AppMetadataTest
     }
 
     [Fact]
+    public void The_immutable_copy_has_the_same_runtime_values()
+    {
+        AppFiles appFiles = GetAppFiles("AppMetadata", "default.applicationmetadata.json");
+        var externalApiFactory = new Mock<IExternalApiFactory>();
+        externalApiFactory.Setup(f => f.GetAllExternalApiIds()).Returns(["api1", "api2"]);
+        var frontendFeatures = new Mock<IFrontendFeatures>();
+        frontendFeatures
+            .Setup(f => f.GetDictionary())
+            .Returns(new Dictionary<string, bool> { ["jsonObjectInDataResponse"] = true });
+        var appMetadata = (AppMetadata)SetupAppMetadata(appFiles, externalApiFactory.Object, frontendFeatures.Object);
+
+        var immutable = appMetadata.ImmutableApplicationMetadata;
+        var legacy = appMetadata.ApplicationMetadata;
+
+        Assert.True(immutable.Features["jsonObjectInDataResponse"]);
+        Assert.Equal<string>(["api1", "api2"], immutable.ExternalApiIds);
+        Assert.Equal(legacy.OnEntry?.Show, immutable.OnEntry?.Show);
+        Assert.NotNull(immutable.OnEntry?.Show);
+        Assert.Equal(
+            JsonSerializer.Serialize(legacy, _jsonSerializerOptions),
+            JsonSerializer.Serialize(immutable.ToLegacy(), _jsonSerializerOptions)
+        );
+        // Cached with the legacy object until the files or the feature flags change
+        Assert.Same(immutable, appMetadata.ImmutableApplicationMetadata);
+        Assert.Same(immutable, appMetadata.GetImmutableApplicationMetadata());
+    }
+
+    [Fact]
+    public void An_apps_own_IAppMetadata_is_copied_into_an_immutable_copy()
+    {
+        var appMetadata = new Mock<IAppMetadata>();
+        appMetadata
+            .Setup(m => m.ApplicationMetadata)
+            .Returns(
+                new ApplicationMetadata("ttd/app")
+                {
+                    Features = new Dictionary<string, bool> { ["feature"] = true },
+                    ExternalApiIds = ["api"],
+                }
+            );
+
+        var immutable = appMetadata.Object.GetImmutableApplicationMetadata();
+
+        Assert.True(immutable.Features["feature"]);
+        Assert.Equal<string>(["api"], immutable.ExternalApiIds);
+    }
+
+    [Fact]
     public async Task GetApplicationMetadata_deserializes_unmapped_properties()
     {
         AppFiles appFiles = GetAppFiles("AppMetadata", "unmapped-properties.applicationmetadata.json");
@@ -436,27 +533,27 @@ public class AppMetadataTest
     }
 
     [Fact]
-    public async Task GetApplicationMetadata_throws_ApplicationConfigException_if_file_not_found()
+    public void GetApplicationMetadata_throws_ApplicationConfigException_if_file_not_found()
     {
         AppFiles appFiles = GetAppFiles("AppMetadata", "notfound.applicationmetadata.json");
-        IAppMetadata appMetadata = SetupAppMetadata(appFiles);
-        Assert.Throws<ApplicationConfigException>(() => appMetadata.ApplicationMetadata);
+        // The app files are parsed, and refused, before IAppMetadata can read them
+        Assert.Throws<ApplicationConfigException>(() => SetupAppMetadata(appFiles));
     }
 
     [Fact]
-    public async Task GetApplicationMetadata_throw_ApplicationConfigException_if_deserialization_fails()
+    public void GetApplicationMetadata_throw_ApplicationConfigException_if_deserialization_fails()
     {
         AppFiles appFiles = GetAppFiles("AppMetadata", "invalid.applicationmetadata.json");
-        IAppMetadata appMetadata = SetupAppMetadata(appFiles);
-        Assert.Throws<ApplicationConfigException>(() => appMetadata.ApplicationMetadata);
+        // The app files are parsed, and refused, before IAppMetadata can read them
+        Assert.Throws<ApplicationConfigException>(() => SetupAppMetadata(appFiles));
     }
 
     [Fact]
-    public async Task GetApplicationMetadata_throws_ApplicationConfigException_if_deserialization_fails_due_to_string_in_int()
+    public void GetApplicationMetadata_throws_ApplicationConfigException_if_deserialization_fails_due_to_string_in_int()
     {
         AppFiles appFiles = GetAppFiles("AppMetadata", "invalid-int.applicationmetadata.json");
-        IAppMetadata appMetadata = SetupAppMetadata(appFiles);
-        Assert.Throws<ApplicationConfigException>(() => appMetadata.ApplicationMetadata);
+        // The app files are parsed, and refused, before IAppMetadata can read them
+        Assert.Throws<ApplicationConfigException>(() => SetupAppMetadata(appFiles));
     }
 
     [Fact]
@@ -505,7 +602,10 @@ public class AppMetadataTest
         string policyFilename = ""
     )
     {
-        return new AppFiles(Read(appMetadataFilename), Read(policyFilename), Read(bpmnFilename));
+        // AppFilesLoader refuses an app without application metadata, so a test that is about other files gets one
+        var applicationMetadata =
+            appMetadataFilename.Length == 0 ? """{ "id": "ttd/app" }"""u8.ToArray() : Read(appMetadataFilename);
+        return new AppFiles(applicationMetadata, Read(policyFilename), Read(bpmnFilename));
 
         ReadOnlyMemory<byte>? Read(string fileName)
         {
@@ -537,14 +637,13 @@ public class AppMetadataTest
             externalApiFactory = _externalApiFactoryMock.Object;
         }
 
-        var appFiles = new AppFilesAccessor(files);
-        var serviceProvider = new Mock<IServiceProvider>();
-        serviceProvider.Setup(s => s.GetService(typeof(IExternalApiFactory))).Returns(externalApiFactory);
-        return new AppMetadata(
-            appFiles,
-            frontendFeatures ?? new FrontendFeatures(new ConfigurationBuilder().Build()),
-            serviceProvider.Object
+        // The runtime values the hosted service gives the parsed app files when the app starts
+        var features = (frontendFeatures ?? new FrontendFeatures(new ConfigurationBuilder().Build())).GetDictionary();
+        var appFiles = new AppFilesAccessor(
+            files,
+            new AppRuntimeValues(features, [.. externalApiFactory.GetAllExternalApiIds()])
         );
+        return new AppMetadata(appFiles);
     }
 
     [Fact]

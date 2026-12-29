@@ -25,6 +25,12 @@ partial class Telemetry
         /// <summary>Why something failed, in free text.</summary>
         internal const string FailureReason = "altinn.failure.reason";
 
+        /// <summary>The path of a file, such as an app file relative to the app folder.</summary>
+        internal const string FilePath = "file.path";
+
+        /// <summary>What is wrong in an app file, in free text.</summary>
+        internal const string AppFileProblem = "altinn.app_file.problem";
+
         /// <summary>The class of the app's validator that rejected an instantiation.</summary>
         internal const string InstantiationValidator = "altinn.instantiation.validator";
 

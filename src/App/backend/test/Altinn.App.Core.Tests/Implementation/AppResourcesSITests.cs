@@ -34,9 +34,7 @@ public class AppResourcesSITests
             WriteApplicationMetadata(appDir);
         }
         var appFiles = TestAppFiles.Load(appDir.FullName);
-        var frontendFeatures = new Mock<IFrontendFeatures>();
-        frontendFeatures.Setup(f => f.GetDictionary()).Returns(new Dictionary<string, bool>());
-        return new AppResourcesSI(appFiles, new AppMetadata(appFiles, frontendFeatures.Object));
+        return new AppResourcesSI(appFiles, new AppMetadata(appFiles));
     }
 
     [Fact]
@@ -374,9 +372,7 @@ public class AppResourcesSITests
                 )
             )
         );
-        var frontendFeatures = new Mock<IFrontendFeatures>();
-        frontendFeatures.Setup(f => f.GetDictionary()).Returns(new Dictionary<string, bool>());
-        IAppResources appResources = new AppResourcesSI(appFiles, new AppMetadata(appFiles, frontendFeatures.Object));
+        IAppResources appResources = new AppResourcesSI(appFiles, new AppMetadata(appFiles));
 
         var exception = Assert.Throws<JsonException>(() => appResources.GetCalculationConfig("legacy"));
 

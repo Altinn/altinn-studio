@@ -17,6 +17,11 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 ### Changed
 
 - Breaking: A data type in `applicationmetadata.json` with the misspelled `allowedContributers` fails the build (ALTINNAPP0605), and the app does not start if it lists anything. Rename it to `allowedContributors`, and merge the values if the data type has both. ([#22794](https://github.com/Altinn/altinn-studio/pull/22794))
+- Breaking: the application metadata from `IAppMetadata`, and the app's endpoint for it, no longer has `created`, `createdBy`, `lastChanged` and `lastChangedBy`. Storage sets these when the app is deployed. ([#22795](https://github.com/Altinn/altinn-studio/pull/22795))
+- Breaking: the app doesn't start if two entries in `dataTypes`, `dataFields` or `presentationFields` in `config/applicationmetadata.json` have the same `id`, or one has no `id`. ([#22795](https://github.com/Altinn/altinn-studio/pull/22795))
+- Breaking: `IAppMetadata.ApplicationMetadata` returns a new copy on every read, so changing it no longer changes what the rest of the app reads. ([#22795](https://github.com/Altinn/altinn-studio/pull/22795))
+- The feature flags in the application metadata are read when the app starts. Only in Development do they change when the configuration reloads; elsewhere, restart the app. ([#22795](https://github.com/Altinn/altinn-studio/pull/22795))
+- The application metadata from `IAppMetadata`, and the app's endpoint for it, has an empty list or object instead of `null` for a list the file leaves out, except `allowedContentTypes` and `rowsPerPageOptions`. ([#22795](https://github.com/Altinn/altinn-studio/pull/22795))
 
 ### Fixed
 
