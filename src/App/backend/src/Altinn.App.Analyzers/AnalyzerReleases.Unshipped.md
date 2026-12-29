@@ -15,6 +15,7 @@ ALTINNAPP0601 | Deprecation | Error | Legacy eFormidling config is not supported
 ALTINNAPP0602 | Deprecation | Error | subformComponentId and subformDataTypeId are not supported
 ALTINNAPP0603 | Deprecation | Error | taskId is not supported
 ALTINNAPP0604 | Deprecation | Warning | taskId next to taskIds is ignored
+ALTINNAPP0605 | Deprecation | Error | Rename allowedContributers to allowedContributors
 ALTINNAPP0701 | Contracts | Error | Incomplete registration discarded
 ALTINNAPP0704 | Contracts | Error | Process task method does not implement the member it is named after
 ALTINNAPP0800 | Authorization | Error | Service owner is missing required authorization
