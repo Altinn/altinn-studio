@@ -378,9 +378,8 @@ public static class Diagnostics
             "ALTINNAPP1016",
             Category.Process,
             "Data type must be app-owned",
-            "Task '{0}' keeps {1} in the data type '{2}', whose effective contributor list is not exactly [\"app:owned\"]. "
-                + "{3} Set allowedContributors to [\"app:owned\"]. "
-                + "Remove any non-empty legacy allowedContributers field, or set it to [\"app:owned\"] too."
+            "Task '{0}' keeps {1} in the data type '{2}', whose allowedContributors is not exactly [\"app:owned\"]. "
+                + "{3} Set allowedContributors to [\"app:owned\"]."
         );
 
         // A warning, since keeping a data type for a task that was removed is legitimate: old instances still hold
@@ -571,6 +570,15 @@ public static class Diagnostics
             Category.Deprecation,
             "taskId next to taskIds is ignored",
             "'taskId' on dataType '{0}' is no longer supported by this version of the app backend and is ignored, so the data type is bound only to the tasks in its taskIds. Remove the taskId '{1}', and list every task the data belongs to in taskIds."
+        );
+
+        // An error whatever its value: the runtime refuses a non-empty one at startup rather than lose the writer
+        // restriction it sets, and an empty one restricts nothing, so it can go.
+        public static readonly DiagnosticDescriptor AllowedContributers = Error(
+            "ALTINNAPP0605",
+            Category.Deprecation,
+            "allowedContributers is not supported",
+            "'allowedContributers' on dataType '{0}' is a misspelling that this version of the app backend no longer supports, and the app does not start with a non-empty one. Rename it to 'allowedContributors', and merge the values if both are set."
         );
     }
 

@@ -4498,6 +4498,360 @@ namespace Altinn.App.Core.Models.Expressions
         count = 46,
     }
 }
+namespace Altinn.App.Core.Models.Immutable
+{
+    public sealed class ApiScopes
+    {
+        public ApiScopes() { }
+        [System.Diagnostics.CodeAnalysis.SetsRequiredMembers]
+        public ApiScopes(Altinn.App.Core.Models.Immutable.ApiScopes original) { }
+        public required string? ErrorMessageTextResourceKey { get; init; }
+        public required string? Read { get; init; }
+        public required string? Write { get; init; }
+        public Altinn.Platform.Storage.Interface.Models.ApiScopes ToLegacy() { }
+        [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull("legacy")]
+        public static Altinn.App.Core.Models.Immutable.ApiScopes? From(Altinn.Platform.Storage.Interface.Models.ApiScopes? legacy) { }
+    }
+    public sealed class ApiScopesConfiguration
+    {
+        public ApiScopesConfiguration() { }
+        [System.Diagnostics.CodeAnalysis.SetsRequiredMembers]
+        public ApiScopesConfiguration(Altinn.App.Core.Models.Immutable.ApiScopesConfiguration original) { }
+        public required string? ErrorMessageTextResourceKey { get; init; }
+        public required Altinn.App.Core.Models.Immutable.ApiScopes? ServiceOwners { get; init; }
+        public required Altinn.App.Core.Models.Immutable.ApiScopes? Users { get; init; }
+        public Altinn.Platform.Storage.Interface.Models.ApiScopesConfiguration ToLegacy() { }
+        [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull("legacy")]
+        public static Altinn.App.Core.Models.Immutable.ApiScopesConfiguration? From(Altinn.Platform.Storage.Interface.Models.ApiScopesConfiguration? legacy) { }
+    }
+    public sealed class AppMetadataAccess
+    {
+        public AppMetadataAccess() { }
+        [System.Diagnostics.CodeAnalysis.SetsRequiredMembers]
+        public AppMetadataAccess(Altinn.App.Core.Models.Immutable.AppMetadataAccess original) { }
+        public required bool Delegable { get; init; }
+        public required Altinn.App.Core.Models.Immutable.ImmutableOrderedDictionary<string, string> RightDescription { get; init; }
+        public required bool Visible { get; init; }
+        public Altinn.Platform.Storage.Interface.Models.AppMetadataAccess ToLegacy() { }
+        [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull("legacy")]
+        public static Altinn.App.Core.Models.Immutable.AppMetadataAccess? From(Altinn.Platform.Storage.Interface.Models.AppMetadataAccess? legacy) { }
+    }
+    public sealed class AppMetadataContactPoint
+    {
+        public AppMetadataContactPoint() { }
+        [System.Diagnostics.CodeAnalysis.SetsRequiredMembers]
+        public AppMetadataContactPoint(Altinn.App.Core.Models.Immutable.AppMetadataContactPoint original) { }
+        public required string? Category { get; init; }
+        public required string? ContactPage { get; init; }
+        public required string? Email { get; init; }
+        public required string? Telephone { get; init; }
+        public Altinn.Platform.Storage.Interface.Models.AppMetadataContactPoint ToLegacy() { }
+        [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull("legacy")]
+        public static Altinn.App.Core.Models.Immutable.AppMetadataContactPoint? From(Altinn.Platform.Storage.Interface.Models.AppMetadataContactPoint? legacy) { }
+    }
+    public sealed class ApplicationLogic
+    {
+        public ApplicationLogic() { }
+        [System.Diagnostics.CodeAnalysis.SetsRequiredMembers]
+        public ApplicationLogic(Altinn.App.Core.Models.Immutable.ApplicationLogic original) { }
+        public required bool AllowAnonymousOnStateless { get; init; }
+        public required bool? AutoCreate { get; init; }
+        public required bool AutoDeleteOnProcessEnd { get; init; }
+        public required string? ClassRef { get; init; }
+        public required bool DisallowUserCreate { get; init; }
+        public required bool DisallowUserDelete { get; init; }
+        public required string? SchemaRef { get; init; }
+        public required Altinn.App.Core.Models.Immutable.ShadowFields? ShadowFields { get; init; }
+        public Altinn.Platform.Storage.Interface.Models.ApplicationLogic ToLegacy() { }
+        [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull("legacy")]
+        public static Altinn.App.Core.Models.Immutable.ApplicationLogic? From(Altinn.Platform.Storage.Interface.Models.ApplicationLogic? legacy) { }
+    }
+    public sealed class ApplicationMetadata
+    {
+        public ApplicationMetadata() { }
+        [System.Diagnostics.CodeAnalysis.SetsRequiredMembers]
+        public ApplicationMetadata(Altinn.App.Core.Models.Immutable.ApplicationMetadata original) { }
+        public required Altinn.App.Core.Models.Immutable.AppMetadataAccess? Access { get; init; }
+        public required string AltinnNugetVersion { get; init; }
+        public required Altinn.App.Core.Models.Immutable.ApiScopesConfiguration? ApiScopes { get; init; }
+        public Altinn.App.Core.Models.AppIdentifier AppIdentifier { get; }
+        public required bool AutoDeleteOnProcessEnd { get; init; }
+        public required System.Collections.Immutable.ImmutableArray<Altinn.App.Core.Models.Immutable.AppMetadataContactPoint> ContactPoints { get; init; }
+        public required Altinn.App.Core.Models.Immutable.CopyInstanceSettings? CopyInstanceSettings { get; init; }
+        public required Altinn.App.Core.Models.Immutable.ImmutableOrderedDictionary<string, Altinn.App.Core.Models.Immutable.DataField> DataFields { get; init; }
+        public required Altinn.App.Core.Models.Immutable.ImmutableOrderedDictionary<string, Altinn.App.Core.Models.Immutable.DataType> DataTypes { get; init; }
+        public required Altinn.App.Core.Models.Immutable.ImmutableOrderedDictionary<string, string> Description { get; init; }
+        public required bool DisallowUserInstantiation { get; init; }
+        public required Altinn.App.Core.Models.Immutable.EFormidlingContract? EFormidling { get; init; }
+        public required System.Collections.Immutable.ImmutableArray<string> ExternalApiIds { get; init; }
+        public required Altinn.App.Core.Models.Immutable.ImmutableOrderedDictionary<string, bool> Features { get; init; }
+        public required string? Homepage { get; init; }
+        [set: System.Diagnostics.CodeAnalysis.MemberNotNull("AppIdentifier")]
+        public required string Id { get; init; }
+        public required System.Collections.Immutable.ImmutableArray<Altinn.App.Core.Models.Immutable.Keyword> Keywords { get; init; }
+        public required Altinn.App.Core.Models.Immutable.Logo? Logo { get; init; }
+        public required Altinn.App.Core.Models.Immutable.MessageBoxConfig? MessageBoxConfig { get; init; }
+        public required Altinn.App.Core.Models.Immutable.OnEntry? OnEntry { get; init; }
+        public required Altinn.App.Core.Models.Immutable.OnProcessEnd? OnProcessEnd { get; init; }
+        public required string? Org { get; init; }
+        public required Altinn.App.Core.Models.Immutable.PartyTypesAllowed? PartyTypesAllowed { get; init; }
+        public required Altinn.App.Core.Models.Immutable.ImmutableOrderedDictionary<string, Altinn.App.Core.Models.Immutable.DataField> PresentationFields { get; init; }
+        public required int? PreventInstanceDeletionForDays { get; init; }
+        public required string? ProcessId { get; init; }
+        public required string? PromptForParty { get; init; }
+        public required Altinn.Platform.Storage.Interface.Enums.AppStatus? Status { get; init; }
+        public required Altinn.App.Core.Models.Immutable.ImmutableOrderedDictionary<string, string> Title { get; init; }
+        public required Altinn.App.Core.Models.Immutable.ImmutableOrderedDictionary<string, System.Text.Json.JsonElement?> UnmappedProperties { get; init; }
+        public required System.DateTime? ValidFrom { get; init; }
+        public required System.DateTime? ValidTo { get; init; }
+        public Altinn.App.Core.Models.ApplicationMetadata ToLegacy() { }
+        public static Altinn.App.Core.Models.Immutable.ApplicationMetadata From(Altinn.App.Core.Models.ApplicationMetadata legacy) { }
+    }
+    public sealed class CopyInstanceSettings
+    {
+        public CopyInstanceSettings() { }
+        [System.Diagnostics.CodeAnalysis.SetsRequiredMembers]
+        public CopyInstanceSettings(Altinn.App.Core.Models.Immutable.CopyInstanceSettings original) { }
+        public required bool Enabled { get; init; }
+        public required System.Collections.Immutable.ImmutableArray<string> ExcludedDataFields { get; init; }
+        public required System.Collections.Immutable.ImmutableArray<string> ExcludedDataTypes { get; init; }
+        public required bool IncludeAttachments { get; init; }
+        public required bool IncludeDueBefore { get; init; }
+        public required System.Collections.Immutable.ImmutableArray<string> IncludedDataValues { get; init; }
+        public required System.Collections.Immutable.ImmutableArray<string> IncludedPresentationTexts { get; init; }
+        public Altinn.Platform.Storage.Interface.Models.CopyInstanceSettings ToLegacy() { }
+        [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull("legacy")]
+        public static Altinn.App.Core.Models.Immutable.CopyInstanceSettings? From(Altinn.Platform.Storage.Interface.Models.CopyInstanceSettings? legacy) { }
+    }
+    public sealed class DataField
+    {
+        public DataField() { }
+        [System.Diagnostics.CodeAnalysis.SetsRequiredMembers]
+        public DataField(Altinn.App.Core.Models.Immutable.DataField original) { }
+        public required string? DataTypeId { get; init; }
+        public required string? Id { get; init; }
+        public required string? Path { get; init; }
+        public Altinn.Platform.Storage.Interface.Models.DataField ToLegacy() { }
+        [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull("legacy")]
+        public static Altinn.App.Core.Models.Immutable.DataField? From(Altinn.Platform.Storage.Interface.Models.DataField? legacy) { }
+    }
+    public sealed class DataType
+    {
+        public DataType() { }
+        [System.Diagnostics.CodeAnalysis.SetsRequiredMembers]
+        public DataType(Altinn.App.Core.Models.Immutable.DataType original) { }
+        public required string? ActionRequiredToRead { get; init; }
+        public required string? ActionRequiredToWrite { get; init; }
+        public required System.Collections.Immutable.ImmutableArray<string>? AllowedContentTypes { get; init; }
+        public required System.Collections.Immutable.ImmutableArray<string> AllowedContributors { get; init; }
+        public required System.Collections.Immutable.ImmutableArray<string> AllowedKeysForUserDefinedMetadata { get; init; }
+        public required Altinn.App.Core.Models.Immutable.ApplicationLogic? AppLogic { get; init; }
+        public required Altinn.App.Core.Models.Immutable.ImmutableOrderedDictionary<string, string> Description { get; init; }
+        public required bool EnableFileScan { get; init; }
+        [System.Obsolete(@"Deprecated: configure a PDF service task in the process instead, supported by app backends from v8.9 onwards. Ignored entirely by v9 app backends. Now nullable for backwards compatibility - absent no longer means true, so read it as (EnablePdfCreation ?? true).")]
+        public bool? EnablePdfCreation { get; init; }
+        public required System.Collections.Immutable.ImmutableArray<string> EnabledFileAnalyzers { get; init; }
+        public required System.Collections.Immutable.ImmutableArray<string> EnabledFileValidators { get; init; }
+        public required string? Grouping { get; init; }
+        public required string? Id { get; init; }
+        public required int MaxCount { get; init; }
+        public required int? MaxSize { get; init; }
+        public required int MinCount { get; init; }
+        [System.Obsolete("Use TaskIds instead. v9 apps ignore TaskId; v8 apps read only TaskId.")]
+        public string? TaskId { get; init; }
+        public required System.Collections.Immutable.ImmutableArray<string> TaskIds { get; init; }
+        public required bool ValidationErrorOnPendingFileScan { get; init; }
+        public Altinn.Platform.Storage.Interface.Models.DataType ToLegacy() { }
+        [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull("legacy")]
+        public static Altinn.App.Core.Models.Immutable.DataType? From(Altinn.Platform.Storage.Interface.Models.DataType? legacy) { }
+    }
+    public sealed class EFormidlingContract
+    {
+        public EFormidlingContract() { }
+        [System.Diagnostics.CodeAnalysis.SetsRequiredMembers]
+        public EFormidlingContract(Altinn.App.Core.Models.Immutable.EFormidlingContract original) { }
+        public required string? DPFShipmentType { get; init; }
+        public required System.Collections.Immutable.ImmutableArray<string> DataTypes { get; init; }
+        public required string? Process { get; init; }
+        public required string? Receiver { get; init; }
+        public required int SecurityLevel { get; init; }
+        public required string? SendAfterTaskId { get; init; }
+        public required string? ServiceId { get; init; }
+        public required string? Standard { get; init; }
+        public required string? Type { get; init; }
+        public required string? TypeVersion { get; init; }
+        public Altinn.Platform.Storage.Interface.Models.EFormidlingContract ToLegacy() { }
+        [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull("legacy")]
+        public static Altinn.App.Core.Models.Immutable.EFormidlingContract? From(Altinn.Platform.Storage.Interface.Models.EFormidlingContract? legacy) { }
+    }
+    public sealed class HideSettings
+    {
+        public HideSettings() { }
+        [System.Diagnostics.CodeAnalysis.SetsRequiredMembers]
+        public HideSettings(Altinn.App.Core.Models.Immutable.HideSettings original) { }
+        public required bool HideAlways { get; init; }
+        public required System.Collections.Immutable.ImmutableArray<string> HideOnTask { get; init; }
+        public Altinn.Platform.Storage.Interface.Models.HideSettings ToLegacy() { }
+        [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull("legacy")]
+        public static Altinn.App.Core.Models.Immutable.HideSettings? From(Altinn.Platform.Storage.Interface.Models.HideSettings? legacy) { }
+    }
+    public static class ImmutableOrderedDictionary
+    {
+        public static Altinn.App.Core.Models.Immutable.ImmutableOrderedDictionary<TKey, TValue> Create<TKey, TValue>(System.Collections.Immutable.ImmutableArray<System.Collections.Generic.KeyValuePair<TKey, TValue>> items, System.Collections.Generic.IEqualityComparer<TKey>? keyComparer = null)
+            where TKey :  notnull { }
+        public static Altinn.App.Core.Models.Immutable.ImmutableOrderedDictionary<TKey, TValue> CreateRange<TKey, TValue>(System.Collections.Generic.IEnumerable<System.Collections.Generic.KeyValuePair<TKey, TValue>> items, System.Collections.Generic.IEqualityComparer<TKey>? keyComparer = null)
+            where TKey :  notnull { }
+        public static Altinn.App.Core.Models.Immutable.ImmutableOrderedDictionary<TKey, TValue> ToImmutableOrderedDictionary<TKey, TValue>(this System.Collections.Generic.Dictionary<TKey, TValue> source)
+            where TKey :  notnull { }
+    }
+    [Newtonsoft.Json.JsonConverter(typeof(Altinn.App.Core.Models.Immutable.ImmutableOrderedDictionaryNewtonsoftConverter))]
+    [System.Text.Json.Serialization.JsonConverter(typeof(Altinn.App.Core.Models.Immutable.ImmutableOrderedDictionaryJsonConverterFactory))]
+    public sealed class ImmutableOrderedDictionary<TKey, TValue> : System.Collections.Generic.IEnumerable<System.Collections.Generic.KeyValuePair<TKey, TValue>>, System.Collections.Generic.IReadOnlyCollection<System.Collections.Generic.KeyValuePair<TKey, TValue>>, System.Collections.Generic.IReadOnlyDictionary<TKey, TValue>, System.Collections.IEnumerable, System.Collections.Immutable.IImmutableDictionary<TKey, TValue>, System.IEquatable<Altinn.App.Core.Models.Immutable.ImmutableOrderedDictionary<TKey, TValue>>
+        where TKey :  notnull
+    {
+        public int Count { get; }
+        public bool IsEmpty { get; }
+        public TValue this[TKey key] { get; }
+        public System.Collections.Immutable.ImmutableArray<System.Collections.Generic.KeyValuePair<TKey, TValue>> Items { get; }
+        public System.Collections.Generic.IEqualityComparer<TKey> KeyComparer { get; }
+        public System.Collections.Immutable.ImmutableArray<TKey> Keys { get; }
+        public System.Collections.Immutable.ImmutableArray<TValue> Values { get; }
+        public static Altinn.App.Core.Models.Immutable.ImmutableOrderedDictionary<TKey, TValue> Empty { get; }
+        public Altinn.App.Core.Models.Immutable.ImmutableOrderedDictionary<TKey, TValue> Add(TKey key, TValue value) { }
+        public Altinn.App.Core.Models.Immutable.ImmutableOrderedDictionary<TKey, TValue> AddRange(System.Collections.Generic.IEnumerable<System.Collections.Generic.KeyValuePair<TKey, TValue>> pairs) { }
+        public Altinn.App.Core.Models.Immutable.ImmutableOrderedDictionary<TKey, TValue> Clear() { }
+        public bool Contains(System.Collections.Generic.KeyValuePair<TKey, TValue> pair) { }
+        public bool ContainsKey(TKey key) { }
+        public bool Equals(Altinn.App.Core.Models.Immutable.ImmutableOrderedDictionary<TKey, TValue>? other) { }
+        public override bool Equals(object? obj) { }
+        public System.Collections.Immutable.ImmutableArray<System.Collections.Generic.KeyValuePair<TKey, TValue>>.Enumerator GetEnumerator() { }
+        public override int GetHashCode() { }
+        public Altinn.App.Core.Models.Immutable.ImmutableOrderedDictionary<TKey, TValue> Remove(TKey key) { }
+        public Altinn.App.Core.Models.Immutable.ImmutableOrderedDictionary<TKey, TValue> RemoveRange(System.Collections.Generic.IEnumerable<TKey> keys) { }
+        public Altinn.App.Core.Models.Immutable.ImmutableOrderedDictionary<TKey, TValue> SetItem(TKey key, TValue value) { }
+        public Altinn.App.Core.Models.Immutable.ImmutableOrderedDictionary<TKey, TValue> SetItems(System.Collections.Generic.IEnumerable<System.Collections.Generic.KeyValuePair<TKey, TValue>> items) { }
+        public System.Collections.Generic.Dictionary<TKey, TValue> ToDictionary() { }
+        public bool TryGetKey(TKey equalKey, out TKey actualKey) { }
+        public bool TryGetValue(TKey key, [System.Diagnostics.CodeAnalysis.MaybeNullWhen(false)] out TValue value) { }
+    }
+    public sealed class InstanceSelection
+    {
+        public InstanceSelection() { }
+        [System.Diagnostics.CodeAnalysis.SetsRequiredMembers]
+        public InstanceSelection(Altinn.App.Core.Models.Immutable.InstanceSelection original) { }
+        public required int? DefaultRowsPerPage { get; init; }
+        public required int? DefaultSelectedOption { get; init; }
+        public required System.Collections.Immutable.ImmutableArray<int>? RowsPerPageOptions { get; init; }
+        public required string? SortDirection { get; init; }
+        public Altinn.App.Core.Models.InstanceSelection ToLegacy() { }
+        [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull("legacy")]
+        public static Altinn.App.Core.Models.Immutable.InstanceSelection? From(Altinn.App.Core.Models.InstanceSelection? legacy) { }
+    }
+    public sealed class Keyword
+    {
+        public Keyword() { }
+        [System.Diagnostics.CodeAnalysis.SetsRequiredMembers]
+        public Keyword(Altinn.App.Core.Models.Immutable.Keyword original) { }
+        public required string? Language { get; init; }
+        public required string? Word { get; init; }
+        public Altinn.Platform.Storage.Interface.Models.Keyword ToLegacy() { }
+        [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull("legacy")]
+        public static Altinn.App.Core.Models.Immutable.Keyword? From(Altinn.Platform.Storage.Interface.Models.Keyword? legacy) { }
+    }
+    public sealed class Logo
+    {
+        public Logo() { }
+        [System.Diagnostics.CodeAnalysis.SetsRequiredMembers]
+        public Logo(Altinn.App.Core.Models.Immutable.Logo original) { }
+        public required bool DisplayAppOwnerNameInHeader { get; init; }
+        public required string Size { get; init; }
+        public required string? Source { get; init; }
+        public Altinn.App.Core.Models.Logo ToLegacy() { }
+        [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull("legacy")]
+        public static Altinn.App.Core.Models.Immutable.Logo? From(Altinn.App.Core.Models.Logo? legacy) { }
+    }
+    public sealed class MessageBoxConfig
+    {
+        public MessageBoxConfig() { }
+        [System.Diagnostics.CodeAnalysis.SetsRequiredMembers]
+        public MessageBoxConfig(Altinn.App.Core.Models.Immutable.MessageBoxConfig original) { }
+        public required Altinn.App.Core.Models.Immutable.HideSettings? HideSettings { get; init; }
+        public required Altinn.App.Core.Models.Immutable.SyncAdapterSettings? SyncAdapterSettings { get; init; }
+        public Altinn.Platform.Storage.Interface.Models.MessageBoxConfig ToLegacy() { }
+        [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull("legacy")]
+        public static Altinn.App.Core.Models.Immutable.MessageBoxConfig? From(Altinn.Platform.Storage.Interface.Models.MessageBoxConfig? legacy) { }
+    }
+    public sealed class OnEntry
+    {
+        public OnEntry() { }
+        [System.Diagnostics.CodeAnalysis.SetsRequiredMembers]
+        public OnEntry(Altinn.App.Core.Models.Immutable.OnEntry original) { }
+        public required Altinn.App.Core.Models.Immutable.InstanceSelection? InstanceSelection { get; init; }
+        public required string? Show { get; init; }
+        public Altinn.App.Core.Models.OnEntry ToLegacy() { }
+        [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull("legacy")]
+        public static Altinn.App.Core.Models.Immutable.OnEntry? From(Altinn.App.Core.Models.OnEntry? legacy) { }
+    }
+    public sealed class OnProcessEnd
+    {
+        public OnProcessEnd() { }
+        [System.Diagnostics.CodeAnalysis.SetsRequiredMembers]
+        public OnProcessEnd(Altinn.App.Core.Models.Immutable.OnProcessEnd original) { }
+        public required bool Confirm { get; init; }
+        public Altinn.App.Core.Models.OnProcessEnd ToLegacy() { }
+        [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull("legacy")]
+        public static Altinn.App.Core.Models.Immutable.OnProcessEnd? From(Altinn.App.Core.Models.OnProcessEnd? legacy) { }
+    }
+    public sealed class PartyTypesAllowed
+    {
+        public PartyTypesAllowed() { }
+        [System.Diagnostics.CodeAnalysis.SetsRequiredMembers]
+        public PartyTypesAllowed(Altinn.App.Core.Models.Immutable.PartyTypesAllowed original) { }
+        public required bool BankruptcyEstate { get; init; }
+        public required bool Organization { get; init; }
+        public required bool Person { get; init; }
+        public required bool SubUnit { get; init; }
+        public Altinn.Platform.Storage.Interface.Models.PartyTypesAllowed ToLegacy() { }
+        [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull("legacy")]
+        public static Altinn.App.Core.Models.Immutable.PartyTypesAllowed? From(Altinn.Platform.Storage.Interface.Models.PartyTypesAllowed? legacy) { }
+    }
+    public sealed class ShadowFields
+    {
+        public ShadowFields() { }
+        [System.Diagnostics.CodeAnalysis.SetsRequiredMembers]
+        public ShadowFields(Altinn.App.Core.Models.Immutable.ShadowFields original) { }
+        public required string? Prefix { get; init; }
+        public required string? SaveToDataType { get; init; }
+        public Altinn.Platform.Storage.Interface.Models.ShadowFields ToLegacy() { }
+        [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull("legacy")]
+        public static Altinn.App.Core.Models.Immutable.ShadowFields? From(Altinn.Platform.Storage.Interface.Models.ShadowFields? legacy) { }
+    }
+    public sealed class SyncAdapterSettings
+    {
+        public SyncAdapterSettings() { }
+        [System.Diagnostics.CodeAnalysis.SetsRequiredMembers]
+        public SyncAdapterSettings(Altinn.App.Core.Models.Immutable.SyncAdapterSettings original) { }
+        public required bool DisableAddActivities { get; init; }
+        public required bool DisableAddTransmissions { get; init; }
+        public required bool DisableCreate { get; init; }
+        public required bool DisableDelete { get; init; }
+        public required bool DisableMarkCompletedWhenConfirmed { get; init; }
+        public required bool DisableSync { get; init; }
+        public required bool DisableSyncApiActions { get; init; }
+        public required bool DisableSyncAttachments { get; init; }
+        public required bool DisableSyncContentAdditionalInformation { get; init; }
+        public required bool DisableSyncContentExtendedStatus { get; init; }
+        public required bool DisableSyncContentSummary { get; init; }
+        public required bool DisableSyncContentTitle { get; init; }
+        public required bool DisableSyncDueAt { get; init; }
+        public required bool DisableSyncGuiActions { get; init; }
+        public required bool DisableSyncStatus { get; init; }
+        public required bool EnableUserSuppliedDialogId { get; init; }
+        public Altinn.Platform.Storage.Interface.Models.SyncAdapterSettings ToLegacy() { }
+        [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull("legacy")]
+        public static Altinn.App.Core.Models.Immutable.SyncAdapterSettings? From(Altinn.Platform.Storage.Interface.Models.SyncAdapterSettings? legacy) { }
+    }
+}
 namespace Altinn.App.Core.Models.Layout.Components.Base
 {
     public abstract class BaseComponent

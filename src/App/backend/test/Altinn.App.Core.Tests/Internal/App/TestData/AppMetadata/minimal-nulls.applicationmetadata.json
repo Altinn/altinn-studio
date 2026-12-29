@@ -1,0 +1,14 @@
+{
+  "id": "ttd/minimal-nulls",
+  "title": null,
+  "dataTypes": [
+    { "id": "nulls", "description": null, "allowedContentTypes": null, "appLogic": null, "taskIds": null, "enabledFileAnalysers": null, "enabledFileValidators": null },
+    { "id": "empty", "allowedContentTypes": [], "enabledFileValidators": [] }
+  ],
+  "dataFields": [],
+  "onEntry": { "instanceSelection": { "defaultSelectedOption": 2 } },
+  "apiScopes": { "users": { "read": "user:read" }, "serviceOwners": null },
+  "logo": { "size": null },
+  "externalApiIds": [],
+  "features": {}
+}
