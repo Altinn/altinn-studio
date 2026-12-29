@@ -1,4 +1,5 @@
-using System.Text.Json;
+using System.Collections.Frozen;
+using System.Collections.Immutable;
 using Altinn.App.Core.Models.Layout.Components;
 using Altinn.App.Core.Models.Layout.Components.Base;
 using Altinn.Platform.Storage.Interface.Models;
@@ -10,30 +11,22 @@ namespace Altinn.App.Core.Models.Layout;
 /// </summary>
 public sealed class UiFolderComponent
 {
-    private readonly Dictionary<string, PageComponent> _pagesLookup;
-    private readonly List<PageComponent> _pages;
+    private readonly FrozenDictionary<string, PageComponent> _pagesLookup;
 
     /// <summary>
     /// Create a new instance representing a single subfolder in App/ui/ (formerly called a layout-set)
     /// </summary>
-    public UiFolderComponent(List<PageComponent> pages, string id, DataType defaultDataType)
+    /// <param name="pages">The pages of the folder, in order</param>
+    /// <param name="id">Name of the folder</param>
+    /// <param name="defaultDataTypeId">Id of the data type the pages are bound to by default</param>
+    public UiFolderComponent(IEnumerable<PageComponent> pages, string id, string defaultDataTypeId)
     {
-        _pages = pages;
-        _pagesLookup = pages.ToDictionary(p => p.PageId);
+        Pages = pages.ToImmutableArray();
+        _pagesLookup = Pages.ToFrozenDictionary(p => p.PageId);
+        ComponentsById = FindComponents(Pages);
+        RepeatingGroupBindings = FindRepeatingGroupBindings(Pages);
         Name = id;
-        DefaultDataType = defaultDataType;
-    }
-
-    internal UiFolderComponent(
-        IReadOnlyDictionary<string, JsonElement> layouts,
-        string folderName,
-        DataType defaultDataType
-    )
-    {
-        _pages = layouts.Select(kvp => PageComponent.Parse(kvp.Value, kvp.Key, folderName)).ToList();
-        _pagesLookup = _pages.ToDictionary(p => p.PageId);
-        Name = folderName;
-        DefaultDataType = defaultDataType;
+        DefaultDataTypeId = defaultDataTypeId;
     }
 
     /// <summary>
@@ -42,9 +35,9 @@ public sealed class UiFolderComponent
     public string Name { get; }
 
     /// <summary>
-    /// The data type associated with these pages
+    /// Id of the data type associated with these pages
     /// </summary>
-    public DataType DefaultDataType { get; }
+    public string DefaultDataTypeId { get; }
 
     /// <summary>
     /// Get a single page/layout by name
@@ -59,17 +52,16 @@ public sealed class UiFolderComponent
     }
 
     /// <summary>
-    /// Enumerate over all the pages/layouts in the folder
+    /// The pages/layouts in the folder, in order
     /// </summary>
-    public IEnumerable<PageComponent> Pages => _pages;
+    public ImmutableArray<PageComponent> Pages { get; }
 
     /// <summary>
     /// Get the <see cref="DataElementIdentifier"/> of the <see cref="DataElement"/> that is default for this layout
     /// </summary>
     public DataElementIdentifier? GetDefaultDataElementId(Instance instance)
     {
-        var dataType = DefaultDataType.Id;
-        var dataElement = instance.Data.Find(d => d.DataType == dataType);
+        var dataElement = instance.Data.Find(d => d.DataType == DefaultDataTypeId);
         if (dataElement is null)
         {
             return null;
@@ -77,40 +69,34 @@ public sealed class UiFolderComponent
         return (DataElementIdentifier?)dataElement;
     }
 
-    private Dictionary<string, BaseComponent>? _componentsById;
-
     /// <summary>
     /// The components on the pages of the folder, by id
     /// </summary>
-    internal IReadOnlyDictionary<string, BaseComponent> ComponentsById =>
-        // Not thread safe, but computing it twice gives the same result
-        _componentsById ??= FindComponents(this);
-
-    private static Dictionary<string, BaseComponent> FindComponents(UiFolderComponent folder)
-    {
-        Dictionary<string, BaseComponent> components = new(StringComparer.Ordinal);
-        foreach (var component in folder.Pages.SelectMany(page => page.AllComponents))
-        {
-            components.TryAdd(component.Id, component);
-        }
-
-        return components;
-    }
-
-    private Dictionary<string, ModelBinding[]>? _repeatingGroupBindings;
+    internal FrozenDictionary<string, BaseComponent> ComponentsById { get; }
 
     /// <summary>
     /// The bindings of the repeating groups each component is in, from the outermost, by component id. A component in
     /// rowsBefore or rowsAfter of a group is not in a row of it.
     /// </summary>
-    internal IReadOnlyDictionary<string, ModelBinding[]> RepeatingGroupBindings =>
-        // Not thread safe, but computing it twice gives the same result
-        _repeatingGroupBindings ??= FindRepeatingGroupBindings(this);
+    internal FrozenDictionary<string, ImmutableArray<ModelBinding>> RepeatingGroupBindings { get; }
 
-    private static Dictionary<string, ModelBinding[]> FindRepeatingGroupBindings(UiFolderComponent folder)
+    private static FrozenDictionary<string, BaseComponent> FindComponents(ImmutableArray<PageComponent> pages)
     {
-        Dictionary<string, ModelBinding[]> bindings = new(StringComparer.Ordinal);
-        foreach (var page in folder.Pages)
+        Dictionary<string, BaseComponent> components = new(StringComparer.Ordinal);
+        foreach (var component in pages.SelectMany(page => page.AllComponents))
+        {
+            components.TryAdd(component.Id, component);
+        }
+
+        return components.ToFrozenDictionary(StringComparer.Ordinal);
+    }
+
+    private static FrozenDictionary<string, ImmutableArray<ModelBinding>> FindRepeatingGroupBindings(
+        ImmutableArray<PageComponent> pages
+    )
+    {
+        Dictionary<string, ImmutableArray<ModelBinding>> bindings = new(StringComparer.Ordinal);
+        foreach (var page in pages)
         {
             foreach (var component in page.ChildComponents)
             {
@@ -118,25 +104,35 @@ public sealed class UiFolderComponent
             }
         }
 
-        return bindings;
+        return bindings.ToFrozenDictionary(StringComparer.Ordinal);
 
-        void Add(BaseComponent component, ModelBinding[] groupBindings)
+        void Add(BaseComponent component, ImmutableArray<ModelBinding> groupBindings)
         {
             bindings.TryAdd(component.Id, groupBindings);
-            if (component is not ReferenceComponent { AllChildren: { } children })
+            switch (component)
             {
-                return;
-            }
-
-            foreach (var child in children)
-            {
-                // Only the repeating children have a row. Children in rowsBefore and rowsAfter are shown once.
-                ModelBinding[] childGroupBindings =
-                    component is RepeatingGroupComponent repeatingGroup
-                    && repeatingGroup.RepeatingChildReferences.Contains(child.Id)
-                        ? [.. groupBindings, repeatingGroup.GroupModelBinding]
-                        : groupBindings;
-                Add(child, childGroupBindings);
+                case RepeatingGroupComponent repeatingGroup:
+                    // Only the repeating children have a row. Children in rowsBefore and rowsAfter are shown once.
+                    var rowBindings = groupBindings.Add(repeatingGroup.GroupModelBinding);
+                    foreach (var child in repeatingGroup.BeforeChildren)
+                    {
+                        Add(child, groupBindings);
+                    }
+                    foreach (var child in repeatingGroup.RepeatingChildren)
+                    {
+                        Add(child, rowBindings);
+                    }
+                    foreach (var child in repeatingGroup.AfterChildren)
+                    {
+                        Add(child, groupBindings);
+                    }
+                    break;
+                case ReferenceComponent reference:
+                    foreach (var child in reference.Children)
+                    {
+                        Add(child, groupBindings);
+                    }
+                    break;
             }
         }
     }

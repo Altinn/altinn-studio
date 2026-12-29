@@ -23,7 +23,7 @@ public sealed class LikertComponent : Base.NoReferenceComponent
     /// <summary>
     /// Parser for LikertComponent
     /// </summary>
-    public static LikertComponent Parse(JsonElement componentElement, string pageId, string layoutId)
+    internal static LikertComponent Parse(JsonElement componentElement, string pageId, string layoutId)
     {
         var dataModelBindings = ParseDataModelBindings(componentElement);
 
@@ -36,7 +36,7 @@ public sealed class LikertComponent : Base.NoReferenceComponent
         if (string.IsNullOrWhiteSpace(questionsModelBinding.Field))
         {
             throw new JsonException(
-                $"Component {layoutId}.{pageId}.{ParseId(componentElement)} must have 'dataModelBindings.questions' which is a non-empty string or object with a non-empty 'field'."
+                "must have 'dataModelBindings.questions' which is a non-empty string or object with a non-empty 'field'."
             );
         }
 

@@ -10,11 +10,26 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ## [Unreleased]
 
+### Changed
+
+- Breaking: layout components are read-only, and your app can't subclass them: ([#22789](https://github.com/Altinn/altinn-studio/pull/22789))
+  - container children are components: use `Children` instead of `ChildReferences`, and `RepeatingChildren` instead of `RepeatingChildReferences`
+  - lists such as `GridComponent.Rows`, `OptionsComponent.Options` and `UiFolderComponent.Pages` are `ImmutableArray`
+  - `Expression.Args` throws on a literal value; check `IsLiteralValue` instead of `Args == null`
+- Breaking: `LayoutModel`, `UiFolderComponent` and `LayoutEvaluatorState` use the ID of the default data type instead of its `DataType`, such as `DefaultDataTypeId`, `GetDefaultDataTypeId()` and the `UiFolderComponent` constructor. ([#22789](https://github.com/Altinn/altinn-studio/pull/22789))
+- Breaking: a layout where a component contains itself, directly or through other containers, now fails to load with an error. Such components were previously left out of expressions and validation. Remove the loop from the layout. ([#22789](https://github.com/Altinn/altinn-studio/pull/22789))
+- Breaking: layout errors are a `JsonException` with the original error as `InnerException`, and name the component id, its position, such as `$.data.layout[3]`, the page and the layout folder. ([#22789](https://github.com/Altinn/altinn-studio/pull/22789))
+
 ### Fixed
 
+- A layout with a Grid row where `"cells"` is `null` loads, instead of failing with a `NullReferenceException`. ([#22789](https://github.com/Altinn/altinn-studio/pull/22789))
 - When the app saves data as XML, it keeps what reading the XML back gives. A property left out of the XML, because it is empty, equals its `[DefaultValue]`, or `ShouldSerialize{Name}()` or `{Name}Specified` says so, keeps its initial value. Empty rows in `[XmlElement]` lists and arrays are removed, and a `DataType = "date"` value loses its time. ([#22722](https://github.com/Altinn/altinn-studio/issues/22722))
 - Saving a list or array of texts that contains characters XML cannot hold no longer fails. The characters are replaced with �, as they already were in single texts. ([#22722](https://github.com/Altinn/altinn-studio/issues/22722))
 - After going from one instance to another without reloading the page, the app shows the owner and the latest changes of the instance that is open, not of the first one. Only what the page showed was wrong, not what was saved. ([#22766](https://github.com/Altinn/altinn-studio/pull/22766))
+
+### Removed
+
+- Breaking: remove the parsing API of layout components, such as `GridComponent.Parse`, `ClaimChildren`, the `Parse*` helpers on `BaseComponent` and the `GridRowConfig` constructor, and `RepeatingGroupRowComponent.FromGroup` and the `Expression` constructor taking `Expression[]`. Use `PageComponent.Parse`, `RepeatingGroupComponent.RowComponent` and arguments such as `[arg1, arg2]`. ([#22789](https://github.com/Altinn/altinn-studio/pull/22789))
 
 ## [9.0.0-preview.20] - 2026-12-22
 

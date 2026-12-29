@@ -9,6 +9,11 @@ namespace Altinn.App.Core.Models.Layout.Components.Base;
 public abstract class BaseLayoutComponent : BaseComponent
 {
     /// <summary>
+    /// Only components in this assembly can derive from <see cref="BaseLayoutComponent"/>.
+    /// </summary>
+    private protected BaseLayoutComponent() { }
+
+    /// <summary>
     /// Creates a context for the component based on the provided parameters.
     /// </summary>
     /// <param name="dataAccessor">The data accessor to be used to check instance data in this context</param>
@@ -20,20 +25,6 @@ public abstract class BaseLayoutComponent : BaseComponent
         IInstanceDataAccessor dataAccessor,
         DataElementIdentifier defaultDataElementIdentifier,
         int[]? rowIndexes,
-        Dictionary<string, UiFolderComponent> layoutsLookup
-    );
-
-    /// <summary>
-    /// Claims child components based on the provided references and updates the lookup dictionaries.
-    /// </summary>
-    /// <param name="unclaimedComponents">
-    /// A dictionary of unclaimed components, where keys are component IDs and values are the corresponding component instances.
-    /// </param>
-    /// <param name="claimedComponents">
-    /// A dictionary to track claimed components, where the keys are component IDs and values are the IDs of the components that claimed them.
-    /// </param>
-    public abstract void ClaimChildren(
-        Dictionary<string, BaseLayoutComponent> unclaimedComponents,
-        Dictionary<string, string> claimedComponents
+        IReadOnlyDictionary<string, UiFolderComponent> layoutsLookup
     );
 }

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Text.Json;
 using Altinn.App.Core.Models.Layout.Components.Base;
 
@@ -11,18 +12,18 @@ public sealed class NonRepeatingGroupComponent : ReferenceComponent
     /// <summary>
     /// Parser for NonRepeatingGroupComponent.
     /// </summary>
-    public static NonRepeatingGroupComponent Parse(JsonElement componentElement, string pageId, string layoutId)
+    internal static NonRepeatingGroupComponent Parse(
+        JsonElement componentElement,
+        string pageId,
+        string layoutId,
+        ImmutableArray<BaseLayoutComponent> children
+    )
     {
-        var id = ParseId(componentElement);
-        var type = ParseType(componentElement);
-
-        var children = ParseChildReferences(componentElement, layoutId, pageId);
-
         return new NonRepeatingGroupComponent()
         {
             // BaseComponent properties
-            Id = id,
-            Type = type,
+            Id = ParseId(componentElement),
+            Type = ParseType(componentElement),
             PageId = pageId,
             LayoutId = layoutId,
             Required = ParseRequiredExpression(componentElement),
@@ -31,8 +32,8 @@ public sealed class NonRepeatingGroupComponent : ReferenceComponent
             RemoveWhenHidden = ParseRemoveWhenHiddenExpression(componentElement),
             DataModelBindings = ParseDataModelBindings(componentElement),
             TextResourceBindings = ParseTextResourceBindings(componentElement),
-            // GridComponent properties
-            ChildReferences = children,
+            // ReferenceComponent properties
+            Children = children,
         };
     }
 }

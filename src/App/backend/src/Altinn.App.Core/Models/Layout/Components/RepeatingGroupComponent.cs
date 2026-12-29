@@ -1,37 +1,74 @@
+using System.Collections.Immutable;
 using System.Text.Json;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Expressions;
 using Altinn.App.Core.Models.Expressions;
+using Altinn.App.Core.Models.Layout.Components.Base;
 
 namespace Altinn.App.Core.Models.Layout.Components;
 
 /// <summary>
 /// Component specialization for repeating groups with maxCount > 1
 /// </summary>
-public sealed class RepeatingGroupComponent : Base.ReferenceComponent
+public sealed class RepeatingGroupComponent : ReferenceComponent
 {
+    /// <summary>
+    /// The rows before and after the repeating rows, and the ids of the repeating children
+    /// </summary>
+    internal sealed record ChildLayout(
+        ImmutableArray<GridComponent.GridRowConfig> RowsBefore,
+        ImmutableArray<string> RepeatingIds,
+        ImmutableArray<GridComponent.GridRowConfig> RowsAfter
+    )
+    {
+        /// <summary>
+        /// The ids of the components in the cells of <see cref="RowsBefore"/>
+        /// </summary>
+        public ImmutableArray<string> BeforeIds { get; } = GridComponent.GetComponentIds(RowsBefore);
+
+        /// <summary>
+        /// The ids of the components in the cells of <see cref="RowsAfter"/>
+        /// </summary>
+        public ImmutableArray<string> AfterIds { get; } = GridComponent.GetComponentIds(RowsAfter);
+
+        /// <summary>
+        /// The ids of all the children: rows before, repeating children, rows after.
+        /// </summary>
+        public ImmutableArray<string> ChildIds => [.. BeforeIds, .. RepeatingIds, .. AfterIds];
+    }
+
+    /// <summary>
+    /// Parse "rowsBefore", "children" and "rowsAfter", which name the children of the group.
+    /// </summary>
+    internal static ChildLayout ParseChildLayout(JsonElement componentElement) =>
+        new(
+            ParseGridConfig("rowsBefore", componentElement),
+            ParseChildReferences(componentElement),
+            ParseGridConfig("rowsAfter", componentElement)
+        );
+
     /// <summary>
     /// Parser for RepeatingGroupComponent
     /// </summary>
-    public static RepeatingGroupComponent Parse(
+    /// <param name="componentElement">The component in the layout</param>
+    /// <param name="pageId">The page the component is on</param>
+    /// <param name="layoutId">The layout folder of the page</param>
+    /// <param name="maxCount">The maximum number of rows</param>
+    /// <param name="childLayout">The layout of the children from <see cref="ParseChildLayout"/></param>
+    /// <param name="children">The components named in <see cref="ChildLayout.ChildIds"/>, in that order</param>
+    internal static RepeatingGroupComponent Parse(
         JsonElement componentElement,
         string pageId,
         string layoutId,
-        int maxCount
+        int maxCount,
+        ChildLayout childLayout,
+        ImmutableArray<BaseLayoutComponent> children
     )
     {
         var id = ParseId(componentElement);
         var type = ParseType(componentElement);
         var dataModelBindings = ParseDataModelBindings(componentElement);
-
-        if (
-            !componentElement.TryGetProperty("children", out JsonElement childIdsElement)
-            || childIdsElement.ValueKind != JsonValueKind.Array
-        )
-        {
-            throw new JsonException($"{type} must have a \"children\" property that contains a list of strings.");
-        }
 
         if (!dataModelBindings.TryGetValue("group", out var groupModelBinding))
         {
@@ -41,25 +78,15 @@ public sealed class RepeatingGroupComponent : Base.ReferenceComponent
         if (string.IsNullOrWhiteSpace(groupModelBinding.Field))
         {
             throw new JsonException(
-                $"Component {layoutId}.{pageId}.{id} must have 'dataModelBindings.group' which is a non-empty string or object with a non-empty 'field'."
+                "must have 'dataModelBindings.group' which is a non-empty string or object with a non-empty 'field'."
             );
         }
 
-        var repeatingChildReferences = ParseChildReferences(componentElement, layoutId, pageId);
-
-        var rowsBefore = ParseGridConfig("rowsBefore", componentElement);
-
-        var rowsAfter = ParseGridConfig("rowsAfter", componentElement);
-
-        var beforeChildReferences = rowsBefore
-            .SelectMany(row => row.Cells?.Select(cell => cell?.ComponentId) ?? [])
-            .OfType<string>()
-            .ToList();
-
-        var afterChildReferences = rowsAfter
-            .SelectMany(row => row.Cells?.Select(cell => cell?.ComponentId) ?? [])
-            .OfType<string>()
-            .ToList();
+        var beforeCount = childLayout.BeforeIds.Length;
+        var repeatingCount = childLayout.RepeatingIds.Length;
+        var removeWhenHidden = ParseRemoveWhenHiddenExpression(componentElement);
+        var textResourceBindings = ParseTextResourceBindings(componentElement);
+        var hiddenRow = ParseExpression(componentElement, "hiddenRow", ExpressionValue.False);
 
         return new RepeatingGroupComponent
         {
@@ -70,40 +97,49 @@ public sealed class RepeatingGroupComponent : Base.ReferenceComponent
             Required = ParseRequiredExpression(componentElement),
             ReadOnly = ParseReadOnlyExpression(componentElement),
             Hidden = ParseHiddenExpression(componentElement),
-            RemoveWhenHidden = ParseRemoveWhenHiddenExpression(componentElement),
+            RemoveWhenHidden = removeWhenHidden,
             DataModelBindings = dataModelBindings,
-            TextResourceBindings = ParseTextResourceBindings(componentElement),
+            TextResourceBindings = textResourceBindings,
             // RepeatingGroupComponent properties
             MaxCount = maxCount,
             GroupModelBinding = groupModelBinding,
-            RepeatingChildReferences = repeatingChildReferences,
-            HiddenRow = ParseExpression(componentElement, "hiddenRow", ExpressionValue.False),
-            RowsBefore = rowsBefore,
-            RowsAfter = rowsAfter,
-            BeforeChildReferences = beforeChildReferences,
-            AfterChildReferences = afterChildReferences,
-            ChildReferences = beforeChildReferences
-                .Concat(repeatingChildReferences)
-                .Concat(afterChildReferences)
-                .ToList(),
+            HiddenRow = hiddenRow,
+            RowsBefore = childLayout.RowsBefore,
+            RowsAfter = childLayout.RowsAfter,
+            BeforeChildren = children[..beforeCount],
+            RepeatingChildren = children.Slice(beforeCount, repeatingCount),
+            AfterChildren = children[(beforeCount + repeatingCount)..],
+            Children = children,
+            RowComponent = new RepeatingGroupRowComponent()
+            {
+                Id = $"{id}__group_row",
+                PageId = pageId,
+                LayoutId = layoutId,
+                DataModelBindings = dataModelBindings,
+                RemoveWhenHidden = removeWhenHidden,
+                Type = "repeatingGroupRow",
+                // We don't have a row level readOnly, only at the group or child component level
+                ReadOnly = Expression.False,
+                // We don't have a row level required, only at the group or child component level
+                Required = Expression.False,
+                TextResourceBindings = textResourceBindings,
+                Hidden = hiddenRow,
+                GroupModelBinding = groupModelBinding,
+            },
         };
     }
 
-    private static List<GridComponent.GridRowConfig> ParseGridConfig(string propertyName, JsonElement componentElement)
+    private static ImmutableArray<GridComponent.GridRowConfig> ParseGridConfig(
+        string propertyName,
+        JsonElement componentElement
+    )
     {
         if (
             componentElement.TryGetProperty(propertyName, out JsonElement gridConfigElement)
             && gridConfigElement.ValueKind != JsonValueKind.Null
         )
         {
-            if (gridConfigElement.ValueKind != JsonValueKind.Array)
-            {
-                throw new JsonException(
-                    $"If present, RepeatingGroupComponent \"{propertyName}\" property must be an array."
-                );
-            }
-            return gridConfigElement.Deserialize<List<GridComponent.GridRowConfig>>()
-                ?? throw new JsonException($"Failed to deserialize {propertyName} in RepeatingGroupComponent.");
+            return GridComponent.DeserializeRows(gridConfigElement, propertyName);
         }
 
         return [];
@@ -117,12 +153,12 @@ public sealed class RepeatingGroupComponent : Base.ReferenceComponent
     /// <summary>
     /// List of rows before the repeating group, used to associate components that are not repeated to the repeating group for layout purposes
     /// </summary>
-    public required IReadOnlyList<GridComponent.GridRowConfig> RowsBefore { get; init; }
+    public required ImmutableArray<GridComponent.GridRowConfig> RowsBefore { get; init; }
 
     /// <summary>
     /// List of rows after the repeating group, used to associate components that are not repeated to the repeating group for layout purposes
     /// </summary>
-    public required IReadOnlyList<GridComponent.GridRowConfig> RowsAfter { get; init; }
+    public required ImmutableArray<GridComponent.GridRowConfig> RowsAfter { get; init; }
 
     /// <summary>
     /// Model binding for the group that defines the number of repetitions of the repeating group.
@@ -135,19 +171,24 @@ public sealed class RepeatingGroupComponent : Base.ReferenceComponent
     public required Expression HiddenRow { get; init; }
 
     /// <summary>
-    /// List of references to child components that are repeated for each row in the repeating group.
+    /// Child components that are repeated for each row in the repeating group.
     /// </summary>
-    public required IReadOnlyList<string> RepeatingChildReferences { get; init; }
+    public required ImmutableArray<BaseLayoutComponent> RepeatingChildren { get; init; }
 
     /// <summary>
-    /// References to child components that are not repeated and comes before the repeating group
+    /// Child components that are not repeated and come before the repeating group
     /// </summary>
-    public required IReadOnlyList<string> BeforeChildReferences { get; init; }
+    public required ImmutableArray<BaseLayoutComponent> BeforeChildren { get; init; }
 
     /// <summary>
-    /// References to child components that are not repeated and comes after the repeating group
+    /// Child components that are not repeated and come after the repeating group
     /// </summary>
-    public required IReadOnlyList<string> AfterChildReferences { get; init; }
+    public required ImmutableArray<BaseLayoutComponent> AfterChildren { get; init; }
+
+    /// <summary>
+    /// The component used for the context of each row
+    /// </summary>
+    public required RepeatingGroupRowComponent RowComponent { get; init; }
 
     internal static int[] GetSubRowIndexes(int[]? baseIndexes, int index)
     {
@@ -161,57 +202,41 @@ public sealed class RepeatingGroupComponent : Base.ReferenceComponent
         return result;
     }
 
-    private RepeatingGroupRowComponent? _repeatingGroupRowComponent;
-
     /// <inheritdoc />
     public override async Task<ComponentContext> GetContext(
         IInstanceDataAccessor dataAccessor,
         DataElementIdentifier defaultDataElementIdentifier,
         int[]? rowIndexes,
-        Dictionary<string, UiFolderComponent> layoutsLookup
+        IReadOnlyDictionary<string, UiFolderComponent> layoutsLookup
     )
     {
         var childContexts = new List<ComponentContext>();
 
-        foreach (var componentId in BeforeChildReferences)
+        foreach (var child in BeforeChildren)
         {
             childContexts.Add(
-                await GetClaimedChildComponentContext(
-                    componentId,
-                    dataAccessor,
-                    defaultDataElementIdentifier,
-                    rowIndexes,
-                    layoutsLookup
-                )
+                await child.GetContext(dataAccessor, defaultDataElementIdentifier, rowIndexes, layoutsLookup)
             );
         }
 
         var formDataWrapper = await dataAccessor.GetFormDataWrapper(GroupModelBinding, defaultDataElementIdentifier);
         int rowCount = formDataWrapper?.GetRowCount(GroupModelBinding.Field, rowIndexes ?? []) ?? 0;
 
-        _repeatingGroupRowComponent ??= RepeatingGroupRowComponent.FromGroup(this);
-
         for (int i = 0; i < rowCount; i++)
         {
             var subRowIndexes = GetSubRowIndexes(rowIndexes, i);
-            List<ComponentContext> rowChildren = [];
-            foreach (var componentId in RepeatingChildReferences)
+            List<ComponentContext> rowChildren = new(RepeatingChildren.Length);
+            foreach (var child in RepeatingChildren)
             {
                 rowChildren.Add(
-                    await GetClaimedChildComponentContext(
-                        componentId,
-                        dataAccessor,
-                        defaultDataElementIdentifier,
-                        subRowIndexes,
-                        layoutsLookup
-                    )
+                    await child.GetContext(dataAccessor, defaultDataElementIdentifier, subRowIndexes, layoutsLookup)
                 );
             }
 
             childContexts.Add(
                 new ComponentContext(
                     dataAccessor,
-                    _repeatingGroupRowComponent,
+                    RowComponent,
                     subRowIndexes,
                     defaultDataElementIdentifier,
                     rowChildren
@@ -219,16 +244,10 @@ public sealed class RepeatingGroupComponent : Base.ReferenceComponent
             );
         }
 
-        foreach (var componentId in AfterChildReferences)
+        foreach (var child in AfterChildren)
         {
             childContexts.Add(
-                await GetClaimedChildComponentContext(
-                    componentId,
-                    dataAccessor,
-                    defaultDataElementIdentifier,
-                    rowIndexes,
-                    layoutsLookup
-                )
+                await child.GetContext(dataAccessor, defaultDataElementIdentifier, rowIndexes, layoutsLookup)
             );
         }
 
@@ -237,33 +256,10 @@ public sealed class RepeatingGroupComponent : Base.ReferenceComponent
 }
 
 /// <summary>
-/// Component for each row (not read from JSON layout, but created when generating contexts for repeating groups).
+/// Component for each row (not read from JSON layout, but created when parsing the repeating group).
 /// </summary>
-public class RepeatingGroupRowComponent : Base.BaseComponent
+public sealed class RepeatingGroupRowComponent : BaseComponent
 {
-    /// <summary>
-    /// Initializes a new instance of the <see cref="RepeatingGroupRowComponent"/> class from the surrounding group component.
-    /// </summary>
-    public static RepeatingGroupRowComponent FromGroup(RepeatingGroupComponent repeatingGroupComponent)
-    {
-        return new RepeatingGroupRowComponent()
-        {
-            Id = $"{repeatingGroupComponent.Id}__group_row",
-            PageId = repeatingGroupComponent.PageId,
-            LayoutId = repeatingGroupComponent.LayoutId,
-            DataModelBindings = repeatingGroupComponent.DataModelBindings,
-            RemoveWhenHidden = repeatingGroupComponent.RemoveWhenHidden,
-            Type = "repeatingGroupRow",
-            // We don't have a row level readOnly, only at the group or child component level
-            ReadOnly = Expression.False,
-            // We don't have a row level required, only at the group or child component level
-            Required = Expression.False,
-            TextResourceBindings = repeatingGroupComponent.TextResourceBindings,
-            Hidden = repeatingGroupComponent.HiddenRow,
-            GroupModelBinding = repeatingGroupComponent.GroupModelBinding,
-        };
-    }
-
     /// <summary>
     /// Model binding for the group
     /// </summary>

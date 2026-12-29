@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Text.Json;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Internal.Data;
@@ -18,7 +19,7 @@ public sealed class OptionsComponent : Base.NoReferenceComponent
     /// <summary>
     /// Alternative to <see cref="OptionsId" /> where the options are listed inline instead of referencing an external generator
     /// </summary>
-    public required List<AppOption>? Options { get; init; }
+    public required ImmutableArray<AppOption>? Options { get; init; }
 
     /// <summary>
     /// Alternative to <see cref="OptionsId" /> where the options are sourced from a repeating group in the datamodel
@@ -33,19 +34,20 @@ public sealed class OptionsComponent : Base.NoReferenceComponent
     /// <summary>
     /// Parser for OptionsComponent
     /// </summary>
-    public static OptionsComponent Parse(JsonElement componentElement, string pageId, string layoutId)
+    internal static OptionsComponent Parse(JsonElement componentElement, string pageId, string layoutId)
     {
         var optionsId = ParseStringOrNull(componentElement, "optionsId");
 
-        var options = ParseOrNull<List<AppOption>>(componentElement, "options");
+        ImmutableArray<AppOption>? options = ParseOrNull<List<AppOption>>(componentElement, "options") is { } optionList
+            ? optionList.ToImmutableArray()
+            : null;
         var optionsSource = ParseOrNull<OptionsSource>(componentElement, "source");
         var secure = ParseBoolOrNull(componentElement, "secure") ?? false;
 
         if (optionsId is null && options is null && optionsSource is null)
         {
-            var id = ParseId(componentElement);
             throw new JsonException(
-                $"\"optionsId\" or \"options\" or \"source\" is required on checkboxes, radiobuttons and dropdowns in component {layoutId}.{pageId}.{id}"
+                "\"optionsId\" or \"options\" or \"source\" is required on checkboxes, radiobuttons and dropdowns"
             );
         }
         if (optionsId is not null && options is not null)
@@ -110,7 +112,7 @@ public sealed class OptionsComponent : Base.NoReferenceComponent
         IInstanceDataAccessor dataAccessor,
         DataElementIdentifier defaultDataElementIdentifier,
         int[]? rowIndexes,
-        Dictionary<string, UiFolderComponent> layoutsLookup
+        IReadOnlyDictionary<string, UiFolderComponent> layoutsLookup
     )
     {
         // Context works normally when we don't have a group binding
@@ -185,7 +187,7 @@ public record OptionsSource
 /// <summary>
 /// Component for each row of an <see cref="OptionsComponent" /> to use in the generation of contexts.
 /// </summary>
-public class OptionsRowComponent : Base.BaseComponent
+public sealed class OptionsRowComponent : Base.BaseComponent
 {
     /// <summary>
     /// Initializes a new instance of the <see cref="OptionsRowComponent"/> class from the

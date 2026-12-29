@@ -14,7 +14,7 @@ public sealed class SubFormComponent : Base.BaseLayoutComponent
     /// <remarks>
     /// Note that some properties are commented out, as they are currently not used, and might allow expressions in the future
     /// </remarks>
-    public static SubFormComponent Parse(JsonElement componentElement, string pageId, string layoutId)
+    internal static SubFormComponent Parse(JsonElement componentElement, string pageId, string layoutId)
     {
         if (
             !componentElement.TryGetProperty("layoutSet", out JsonElement layoutSetIdElement)
@@ -53,7 +53,7 @@ public sealed class SubFormComponent : Base.BaseLayoutComponent
         IInstanceDataAccessor dataAccessor,
         DataElementIdentifier defaultDataElementIdentifier,
         int[]? rowIndexes,
-        Dictionary<string, UiFolderComponent> layoutsLookup
+        IReadOnlyDictionary<string, UiFolderComponent> layoutsLookup
     )
     {
         if (!layoutsLookup.TryGetValue(LayoutSetId, out var layoutSet))
@@ -66,7 +66,7 @@ public sealed class SubFormComponent : Base.BaseLayoutComponent
         List<ComponentContext> childContexts = [];
         foreach (
             DataElementIdentifier dataElement in dataAccessor.Instance.Data.Where(d =>
-                d.DataType == layoutSet.DefaultDataType.Id
+                d.DataType == layoutSet.DefaultDataTypeId
             )
         )
         {
@@ -79,14 +79,5 @@ public sealed class SubFormComponent : Base.BaseLayoutComponent
         }
 
         return new ComponentContext(dataAccessor, this, rowIndexes, defaultDataElementIdentifier, childContexts);
-    }
-
-    /// <inheritdoc />
-    public override void ClaimChildren(
-        Dictionary<string, Base.BaseLayoutComponent> unclaimedComponents,
-        Dictionary<string, string> claimedComponents
-    )
-    {
-        // Sub form does not claim children from the same layout
     }
 }
