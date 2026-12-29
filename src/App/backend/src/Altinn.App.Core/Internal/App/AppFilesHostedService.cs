@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Threading.Channels;
+using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Features.ExternalApi;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -22,6 +23,7 @@ internal sealed class AppFilesHostedService : BackgroundService
     private readonly TimeProvider _timeProvider;
     private readonly IFrontendFeatures? _frontendFeatures;
     private readonly IExternalApiFactory? _externalApiFactory;
+    private readonly AppSettings? _appSettings;
     private readonly Channel<ReloadOutcome> _outcomes = Channel.CreateBounded<ReloadOutcome>(
         new BoundedChannelOptions(10) { FullMode = BoundedChannelFullMode.DropOldest }
     );
@@ -38,7 +40,8 @@ internal sealed class AppFilesHostedService : BackgroundService
         ILogger<AppFilesHostedService> logger,
         TimeProvider? timeProvider = null,
         IFrontendFeatures? frontendFeatures = null,
-        IExternalApiFactory? externalApiFactory = null
+        IExternalApiFactory? externalApiFactory = null,
+        Microsoft.Extensions.Options.IOptions<AppSettings>? appSettings = null
     )
     {
         _accessor = accessor;
@@ -47,6 +50,7 @@ internal sealed class AppFilesHostedService : BackgroundService
         _timeProvider = timeProvider ?? TimeProvider.System;
         _frontendFeatures = frontendFeatures;
         _externalApiFactory = externalApiFactory;
+        _appSettings = appSettings?.Value;
     }
 
     /// <summary>
@@ -58,7 +62,9 @@ internal sealed class AppFilesHostedService : BackgroundService
         _accessor.SetRuntimeValues(
             new AppRuntimeValues(
                 _frontendFeatures?.GetDictionary() ?? AppRuntimeValues.None.Features,
-                [.. _externalApiFactory?.GetAllExternalApiIds() ?? []]
+                [.. _externalApiFactory?.GetAllExternalApiIds() ?? []],
+                EvaluatesHiddenBecause(_appSettings),
+                _appSettings is { RequiredValidation: true } ? $"{nameof(AppSettings.RequiredValidation)} is on" : null
             )
         );
         return base.StartAsync(cancellationToken);
@@ -155,6 +161,33 @@ internal sealed class AppFilesHostedService : BackgroundService
 
         _accessor.SetRuntimeValues(current with { Features = features });
         _logger.LogInformation("The feature flags changed, and the application metadata was updated");
+    }
+
+    /// <summary>
+    /// The settings that make the backend evaluate hidden, or null when none does.
+    /// </summary>
+    internal static string? EvaluatesHiddenBecause(AppSettings? settings)
+    {
+        if (settings is null)
+        {
+            return null;
+        }
+
+        List<string> on = [];
+        if (settings.RemoveHiddenData)
+        {
+            on.Add(nameof(AppSettings.RemoveHiddenData));
+        }
+        if (settings.ValidateWithoutHiddenData)
+        {
+            on.Add(nameof(AppSettings.ValidateWithoutHiddenData));
+        }
+        if (settings.RequiredValidation)
+        {
+            on.Add(nameof(AppSettings.RequiredValidation));
+        }
+
+        return on.Count == 0 ? null : $"{string.Join(" and ", on)} {(on.Count == 1 ? "is" : "are")} on";
     }
 
     private static bool SameFeatures(IReadOnlyDictionary<string, bool> a, IReadOnlyDictionary<string, bool> b) =>

@@ -717,6 +717,49 @@ public sealed class TaskFoldersTests
         Assert.False(run.Has("App/ui/Task_1/Settings.json"));
     }
 
+    // v9 shows a folder with settings and pages as a form, whatever the type of its task
+    [Theory]
+    [InlineData("feedback", "task")]
+    [InlineData("confirmation", "task")]
+    [InlineData("pdf", "serviceTask")]
+    public async Task ATaskShownAsAFormNeedsADataTypeWhateverItsType(string taskType, string element)
+    {
+        var process =
+            "<bpmn:definitions xmlns:bpmn=\"http://www.omg.org/spec/BPMN/20100524/MODEL\" xmlns:altinn=\"http://altinn.no/process\">\n  <bpmn:process id=\"p\">\n"
+            + $"    <bpmn:{element} id=\"Task_1\"><bpmn:extensionElements><altinn:taskExtension><altinn:taskType>{taskType}</altinn:taskType></altinn:taskExtension></bpmn:extensionElements></bpmn:{element}>\n"
+            + "  </bpmn:process>\n</bpmn:definitions>\n";
+        var app = TestApp
+            .Empty()
+            .WithFile(AppPaths.LayoutSets, """{"sets":[{"id":"form","tasks":["Task_1"]}]}""")
+            .WithFile(AppPaths.Metadata, Metadata)
+            .WithFile(AppPaths.Process, process)
+            .WithFile("App/ui/form/Settings.json", """{"pages":{"order":["Page"]}}""")
+            .WithFile("App/ui/form/layouts/Page.json", Page);
+
+        var run = await Upgrade(app);
+
+        Assert.Equal(StepStatus.Manual, run.Step("layouts.tasks").Status);
+        Assert.Equal(["layouts.missingDataType"], Found(run));
+        Assert.False(run.Has("App/ui/Task_1/layouts/Page.json"));
+    }
+
+    [Fact]
+    public async Task ACustomReceiptMovesWithoutADataType()
+    {
+        // v9 shows the built-in receipt instead of a custom receipt without a data type
+        var app = App(
+                """{"sets":[{"id":"form","dataType":"model","tasks":["Task_1"]},{"id":"receipt","tasks":["CustomReceipt"]}]}"""
+            )
+            .WithFile("App/ui/form/layouts/Page.json", Page)
+            .WithFile("App/ui/receipt/Settings.json", """{"pages":{"order":["Page"]}}""")
+            .WithFile("App/ui/receipt/layouts/Page.json", Page);
+
+        var run = await Upgrade(app);
+
+        Assert.Equal(StepStatus.Completed, run.Step("layouts.tasks").Status);
+        Assert.Equal(Page, run.Text("App/ui/CustomReceipt/layouts/Page.json"));
+    }
+
     [Theory]
     [InlineData("FEEDBACK")]
     [InlineData(" pdf ")]

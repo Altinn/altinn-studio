@@ -9,6 +9,10 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ## [Unreleased]
 
+### Changed
+
+- `studioctl app upgrade v9` asks you to name the data type of every task whose pages v9 shows as a form, such as a feedback or confirmation task. A custom receipt without one moves as it is, since v9 then shows the built-in receipt. ([#22792](https://github.com/Altinn/altinn-studio/pull/22792))
+
 ## [0.1.0-preview.39] - 2026-12-22
 
 ### Added

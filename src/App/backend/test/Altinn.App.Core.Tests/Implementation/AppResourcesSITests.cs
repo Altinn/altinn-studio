@@ -51,7 +51,10 @@ public class AppResourcesSITests
                 Path.Join(uiDir, "Task_1", "Settings.json"),
                 """{ "defaultDataType": "main", "pages": { "order": ["page1"] } }"""
             );
-            File.WriteAllText(Path.Join(uiDir, "subform", "Settings.json"), """{ "pages": { "order": ["sub1"] } }""");
+            File.WriteAllText(
+                Path.Join(uiDir, "subform", "Settings.json"),
+                """{ "defaultDataType": "main", "pages": { "order": ["sub1"] } }"""
+            );
             File.WriteAllText(Path.Join(uiDir, "Settings.json"), """{ "showProgress": true }""");
             WriteEmptyPage(uiDir, "Task_1", "page1");
             WriteEmptyPage(uiDir, "subform", "sub1");
@@ -85,9 +88,12 @@ public class AppResourcesSITests
 
             File.WriteAllText(
                 Path.Join(uiDir, "Task_1", "Settings.json"),
-                """{ "pages": { "order": ["page1"], "requiredIndicatorStyle": "tag" } }"""
+                """{ "defaultDataType": "main", "pages": { "order": ["page1"], "requiredIndicatorStyle": "tag" } }"""
             );
-            File.WriteAllText(Path.Join(uiDir, "Task_2", "Settings.json"), """{ "pages": { "order": ["page1"] } }""");
+            File.WriteAllText(
+                Path.Join(uiDir, "Task_2", "Settings.json"),
+                """{ "defaultDataType": "main", "pages": { "order": ["page1"] } }"""
+            );
             File.WriteAllText(Path.Join(uiDir, "Settings.json"), """{ "requiredIndicatorStyle": "asterisk" }""");
             WriteEmptyPage(uiDir, "Task_1", "page1");
             WriteEmptyPage(uiDir, "Task_2", "page1");
@@ -169,16 +175,17 @@ public class AppResourcesSITests
     [Theory]
     [InlineData(
         """{ "defaultDataType": "added", "pages": { "order": ["page1"] } }""",
-        "The defaultDataType 'added' is not a data type in config/applicationmetadata.json, which has no data type with appLogic either."
+        "The defaultDataType 'added' is not a data type in config/applicationmetadata.json."
+    )]
+    [InlineData(
+        """{ "defaultDataType": "Attachment", "pages": { "order": ["page1"] } }""",
+        "The defaultDataType 'Attachment' is not a data type in config/applicationmetadata.json. Did you mean 'attachment'?"
     )]
     [InlineData(
         """{ "pages": { "order": ["page1"] } }""",
-        "No defaultDataType is set, and config/applicationmetadata.json has no data type with appLogic."
+        "No defaultDataType is set. The pages need it for the bindings that name no dataType."
     )]
-    public void App_files_are_rejected_when_no_default_data_type_is_in_application_metadata(
-        string settings,
-        string error
-    )
+    public void App_files_are_rejected_when_the_default_data_type_is_missing_or_unknown(string settings, string error)
     {
         // Only config/applicationmetadata.json counts, not data types an app's own IAppMetadata adds: the file is what
         // Storage has registered
@@ -207,9 +214,10 @@ public class AppResourcesSITests
     }
 
     [Fact]
-    public void GetLayoutModelForFolder_uses_the_data_type_with_app_logic_when_the_default_data_type_is_unknown()
+    public void App_files_are_rejected_when_the_default_data_type_is_unknown_even_if_a_data_type_has_app_logic()
     {
-        // A data type an app's own IAppMetadata adds does not count either: the file is what Storage has registered
+        // A data type an app's own IAppMetadata adds does not count: the file is what Storage has registered. Falling
+        // back to the data type with app logic would evaluate another data model than the frontend shows.
         var tempDir = Directory.CreateTempSubdirectory("AppResourcesSI-LayoutModel-");
         try
         {
@@ -222,10 +230,40 @@ public class AppResourcesSITests
             );
             WriteEmptyPage(uiDir, "Task_1", "page1");
 
-            var appFiles = TestAppFiles.Load(tempDir.FullName);
-            var model = new AppResourcesSI(appFiles, Mock.Of<IAppMetadata>()).GetLayoutModelForFolder("Task_1");
+            var exception = Assert.Throws<ApplicationConfigException>(() => TestAppFiles.Load(tempDir.FullName));
 
-            model!.DefaultDataTypeId.Should().Be("main");
+            exception
+                .Message.Should()
+                .Contain(
+                    "ui/Task_1/Settings.json: The defaultDataType 'added' is not a data type in config/applicationmetadata.json."
+                );
+        }
+        finally
+        {
+            Directory.Delete(tempDir.FullName, true);
+        }
+    }
+
+    [Theory]
+    [InlineData("Task_1", "[]")]
+    [InlineData("CustomReceipt", """["page1"]""")]
+    public void A_folder_without_pages_or_the_custom_receipt_needs_no_default_data_type(string folder, string order)
+    {
+        // The frontend shows nothing of the folder as a form: it shows the built-in receipt instead of a custom
+        // receipt without a data type
+        var tempDir = Directory.CreateTempSubdirectory("AppResourcesSI-LayoutModel-");
+        try
+        {
+            WriteApplicationMetadata(tempDir);
+            var uiDir = Path.Join(tempDir.FullName, "ui");
+            Directory.CreateDirectory(Path.Join(uiDir, folder));
+            File.WriteAllText(Path.Join(uiDir, folder, "Settings.json"), $$"""{ "pages": { "order": {{order}} } }""");
+            WriteEmptyPage(uiDir, folder, "page1");
+
+            var appResources = CreateAppResources(tempDir);
+
+            appResources.GetLayoutModelForFolder(folder).Should().BeNull();
+            appResources.GetUiConfiguration()!.Folders.Keys.Should().Equal(folder);
         }
         finally
         {

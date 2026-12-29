@@ -24,7 +24,13 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - The feature flags in the application metadata are read when the app starts. Only in Development do they change when the configuration reloads; elsewhere, restart the app. ([#22795](https://github.com/Altinn/altinn-studio/pull/22795))
 - The application metadata from `IAppMetadata`, and the app's endpoint for it, has an empty list or object instead of `null` for a list the file leaves out, except `allowedContentTypes` and `rowsPerPageOptions`. ([#22795](https://github.com/Altinn/altinn-studio/pull/22795))
 - Breaking: the app doesn't start if a layout can't be read, such as a page that `Settings.json` lists but that doesn't exist, or a component with invalid settings. In Development, the app keeps the previous layouts until you fix the files. ([#22789](https://github.com/Altinn/altinn-studio/pull/22789))
-- Breaking: a layout folder's `defaultDataType` is looked up in `config/applicationmetadata.json`, not among data types your app adds in its own `IAppMetadata`. ([#22789](https://github.com/Altinn/altinn-studio/pull/22789))
+- Breaking: a layout folder with pages or a `pdfLayoutName` needs a `defaultDataType` that names a data type in `config/applicationmetadata.json`, case-sensitive, or the app doesn't start. Data types your app adds in its own `IAppMetadata` don't count. For a custom receipt without one, the built-in receipt is shown. `studioctl app upgrade v9` checks this. ([#22792](https://github.com/Altinn/altinn-studio/pull/22792))
+- Breaking: the app doesn't start if a layout: ([#22792](https://github.com/Altinn/altinn-studio/pull/22792))
+  - uses an expression function that neither the frontend nor the backend has
+  - uses a frontend-only function, such as `displayValue`, in `hidden` or `required` when the backend evaluates them
+  - has a subform whose `layoutSet` doesn't exist, or the same component id twice
+  - names a data type that isn't in `config/applicationmetadata.json`
+- The app logs a warning for a custom receipt without `defaultDataType`, a page that `pages.order` doesn't list, and a layout folder without `Settings.json`. ([#22792](https://github.com/Altinn/altinn-studio/pull/22792))
 - Breaking: layout classes, such as `GridComponent` and `LayoutModel`, are read-only, and your app can't subclass them: ([#22789](https://github.com/Altinn/altinn-studio/pull/22789))
   - use `Children` instead of `ChildReferences`, and `RepeatingChildren` instead of `RepeatingChildReferences`
   - lists such as `GridComponent.Rows` and `Expression.Args` are `ImmutableArray`, and `DataModelBindings` and `TextResourceBindings` are `ImmutableOrderedDictionary`; check `IsLiteralValue` instead of `Args == null`

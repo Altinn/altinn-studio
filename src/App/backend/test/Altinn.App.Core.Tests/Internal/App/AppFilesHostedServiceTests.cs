@@ -96,6 +96,27 @@ public sealed class AppFilesHostedServiceTests : IDisposable
         Assert.False(accessor.Parsed.ApplicationMetadata.Features["footer"]);
     }
 
+    [Theory]
+    [InlineData(true, false, false, "RemoveHiddenData is on")]
+    [InlineData(false, true, true, "ValidateWithoutHiddenData and RequiredValidation are on")]
+    [InlineData(false, false, false, null)]
+    public void The_settings_that_evaluate_hidden_are_named(
+        bool removeHiddenData,
+        bool validateWithoutHiddenData,
+        bool requiredValidation,
+        string? expected
+    )
+    {
+        var settings = new Altinn.App.Core.Configuration.AppSettings
+        {
+            RemoveHiddenData = removeHiddenData,
+            ValidateWithoutHiddenData = validateWithoutHiddenData,
+            RequiredValidation = requiredValidation,
+        };
+
+        Assert.Equal(expected, AppFilesHostedService.EvaluatesHiddenBecause(settings));
+    }
+
     [Fact]
     public void A_poll_replaces_the_snapshot_only_when_the_files_changed()
     {

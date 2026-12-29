@@ -32,7 +32,8 @@ internal sealed class ParsedAppFiles
     public ImmutableArray<AppFileDiagnostic> Diagnostics { get; }
 
     /// <summary>
-    /// The folders in <c>ui/</c> that have a <c>Settings.json</c>, with their layouts, in folder order.
+    /// The folders in <c>ui/</c> that have a <c>Settings.json</c> with a <c>defaultDataType</c>, with their layouts, in
+    /// folder order.
     /// </summary>
     public ImmutableArray<UiFolderComponent> UiFolders { get; }
 
@@ -79,7 +80,9 @@ internal sealed class ParsedAppFiles
         }
 
         // The layouts need the data types of the application metadata
-        var uiFolders = applicationMetadata is null ? [] : LayoutParser.Parse(files, applicationMetadata, problems);
+        var uiFolders = applicationMetadata is null
+            ? []
+            : LayoutParser.Parse(files, applicationMetadata, runtimeValues, problems);
 
         if (problems.HasErrors || applicationMetadata is null)
         {
@@ -111,9 +114,14 @@ internal sealed class ParsedAppFiles
 /// </summary>
 /// <param name="Features">The feature flags the frontend reads, from the FeatureManagement configuration</param>
 /// <param name="ExternalApiIds">The ids of the external APIs the app registers</param>
+/// <param name="EvaluatesHiddenBecause">Why the backend evaluates hidden, such as "RemoveHiddenData is on", or null
+/// when it doesn't</param>
+/// <param name="EvaluatesRequiredBecause">Why the backend evaluates required, or null when it doesn't</param>
 internal sealed record AppRuntimeValues(
     IReadOnlyDictionary<string, bool> Features,
-    ImmutableArray<string> ExternalApiIds
+    ImmutableArray<string> ExternalApiIds,
+    string? EvaluatesHiddenBecause = null,
+    string? EvaluatesRequiredBecause = null
 )
 {
     /// <summary>

@@ -13,12 +13,16 @@ namespace Altinn.App.Core.Internal.App;
 /// </summary>
 internal static class LayoutParser
 {
+    // The frontend shows the built-in receipt instead of a custom receipt without a data type
+    private const string CustomReceiptFolder = "CustomReceipt";
+
     private static readonly JsonSerializerOptions _jsonSerializerOptions = AppFileJson.CreateSerializerOptions(
         new() { PropertyNameCaseInsensitive = true }
     );
 
     /// <summary>
-    /// Parses every folder in <c>ui/</c> that has a <c>Settings.json</c>, in folder order.
+    /// Parses every folder in <c>ui/</c> that has a <c>Settings.json</c> with a <c>defaultDataType</c>, in folder order.
+    /// A folder with pages or a PDF layout must have one, except the custom receipt.
     /// </summary>
     /// <remarks>
     /// The default data type of a folder must be in <c>config/applicationmetadata.json</c> as it is in the files, not
@@ -27,31 +31,54 @@ internal static class LayoutParser
     /// </remarks>
     /// <param name="files">The snapshot</param>
     /// <param name="applicationMetadata">The application metadata of <paramref name="files"/></param>
+    /// <param name="runtimeValues">What the backend evaluates of the layouts, for the checks</param>
     /// <param name="problems">Where a file that cannot be parsed is reported</param>
     /// <returns>The folders that could be parsed</returns>
     public static ImmutableArray<UiFolderComponent> Parse(
         AppFiles files,
         Immutable.ApplicationMetadata applicationMetadata,
+        AppRuntimeValues runtimeValues,
         AppFileProblems problems
     )
     {
+        var dataTypeIds = applicationMetadata.DataTypes.Keys.ToHashSet(StringComparer.Ordinal);
+        var foldersWithSettings = new HashSet<string>(StringComparer.Ordinal);
         var folders = ImmutableArray.CreateBuilder<UiFolderComponent>();
         foreach (var folderId in files.Ui.GetFolderIds())
         {
-            if (files.Ui.GetFolder(folderId) is not { Settings: { } settingsBytes } folderFiles)
+            if (files.Ui.GetFolder(folderId) is not { } folderFiles)
             {
                 continue;
             }
+            if (folderFiles.Settings is not { } settingsBytes)
+            {
+                problems.Diagnostic(
+                    Microsoft.Extensions.Logging.LogLevel.Warning,
+                    $"ui/{folderId}/Settings.json",
+                    "The folder has layouts but no Settings.json, so the app ignores it."
+                );
+                continue;
+            }
 
-            if (
-                ParseFolder(folderId, folderFiles, settingsBytes, applicationMetadata.DataTypes, problems) is { } folder
-            )
+            foldersWithSettings.Add(folderId);
+            var folder = ParseFolder(
+                folderId,
+                folderFiles,
+                settingsBytes,
+                applicationMetadata.DataTypes,
+                dataTypeIds,
+                runtimeValues,
+                problems
+            );
+            if (folder is not null)
             {
                 folders.Add(folder);
             }
         }
 
-        return folders.ToImmutable();
+        var parsed = folders.ToImmutable();
+        LayoutChecks.CheckSubforms(parsed, foldersWithSettings, problems);
+        return parsed;
     }
 
     private static UiFolderComponent? ParseFolder(
@@ -59,6 +86,8 @@ internal static class LayoutParser
         UiFolderFiles folderFiles,
         ReadOnlyMemory<byte> settingsBytes,
         Immutable.ImmutableOrderedDictionary<string, Immutable.DataType> dataTypes,
+        IReadOnlySet<string> dataTypeIds,
+        AppRuntimeValues runtimeValues,
         AppFileProblems problems
     )
     {
@@ -87,21 +116,52 @@ internal static class LayoutParser
             return null;
         }
 
-        // Without a defaultDataType that exists, the first data type with app logic
-        var defaultDataTypeId = settings?.DefaultDataType;
-        var defaultDataType =
-            (defaultDataTypeId is not null ? dataTypes.GetValueOrDefault(defaultDataTypeId) : null)
-            ?? dataTypes.Values.FirstOrDefault(d => d.AppLogic?.ClassRef is not null);
-        if (defaultDataType is null)
+        // The frontend shows a folder with pages as a form, and its PDF layout in the PDF, whose bindings without a
+        // dataType are in the defaultDataType as it is written
+        var pdfLayout = settings?.Pages?.PdfLayoutName;
+        Immutable.DataType? defaultDataType = null;
+        if (settings?.DefaultDataType is not { } defaultDataTypeId)
         {
-            problems.Error(
-                settingsPath,
-                defaultDataTypeId is null
-                    ? "No defaultDataType is set, and config/applicationmetadata.json has no data type with appLogic."
-                    : $"The defaultDataType '{defaultDataTypeId}' is not a data type in config/applicationmetadata.json, which has no data type with appLogic either."
-            );
+            if ((order.Count > 0 || pdfLayout is not null) && folderId != CustomReceiptFolder)
+            {
+                problems.Error(
+                    settingsPath,
+                    "No defaultDataType is set. The pages need it for the bindings that name no dataType."
+                );
+            }
+            else
+            {
+                if (order.Count > 0)
+                {
+                    problems.Diagnostic(
+                        Microsoft.Extensions.Logging.LogLevel.Warning,
+                        settingsPath,
+                        "No defaultDataType is set, so the custom receipt is never shown; the built-in receipt is "
+                            + "shown instead."
+                    );
+                }
+
+                // Nothing in the folder is shown, so it has no layout model
+                return null;
+            }
+        }
+        else
+        {
+            defaultDataType = dataTypes.GetValueOrDefault(defaultDataTypeId);
+            if (defaultDataType is null)
+            {
+                var sameIgnoringCase = dataTypes.Values.FirstOrDefault(d =>
+                    string.Equals(d.Id, defaultDataTypeId, StringComparison.OrdinalIgnoreCase)
+                );
+                problems.Error(
+                    settingsPath,
+                    $"The defaultDataType '{defaultDataTypeId}' is not a data type in config/applicationmetadata.json."
+                        + (sameIgnoringCase is null ? "" : $" Did you mean '{sameIgnoringCase.Id}'?")
+                );
+            }
         }
 
+        // The pages are parsed also when the defaultDataType is wrong, so that one load reports their problems too
         var failed = defaultDataType is null;
         var pages = ImmutableArray.CreateBuilder<PageComponent>(order.Count);
         var listed = new HashSet<string>(StringComparer.Ordinal);
@@ -135,20 +195,50 @@ internal static class LayoutParser
             }
         }
 
+        // The PDF layout is shown only in the PDF, so it is checked but is not one of the pages of the folder
+        if (pdfLayout is not null && !listed.Contains(pdfLayout))
+        {
+            if (folderFiles.GetLayout(pdfLayout) is not { } pdfBytes)
+            {
+                problems.Error(
+                    settingsPath,
+                    $"The pdfLayoutName '{pdfLayout}' is set, but ui/{folderId}/layouts/{pdfLayout}.json does not exist."
+                );
+                failed = true;
+            }
+            else
+            {
+                try
+                {
+                    using var document = JsonDocument.Parse(pdfBytes, AppFileJson.DocumentOptions);
+                    PageComponent.Parse(document.RootElement, pdfLayout, folderId);
+                }
+                catch (Exception e) when (IsReportable(e))
+                {
+                    problems.Error($"ui/{folderId}/layouts/{pdfLayout}.json", Describe(e));
+                    failed = true;
+                }
+            }
+        }
+
         if (failed || defaultDataType?.Id is not { } dataTypeId)
         {
             return null;
         }
 
+        UiFolderComponent folder;
         try
         {
-            return new UiFolderComponent(pages.ToImmutable(), folderId, dataTypeId);
+            folder = new UiFolderComponent(pages.ToImmutable(), folderId, dataTypeId);
         }
         catch (Exception e) when (IsReportable(e))
         {
             problems.Error(settingsPath, Describe(e));
             return null;
         }
+
+        LayoutChecks.CheckFolder(folder, folderFiles, pdfLayout, dataTypeIds, runtimeValues, problems);
+        return folder;
     }
 
     // Any problem in the files is reported with the file it is in, also one the parsers don't expect, so that one load
