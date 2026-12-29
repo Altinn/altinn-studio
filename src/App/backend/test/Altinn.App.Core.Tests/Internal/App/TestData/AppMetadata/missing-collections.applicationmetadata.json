@@ -1,0 +1,9 @@
+{
+  "id": "ttd/missing-collections",
+  "dataTypes": [{ "id": "a", "description": null, "enabledFileAnalysers": null, "enabledFileValidators": null }],
+  "eFormidling": {},
+  "onEntry": { "instanceSelection": {} },
+  "messageBoxConfig": { "hideSettings": {} },
+  "copyInstanceSettings": {},
+  "access": {}
+}

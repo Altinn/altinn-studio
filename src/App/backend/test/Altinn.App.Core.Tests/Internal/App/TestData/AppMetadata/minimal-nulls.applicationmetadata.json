@@ -1,0 +1,9 @@
+{
+  "id": "ttd/minimal-nulls",
+  "title": null,
+  "dataTypes": null,
+  "onEntry": { "instanceSelection": { "defaultSelectedOption": 2 } },
+  "logo": { "size": null },
+  "externalApiIds": [],
+  "features": {}
+}

@@ -4498,6 +4498,39 @@ namespace Altinn.App.Core.Models.Expressions
         count = 46,
     }
 }
+namespace Altinn.App.Core.Models.Immutable
+{
+    public static class ImmutableOrderedDictionary
+    {
+        public static Altinn.App.Core.Models.Immutable.ImmutableOrderedDictionary<TKey, TValue> Create<TKey, TValue>(System.Collections.Immutable.ImmutableArray<System.Collections.Generic.KeyValuePair<TKey, TValue>> items, System.Collections.Generic.IEqualityComparer<TKey>? keyComparer = null)
+            where TKey :  notnull { }
+        public static Altinn.App.Core.Models.Immutable.ImmutableOrderedDictionary<TKey, TValue> CreateRange<TKey, TValue>(System.Collections.Generic.IEnumerable<System.Collections.Generic.KeyValuePair<TKey, TValue>> items, System.Collections.Generic.IEqualityComparer<TKey>? keyComparer = null)
+            where TKey :  notnull { }
+        public static Altinn.App.Core.Models.Immutable.ImmutableOrderedDictionary<TKey, TValue> ToImmutableOrderedDictionary<TKey, TValue>(this System.Collections.Generic.Dictionary<TKey, TValue> source)
+            where TKey :  notnull { }
+    }
+    [Newtonsoft.Json.JsonConverter(typeof(Altinn.App.Core.Models.Immutable.ImmutableOrderedDictionaryNewtonsoftConverter))]
+    [System.Text.Json.Serialization.JsonConverter(typeof(Altinn.App.Core.Models.Immutable.ImmutableOrderedDictionaryJsonConverterFactory))]
+    public sealed class ImmutableOrderedDictionary<TKey, TValue> : System.Collections.Generic.IEnumerable<System.Collections.Generic.KeyValuePair<TKey, TValue>>, System.Collections.Generic.IReadOnlyCollection<System.Collections.Generic.KeyValuePair<TKey, TValue>>, System.Collections.Generic.IReadOnlyDictionary<TKey, TValue>, System.Collections.IEnumerable, System.IEquatable<Altinn.App.Core.Models.Immutable.ImmutableOrderedDictionary<TKey, TValue>>
+        where TKey :  notnull
+    {
+        public int Count { get; }
+        public bool IsEmpty { get; }
+        public TValue this[TKey key] { get; }
+        public System.Collections.Immutable.ImmutableArray<System.Collections.Generic.KeyValuePair<TKey, TValue>> Items { get; }
+        public System.Collections.Generic.IEqualityComparer<TKey> KeyComparer { get; }
+        public System.Collections.Immutable.ImmutableArray<TKey> Keys { get; }
+        public System.Collections.Immutable.ImmutableArray<TValue> Values { get; }
+        public static Altinn.App.Core.Models.Immutable.ImmutableOrderedDictionary<TKey, TValue> Empty { get; }
+        public bool ContainsKey(TKey key) { }
+        public bool Equals(Altinn.App.Core.Models.Immutable.ImmutableOrderedDictionary<TKey, TValue>? other) { }
+        public override bool Equals(object? obj) { }
+        public System.Collections.Immutable.ImmutableArray<System.Collections.Generic.KeyValuePair<TKey, TValue>>.Enumerator GetEnumerator() { }
+        public override int GetHashCode() { }
+        public System.Collections.Generic.Dictionary<TKey, TValue> ToDictionary() { }
+        public bool TryGetValue(TKey key, [System.Diagnostics.CodeAnalysis.MaybeNullWhen(false)] out TValue value) { }
+    }
+}
 namespace Altinn.App.Core.Models.Layout.Components.Base
 {
     public abstract class BaseComponent
