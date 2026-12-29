@@ -86,8 +86,10 @@ is the data type it uploads to.
   `allowAnonymousOnStateless`, `disallowUserCreate`, `disallowUserDelete`, `autoDeleteOnProcessEnd` and
   `shadowFields` are also under `appLogic`.
 - `allowedContributors` limits who may write data of the type. `["app:owned"]` lets only the app's own code write it.
-  `org:<org>` or `orgno:<number>` lets only that service owner write it. Write `allowedContributors`. The app also
-  reads the old spelling `allowedContributers`. When both are set, the old spelling wins if it lists anything.
+  `org:<org>` or `orgno:<number>` lets only that service owner write it. Write `allowedContributors`. A v8 app also
+  reads the old spelling `allowedContributers`, and when both are set, the old spelling wins if it lists anything. In
+  v9 the old spelling fails the build (ALTINNAPP0605), and the app doesn't start if it lists anything: rename it, and
+  merge the values if both are set.
 - `actionRequiredToRead` and `actionRequiredToWrite` add an action that reading or writing the data also needs. The
   `studio-policy` skill writes the rule for that action.
 - `enableFileScan` and `validationErrorOnPendingFileScan`: see [File scanning](#file-scanning).

@@ -13,7 +13,6 @@ public interface IAppMetadata
     /// external api ids and the default <c>onEntry</c>. Parsed once per version of the file and shared by every
     /// reader, so it must not be changed.
     /// </summary>
-    /// <exception cref="ApplicationConfigException">When the file does not deserialize.</exception>
     public ApplicationMetadata ApplicationMetadata { get; }
 
     /// <summary>
