@@ -1,4 +1,5 @@
 import { QueryClient } from '@tanstack/react-query';
+import { waitFor } from '@testing-library/react';
 
 import { createExternalApiQueries } from 'src/core/queries/externalApi/externalApi.queries';
 import { setupFakeApp } from 'src/test/renderWithProviders';
@@ -27,4 +28,16 @@ it('keeps snapshot identity stable until external API data or fetch state change
 
   client.removeQueries({ queryKey: key });
   expect(snapshot()).toBeUndefined();
+});
+
+it('does not ask an external API again after it has failed', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const fetchExternalApi = vi.fn().mockRejectedValue(new Error('The API is down'));
+  const queries = createExternalApiQueries(client, { fetchExternalApi });
+  queries.ensureLoaded('123/instance', ['example']);
+  await waitFor(() => expect(queries.getCached('123/instance', ['example']).errors).toHaveProperty('example'));
+
+  queries.ensureLoaded('123/instance', ['example']);
+
+  expect(fetchExternalApi).toHaveBeenCalledTimes(1);
 });
