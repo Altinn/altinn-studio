@@ -37,8 +37,9 @@ internal sealed class AppMetadata : IAppMetadata
         {
             // Cached until the app files are reloaded or the feature flags change. The flags are compared by
             // reference first and by content when the reference differs, so an IFrontendFeatures that builds a new
-            // dictionary on every read does not force a parse on every read.
-            AppFiles files = _appFiles.Current;
+            // dictionary on every read does not force a copy on every read.
+            ParsedAppFiles parsed = _appFiles.Parsed;
+            AppFiles files = parsed.Files;
             IReadOnlyDictionary<string, bool> features = _frontendFeatures.GetDictionary();
             CachedApplicationMetadata? cached = _cached;
             if (cached is not null && ReferenceEquals(cached.Source, files))
@@ -56,7 +57,7 @@ internal sealed class AppMetadata : IAppMetadata
             }
 
             // A copy of its own, since the runtime values are added to it
-            ApplicationMetadata application = ApplicationMetadataParser.Parse(files);
+            ApplicationMetadata application = parsed.ApplicationMetadata.GetLegacyApplicationMetadata();
             application.Features = new Dictionary<string, bool>(features, StringComparer.Ordinal);
             application.ExternalApiIds = _externalApiFactory?.GetAllExternalApiIds();
             application.OnEntry ??= new OnEntry { Show = "new-instance" };

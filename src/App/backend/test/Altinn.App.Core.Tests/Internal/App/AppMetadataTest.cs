@@ -436,27 +436,27 @@ public class AppMetadataTest
     }
 
     [Fact]
-    public async Task GetApplicationMetadata_throws_ApplicationConfigException_if_file_not_found()
+    public void GetApplicationMetadata_throws_ApplicationConfigException_if_file_not_found()
     {
         AppFiles appFiles = GetAppFiles("AppMetadata", "notfound.applicationmetadata.json");
-        IAppMetadata appMetadata = SetupAppMetadata(appFiles);
-        Assert.Throws<ApplicationConfigException>(() => appMetadata.ApplicationMetadata);
+        // The app files are parsed, and refused, before IAppMetadata can read them
+        Assert.Throws<ApplicationConfigException>(() => SetupAppMetadata(appFiles));
     }
 
     [Fact]
-    public async Task GetApplicationMetadata_throw_ApplicationConfigException_if_deserialization_fails()
+    public void GetApplicationMetadata_throw_ApplicationConfigException_if_deserialization_fails()
     {
         AppFiles appFiles = GetAppFiles("AppMetadata", "invalid.applicationmetadata.json");
-        IAppMetadata appMetadata = SetupAppMetadata(appFiles);
-        Assert.Throws<ApplicationConfigException>(() => appMetadata.ApplicationMetadata);
+        // The app files are parsed, and refused, before IAppMetadata can read them
+        Assert.Throws<ApplicationConfigException>(() => SetupAppMetadata(appFiles));
     }
 
     [Fact]
-    public async Task GetApplicationMetadata_throws_ApplicationConfigException_if_deserialization_fails_due_to_string_in_int()
+    public void GetApplicationMetadata_throws_ApplicationConfigException_if_deserialization_fails_due_to_string_in_int()
     {
         AppFiles appFiles = GetAppFiles("AppMetadata", "invalid-int.applicationmetadata.json");
-        IAppMetadata appMetadata = SetupAppMetadata(appFiles);
-        Assert.Throws<ApplicationConfigException>(() => appMetadata.ApplicationMetadata);
+        // The app files are parsed, and refused, before IAppMetadata can read them
+        Assert.Throws<ApplicationConfigException>(() => SetupAppMetadata(appFiles));
     }
 
     [Fact]
@@ -505,7 +505,10 @@ public class AppMetadataTest
         string policyFilename = ""
     )
     {
-        return new AppFiles(Read(appMetadataFilename), Read(policyFilename), Read(bpmnFilename));
+        // AppFilesLoader refuses an app without application metadata, so a test that is about other files gets one
+        var applicationMetadata =
+            appMetadataFilename.Length == 0 ? """{ "id": "ttd/app" }"""u8.ToArray() : Read(appMetadataFilename);
+        return new AppFiles(applicationMetadata, Read(policyFilename), Read(bpmnFilename));
 
         ReadOnlyMemory<byte>? Read(string fileName)
         {

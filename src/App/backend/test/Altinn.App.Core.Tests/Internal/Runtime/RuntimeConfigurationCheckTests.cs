@@ -406,7 +406,7 @@ public sealed class RuntimeConfigurationCheckTests : IDisposable
         var check = new RuntimeConfigurationCheck(
             configuration,
             services.BuildServiceProvider(),
-            new AppFilesAccessor(new AppFiles(ui: ui)),
+            new AppFilesAccessor(new AppFiles(applicationMetadata: """{ "id": "ttd/app" }"""u8.ToArray(), ui: ui)),
             Options.Create(appSettings ?? new AppSettings()),
             hostEnvironment.Object,
             NullLogger<RuntimeConfigurationCheck>.Instance
