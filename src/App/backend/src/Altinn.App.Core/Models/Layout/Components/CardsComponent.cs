@@ -1,5 +1,7 @@
+using System.Collections.Immutable;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Altinn.App.Core.Models.Immutable;
 using Altinn.App.Core.Models.Layout.Components.Base;
 
 namespace Altinn.App.Core.Models.Layout.Components;
@@ -10,28 +12,26 @@ namespace Altinn.App.Core.Models.Layout.Components;
 public sealed class CardsComponent : ReferenceComponent
 {
     /// <summary>
-    /// Parser for CardsComponent from a JsonElement
+    /// Parser for CardsComponent
     /// </summary>
-    public static CardsComponent Parse(JsonElement componentElement, string pageId, string layoutId)
+    /// <param name="componentElement">The component in the layout</param>
+    /// <param name="pageId">The page the component is on</param>
+    /// <param name="layoutId">The layout folder of the page</param>
+    /// <param name="cards">The cards from <see cref="ParseCards"/></param>
+    /// <param name="children">The components named in <paramref name="cards"/>, in order</param>
+    internal static CardsComponent Parse(
+        JsonElement componentElement,
+        string pageId,
+        string layoutId,
+        ImmutableArray<CardsConfig> cards,
+        ImmutableArray<BaseLayoutComponent> children
+    )
     {
-        var id = ParseId(componentElement);
-        var type = ParseType(componentElement);
-        if (!componentElement.TryGetProperty("cards", out JsonElement cardsElement))
-        {
-            throw new JsonException(
-                $"Component {layoutId}.{pageId}.{id} of type {type} component must have a \"cards\" property."
-            );
-        }
-
-        var cards =
-            cardsElement.Deserialize<List<CardsConfig>>()
-            ?? throw new JsonException("Failed to deserialize cards in CardsComponent.");
-
         return new CardsComponent()
         {
             // BaseComponent properties
-            Id = id,
-            Type = type,
+            Id = ParseId(componentElement),
+            Type = ParseType(componentElement),
             PageId = pageId,
             LayoutId = layoutId,
             Required = ParseRequiredExpression(componentElement),
@@ -42,24 +42,59 @@ public sealed class CardsComponent : ReferenceComponent
             TextResourceBindings = ParseTextResourceBindings(componentElement),
             // CardsComponent properties
             Cards = cards,
-            ChildReferences = cards.SelectMany(t => t.Children ?? []).ToList(),
+            Children = children,
         };
+    }
+
+    /// <summary>
+    /// Parse the "cards" property, which names the children of the component.
+    /// </summary>
+    internal static ImmutableArray<CardsConfig> ParseCards(JsonElement componentElement)
+    {
+        if (
+            !componentElement.TryGetProperty("cards", out JsonElement cardsElement)
+            || cardsElement.ValueKind != JsonValueKind.Array
+        )
+        {
+            throw new JsonException(
+                $"{ParseType(componentElement)} component must have a \"cards\" property of type array."
+            );
+        }
+
+        return cardsElement.Deserialize<ImmutableArray<CardsConfig>>();
     }
 
     /// <summary>
     /// Configuration for the cards in the CardsComponent.
     /// </summary>
-    public required IReadOnlyCollection<CardsConfig> Cards { get; init; }
+    public required ImmutableArray<CardsConfig> Cards
+    {
+        get;
+        init => field = ImmutableCollectionGuard.NotDefault(value);
+    }
 }
 
 /// <summary>
-/// Configuration for a single tab in a CardsComponent.
+/// Configuration for a single card in a CardsComponent.
 /// </summary>
 public sealed class CardsConfig
 {
     /// <summary>
-    /// List of child component IDs that belong to this tab.
+    /// List of child component IDs that belong to this card.
     /// </summary>
+    [JsonIgnore]
+    public ImmutableArray<string> Children
+    {
+        get;
+        init => field = ImmutableCollectionGuard.NotDefault(value);
+    } = [];
+
+    // "children" in JSON. Nullable, so that null, which an ImmutableArray can't be, reads as empty.
+    [JsonInclude]
     [JsonPropertyName("children")]
-    public List<string>? Children { get; init; }
+    internal ImmutableArray<string>? JsonChildren
+    {
+        get => Children;
+        init => Children = value is { IsDefault: false } items ? items : [];
+    }
 }

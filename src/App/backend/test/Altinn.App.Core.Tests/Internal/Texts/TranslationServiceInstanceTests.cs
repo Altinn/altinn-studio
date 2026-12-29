@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Texts;
 using Altinn.App.Core.Models.Expressions;
+using Altinn.App.Core.Models.Immutable;
 using Altinn.App.Core.Models.Layout;
 using Altinn.App.Core.Models.Layout.Components;
 using Altinn.App.Tests.Common.Fixtures;
@@ -66,8 +67,8 @@ public class TranslationServiceInstanceTests
                             "simpleBinding",
                             new ModelBinding { Field = nameof(SkjemaModel.Input1) }
                         },
-                    },
-                    TextResourceBindings = ImmutableDictionary<string, Expression>.Empty,
+                    }.ToImmutableOrderedDictionary(),
+                    TextResourceBindings = ImmutableOrderedDictionary<string, Expression>.Empty,
                 },
             ],
             language

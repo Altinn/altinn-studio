@@ -286,9 +286,9 @@ internal sealed class TranslationService : ITranslationService
         else
         {
             // Without a component, "default" is the data type of the layout-set. If there's no layout-set (e.g., some
-            // service tasks), GetDefaultDataType() returns null.
+            // service tasks), GetDefaultDataTypeId() returns null.
             var defaultDataType =
-                state.GetDefaultDataType()?.Id
+                state.GetDefaultDataTypeId()
                 ?? throw new InvalidOperationException(
                     $"Text resource '{textResourceId}' uses 'dataModel.default' but no layout-set is available to determine the default data type. "
                         + "Use an explicit data type name instead (e.g., 'dataModel.MyDataType')."

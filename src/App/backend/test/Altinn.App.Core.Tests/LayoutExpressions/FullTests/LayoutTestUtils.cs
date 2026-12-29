@@ -159,7 +159,7 @@ public static class LayoutTestUtils
             pages.Add(PageComponent.Parse(document.RootElement, pageName, "layout"));
         }
         var dataType = new DataType() { Id = DataTypeId };
-        var layout = new UiFolderComponent(pages, "layout", dataType);
+        var layout = new UiFolderComponent(pages, "layout", dataType.Id);
         return new LayoutModel([layout], null);
     }
 }

@@ -160,11 +160,7 @@ public class PdfFileNameResolverTests(ITestOutputHelper outputHelper)
         dataAccessorMock.Setup(m => m.Instance).Returns(instance);
 
         // The layout evaluator state fills in the variables of a custom file name
-        var uiFolderComponent = new UiFolderComponent(
-            new List<PageComponent>(),
-            "layout",
-            new DataType { Id = "Model" }
-        );
+        var uiFolderComponent = new UiFolderComponent(new List<PageComponent>(), "layout", "Model");
         var layoutModel = new LayoutModel([uiFolderComponent], null);
         appResources.Setup(x => x.GetLayoutModelForFolder(It.IsAny<string>())).Returns(layoutModel);
         var layoutEvaluatorState = new LayoutEvaluatorState(
