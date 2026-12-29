@@ -10,6 +10,7 @@ using Altinn.App.Core.Tests.Internal.App;
 using Altinn.App.Core.Tests.TestUtils;
 using Altinn.Platform.Storage.Interface.Models;
 using FluentAssertions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Moq;
 
@@ -55,6 +56,8 @@ public class AppResourcesSITests
             );
             File.WriteAllText(Path.Join(uiDir, "subform", "Settings.json"), """{ "pages": { "order": ["sub1"] } }""");
             File.WriteAllText(Path.Join(uiDir, "Settings.json"), """{ "showProgress": true }""");
+            WriteEmptyPage(uiDir, "Task_1", "page1");
+            WriteEmptyPage(uiDir, "subform", "sub1");
 
             AppResourcesSI appResources = CreateAppResources(tempDir);
 
@@ -89,6 +92,8 @@ public class AppResourcesSITests
             );
             File.WriteAllText(Path.Join(uiDir, "Task_2", "Settings.json"), """{ "pages": { "order": ["page1"] } }""");
             File.WriteAllText(Path.Join(uiDir, "Settings.json"), """{ "requiredIndicatorStyle": "asterisk" }""");
+            WriteEmptyPage(uiDir, "Task_1", "page1");
+            WriteEmptyPage(uiDir, "Task_2", "page1");
 
             UiConfiguration ui =
                 CreateAppResources(tempDir).GetUiConfiguration()
@@ -119,7 +124,7 @@ public class AppResourcesSITests
                 Path.Join(uiDir, "Task_1", "Settings.json"),
                 """{ "defaultDataType": "main", "pages": { "order": ["page1"] } }"""
             );
-            File.WriteAllText(Path.Join(uiDir, "Task_1", "layouts", "page1.json"), """{ "data": [] }""");
+            WriteEmptyPage(uiDir, "Task_1", "page1");
 
             AppResourcesSI appResources = CreateAppResources(tempDir);
 
@@ -164,45 +169,74 @@ public class AppResourcesSITests
         }
     }
 
-    [Fact]
-    public void GetLayoutModelForFolder_finds_a_data_type_the_apps_own_IAppMetadata_adds()
+    [Theory]
+    [InlineData(
+        """{ "defaultDataType": "added", "pages": { "order": ["page1"] } }""",
+        "The defaultDataType 'added' is not a data type in config/applicationmetadata.json, which has no data type with appLogic either."
+    )]
+    [InlineData(
+        """{ "pages": { "order": ["page1"] } }""",
+        "No defaultDataType is set, and config/applicationmetadata.json has no data type with appLogic."
+    )]
+    public void App_files_are_rejected_when_no_default_data_type_is_in_application_metadata(
+        string settings,
+        string error
+    )
     {
+        // Only config/applicationmetadata.json counts, not data types an app's own IAppMetadata adds, since Storage
+        // reads the same file
+        var tempDir = Directory.CreateTempSubdirectory("AppResourcesSI-LayoutModel-");
+        try
+        {
+            var configDir = Path.Join(tempDir.FullName, "config");
+            Directory.CreateDirectory(configDir);
+            File.WriteAllText(
+                Path.Join(configDir, "applicationmetadata.json"),
+                """{ "id": "ttd/app", "org": "ttd", "dataTypes": [{ "id": "attachment" }] }"""
+            );
+            var uiDir = Path.Join(tempDir.FullName, "ui");
+            Directory.CreateDirectory(Path.Join(uiDir, "Task_1"));
+            File.WriteAllText(Path.Join(uiDir, "Task_1", "Settings.json"), settings);
+            WriteEmptyPage(uiDir, "Task_1", "page1");
+
+            var exception = Assert.Throws<ApplicationConfigException>(() => TestAppFiles.Load(tempDir.FullName));
+
+            exception.Message.Should().Contain($"ui/Task_1/Settings.json: {error}");
+        }
+        finally
+        {
+            Directory.Delete(tempDir.FullName, true);
+        }
+    }
+
+    [Fact]
+    public void GetLayoutModelForFolder_warns_and_uses_the_data_type_with_app_logic_when_the_default_data_type_is_unknown()
+    {
+        // A data type an app's own IAppMetadata adds does not count either, since Storage reads the file
         var tempDir = Directory.CreateTempSubdirectory("AppResourcesSI-LayoutModel-");
         try
         {
             WriteApplicationMetadata(tempDir);
             var uiDir = Path.Join(tempDir.FullName, "ui");
-            Directory.CreateDirectory(Path.Join(uiDir, "Task_1", "layouts"));
-
+            Directory.CreateDirectory(Path.Join(uiDir, "Task_1"));
             File.WriteAllText(
                 Path.Join(uiDir, "Task_1", "Settings.json"),
                 """{ "defaultDataType": "added", "pages": { "order": ["page1"] } }"""
             );
-            File.WriteAllText(Path.Join(uiDir, "Task_1", "layouts", "page1.json"), """{ "data": { "layout": [] } }""");
+            WriteEmptyPage(uiDir, "Task_1", "page1");
 
             var appFiles = TestAppFiles.Load(tempDir.FullName);
-            var appMetadata = new Mock<IAppMetadata>();
-            appMetadata
-                .Setup(m => m.ApplicationMetadata)
-                .Returns(
-                    new ApplicationMetadata("ttd/app")
-                    {
-                        DataTypes =
-                        [
-                            new DataType
-                            {
-                                Id = "added",
-                                AppLogic = new() { ClassRef = "Model.Added" },
-                            },
-                        ],
-                    }
+            var model = new AppResourcesSI(appFiles, Mock.Of<IAppMetadata>()).GetLayoutModelForFolder("Task_1");
+
+            model!.DefaultDataTypeId.Should().Be("main");
+            var diagnostic = Assert.Single(appFiles.Parsed.Diagnostics);
+            diagnostic.Level.Should().Be(LogLevel.Warning);
+            diagnostic.Path.Should().Be("ui/Task_1/Settings.json");
+            diagnostic
+                .Message.Should()
+                .Be(
+                    "The defaultDataType 'added' is not a data type in config/applicationmetadata.json. Using 'main', the first data type with appLogic."
                 );
-            var appResources = new AppResourcesSI(appFiles, appMetadata.Object);
-
-            var model = appResources.GetLayoutModelForFolder("Task_1");
-
-            model.Should().NotBeNull();
-            model!.DefaultDataTypeId.Should().Be("added");
         }
         finally
         {
@@ -428,6 +462,12 @@ public class AppResourcesSITests
         var configDir = Path.Join(appDir.FullName, "config");
         Directory.CreateDirectory(configDir);
         File.WriteAllText(Path.Join(configDir, "applicationmetadata.json"), ApplicationMetadataJson);
+    }
+
+    private static void WriteEmptyPage(string uiDir, string folder, string page)
+    {
+        Directory.CreateDirectory(Path.Join(uiDir, folder, "layouts"));
+        File.WriteAllText(Path.Join(uiDir, folder, "layouts", $"{page}.json"), """{ "data": { "layout": [] } }""");
     }
 
     private static void WriteAllTextWithBom(string path, string contents) =>

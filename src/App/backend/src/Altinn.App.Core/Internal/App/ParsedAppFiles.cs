@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Altinn.App.Core.Models.Layout;
 using Microsoft.Extensions.Logging;
 
 namespace Altinn.App.Core.Internal.App;
@@ -21,12 +22,22 @@ internal sealed class ParsedAppFiles
     public ImmutableArray<AppFileDiagnostic> Diagnostics { get; }
 
     /// <summary>
+    /// The folders in <c>ui/</c> that have a <c>Settings.json</c>, with their layouts, in folder order.
+    /// </summary>
+    public ImmutableArray<UiFolderComponent> UiFolders { get; }
+
+    /// <summary>
     /// Used by <see cref="Parse"/>, and by tests that need diagnostics no parser produces yet.
     /// </summary>
-    internal ParsedAppFiles(AppFiles files, ImmutableArray<AppFileDiagnostic> diagnostics)
+    internal ParsedAppFiles(
+        AppFiles files,
+        ImmutableArray<AppFileDiagnostic> diagnostics,
+        ImmutableArray<UiFolderComponent> uiFolders = default
+    )
     {
         Files = files;
         Diagnostics = diagnostics;
+        UiFolders = uiFolders.IsDefault ? [] : uiFolders;
     }
 
     /// <summary>
@@ -41,13 +52,14 @@ internal sealed class ParsedAppFiles
 
         // Parsers go here, in plain code and in dependency order: a parser that needs another one's result takes it
         // as an argument. Every parser runs even after an error, so one load reports every problem.
+        var uiFolders = LayoutParser.Parse(files, problems);
 
         if (problems.HasErrors)
         {
             throw problems.ToException();
         }
 
-        return new ParsedAppFiles(files, problems.Diagnostics);
+        return new ParsedAppFiles(files, problems.Diagnostics, uiFolders);
     }
 }
 

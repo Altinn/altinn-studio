@@ -29,6 +29,8 @@ public class HomeControllerTest_SetQueryParams : ApiTestBase
     public HomeControllerTest_SetQueryParams(ITestOutputHelper outputHelper)
         : base(outputHelper)
     {
+        // The app's own data types have no prefill. A test sets up the prefill of the data type it adds.
+        _appResourcesMock.Setup(ar => ar.GetPrefillJson(It.IsAny<string>())).Returns((string?)null);
         OverrideServicesForAllTests = (services) =>
         {
             services.AddSingleton(_appResourcesMock.Object);
@@ -108,7 +110,7 @@ public class HomeControllerTest_SetQueryParams : ApiTestBase
                     appMetadata.OnEntry = new OnEntry() { Show = "stateless" };
                     var mockDataType = new DataType();
                     mockDataType.Id = "my-data-type";
-                    appMetadata.DataTypes = new List<DataType> { mockDataType };
+                    appMetadata.DataTypes.Add(mockDataType);
                 })
             );
         };
@@ -141,7 +143,7 @@ public class HomeControllerTest_SetQueryParams : ApiTestBase
                     appMetadata.OnEntry = new OnEntry() { Show = "stateless" };
                     var mockDataType = new DataType();
                     mockDataType.Id = "my-data-type";
-                    appMetadata.DataTypes = new List<DataType> { mockDataType };
+                    appMetadata.DataTypes.Add(mockDataType);
                 })
             );
         };
@@ -196,7 +198,7 @@ public class HomeControllerTest_SetQueryParams : ApiTestBase
                     appMetadata.OnEntry = new OnEntry() { Show = "stateless" };
                     var mockDataType = new DataType();
                     mockDataType.Id = "my-data-type";
-                    appMetadata.DataTypes = new List<DataType> { mockDataType };
+                    appMetadata.DataTypes.Add(mockDataType);
                 })
             );
         };
@@ -253,7 +255,7 @@ public class HomeControllerTest_SetQueryParams : ApiTestBase
                     appMetadata.OnEntry = new OnEntry() { Show = "stateless" };
                     var mockDataType = new DataType();
                     mockDataType.Id = "my-data-type";
-                    appMetadata.DataTypes = new List<DataType> { mockDataType };
+                    appMetadata.DataTypes.Add(mockDataType);
                 })
             );
         };

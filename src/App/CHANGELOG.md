@@ -12,6 +12,8 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ### Changed
 
+- Breaking: the app checks its layouts when it starts, and doesn't start if one is invalid, such as a page `Settings.json` lists that doesn't exist. Before, every request that used the layouts failed. In Development, the app keeps the previous layouts until you fix the files. ([#22791](https://github.com/Altinn/altinn-studio/pull/22791))
+- Breaking: a layout folder's `defaultDataType` must be a data type in `config/applicationmetadata.json`. Data types your app adds in its own `IAppMetadata` don't count. If it isn't there, the app logs a warning and uses the first data type with `appLogic`. ([#22791](https://github.com/Altinn/altinn-studio/pull/22791))
 - Breaking: layout components are read-only, and your app can't subclass them: ([#22789](https://github.com/Altinn/altinn-studio/pull/22789))
   - container children are components: use `Children` instead of `ChildReferences`, and `RepeatingChildren` instead of `RepeatingChildReferences`
   - lists such as `GridComponent.Rows`, `OptionsComponent.Options` and `UiFolderComponent.Pages` are `ImmutableArray`
