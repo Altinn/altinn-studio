@@ -5,7 +5,7 @@
 # https://github.com/digdir/digdir-agents/tree/main/images/agentctl-base
 # The tag names the agentctl release the Agents are written for; Renovate moves it to later releases,
 # and with it the harness versions. Bring the manifests along, as the release notes say.
-FROM ghcr.io/digdir/agentctl-base:ubuntu-26.04-v0.1.0-preview.15@sha256:dd96a8413e1890b58ae4cde092bfc8b97fcb9e221822fdcb8bb3dc26466be949 AS minimal
+FROM ghcr.io/digdir/agentctl-base:ubuntu-26.04-v0.1.0-preview.17@sha256:77b7e4e1cdacb98e86fe2588ef88e32d13175a64053b80e70e7c50fd0c8fb7c6 AS minimal
 
 # The base ends as the unprivileged Agent user; installing packages needs root again.
 USER root
@@ -488,7 +488,7 @@ RUN case "${TARGETARCH}" in \
 
 # agentctl and agentd run nested Agents: this image asks for nested Sandboxes and has the Podman the
 # nested-build variants build their images with. Renovate moves it to new agentctl releases.
-COPY --from=ghcr.io/digdir/agentctl:v0.1.0-preview.15@sha256:1bc767955b6740c4b65e402332e8099154a0da8a4a80ae8f778182647dcdf40e \
+COPY --from=ghcr.io/digdir/agentctl:v0.1.0-preview.17@sha256:9d6053bce1f35a18d2d34469773a5e35ced02d75dca2370aaa84bd94673e8056 \
     /agentctl /agentd /usr/local/bin/
 
 # devenv provisions kind clusters with the CA bundle this variable names: it registers the bundle in

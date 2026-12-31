@@ -12,3 +12,6 @@ spec:
         source: ../..
         target: /home/agent/code/altinn-studio
         readOnly: false
+  # Follows the inherited instructions.
+  instructions:
+    - source: ../worktree.md
