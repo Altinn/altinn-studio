@@ -17,6 +17,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - `IAppFiles` gives your app's own files as the app reads them: the immutable `ApplicationMetadata`, the policy and the process definition. ([#22806](https://github.com/Altinn/altinn-studio/pull/22806))
 - `Expression` takes a `List<Expression>` of arguments again, as in v8, so code that builds the arguments in a list compiles unchanged. ([#22789](https://github.com/Altinn/altinn-studio/pull/22789))
 - `IAppFiles.UiFolders` gives the parsed layouts of the layout folders. ([#22789](https://github.com/Altinn/altinn-studio/pull/22789))
+- Nine `ExpressionFunction` members for the functions only the frontend has, such as `displayValue` and `formatNumber`, so the app can name them in its startup errors. A `switch` over `ExpressionFunction` in your app may need cases for them. ([#22792](https://github.com/Altinn/altinn-studio/pull/22792))
 
 ### Changed
 
@@ -37,6 +38,13 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
   - lists such as `GridComponent.Rows` and `Expression.Args` are `ImmutableArray`, and `DataModelBindings` and `TextResourceBindings` are `ImmutableOrderedDictionary`; check `IsLiteralValue` instead of `Args == null`
   - use `DefaultDataTypeId` instead of `DefaultDataType`, and `GetDefaultDataTypeId()` instead of `GetDefaultDataType()`
 - Breaking: A layout where a component contains itself, directly or through other containers, fails to load. Remove the loop from the layout. ([#22789](https://github.com/Altinn/altinn-studio/pull/22789))
+- Breaking: The app doesn't start if a layout: ([#22792](https://github.com/Altinn/altinn-studio/pull/22792))
+  - uses a function that neither the frontend nor the backend has
+  - uses a frontend-only function, such as `displayValue`, in `hidden`, `removeWhenHidden` or `hiddenRow`, or in `required` with `RequiredValidation` on
+  - has a subform whose `layoutSet` doesn't exist, or a component id twice
+  - names a data type that isn't in `config/applicationmetadata.json`
+- Breaking: The app doesn't start if an expression validation in `models/*.validation.json` uses a frontend-only function, such as `displayValue`, or a function that neither the frontend nor the backend has. ([#22792](https://github.com/Altinn/altinn-studio/pull/22792))
+- The app logs a warning for a page that neither `pages.order` nor `pages.groups` lists, and for a layout folder without `Settings.json`. ([#22792](https://github.com/Altinn/altinn-studio/pull/22792))
 
 ### Fixed
 

@@ -23,14 +23,16 @@ public class TestAppsLoadTests
         ?? throw new DirectoryNotFoundException("The test projects folder was not found");
 
     /// <summary>
-    /// The runtime values that turn on everything the parsers can depend on: every feature flag.
+    /// The runtime values that turn on everything the parsers can depend on: every feature flag, and
+    /// RequiredValidation, so that every layout check runs.
     /// </summary>
     private static readonly AppRuntimeValues _everythingOn = new(
         typeof(FeatureFlags)
             .GetFields(BindingFlags.Public | BindingFlags.Static)
             .Where(f => f.IsLiteral && f.FieldType == typeof(string))
             .ToDictionary(f => (string)f.GetRawConstantValue()!, _ => true),
-        []
+        [],
+        RequiredValidation: true
     );
 
     /// <summary>

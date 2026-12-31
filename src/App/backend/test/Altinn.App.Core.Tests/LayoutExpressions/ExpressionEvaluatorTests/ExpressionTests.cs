@@ -38,6 +38,21 @@ public class ExpressionTests
         Assert.Equal(expected, Assert.IsType<double>(result));
     }
 
+    [Theory]
+    [InlineData("""["displayValue", "component"]""", "displayValue")]
+    [InlineData("""["formatNumber", 1]""", "formatNumber")]
+    [InlineData("""["_experimentalSelectAndMap", "a", "b"]""", "_experimentalSelectAndMap")]
+    public async Task A_frontend_function_throws_in_the_backend(string json, string function)
+    {
+        var expression = JsonSerializer.Deserialize<Expression>(json);
+
+        var exception = await Assert.ThrowsAsync<ExpressionEvaluatorTypeErrorException>(() =>
+            EvaluateLiteral(expression)
+        );
+
+        Assert.Contains($"The function {function} is only available in the frontend", exception.Message);
+    }
+
     [Fact]
     public async Task Division_WithLiteralBelowDecimalPrecision_Throws()
     {

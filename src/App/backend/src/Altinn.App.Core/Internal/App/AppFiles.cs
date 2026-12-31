@@ -119,6 +119,11 @@ internal sealed class AppFiles
         _models.TryGetValue(dataTypeId, out var files) ? files : null;
 
     /// <summary>
+    /// The data type ids that have files in <c>models/</c>, sorted ordinally.
+    /// </summary>
+    public IEnumerable<string> GetModelIds() => _models.Keys;
+
+    /// <summary>
     /// The option ids that have an <c>options/{optionId}.json</c>, sorted ordinally. Option lists provided by code
     /// (<c>IAppOptionsProvider</c>) are not included.
     /// </summary>

@@ -256,4 +256,54 @@ public enum ExpressionFunction
     /// Counts the number of elements in a list
     /// </summary>
     count,
+
+    // The functions below exist only in the frontend. The backend throws when it evaluates them, so the app files
+    // must not use them in what the backend evaluates.
+
+    /// <summary>
+    /// The value of the component the expression is on, or of the named option property. Only in the frontend.
+    /// </summary>
+    value,
+
+    /// <summary>
+    /// The text the user sees for a component's value. Only in the frontend.
+    /// </summary>
+    displayValue,
+
+    /// <summary>
+    /// The label of an option in an options list. Only in the frontend.
+    /// </summary>
+    optionLabel,
+
+    /// <summary>
+    /// A number formatted for the user's language. Only in the frontend.
+    /// </summary>
+    formatNumber,
+
+    /// <summary>
+    /// A link that navigates to a component. Only in the frontend.
+    /// </summary>
+    linkToComponent,
+
+    /// <summary>
+    /// A link that navigates to a page. Only in the frontend.
+    /// </summary>
+    linkToPage,
+
+    /// <summary>
+    /// Whether the user may do an action on the current process task. Only in the frontend.
+    /// </summary>
+    authContext,
+
+    /// <summary>
+    /// A value from an external API. Only in the frontend.
+    /// </summary>
+    externalApi,
+
+    /// <summary>
+    /// Selects values from a list in the data model and joins them. Experimental, and only in the frontend.
+    /// </summary>
+#pragma warning disable CA1707 // Identifiers should not contain underscores
+    _experimentalSelectAndMap,
+#pragma warning restore CA1707
 }
