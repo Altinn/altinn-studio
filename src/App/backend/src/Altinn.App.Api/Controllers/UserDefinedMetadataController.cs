@@ -27,7 +27,7 @@ internal class UserDefinedMetadataController : ControllerBase
 {
     private readonly IInstanceClient _instanceClient;
     private readonly IDataClient _dataClient;
-    private readonly IAppMetadata _appMetadata;
+    private readonly IAppFiles _appFiles;
     private readonly IAuthenticationContext _authenticationContext;
     private readonly IDataElementAccessChecker _dataElementAccessChecker;
 
@@ -36,20 +36,20 @@ internal class UserDefinedMetadataController : ControllerBase
     /// </summary>
     /// <param name="instanceClient">A client that can be used to send instance requests to storage.</param>
     /// <param name="dataClient">A client that can be used to send data requests to storage.</param>
-    /// <param name="appMetadata">The app metadata service</param>
+    /// <param name="appFiles">The app files</param>
     /// <param name="authenticationContext">The authentication context service</param>
     /// <param name="serviceProvider">The service provider</param>
     public UserDefinedMetadataController(
         IInstanceClient instanceClient,
         IDataClient dataClient,
-        IAppMetadata appMetadata,
+        IAppFiles appFiles,
         IAuthenticationContext authenticationContext,
         IServiceProvider serviceProvider
     )
     {
         _instanceClient = instanceClient;
         _dataClient = dataClient;
-        _appMetadata = appMetadata;
+        _appFiles = appFiles;
         _authenticationContext = authenticationContext;
         _dataElementAccessChecker = serviceProvider.GetRequiredService<IDataElementAccessChecker>();
     }
@@ -152,10 +152,12 @@ internal class UserDefinedMetadataController : ControllerBase
             return NotFound("Unable to find data element based on the given parameters.");
         }
 
-        Application application = _appMetadata.ApplicationMetadata;
-        DataType? dataTypeFromMetadata = application.DataTypes.First(e =>
-            e.Id.Equals(dataElement.DataType, StringComparison.OrdinalIgnoreCase)
-        );
+        // IDataElementAccessChecker takes the Storage type
+        DataType? dataTypeFromMetadata = _appFiles
+            .ApplicationMetadata.DataTypes.First(e =>
+                string.Equals(e.Id, dataElement.DataType, StringComparison.OrdinalIgnoreCase)
+            )
+            .ToLegacy();
 
         if (dataTypeFromMetadata is null)
         {

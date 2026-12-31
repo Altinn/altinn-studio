@@ -667,13 +667,6 @@ public class AccessManagementClientTests
             });
         }
 
-        var appId = Guid.NewGuid().ToString();
-
-        var appDataMock = new Mock<IAppMetadata>();
-        var applicationMetadata = new ApplicationMetadata($"testorg/{appId}") { Org = "testorg" };
-        appDataMock.Setup(a => a.ApplicationMetadata).Returns(applicationMetadata);
-        services.AddSingleton(appDataMock.Object);
-
         services.AddSingleton<IOptionsMonitor<PlatformSettings>>(
             new TestOptionsMonitor<PlatformSettings>(
                 TestRuntimeConfiguration.Fill(

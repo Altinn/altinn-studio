@@ -22,7 +22,7 @@ namespace Altinn.App.Clients.Fiks.FiksIO;
 internal sealed class FiksIOClient : IFiksIOClient
 {
     private readonly IOptionsMonitor<FiksIOSettings> _fiksIOSettings;
-    private readonly IAppMetadata _appMetadata;
+    private readonly IAppFiles _appFiles;
     private readonly IHostEnvironment _env;
     private readonly ILogger<FiksIOClient> _logger;
     private volatile ActiveClient? _active;
@@ -59,7 +59,7 @@ internal sealed class FiksIOClient : IFiksIOClient
     public FiksIOClient(
         IOptionsMonitor<FiksIOSettings> fiksIOSettings,
         IHostEnvironment env,
-        IAppMetadata appMetadata,
+        IAppFiles appFiles,
         ILogger<FiksIOClient> logger,
         IFiksIOClientFactory fiksIOClientFactory,
         IHttpClientFactory httpClientFactory,
@@ -69,7 +69,7 @@ internal sealed class FiksIOClient : IFiksIOClient
     )
     {
         _fiksIOSettings = fiksIOSettings;
-        _appMetadata = appMetadata;
+        _appFiles = appFiles;
         _env = env;
         _logger = logger;
         _fiksIOClientFactory = fiksIOClientFactory;
@@ -212,7 +212,7 @@ internal sealed class FiksIOClient : IFiksIOClient
         ObjectDisposedException.ThrowIf(_isDisposed, this);
 
         var fiksIOSettings = _fiksIOSettings.CurrentValue with { };
-        var appMeta = _appMetadata.ApplicationMetadata;
+        var appMeta = _appFiles.ApplicationMetadata;
 
         var amqpHostUri = GetUri(fiksIOSettings.AmqpHost);
 

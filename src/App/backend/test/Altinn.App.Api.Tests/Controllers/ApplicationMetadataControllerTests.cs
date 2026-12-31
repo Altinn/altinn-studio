@@ -1,16 +1,14 @@
 using System.Text.Json;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Models;
+using Altinn.App.Tests.Common.Mocks;
 using Microsoft.Extensions.DependencyInjection;
-using Moq;
 using Xunit.Abstractions;
 
 namespace Altinn.App.Api.Tests.Controllers;
 
 public class ApplicationMetadataControllerTests : ApiTestBase
 {
-    private readonly Mock<IAppMetadata> _appMetadataMock = new();
-
     public ApplicationMetadataControllerTests(ITestOutputHelper outputHelper)
         : base(outputHelper) { }
 
@@ -22,10 +20,9 @@ public class ApplicationMetadataControllerTests : ApiTestBase
         var appMetadataSample =
             $"{{\"id\":\"{org}/{appId}\",\"org\":\"{org}\",\"title\":{{\"nb\":\"Bestillingseksempelapp\"}},\"dataTypes\":[],\"partyTypesAllowed\":{{}},\"extra_Unknown_list\":[3,\"tre\",{{\"verdi\":3}}]}}";
         var application = JsonSerializer.Deserialize<ApplicationMetadata>(appMetadataSample, JsonSerializerOptions)!;
-        _appMetadataMock.Setup(m => m.ApplicationMetadata).Returns(application);
         OverrideServicesForThisTest = (services) =>
         {
-            services.AddSingleton(_appMetadataMock.Object);
+            services.AddSingleton<IAppFiles>(new FakeAppFiles(application));
         };
         var client = GetRootedClient(org, appId);
 

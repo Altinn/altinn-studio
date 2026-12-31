@@ -9,6 +9,7 @@ using Altinn.App.Core.Internal.Process.Elements;
 using Altinn.App.Core.Internal.Process.Elements.Base;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Tests.TestUtils;
+using Altinn.App.Tests.Common.Mocks;
 using Altinn.Platform.Storage.Interface.Models;
 using FluentAssertions;
 using Moq;
@@ -20,7 +21,7 @@ public sealed class UniqueSignatureAuthorizerTests : IDisposable
     private readonly Mock<IProcessReader> _processReaderMock;
     private readonly Mock<IInstanceClient> _instanceClientMock;
     private readonly Mock<IDataClient> _dataClientMock;
-    private readonly Mock<IAppMetadata> _appMetadataMock;
+    private readonly FakeAppFiles _appMetadataMock;
     private ApplicationMetadata? _applicationMetadata;
 
     public UniqueSignatureAuthorizerTests()
@@ -28,7 +29,7 @@ public sealed class UniqueSignatureAuthorizerTests : IDisposable
         _processReaderMock = new Mock<IProcessReader>(MockBehavior.Strict);
         _instanceClientMock = new Mock<IInstanceClient>(MockBehavior.Strict);
         _dataClientMock = new Mock<IDataClient>(MockBehavior.Strict);
-        _appMetadataMock = new Mock<IAppMetadata>(MockBehavior.Strict);
+        _appMetadataMock = new FakeAppFiles();
     }
 
     [Fact]
@@ -143,7 +144,6 @@ public sealed class UniqueSignatureAuthorizerTests : IDisposable
                 It.IsAny<CancellationToken>()
             )
         );
-        _appMetadataMock.VerifyGet(a => a.ApplicationMetadata);
         _dataClientMock.Verify(d =>
             d.GetBinaryData(
                 500001,
@@ -193,7 +193,6 @@ public sealed class UniqueSignatureAuthorizerTests : IDisposable
                 It.IsAny<CancellationToken>()
             )
         );
-        _appMetadataMock.VerifyGet(a => a.ApplicationMetadata);
         _dataClientMock.Verify(d =>
             d.GetBinaryData(
                 500001,
@@ -249,7 +248,6 @@ public sealed class UniqueSignatureAuthorizerTests : IDisposable
                 It.IsAny<CancellationToken>()
             )
         );
-        _appMetadataMock.VerifyGet(a => a.ApplicationMetadata);
         _dataClientMock.Verify(d =>
             d.GetBinaryData(
                 500001,
@@ -332,7 +330,6 @@ public sealed class UniqueSignatureAuthorizerTests : IDisposable
                 It.IsAny<CancellationToken>()
             )
         );
-        _appMetadataMock.VerifyGet(a => a.ApplicationMetadata);
         _dataClientMock.Verify(d =>
             d.GetBinaryData(
                 500001,
@@ -385,7 +382,6 @@ public sealed class UniqueSignatureAuthorizerTests : IDisposable
                 It.IsAny<CancellationToken>()
             )
         );
-        _appMetadataMock.VerifyGet(a => a.ApplicationMetadata);
         _dataClientMock.Verify(d =>
             d.GetBinaryData(
                 500001,
@@ -438,7 +434,6 @@ public sealed class UniqueSignatureAuthorizerTests : IDisposable
                 It.IsAny<CancellationToken>()
             )
         );
-        _appMetadataMock.VerifyGet(a => a.ApplicationMetadata);
         _dataClientMock.Verify(d =>
             d.GetBinaryData(
                 500001,
@@ -491,7 +486,6 @@ public sealed class UniqueSignatureAuthorizerTests : IDisposable
                 It.IsAny<CancellationToken>()
             )
         );
-        _appMetadataMock.VerifyGet(a => a.ApplicationMetadata);
         _dataClientMock.Verify(d =>
             d.GetBinaryData(
                 500001,
@@ -512,7 +506,7 @@ public sealed class UniqueSignatureAuthorizerTests : IDisposable
     {
         _processReaderMock.Setup(sr => sr.GetFlowElement(It.IsAny<string>())).Returns(task);
         _applicationMetadata = new ApplicationMetadata("ttd/xunit-app");
-        _appMetadataMock.Setup(a => a.ApplicationMetadata).Returns(_applicationMetadata);
+        _appMetadataMock.SetApplicationMetadata(_applicationMetadata);
         _instanceClientMock
             .Setup(i =>
                 i.GetInstance(
@@ -551,7 +545,7 @@ public sealed class UniqueSignatureAuthorizerTests : IDisposable
             _processReaderMock.Object,
             _instanceClientMock.Object,
             _dataClientMock.Object,
-            _appMetadataMock.Object
+            _appMetadataMock
         );
     }
 
@@ -560,6 +554,5 @@ public sealed class UniqueSignatureAuthorizerTests : IDisposable
         _processReaderMock.VerifyNoOtherCalls();
         _instanceClientMock.VerifyNoOtherCalls();
         _dataClientMock.VerifyNoOtherCalls();
-        _appMetadataMock.VerifyNoOtherCalls();
     }
 }

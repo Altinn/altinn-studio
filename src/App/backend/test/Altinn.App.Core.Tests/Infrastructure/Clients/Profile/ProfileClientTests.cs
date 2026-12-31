@@ -32,23 +32,6 @@ public class ProfileClientTests
 
         userProfileFactory ??= () => new UserProfile { UserId = 1234 };
 
-        var appMetadataMock = new Mock<IAppMetadata>();
-        ApplicationMetadata appMetadata = new("ttd/test")
-        {
-            DataTypes = new List<DataType>()
-            {
-                new DataType()
-                {
-                    Id = "test",
-                    TaskIds = ["Task_1"],
-                    EnableFileScan = false,
-                    ValidationErrorOnPendingFileScan = false,
-                },
-            },
-        };
-        appMetadataMock.Setup(am => am.ApplicationMetadata).Returns(appMetadata);
-        services.AddSingleton(appMetadataMock.Object);
-
         const string validJwtToken =
             "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c";
         var authTokenResolver = new Mock<IAuthenticationTokenResolver>();

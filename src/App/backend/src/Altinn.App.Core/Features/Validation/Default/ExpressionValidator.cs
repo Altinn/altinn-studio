@@ -24,7 +24,7 @@ internal sealed class ExpressionValidator : IValidator
 
     private readonly ILogger<ExpressionValidator> _logger;
     private readonly IAppResources _appResourceService;
-    private readonly IAppMetadata _appMetadata;
+    private readonly IAppFiles _appFiles;
     private readonly IDataElementAccessChecker _dataElementAccessChecker;
 
     /// <summary>
@@ -33,13 +33,13 @@ internal sealed class ExpressionValidator : IValidator
     public ExpressionValidator(
         ILogger<ExpressionValidator> logger,
         IAppResources appResourceService,
-        IAppMetadata appMetadata,
+        IAppFiles appFiles,
         IServiceProvider serviceProvider
     )
     {
         _logger = logger;
         _appResourceService = appResourceService;
-        _appMetadata = appMetadata;
+        _appFiles = appFiles;
         _dataElementAccessChecker = serviceProvider.GetRequiredService<IDataElementAccessChecker>();
     }
 
@@ -52,7 +52,7 @@ internal sealed class ExpressionValidator : IValidator
     /// Only run for tasks that have a data type with a validation configuration
     /// </summary>
     public bool ShouldRunForTask(string taskId) =>
-        _appMetadata.ApplicationMetadata.DataTypes.Exists(dt =>
+        _appFiles.ApplicationMetadata.DataTypes.Any(dt =>
             dt.IsBoundToTask(taskId)
             && dt.AppLogic?.ClassRef is not null
             && _appResourceService.GetValidationConfiguration(dt.Id) is not null

@@ -158,21 +158,10 @@ public class AppMetadataTest
         actual.Should().NotBeNull();
         actual.Should().BeEquivalentTo(expected);
         actual2.Should().BeEquivalentTo(expected);
-        // One copy per snapshot, shared by every reader
-        Assert.Same(actual, actual2);
-    }
-
-    [Fact]
-    public void GetApplicationMetadata_is_a_new_copy_after_the_snapshot_changes()
-    {
-        var accessor = new AppFilesAccessor(GetAppFiles("AppMetadata", "default.applicationmetadata.json"));
-        IAppMetadata appMetadata = new AppMetadata(accessor);
-        var first = appMetadata.ApplicationMetadata;
-
-        accessor.Update(GetAppFiles("AppMetadata", "default.applicationmetadata.json"));
-
-        Assert.NotSame(first, appMetadata.ApplicationMetadata);
-        Assert.Same(appMetadata.ApplicationMetadata, appMetadata.ApplicationMetadata);
+        // A new copy on every read, so changing one changes only that copy
+        Assert.NotSame(actual, actual2);
+        actual.DataTypes[0].TaskIds.Add("changed");
+        Assert.Equal(["Task_1"], appMetadata.ApplicationMetadata.DataTypes[0].TaskIds);
     }
 
     [Fact]
@@ -470,7 +459,7 @@ public class AppMetadataTest
     }
 
     [Fact]
-    public void The_immutable_copy_has_the_same_runtime_values()
+    public void The_legacy_copy_has_the_values_of_IAppFiles()
     {
         AppFiles appFiles = GetAppFiles("AppMetadata", "default.applicationmetadata.json");
         var frontendFeatures = new Mock<IFrontendFeatures>();
@@ -481,9 +470,10 @@ public class AppMetadataTest
             appFiles,
             new AppRuntimeValues(frontendFeatures.Object.GetDictionary(), ["api1", "api2"])
         );
-        IAppMetadata appMetadata = new AppMetadata(accessor);
+        IAppFiles files = new AppFilesService(accessor);
+        IAppMetadata appMetadata = new AppMetadata(files);
 
-        var immutable = accessor.Parsed.ApplicationMetadata;
+        var immutable = files.ApplicationMetadata;
         var legacy = appMetadata.ApplicationMetadata;
 
         Assert.True(immutable.Features["jsonObjectInDataResponse"]);
@@ -491,8 +481,8 @@ public class AppMetadataTest
         Assert.Equal(legacy.OnEntry?.Show, immutable.OnEntry?.Show);
         Assert.NotNull(immutable.OnEntry?.Show);
         Assert.Equal(
-            JsonSerializer.Serialize(legacy, _jsonSerializerOptions),
-            JsonSerializer.Serialize(immutable.ToLegacy(), _jsonSerializerOptions)
+            JsonSerializer.Serialize(immutable.ToLegacy(), _jsonSerializerOptions),
+            JsonSerializer.Serialize(legacy, _jsonSerializerOptions)
         );
     }
 
@@ -526,7 +516,7 @@ public class AppMetadataTest
     [Fact]
     public void GetApplicationMetadata_throws_ApplicationConfigException_if_file_not_found()
     {
-        // The app files are loaded, and refused, before IAppMetadata can read them
+        // The app files are loaded, and refused, before IAppFiles can read them
         Assert.Throws<ApplicationConfigException>(() =>
             SetupAppMetadata(GetAppFiles("AppMetadata", "notfound.applicationmetadata.json"))
         );
@@ -535,7 +525,7 @@ public class AppMetadataTest
     [Fact]
     public void GetApplicationMetadata_throw_ApplicationConfigException_if_deserialization_fails()
     {
-        // The app files are loaded, and refused, before IAppMetadata can read them
+        // The app files are loaded, and refused, before IAppFiles can read them
         Assert.Throws<ApplicationConfigException>(() =>
             SetupAppMetadata(GetAppFiles("AppMetadata", "invalid.applicationmetadata.json"))
         );
@@ -545,7 +535,7 @@ public class AppMetadataTest
     public void GetApplicationMetadata_throws_ApplicationConfigException_if_deserialization_fails_due_to_string_in_int()
     {
         AppFiles appFiles = GetAppFiles("AppMetadata", "invalid-int.applicationmetadata.json");
-        // The app files are parsed, and refused, before IAppMetadata can read them
+        // The app files are parsed, and refused, before IAppFiles can read them
         Assert.Throws<ApplicationConfigException>(() => SetupAppMetadata(appFiles));
     }
 
@@ -629,13 +619,23 @@ public class AppMetadataTest
             externalApiFactory = _externalApiFactoryMock.Object;
         }
 
-        // The runtime values the hosted service gives the parsed app files when the app starts
+        return new AppMetadata(new AppFilesService(CreateAccessor(files, externalApiFactory, frontendFeatures)));
+    }
+
+    /// <summary>
+    /// The accessor with the runtime values the hosted service gives the parsed app files when the app starts.
+    /// </summary>
+    private static AppFilesAccessor CreateAccessor(
+        AppFiles files,
+        IExternalApiFactory externalApiFactory,
+        IFrontendFeatures? frontendFeatures
+    )
+    {
         var features = (frontendFeatures ?? new FrontendFeatures(new ConfigurationBuilder().Build())).GetDictionary();
-        var appFiles = new AppFilesAccessor(
+        return new AppFilesAccessor(
             files,
             new AppRuntimeValues(features, [.. externalApiFactory.GetAllExternalApiIds()])
         );
-        return new AppMetadata(appFiles);
     }
 
     [Fact]

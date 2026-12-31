@@ -26,6 +26,7 @@ using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Process;
 using Altinn.App.Core.Models.UserAction;
 using Altinn.App.Core.Models.Validation;
+using Altinn.App.Tests.Common.Mocks;
 using Altinn.Platform.Profile.Models;
 using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Platform.Storage.Interface.Models;
@@ -113,10 +114,7 @@ public sealed partial class ProcessEngineTest
         };
         var instanceOwnerPartyIdStr = instanceOwnerPartyId.ToString(CultureInfo.InvariantCulture);
 
-        fixture
-            .Mock<IAppMetadata>()
-            .Setup(x => x.ApplicationMetadata)
-            .Returns(new ApplicationMetadata("org/app") { DataTypes = [] });
+        fixture.AppFiles.SetApplicationMetadata(new ApplicationMetadata("org/app") { DataTypes = [] });
 
         LegacyProcessEngine processEngine = fixture.ProcessEngine;
         Instance instance = new Instance()
@@ -242,10 +240,7 @@ public sealed partial class ProcessEngineTest
 
         await using var fixture = Fixture.Create(userActions: [userActionMock.Object]);
         SetupWorkflowResult(fixture, expectedInstance);
-        fixture
-            .Mock<IAppMetadata>()
-            .Setup(x => x.ApplicationMetadata)
-            .Returns(new ApplicationMetadata("org/app") { DataTypes = [] });
+        fixture.AppFiles.SetApplicationMetadata(new ApplicationMetadata("org/app") { DataTypes = [] });
 
         LegacyProcessEngine processEngine = fixture.ProcessEngine;
 
@@ -407,23 +402,20 @@ public sealed partial class ProcessEngineTest
         services.AddSingleton(instanceClientMock.Object);
 
         await using var fixture = Fixture.Create(services, userActions: [userActionMock.Object]);
-        fixture
-            .Mock<IAppMetadata>()
-            .Setup(x => x.ApplicationMetadata)
-            .Returns(
-                new ApplicationMetadata("org/app")
-                {
-                    DataTypes =
-                    [
-                        new DataType
-                        {
-                            Id = "payment",
-                            AllowedContentTypes = ["application/json"],
-                            TaskIds = ["Task_2"],
-                        },
-                    ],
-                }
-            );
+        fixture.AppFiles.SetApplicationMetadata(
+            new ApplicationMetadata("org/app")
+            {
+                DataTypes =
+                [
+                    new DataType
+                    {
+                        Id = "payment",
+                        AllowedContentTypes = ["application/json"],
+                        TaskIds = ["Task_2"],
+                    },
+                ],
+            }
+        );
         fixture
             .Mock<IValidationService>()
             .Setup(v =>
@@ -627,10 +619,7 @@ public sealed partial class ProcessEngineTest
         var services = new ServiceCollection();
         services.AddSingleton<ILogger<LegacyProcessEngine>>(logger);
         await using var fixture = Fixture.Create(services, userActions: [userActionMock.Object], withTelemetry: true);
-        fixture
-            .Mock<IAppMetadata>()
-            .Setup(x => x.ApplicationMetadata)
-            .Returns(new ApplicationMetadata("org/app") { DataTypes = [] });
+        fixture.AppFiles.SetApplicationMetadata(new ApplicationMetadata("org/app") { DataTypes = [] });
 
         LegacyProcessEngine processEngine = fixture.ProcessEngine;
 
@@ -701,10 +690,7 @@ public sealed partial class ProcessEngineTest
         };
 
         await using var fixture = Fixture.Create();
-        fixture
-            .Mock<IAppMetadata>()
-            .Setup(x => x.ApplicationMetadata)
-            .Returns(new ApplicationMetadata("org/app") { DataTypes = [] });
+        fixture.AppFiles.SetApplicationMetadata(new ApplicationMetadata("org/app") { DataTypes = [] });
 
         LegacyProcessEngine processEngine = fixture.ProcessEngine;
 
@@ -910,10 +896,7 @@ public sealed partial class ProcessEngineTest
             },
         };
         await using var fixture = Fixture.Create();
-        fixture
-            .Mock<IAppMetadata>()
-            .Setup(x => x.ApplicationMetadata)
-            .Returns(new ApplicationMetadata("org/app") { DataTypes = [] });
+        fixture.AppFiles.SetApplicationMetadata(new ApplicationMetadata("org/app") { DataTypes = [] });
         LegacyProcessEngine processEngine = fixture.ProcessEngine;
         Instance instance = new Instance()
         {
@@ -987,10 +970,7 @@ public sealed partial class ProcessEngineTest
             },
         };
         await using var fixture = Fixture.Create(withTelemetry: useTelemetry);
-        fixture
-            .Mock<IAppMetadata>()
-            .Setup(x => x.ApplicationMetadata)
-            .Returns(new ApplicationMetadata("org/app") { DataTypes = [] });
+        fixture.AppFiles.SetApplicationMetadata(new ApplicationMetadata("org/app") { DataTypes = [] });
 
         LegacyProcessEngine processEngine = fixture.ProcessEngine;
         InstanceOwner instanceOwner = new() { PartyId = _instanceOwnerPartyId.ToString() };
@@ -1769,7 +1749,7 @@ public sealed partial class ProcessEngineTest
         var services = new ServiceCollection();
         services.AddSingleton(workflowService.Object);
         var appMetadata = new ApplicationMetadata("org/app") { DataTypes = [dataType] };
-        services.AddSingleton(Mock.Of<IAppMetadata>(m => m.ApplicationMetadata == appMetadata));
+        services.AddSingleton<IAppFiles>(new FakeAppFiles(appMetadata));
         await using var fixture = Fixture.Create(services);
         IInstanceDataAccessor? decidedWith = null;
         fixture
@@ -1873,6 +1853,8 @@ public sealed partial class ProcessEngineTest
         public Mock<T> Mock<T>()
             where T : class => Moq.Mock.Get(ServiceProvider.GetRequiredService<T>());
 
+        public FakeAppFiles AppFiles => (FakeAppFiles)ServiceProvider.GetRequiredService<IAppFiles>();
+
         public static Fixture Create(
             ServiceCollection? services = null,
             IEnumerable<IUserAction>? userActions = null,
@@ -1954,11 +1936,10 @@ public sealed partial class ProcessEngineTest
                         new InstanceWithStorageMetadata(i, _storageVersions)
                 );
             Mock<IAppModel> appModelMock = new(MockBehavior.Strict);
-            Mock<IAppMetadata> appMetadataMock = new(MockBehavior.Strict);
             Mock<IAppResources> appResourcesMock = new(MockBehavior.Strict);
             Mock<ITranslationService> translationServiceMock = new(MockBehavior.Strict);
             var appMetadata = new ApplicationMetadata("org/app") { DataTypes = [] };
-            appMetadataMock.Setup(x => x.ApplicationMetadata).Returns(appMetadata);
+            var appFiles = new FakeAppFiles(appMetadata);
 
             authenticationContextMock
                 .Setup(a => a.Current)
@@ -2040,7 +2021,7 @@ public sealed partial class ProcessEngineTest
                 (IInstanceClientWithStorageMetadata)sp.GetRequiredService<IInstanceClient>()
             );
             services.TryAddTransient<IAppModel>(_ => appModelMock.Object);
-            services.TryAddTransient<IAppMetadata>(_ => appMetadataMock.Object);
+            services.TryAddTransient<IAppFiles>(_ => appFiles);
             services.TryAddTransient<IAppResources>(_ => appResourcesMock.Object);
             services.TryAddTransient<ITranslationService>(_ => translationServiceMock.Object);
             services.TryAddTransient<InstanceDataUnitOfWorkInitializer>();

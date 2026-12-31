@@ -7,10 +7,10 @@ using Altinn.App.Core.Features.Auth;
 using Altinn.App.Core.Features.Bootstrap;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Models;
-using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
+using Immutable = Altinn.App.Core.Models.Immutable;
 
 namespace Altinn.App.Api.Controllers;
 
@@ -25,7 +25,7 @@ internal class HomeController : Controller
     private readonly IWebHostEnvironment _env;
     private readonly AppSettings _appSettings;
     private readonly IAppResources _appResources;
-    private readonly IAppMetadata _appMetadata;
+    private readonly IAppFiles _appFiles;
     private readonly AppIdentifier _appId;
     private readonly ILogger<HomeController> _logger;
     private readonly List<string> _onEntryWithInstance = new List<string> { "new-instance", "select-instance" };
@@ -41,7 +41,7 @@ internal class HomeController : Controller
     /// <param name="env">The current environment.</param>
     /// <param name="appSettings">The application settings.</param>
     /// <param name="appResources">The application resources service.</param>
-    /// <param name="appMetadata">The application metadata service.</param>
+    /// <param name="appFiles">The app files.</param>
     /// <param name="appId">The configured AppId</param>
     /// <param name="logger">The logger for the controller.</param>
     public HomeController(
@@ -50,7 +50,7 @@ internal class HomeController : Controller
         IWebHostEnvironment env,
         IOptions<AppSettings> appSettings,
         IAppResources appResources,
-        IAppMetadata appMetadata,
+        IAppFiles appFiles,
         AppIdentifier appId,
         ILogger<HomeController> logger
     )
@@ -59,7 +59,7 @@ internal class HomeController : Controller
         _env = env;
         _appSettings = appSettings.Value;
         _appResources = appResources;
-        _appMetadata = appMetadata;
+        _appFiles = appFiles;
         _appId = appId;
         _bootstrapGlobalService = serviceProvider.GetRequiredService<BootstrapGlobalService>();
         _indexPageGenerator = serviceProvider.GetRequiredService<IIndexPageGenerator>();
@@ -177,7 +177,7 @@ internal class HomeController : Controller
     [Route("set-query-params")]
     public async Task<IActionResult> SetQueryParams()
     {
-        ApplicationMetadata application = _appMetadata.ApplicationMetadata;
+        Immutable.ApplicationMetadata application = _appFiles.ApplicationMetadata;
         if (!IsStatelessApp(application))
         {
             return BadRequest("You can only use query params with a stateless task.");
@@ -185,16 +185,16 @@ internal class HomeController : Controller
 
         var prefillData = new List<QueryParamInit>();
 
-        foreach (var dataType in application.DataTypes)
+        foreach (var dataTypeId in application.DataTypes.Keys)
         {
-            var prefillJson = _appResources.GetPrefillJson(dataType.Id);
+            var prefillJson = _appResources.GetPrefillJson(dataTypeId);
             if (prefillJson is null)
                 continue;
             using var jsonDoc = JsonDocument.Parse(prefillJson, AppFileJson.DocumentOptions);
             if (!jsonDoc.RootElement.TryGetProperty("QueryParameters", out var allowedQueryParams))
                 continue;
             if (allowedQueryParams.ValueKind != JsonValueKind.Object)
-                throw new Exception($"Invalid {dataType.Id}.prefill.json, \"QueryParameters\" must be an object.");
+                throw new Exception($"Invalid {dataTypeId}.prefill.json, \"QueryParameters\" must be an object.");
 
             var prefillForType = allowedQueryParams
                 .EnumerateObject()
@@ -203,7 +203,7 @@ internal class HomeController : Controller
 
             if (prefillForType.Count > 0)
             {
-                prefillData.Add(new QueryParamInit(dataType.Id, application.Id, prefillForType));
+                prefillData.Add(new QueryParamInit(dataTypeId, application.Id, prefillForType));
             }
         }
 
@@ -279,11 +279,11 @@ internal class HomeController : Controller
             return null;
         }
 
-        ApplicationMetadata application = _appMetadata.ApplicationMetadata;
+        Immutable.ApplicationMetadata application = _appFiles.ApplicationMetadata;
 
         if (IsStatelessApp(application))
         {
-            DataType? dataType = GetStatelessDataType(application);
+            Immutable.DataType? dataType = GetStatelessDataType(application);
             if (dataType?.AppLogic?.AllowAnonymousOnStateless == true)
             {
                 return null;
@@ -347,15 +347,15 @@ internal class HomeController : Controller
             return true;
         }
 
-        ApplicationMetadata application = _appMetadata.ApplicationMetadata;
+        Immutable.ApplicationMetadata application = _appFiles.ApplicationMetadata;
         if (!IsStatelessApp(application))
         {
             return false;
         }
 
-        DataType? dataType = GetStatelessDataType(application);
+        Immutable.DataType? dataType = GetStatelessDataType(application);
 
-        if (dataType != null && dataType.AppLogic.AllowAnonymousOnStateless)
+        if (dataType?.AppLogic?.AllowAnonymousOnStateless == true)
         {
             return true;
         }
@@ -363,17 +363,17 @@ internal class HomeController : Controller
         return false;
     }
 
-    private bool IsStatelessApp(ApplicationMetadata application)
+    private bool IsStatelessApp(Immutable.ApplicationMetadata application)
     {
-        if (application?.OnEntry == null)
+        if (application.OnEntry?.Show is not { } show)
         {
             return false;
         }
 
-        return !_onEntryWithInstance.Contains(application.OnEntry.Show);
+        return !_onEntryWithInstance.Contains(show);
     }
 
-    private DataType? GetStatelessDataType(ApplicationMetadata application)
+    private Immutable.DataType? GetStatelessDataType(Immutable.ApplicationMetadata application)
     {
         var ui = _appResources.GetUiConfiguration();
         if (ui is null)
@@ -387,8 +387,16 @@ internal class HomeController : Controller
             return null;
         }
 
-        return application.DataTypes.Find(d => d.Id == layoutSettings.DefaultDataType)
-            ?? application.DataTypes.Find(d => d.IsBoundToTask(onEntryFolderId) && d.AppLogic?.ClassRef is not null)
-            ?? application.DataTypes.Find(d => d.AppLogic?.ClassRef is not null);
+        if (
+            layoutSettings.DefaultDataType is { } defaultDataType
+            && application.DataTypes.TryGetValue(defaultDataType, out var dataType)
+        )
+        {
+            return dataType;
+        }
+
+        return application.DataTypes.FirstOrDefault(d =>
+                d.IsBoundToTask(onEntryFolderId) && d.AppLogic?.ClassRef is not null
+            ) ?? application.DataTypes.FirstOrDefault(d => d.AppLogic?.ClassRef is not null);
     }
 }

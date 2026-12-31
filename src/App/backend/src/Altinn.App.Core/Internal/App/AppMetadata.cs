@@ -1,49 +1,32 @@
-using System.Text;
 using Altinn.App.Core.Models;
 
 namespace Altinn.App.Core.Internal.App;
 
+#pragma warning disable CS0618 // IAppMetadata is obsolete, and still registered for apps that have not moved to IAppFiles
 /// <summary>
-/// Serves the app's configuration files from the current <see cref="AppFiles"/> snapshot. The application metadata,
-/// with what the app adds at runtime, is parsed with the snapshot.
+/// Serves <see cref="IAppMetadata"/> from <see cref="IAppFiles"/>, for apps that have not moved to it.
 /// </summary>
 internal sealed class AppMetadata : IAppMetadata
+#pragma warning restore CS0618
 {
-    private readonly AppFilesAccessor _appFiles;
+    private readonly IAppFiles _appFiles;
 
-    // The legacy copy of the application metadata of the parsed snapshot it was made from
-    private volatile Tuple<ParsedAppFiles, ApplicationMetadata>? _legacy;
-
-    /// <param name="appFiles">The app resource files</param>
-    public AppMetadata(AppFilesAccessor appFiles)
+    /// <param name="appFiles">The app files</param>
+    public AppMetadata(IAppFiles appFiles)
     {
         _appFiles = appFiles;
     }
 
     /// <inheritdoc />
     /// <remarks>
-    /// One copy per parsed snapshot, shared by every reader until the files or the runtime values change.
+    /// A new copy of <see cref="IAppFiles.ApplicationMetadata"/> on every read, so a reader that changes it changes
+    /// only its own copy.
     /// </remarks>
-    public ApplicationMetadata ApplicationMetadata
-    {
-        get
-        {
-            ParsedAppFiles parsed = _appFiles.Parsed;
-            var legacy = _legacy;
-            if (legacy is not null && ReferenceEquals(legacy.Item1, parsed))
-            {
-                return legacy.Item2;
-            }
-
-            var application = parsed.ApplicationMetadata.ToLegacy();
-            _legacy = Tuple.Create(parsed, application);
-            return application;
-        }
-    }
+    public ApplicationMetadata ApplicationMetadata => _appFiles.ApplicationMetadata.ToLegacy();
 
     /// <inheritdoc />
-    public string XacmlPolicy => Encoding.UTF8.GetString(_appFiles.Current.XacmlPolicy.Span);
+    public string XacmlPolicy => _appFiles.PolicyAsString;
 
     /// <inheritdoc />
-    public string ProcessDefinition => Encoding.UTF8.GetString(_appFiles.Current.ProcessDefinition.Span);
+    public string ProcessDefinition => _appFiles.ProcessDefinitionAsString;
 }

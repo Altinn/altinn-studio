@@ -11,6 +11,7 @@ using Altinn.App.Core.Internal.Texts;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Expressions;
 using Altinn.App.Core.Tests.Features.Process;
+using Altinn.App.Tests.Common.Mocks;
 using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Platform.Storage.Interface.Models;
 using FluentAssertions;
@@ -742,10 +743,10 @@ public class SubformPdfServiceTaskTests
         _processReaderMock
             .Setup(x => x.GetAltinnTaskExtension(It.IsAny<string>()))
             .Returns((string taskId) => tasks.Single(task => task.Id == taskId).ExtensionElements?.TaskExtension);
-        var appMetadata = new Mock<IAppMetadata>();
-        appMetadata
-            .Setup(x => x.ApplicationMetadata)
-            .Returns(new ApplicationMetadata("ttd/app") { DataTypes = [new DataType { Id = declaredDataTypeId }] });
+        var appMetadata = new FakeAppFiles();
+        appMetadata.SetApplicationMetadata(
+            new ApplicationMetadata("ttd/app") { DataTypes = [new DataType { Id = declaredDataTypeId }] }
+        );
         var hostEnvironment = new Mock<IHostEnvironment>();
         hostEnvironment.Setup(x => x.EnvironmentName).Returns("Production");
 
@@ -754,7 +755,7 @@ public class SubformPdfServiceTaskTests
         services.AddAppImplementationFactory();
         services.AddSingleton(_processReaderMock.Object);
         services.AddSingleton(_appResourcesMock.Object);
-        services.AddSingleton(appMetadata.Object);
+        services.AddSingleton<IAppFiles>(appMetadata);
         services.AddSingleton(hostEnvironment.Object);
         services.AddSingleton(_pdfServiceMock.Object);
         services.AddSingleton(_translationServiceMock.Object);

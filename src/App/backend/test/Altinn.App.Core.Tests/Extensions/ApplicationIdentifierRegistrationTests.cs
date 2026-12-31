@@ -32,7 +32,7 @@ public sealed class ApplicationIdentifierRegistrationTests
         var services = new ServiceCollection();
         services.AddSingleton(TestApp.Files().Accessor());
         services.AddSingleton<IFrontendFeatures>(new FrontendFeatures(new ConfigurationBuilder().Build()));
-        services.AddSingleton<IAppMetadata, AppMetadata>();
+        services.AddSingleton<IAppFiles, AppFilesService>();
         services.AddAppImplementationFactory();
         services.AddTransient<IExternalApiFactory, ExternalApiFactory>();
         services.AddTransient<IExternalApiClient, ClientWithAppIdentifier>();
@@ -52,9 +52,9 @@ public sealed class ApplicationIdentifierRegistrationTests
         );
         await appFilesService.StartAsync(CancellationToken.None);
         await appFilesService.StopAsync(CancellationToken.None);
-        var metadata = provider.GetRequiredService<IAppMetadata>().ApplicationMetadata;
+        var metadata = provider.GetRequiredService<IAppFiles>().ApplicationMetadata;
 
         Assert.Equal("app", provider.GetRequiredService<AppIdentifier>().App);
-        Assert.Equal(["client-of-app"], metadata.ExternalApiIds ?? []);
+        Assert.Equal<string>(["client-of-app"], metadata.ExternalApiIds);
     }
 }

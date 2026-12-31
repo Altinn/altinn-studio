@@ -24,6 +24,7 @@ using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Notifications.Future;
 using Altinn.App.Core.Models.Process;
 using Altinn.App.Tests.Common.Auth;
+using Altinn.App.Tests.Common.Mocks;
 using Altinn.Platform.Profile.Models;
 using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Platform.Storage.Interface.Models;
@@ -86,10 +87,10 @@ public class ProcessNextRequestFactoryTests
             TestRuntimeConfiguration.Fill(new AppSettings { RegisterEventsWithEventsComponent = registerEvents })
         );
 
-        var appMetadataMock = new Mock<IAppMetadata>();
-        appMetadataMock
-            .Setup(x => x.ApplicationMetadata)
-            .Returns(new ApplicationMetadata(TestInstance.AppId) { OnProcessEnd = onProcessEnd });
+        var appMetadataMock = new FakeAppFiles();
+        appMetadataMock.SetApplicationMetadata(
+            new ApplicationMetadata(TestInstance.AppId) { OnProcessEnd = onProcessEnd }
+        );
 
         return new ProcessNextRequestFactory(
             appImplFactory,
@@ -99,7 +100,7 @@ public class ProcessNextRequestFactoryTests
             callbackTokenGenerator ?? CreateSigningTokenGenerator(),
             stepOptionsResolver,
             encryptor ?? TestWorkflowDataEncryptor.Create(),
-            appMetadataMock.Object
+            appMetadataMock
         );
     }
 

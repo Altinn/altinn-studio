@@ -16,12 +16,14 @@ using Altinn.App.Core.Internal.Storage;
 using Altinn.App.Core.Internal.Texts;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Expressions;
+using Altinn.App.Core.Models.Immutable.Utils;
 using Altinn.App.Core.Models.Layout;
 using Altinn.App.Core.Models.Process;
 using Altinn.App.Core.Models.Validation;
 using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.Options;
+using Immutable = Altinn.App.Core.Models.Immutable;
 using KeyValueEntry = Altinn.Platform.Storage.Interface.Models.KeyValueEntry;
 
 namespace Altinn.App.Core.Internal.Data;
@@ -60,10 +62,13 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
     private readonly IDataClientWithStorageMetadata _dataClient;
     private readonly IInstanceMutationClient _mutationClient;
     private readonly Instance _instance;
-    private readonly IReadOnlyCollection<DataType> _dataTypes;
+
+    // The public IInstanceDataAccessor.DataTypes takes the Storage type, so the data types are copied once, when
+    // they are first needed
+    private readonly Lazy<IReadOnlyList<DataType>> _dataTypes;
     private readonly string? _taskId;
     private readonly string? _language;
-    private readonly ApplicationMetadata _appMetadata;
+    private readonly Immutable.ApplicationMetadata _appMetadata;
     private readonly ModelSerializationService _modelSerializationService;
 
     private readonly IOptions<FrontEndSettings> _frontEndSettings;
@@ -117,7 +122,7 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
         StorageVersionMetadata storageVersionMetadata,
         IDataClientWithStorageMetadata dataClient,
         IInstanceMutationClient mutationClient,
-        ApplicationMetadata appMetadata,
+        Immutable.ApplicationMetadata appMetadata,
         ITranslationService translationService,
         ModelSerializationService modelSerializationService,
         IAppResources appResources,
@@ -139,7 +144,7 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
         _instance = instance;
         _instanceSnapshot = JsonSerializer.SerializeToUtf8Bytes(instance);
         _storageVersions = storageVersionMetadata;
-        _dataTypes = appMetadata.DataTypes;
+        _dataTypes = new Lazy<IReadOnlyList<DataType>>(() => [.. appMetadata.DataTypes.Select(d => d.ToLegacy())]);
         _dataClient = dataClient;
         _mutationClient = mutationClient;
         _appMetadata = appMetadata;
@@ -155,7 +160,7 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
 
     public Instance Instance => _instance;
 
-    public IReadOnlyCollection<DataType> DataTypes => _dataTypes;
+    public IReadOnlyCollection<DataType> DataTypes => _dataTypes.Value;
 
     public string? TaskId => _taskId;
 
@@ -1243,7 +1248,7 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
 
     private static void ThrowIfDerived(
         Dictionary<string, string?> changes,
-        List<DataField>? derivedFields,
+        ImmutableKeyedList<string, Immutable.DataField> derivedFields,
         string description,
         string instanceProperty,
         string metadataProperty
@@ -1251,7 +1256,7 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
     {
         foreach (var (key, value) in changes)
         {
-            if (derivedFields?.Exists(field => field.Id == key) is true)
+            if (derivedFields.ContainsKey(key))
             {
                 string change = value is null ? "removed from" : "set in";
                 throw new InstanceChangeNotSavableException(
@@ -1396,8 +1401,7 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
             _appMetadata.PresentationFields,
             currentPresentationTexts,
             dataType.Id,
-            dataWrapper,
-            metadataPropertyName: "presentationFields"
+            dataWrapper
         );
         if (updatedTexts.Count > 0)
         {
@@ -1409,8 +1413,7 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
             _appMetadata.DataFields,
             currentDataValues,
             dataType.Id,
-            dataWrapper,
-            metadataPropertyName: "dataFields"
+            dataWrapper
         );
         if (updatedValues.Count > 0)
         {
@@ -1783,7 +1786,7 @@ internal sealed class InstanceDataUnitOfWork : IInstanceDataMutator
 
     private DataType GetDataTypeByString(string dataTypeString)
     {
-        var dataType = _appMetadata.DataTypes.Find(d => d.Id == dataTypeString);
+        var dataType = _dataTypes.Value.FirstOrDefault(d => d.Id == dataTypeString);
         if (dataType is null)
         {
             throw new InvalidOperationException($"Data type {dataTypeString} not found in app metadata");

@@ -7,6 +7,7 @@ using Altinn.App.Core.Internal.Pdf;
 using Altinn.App.Core.Internal.Process;
 using Altinn.App.Core.Internal.WorkflowEngine.Authentication;
 using Altinn.App.Core.Models;
+using Altinn.App.Tests.Common.Mocks;
 using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.AspNetCore.Http;
@@ -541,7 +542,7 @@ public class DataElementAccessCheckerTest
             var data = new FixtureData();
             var mocks = new FixtureMocks();
 
-            mocks.AppMetadataMock.Setup(x => x.ApplicationMetadata).Returns(data.AppMetadata);
+            mocks.AppMetadataMock.SetApplicationMetadata(data.AppMetadata);
             mocks.HttpContextAccessorMock.Setup(x => x.HttpContext).Returns(new DefaultHttpContext());
             mocks.AuthenticationContextMock.Setup(x => x.Current).Returns((Authenticated)null!);
             mocks
@@ -564,7 +565,7 @@ public class DataElementAccessCheckerTest
                     mocks.AuthorizationServiceMock.Object,
                     mocks.HttpContextAccessorMock.Object,
                     mocks.AuthenticationContextMock.Object,
-                    mocks.AppMetadataMock.Object
+                    mocks.AppMetadataMock
                 ),
             };
         }
@@ -574,7 +575,7 @@ public class DataElementAccessCheckerTest
             public Mock<IAuthorizationService> AuthorizationServiceMock { get; init; } = new(MockBehavior.Strict);
             public Mock<IHttpContextAccessor> HttpContextAccessorMock { get; init; } = new(MockBehavior.Strict);
             public Mock<IAuthenticationContext> AuthenticationContextMock { get; init; } = new(MockBehavior.Strict);
-            public Mock<IAppMetadata> AppMetadataMock { get; init; } = new(MockBehavior.Strict);
+            public FakeAppFiles AppMetadataMock { get; init; } = new();
         }
 
         public sealed record FixtureData

@@ -21,7 +21,7 @@ internal class InstanceDataUnitOfWorkInitializer
     private readonly IAppResources _appResources;
     private readonly IOptions<FrontEndSettings> _frontEndSettings;
     private readonly Telemetry? _telemetry;
-    private readonly IAppMetadata _applicationMetadata;
+    private readonly IAppFiles _appFiles;
 
     /// <summary>
     /// Constructor with services from dependency injection
@@ -29,7 +29,7 @@ internal class InstanceDataUnitOfWorkInitializer
     public InstanceDataUnitOfWorkInitializer(
         IDataClientWithStorageMetadata dataClient,
         IInstanceMutationClient mutationClient,
-        IAppMetadata applicationMetadata,
+        IAppFiles appFiles,
         ITranslationService translationService,
         ModelSerializationService modelSerializationService,
         IAppResources appResources,
@@ -44,7 +44,7 @@ internal class InstanceDataUnitOfWorkInitializer
         _appResources = appResources;
         _frontEndSettings = frontEndSettings;
         _telemetry = telemetry;
-        _applicationMetadata = applicationMetadata;
+        _appFiles = appFiles;
     }
 
     /// <summary>
@@ -88,7 +88,7 @@ internal class InstanceDataUnitOfWorkInitializer
         bool isWorkflowCallback
     )
     {
-        var applicationMetadata = _applicationMetadata.ApplicationMetadata;
+        var applicationMetadata = _appFiles.ApplicationMetadata;
         var uow = new InstanceDataUnitOfWork(
             instance,
             versions,

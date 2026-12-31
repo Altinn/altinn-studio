@@ -15,6 +15,7 @@ using Altinn.App.Core.Internal.Validation;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Layout;
 using Altinn.App.Core.Models.Layout.Components;
+using Altinn.App.Tests.Common.Mocks;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -33,7 +34,7 @@ public sealed class DataAccessorFixture
     public static readonly Guid InstanceGuid = Guid.Parse("00000000-BABE-0000-0000-000000000001");
 
     public Mock<IAppResources> AppResourcesMock { get; } = new(MockBehavior.Strict);
-    public Mock<IAppMetadata> AppMetadataMock { get; } = new(MockBehavior.Strict);
+    public FakeAppFiles AppMetadataMock { get; } = new();
     public Mock<IAppModel> AppModelMock { get; } = new(MockBehavior.Strict);
 
     internal Mock<IDataClientWithStorageMetadata> DataClientMock { get; } = new(MockBehavior.Strict);
@@ -62,9 +63,9 @@ public sealed class DataAccessorFixture
     private DataAccessorFixture(ITestOutputHelper outputHelper)
     {
         MutationClientMock = DataClientMock.As<IInstanceMutationClient>();
-        AppMetadataMock.Setup(a => a.ApplicationMetadata).Returns(ApplicationMetadata);
+        AppMetadataMock.SetApplicationMetadata(ApplicationMetadata);
         ServiceCollection.AddSingleton(AppResourcesMock.Object);
-        ServiceCollection.AddSingleton(AppMetadataMock.Object);
+        ServiceCollection.AddSingleton<IAppFiles>(AppMetadataMock);
         ServiceCollection.AddSingleton(Options.Create(FrontEndSettings));
         ServiceCollection.AddSingleton(Options.Create(GeneralSettings));
         ServiceCollection.AddSingleton(Options.Create(AppSettings));

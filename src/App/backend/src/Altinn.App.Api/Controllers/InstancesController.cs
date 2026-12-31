@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Globalization;
 using System.Net;
 using System.Text;
@@ -31,6 +32,7 @@ using Altinn.App.Core.Internal.Texts;
 using Altinn.App.Core.Internal.WorkflowEngine;
 using Altinn.App.Core.Internal.WorkflowEngine.Commands;
 using Altinn.App.Core.Models;
+using Altinn.App.Core.Models.Immutable.Utils;
 using Altinn.App.Core.Models.Notifications.Future;
 using Altinn.App.Core.Models.Process;
 using Altinn.App.Core.Models.Validation;
@@ -48,6 +50,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Primitives;
 using Microsoft.Net.Http.Headers;
 using Newtonsoft.Json;
+using Immutable = Altinn.App.Core.Models.Immutable;
 using IProcessEngine = Altinn.App.Core.Internal.Process.IProcessEngine;
 
 namespace Altinn.App.Api.Controllers;
@@ -74,7 +77,7 @@ internal class InstancesController : ControllerBase
     private readonly IEventsClient _eventsClient;
     private readonly IProfileClient _profileClient;
 
-    private readonly IAppMetadata _appMetadata;
+    private readonly IAppFiles _appFiles;
     private readonly AppImplementationFactory _appImplementationFactory;
     private readonly IPDP _pdp;
     private readonly IPrefill _prefillService;
@@ -100,7 +103,7 @@ internal class InstancesController : ControllerBase
         IAltinnPartyClient altinnPartyClient,
         IInstanceClient instanceClient,
         IDataClient dataClient,
-        IAppMetadata appMetadata,
+        IAppFiles appFiles,
         IAuthenticationContext authenticationContext,
         IPDP pdp,
         IEventsClient eventsClient,
@@ -121,7 +124,7 @@ internal class InstancesController : ControllerBase
         _instanceMutationClient = serviceProvider.GetRequiredService<IInstanceMutationClient>();
         _authorizationService = authorizationService;
         _dataClient = dataClient;
-        _appMetadata = appMetadata;
+        _appFiles = appFiles;
         _altinnPartyClient = altinnPartyClient;
         _registerClient = serviceProvider.GetRequiredService<IRegisterClient>();
         _appImplementationFactory = serviceProvider.GetRequiredService<AppImplementationFactory>();
@@ -352,7 +355,7 @@ internal class InstancesController : ControllerBase
             return BadRequest("The path parameter 'app' cannot be empty");
         }
 
-        ApplicationMetadata application = _appMetadata.ApplicationMetadata;
+        Immutable.ApplicationMetadata application = _appFiles.ApplicationMetadata;
         if (VerifyInstantiationPermissions(application, org, app) is { } verificationResult)
             return verificationResult;
 
@@ -464,7 +467,10 @@ internal class InstancesController : ControllerBase
             return Forbidden(enforcementResult);
         }
 
-        if (!InstantiationHelper.IsPartyAllowedToInstantiate(party, application.PartyTypesAllowed))
+        if (
+            // The public InstantiationHelper takes the Storage type
+            !InstantiationHelper.IsPartyAllowedToInstantiate(party, application.PartyTypesAllowed?.ToLegacy())
+        )
         {
             return StatusCode(
                 StatusCodes.Status403Forbidden,
@@ -527,7 +533,7 @@ internal class InstancesController : ControllerBase
 
         try
         {
-            var prefillProblem = await StoreParts(instance, versions, application, requestParts, language);
+            var prefillProblem = await StoreParts(instance, versions, requestParts, language);
             if (prefillProblem is not null)
             {
                 await TryDeleteInstance(instance);
@@ -599,7 +605,7 @@ internal class InstancesController : ControllerBase
     }
 
     private ObjectResult? VerifyInstantiationPermissions(
-        ApplicationMetadata application,
+        Immutable.ApplicationMetadata application,
         string org,
         string app,
         bool isCopy = false
@@ -658,7 +664,7 @@ internal class InstancesController : ControllerBase
 
         bool isCopyRequest = !string.IsNullOrEmpty(instantiationInstance.SourceInstanceId);
 
-        ApplicationMetadata application = _appMetadata.ApplicationMetadata;
+        Immutable.ApplicationMetadata application = _appFiles.ApplicationMetadata;
         if (VerifyInstantiationPermissions(application, org, app, isCopy: isCopyRequest) is { } verificationResult)
             return verificationResult;
 
@@ -748,7 +754,10 @@ internal class InstancesController : ControllerBase
             return Forbidden(enforcementResult);
         }
 
-        if (!InstantiationHelper.IsPartyAllowedToInstantiate(party, application.PartyTypesAllowed))
+        if (
+            // The public InstantiationHelper takes the Storage type
+            !InstantiationHelper.IsPartyAllowedToInstantiate(party, application.PartyTypesAllowed?.ToLegacy())
+        )
         {
             _logger.LogInformation(
                 "Instance owner {altinn.instance.owner.party.id} of party type {altinn.instance.owner.party.type} is not in the app's partyTypesAllowed",
@@ -989,7 +998,7 @@ internal class InstancesController : ControllerBase
             return Forbid();
         }
 
-        ApplicationMetadata application = _appMetadata.ApplicationMetadata;
+        Immutable.ApplicationMetadata application = _appFiles.ApplicationMetadata;
 
         if (application.CopyInstanceSettings?.Enabled is null or false)
         {
@@ -1505,7 +1514,7 @@ internal class InstancesController : ControllerBase
     }
 
     private async Task CopyDataFromSourceInstance(
-        ApplicationMetadata application,
+        Immutable.ApplicationMetadata application,
         Instance targetInstance,
         Instance sourceInstance
     )
@@ -1520,22 +1529,26 @@ internal class InstancesController : ControllerBase
             instanceOwnerPartyId
         );
 
-        List<DataType> dts = application
+        List<string> dts = application
             .DataTypes.Where(dt => dt.AppLogic?.ClassRef != null)
             .Where(dt => dt.IsBoundToTask(targetInstance.Process.CurrentTask.ElementId))
+            .Select(dt => dt.Id)
             .ToList();
-        List<string> excludedDataTypes = application.CopyInstanceSettings.ExcludedDataTypes;
+        // The caller has checked that copying is enabled
+        Immutable.CopyInstanceSettings copyInstanceSettings =
+            application.CopyInstanceSettings ?? throw new InvalidOperationException("Copying is not enabled");
+        ImmutableArray<string> excludedDataTypes = copyInstanceSettings.ExcludedDataTypes;
 
         foreach (DataElement de in sourceInstance.Data)
         {
-            if (excludedDataTypes != null && excludedDataTypes.Contains(de.DataType))
+            if (excludedDataTypes.Contains(de.DataType))
             {
                 continue;
             }
 
-            if (dts.Any(dts => dts.Id.Equals(de.DataType, StringComparison.Ordinal)))
+            if (dts.Contains(de.DataType, StringComparer.Ordinal))
             {
-                DataType dt = dts.First(dt => dt.Id.Equals(de.DataType, StringComparison.Ordinal));
+                string dataTypeId = de.DataType;
 
                 object data = await _dataClient.GetFormData(
                     sourceInstance,
@@ -1544,10 +1557,8 @@ internal class InstancesController : ControllerBase
                     CancellationToken.None
                 );
 
-                if (application.CopyInstanceSettings.ExcludedDataFields != null)
-                {
-                    DataHelper.ResetDataFields(application.CopyInstanceSettings.ExcludedDataFields, data);
-                }
+                // The public DataHelper takes a list
+                DataHelper.ResetDataFields([.. copyInstanceSettings.ExcludedDataFields], data);
 
                 // Ensure that any reference to attachments in the data models gets updated on the copy
                 if (copiedAttachmentIds.Count > 0)
@@ -1557,7 +1568,7 @@ internal class InstancesController : ControllerBase
 
                 await _prefillService.PrefillDataModel(
                     instanceOwnerPartyId.ToString(CultureInfo.InvariantCulture),
-                    dt.Id,
+                    dataTypeId,
                     data
                 );
 
@@ -1568,14 +1579,19 @@ internal class InstancesController : ControllerBase
 
                 await _dataClient.InsertFormData(
                     targetInstance,
-                    dt.Id,
+                    dataTypeId,
                     data,
                     authenticationMethod: null,
                     CancellationToken.None
                 );
 
-                await UpdatePresentationTextsOnInstance(application.PresentationFields, targetInstance, dt.Id, data);
-                await UpdateDataValuesOnInstance(application.DataFields, targetInstance, dt.Id, data);
+                await UpdatePresentationTextsOnInstance(
+                    application.PresentationFields,
+                    targetInstance,
+                    dataTypeId,
+                    data
+                );
+                await UpdateDataValuesOnInstance(application.DataFields, targetInstance, dataTypeId, data);
             }
         }
     }
@@ -1585,35 +1601,36 @@ internal class InstancesController : ControllerBase
     /// Returns a map from the id of each copied attachment to the id of its copy.
     /// </summary>
     private async Task<Dictionary<string, string>> CopyAttachmentsFromSourceInstance(
-        ApplicationMetadata application,
+        Immutable.ApplicationMetadata application,
         Instance targetInstance,
         Instance sourceInstance,
         int instanceOwnerPartyId
     )
     {
         Dictionary<string, string> copiedAttachmentIds = [];
-        if (application.CopyInstanceSettings?.IncludeAttachments != true)
+        if (application.CopyInstanceSettings is not { IncludeAttachments: true } copyInstanceSettings)
         {
             return copiedAttachmentIds;
         }
 
         string[] sourceSplit = sourceInstance.Id.Split("/");
         Guid sourceInstanceGuid = Guid.Parse(sourceSplit[1]);
-        List<string> excludedDataTypes = application.CopyInstanceSettings.ExcludedDataTypes;
+        ImmutableArray<string> excludedDataTypes = copyInstanceSettings.ExcludedDataTypes;
 
-        List<DataType> binaryDataTypes = application
+        List<string> binaryDataTypes = application
             .DataTypes.Where(dt => dt.AppLogic?.ClassRef == null)
             .Where(dt => dt.IsBoundToTask(targetInstance.Process.CurrentTask.ElementId))
+            .Select(dt => dt.Id)
             .ToList();
 
         foreach (DataElement de in sourceInstance.Data)
         {
-            if (excludedDataTypes != null && excludedDataTypes.Contains(de.DataType))
+            if (excludedDataTypes.Contains(de.DataType))
             {
                 continue;
             }
 
-            if (binaryDataTypes.Any(dt => dt.Id.Equals(de.DataType, StringComparison.Ordinal)))
+            if (binaryDataTypes.Contains(de.DataType, StringComparer.Ordinal))
             {
                 using var binaryDataStream = await _dataClient.GetBinaryData(
                     instanceOwnerPartyId,
@@ -1653,7 +1670,7 @@ internal class InstancesController : ControllerBase
         return copiedAttachmentIds;
     }
 
-    private static DateTime? GetDueBeforeFromSource(ApplicationMetadata application, Instance? sourceInstance)
+    private static DateTime? GetDueBeforeFromSource(Immutable.ApplicationMetadata application, Instance? sourceInstance)
     {
         if (sourceInstance is null || application.CopyInstanceSettings?.IncludeDueBefore is not true)
         {
@@ -1669,7 +1686,7 @@ internal class InstancesController : ControllerBase
     /// value is kept so that a copy of a copy references the first instance in the chain.
     /// </summary>
     private static Dictionary<string, string> SelectCopiedDataValues(
-        ApplicationMetadata application,
+        Immutable.ApplicationMetadata application,
         Instance sourceInstance
     )
     {
@@ -1690,21 +1707,21 @@ internal class InstancesController : ControllerBase
     /// Returns null when there is nothing to copy.
     /// </summary>
     private static Dictionary<string, string>? SelectIncludedValues(
-        List<string>? includedKeys,
+        ImmutableArray<string>? includedKeys,
         Dictionary<string, string>? sourceValues
     )
     {
-        if (includedKeys is null || includedKeys.Count == 0 || sourceValues is null || sourceValues.Count == 0)
+        if (includedKeys is not { IsEmpty: false } keys || sourceValues is null || sourceValues.Count == 0)
         {
             return null;
         }
 
         Dictionary<string, string>? selected = null;
-        foreach (string key in includedKeys)
+        foreach (string key in keys)
         {
             if (sourceValues.TryGetValue(key, out string? value) && value is not null)
             {
-                selected ??= new Dictionary<string, string>(includedKeys.Count);
+                selected ??= new Dictionary<string, string>(keys.Length);
                 selected[key] = value;
             }
         }
@@ -2156,7 +2173,6 @@ internal class InstancesController : ControllerBase
     private async Task<ProblemDetails?> StoreParts(
         Instance instance,
         StorageVersionMetadata versions,
-        ApplicationMetadata appInfo,
         List<RequestPart> parts,
         string? language
     )
@@ -2175,7 +2191,8 @@ internal class InstancesController : ControllerBase
                 throw new InvalidOperationException("Unexpected state - part name is null");
             }
 
-            DataType? dataType = appInfo.DataTypes.Find(d => d.Id == part.Name);
+            // The unit of work has the data types as the Storage type, which the services below take
+            DataType? dataType = dataMutator.DataTypes.FirstOrDefault(d => d.Id == part.Name);
 
             if (dataType == null)
             {
@@ -2349,7 +2366,7 @@ internal class InstancesController : ControllerBase
     }
 
     private async Task UpdatePresentationTextsOnInstance(
-        List<DataField> presentationFields,
+        ImmutableKeyedList<string, Immutable.DataField> presentationFields,
         Instance instance,
         string dataType,
         object data
@@ -2359,8 +2376,7 @@ internal class InstancesController : ControllerBase
             presentationFields,
             instance.PresentationTexts,
             dataType,
-            data,
-            metadataPropertyName: "presentationFields"
+            data
         );
 
         if (updatedValues.Count > 0)
@@ -2376,19 +2392,13 @@ internal class InstancesController : ControllerBase
     }
 
     private async Task UpdateDataValuesOnInstance(
-        List<DataField> dataFields,
+        ImmutableKeyedList<string, Immutable.DataField> dataFields,
         Instance instance,
         string dataType,
         object data
     )
     {
-        var updatedValues = DataHelper.GetUpdatedDataValues(
-            dataFields,
-            instance.DataValues,
-            dataType,
-            data,
-            metadataPropertyName: "dataFields"
-        );
+        var updatedValues = DataHelper.GetUpdatedDataValues(dataFields, instance.DataValues, dataType, data);
 
         if (updatedValues.Count > 0)
         {
@@ -2408,7 +2418,7 @@ internal class InstancesController : ControllerBase
     /// </summary>
     private ActionResult ValidationFailedResult(
         InstantiationValidationResult validationResult,
-        ApplicationMetadata application,
+        Immutable.ApplicationMetadata application,
         string? language
     )
     {
@@ -2419,8 +2429,8 @@ internal class InstancesController : ControllerBase
 
         language ??= LanguageConst.Nb;
         string title =
-            application.Title?.GetValueOrDefault(language)
-            ?? application.Title?.GetValueOrDefault(LanguageConst.Nb)
+            application.Title.GetValueOrDefault(language)
+            ?? application.Title.GetValueOrDefault(LanguageConst.Nb)
             ?? application.Id;
         string encodedTitle = HtmlEncoder.Default.Encode(title);
         string encodedMessage = HtmlEncoder.Default.Encode(validationResult.Message ?? string.Empty);

@@ -10,6 +10,7 @@ using Altinn.App.Core.Models;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Immutable = Altinn.App.Core.Models.Immutable;
 
 namespace Altinn.App.Core.Internal.Data;
 
@@ -23,20 +24,20 @@ internal class DataElementAccessChecker : IDataElementAccessChecker
 {
     private readonly IAuthorizationService _authorizationService;
     private readonly IHttpContextAccessor _httpContextAccessor;
-    private readonly IAppMetadata _appMetadata;
+    private readonly IAppFiles _appFiles;
     private readonly IAuthenticationContext _authenticationContext;
 
     public DataElementAccessChecker(
         IAuthorizationService authorizationService,
         IHttpContextAccessor httpContextAccessor,
         IAuthenticationContext authenticationContext,
-        IAppMetadata appMetadata
+        IAppFiles appFiles
     )
     {
         _authorizationService = authorizationService;
         _httpContextAccessor = httpContextAccessor;
         _authenticationContext = authenticationContext;
-        _appMetadata = appMetadata;
+        _appFiles = appFiles;
     }
 
     /// <inheritdoc />
@@ -82,13 +83,13 @@ internal class DataElementAccessChecker : IDataElementAccessChecker
     /// <inheritdoc />
     public async Task<ProblemDetails?> GetReaderProblem(Instance instance, DataElement dataElement)
     {
-        ApplicationMetadata appMetadata = _appMetadata.ApplicationMetadata;
-        DataType dataType =
-            appMetadata.DataTypes.FirstOrDefault(x =>
-                x.Id.Equals(dataElement.DataType, StringComparison.OrdinalIgnoreCase)
+        Immutable.DataType dataType =
+            _appFiles.ApplicationMetadata.DataTypes.FirstOrDefault(x =>
+                string.Equals(x.Id, dataElement.DataType, StringComparison.OrdinalIgnoreCase)
             ) ?? throw new ArgumentException($"Unknown data type {dataElement.DataType}");
 
-        return await GetReaderProblem(instance, dataType);
+        // GetReaderProblem(Instance, DataType) is public and takes the Storage type
+        return await GetReaderProblem(instance, dataType.ToLegacy());
     }
 
     // Common checks for create, update and delete

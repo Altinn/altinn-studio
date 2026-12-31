@@ -13,6 +13,7 @@ using Altinn.Platform.Register.Models;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Immutable = Altinn.App.Core.Models.Immutable;
 
 namespace Altinn.App.Core.Features.Notifications;
 
@@ -22,7 +23,7 @@ internal sealed class NotificationService : INotificationService
     private readonly INotificationConditionTokenGenerator _tokenGenerator;
     private readonly IProfileClient _profileClient;
     private readonly IAltinnCdnClient _cdnClient;
-    private readonly IAppMetadata _appMetadata;
+    private readonly IAppFiles _appFiles;
     private readonly IAltinnPartyClient _altinnPartyClient;
     private readonly ILogger<NotificationService> _logger;
     private readonly GeneralSettings _generalSettings;
@@ -32,7 +33,7 @@ internal sealed class NotificationService : INotificationService
         INotificationConditionTokenGenerator tokenGenerator,
         IProfileClient profileClient,
         IAltinnCdnClient cdnClient,
-        IAppMetadata appMetadata,
+        IAppFiles appFiles,
         IAltinnPartyClient altinnPartyClient,
         IOptions<GeneralSettings> generalSettings,
         ILogger<NotificationService> logger
@@ -42,7 +43,7 @@ internal sealed class NotificationService : INotificationService
         _tokenGenerator = tokenGenerator;
         _profileClient = profileClient;
         _cdnClient = cdnClient;
-        _appMetadata = appMetadata;
+        _appFiles = appFiles;
         _altinnPartyClient = altinnPartyClient;
         _logger = logger;
         _generalSettings = generalSettings.Value;
@@ -59,7 +60,7 @@ internal sealed class NotificationService : INotificationService
         InstanceOwner instanceOwner = instance.InstanceOwner;
         string language = await DetermineLanguage(instanceOwner, instantiationNotification.Language, cancellationToken);
         AltinnCdnOrgName? serviceOwnerName = await _cdnClient.GetOrgNameByAppId(instance.AppId, cancellationToken);
-        ApplicationMetadata? appMetadata = _appMetadata.ApplicationMetadata;
+        Immutable.ApplicationMetadata appMetadata = _appFiles.ApplicationMetadata;
         string baseUrl = _generalSettings.FormattedExternalAppBaseUrl(new AppIdentifier(instance.AppId));
         Uri callBackUri = CallbackUrlWithAuth(instance, baseUrl);
 
@@ -88,7 +89,7 @@ internal sealed class NotificationService : INotificationService
     internal static NotificationOrderRequest CreateNotificationOrderRequest(
         string language,
         Instance instance,
-        ApplicationMetadata? applicationMetadata,
+        Immutable.ApplicationMetadata? applicationMetadata,
         string? instanceOwnerName,
         AltinnCdnOrgName? serviceOwnerName,
         InstantiationNotification instantiationNotification,
@@ -401,10 +402,11 @@ internal sealed class NotificationService : INotificationService
         };
     }
 
-    internal static string? GetTitleFromMetadata(string language, ApplicationMetadata? applicationMetadata)
+    internal static string? GetTitleFromMetadata(string language, Immutable.ApplicationMetadata? applicationMetadata)
     {
         if (
-            applicationMetadata?.UnmappedProperties?.TryGetValue("title", out object? titleObj) == true
+            applicationMetadata?.UnmappedProperties?.TryGetValue("title", out System.Text.Json.JsonElement? titleObj)
+                == true
             && titleObj is System.Text.Json.JsonElement titleElement
             && titleElement.TryGetProperty(language, out var titleForLanguage)
         )

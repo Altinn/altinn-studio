@@ -3,6 +3,7 @@ using Altinn.App.Core.Features.Validation.Default;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Validation;
+using Altinn.App.Tests.Common.Mocks;
 using Altinn.Platform.Storage.Interface.Models;
 using FluentAssertions;
 using Moq;
@@ -45,13 +46,13 @@ public class DefaultTaskValidatorTests
         Data = new List<DataElement>(),
     };
 
-    private readonly Mock<IAppMetadata> _appMetadataMock = new();
+    private readonly FakeAppFiles _appMetadataMock = new();
     private readonly DefaultTaskValidator _sut;
 
     public DefaultTaskValidatorTests()
     {
-        _appMetadataMock.Setup(a => a.ApplicationMetadata).Returns(_applicationMetadata);
-        _sut = new DefaultTaskValidator(_appMetadataMock.Object);
+        _appMetadataMock.SetApplicationMetadata(_applicationMetadata);
+        _sut = new DefaultTaskValidator(_appMetadataMock);
     }
 
     [Fact]

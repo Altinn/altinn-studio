@@ -3,6 +3,7 @@ using Altinn.App.Core.Features;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Models;
+using Altinn.App.Tests.Common.Mocks;
 using Altinn.Platform.Storage.Interface.Models;
 using Moq;
 
@@ -13,13 +14,13 @@ public class DataServiceTests
     private static readonly JsonSerializerOptions _jsonSerializerOptions = new(JsonSerializerDefaults.Web);
 
     private readonly Mock<IDataClient> _mockDataClient;
-    private readonly Mock<IAppMetadata> _mockAppMetadata;
+    private readonly FakeAppFiles _mockAppMetadata;
     private readonly DataService _dataService;
 
     public DataServiceTests()
     {
         _mockDataClient = new Mock<IDataClient>();
-        _mockAppMetadata = new Mock<IAppMetadata>();
+        _mockAppMetadata = new FakeAppFiles();
         _dataService = new DataService(_mockDataClient.Object);
     }
 
@@ -51,7 +52,7 @@ public class DataServiceTests
             )
             .ReturnsAsync(referenceStream);
 
-        _mockAppMetadata.Setup(x => x.ApplicationMetadata).Returns(applicationMetadata);
+        _mockAppMetadata.SetApplicationMetadata(applicationMetadata);
 
         // Act
         (Guid dataElementId, TestModel? model) = await _dataService.GetByType<TestModel>(instance, dataType);
@@ -106,7 +107,7 @@ public class DataServiceTests
             )
             .ReturnsAsync(referenceStream);
 
-        _mockAppMetadata.Setup(x => x.ApplicationMetadata).Returns(applicationMetadata);
+        _mockAppMetadata.SetApplicationMetadata(applicationMetadata);
 
         // Act
         var model = await _dataService.GetById<TestModel>(instance, expectedDataId);

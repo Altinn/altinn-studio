@@ -28,7 +28,6 @@ namespace Altinn.App.Api.Controllers;
 [ApiExplorerSettings(IgnoreApi = true)]
 internal class CustomOpenApiController : Controller
 {
-    private readonly IAppMetadata _appMetadata;
     private readonly IAppResources _appResources;
     private readonly IAppModel _appModel;
     private readonly SchemaGenerator _schemaGenerator;
@@ -43,7 +42,6 @@ internal class CustomOpenApiController : Controller
     public CustomOpenApiController(
         IAppResources appResources,
         IAppModel appModel,
-        IAppMetadata appMetadata,
         ISerializerDataContractResolver dataContractResolver,
         IProcessReader processReader,
         IServiceProvider serviceProvider
@@ -51,7 +49,6 @@ internal class CustomOpenApiController : Controller
     {
         _appResources = appResources;
         _appModel = appModel;
-        _appMetadata = appMetadata;
         _processReader = processReader;
         _schemaGenerator = new SchemaGenerator(
             new SchemaGeneratorOptions() { SupportNonNullableReferenceTypes = true },
@@ -79,7 +76,8 @@ internal class CustomOpenApiController : Controller
     [HttpGet("/{org}/{app}/v1/customOpenapi.json")]
     public async Task<ActionResult> Index()
     {
-        var appMetadata = _appMetadata.ApplicationMetadata;
+        // The document is built from the legacy types throughout
+        var appMetadata = _appFiles.Parsed.ApplicationMetadata.ToLegacy();
         var document = new OpenApiDocument()
         {
             Info = new()

@@ -20,11 +20,13 @@ using Altinn.App.Core.Internal.WorkflowEngine.Authentication;
 using Altinn.App.Core.Internal.WorkflowEngine.Models;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Process;
+using Altinn.App.Tests.Common.Mocks;
 using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Moq;
+using Immutable = Altinn.App.Core.Models.Immutable;
 
 namespace Altinn.App.Core.Tests.Internal.WorkflowEngine;
 
@@ -94,14 +96,12 @@ public class WorkflowCallbackStateTests
         };
         var versions = new StorageVersionMetadata(InstanceVersion: 21, ProcessStateVersion: 14);
         WorkflowStateSigner stateSigner = CreateStateSigner();
-        var appMetadata = new Mock<IAppMetadata>();
-        appMetadata
-            .Setup(x => x.ApplicationMetadata)
-            .Returns(new ApplicationMetadata("ttd/test-app") { DataTypes = [] });
+        var appMetadata = new FakeAppFiles();
+        appMetadata.SetApplicationMetadata(new ApplicationMetadata("ttd/test-app") { DataTypes = [] });
         var service = new WorkflowCallbackStateService(
-            CreateUnitOfWorkInitializer(appMetadata.Object),
+            CreateUnitOfWorkInitializer(appMetadata),
             new ModelSerializationService(null!),
-            appMetadata.Object,
+            appMetadata,
             Mock.Of<IAppModel>(),
             stateSigner,
             TestWorkflowDataEncryptor.Create(),
@@ -206,15 +206,13 @@ public class WorkflowCallbackStateTests
             ),
             SigningDomain.CallbackState
         );
-        var appMetadataMock = new Mock<IAppMetadata>();
-        appMetadataMock
-            .Setup(x => x.ApplicationMetadata)
-            .Returns(new ApplicationMetadata("ttd/test-app") { DataTypes = [] });
-        var initializer = CreateUnitOfWorkInitializer(appMetadataMock.Object);
+        var appMetadataMock = new FakeAppFiles();
+        appMetadataMock.SetApplicationMetadata(new ApplicationMetadata("ttd/test-app") { DataTypes = [] });
+        var initializer = CreateUnitOfWorkInitializer(appMetadataMock);
         var service = new WorkflowCallbackStateService(
             initializer,
             new ModelSerializationService(null!),
-            appMetadataMock.Object,
+            appMetadataMock,
             Mock.Of<IAppModel>(),
             stateSigner,
             TestWorkflowDataEncryptor.Create(),
@@ -386,8 +384,8 @@ public class WorkflowCallbackStateTests
         {
             DataTypes = [formDataType, attachmentDataType],
         };
-        var appMetadataMock = new Mock<IAppMetadata>(MockBehavior.Strict);
-        appMetadataMock.Setup(x => x.ApplicationMetadata).Returns(applicationMetadata);
+        var appMetadataMock = new FakeAppFiles();
+        appMetadataMock.SetApplicationMetadata(applicationMetadata);
         var appModelMock = new Mock<IAppModel>(MockBehavior.Strict);
         appModelMock.Setup(x => x.GetModelType(typeof(CallbackForm).FullName!)).Returns(typeof(CallbackForm));
         var dataClientMock = new Mock<IDataClient>(MockBehavior.Strict);
@@ -408,15 +406,12 @@ public class WorkflowCallbackStateTests
                 (_, _, _, authenticationMethod, _, _) => capturedAuthenticationMethod = authenticationMethod
             )
             .ReturnsAsync(attachmentBytes);
-        InstanceDataUnitOfWorkInitializer initializer = CreateUnitOfWorkInitializer(
-            appMetadataMock.Object,
-            dataClientMock
-        );
+        InstanceDataUnitOfWorkInitializer initializer = CreateUnitOfWorkInitializer(appMetadataMock, dataClientMock);
         var modelSerializationService = new ModelSerializationService(appModelMock.Object);
         var service = new WorkflowCallbackStateService(
             initializer,
             modelSerializationService,
-            appMetadataMock.Object,
+            appMetadataMock,
             appModelMock.Object,
             stateSigner,
             TestWorkflowDataEncryptor.Create(),
@@ -505,7 +500,7 @@ public class WorkflowCallbackStateTests
             new StorageVersionMetadata(InstanceVersion: 3, ProcessStateVersion: 2),
             metadataClientMock.Object,
             mutationClientMock.Object,
-            new ApplicationMetadata("ttd/test-app") { DataTypes = [formDataType] },
+            TestApplicationMetadata.ToImmutable(new ApplicationMetadata("ttd/test-app") { DataTypes = [formDataType] }),
             Mock.Of<ITranslationService>(),
             new ModelSerializationService(null!),
             Mock.Of<IAppResources>(),
@@ -592,7 +587,7 @@ public class WorkflowCallbackStateTests
             new StorageVersionMetadata(InstanceVersion: 3, ProcessStateVersion: 2),
             metadataClientMock.Object,
             mutationClientMock.Object,
-            new ApplicationMetadata("ttd/test-app") { DataTypes = [formDataType] },
+            TestApplicationMetadata.ToImmutable(new ApplicationMetadata("ttd/test-app") { DataTypes = [formDataType] }),
             Mock.Of<ITranslationService>(),
             new ModelSerializationService(null!),
             Mock.Of<IAppResources>(),
@@ -779,10 +774,8 @@ public class WorkflowCallbackStateTests
             Data = [formDataElement],
         };
         WorkflowStateSigner stateSigner = CreateStateSigner();
-        var appMetadataMock = new Mock<IAppMetadata>(MockBehavior.Strict);
-        appMetadataMock
-            .Setup(x => x.ApplicationMetadata)
-            .Returns(new ApplicationMetadata("ttd/test-app") { DataTypes = [formDataType] });
+        var appMetadataMock = new FakeAppFiles();
+        appMetadataMock.SetApplicationMetadata(new ApplicationMetadata("ttd/test-app") { DataTypes = [formDataType] });
         var appModelMock = new Mock<IAppModel>(MockBehavior.Strict);
         appModelMock.Setup(x => x.GetModelType(modelType.FullName!)).Returns(modelType);
         var dataClientMock = new Mock<IDataClient>(MockBehavior.Strict);
@@ -809,9 +802,9 @@ public class WorkflowCallbackStateTests
             read.ReturnsAsync(storedBytes);
         }
         var service = new WorkflowCallbackStateService(
-            CreateUnitOfWorkInitializer(appMetadataMock.Object, dataClientMock, appModelMock.Object),
+            CreateUnitOfWorkInitializer(appMetadataMock, dataClientMock, appModelMock.Object),
             new ModelSerializationService(appModelMock.Object),
-            appMetadataMock.Object,
+            appMetadataMock,
             appModelMock.Object,
             stateSigner,
             TestWorkflowDataEncryptor.Create(encrypt),
@@ -1201,7 +1194,7 @@ public class WorkflowCallbackStateTests
             versions ?? StorageVersionMetadata.Empty,
             metadataClient.Object,
             mutationClient.Object,
-            new ApplicationMetadata("ttd/test-app") { DataTypes = [] },
+            TestApplicationMetadata.ToImmutable(new ApplicationMetadata("ttd/test-app") { DataTypes = [] }),
             Mock.Of<ITranslationService>(),
             new ModelSerializationService(null!),
             Mock.Of<IAppResources>(),
@@ -1212,7 +1205,7 @@ public class WorkflowCallbackStateTests
     }
 
     private static InstanceDataUnitOfWorkInitializer CreateUnitOfWorkInitializer(
-        IAppMetadata appMetadata,
+        IAppFiles appMetadata,
         Mock<IDataClient>? dataClient = null,
         IAppModel? appModel = null
     )

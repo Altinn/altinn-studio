@@ -16,12 +16,14 @@ using Altinn.App.Core.Internal.WorkflowEngine.Models;
 using Altinn.App.Core.Internal.WorkflowEngine.Models.AppCommand;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Calculation;
+using Altinn.App.Tests.Common.Mocks;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
+using Immutable = Altinn.App.Core.Models.Immutable;
 
 namespace Altinn.App.Core.Tests.Internal.WorkflowEngine.Commands.ProcessNext.TaskStart;
 
@@ -115,8 +117,8 @@ public class CommonTaskInitializationTests
         IAppResources? appResources = null
     )
     {
-        var appMetadataMock = new Mock<IAppMetadata>();
-        appMetadataMock.Setup(x => x.ApplicationMetadata).Returns(applicationMetadata);
+        var appMetadataMock = new FakeAppFiles();
+        appMetadataMock.SetApplicationMetadata(applicationMetadata);
 
         prefillMock ??= new Mock<IPrefill>();
         appModelMock ??= new Mock<IAppModel>();
@@ -135,7 +137,7 @@ public class CommonTaskInitializationTests
         services.AddTransient<DataModelFieldCalculator>();
         var sp = services.BuildServiceProvider();
 
-        return new CommonTaskInitialization(appMetadataMock.Object, prefillMock.Object, appModelMock.Object, sp);
+        return new CommonTaskInitialization(appMetadataMock, prefillMock.Object, appModelMock.Object, sp);
     }
 
     [Fact]
@@ -217,7 +219,7 @@ public class CommonTaskInitializationTests
             StorageVersionMetadata.Empty,
             Mock.Of<IDataClientWithStorageMetadata>(),
             Mock.Of<IInstanceMutationClient>(),
-            appMetadata,
+            TestApplicationMetadata.ToImmutable(appMetadata),
             Mock.Of<ITranslationService>(),
             new ModelSerializationService(appModelMock.Object),
             Mock.Of<IAppResources>(),
@@ -286,7 +288,7 @@ public class CommonTaskInitializationTests
             StorageVersionMetadata.Empty,
             Mock.Of<IDataClientWithStorageMetadata>(),
             Mock.Of<IInstanceMutationClient>(),
-            appMetadata,
+            TestApplicationMetadata.ToImmutable(appMetadata),
             Mock.Of<ITranslationService>(),
             new ModelSerializationService(appModelMock.Object),
             appResources.Object,

@@ -12,10 +12,12 @@ using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Storage;
 using Altinn.App.Core.Internal.Texts;
 using Altinn.App.Core.Models;
+using Altinn.App.Tests.Common;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Moq;
+using Immutable = Altinn.App.Core.Models.Immutable;
 
 namespace Altinn.App.Clients.Fiks.Tests.FiksArkiv;
 
@@ -227,7 +229,7 @@ public class FiksArkivMessageSenderTest
             useDefaultFiksArkivSettings: false
         );
 
-        fixture.AppMetadataMock.Setup(x => x.ApplicationMetadata).Returns(applicationMetadata);
+        fixture.AppMetadataMock.SetApplicationMetadata(applicationMetadata);
         fiksArkivConfigResolverMock
             .Setup(x => x.GetRecipient(It.IsAny<IInstanceDataAccessor>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(
@@ -309,7 +311,7 @@ public class FiksArkivMessageSenderTest
             initialVersions,
             fixture.DataClientWithStorageMetadataMock.Object,
             fixture.InstanceMutationClientMock.Object,
-            applicationMetadata,
+            TestApplicationMetadata.ToImmutable(applicationMetadata),
             Mock.Of<ITranslationService>(),
             new ModelSerializationService(null!),
             Mock.Of<IAppResources>(),

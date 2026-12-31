@@ -28,15 +28,15 @@ internal sealed class AltinnCdnClient : IAltinnCdnClient
 
     private readonly HybridCache _cache;
     private readonly IHttpClientFactory _httpClientFactory;
-    private readonly IAppMetadata _appMetadata;
+    private readonly IAppFiles _appFiles;
 
     private AltinnCdnOrgDetails? _lastKnownGood;
 
-    public AltinnCdnClient(HybridCache cache, IHttpClientFactory httpClientFactory, IAppMetadata appMetadata)
+    public AltinnCdnClient(HybridCache cache, IHttpClientFactory httpClientFactory, IAppFiles appFiles)
     {
         _cache = cache;
         _httpClientFactory = httpClientFactory;
-        _appMetadata = appMetadata;
+        _appFiles = appFiles;
     }
 
     public async Task<AltinnCdnOrgDetails?> GetOrgDetails(CancellationToken cancellationToken = default)
@@ -76,21 +76,21 @@ internal sealed class AltinnCdnClient : IAltinnCdnClient
             throw new JsonException("Missing 'orgs' property in Altinn CDN response");
         }
 
-        var appMetadata = _appMetadata.ApplicationMetadata;
+        var appMetadata = _appFiles.ApplicationMetadata;
 
         // Only deserialize the org we care about - other orgs with bad data won't affect us
-        if (!orgsElement.TryGetProperty(appMetadata.Org, out var orgElement))
+        if (!orgsElement.TryGetProperty(appMetadata.AppIdentifier.Org, out var orgElement))
         {
             return null;
         }
 
         var orgDetails =
             orgElement.Deserialize<AltinnCdnOrgDetails>(_jsonOptions)
-            ?? throw new JsonException($"Org '{appMetadata.Org}' deserialized to null");
+            ?? throw new JsonException($"Org '{appMetadata.AppIdentifier.Org}' deserialized to null");
 
         // Inject Digdir's organization number for TTD, because TTD does not have an organization number
         if (
-            string.Equals(appMetadata.Org, "ttd", StringComparison.OrdinalIgnoreCase)
+            string.Equals(appMetadata.AppIdentifier.Org, "ttd", StringComparison.OrdinalIgnoreCase)
             && string.IsNullOrEmpty(orgDetails.Orgnr)
             && orgsElement.TryGetProperty("digdir", out var digdirElement)
         )

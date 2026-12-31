@@ -2,6 +2,7 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Text.Json;
 using Altinn.App.Core.Features.Auth;
 using static Altinn.App.Core.Features.Auth.Authenticated;
+using Immutable = Altinn.App.Core.Models.Immutable;
 
 namespace Altinn.App.Core.Tests.Features.Auth;
 
@@ -141,7 +142,7 @@ public class SystemUserAuthorizationDetailsClaimTests
             token,
             null,
             isAuthenticated,
-            TestAuthentication.NewApplicationMetadata(),
+            TestApplicationMetadata.ToImmutable(TestAuthentication.NewApplicationMetadata()),
             getSelectedPartyCookieValues: () => throw new NotImplementedException(),
             getUserProfile: _ => throw new NotImplementedException(),
             lookupUserParty: _ => throw new NotImplementedException(),

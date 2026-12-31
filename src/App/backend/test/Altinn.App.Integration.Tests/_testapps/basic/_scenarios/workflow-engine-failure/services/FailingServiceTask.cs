@@ -50,9 +50,9 @@ public sealed class WorkflowEngineFailureEndpoints : IEndpointConfigurator
         // failed: one process write with its events, and no process status, which v8 did not know.
         app.MapPost(
             "/test/workflow-engine-failure/park-in-service-task-as-v8/{instanceOwnerPartyId:int}/{instanceGuid:guid}",
-            async (int instanceOwnerPartyId, Guid instanceGuid, IAppMetadata appMetadata, IInstanceClient instances) =>
+            async (int instanceOwnerPartyId, Guid instanceGuid, IAppFiles appFiles, IInstanceClient instances) =>
             {
-                string[] appId = appMetadata.ApplicationMetadata.Id.Split('/');
+                string[] appId = appFiles.ApplicationMetadata.Id.Split('/');
                 Instance instance = await instances.GetInstance(
                     appId[1],
                     appId[0],

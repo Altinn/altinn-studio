@@ -14,6 +14,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 - Immutable types for the application metadata in `Altinn.App.Core.Models.Immutable`, such as `ApplicationMetadata` and `DataType`, with data types and fields by id. `ToLegacy()` returns the old mutable type for code that still needs it. ([#22794](https://github.com/Altinn/altinn-studio/pull/22794))
 - `ImmutableKeyedList<TKey, TValue>` and `ImmutableOrderedDictionary<TKey, TValue>` in `Altinn.App.Core.Models.Immutable.Utils`: a list whose items are also found by a key read from each item, and a dictionary that keeps insertion order. The immutable application metadata uses them, such as for its data types by id. ([#22794](https://github.com/Altinn/altinn-studio/pull/22794))
+- `IAppFiles` gives your app's own files as the app reads them: the immutable `ApplicationMetadata`, the policy and the process definition. ([#22806](https://github.com/Altinn/altinn-studio/pull/22806))
 
 ### Changed
 
@@ -24,12 +25,19 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - Breaking: The app doesn't start if two entries in `dataTypes`, `dataFields` or `presentationFields` in `config/applicationmetadata.json` have the same `id`, or one has no `id`. ([#22795](https://github.com/Altinn/altinn-studio/pull/22795))
 - The feature flags in the application metadata are read when the app starts. Only in Development do they change when the configuration reloads; elsewhere, restart the app. ([#22795](https://github.com/Altinn/altinn-studio/pull/22795))
 - The application metadata from `IAppMetadata`, and the app's endpoint for it, has an empty list or object instead of `null` for a list the file leaves out, except `allowedContentTypes` and `rowsPerPageOptions`. ([#22795](https://github.com/Altinn/altinn-studio/pull/22795))
+- Breaking: `IAppMetadata.ApplicationMetadata` returns a new copy on every read, so changing it no longer changes what the rest of the app reads. ([#22806](https://github.com/Altinn/altinn-studio/pull/22806))
+- Breaking: The app no longer reads an `IAppMetadata` your app registers itself, so the application metadata comes only from `config/applicationmetadata.json` and the values the app adds at runtime. Move what your implementation changed into that file. ([#22806](https://github.com/Altinn/altinn-studio/pull/22806))
+- Breaking: The `UniqueSignatureAuthorizer` constructor takes `IAppFiles` instead of `IAppMetadata`. ([#22806](https://github.com/Altinn/altinn-studio/pull/22806))
 
 ### Fixed
 
 - When the app saves data as XML, it keeps what reading the XML back gives. A property left out of the XML, because it is empty, equals its `[DefaultValue]`, or `ShouldSerialize{Name}()` or `{Name}Specified` says so, keeps its initial value. Empty rows in `[XmlElement]` lists and arrays are removed, and a `DataType = "date"` value loses its time. ([#22722](https://github.com/Altinn/altinn-studio/issues/22722))
 - Saving a list or array of texts that contains characters XML cannot hold no longer fails. The characters are replaced with �, as they already were in single texts. ([#22722](https://github.com/Altinn/altinn-studio/issues/22722))
 - After going from one instance to another without reloading the page, the app shows the owner and the latest changes of the instance that is open, not of the first one. Only what the page showed was wrong, not what was saved. ([#22766](https://github.com/Altinn/altinn-studio/pull/22766))
+
+### Deprecated
+
+- `IAppMetadata` is obsolete. Use `IAppFiles` instead, and call `ToLegacy()` on its `ApplicationMetadata` where you need the mutable type. ([#22806](https://github.com/Altinn/altinn-studio/pull/22806))
 
 ## [9.0.0-preview.20] - 2026-12-22
 

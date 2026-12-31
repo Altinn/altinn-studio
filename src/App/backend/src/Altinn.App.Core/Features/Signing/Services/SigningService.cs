@@ -21,6 +21,7 @@ using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using static Altinn.App.Core.Features.Signing.Models.Signee;
+using Immutable = Altinn.App.Core.Models.Immutable;
 
 namespace Altinn.App.Core.Features.Signing.Services;
 
@@ -29,7 +30,7 @@ internal sealed class SigningService(
     IAltinnPartyClient altinnPartyClient,
     IAltinnCdnClient altinnCdnClient,
     ISigningDelegationService signingDelegationService,
-    IAppMetadata appMetadata,
+    IAppFiles appFiles,
     ISigningCallToActionService signingCallToActionService,
     IAuthorizationClient authorizationClient,
     ILogger<SigningService> logger,
@@ -53,7 +54,7 @@ internal sealed class SigningService(
     private readonly ISignDocumentManager _signDocumentManager = signDocumentManager;
     private readonly IHostEnvironment _hostEnvironment = hostEnvironment;
     private readonly IAltinnCdnClient _altinnCdnClient = altinnCdnClient;
-    private readonly IAppMetadata _appMetadata = appMetadata;
+    private readonly IAppFiles _appFiles = appFiles;
     private readonly ISigningCallToActionService _signingCallToActionService = signingCallToActionService;
     private const string ApplicationJsonContentType = "application/json";
 
@@ -297,7 +298,7 @@ internal sealed class SigningService(
         List<SigneeContext> signeeContexts
     )
     {
-        ApplicationMetadata applicationMetadata = _appMetadata.ApplicationMetadata;
+        Immutable.ApplicationMetadata applicationMetadata = _appFiles.ApplicationMetadata;
         instanceDataMutator.OverrideAuthenticationMethodForRestrictedDataTypes(
             applicationMetadata,
             [signeeStateDataTypeId],

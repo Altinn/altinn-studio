@@ -1,6 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
-using Altinn.App.Core.Models;
-using Altinn.Platform.Storage.Interface.Models;
+using Immutable = Altinn.App.Core.Models.Immutable;
 
 namespace Altinn.App.Core.Features.Signing.Extensions;
 
@@ -14,30 +13,34 @@ internal static class SigningInstanceDataAccessorExtensions
     /// </summary>
     public static void OverrideAuthenticationMethodForRestrictedDataTypes(
         this IInstanceDataAccessor accessor,
-        ApplicationMetadata appMetadata,
+        Immutable.ApplicationMetadata appMetadata,
         string?[] dataTypeIds,
         StorageAuthenticationMethod authenticationMethod
     )
     {
-        IEnumerable<DataType> restrictedDataTypes = GetDataTypes(appMetadata, dataTypeIds).Where(IsRestrictedDataType);
+        IEnumerable<Immutable.DataType> restrictedDataTypes = GetDataTypes(appMetadata, dataTypeIds)
+            .Where(IsRestrictedDataType);
 
-        foreach (DataType signatureDataType in restrictedDataTypes)
+        foreach (Immutable.DataType signatureDataType in restrictedDataTypes)
         {
-            accessor.OverrideAuthenticationMethod(signatureDataType, authenticationMethod);
+            // IInstanceDataAccessor is public and takes the Storage type
+            accessor.OverrideAuthenticationMethod(signatureDataType.ToLegacy(), authenticationMethod);
         }
     }
 
-    private static IEnumerable<DataType> GetDataTypes(
-        ApplicationMetadata appMetadata,
+    private static IEnumerable<Immutable.DataType> GetDataTypes(
+        Immutable.ApplicationMetadata appMetadata,
         IEnumerable<string?> dataTypeIds
-    ) => dataTypeIds.Select(dataTypeId => GetDataType(appMetadata, dataTypeId)).OfType<DataType>();
+    ) => dataTypeIds.Select(dataTypeId => GetDataType(appMetadata, dataTypeId)).OfType<Immutable.DataType>();
 
-    private static DataType? GetDataType(ApplicationMetadata appMetadata, string? dataTypeId) =>
+    private static Immutable.DataType? GetDataType(Immutable.ApplicationMetadata appMetadata, string? dataTypeId) =>
         dataTypeId is null
             ? null
-            : appMetadata.DataTypes.FirstOrDefault(x => x.Id.Equals(dataTypeId, StringComparison.OrdinalIgnoreCase));
+            : appMetadata.DataTypes.FirstOrDefault(x =>
+                string.Equals(x.Id, dataTypeId, StringComparison.OrdinalIgnoreCase)
+            );
 
-    private static bool IsRestrictedDataType([NotNullWhen(true)] DataType? dataType) =>
+    private static bool IsRestrictedDataType([NotNullWhen(true)] Immutable.DataType? dataType) =>
         !string.IsNullOrWhiteSpace(dataType?.ActionRequiredToRead)
         || !string.IsNullOrWhiteSpace(dataType?.ActionRequiredToWrite);
 }

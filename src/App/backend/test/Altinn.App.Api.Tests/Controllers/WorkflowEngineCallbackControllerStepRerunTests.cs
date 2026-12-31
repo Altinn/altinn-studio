@@ -364,7 +364,7 @@ public class WorkflowEngineCallbackControllerStepRerunTests : ApiTestBase
         Assert.Contains(nameof(IInstanceDataAccessor.OverrideAuthenticationMethod), run.Body, StringComparison.Ordinal);
         Assert.Empty(_engine.Entries);
         string denial = ServiceOwnerAuthorizationDiagnostics.Describe(
-            Services.GetRequiredService<IAppMetadata>().ApplicationMetadata
+            Services.GetRequiredService<IAppFiles>().ApplicationMetadata
         );
         IReadOnlyList<FakeLogRecord> records = Services.GetRequiredService<FakeLogCollector>().GetSnapshot();
         Assert.DoesNotContain(records, record => record.Message.Contains(denial, StringComparison.Ordinal));

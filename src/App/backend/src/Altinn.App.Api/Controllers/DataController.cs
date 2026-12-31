@@ -29,6 +29,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Primitives;
 using Microsoft.Net.Http.Headers;
+using Immutable = Altinn.App.Core.Models.Immutable;
 
 namespace Altinn.App.Api.Controllers;
 
@@ -45,7 +46,7 @@ internal class DataController : ControllerBase
     private readonly IInstanceClient _instanceClient;
     private readonly IInstanceClientWithStorageMetadata _instanceClientWithStorageMetadata;
     private readonly IAppModel _appModel;
-    private readonly IAppMetadata _appMetadata;
+    private readonly IAppFiles _appFiles;
     private readonly IPrefill _prefillService;
     private readonly InternalPatchService _patchService;
     private readonly ModelSerializationService _modelDeserializer;
@@ -67,7 +68,7 @@ internal class DataController : ControllerBase
         IDataClient dataClient,
         IAppModel appModel,
         IPrefill prefillService,
-        IAppMetadata appMetadata,
+        IAppFiles appFiles,
         ModelSerializationService modelDeserializer,
         IAuthenticationContext authenticationContext,
         IServiceProvider serviceProvider
@@ -79,7 +80,7 @@ internal class DataController : ControllerBase
         _instanceClientWithStorageMetadata = serviceProvider.GetRequiredService<IInstanceClientWithStorageMetadata>();
         _dataClient = dataClient;
         _appModel = appModel;
-        _appMetadata = appMetadata;
+        _appFiles = appFiles;
         _prefillService = prefillService;
         _patchService = serviceProvider.GetRequiredService<InternalPatchService>();
         _modelDeserializer = modelDeserializer;
@@ -917,8 +918,10 @@ internal class DataController : ControllerBase
 
     private async Task<DataType?> GetDataType(DataElement element)
     {
-        Application application = _appMetadata.ApplicationMetadata;
-        return application.DataTypes.Find(e => e.Id == element.DataType);
+        // The callers pass it on to code that takes the Storage type
+        return _appFiles.ApplicationMetadata.DataTypes.TryGetValue(element.DataType, out var dataType)
+            ? dataType.ToLegacy()
+            : null;
     }
 
     /// <summary>
@@ -1311,7 +1314,7 @@ internal class DataController : ControllerBase
     {
         try
         {
-            var application = _appMetadata.ApplicationMetadata;
+            var application = _appFiles.ApplicationMetadata;
             InstanceWithStorageMetadata? fetchedInstance =
                 await _instanceClientWithStorageMetadata.GetInstanceWithStorageMetadata(
                     app,
@@ -1350,8 +1353,7 @@ internal class DataController : ControllerBase
                     };
                 }
 
-                var dataType = application.DataTypes.Find(e => e.Id == dataElement.DataType);
-                if (dataType is null)
+                if (!application.DataTypes.TryGetValue(dataElement.DataType, out var immutableDataType))
                 {
                     return new ProblemDetails()
                     {
@@ -1362,7 +1364,7 @@ internal class DataController : ControllerBase
                     };
                 }
 
-                dataTypes.Add(dataType);
+                dataTypes.Add(immutableDataType.ToLegacy());
             }
 
             return (instance, dataTypes, fetchedInstance.Metadata);
@@ -1378,7 +1380,7 @@ internal class DataController : ControllerBase
             (
                 Instance instance,
                 DataType dataType,
-                ApplicationMetadata applicationMetadata,
+                Immutable.ApplicationMetadata applicationMetadata,
                 StorageVersionMetadata versions
             ),
             ProblemDetails
@@ -1406,10 +1408,8 @@ internal class DataController : ControllerBase
                 };
             }
 
-            var application = _appMetadata.ApplicationMetadata;
-            var dataType = application.DataTypes.Find(e => e.Id == dataTypeId);
-
-            if (dataType is null)
+            var application = _appFiles.ApplicationMetadata;
+            if (!application.DataTypes.TryGetValue(dataTypeId, out var immutableDataType))
             {
                 return new ProblemDetails
                 {
@@ -1419,7 +1419,7 @@ internal class DataController : ControllerBase
                 };
             }
 
-            return (instance, dataType, application, fetchedInstance.Metadata);
+            return (instance, immutableDataType.ToLegacy(), application, fetchedInstance.Metadata);
         }
         catch (PlatformHttpException e)
         {

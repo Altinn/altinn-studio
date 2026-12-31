@@ -10,6 +10,7 @@ using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Process.Elements.AltinnExtensionProperties;
 using Altinn.App.Core.Internal.Registers;
 using Altinn.App.Core.Models;
+using Altinn.App.Tests.Common.Mocks;
 using Altinn.Platform.Register.Models;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.DependencyInjection;
@@ -38,7 +39,7 @@ public sealed class SigneeContextsManagerTests : IDisposable
 
     private readonly Mock<IAltinnPartyClient> _altinnPartyClient = new(MockBehavior.Strict);
     private readonly Mock<ISigneeProvider> _signeeProvider = new(MockBehavior.Strict);
-    private readonly Mock<IAppMetadata> _appMetadata = new();
+    private readonly FakeAppFiles _appMetadata = new();
     private readonly Mock<ILogger<SigneeContextsManager>> _logger = new();
     private readonly AppImplementationFactory _appImplementationFactory;
 
@@ -53,24 +54,19 @@ public sealed class SigneeContextsManagerTests : IDisposable
         services.AddSingleton(_signeeProvider.Object);
         _serviceProvider = services.BuildServiceProvider();
 
-        _appMetadata
-            .Setup(x => x.ApplicationMetadata)
-            .Returns(
-                new ApplicationMetadata("ttd/app")
-                {
-                    DataTypes =
-                    [
-                        new DataType { Id = SigneeStatesDataTypeId, ActionRequiredToRead = "restricted-read" },
-                    ],
-                }
-            );
+        _appMetadata.SetApplicationMetadata(
+            new ApplicationMetadata("ttd/app")
+            {
+                DataTypes = [new DataType { Id = SigneeStatesDataTypeId, ActionRequiredToRead = "restricted-read" }],
+            }
+        );
 
         _appImplementationFactory = _serviceProvider.GetRequiredService<AppImplementationFactory>();
 
         _signeeContextsManager = new SigneeContextsManager(
             _altinnPartyClient.Object,
             _appImplementationFactory,
-            _appMetadata.Object,
+            _appMetadata,
             _logger.Object
         );
 
@@ -230,7 +226,7 @@ public sealed class SigneeContextsManagerTests : IDisposable
         var manager = new SigneeContextsManager(
             _altinnPartyClient.Object,
             _appImplementationFactory,
-            _appMetadata.Object,
+            _appMetadata,
             logger
         );
         var instance = new Instance

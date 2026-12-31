@@ -12,6 +12,7 @@ using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Expressions;
 using Altinn.App.Core.Models.Validation;
 using Altinn.App.Core.Tests.LayoutExpressions.TestUtilities;
+using Altinn.App.Tests.Common.Mocks;
 using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Platform.Storage.Interface.Models;
 using FluentAssertions;
@@ -27,7 +28,7 @@ public class ValidationServiceOldTests
     private readonly Mock<ILogger<ValidationService>> _loggerMock = new();
     private readonly Mock<IDataClient> _dataClientMock = new(MockBehavior.Strict);
     private readonly Mock<IAppModel> _appModelMock = new(MockBehavior.Strict);
-    private readonly Mock<IAppMetadata> _appMetadataMock = new(MockBehavior.Strict);
+    private readonly FakeAppFiles _appMetadataMock = new();
     private readonly Mock<ITranslationService> _translationServiceMock = new(MockBehavior.Loose);
     private readonly Mock<IDataElementAccessChecker> _dataElementAccessCheckerMock = new(MockBehavior.Strict);
     private readonly Mock<IHostEnvironment> _hostEnvironmentMock = new(MockBehavior.Strict);
@@ -59,7 +60,7 @@ public class ValidationServiceOldTests
         _serviceCollection.AddSingleton(_dataClientMock.Object);
         _serviceCollection.AddSingleton<IValidationService, ValidationService>();
         _serviceCollection.AddSingleton(_appModelMock.Object);
-        _serviceCollection.AddSingleton(_appMetadataMock.Object);
+        _serviceCollection.AddSingleton<IAppFiles>(_appMetadataMock);
         _serviceCollection.AddSingleton(_translationServiceMock.Object);
         _serviceCollection.AddSingleton<IDataElementValidator, DefaultDataElementValidator>();
         _serviceCollection.AddSingleton<ITaskValidator, DefaultTaskValidator>();
@@ -72,7 +73,7 @@ public class ValidationServiceOldTests
         _serviceCollection.AddSingleton(
             Microsoft.Extensions.Options.Options.Create(TestRuntimeConfiguration.AppSettings())
         );
-        _appMetadataMock.Setup(am => am.ApplicationMetadata).Returns(_applicationMetadata);
+        _appMetadataMock.SetApplicationMetadata(_applicationMetadata);
     }
 
     [Fact]
@@ -268,7 +269,7 @@ public class ValidationServiceOldTests
             MaxCount = 0,
         };
         var appMetadata = new ApplicationMetadata("ttd/test-app") { DataTypes = [dataType] };
-        _appMetadataMock.Setup(a => a.ApplicationMetadata).Returns(appMetadata);
+        _appMetadataMock.SetApplicationMetadata(appMetadata);
 
         await using var serviceProvider = _serviceCollection.BuildStrictServiceProvider();
         IValidationService validationService = serviceProvider.GetRequiredService<IValidationService>();
@@ -316,7 +317,7 @@ public class ValidationServiceOldTests
             MaxCount = 1,
         };
         var appMetadata = new ApplicationMetadata("ttd/test-app") { DataTypes = [dataType] };
-        _appMetadataMock.Setup(a => a.ApplicationMetadata).Returns(appMetadata);
+        _appMetadataMock.SetApplicationMetadata(appMetadata);
 
         await using var serviceProvider = _serviceCollection.BuildStrictServiceProvider();
         IValidationService validationService = serviceProvider.GetRequiredService<IValidationService>();
