@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Notifications;
@@ -15,6 +14,7 @@ using Altinn.Platform.Profile.Models;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.Logging;
 using Moq;
+using Immutable = Altinn.App.Core.Models.Immutable;
 
 namespace Altinn.App.Core.Tests.Features.Notifications;
 
@@ -240,33 +240,17 @@ public class NotificationServiceTests
     [Fact]
     public void GetTitleFromMetadata_NullMetadata_ReturnsNull()
     {
-        var result = NotificationService.GetTitleFromMetadata(LanguageConst.Nb, null);
+        var result = NotificationService.GetTitleFromMetadata(LanguageConst.En, null);
 
         Assert.Null(result);
     }
 
     [Fact]
-    public void GetTitleFromMetadata_NullUnmappedProperties_ReturnsNull()
+    public void GetTitleFromMetadata_NoTitle_ReturnsNull()
     {
-        var metadata = new ApplicationMetadata("ttd/app") { UnmappedProperties = null };
+        var metadata = Immutable.ApplicationMetadata.From(new ApplicationMetadata("ttd/app"));
 
-        var result = NotificationService.GetTitleFromMetadata(LanguageConst.Nb, metadata);
-
-        Assert.Null(result);
-    }
-
-    [Fact]
-    public void GetTitleFromMetadata_NoTitleKey_ReturnsNull()
-    {
-        var metadata = new ApplicationMetadata("ttd/app")
-        {
-            UnmappedProperties = new Dictionary<string, object>
-            {
-                ["someOtherKey"] = JsonSerializer.SerializeToElement("value"),
-            },
-        };
-
-        var result = NotificationService.GetTitleFromMetadata(LanguageConst.Nb, metadata);
+        var result = NotificationService.GetTitleFromMetadata(LanguageConst.En, metadata);
 
         Assert.Null(result);
     }
@@ -277,21 +261,7 @@ public class NotificationServiceTests
     [InlineData(LanguageConst.En, "English title")]
     public void GetTitleFromMetadata_MatchingLanguage_ReturnsTitle(string language, string expectedTitle)
     {
-        var titleJson = JsonSerializer.SerializeToElement(
-            new Dictionary<string, string>
-            {
-                [LanguageConst.Nb] = "Bokmål tittel",
-                [LanguageConst.Nn] = "Nynorsk tittel",
-                [LanguageConst.En] = "English title",
-            }
-        );
-
-        var metadata = new ApplicationMetadata("ttd/app")
-        {
-            UnmappedProperties = new Dictionary<string, object> { ["title"] = titleJson },
-        };
-
-        var result = NotificationService.GetTitleFromMetadata(language, metadata);
+        var result = NotificationService.GetTitleFromMetadata(language, MetadataWithTitles());
 
         Assert.Equal(expectedTitle, result);
     }
@@ -299,19 +269,64 @@ public class NotificationServiceTests
     [Fact]
     public void GetTitleFromMetadata_LanguageNotInTitle_ReturnsNull()
     {
-        var titleJson = JsonSerializer.SerializeToElement(
-            new Dictionary<string, string> { [LanguageConst.Nb] = "Bokmål tittel" }
+        var metadata = Immutable.ApplicationMetadata.From(
+            new ApplicationMetadata("ttd/app") { Title = new() { [LanguageConst.Nb] = "Bokmål tittel" } }
         );
-
-        var metadata = new ApplicationMetadata("ttd/app")
-        {
-            UnmappedProperties = new Dictionary<string, object> { ["title"] = titleJson },
-        };
 
         var result = NotificationService.GetTitleFromMetadata(LanguageConst.En, metadata);
 
         Assert.Null(result);
     }
+
+    [Fact]
+    public void CreateNotificationOrderRequest_AppNameToken_IsTheTitleInTheLanguage()
+    {
+        var instance = CreateTestInstance(appId: "ttd/my-app", orgNumber: "123456789");
+        var notification = new InstantiationNotification
+        {
+            NotificationChannel = NotificationChannel.Email,
+            CustomEmail = new CustomEmail
+            {
+                Subject = new CustomText
+                {
+                    Nb = "$appName$",
+                    Nn = "$appName$",
+                    En = "$appName$",
+                },
+                Body = new CustomText
+                {
+                    Nb = "Body",
+                    Nn = "Body",
+                    En = "Body",
+                },
+            },
+        };
+
+        var result = NotificationService.CreateNotificationOrderRequest(
+            language: LanguageConst.En,
+            instance: instance,
+            applicationMetadata: MetadataWithTitles(),
+            instanceOwnerName: null,
+            serviceOwnerName: null,
+            instantiationNotification: notification,
+            conditionEndpoint: new Uri("https://ttd.apps.tt02.altinn.no/callback")
+        );
+
+        Assert.Equal("English title", result.Recipient.RecipientOrganization?.EmailSettings?.Subject);
+    }
+
+    private static Immutable.ApplicationMetadata MetadataWithTitles() =>
+        Immutable.ApplicationMetadata.From(
+            new ApplicationMetadata("ttd/app")
+            {
+                Title = new()
+                {
+                    [LanguageConst.Nb] = "Bokmål tittel",
+                    [LanguageConst.Nn] = "Nynorsk tittel",
+                    [LanguageConst.En] = "English title",
+                },
+            }
+        );
 
     #endregion
 

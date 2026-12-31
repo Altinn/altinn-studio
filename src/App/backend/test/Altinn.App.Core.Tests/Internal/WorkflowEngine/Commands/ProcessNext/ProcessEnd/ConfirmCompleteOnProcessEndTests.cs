@@ -14,6 +14,7 @@ using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.Options;
 using Moq;
+using Immutable = Altinn.App.Core.Models.Immutable;
 
 namespace Altinn.App.Core.Tests.Internal.WorkflowEngine.Commands.ProcessNext.ProcessEnd;
 
@@ -46,7 +47,7 @@ public class ConfirmCompleteOnProcessEndTests
             new StorageVersionMetadata(InstanceVersion: 12, ProcessStateVersion: 8),
             dataClient.Object,
             mutationClient,
-            new ApplicationMetadata(instance.AppId) { DataTypes = [] },
+            Immutable.ApplicationMetadata.From(new ApplicationMetadata(instance.AppId) { DataTypes = [] }),
             Mock.Of<ITranslationService>(),
             new ModelSerializationService(null!),
             Mock.Of<IAppResources>(),

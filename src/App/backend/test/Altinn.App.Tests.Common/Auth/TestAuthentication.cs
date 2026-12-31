@@ -12,6 +12,7 @@ using Altinn.Platform.Register.Models;
 using Altinn.Platform.Storage.Interface.Models;
 using Xunit.Abstractions;
 using static Altinn.App.Core.Features.Auth.Authenticated;
+using Immutable = Altinn.App.Core.Models.Immutable;
 
 namespace Altinn.App.Tests.Common.Auth;
 
@@ -148,7 +149,7 @@ public static class TestAuthentication
             "",
             null,
             false,
-            applicationMetadata ?? NewApplicationMetadata(),
+            Immutable.ApplicationMetadata.From(applicationMetadata ?? NewApplicationMetadata()),
             () => [],
             _ => Task.FromResult<UserProfile?>(null),
             _ => Task.FromResult<Party?>(null),
@@ -215,7 +216,7 @@ public static class TestAuthentication
             token,
             null,
             true,
-            applicationMetadata ?? NewApplicationMetadata(),
+            Immutable.ApplicationMetadata.From(applicationMetadata ?? NewApplicationMetadata()),
             getSelectedPartyCookieValues: () => [$"{userPartyId}"],
             getUserProfile: uid =>
             {
@@ -299,7 +300,7 @@ public static class TestAuthentication
             token,
             null,
             true,
-            applicationMetadata ?? NewApplicationMetadata(),
+            Immutable.ApplicationMetadata.From(applicationMetadata ?? NewApplicationMetadata()),
             getSelectedPartyCookieValues: () => [$"{partyId}"],
             getUserProfile: uid =>
             {
@@ -389,7 +390,7 @@ public static class TestAuthentication
             token,
             null,
             true,
-            applicationMetadata ?? NewApplicationMetadata(),
+            Immutable.ApplicationMetadata.From(applicationMetadata ?? NewApplicationMetadata()),
             getSelectedPartyCookieValues: () => throw new NotImplementedException(),
             getUserProfile: _ => throw new NotImplementedException(),
             lookupUserParty: _ => throw new NotImplementedException(),
@@ -472,7 +473,7 @@ public static class TestAuthentication
             token,
             null,
             true,
-            applicationMetadata ?? NewApplicationMetadata(org: org),
+            Immutable.ApplicationMetadata.From(applicationMetadata ?? NewApplicationMetadata(org: org)),
             getSelectedPartyCookieValues: () => throw new NotImplementedException(),
             getUserProfile: _ => throw new NotImplementedException(),
             lookupUserParty: _ => throw new NotImplementedException(),
@@ -581,7 +582,7 @@ public static class TestAuthentication
             token,
             null,
             true,
-            applicationMetadata ?? NewApplicationMetadata(),
+            Immutable.ApplicationMetadata.From(applicationMetadata ?? NewApplicationMetadata()),
             getSelectedPartyCookieValues: () => throw new NotImplementedException(),
             getUserProfile: _ => throw new NotImplementedException(),
             lookupUserParty: _ => throw new NotImplementedException(),
@@ -621,7 +622,7 @@ public static class TestAuthentication
                     Language = "nb",
                 },
             getUserProfile ?? (_ => Task.FromResult<UserProfile?>(null)),
-            applicationMetadata
+            Immutable.ApplicationMetadata.From(applicationMetadata)
         );
         return Assert.IsType<Authenticated.App>(auth);
     }

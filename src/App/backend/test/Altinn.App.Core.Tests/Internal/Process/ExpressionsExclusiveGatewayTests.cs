@@ -16,6 +16,7 @@ using Altinn.App.Tests.Common.Mocks;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.Options;
 using Moq;
+using Immutable = Altinn.App.Core.Models.Immutable;
 
 namespace Altinn.App.Core.Tests.Internal.Process;
 
@@ -320,7 +321,7 @@ public class ExpressionsExclusiveGatewayTests
             storageVersionMetadata: StorageVersionMetadata.Empty,
             dataClient: _dataClient.Object,
             mutationClient: _mutationClient.Object,
-            appMetadata: appMetadata,
+            appMetadata: Immutable.ApplicationMetadata.From(appMetadata),
             translationService: null!,
             modelSerializationService: modelSerializationService,
             appResources: null!,

@@ -16,6 +16,7 @@ using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Moq;
+using Immutable = Altinn.App.Core.Models.Immutable;
 
 namespace Altinn.App.Clients.Fiks.Tests.FiksArkiv;
 
@@ -309,7 +310,7 @@ public class FiksArkivMessageSenderTest
             initialVersions,
             fixture.DataClientWithStorageMetadataMock.Object,
             fixture.InstanceMutationClientMock.Object,
-            applicationMetadata,
+            Immutable.ApplicationMetadata.From(applicationMetadata),
             Mock.Of<ITranslationService>(),
             new ModelSerializationService(null!),
             Mock.Of<IAppResources>(),

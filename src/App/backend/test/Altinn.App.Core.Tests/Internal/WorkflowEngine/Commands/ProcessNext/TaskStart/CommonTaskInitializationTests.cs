@@ -23,6 +23,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
+using Immutable = Altinn.App.Core.Models.Immutable;
 
 namespace Altinn.App.Core.Tests.Internal.WorkflowEngine.Commands.ProcessNext.TaskStart;
 
@@ -218,7 +219,7 @@ public class CommonTaskInitializationTests
             StorageVersionMetadata.Empty,
             Mock.Of<IDataClientWithStorageMetadata>(),
             Mock.Of<IInstanceMutationClient>(),
-            appMetadata,
+            Immutable.ApplicationMetadata.From(appMetadata),
             Mock.Of<ITranslationService>(),
             new ModelSerializationService(appModelMock.Object),
             Mock.Of<IAppResources>(),
@@ -287,7 +288,7 @@ public class CommonTaskInitializationTests
             StorageVersionMetadata.Empty,
             Mock.Of<IDataClientWithStorageMetadata>(),
             Mock.Of<IInstanceMutationClient>(),
-            appMetadata,
+            Immutable.ApplicationMetadata.From(appMetadata),
             Mock.Of<ITranslationService>(),
             new ModelSerializationService(appModelMock.Object),
             appResources.Object,

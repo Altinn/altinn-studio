@@ -26,6 +26,7 @@ using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Moq;
+using Immutable = Altinn.App.Core.Models.Immutable;
 
 namespace Altinn.App.Core.Tests.Internal.WorkflowEngine;
 
@@ -499,7 +500,7 @@ public class WorkflowCallbackStateTests
             new StorageVersionMetadata(InstanceVersion: 3, ProcessStateVersion: 2),
             metadataClientMock.Object,
             mutationClientMock.Object,
-            new ApplicationMetadata("ttd/test-app") { DataTypes = [formDataType] },
+            Immutable.ApplicationMetadata.From(new ApplicationMetadata("ttd/test-app") { DataTypes = [formDataType] }),
             Mock.Of<ITranslationService>(),
             new ModelSerializationService(null!),
             Mock.Of<IAppResources>(),
@@ -586,7 +587,7 @@ public class WorkflowCallbackStateTests
             new StorageVersionMetadata(InstanceVersion: 3, ProcessStateVersion: 2),
             metadataClientMock.Object,
             mutationClientMock.Object,
-            new ApplicationMetadata("ttd/test-app") { DataTypes = [formDataType] },
+            Immutable.ApplicationMetadata.From(new ApplicationMetadata("ttd/test-app") { DataTypes = [formDataType] }),
             Mock.Of<ITranslationService>(),
             new ModelSerializationService(null!),
             Mock.Of<IAppResources>(),
@@ -1193,7 +1194,7 @@ public class WorkflowCallbackStateTests
             versions ?? StorageVersionMetadata.Empty,
             metadataClient.Object,
             mutationClient.Object,
-            new ApplicationMetadata("ttd/test-app") { DataTypes = [] },
+            Immutable.ApplicationMetadata.From(new ApplicationMetadata("ttd/test-app") { DataTypes = [] }),
             Mock.Of<ITranslationService>(),
             new ModelSerializationService(null!),
             Mock.Of<IAppResources>(),

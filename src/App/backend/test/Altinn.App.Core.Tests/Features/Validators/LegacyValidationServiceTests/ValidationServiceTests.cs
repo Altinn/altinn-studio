@@ -19,6 +19,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Moq;
+using Immutable = Altinn.App.Core.Models.Immutable;
 
 namespace Altinn.App.Core.Tests.Features.Validators.LegacyValidationServiceTests;
 
@@ -151,7 +152,7 @@ public sealed class ValidationServiceTests : IDisposable
             StorageVersionMetadata.Empty,
             _dataClientWithStorageMetadataMock.Object,
             _mutationClientMock.Object,
-            _defaultAppMetadata,
+            Immutable.ApplicationMetadata.From(_defaultAppMetadata),
             _translationServiceMock.Object,
             _modelSerialization,
             null!,
@@ -241,7 +242,15 @@ public sealed class ValidationServiceTests : IDisposable
     )
     {
         dataElementValidatorMock
-            .Setup(v => v.ValidateDataElement(_defaultInstance, _defaultDataElement, _defaultDataType, DefaultLanguage))
+            // The unit of work passes its own copy of the data type
+            .Setup(v =>
+                v.ValidateDataElement(
+                    _defaultInstance,
+                    _defaultDataElement,
+                    It.Is<DataType>(d => d.Id == _defaultDataType.Id),
+                    DefaultLanguage
+                )
+            )
             .ReturnsAsync(validationIssues)
             .Verifiable(times ?? Times.Once());
     }
@@ -440,7 +449,7 @@ public sealed class ValidationServiceTests : IDisposable
             StorageVersionMetadata.Empty,
             _dataClientWithStorageMetadataMock.Object,
             _mutationClientMock.Object,
-            _defaultAppMetadata,
+            Immutable.ApplicationMetadata.From(_defaultAppMetadata),
             _translationServiceMock.Object,
             _modelSerialization,
             null!,
@@ -524,7 +533,7 @@ public sealed class ValidationServiceTests : IDisposable
             StorageVersionMetadata.Empty,
             _dataClientWithStorageMetadataMock.Object,
             _mutationClientMock.Object,
-            _defaultAppMetadata,
+            Immutable.ApplicationMetadata.From(_defaultAppMetadata),
             _translationServiceMock.Object,
             _modelSerialization,
             null!,

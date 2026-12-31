@@ -2,6 +2,7 @@ using System.Reflection;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Data;
 using Altinn.Platform.Storage.Interface.Models;
+using Immutable = Altinn.App.Core.Models.Immutable;
 
 namespace Altinn.App.Core.Helpers;
 
@@ -80,6 +81,47 @@ public static class DataHelper
             metadataPropertyName
         );
         return CompareDictionaries(currentDataValues, dataFieldValues);
+    }
+
+    /// <summary>
+    /// Identifies updated data values by reading the paths of the immutable data fields, which have unique ids,
+    /// through IFormDataWrapper.
+    /// </summary>
+    internal static Dictionary<string, string?> GetUpdatedDataValues(
+        Immutable.ImmutableOrderedDictionary<string, Immutable.DataField> dataFields,
+        Dictionary<string, string?> currentDataValues,
+        string dataType,
+        IFormDataWrapper updatedData
+    )
+    {
+        var dataFieldValues = new Dictionary<string, string?>();
+        foreach (var (id, field) in dataFields)
+        {
+            if (dataType == field.DataTypeId)
+            {
+                dataFieldValues.Add(id, updatedData.Get(field.Path)?.ToString());
+            }
+        }
+
+        return CompareDictionaries(currentDataValues, dataFieldValues);
+    }
+
+    /// <summary>
+    /// Identifies updated data values by reading the paths of the immutable data fields from a data object.
+    /// </summary>
+    internal static Dictionary<string, string?> GetUpdatedDataValues(
+        Immutable.ImmutableOrderedDictionary<string, Immutable.DataField> dataFields,
+        Dictionary<string, string?> currentDataValues,
+        string dataType,
+        object updatedData
+    )
+    {
+        IFormDataWrapper wrapper = FormDataWrapperFactory.Create(
+            updatedData,
+            new DataType { Id = dataType },
+            dataElement: null
+        );
+        return GetUpdatedDataValues(dataFields, currentDataValues, dataType, wrapper);
     }
 
     /// <summary>

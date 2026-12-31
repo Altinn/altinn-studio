@@ -1,4 +1,4 @@
-using Altinn.Platform.Storage.Interface.Models;
+using Altinn.App.Core.Models.Immutable;
 
 namespace Altinn.App.Api.Helpers.RequestHandling;
 
@@ -7,19 +7,19 @@ namespace Altinn.App.Api.Helpers.RequestHandling;
 /// </summary>
 internal class RequestPartValidator
 {
-    private readonly Application _appInfo;
+    private readonly ApplicationMetadata _appInfo;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="RequestPartValidator"/> class with the given application info.
     /// </summary>
     /// <param name="appInfo">The application metadata to use when validating a <see cref="RequestPart"/>.</param>
-    public RequestPartValidator(Application appInfo)
+    public RequestPartValidator(ApplicationMetadata appInfo)
     {
         _appInfo = appInfo;
     }
 
     /// <summary>
-    /// Operation that can validate a <see cref="RequestPart"/> using the internal <see cref="Application"/>.
+    /// Operation that can validate a <see cref="RequestPart"/> using the internal <see cref="ApplicationMetadata"/>.
     /// </summary>
     /// <param name="part">The request part to be validated.</param>
     /// <returns>null if no errors where found. Otherwise an error message.</returns>
@@ -36,7 +36,7 @@ internal class RequestPartValidator
         }
         else
         {
-            DataType? dataType = _appInfo.DataTypes.Find(e => e.Id == part.Name);
+            DataType? dataType = part.Name is null ? null : _appInfo.DataTypes.GetValueOrDefault(part.Name);
             if (dataType == null)
             {
                 return $"Multipart section named, '{part.Name}' does not correspond to an element type in application metadata";
@@ -52,9 +52,8 @@ internal class RequestPartValidator
 
                 // restrict content type if allowedContentTypes is specified
                 if (
-                    dataType.AllowedContentTypes != null
-                    && dataType.AllowedContentTypes.Count > 0
-                    && !dataType.AllowedContentTypes.Contains(contentTypeWithoutEncoding)
+                    dataType.AllowedContentTypes is { Length: > 0 } allowedContentTypes
+                    && !allowedContentTypes.Contains(contentTypeWithoutEncoding)
                 )
                 {
                     return $"The multipart section named {part.Name} has a Content-Type '{part.ContentType}' which is invalid for element type '{dataType.Id}'";
@@ -76,7 +75,7 @@ internal class RequestPartValidator
     }
 
     /// <summary>
-    /// Operation that can validate a list of <see cref="RequestPart"/> elements using the internal <see cref="Application"/>.
+    /// Operation that can validate a list of <see cref="RequestPart"/> elements using the internal <see cref="ApplicationMetadata"/>.
     /// </summary>
     /// <param name="parts">The list of request parts to be validated.</param>
     /// <returns>null if no errors where found. Otherwise an error message.</returns>
@@ -91,14 +90,14 @@ internal class RequestPartValidator
             }
         }
 
-        foreach (DataType dataType in _appInfo.DataTypes)
+        foreach (var (dataTypeId, dataType) in _appInfo.DataTypes)
         {
             if (dataType.MaxCount > 0)
             {
-                int partCount = parts.Count(p => p.Name == dataType.Id);
+                int partCount = parts.Count(p => p.Name == dataTypeId);
                 if (dataType.MaxCount < partCount)
                 {
-                    return $"The list of parts contains more elements of type '{dataType.Id}' than the element type allows.";
+                    return $"The list of parts contains more elements of type '{dataTypeId}' than the element type allows.";
                 }
             }
         }

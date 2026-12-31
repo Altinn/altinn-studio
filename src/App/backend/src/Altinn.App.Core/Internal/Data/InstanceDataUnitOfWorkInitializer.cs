@@ -88,8 +88,7 @@ internal class InstanceDataUnitOfWorkInitializer
         bool isWorkflowCallback
     )
     {
-        // InstanceDataUnitOfWork still takes the legacy type
-        var applicationMetadata = _appFiles.ApplicationMetadata.ToLegacy();
+        var applicationMetadata = _appFiles.ApplicationMetadata;
         var uow = new InstanceDataUnitOfWork(
             instance,
             versions,

@@ -22,6 +22,7 @@ using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Moq;
+using Immutable = Altinn.App.Core.Models.Immutable;
 using NewtonsoftJson = Newtonsoft.Json.JsonConvert;
 using RequestResponse = Altinn.App.Tests.Common.Mocks.StorageClientInterceptor.RequestResponse;
 
@@ -394,7 +395,7 @@ public sealed class InstanceDataUnitOfWorkTests
             StorageVersionMetadata.Empty,
             metadataClient.Object,
             mutationClient.Object,
-            appMetadata,
+            Immutable.ApplicationMetadata.From(appMetadata),
             Mock.Of<ITranslationService>(),
             new ModelSerializationService(null!),
             Mock.Of<IAppResources>(),
@@ -1042,7 +1043,7 @@ public sealed class InstanceDataUnitOfWorkTests
             StorageVersionMetadata.Empty,
             dataClientMock.Object,
             mutationClientMock.Object,
-            appMetadata,
+            Immutable.ApplicationMetadata.From(appMetadata),
             Mock.Of<ITranslationService>(),
             new ModelSerializationService(null!),
             Mock.Of<IAppResources>(),
@@ -2537,7 +2538,7 @@ public sealed class InstanceDataUnitOfWorkTests
             versions,
             dataClientMock.Object,
             mutationClientMock.Object,
-            appMetadata,
+            Immutable.ApplicationMetadata.From(appMetadata),
             Mock.Of<ITranslationService>(),
             new ModelSerializationService(null!),
             Mock.Of<IAppResources>(),
@@ -2650,7 +2651,7 @@ public sealed class InstanceDataUnitOfWorkTests
             new StorageVersionMetadata(InstanceVersion: 12, ProcessStateVersion: 8),
             dataClientMock.Object,
             mutationClientMock.Object,
-            appMetadata,
+            Immutable.ApplicationMetadata.From(appMetadata),
             Mock.Of<ITranslationService>(),
             new ModelSerializationService(null!),
             Mock.Of<IAppResources>(),
@@ -2747,7 +2748,7 @@ public sealed class InstanceDataUnitOfWorkTests
             versions,
             dataClientMock.Object,
             mutationClientMock.Object,
-            appMetadata,
+            Immutable.ApplicationMetadata.From(appMetadata),
             Mock.Of<ITranslationService>(),
             new ModelSerializationService(null!),
             Mock.Of<IAppResources>(),
@@ -2869,7 +2870,7 @@ public sealed class InstanceDataUnitOfWorkTests
             versions,
             dataClientMock.Object,
             mutationClientMock.Object,
-            appMetadata,
+            Immutable.ApplicationMetadata.From(appMetadata),
             Mock.Of<ITranslationService>(),
             new ModelSerializationService(null!),
             Mock.Of<IAppResources>(),
@@ -3764,7 +3765,7 @@ public sealed class InstanceDataUnitOfWorkTests
             versions,
             dataClientMock.Object,
             mutationClientMock.Object,
-            appMetadata,
+            Immutable.ApplicationMetadata.From(appMetadata),
             Mock.Of<ITranslationService>(),
             new ModelSerializationService(null!),
             Mock.Of<IAppResources>(),
@@ -4068,7 +4069,7 @@ public sealed class InstanceDataUnitOfWorkTests
             storageVersionMetadata ?? StorageVersionMetadata.Empty,
             dataClient,
             mutationClient,
-            appMetadata,
+            Immutable.ApplicationMetadata.From(appMetadata),
             Mock.Of<ITranslationService>(),
             new ModelSerializationService(null!),
             Mock.Of<IAppResources>(),
@@ -4174,7 +4175,7 @@ public sealed class InstanceDataUnitOfWorkTests
             StorageVersionMetadata.Empty,
             dataClientMock.Object,
             mutationClientMock.Object,
-            appMetadata,
+            Immutable.ApplicationMetadata.From(appMetadata),
             Mock.Of<ITranslationService>(),
             new ModelSerializationService(null!),
             Mock.Of<IAppResources>(),

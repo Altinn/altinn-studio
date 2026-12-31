@@ -13,6 +13,7 @@ using Altinn.Platform.Register.Models;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Immutable = Altinn.App.Core.Models.Immutable;
 
 namespace Altinn.App.Core.Features.Notifications;
 
@@ -59,8 +60,7 @@ internal sealed class NotificationService : INotificationService
         InstanceOwner instanceOwner = instance.InstanceOwner;
         string language = await DetermineLanguage(instanceOwner, instantiationNotification.Language, cancellationToken);
         AltinnCdnOrgName? serviceOwnerName = await _cdnClient.GetOrgNameByAppId(instance.AppId, cancellationToken);
-        // The title is read from the legacy type's unmapped properties
-        ApplicationMetadata appMetadata = _appFiles.ApplicationMetadata.ToLegacy();
+        Immutable.ApplicationMetadata appMetadata = _appFiles.ApplicationMetadata;
         string baseUrl = _generalSettings.FormattedExternalAppBaseUrl(new AppIdentifier(instance.AppId));
         Uri callBackUri = CallbackUrlWithAuth(instance, baseUrl);
 
@@ -89,7 +89,7 @@ internal sealed class NotificationService : INotificationService
     internal static NotificationOrderRequest CreateNotificationOrderRequest(
         string language,
         Instance instance,
-        ApplicationMetadata? applicationMetadata,
+        Immutable.ApplicationMetadata? applicationMetadata,
         string? instanceOwnerName,
         AltinnCdnOrgName? serviceOwnerName,
         InstantiationNotification instantiationNotification,
@@ -402,18 +402,11 @@ internal sealed class NotificationService : INotificationService
         };
     }
 
-    internal static string? GetTitleFromMetadata(string language, ApplicationMetadata? applicationMetadata)
-    {
-        if (
-            applicationMetadata?.UnmappedProperties?.TryGetValue("title", out object? titleObj) == true
-            && titleObj is System.Text.Json.JsonElement titleElement
-            && titleElement.TryGetProperty(language, out var titleForLanguage)
-        )
-        {
-            return titleForLanguage.GetString();
-        }
-        return null;
-    }
+    /// <summary>
+    /// The title of the app in the language, or null when it has none in that language.
+    /// </summary>
+    internal static string? GetTitleFromMetadata(string language, Immutable.ApplicationMetadata? applicationMetadata) =>
+        applicationMetadata?.Title.GetValueOrDefault(language);
 
     internal async Task<string> DetermineLanguage(
         InstanceOwner instanceOwner,

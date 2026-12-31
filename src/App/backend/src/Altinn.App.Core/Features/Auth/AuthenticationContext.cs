@@ -11,6 +11,7 @@ using Altinn.Platform.Register.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Options;
 using Microsoft.Net.Http.Headers;
+using Immutable = Altinn.App.Core.Models.Immutable;
 
 namespace Altinn.App.Core.Features.Auth;
 
@@ -82,8 +83,7 @@ internal sealed class AuthenticationContext : IAuthenticationContext
                         parsedToken.Payload.TryGetValue("actual_iss", out var actualIss) && actualIss is "localtest";
                 }
 
-                // Authenticated still reads the party types from the legacy type
-                ApplicationMetadata appMetadata = _appFiles.ApplicationMetadata.ToLegacy();
+                Immutable.ApplicationMetadata appMetadata = _appFiles.ApplicationMetadata;
 
                 // Workflow-engine callbacks authenticate via their own scheme. Their principal carries no Altinn
                 // user/org claims, only the actor the callback acts for, so it maps to a dedicated Authenticated.App

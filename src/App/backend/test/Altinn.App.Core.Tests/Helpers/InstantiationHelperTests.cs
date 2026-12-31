@@ -6,6 +6,7 @@ using Altinn.Platform.Register.Enums;
 using Altinn.Platform.Register.Models;
 using Altinn.Platform.Storage.Interface.Models;
 using Moq;
+using Immutable = Altinn.App.Core.Models.Immutable;
 
 namespace Altinn.App.Core.Tests.Helpers;
 
@@ -282,7 +283,7 @@ public class InstantiationHelperTests
             tokenStr: token,
             parsedToken: null,
             isAuthenticated: true,
-            appMetadata: new ApplicationMetadata("tdd/test"),
+            appMetadata: Immutable.ApplicationMetadata.From(new ApplicationMetadata("tdd/test")),
             getSelectedPartyCookieValues: () => [partyId.ToString()],
             getUserProfile: (id) => Task.FromResult<UserProfile?>(userProfile),
             lookupUserParty: (id) => Task.FromResult<Party?>(party),
@@ -309,7 +310,7 @@ public class InstantiationHelperTests
             tokenStr: token,
             parsedToken: null,
             isAuthenticated: true,
-            appMetadata: new ApplicationMetadata("tdd/test"),
+            appMetadata: Immutable.ApplicationMetadata.From(new ApplicationMetadata("tdd/test")),
             getSelectedPartyCookieValues: () => [],
             getUserProfile: (id) => Task.FromResult<UserProfile?>(null),
             lookupUserParty: (id) => Task.FromResult<Party?>(null),

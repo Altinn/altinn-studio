@@ -17,6 +17,7 @@ using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.Options;
 using Moq;
+using Immutable = Altinn.App.Core.Models.Immutable;
 using NewtonsoftJson = Newtonsoft.Json.JsonConvert;
 
 namespace Altinn.App.Core.Tests.Internal.WorkflowEngine.Commands;
@@ -676,7 +677,7 @@ public class CommitProcessStateTests
             new StorageVersionMetadata(InstanceVersion: 12, ProcessStateVersion: 8),
             dataClientMock.Object,
             mutationClientMock.Object,
-            applicationMetadata,
+            Immutable.ApplicationMetadata.From(applicationMetadata),
             Mock.Of<ITranslationService>(),
             new ModelSerializationService(null!),
             Mock.Of<IAppResources>(),
