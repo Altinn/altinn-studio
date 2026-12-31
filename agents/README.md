@@ -22,7 +22,7 @@ harnesses and the desktop.
 
 ## Getting started
 
-1. Install `agentctl` 0.1.0-preview.14 or later and run `agentctl claude login`. If your `agentctl` was installed from
+1. Install `agentctl` 0.1.0-preview.15 or later and run `agentctl claude login`. If your `agentctl` was installed from
    an altinn-studio release, install it again from digdir-agents to keep receiving updates.
 2. Sign in to GitHub and store the keys you have, as [Credentials](#credentials) describes.
 3. Run `agentctl tui` from this checkout and press `c` to create an Agent. The footer lists the other keys.
