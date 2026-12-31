@@ -10,7 +10,11 @@ COPY src/frontend/ ./
 
 # Install
 RUN corepack enable
-RUN yarn --immutable
+# Agent Sandboxes mount their CA bundle here; this step's Node downloads trust it.
+RUN if [ -r /run/agent/tls/ca-bundle.pem ]; then \
+      export NODE_EXTRA_CA_CERTS=/run/agent/tls/ca-bundle.pem; \
+    fi; \
+    yarn --immutable
 
 # Build runtime
 RUN yarn run build
