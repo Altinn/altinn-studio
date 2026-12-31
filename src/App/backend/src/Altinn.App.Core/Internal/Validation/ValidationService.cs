@@ -425,9 +425,9 @@ internal sealed class ValidationService : IValidationService
         {
             var dataElement = new DataElementIdentifier(issue.DataElementId);
             var dataType = accessor.GetDataElement(dataElement).DataType;
-            if (dataType != taskFolder.DefaultDataType.Id)
+            if (dataType != taskFolder.DefaultDataTypeId)
             {
-                var subform = subformFolders.FirstOrDefault(folder => folder.DefaultDataType.Id == dataType);
+                var subform = subformFolders.FirstOrDefault(folder => folder.DefaultDataTypeId == dataType);
                 if (subform is not null)
                 {
                     return (subform, dataElement);
@@ -441,7 +441,7 @@ internal sealed class ValidationService : IValidationService
             if (subform is not null)
             {
                 var subformDataElements = accessor
-                    .Instance.Data.Where(dataElement => dataElement.DataType == subform.DefaultDataType.Id)
+                    .Instance.Data.Where(dataElement => dataElement.DataType == subform.DefaultDataTypeId)
                     .Take(2)
                     .ToList();
                 return (

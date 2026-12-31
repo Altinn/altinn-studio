@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using Altinn.App.Core.Internal.Expressions;
 using Altinn.App.Core.Models.Expressions;
+using Altinn.App.Core.Models.Immutable.Utils;
 
 namespace Altinn.App.Core.Models.Layout.Components.Base;
 
@@ -12,6 +13,11 @@ namespace Altinn.App.Core.Models.Layout.Components.Base;
 /// </summary>
 public abstract class BaseComponent
 {
+    /// <summary>
+    /// Only components in this assembly can derive from <see cref="BaseComponent"/>.
+    /// </summary>
+    private protected BaseComponent() { }
+
     /// <summary>
     /// ID of the component (or pageName for pages)
     /// </summary>
@@ -55,12 +61,12 @@ public abstract class BaseComponent
     /// <summary>
     /// Data model bindings for the component or group
     /// </summary>
-    public required IReadOnlyDictionary<string, ModelBinding> DataModelBindings { get; init; }
+    public required ImmutableOrderedDictionary<string, ModelBinding> DataModelBindings { get; init; }
 
     /// <summary>
     /// The text resource bindings for the component.
     /// </summary>
-    public required IReadOnlyDictionary<string, Expression> TextResourceBindings { get; init; }
+    public required ImmutableOrderedDictionary<string, Expression> TextResourceBindings { get; init; }
 
     /// <summary>
     /// Get the data model bindings that should be removed when the component is hidden,
@@ -117,7 +123,7 @@ public abstract class BaseComponent
     /// <summary>
     /// Parse the Id property from a JsonElement
     /// </summary>
-    protected static string ParseId(JsonElement componentElement)
+    private protected static string ParseId(JsonElement componentElement)
     {
         if (
             !componentElement.TryGetProperty("id", out JsonElement idElement)
@@ -133,7 +139,7 @@ public abstract class BaseComponent
     /// <summary>
     /// Parse the Type property from a JsonElement
     /// </summary>
-    protected static string ParseType(JsonElement componentElement)
+    private protected static string ParseType(JsonElement componentElement)
     {
         if (
             !componentElement.TryGetProperty("type", out JsonElement typeElement)
@@ -149,7 +155,7 @@ public abstract class BaseComponent
     /// <summary>
     /// Helper method to parse an expression from a JSON element.
     /// </summary>
-    protected static Expression ParseExpression(
+    private protected static Expression ParseExpression(
         JsonElement componentElement,
         string property,
         ExpressionValue defaultValue
@@ -166,31 +172,33 @@ public abstract class BaseComponent
     /// <summary>
     /// Parses the 'required' expression from a JSON element.
     /// </summary>
-    protected static Expression ParseRequiredExpression(JsonElement componentElement) =>
+    private protected static Expression ParseRequiredExpression(JsonElement componentElement) =>
         ParseExpression(componentElement, "required", ExpressionValue.False);
 
     /// <summary>
     /// Parses the 'readOnly' expression from a JSON element.
     /// </summary>
-    protected static Expression ParseReadOnlyExpression(JsonElement componentElement) =>
+    private protected static Expression ParseReadOnlyExpression(JsonElement componentElement) =>
         ParseExpression(componentElement, "readOnly", ExpressionValue.False);
 
     /// <summary>
     /// Parses the 'hidden' expression from a JSON element.
     /// </summary>
-    protected static Expression ParseHiddenExpression(JsonElement componentElement) =>
+    private protected static Expression ParseHiddenExpression(JsonElement componentElement) =>
         ParseExpression(componentElement, "hidden", ExpressionValue.False);
 
     /// <summary>
     /// Parses the 'removeWhenHidden' expression from a JSON element.
     /// </summary>
-    protected static Expression ParseRemoveWhenHiddenExpression(JsonElement componentElement) =>
+    private protected static Expression ParseRemoveWhenHiddenExpression(JsonElement componentElement) =>
         ParseExpression(componentElement, "removeWhenHidden", ExpressionValue.True);
 
     /// <summary>
     /// Parses the data model bindings from a JSON element.
     /// </summary>
-    protected static IReadOnlyDictionary<string, ModelBinding> ParseDataModelBindings(JsonElement element)
+    private protected static ImmutableOrderedDictionary<string, ModelBinding> ParseDataModelBindings(
+        JsonElement element
+    )
     {
         if (
             !element.TryGetProperty("dataModelBindings", out JsonElement dataModelBindingsElement)
@@ -198,7 +206,7 @@ public abstract class BaseComponent
         )
         {
             // If the property is not present or is null, return an empty dictionary
-            return ImmutableDictionary<string, ModelBinding>.Empty;
+            return ImmutableOrderedDictionary<string, ModelBinding>.Empty;
         }
 
         var modelBindings = new Dictionary<string, ModelBinding>();
@@ -222,20 +230,23 @@ public abstract class BaseComponent
             };
         }
 
-        return modelBindings;
+        // Keeps declaration order, which decides the order of required validation issues
+        return modelBindings.ToImmutableOrderedDictionary();
     }
 
     /// <summary>
     /// Parses the text resource bindings from a JSON element.
     /// </summary>
-    protected static Dictionary<string, Expression> ParseTextResourceBindings(JsonElement element)
+    private protected static ImmutableOrderedDictionary<string, Expression> ParseTextResourceBindings(
+        JsonElement element
+    )
     {
         if (
             !element.TryGetProperty("textResourceBindings", out JsonElement textResourceBindingsElement)
             || textResourceBindingsElement.ValueKind == JsonValueKind.Null
         )
         {
-            return [];
+            return ImmutableOrderedDictionary<string, Expression>.Empty;
         }
         if (textResourceBindingsElement.ValueKind != JsonValueKind.Object)
         {
@@ -244,30 +255,31 @@ public abstract class BaseComponent
             );
         }
 
-        return textResourceBindingsElement.Deserialize<Dictionary<string, Expression>>() ?? [];
+        return textResourceBindingsElement.Deserialize<Dictionary<string, Expression>>()?.ToImmutableOrderedDictionary()
+            ?? ImmutableOrderedDictionary<string, Expression>.Empty;
     }
 
     /// <summary>
     /// Parses the child references from a JSON element.
     /// Extracts the child component IDs from a JSON element, stripping any multipage group index.
     /// </summary>
-    protected static List<string> ParseChildReferences(JsonElement componentElement, string layoutId, string pageId)
+    private protected static ImmutableArray<string> ParseChildReferences(JsonElement componentElement)
     {
         if (
             !componentElement.TryGetProperty("children", out JsonElement childrenElement)
             || childrenElement.ValueKind != JsonValueKind.Array
         )
         {
-            throw new JsonException($"Component {layoutId}.{pageId} must have a \"children\" property of type array.");
+            throw new JsonException("Component must have a \"children\" property of type array.");
         }
 
-        var childReferences = new List<string>();
+        var childReferences = ImmutableArray.CreateBuilder<string>(childrenElement.GetArrayLength());
         foreach (var child in childrenElement.EnumerateArray())
         {
             childReferences.Add(StripPageIndexForGroupChild(child));
         }
 
-        return childReferences;
+        return childReferences.MoveToImmutable();
     }
 
     /// <summary>

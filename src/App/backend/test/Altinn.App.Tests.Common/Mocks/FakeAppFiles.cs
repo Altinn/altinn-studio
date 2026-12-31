@@ -1,6 +1,8 @@
+using System.Collections.Immutable;
 using System.Text.Json.Nodes;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Models;
+using Altinn.App.Core.Models.Layout;
 using Immutable = Altinn.App.Core.Models.Immutable;
 
 namespace Altinn.App.Tests.Common.Mocks;
@@ -94,6 +96,17 @@ public sealed class FakeAppFiles : IAppFiles
 
     /// <inheritdoc />
     public string ProcessDefinitionAsString => Service.ProcessDefinitionAsString;
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// The folders a test gives, which need not be in the snapshot, or the parsed folders of the snapshot, which has
+    /// none.
+    /// </remarks>
+    public ImmutableArray<UiFolderComponent> UiFolders
+    {
+        get => field.IsDefault ? Service.UiFolders : field;
+        init;
+    }
 
     private AppFilesService Service
     {

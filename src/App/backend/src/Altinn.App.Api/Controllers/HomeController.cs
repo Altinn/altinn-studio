@@ -2,7 +2,6 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Constants;
-using Altinn.App.Core.Extensions;
 using Altinn.App.Core.Features.Auth;
 using Altinn.App.Core.Features.Bootstrap;
 using Altinn.App.Core.Internal.App;
@@ -387,16 +386,11 @@ internal class HomeController : Controller
             return null;
         }
 
-        if (
+        // The layouts of the folder bind to its defaultDataType as it is written, which the app checks when it starts
+        return
             layoutSettings.DefaultDataType is { } defaultDataType
             && application.DataTypes.TryGetValue(defaultDataType, out var dataType)
-        )
-        {
-            return dataType;
-        }
-
-        return application.DataTypes.FirstOrDefault(d =>
-                d.IsBoundToTask(onEntryFolderId) && d.AppLogic?.ClassRef is not null
-            ) ?? application.DataTypes.FirstOrDefault(d => d.AppLogic?.ClassRef is not null);
+            ? dataType
+            : null;
     }
 }

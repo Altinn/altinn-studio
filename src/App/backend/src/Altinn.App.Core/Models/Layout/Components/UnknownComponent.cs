@@ -11,7 +11,7 @@ internal sealed class UnknownComponent : Base.NoReferenceComponent
     /// <summary>
     /// Parser for UnknownComponent
     /// </summary>
-    public static UnknownComponent Parse(JsonElement componentElement, string pageId, string layoutId)
+    internal static UnknownComponent Parse(JsonElement componentElement, string pageId, string layoutId)
     {
         return new UnknownComponent()
         {

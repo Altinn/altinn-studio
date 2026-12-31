@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Altinn.App.Core.Models;
+using Altinn.App.Core.Models.Layout;
 using Microsoft.Extensions.Logging;
 using Immutable = Altinn.App.Core.Models.Immutable;
 
@@ -32,17 +33,25 @@ internal sealed class ParsedAppFiles
     public ImmutableArray<AppFileDiagnostic> Diagnostics { get; }
 
     /// <summary>
+    /// The folders in <c>ui/</c> that have a <c>Settings.json</c> with a <c>defaultDataType</c>, with their layouts, in
+    /// folder order.
+    /// </summary>
+    public ImmutableArray<UiFolderComponent> UiFolders { get; }
+
+    /// <summary>
     /// Used by <see cref="Parse"/>, and by tests that need diagnostics no parser produces yet.
     /// </summary>
     internal ParsedAppFiles(
         AppFiles files,
         Immutable.ApplicationMetadata applicationMetadata,
-        ImmutableArray<AppFileDiagnostic> diagnostics
+        ImmutableArray<AppFileDiagnostic> diagnostics,
+        ImmutableArray<UiFolderComponent> uiFolders = default
     )
     {
         Files = files;
         ApplicationMetadata = applicationMetadata;
         Diagnostics = diagnostics;
+        UiFolders = uiFolders.IsDefault ? [] : uiFolders;
     }
 
     /// <summary>
@@ -71,12 +80,15 @@ internal sealed class ParsedAppFiles
             problems.Error(AppFilesLoader.ApplicationMetadataPath, e.Message);
         }
 
+        // The layouts need the data types of the application metadata
+        var uiFolders = applicationMetadata is null ? [] : LayoutParser.Parse(files, applicationMetadata, problems);
+
         if (problems.HasErrors || applicationMetadata is null)
         {
             throw problems.ToException();
         }
 
-        return new ParsedAppFiles(files, applicationMetadata, problems.Diagnostics);
+        return new ParsedAppFiles(files, applicationMetadata, problems.Diagnostics, uiFolders);
     }
 
     /// <summary>
