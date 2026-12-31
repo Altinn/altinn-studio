@@ -69,7 +69,7 @@
     "webpack-cli": "7.3.2",
     "webpack-dev-server": "6.2.0"
   },
-  "packageManager": "yarn@3.8.7",
+  "packageManager": "yarn@4.18.0",
   "jest": {
     "transform": {
       "^.+\\.(ts|tsx)$": "ts-jest",
