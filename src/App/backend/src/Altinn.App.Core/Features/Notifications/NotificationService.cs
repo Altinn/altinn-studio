@@ -401,18 +401,11 @@ internal sealed class NotificationService : INotificationService
         };
     }
 
-    internal static string? GetTitleFromMetadata(string language, ApplicationMetadata? applicationMetadata)
-    {
-        if (
-            applicationMetadata?.UnmappedProperties?.TryGetValue("title", out object? titleObj) == true
-            && titleObj is System.Text.Json.JsonElement titleElement
-            && titleElement.TryGetProperty(language, out var titleForLanguage)
-        )
-        {
-            return titleForLanguage.GetString();
-        }
-        return null;
-    }
+    /// <summary>
+    /// The title of the app in the language, or null when it has none in that language.
+    /// </summary>
+    internal static string? GetTitleFromMetadata(string language, ApplicationMetadata? applicationMetadata) =>
+        applicationMetadata?.Title?.GetValueOrDefault(language);
 
     internal async Task<string> DetermineLanguage(
         InstanceOwner instanceOwner,
