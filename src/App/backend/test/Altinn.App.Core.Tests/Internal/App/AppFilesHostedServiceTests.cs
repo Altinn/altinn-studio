@@ -175,17 +175,17 @@ public sealed class AppFilesHostedServiceTests : IDisposable
         WriteFile("config/applicationmetadata.json", """{ "id": "ttd/app", "title": { "nb": "Før" } }""");
         WriteFile("options/land.json", """[{ "value": "NO", "label": "Norge" }]""");
         var (accessor, service) = Start();
-        var appMetadata = new AppMetadata(accessor);
+        var appFiles = new AppFilesService(accessor);
         var options = new AppOptionsFileHandler(accessor);
-        Assert.Equal("Før", (appMetadata.ApplicationMetadata).Title["nb"]);
+        Assert.Equal("Før", appFiles.ApplicationMetadata.Title["nb"]);
         Assert.Equal("Norge", Assert.Single((await options.ReadOptionsFromFile("land"))!).Label);
 
         WriteFile("config/applicationmetadata.json", """{ "id": "ttd/app", "title": { "nb": "Etter" } }""");
         WriteFile("options/land.json", """[{ "value": "SE", "label": "Sverige" }]""");
         Assert.Equal(AppFilesHostedService.ReloadOutcome.Reloaded, service.Poll());
 
-        // AppMetadata caches the parsed file, but only for as long as the snapshot it was parsed from is current
-        Assert.Equal("Etter", (appMetadata.ApplicationMetadata).Title["nb"]);
+        // IAppFiles serves what was parsed from the snapshot that is current
+        Assert.Equal("Etter", appFiles.ApplicationMetadata.Title["nb"]);
         Assert.Equal("Sverige", Assert.Single((await options.ReadOptionsFromFile("land"))!).Label);
     }
 

@@ -27,17 +27,14 @@ internal sealed class AppResourcesSI : IAppResources
     private const string JsonExtension = ".json";
 
     private readonly AppFilesAccessor _appFiles;
-    private readonly IAppMetadata _appMetadata;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="AppResourcesSI"/> class.
     /// </summary>
     /// <param name="appFiles">The app resource files.</param>
-    /// <param name="appMetadata">The application metadata.</param>
-    public AppResourcesSI(AppFilesAccessor appFiles, IAppMetadata appMetadata)
+    public AppResourcesSI(AppFilesAccessor appFiles)
     {
         _appFiles = appFiles;
-        _appMetadata = appMetadata;
     }
 
     /// <inheritdoc />
@@ -99,19 +96,8 @@ internal sealed class AppResourcesSI : IAppResources
     /// <inheritdoc />
     public string GetClassRefForLogicDataType(string dataType)
     {
-        ApplicationMetadata applicationMetadata = _appMetadata.ApplicationMetadata;
-        string classRef = string.Empty;
-
-        DataType? element = applicationMetadata.DataTypes.SingleOrDefault(d =>
-            d.Id.Equals(dataType, StringComparison.Ordinal)
-        );
-
-        if (element != null)
-        {
-            classRef = element.AppLogic.ClassRef;
-        }
-
-        return classRef;
+        return _appFiles.Parsed.ApplicationMetadata.DataTypes.GetValueOrDefault(dataType)?.AppLogic?.ClassRef
+            ?? string.Empty;
     }
 
     /// <inheritdoc />

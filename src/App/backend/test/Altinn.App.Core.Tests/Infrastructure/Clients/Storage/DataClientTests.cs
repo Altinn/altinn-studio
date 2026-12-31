@@ -22,6 +22,7 @@ using Altinn.App.Core.Tests.Infrastructure.Clients.Storage.TestData;
 using Altinn.App.Core.Tests.TestUtils;
 using Altinn.App.PlatformServices.Tests.Data;
 using Altinn.App.PlatformServices.Tests.Mocks;
+using Altinn.App.Tests.Common.Mocks;
 using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Platform.Storage.Interface.Models;
 using FluentAssertions;
@@ -1917,7 +1918,6 @@ public class DataClientTests
         )
         {
             var mocks = new FixtureMocks();
-            mocks.AppMetadataMock.Setup(x => x.ApplicationMetadata).Returns(_appMetadata);
             mocks.AuthenticationContextMock.Setup(x => x.Current).Returns(_defaultAuth);
             mocks
                 .MaskinportenClientMock.Setup(x =>
@@ -1934,7 +1934,7 @@ public class DataClientTests
             services.AddSingleton(mocks.AppModelMock.Object);
             services.AddSingleton(mocks.HttpClientFactoryMock.Object);
             services.AddSingleton(mocks.MaskinportenClientMock.Object);
-            services.AddSingleton(mocks.AppMetadataMock.Object);
+            services.AddSingleton<IAppFiles>(new FakeAppFiles(_appMetadata));
             services.AddSingleton(mocks.AuthenticationContextMock.Object);
             services.AddLogging(logging => logging.AddProvider(NullLoggerProvider.Instance));
 
@@ -1960,7 +1960,6 @@ public class DataClientTests
         public sealed record FixtureMocks
         {
             public Mock<IAuthenticationContext> AuthenticationContextMock { get; init; } = new(MockBehavior.Strict);
-            public Mock<IAppMetadata> AppMetadataMock { get; init; } = new(MockBehavior.Strict);
             public Mock<IHttpClientFactory> HttpClientFactoryMock { get; init; } = new(MockBehavior.Strict);
             public Mock<IMaskinportenClient> MaskinportenClientMock { get; init; } = new(MockBehavior.Strict);
             public Mock<IAppModel> AppModelMock { get; init; } = new(MockBehavior.Strict);

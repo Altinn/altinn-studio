@@ -17,6 +17,7 @@ using Altinn.App.Core.Models.UserAction;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Immutable = Altinn.App.Core.Models.Immutable;
 
 namespace Altinn.App.Core.Features.Signing.Services;
 
@@ -25,7 +26,7 @@ internal sealed class SigningReceiptService(
     IDataClient dataClient,
     IHostEnvironment hostEnvironment,
     IAltinnCdnClient altinnCdnClient,
-    IAppMetadata appMetadata,
+    IAppFiles appFiles,
     ITranslationService translationService,
     ILogger<SigningReceiptService> logger,
     Telemetry? telemetry = null
@@ -35,7 +36,7 @@ internal sealed class SigningReceiptService(
     private readonly IDataClient _dataClient = dataClient;
     private readonly IHostEnvironment _hostEnvironment = hostEnvironment;
     private readonly IAltinnCdnClient _altinnCdnClient = altinnCdnClient;
-    private readonly IAppMetadata _appMetadata = appMetadata;
+    private readonly IAppFiles _appFiles = appFiles;
     private readonly ILogger<SigningReceiptService> _logger = logger;
     private readonly Telemetry? _telemetry = telemetry;
 
@@ -49,7 +50,7 @@ internal sealed class SigningReceiptService(
     )
     {
         using var activity = _telemetry?.StartSendSignatureReceiptActivity();
-        ApplicationMetadata applicationMetadata = _appMetadata.ApplicationMetadata;
+        Immutable.ApplicationMetadata applicationMetadata = _appFiles.ApplicationMetadata;
         var (resource, senderOrgNumber, senderDetails, recipient) = await GetCorrespondenceHeaders(
             signee.PersonNumber,
             applicationMetadata,
@@ -91,7 +92,7 @@ internal sealed class SigningReceiptService(
         string recipient
     )> GetCorrespondenceHeaders(
         string? recipientNin,
-        ApplicationMetadata appMetadata,
+        Immutable.ApplicationMetadata appMetadata,
         List<AltinnEnvironmentConfig>? correspondenceResources,
         CancellationToken cancellationToken,
         IAltinnCdnClient? altinnCdnClient = null
@@ -123,7 +124,7 @@ internal sealed class SigningReceiptService(
         if (senderDetails is null || string.IsNullOrEmpty(senderOrgNumber))
         {
             throw new InvalidOperationException(
-                $"Error looking up sender's organization number from Altinn CDN, using key `{appMetadata.Org}`"
+                $"Error looking up sender's organization number from Altinn CDN, using key `{appMetadata.AppIdentifier.Org}`"
             );
         }
 
@@ -132,7 +133,7 @@ internal sealed class SigningReceiptService(
 
     internal async Task<CorrespondenceContent> GetContent(
         UserActionContext context,
-        ApplicationMetadata appMetadata,
+        Immutable.ApplicationMetadata appMetadata,
         AltinnCdnOrgDetails senderDetails
     )
     {
@@ -141,11 +142,12 @@ internal sealed class SigningReceiptService(
         string? body = null;
         string? appName = null;
 
-        string appOwner = senderDetails.Name?.Nb ?? senderDetails.Name?.Nn ?? senderDetails.Name?.En ?? appMetadata.Org;
+        string appOwner =
+            senderDetails.Name?.Nb ?? senderDetails.Name?.Nn ?? senderDetails.Name?.En ?? appMetadata.AppIdentifier.Org;
         string defaultLanguage = LanguageConst.Nb;
         string defaultAppName =
-            appMetadata.Title?.GetValueOrDefault(defaultLanguage)
-            ?? appMetadata.Title?.FirstOrDefault().Value
+            appMetadata.Title.GetValueOrDefault(defaultLanguage)
+            ?? appMetadata.Title.FirstOrDefault().Value
             ?? appMetadata.Id;
 
         string language = context.Language ?? defaultLanguage;
@@ -185,7 +187,7 @@ internal sealed class SigningReceiptService(
     internal static async Task<IEnumerable<CorrespondenceAttachment>> GetCorrespondenceAttachments(
         InstanceIdentifier instanceIdentifier,
         IEnumerable<DataElementSignature> dataElementSignatures,
-        ApplicationMetadata appMetadata,
+        Immutable.ApplicationMetadata appMetadata,
         UserActionContext context,
         IDataClient dataClient,
         CancellationToken cancellationToken
@@ -251,14 +253,14 @@ internal sealed class SigningReceiptService(
     /// Note: This method contains only an extremely small list of known mime types.
     /// The aim here is not to be exhaustive, just to cover some common cases.
     /// </summary>
-    internal static string GetDataElementFilename(DataElement dataElement, ApplicationMetadata appMetadata)
+    internal static string GetDataElementFilename(DataElement dataElement, Immutable.ApplicationMetadata appMetadata)
     {
         if (!string.IsNullOrWhiteSpace(dataElement.Filename))
         {
             return dataElement.Filename;
         }
 
-        DataType? dataType = appMetadata.DataTypes.Find(x => x.Id == dataElement.DataType);
+        Immutable.DataType? dataType = appMetadata.DataTypes.GetValueOrDefault(dataElement.DataType);
 
         var mimeType = dataElement.ContentType?.ToLower(CultureInfo.InvariantCulture) ?? string.Empty;
         var formDataExtensions = new[] { ".xml", ".json" };

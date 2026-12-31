@@ -227,7 +227,7 @@ public class FiksArkivMessageSenderTest
             useDefaultFiksArkivSettings: false
         );
 
-        fixture.AppMetadataMock.Setup(x => x.ApplicationMetadata).Returns(applicationMetadata);
+        fixture.AppMetadataMock.SetApplicationMetadata(applicationMetadata);
         fiksArkivConfigResolverMock
             .Setup(x => x.GetRecipient(It.IsAny<IInstanceDataAccessor>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(

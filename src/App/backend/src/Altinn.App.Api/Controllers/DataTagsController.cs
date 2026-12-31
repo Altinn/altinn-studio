@@ -35,7 +35,7 @@ internal partial class DataTagsController : ControllerBase
     private readonly IAuthenticationContext _authenticationContext;
     private readonly InstanceDataUnitOfWorkInitializer _instanceDataUnitOfWorkInitializer;
     private readonly IDataElementAccessChecker _dataElementAccessChecker;
-    private readonly IAppMetadata _applicationMetadata;
+    private readonly IAppFiles _appFiles;
 
     /// <summary>
     /// Initialize a new instance of <see cref="DataTagsController"/> with the given services.
@@ -58,7 +58,7 @@ internal partial class DataTagsController : ControllerBase
         _authenticationContext = serviceProvider.GetRequiredService<IAuthenticationContext>();
         _instanceDataUnitOfWorkInitializer = serviceProvider.GetRequiredService<InstanceDataUnitOfWorkInitializer>();
         _dataElementAccessChecker = serviceProvider.GetRequiredService<IDataElementAccessChecker>();
-        _applicationMetadata = serviceProvider.GetRequiredService<IAppMetadata>();
+        _appFiles = serviceProvider.GetRequiredService<IAppFiles>();
     }
 
     /// <summary>
@@ -360,8 +360,8 @@ internal partial class DataTagsController : ControllerBase
             };
         }
 
-        var applicationMetadata = _applicationMetadata.ApplicationMetadata;
-        var dataType = applicationMetadata.DataTypes.FirstOrDefault(dt => dt.Id == dataElement.DataType);
+        // IDataElementAccessChecker takes the Storage type
+        var dataType = _appFiles.ApplicationMetadata.DataTypes.GetValueOrDefault(dataElement.DataType)?.ToLegacy();
         if (dataType is null)
         {
             return new ProblemDetails()

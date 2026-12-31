@@ -10,6 +10,7 @@ using Altinn.App.Core.Internal.Process.Elements.AltinnExtensionProperties;
 using Altinn.App.Core.Internal.Process.ProcessTasks;
 using Altinn.App.Core.Internal.Process.ProcessTasks.ServiceTasks;
 using Altinn.App.Core.Models;
+using Altinn.App.Tests.Common.Mocks;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -71,16 +72,14 @@ public class EFormidlingServiceTaskConfigurationTests
             .Setup(x => x.GetAltinnTaskExtension(It.IsAny<string>()))
             .Returns((string taskId) => tasks.Single(task => task.Id == taskId).ExtensionElements?.TaskExtension);
 
-        var appMetadata = new Mock<IAppMetadata>();
-        appMetadata
-            .Setup(x => x.ApplicationMetadata)
-            .Returns(
-                new ApplicationMetadata("ttd/test-app")
-                {
-                    Org = "ttd",
-                    DataTypes = dataTypes ?? [new DataType { Id = ModelDataType }],
-                }
-            );
+        var appMetadata = new FakeAppFiles();
+        appMetadata.SetApplicationMetadata(
+            new ApplicationMetadata("ttd/test-app")
+            {
+                Org = "ttd",
+                DataTypes = dataTypes ?? [new DataType { Id = ModelDataType }],
+            }
+        );
 
         var hostEnvironment = new Mock<IHostEnvironment>();
         hostEnvironment.Setup(x => x.EnvironmentName).Returns(environment);
@@ -89,7 +88,7 @@ public class EFormidlingServiceTaskConfigurationTests
         services.AddLogging();
         services.AddAppImplementationFactory();
         services.AddSingleton(processReader.Object);
-        services.AddSingleton(appMetadata.Object);
+        services.AddSingleton<IAppFiles>(appMetadata);
         services.AddSingleton(hostEnvironment.Object);
         services.AddTransient<IServiceTask, EFormidlingServiceTask>();
         services.AddSingleton<IProcessTask, DataTask>();

@@ -15,6 +15,7 @@ using Altinn.App.Core.Internal.WorkflowEngine.Models.AppCommand;
 using Altinn.App.Core.Internal.WorkflowEngine.Models.Engine;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Tests.LayoutExpressions.TestUtilities;
+using Altinn.App.Tests.Common.Mocks;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -317,7 +318,7 @@ public class ServiceTaskRelayFrontierTests
             Mock.Of<IWorkflowCallbackTokenGenerator>(),
             new ProcessStepOptionsResolver([]),
             TestWorkflowDataEncryptor.Create(),
-            Mock.Of<IAppMetadata>()
+            new FakeAppFiles()
         );
         return new(
             factory,

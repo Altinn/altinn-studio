@@ -9,11 +9,11 @@ using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Process.Elements.AltinnExtensionProperties;
 using Altinn.App.Core.Internal.Registers;
-using Altinn.App.Core.Models;
 using Altinn.Platform.Register.Models;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.Logging;
 using static Altinn.App.Core.Features.Signing.Models.Signee;
+using Immutable = Altinn.App.Core.Models.Immutable;
 using JsonException = Newtonsoft.Json.JsonException;
 using Signee = Altinn.App.Core.Features.Signing.Models.Signee;
 
@@ -21,7 +21,7 @@ namespace Altinn.App.Core.Features.Signing.Services;
 
 internal sealed class SignDocumentManager(
     IAltinnPartyClient altinnPartyClient,
-    IAppMetadata appMetadata,
+    IAppFiles appFiles,
     ILogger<SigningService> logger,
     Telemetry? telemetry = null
 ) : ISignDocumentManager
@@ -49,7 +49,7 @@ internal sealed class SignDocumentManager(
             signatureConfiguration.SignatureDataType
             ?? throw new ApplicationConfigException("SignatureDataType is not set in the signature configuration.");
 
-        ApplicationMetadata applicationMetadata = appMetadata.ApplicationMetadata;
+        Immutable.ApplicationMetadata applicationMetadata = appFiles.ApplicationMetadata;
         instanceDataAccessor.OverrideAuthenticationMethodForRestrictedDataTypes(
             applicationMetadata,
             [signatureDataTypeId],

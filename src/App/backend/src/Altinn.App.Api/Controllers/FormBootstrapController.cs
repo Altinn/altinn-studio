@@ -29,7 +29,7 @@ internal class FormBootstrapController : ControllerBase
     private readonly FormBootstrapService _formBootstrapService;
     private readonly IInstanceClientWithStorageMetadata _instanceClientWithStorageMetadata;
     private readonly IAppResources _appResources;
-    private readonly IAppMetadata _appMetadata;
+    private readonly IAppFiles _appFiles;
     private readonly AppImplementationFactory _appImplementationFactory;
     private readonly IPDP _pdp;
     private readonly IAuthenticationContext _authenticationContext;
@@ -42,7 +42,7 @@ internal class FormBootstrapController : ControllerBase
         IServiceProvider serviceProvider,
         IInstanceClient instanceClient,
         IAppResources appResources,
-        IAppMetadata appMetadata,
+        IAppFiles appFiles,
         IPDP pdp,
         IAuthenticationContext authenticationContext,
         ILogger<FormBootstrapController> logger
@@ -52,7 +52,7 @@ internal class FormBootstrapController : ControllerBase
         _appImplementationFactory = serviceProvider.GetRequiredService<AppImplementationFactory>();
         _instanceClientWithStorageMetadata = serviceProvider.GetRequiredService<IInstanceClientWithStorageMetadata>();
         _appResources = appResources;
-        _appMetadata = appMetadata;
+        _appFiles = appFiles;
         _pdp = pdp;
         _authenticationContext = authenticationContext;
         _logger = logger;
@@ -463,14 +463,14 @@ internal class FormBootstrapController : ControllerBase
 
     private async Task<bool> IsAnonymousAllowedForFolder(HashSet<string> referencedDataTypes)
     {
-        var appMetadata = _appMetadata.ApplicationMetadata;
+        var appMetadata = _appFiles.ApplicationMetadata;
         if (referencedDataTypes.Count == 0)
         {
             return false;
         }
 
         return referencedDataTypes.All(dataType =>
-            appMetadata.DataTypes.FirstOrDefault(dt => dt.Id == dataType)?.AppLogic?.AllowAnonymousOnStateless == true
+            appMetadata.DataTypes.GetValueOrDefault(dataType)?.AppLogic?.AllowAnonymousOnStateless == true
         );
     }
 }

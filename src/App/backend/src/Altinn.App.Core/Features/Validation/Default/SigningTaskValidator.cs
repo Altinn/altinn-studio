@@ -6,8 +6,8 @@ using Altinn.App.Core.Internal.Process;
 using Altinn.App.Core.Internal.Process.Elements.AltinnExtensionProperties;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Validation;
-using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.Logging;
+using Immutable = Altinn.App.Core.Models.Immutable;
 
 namespace Altinn.App.Core.Features.Validation.Default;
 
@@ -18,7 +18,7 @@ internal sealed class SigningTaskValidator : IValidator
 {
     private readonly IProcessReader _processReader;
     private readonly ISigningService _signingService;
-    private readonly IAppMetadata _appMetadata;
+    private readonly IAppFiles _appFiles;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="SigningTaskValidator"/> class.
@@ -27,12 +27,12 @@ internal sealed class SigningTaskValidator : IValidator
         ILogger<SigningTaskValidator> logger,
         IProcessReader processReader,
         ISigningService signingService,
-        IAppMetadata appMetadata
+        IAppFiles appFiles
     )
     {
         _processReader = processReader;
         _signingService = signingService;
-        _appMetadata = appMetadata;
+        _appFiles = appFiles;
     }
 
     /// <summary>
@@ -87,7 +87,7 @@ internal sealed class SigningTaskValidator : IValidator
             (_processReader.GetAltinnTaskExtension(taskId)?.SignatureConfiguration)
             ?? throw new ApplicationConfigException("Signing configuration not found in AltinnTaskExtension");
 
-        ApplicationMetadata appMetadataResult = _appMetadata.ApplicationMetadata;
+        Immutable.ApplicationMetadata appMetadataResult = _appFiles.ApplicationMetadata;
 
         List<SigneeContext> signeeContextsResult = await _signingService.GetSigneeContexts(
             dataAccessor,
@@ -95,8 +95,11 @@ internal sealed class SigningTaskValidator : IValidator
             CancellationToken.None
         );
 
-        DataType signatureDataType =
-            appMetadataResult.DataTypes.FirstOrDefault(x => x.Id == signingConfiguration.SignatureDataType)
+        string signatureDataTypeId =
+            signingConfiguration.SignatureDataType
+            ?? throw new ApplicationConfigException("Didn't find signature data type in app metadata");
+        Immutable.DataType signatureDataType =
+            appMetadataResult.DataTypes.GetValueOrDefault(signatureDataTypeId)
             ?? throw new ApplicationConfigException("Didn't find signature data type in app metadata");
 
         int signedCount = signeeContextsResult.Count(signeeContext => signeeContext.SignDocument is not null);
@@ -114,7 +117,7 @@ internal sealed class SigningTaskValidator : IValidator
                 signedCount: signedCount,
                 signeeCount: signeeContextsResult.Count,
                 minCount: signatureDataType.MinCount,
-                dataType: signatureDataType.Id
+                dataType: signatureDataTypeId
             ),
         ];
     }

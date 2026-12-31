@@ -20,7 +20,7 @@ internal sealed class LayoutEvaluatorStateInitializer : ILayoutEvaluatorStateIni
     // Dependency injection properties (set in ctor)
     private readonly IAppResources _appResources;
     private readonly ITranslationService _translationService;
-    private readonly IAppMetadata _appMetadata;
+    private readonly IAppFiles _appFiles;
     private readonly FrontEndSettings _frontEndSettings;
 
     /// <summary>
@@ -29,13 +29,13 @@ internal sealed class LayoutEvaluatorStateInitializer : ILayoutEvaluatorStateIni
     public LayoutEvaluatorStateInitializer(
         IAppResources appResources,
         ITranslationService translationService,
-        IAppMetadata appMetadata,
+        IAppFiles appFiles,
         IOptions<FrontEndSettings> frontEndSettings
     )
     {
         _appResources = appResources;
         _translationService = translationService;
-        _appMetadata = appMetadata;
+        _appFiles = appFiles;
         _frontEndSettings = frontEndSettings.Value;
     }
 
@@ -176,7 +176,8 @@ internal sealed class LayoutEvaluatorStateInitializer : ILayoutEvaluatorStateIni
         Debug.Assert(layouts is not null);
         var dataElement = instance.Data.Find(d => d.DataType == layouts.DefaultDataTypeId);
         Debug.Assert(dataElement is not null);
-        var appMetadata = _appMetadata.ApplicationMetadata;
+        // IInstanceDataAccessor.DataTypes and the form data wrappers take the legacy types
+        var appMetadata = _appFiles.ApplicationMetadata.ToLegacy();
         var dataAccessor = new SingleDataElementAccessor(
             instance,
             dataElement,

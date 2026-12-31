@@ -21,7 +21,7 @@ namespace Altinn.App.Clients.Fiks.FiksArkiv;
 internal sealed class FiksArkivConfigResolver : IFiksArkivConfigResolver
 {
     private readonly FiksArkivSettings _fiksArkivSettings;
-    private readonly IAppMetadata _appMetadata;
+    private readonly IAppFiles _appFiles;
     private readonly ITranslationService _translationService;
     private readonly ILayoutEvaluatorStateInitializer _layoutStateInitializer;
     private readonly ILogger<FiksArkivConfigResolver> _logger;
@@ -30,7 +30,7 @@ internal sealed class FiksArkivConfigResolver : IFiksArkivConfigResolver
 
     public FiksArkivConfigResolver(
         IOptions<FiksArkivSettings> fiksArkivSettings,
-        IAppMetadata appMetadata,
+        IAppFiles appFiles,
         ITranslationService translationService,
         ILayoutEvaluatorStateInitializer layoutStateInitializer,
         IOptions<GeneralSettings> generalSettings,
@@ -39,7 +39,7 @@ internal sealed class FiksArkivConfigResolver : IFiksArkivConfigResolver
     )
     {
         _fiksArkivSettings = fiksArkivSettings.Value;
-        _appMetadata = appMetadata;
+        _appFiles = appFiles;
         _translationService = translationService;
         _layoutStateInitializer = layoutStateInitializer;
         _generalSettings = generalSettings.Value;
@@ -59,7 +59,7 @@ internal sealed class FiksArkivConfigResolver : IFiksArkivConfigResolver
     /// <inheritdoc />
     public async Task<string> GetApplicationTitle(CancellationToken cancellationToken = default)
     {
-        var appMetadata = _appMetadata.ApplicationMetadata;
+        var appMetadata = _appFiles.ApplicationMetadata;
 
         return await _translationService.TranslateTextKey("appName", LanguageConst.Nb)
             ?? appMetadata.Title.GetValueOrDefault(LanguageConst.Nb)

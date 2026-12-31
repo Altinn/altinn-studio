@@ -604,7 +604,7 @@ namespace Altinn.App.Core.Features.Action
 {
     public class UniqueSignatureAuthorizer : Altinn.App.Core.Features.IUserActionAuthorizer
     {
-        public UniqueSignatureAuthorizer(Altinn.App.Core.Internal.Process.IProcessReader processReader, Altinn.App.Core.Internal.Instances.IInstanceClient instanceClient, Altinn.App.Core.Internal.Data.IDataClient dataClient, Altinn.App.Core.Internal.App.IAppMetadata appMetadata) { }
+        public UniqueSignatureAuthorizer(Altinn.App.Core.Internal.Process.IProcessReader processReader, Altinn.App.Core.Internal.Instances.IInstanceClient instanceClient, Altinn.App.Core.Internal.Data.IDataClient dataClient, Altinn.App.Core.Internal.App.IAppFiles appFiles) { }
         public System.Threading.Tasks.Task<bool> AuthorizeAction(Altinn.App.Core.Features.Action.UserActionAuthorizerContext context) { }
     }
     public class UserActionAuthorizerContext
@@ -2833,6 +2833,15 @@ namespace Altinn.App.Core.Internal.App
         public ApplicationConfigException(string? message) { }
         public ApplicationConfigException(string? message, System.Exception? innerException) { }
     }
+    public interface IAppFiles
+    {
+        Altinn.App.Core.Models.Immutable.ApplicationMetadata ApplicationMetadata { get; }
+        string PolicyAsString { get; }
+        string ProcessDefinitionAsString { get; }
+        System.Collections.Immutable.ImmutableArray<Altinn.App.Core.Models.Layout.UiFolderComponent> UiFolders { get; }
+    }
+    [System.Obsolete("Use IAppFiles. Its ApplicationMetadata is immutable; call ToLegacy() on it where " +
+        "the mutable ApplicationMetadata is needed.")]
     public interface IAppMetadata
     {
         Altinn.App.Core.Models.ApplicationMetadata ApplicationMetadata { get; }

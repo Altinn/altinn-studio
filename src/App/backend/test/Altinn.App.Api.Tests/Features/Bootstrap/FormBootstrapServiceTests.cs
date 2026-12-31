@@ -22,6 +22,7 @@ using Altinn.App.Core.Internal.Validation;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Calculation;
 using Altinn.App.Core.Models.Validation;
+using Altinn.App.Tests.Common.Mocks;
 using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.AspNetCore.Http;
@@ -35,7 +36,7 @@ namespace Altinn.App.Api.Tests.Features.Bootstrap;
 public class FormBootstrapServiceTests
 {
     private readonly Mock<IAppResources> _appResources = new();
-    private readonly Mock<IAppMetadata> _appMetadata = new();
+    private readonly FakeAppFiles _appMetadata = new();
     private readonly Mock<IAppOptionsService> _appOptionsService = new();
     private readonly Mock<IAppOptionsFileHandler> _appOptionsFileHandler = new();
     private readonly Mock<IValidationService> _validationService = new();
@@ -62,7 +63,7 @@ public class FormBootstrapServiceTests
     private FormBootstrapService CreateService(IAppModel? appModel = null) =>
         new(
             _appResources.Object,
-            _appMetadata.Object,
+            _appMetadata,
             _appOptionsService.Object,
             appModel ?? _appModel,
             _prefillService.Object,
@@ -85,12 +86,12 @@ public class FormBootstrapServiceTests
         services.AddSingleton(new ModelSerializationService(resolvedAppModel));
         services.AddSingleton<IOptions<FrontEndSettings>>(Options.Create(new FrontEndSettings()));
         services.AddSingleton(_appResources.Object);
-        services.AddSingleton(_appMetadata.Object);
+        services.AddSingleton<IAppFiles>(_appMetadata);
         services.AddSingleton(
             new InstanceDataUnitOfWorkInitializer(
                 _metadataDataClient.Object,
                 _mutationClient.Object,
-                _appMetadata.Object,
+                _appMetadata,
                 _translationService.Object,
                 new ModelSerializationService(resolvedAppModel),
                 _appResources.Object,
@@ -1420,7 +1421,7 @@ public class FormBootstrapServiceTests
             .Setup(x => x.GetLayoutSettingsForFolder(uiFolder))
             .Returns(new LayoutSettings { DefaultDataType = dataType });
 
-        _appMetadata.Setup(x => x.ApplicationMetadata).Returns(appMetadata);
+        _appMetadata.SetApplicationMetadata(appMetadata);
         _metadataDataClient
             .Setup(x =>
                 x.GetDataBytesWithExpectedBlobVersionId(
@@ -1496,7 +1497,7 @@ public class FormBootstrapServiceTests
             .Setup(x => x.GetLayoutSettingsForFolder(uiFolder))
             .Returns(new LayoutSettings { DefaultDataType = dataType });
 
-        _appMetadata.Setup(x => x.ApplicationMetadata).Returns(appMetadata);
+        _appMetadata.SetApplicationMetadata(appMetadata);
         _appOptionsFileHandler
             .Setup(x => x.ReadOptionsFromFile(It.IsAny<string>()))
             .ReturnsAsync((List<AppOption>?)null);

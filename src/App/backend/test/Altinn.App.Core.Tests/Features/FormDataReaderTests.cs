@@ -3,6 +3,7 @@ using Altinn.App.Core.Features;
 using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Models;
+using Altinn.App.Tests.Common.Mocks;
 using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.AspNetCore.Http;
@@ -24,11 +25,9 @@ public class FormDataReaderTests
         services.AddSingleton<IHttpContextAccessor, HttpContextAccessor>();
         services.AddSingleton(_dataProcessor.Object);
         var appImplementationFactory = new AppImplementationFactory(services.BuildServiceProvider());
-        var appMetadata = new Mock<IAppMetadata>();
-        appMetadata
-            .Setup(x => x.ApplicationMetadata)
-            .Returns(() => new ApplicationMetadata("ttd/app") { DataTypes = [_dataType] });
-        return new FormDataReader(appImplementationFactory, appMetadata.Object, _logger.Object);
+        var appMetadata = new FakeAppFiles();
+        appMetadata.SetApplicationMetadata(() => new ApplicationMetadata("ttd/app") { DataTypes = [_dataType] });
+        return new FormDataReader(appImplementationFactory, appMetadata, _logger.Object);
     }
 
     [Fact]

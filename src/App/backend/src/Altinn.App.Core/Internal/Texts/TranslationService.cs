@@ -20,21 +20,21 @@ internal sealed class TranslationService : ITranslationService
     private readonly string _org;
     private readonly string _app;
     private readonly IAppResources _appResources;
-    private readonly IAppMetadata? _appMetadata;
+    private readonly IAppFiles? _appFiles;
     private readonly ILogger<TranslationService> _logger;
 
     public TranslationService(
         AppIdentifier appIdentifier,
         IAppResources appResources,
         ILogger<TranslationService> logger,
-        IAppMetadata? appMetadata = null
+        IAppFiles? appFiles = null
     )
     {
         _org = appIdentifier.Org;
         _app = appIdentifier.App;
         _appResources = appResources;
         _logger = logger;
-        _appMetadata = appMetadata;
+        _appFiles = appFiles;
     }
 
     /// <summary>
@@ -397,10 +397,10 @@ internal sealed class TranslationService : ITranslationService
                 return resource;
             }
 
-            if (_appMetadata is not null)
+            if (_appFiles is not null)
             {
-                var appMetadata = _appMetadata.ApplicationMetadata;
-                if (appMetadata?.Title?.Count > 0)
+                var appMetadata = _appFiles.ApplicationMetadata;
+                if (appMetadata.Title.Count > 0)
                 {
                     return appMetadata.Title.TryGetValue(language, out var title)
                         ? new TextResourceElement() { Id = "appName", Value = title }

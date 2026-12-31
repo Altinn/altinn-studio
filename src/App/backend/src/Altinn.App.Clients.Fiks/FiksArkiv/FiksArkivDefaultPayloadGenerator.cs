@@ -21,7 +21,7 @@ namespace Altinn.App.Clients.Fiks.FiksArkiv;
 
 internal sealed class FiksArkivDefaultPayloadGenerator : IFiksArkivPayloadGenerator
 {
-    private readonly IAppMetadata _appMetadata;
+    private readonly IAppFiles _appFiles;
     private readonly ILogger<FiksArkivDefaultPayloadGenerator> _logger;
     private readonly IHostEnvironment _hostEnvironment;
     private readonly IFiksArkivConfigResolver _fiksArkivConfigResolver;
@@ -31,7 +31,7 @@ internal sealed class FiksArkivDefaultPayloadGenerator : IFiksArkivPayloadGenera
     private bool _indentXmlSerialization => !_hostEnvironment.IsProduction();
 
     public FiksArkivDefaultPayloadGenerator(
-        IAppMetadata appMetadata,
+        IAppFiles appFiles,
         ILogger<FiksArkivDefaultPayloadGenerator> logger,
         IHostEnvironment hostEnvironment,
         IFiksArkivConfigResolver fiksArkivConfigResolver,
@@ -39,7 +39,7 @@ internal sealed class FiksArkivDefaultPayloadGenerator : IFiksArkivPayloadGenera
         IOptions<FiksArkivSettings> fiksArkivSettings
     )
     {
-        _appMetadata = appMetadata;
+        _appFiles = appFiles;
         _logger = logger;
         _hostEnvironment = hostEnvironment;
         _fiksArkivConfigResolver = fiksArkivConfigResolver;
@@ -67,7 +67,7 @@ internal sealed class FiksArkivDefaultPayloadGenerator : IFiksArkivPayloadGenera
         // unambiguous, offset-qualified timestamps regardless of the offset the caller used.
         DateTimeOffset referenceTime = executionReferenceTime.ToUniversalTime();
         var instance = dataAccessor.Instance;
-        var appMetadata = _appMetadata.ApplicationMetadata;
+        var appMetadata = _appFiles.ApplicationMetadata;
         var documentCreator = appMetadata.AppIdentifier.Org;
         var archiveDocuments = await GetArchiveDocuments(dataAccessor, cancellationToken);
         var defaultDocumentTitle = await _fiksArkivConfigResolver.GetApplicationTitle(cancellationToken);

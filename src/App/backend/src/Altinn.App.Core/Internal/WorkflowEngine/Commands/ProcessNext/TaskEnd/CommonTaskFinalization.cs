@@ -10,6 +10,7 @@ using Altinn.App.Core.Internal.Process;
 using Altinn.App.Core.Internal.Process.Elements.AltinnExtensionProperties;
 using Altinn.App.Core.Models;
 using Altinn.Platform.Storage.Interface.Models;
+using Immutable = Altinn.App.Core.Models.Immutable;
 
 namespace Altinn.App.Core.Internal.WorkflowEngine.Commands.ProcessNext.TaskEnd;
 
@@ -19,21 +20,21 @@ internal sealed class CommonTaskFinalization : IUnitOfWorkCommand
 
     public string GetKey() => Key;
 
-    private readonly IAppMetadata _appMetadata;
+    private readonly IAppFiles _appFiles;
     private readonly IAppModel _appModel;
     private readonly IProcessReader _processReader;
     private readonly ISignDocumentManager _signDocumentManager;
     private readonly TaskFormDataCleaner _taskFormDataCleaner;
 
     public CommonTaskFinalization(
-        IAppMetadata appMetadata,
+        IAppFiles appFiles,
         IAppModel appModel,
         IProcessReader processReader,
         ISignDocumentManager signDocumentManager,
         TaskFormDataCleaner taskFormDataCleaner
     )
     {
-        _appMetadata = appMetadata;
+        _appFiles = appFiles;
         _appModel = appModel;
         _processReader = processReader;
         _signDocumentManager = signDocumentManager;
@@ -48,7 +49,7 @@ internal sealed class CommonTaskFinalization : IUnitOfWorkCommand
 
         try
         {
-            ApplicationMetadata applicationMetadata = _appMetadata.ApplicationMetadata;
+            Immutable.ApplicationMetadata applicationMetadata = _appFiles.ApplicationMetadata;
 
             // Signed data stays as it was signed. Data changed since the sign is cleaned like other form data: its
             // signature no longer matches anyway, and only a signing task's hash validation refuses that.
@@ -84,7 +85,7 @@ internal sealed class CommonTaskFinalization : IUnitOfWorkCommand
     /// </summary>
     private async Task<HashSet<DataElementIdentifier>> GetFormDataStillAsSigned(
         IInstanceDataAccessor dataAccessor,
-        ApplicationMetadata applicationMetadata,
+        Immutable.ApplicationMetadata applicationMetadata,
         string taskId,
         CancellationToken cancellationToken
     )
@@ -130,7 +131,7 @@ internal sealed class CommonTaskFinalization : IUnitOfWorkCommand
 
     private async Task RemoveShadowFields(
         IInstanceDataMutator dataMutator,
-        ApplicationMetadata applicationMetadata,
+        Immutable.ApplicationMetadata applicationMetadata,
         DataElement dataElement,
         DataType dataType
     )
@@ -145,17 +146,16 @@ internal sealed class CommonTaskFinalization : IUnitOfWorkCommand
             if (dataType.AppLogic.ShadowFields.SaveToDataType != null)
             {
                 // Save the shadow fields to another data type
-                DataType? saveToDataType = applicationMetadata.DataTypes.Find(dt =>
-                    dt.Id == dataType.AppLogic.ShadowFields.SaveToDataType
-                );
-                if (saveToDataType == null)
+                string saveToDataTypeId = dataType.AppLogic.ShadowFields.SaveToDataType;
+                if (
+                    applicationMetadata.DataTypes.GetValueOrDefault(saveToDataTypeId)?.AppLogic?.ClassRef
+                    is not { } saveToClassRef
+                )
                 {
-                    throw new ProcessException(
-                        $"SaveToDataType {dataType.AppLogic.ShadowFields.SaveToDataType} not found"
-                    );
+                    throw new ProcessException($"SaveToDataType {saveToDataTypeId} not found");
                 }
 
-                Type saveToModelType = _appModel.GetModelType(saveToDataType.AppLogic.ClassRef);
+                Type saveToModelType = _appModel.GetModelType(saveToClassRef);
 
                 object updatedData =
                     JsonSerializer.Deserialize(serializedData, saveToModelType)
@@ -163,7 +163,7 @@ internal sealed class CommonTaskFinalization : IUnitOfWorkCommand
                         "Could not deserialize back datamodel after removing shadow fields. Data was \"null\""
                     );
                 // Save a new data element with the cleaned data without shadow fields.
-                dataMutator.AddFormDataElement(saveToDataType.Id, updatedData);
+                dataMutator.AddFormDataElement(saveToDataTypeId, updatedData);
             }
             else
             {

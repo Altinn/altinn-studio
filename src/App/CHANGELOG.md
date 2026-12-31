@@ -14,6 +14,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 - Immutable types for the application metadata in `Altinn.App.Core.Models.Immutable`, such as `ApplicationMetadata` and `DataType`, with data types and fields by id. `ToLegacy()` returns the old mutable type for code that still needs it. ([#22794](https://github.com/Altinn/altinn-studio/pull/22794))
 - `Expression` takes a `List<Expression>` of arguments again, as in v8, so code that builds the arguments in a list compiles unchanged. ([#22789](https://github.com/Altinn/altinn-studio/pull/22789))
+- `IAppFiles` gives your app's own files as the app reads them: the immutable `ApplicationMetadata`, the policy, the process definition and the parsed layouts. ([#22806](https://github.com/Altinn/altinn-studio/pull/22806))
 
 ### Changed
 
@@ -36,6 +37,8 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
   - lists such as `GridComponent.Rows` and `Expression.Args` are `ImmutableArray`, and `DataModelBindings` and `TextResourceBindings` are `ImmutableOrderedDictionary`; check `IsLiteralValue` instead of `Args == null`
   - use `DefaultDataTypeId` instead of `DefaultDataType`, and `GetDefaultDataTypeId()` instead of `GetDefaultDataType()`
 - Breaking: a layout where a component contains itself, directly or through other containers, fails to load. Remove the loop from the layout. ([#22789](https://github.com/Altinn/altinn-studio/pull/22789))
+- Breaking: the app no longer reads an `IAppMetadata` your app registers itself, so the application metadata comes only from `config/applicationmetadata.json` and the values the app adds at runtime. Move what your implementation changed into that file. ([#22806](https://github.com/Altinn/altinn-studio/pull/22806))
+- Breaking: the `UniqueSignatureAuthorizer` constructor takes `IAppFiles` instead of `IAppMetadata`. ([#22806](https://github.com/Altinn/altinn-studio/pull/22806))
 
 ### Fixed
 
@@ -47,6 +50,10 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 ### Removed
 
 - Breaking: remove the parsers of layout components other than `PageComponent.Parse`, such as `GridComponent.Parse` and `ClaimChildren`, `RepeatingGroupRowComponent.FromGroup`, and the `Expression` constructor taking `Expression[]`. Use `PageComponent.Parse`, `RepeatingGroupComponent.RowComponent` and arguments such as `[arg1, arg2]`. ([#22789](https://github.com/Altinn/altinn-studio/pull/22789))
+
+### Deprecated
+
+- `IAppMetadata` is obsolete. Use `IAppFiles` instead, and call `ToLegacy()` on its `ApplicationMetadata` where you need the mutable type. ([#22806](https://github.com/Altinn/altinn-studio/pull/22806))
 
 ## [9.0.0-preview.20] - 2026-12-22
 

@@ -5,12 +5,11 @@ using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Features.Auth;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Texts;
-using Altinn.App.Core.Models;
-using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.Extensions.Options;
+using Immutable = Altinn.App.Core.Models.Immutable;
 
 namespace Altinn.App.Api.Infrastructure.Middleware;
 
@@ -152,7 +151,7 @@ internal sealed class ScopeAuthorizationMiddleware(RequestDelegate _next)
 }
 
 internal sealed class ScopeAuthorizationService(
-    IAppMetadata _appMetadata,
+    IAppFiles _appFiles,
     IEnumerable<EndpointDataSource> _endpointDataSources,
     IHostApplicationLifetime _hostLifetime,
     IOptions<GeneralSettings> _generalSettings,
@@ -254,7 +253,7 @@ internal sealed class ScopeAuthorizationService(
         _logger.LogDebug("Starting scope authorization initialization");
         try
         {
-            var appMetadata = _appMetadata.ApplicationMetadata;
+            var appMetadata = _appFiles.ApplicationMetadata;
 
             HasDefinedCustomScopes =
                 !string.IsNullOrWhiteSpace(appMetadata.ApiScopes?.Users?.Read)
@@ -280,7 +279,7 @@ internal sealed class ScopeAuthorizationService(
         return _initialization.Task;
     }
 
-    private void ProcessEndpoints(ApplicationMetadata appMetadata)
+    private void ProcessEndpoints(Immutable.ApplicationMetadata appMetadata)
     {
         var metadataLookup = new Dictionary<ApiEndpoint, ScopeRequirementMetadata>();
         var endpoints = _endpointDataSources.SelectMany(ed => ed.Endpoints).ToArray();
@@ -406,10 +405,10 @@ internal sealed class ScopeAuthorizationService(
     }
 
     private void ProcessEndpoint(
-        ApplicationMetadata appMetadata,
+        Immutable.ApplicationMetadata appMetadata,
         ScopeRequirementMetadata metadata,
         ScopeType scopeType,
-        ApiScopesConfiguration? apiScopes
+        Immutable.ApiScopesConfiguration? apiScopes
     )
     {
         var fallbackTextResourceKey =
@@ -469,24 +468,24 @@ internal sealed class ScopeAuthorizationService(
         );
     }
 
-    private FrozenSet<string>? CreateUsersScopesSet(ScopeType type, ApiScopes? apiScopes)
+    private FrozenSet<string>? CreateUsersScopesSet(ScopeType type, Immutable.ApiScopes? apiScopes)
     {
         var configuredScope = type == ScopeType.Read ? apiScopes?.Read : apiScopes?.Write;
         if (string.IsNullOrWhiteSpace(configuredScope))
             return null;
 
-        var appMetadata = _appMetadata.ApplicationMetadata;
+        var appMetadata = _appFiles.ApplicationMetadata;
         configuredScope = configuredScope.Replace("[app]", appMetadata.AppIdentifier.App);
         return new[] { configuredScope, "altinn:portal/enduser" }.ToFrozenSet(StringComparer.Ordinal);
     }
 
-    private FrozenSet<string>? CreateServiceOwnersScopesSet(ScopeType type, ApiScopes? apiScopes)
+    private FrozenSet<string>? CreateServiceOwnersScopesSet(ScopeType type, Immutable.ApiScopes? apiScopes)
     {
         var configuredScope = type == ScopeType.Read ? apiScopes?.Read : apiScopes?.Write;
         if (string.IsNullOrWhiteSpace(configuredScope))
             return null;
 
-        var appMetadata = _appMetadata.ApplicationMetadata;
+        var appMetadata = _appFiles.ApplicationMetadata;
         configuredScope = configuredScope.Replace("[app]", appMetadata.AppIdentifier.App);
         return new[] { configuredScope }.ToFrozenSet(StringComparer.Ordinal);
     }

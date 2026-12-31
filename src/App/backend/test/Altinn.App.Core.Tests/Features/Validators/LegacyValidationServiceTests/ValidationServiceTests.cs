@@ -11,6 +11,7 @@ using Altinn.App.Core.Internal.Texts;
 using Altinn.App.Core.Internal.Validation;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Validation;
+using Altinn.App.Tests.Common.Mocks;
 using Altinn.Platform.Storage.Interface.Models;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
@@ -87,7 +88,7 @@ public sealed class ValidationServiceTests : IDisposable
     private readonly IInstanceDataAccessor _dataAccessor;
 
     private readonly Mock<IAppModel> _appModelMock = new(MockBehavior.Strict);
-    private readonly Mock<IAppMetadata> _appMetadataMock = new(MockBehavior.Strict);
+    private readonly FakeAppFiles _appMetadataMock = new();
     private readonly Mock<ITranslationService> _translationServiceMock = new(MockBehavior.Loose);
 
     // Specific validators for this task.
@@ -165,9 +166,9 @@ public sealed class ValidationServiceTests : IDisposable
         _serviceCollection.AddSingleton<IValidationService, ValidationService>();
         _serviceCollection.AddSingleton(_appModelMock.Object);
         _appModelMock.Setup(a => a.GetModelType(typeof(MyModel).FullName!)).Returns(typeof(MyModel));
-        _serviceCollection.AddSingleton(_appMetadataMock.Object);
+        _serviceCollection.AddSingleton<IAppFiles>(_appMetadataMock);
         _serviceCollection.AddSingleton(_translationServiceMock.Object);
-        _appMetadataMock.Setup(a => a.ApplicationMetadata).Returns(_defaultAppMetadata);
+        _appMetadataMock.SetApplicationMetadata(_defaultAppMetadata);
         _serviceCollection.AddSingleton<IValidatorFactory, ValidatorFactory>();
         _serviceCollection.AddSingleton(_dataElementAccessCheckerMock.Object);
         _serviceCollection.AddSingleton(_hostEnvironmentMock.Object);
@@ -610,7 +611,6 @@ public sealed class ValidationServiceTests : IDisposable
         _formDataValidatorAlwaysMock.Verify();
 
         _dataClientWithStorageMetadataMock.Verify();
-        _appMetadataMock.Verify();
         _appModelMock.Verify();
         _loggerMock.Verify();
 

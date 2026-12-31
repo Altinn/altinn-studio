@@ -4231,7 +4231,11 @@ public sealed class InstanceDataUnitOfWorkTests
     {
         public required MockedServiceCollection Services { get; init; }
         public required WrappedServiceProvider ServiceProvider { get; init; }
-        public required InstanceDataUnitOfWork DataMutator { get; init; }
+
+        // Created on first use, so the data types and fields a test adds to the app metadata first are in it, as the
+        // unit of work takes a copy of the app metadata when it is created
+        private Lazy<InstanceDataUnitOfWork> _dataMutator = null!;
+        public InstanceDataUnitOfWork DataMutator => _dataMutator.Value;
         public required DataElement DataElement { get; init; }
         public required IReadOnlyList<DataElement> DataElements { get; init; }
         public required int InstanceOwnerPartyId { get; init; }
@@ -4349,17 +4353,15 @@ public sealed class InstanceDataUnitOfWorkTests
                 );
             }
             StorageVersionMetadata versions = storageVersionMetadata ?? StorageVersionMetadata.Empty;
-            InstanceDataUnitOfWork dataMutator = initializer
-                .Init(instanceCopy, versions, taskId, language: null)
-                .GetAwaiter()
-                .GetResult();
 
             return Task.FromResult(
                 new BinaryDataUnitOfWorkSetup
                 {
                     Services = services,
                     ServiceProvider = serviceProvider,
-                    DataMutator = dataMutator,
+                    _dataMutator = new(() =>
+                        initializer.Init(instanceCopy, versions, taskId, language: null).GetAwaiter().GetResult()
+                    ),
                     DataElement = dataElements[0],
                     DataElements = dataElements,
                     InstanceOwnerPartyId = instanceOwnerPartyId,

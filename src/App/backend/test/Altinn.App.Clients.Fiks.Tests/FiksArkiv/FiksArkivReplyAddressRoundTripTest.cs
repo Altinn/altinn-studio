@@ -214,14 +214,12 @@ public class FiksArkivReplyAddressRoundTripTest
 
     private static void PrepareForPayloadGeneration(TestFixture fixture, Mock<IInstanceDataMutator> dataMutator)
     {
-        fixture
-            .AppMetadataMock.Setup(x => x.ApplicationMetadata)
-            .Returns(
-                new ApplicationMetadata("ttd/unit-testing")
-                {
-                    Title = new Dictionary<string, string?> { ["nb"] = "Unit testing" },
-                }
-            );
+        fixture.AppMetadataMock.SetApplicationMetadata(
+            new ApplicationMetadata("ttd/unit-testing")
+            {
+                Title = new Dictionary<string, string?> { ["nb"] = "Unit testing" },
+            }
+        );
         fixture
             .AuthenticationContextMock.Setup(x => x.Current)
             .Returns(TestAuthentication.GetServiceOwnerAuthentication());

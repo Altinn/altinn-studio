@@ -140,7 +140,6 @@ public sealed class PlatformEndpointReloadTests : IDisposable
             .Setup(r => r.GetAccessToken(It.IsAny<AuthenticationMethod>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(JwtToken.Parse(TestAuthentication.GetServiceOwnerToken(org: "ttd")));
         services.AddSingleton(tokenResolver.Object);
-        services.AddSingleton(Mock.Of<IAppMetadata>(m => m.ApplicationMetadata == new ApplicationMetadata("ttd/app")));
         return services.BuildServiceProvider();
     }
 

@@ -1,6 +1,6 @@
 using System.Net;
 using Altinn.App.Core.Helpers;
-using Altinn.App.Core.Models;
+using Immutable = Altinn.App.Core.Models.Immutable;
 
 namespace Altinn.App.Core.Internal.WorkflowEngine;
 
@@ -55,7 +55,7 @@ internal static class ServiceOwnerAuthorizationDiagnostics
     /// each right the app can need and when it needs it.
     /// </summary>
     /// <param name="appMetadata">The app whose policy is in question - its own metadata, not the request's route.</param>
-    internal static string Describe(ApplicationMetadata appMetadata)
+    internal static string Describe(Immutable.ApplicationMetadata appMetadata)
     {
         // Taken from the identifier rather than the metadata's own 'org' field, which is optional in
         // the file and would render an empty name when omitted.

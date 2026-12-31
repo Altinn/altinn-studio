@@ -1,7 +1,6 @@
 using Altinn.App.Core.Extensions;
 using Altinn.App.Core.Internal.Process.Elements.AltinnExtensionProperties;
-using Altinn.App.Core.Models;
-using Altinn.Platform.Storage.Interface.Models;
+using Altinn.App.Core.Models.Immutable;
 
 namespace Altinn.App.Core.Features.Signing.Helpers;
 
@@ -16,7 +15,7 @@ internal static class SignatureConfigurationHelper
         AltinnSignatureConfiguration? signatureConfiguration,
         ApplicationMetadata appMetadata,
         string taskId
-    ) => appMetadata.DataTypes.Exists(dataType => IsSignedOwnFormData(signatureConfiguration, dataType, taskId));
+    ) => appMetadata.DataTypes.Values.Any(dataType => IsSignedOwnFormData(signatureConfiguration, dataType, taskId));
 
     /// <summary>
     /// Whether the data type is form data bound to the task, and the task signs it.

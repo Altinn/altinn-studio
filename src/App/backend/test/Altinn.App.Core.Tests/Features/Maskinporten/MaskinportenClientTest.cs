@@ -12,6 +12,7 @@ using Altinn.App.Core.Internal;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Models;
 using Altinn.App.PlatformServices.Tests.Mocks;
+using Altinn.App.Tests.Common.Mocks;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.Caching.Memory;
@@ -61,13 +62,13 @@ public class MaskinportenClientTests
             var mockHttpClientFactory = new Mock<IHttpClientFactory>();
             var fakeTimeProvider = new FakeTime(new DateTimeOffset(2024, 1, 1, 10, 0, 0, TimeSpan.Zero));
             var effectiveAuthority = authority ?? DefaultSettings.Authority;
-            var appMetadataMock = new Mock<IAppMetadata>();
-            appMetadataMock.Setup(x => x.ApplicationMetadata).Returns(new ApplicationMetadata($"{org}/test-app"));
+            var appMetadataMock = new FakeAppFiles();
+            appMetadataMock.SetApplicationMetadata(new ApplicationMetadata($"{org}/test-app"));
 
             var app = AppBuilder.Build(registerCustomAppServices: services =>
             {
                 services.AddSingleton(mockHttpClientFactory.Object);
-                services.AddSingleton(appMetadataMock.Object);
+                services.AddSingleton<IAppFiles>(appMetadataMock);
                 services.Configure<MemoryCacheOptions>(options => options.Clock = fakeTimeProvider);
                 services.AddSingleton<TimeProvider>(fakeTimeProvider);
                 services.AddSingleton(fakeTimeProvider);
@@ -101,7 +102,7 @@ public class MaskinportenClientTests
                 App.Services.GetRequiredService<IOptionsMonitor<PlatformSettings>>(),
                 App.Services.GetRequiredService<IHttpClientFactory>(),
                 App.Services.GetRequiredService<HybridCache>(),
-                App.Services.GetRequiredService<IAppMetadata>(),
+                App.Services.GetRequiredService<IAppFiles>(),
                 App.Services.GetRequiredService<RuntimeEnvironment>(),
                 logger ?? App.Services.GetRequiredService<ILogger<MaskinportenClient>>(),
                 timeProvider ?? App.Services.GetRequiredService<TimeProvider>()
@@ -116,7 +117,7 @@ public class MaskinportenClientTests
                 App.Services.GetRequiredService<IOptionsMonitor<PlatformSettings>>(),
                 App.Services.GetRequiredService<IHttpClientFactory>(),
                 App.Services.GetRequiredService<HybridCache>(),
-                App.Services.GetRequiredService<IAppMetadata>(),
+                App.Services.GetRequiredService<IAppFiles>(),
                 App.Services.GetRequiredService<RuntimeEnvironment>(),
                 new CapturingLogger(sink),
                 App.Services.GetRequiredService<TimeProvider>()

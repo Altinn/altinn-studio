@@ -17,6 +17,7 @@ using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Process;
 using Altinn.App.Core.Models.UserAction;
 using Altinn.App.Core.Tests.Internal.Process.TestUtils;
+using Altinn.App.Tests.Common.Mocks;
 using Altinn.Platform.Register.Models;
 using Altinn.Platform.Storage.Interface.Models;
 using FluentAssertions;
@@ -48,7 +49,7 @@ public class SigningUserActionTests
         IProcessReader ProcessReader,
         Instance Instance,
         Mock<ISigningReceiptService> SigningReceiptService,
-        Mock<IAppMetadata> AppMetadata,
+        FakeAppFiles AppMetadata,
         Mock<ISignClient> SignClient,
         Mock<IInstanceDataMutator> InstanceDataMutatorMock,
         SigningUserAction SigningUserAction,
@@ -68,11 +69,11 @@ public class SigningUserActionTests
             Instance _instance = instance ?? _defaultInstance;
 
             var signingReceiptService = new Mock<ISigningReceiptService>();
-            var appMetadata = new Mock<IAppMetadata>();
+            var appMetadata = new FakeAppFiles();
             var signClient = new Mock<ISignClient>();
             var instanceDataMutatorMock = new Mock<IInstanceDataMutator>();
 
-            appMetadata.Setup(x => x.ApplicationMetadata).Returns(_defaultAppMetadata);
+            appMetadata.SetApplicationMetadata(_defaultAppMetadata);
             signingReceiptService
                 .Setup(x =>
                     x.SendSignatureReceipt(
@@ -146,7 +147,7 @@ public class SigningUserActionTests
                     serviceProvider,
                     _processReader,
                     signClient.Object,
-                    appMetadata.Object,
+                    appMetadata,
                     signingReceiptService.Object,
                     instanceClientMock.Object,
                     logger
@@ -376,7 +377,7 @@ public class SigningUserActionTests
         ];
         var fixture = Fixture.Create(overrideCorrespondences: o);
 
-        fixture.AppMetadata.Setup(x => x.ApplicationMetadata).Returns(appMetadata);
+        fixture.AppMetadata.SetApplicationMetadata(appMetadata);
 
         var instance = fixture.Instance;
         var signClientMock = fixture.SignClient;
@@ -463,22 +464,20 @@ public class SigningUserActionTests
             Data = [new DataElement { Id = "a499c3ef-e88a-436b-8650-1c43e5037ada", DataType = "Model" }],
         };
         var fixture = Fixture.Create(instance: instance, testBpmnFilename: "signing-task-missing-correspondence.bpmn");
-        fixture
-            .AppMetadata.Setup(x => x.ApplicationMetadata)
-            .Returns(
-                new ApplicationMetadata("org/id")
-                {
-                    DataTypes =
-                    [
-                        new DataType
-                        {
-                            Id = "Model",
-                            TaskIds = ["Task2"],
-                            AppLogic = new ApplicationLogic { ClassRef = "App.Models.Model" },
-                        },
-                    ],
-                }
-            );
+        fixture.AppMetadata.SetApplicationMetadata(
+            new ApplicationMetadata("org/id")
+            {
+                DataTypes =
+                [
+                    new DataType
+                    {
+                        Id = "Model",
+                        TaskIds = ["Task2"],
+                        AppLogic = new ApplicationLogic { ClassRef = "App.Models.Model" },
+                    },
+                ],
+            }
+        );
 
         // Act
         var result = await fixture.SigningUserAction.HandleAction(
@@ -529,7 +528,7 @@ public class SigningUserActionTests
             ],
         };
         var fixture = Fixture.Create();
-        fixture.AppMetadata.Setup(x => x.ApplicationMetadata).Returns(appMetadata);
+        fixture.AppMetadata.SetApplicationMetadata(appMetadata);
 
         var userActionContext = new UserActionContext(
             fixture.InstanceDataMutatorMock.Object,
@@ -631,8 +630,8 @@ public class SigningUserActionTests
         );
 
         var signingClientMock = new Mock<ISignClient>();
-        var appMetadataMock = new Mock<IAppMetadata>();
-        appMetadataMock.Setup(m => m.ApplicationMetadata).Returns(applicationMetadataToReturn);
+        var appMetadataMock = new FakeAppFiles();
+        appMetadataMock.SetApplicationMetadata(applicationMetadataToReturn);
         if (platformHttpExceptionToThrow != null)
         {
             signingClientMock
@@ -658,7 +657,7 @@ public class SigningUserActionTests
                 serviceProvider,
                 processReader,
                 signingClientMock.Object,
-                appMetadataMock.Object,
+                appMetadataMock,
                 dummySigningReceiptService,
                 dummyInstanceClient,
                 new NullLogger<SigningUserAction>()
@@ -698,7 +697,7 @@ public class SigningUserActionHandleOnBehalfOfTests
         // Other dependencies are dummies since HandleOnBehalfOf doesn't use them.
         IProcessReader dummyProcessReader = Mock.Of<IProcessReader>();
         ISignClient dummySignClient = Mock.Of<ISignClient>();
-        var dummyAppMetadata = Mock.Of<IAppMetadata>();
+        var dummyAppMetadata = new FakeAppFiles();
         var dummySigningReceiptService = Mock.Of<ISigningReceiptService>();
         var dummyInstanceClient = Mock.Of<IInstanceClient>();
 

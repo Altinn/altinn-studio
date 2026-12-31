@@ -74,7 +74,7 @@ internal class InstancesController : ControllerBase
     private readonly IEventsClient _eventsClient;
     private readonly IProfileClient _profileClient;
 
-    private readonly IAppMetadata _appMetadata;
+    private readonly IAppFiles _appFiles;
     private readonly AppImplementationFactory _appImplementationFactory;
     private readonly IPDP _pdp;
     private readonly IPrefill _prefillService;
@@ -100,7 +100,7 @@ internal class InstancesController : ControllerBase
         IAltinnPartyClient altinnPartyClient,
         IInstanceClient instanceClient,
         IDataClient dataClient,
-        IAppMetadata appMetadata,
+        IAppFiles appFiles,
         IAuthenticationContext authenticationContext,
         IPDP pdp,
         IEventsClient eventsClient,
@@ -121,7 +121,7 @@ internal class InstancesController : ControllerBase
         _instanceMutationClient = serviceProvider.GetRequiredService<IInstanceMutationClient>();
         _authorizationService = authorizationService;
         _dataClient = dataClient;
-        _appMetadata = appMetadata;
+        _appFiles = appFiles;
         _altinnPartyClient = altinnPartyClient;
         _registerClient = serviceProvider.GetRequiredService<IRegisterClient>();
         _appImplementationFactory = serviceProvider.GetRequiredService<AppImplementationFactory>();
@@ -352,7 +352,8 @@ internal class InstancesController : ControllerBase
             return BadRequest("The path parameter 'app' cannot be empty");
         }
 
-        ApplicationMetadata application = _appMetadata.ApplicationMetadata;
+        // The instantiation and copy helpers take the legacy type
+        ApplicationMetadata application = _appFiles.ApplicationMetadata.ToLegacy();
         if (VerifyInstantiationPermissions(application, org, app) is { } verificationResult)
             return verificationResult;
 
@@ -658,7 +659,8 @@ internal class InstancesController : ControllerBase
 
         bool isCopyRequest = !string.IsNullOrEmpty(instantiationInstance.SourceInstanceId);
 
-        ApplicationMetadata application = _appMetadata.ApplicationMetadata;
+        // The instantiation and copy helpers take the legacy type
+        ApplicationMetadata application = _appFiles.ApplicationMetadata.ToLegacy();
         if (VerifyInstantiationPermissions(application, org, app, isCopy: isCopyRequest) is { } verificationResult)
             return verificationResult;
 
@@ -989,7 +991,8 @@ internal class InstancesController : ControllerBase
             return Forbid();
         }
 
-        ApplicationMetadata application = _appMetadata.ApplicationMetadata;
+        // The instantiation and copy helpers take the legacy type
+        ApplicationMetadata application = _appFiles.ApplicationMetadata.ToLegacy();
 
         if (application.CopyInstanceSettings?.Enabled is null or false)
         {

@@ -136,7 +136,7 @@ public static class ServiceCollectionExtensions
 
     /// <summary>
     /// Registers the app's <see cref="Models.AppIdentifier"/> from the loaded <c>config/applicationmetadata.json</c>. It is
-    /// read from the file rather than through <see cref="IAppMetadata"/>, whose application metadata is enriched with
+    /// read from the file rather than through <see cref="IAppFiles"/>, whose application metadata is enriched with
     /// the ids of the app's <c>IExternalApiClient</c> implementations: constructing those to ask for their ids would
     /// resolve the <see cref="Models.AppIdentifier"/> they may inject, which is this registration, without end.
     /// </summary>
@@ -165,7 +165,10 @@ public static class ServiceCollectionExtensions
         services.TryAddTransient<IPDP, PDPAppSI>();
         services.TryAddTransient<IPrefill, PrefillSI>();
         // AppFilesAccessor itself is loaded and registered by AddAltinnAppServices through AppFilesDI.AddAppFiles
+        services.TryAddSingleton<IAppFiles, AppFilesService>();
+#pragma warning disable CS0618 // IAppMetadata is obsolete, and still registered for apps that have not moved to IAppFiles
         services.TryAddSingleton<IAppMetadata, AppMetadata>();
+#pragma warning restore CS0618
         services.TryAddSingleton<IAppResources, AppResourcesSI>();
         services.TryAddSingleton<IFrontendFeatures, FrontendFeatures>();
         services.TryAddSingleton<IIndexPageGenerator, IndexPageGenerator>();

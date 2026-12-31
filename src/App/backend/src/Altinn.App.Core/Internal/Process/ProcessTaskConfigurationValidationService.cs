@@ -43,7 +43,8 @@ internal sealed class ProcessTaskConfigurationValidationService(
         {
             processReader = services.GetRequiredService<IProcessReader>();
             bpmnTasks = processReader.GetProcessTasks();
-            appMetadata = services.GetRequiredService<IAppMetadata>().ApplicationMetadata;
+            // ProcessTaskValidationContext.ApplicationMetadata is public and takes the legacy type
+            appMetadata = services.GetRequiredService<IAppFiles>().ApplicationMetadata.ToLegacy();
             environment = AltinnEnvironments.GetHostingEnvironment(services.GetRequiredService<IHostEnvironment>());
             serviceTasks = factory.GetServiceTasks().ToList();
             processTasks = factory.GetAll<IProcessTask>().ToList();

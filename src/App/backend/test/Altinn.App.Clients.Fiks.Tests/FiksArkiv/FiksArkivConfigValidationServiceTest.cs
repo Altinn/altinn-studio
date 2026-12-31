@@ -26,13 +26,23 @@ public class FiksArkivConfigValidationServiceTest
         };
 
         await using var fixture = CreateFixture(ValidSettings(), payloadGeneratorMock, out var processTasks);
-        fixture.AppMetadataMock.Setup(x => x.ApplicationMetadata).Returns(appMetadata);
+        fixture.AppMetadataMock.SetApplicationMetadata(appMetadata);
 
         // Act
         await fixture.FiksArkivConfigValidationService.StartAsync(CancellationToken.None);
 
         // Assert
-        payloadGeneratorMock.Verify(x => x.ValidateConfiguration(appMetadata.DataTypes, processTasks), Times.Once);
+        // The service passes a copy of the data types from the app files
+        payloadGeneratorMock.Verify(
+            x =>
+                x.ValidateConfiguration(
+                    It.Is<IReadOnlyList<DataType>>(dataTypes =>
+                        dataTypes.Select(d => d.Id).SequenceEqual(appMetadata.DataTypes.Select(d => d.Id))
+                    ),
+                    processTasks
+                ),
+            Times.Once
+        );
     }
 
     [Fact]
@@ -63,9 +73,7 @@ public class FiksArkivConfigValidationServiceTest
         // still restrict them to other content types.
         var payloadGeneratorMock = new Mock<IFiksArkivPayloadGenerator>();
         await using var fixture = CreateFixture(ValidSettings(), payloadGeneratorMock, out _);
-        fixture
-            .AppMetadataMock.Setup(x => x.ApplicationMetadata)
-            .Returns(ReceiptDataTypes(dataTypeId, ["application/pdf"]));
+        fixture.AppMetadataMock.SetApplicationMetadata(ReceiptDataTypes(dataTypeId, ["application/pdf"]));
 
         // Act
         var record = await Record.ExceptionAsync(() =>
@@ -96,13 +104,23 @@ public class FiksArkivConfigValidationServiceTest
         await using var fixture = CreateFixture(ValidSettings(), payloadGeneratorMock, out var processTasks);
         var appMetadata = ReceiptDataTypes("archive-record-type", allowedContentTypes);
         appMetadata.DataTypes.Single(x => x.Id == "confirmation-record-type").AllowedContentTypes = allowedContentTypes;
-        fixture.AppMetadataMock.Setup(x => x.ApplicationMetadata).Returns(appMetadata);
+        fixture.AppMetadataMock.SetApplicationMetadata(appMetadata);
 
         // Act
         await fixture.FiksArkivConfigValidationService.StartAsync(CancellationToken.None);
 
         // Assert
-        payloadGeneratorMock.Verify(x => x.ValidateConfiguration(appMetadata.DataTypes, processTasks), Times.Once);
+        // The service passes a copy of the data types from the app files
+        payloadGeneratorMock.Verify(
+            x =>
+                x.ValidateConfiguration(
+                    It.Is<IReadOnlyList<DataType>>(dataTypes =>
+                        dataTypes.Select(d => d.Id).SequenceEqual(appMetadata.DataTypes.Select(d => d.Id))
+                    ),
+                    processTasks
+                ),
+            Times.Once
+        );
     }
 
     [Fact]
@@ -233,18 +251,16 @@ public class FiksArkivConfigValidationServiceTest
             [("CustomFiksArkivSettings", settings)],
             useDefaultFiksArkivSettings: false
         );
-        fixture
-            .AppMetadataMock.Setup(x => x.ApplicationMetadata)
-            .Returns(
-                new ApplicationMetadata("ttd/test-app")
-                {
-                    DataTypes =
-                    [
-                        new DataType { Id = "archive-record-type" },
-                        new DataType { Id = "confirmation-record-type" },
-                    ],
-                }
-            );
+        fixture.AppMetadataMock.SetApplicationMetadata(
+            new ApplicationMetadata("ttd/test-app")
+            {
+                DataTypes =
+                [
+                    new DataType { Id = "archive-record-type" },
+                    new DataType { Id = "confirmation-record-type" },
+                ],
+            }
+        );
         fixture.ProcessReaderMock.Setup(x => x.GetProcessTasks()).Returns(processTasks);
         foreach (ProcessTask task in processTasks)
             fixture.ProcessReaderMock.Setup(x => x.GetNextElements(task.Id)).Returns(next);

@@ -25,9 +25,9 @@ internal static class LayoutParser
     /// A folder with pages or a PDF layout must have one, except the custom receipt.
     /// </summary>
     /// <remarks>
-    /// The default data type of a folder must be in <c>config/applicationmetadata.json</c> as it is in the files, not
-    /// as an app's own <see cref="IAppMetadata"/> may change it: the file is what is registered in Storage when the app
-    /// is deployed, so its data types cannot change while the app runs.
+    /// The default data type of a folder must be in <c>config/applicationmetadata.json</c> as it is in the files: the
+    /// file is what is registered in Storage when the app is deployed, so its data types cannot change while the app
+    /// runs.
     /// </remarks>
     /// <param name="files">The snapshot</param>
     /// <param name="applicationMetadata">The application metadata of <paramref name="files"/></param>

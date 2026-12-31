@@ -11,6 +11,7 @@ using Altinn.App.Core.Models;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
+using Immutable = Altinn.App.Core.Models.Immutable;
 
 namespace Altinn.App.Core.Internal.WorkflowEngine;
 
@@ -21,7 +22,7 @@ internal sealed class WorkflowCallbackStateService
 {
     private readonly InstanceDataUnitOfWorkInitializer _unitOfWorkInitializer;
     private readonly ModelSerializationService _modelSerializationService;
-    private readonly IAppMetadata _appMetadata;
+    private readonly IAppFiles _appFiles;
     private readonly IAppModel _appModel;
     private readonly WorkflowStateSigner _stateSigner;
     private readonly WorkflowDataEncryptor _encryptor;
@@ -30,7 +31,7 @@ internal sealed class WorkflowCallbackStateService
     public WorkflowCallbackStateService(
         InstanceDataUnitOfWorkInitializer unitOfWorkInitializer,
         ModelSerializationService modelSerializationService,
-        IAppMetadata appMetadata,
+        IAppFiles appFiles,
         IAppModel appModel,
         WorkflowStateSigner stateSigner,
         WorkflowDataEncryptor encryptor,
@@ -40,7 +41,7 @@ internal sealed class WorkflowCallbackStateService
     {
         _unitOfWorkInitializer = unitOfWorkInitializer;
         _modelSerializationService = modelSerializationService;
-        _appMetadata = appMetadata;
+        _appFiles = appFiles;
         _appModel = appModel;
         _stateSigner = stateSigner;
         _encryptor = encryptor;
@@ -143,7 +144,7 @@ internal sealed class WorkflowCallbackStateService
             language
         );
 
-        ApplicationMetadata applicationMetadata = _appMetadata.ApplicationMetadata;
+        Immutable.ApplicationMetadata applicationMetadata = _appFiles.ApplicationMetadata;
 
         foreach (FormDataEntry entry in callbackState.FormData)
         {
@@ -151,14 +152,15 @@ internal sealed class WorkflowCallbackStateService
             if (dataElement is null)
                 continue;
 
-            DataType? dataType = applicationMetadata.DataTypes.Find(dt => dt.Id == dataElement.DataType);
+            Immutable.DataType? dataType = applicationMetadata.DataTypes.GetValueOrDefault(dataElement.DataType);
             if (dataType?.AppLogic?.ClassRef is not { } classRef)
                 continue;
 
             Type modelType = _appModel.GetModelType(classRef);
             byte[] jsonBytes = JsonSerializer.SerializeToUtf8Bytes(entry.Data);
             object model = _modelSerializationService.DeserializeJson(jsonBytes, modelType);
-            IFormDataWrapper wrapper = FormDataWrapperFactory.Create(model, dataType, dataElement);
+            // The form data wrappers take the Storage type
+            IFormDataWrapper wrapper = FormDataWrapperFactory.Create(model, dataType.ToLegacy(), dataElement);
 
             (ReadOnlyMemory<byte> storageBytes, _) = _modelSerializationService.SerializeToStorage(wrapper);
 

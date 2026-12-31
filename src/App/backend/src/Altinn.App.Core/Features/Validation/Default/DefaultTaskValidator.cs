@@ -10,14 +10,14 @@ namespace Altinn.App.Core.Features.Validation.Default;
 /// </summary>
 internal sealed class DefaultTaskValidator : ITaskValidator //TODO: Implement IValidator
 {
-    private readonly IAppMetadata _appMetadata;
+    private readonly IAppFiles _appFiles;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="DefaultTaskValidator"/> class.
     /// </summary>
-    public DefaultTaskValidator(IAppMetadata appMetadata)
+    public DefaultTaskValidator(IAppFiles appFiles)
     {
-        _appMetadata = appMetadata;
+        _appFiles = appFiles;
     }
 
     /// <inheritdoc />
@@ -27,23 +27,28 @@ internal sealed class DefaultTaskValidator : ITaskValidator //TODO: Implement IV
     public async Task<List<ValidationIssue>> ValidateTask(Instance instance, string taskId, string? language)
     {
         var messages = new List<ValidationIssue>();
-        var application = _appMetadata.ApplicationMetadata;
+        var application = _appFiles.ApplicationMetadata;
 
-        foreach (var dataType in application.DataTypes.Where(et => et.IsBoundToTask(taskId)))
+        foreach (var (dataTypeId, dataType) in application.DataTypes)
         {
-            List<DataElement> elements = instance.Data.Where(d => d.DataType == dataType.Id).ToList();
+            if (!dataType.IsBoundToTask(taskId))
+            {
+                continue;
+            }
+
+            List<DataElement> elements = instance.Data.Where(d => d.DataType == dataTypeId).ToList();
 
             if (dataType.MaxCount > 0 && dataType.MaxCount < elements.Count)
             {
                 messages.Add(
-                    BuiltInValidationIssues.TooManyDataElements(maxCount: dataType.MaxCount, dataType: dataType.Id)
+                    BuiltInValidationIssues.TooManyDataElements(maxCount: dataType.MaxCount, dataType: dataTypeId)
                 );
             }
 
             if (dataType.MinCount > 0 && dataType.MinCount > elements.Count)
             {
                 messages.Add(
-                    BuiltInValidationIssues.TooFewDataElements(minCount: dataType.MinCount, dataType: dataType.Id)
+                    BuiltInValidationIssues.TooFewDataElements(minCount: dataType.MinCount, dataType: dataTypeId)
                 );
             }
         }

@@ -9,6 +9,7 @@ using Altinn.App.Core.Models.Layout;
 using Altinn.App.Core.Models.Layout.Components;
 using Altinn.App.Core.Tests.LayoutExpressions.TestUtilities;
 using Altinn.App.Core.Tests.TestUtils;
+using Altinn.App.Tests.Common.Mocks;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -56,10 +57,10 @@ public static class LayoutTestUtils
 
         var modelType = model.GetType();
         var modelTypeFullName = modelType.FullName!;
-        var appMetadata = new Mock<IAppMetadata>(MockBehavior.Strict);
+        var appMetadata = new FakeAppFiles();
         var applicationMetadata = CreateApplicationMetadata(modelType);
 
-        appMetadata.Setup(am => am.ApplicationMetadata).Returns(applicationMetadata);
+        appMetadata.SetApplicationMetadata(applicationMetadata);
         var appModel = new Mock<IAppModel>(MockBehavior.Strict);
         appModel.Setup(am => am.GetModelType(modelTypeFullName)).Returns(modelType);
 
@@ -69,7 +70,7 @@ public static class LayoutTestUtils
         resources.Setup(r => r.GetLayoutModelForFolder(TaskId)).Returns(layoutModel);
 
         services.AddSingleton(resources.Object);
-        services.AddSingleton(appMetadata.Object);
+        services.AddSingleton<IAppFiles>(appMetadata);
         // services.AddSingleton(appModel.Object);
         services.AddTransient<ILayoutEvaluatorStateInitializer, LayoutEvaluatorStateInitializer>();
 
@@ -104,8 +105,8 @@ public static class LayoutTestUtils
     /// </summary>
     public static async Task<LayoutEvaluatorState> GetLegacyLayoutModelTools(object model, string folder)
     {
-        var appMetadata = new Mock<IAppMetadata>(MockBehavior.Strict);
-        appMetadata.Setup(am => am.ApplicationMetadata).Returns(CreateApplicationMetadata(model.GetType()));
+        var appMetadata = new FakeAppFiles();
+        appMetadata.SetApplicationMetadata(CreateApplicationMetadata(model.GetType()));
 
         var layoutModel = await LoadLayoutModel(folder);
         var resources = new Mock<IAppResources>(MockBehavior.Strict);
@@ -114,7 +115,7 @@ public static class LayoutTestUtils
         var initializer = new LayoutEvaluatorStateInitializer(
             resources.Object,
             new Mock<ITranslationService>(MockBehavior.Strict).Object,
-            appMetadata.Object,
+            appMetadata,
             Options.Create(new FrontEndSettings())
         );
 

@@ -33,7 +33,7 @@ public class InstancesController_CopyInstanceTests
         var auth = TestAuthentication.GetUserAuthentication(userPartyId: 343234);
         using var fixture = InstancesControllerFixture.Create(auth);
         ApplicationMetadata application = new("ttd/copy-instance") { };
-        fixture.Mock<IAppMetadata>().Setup(a => a.ApplicationMetadata).Returns(application);
+        fixture.AppFiles.SetApplicationMetadata(application);
 
         // Act
         var controller = fixture.ServiceProvider.GetRequiredService<InstancesController>();
@@ -44,7 +44,6 @@ public class InstancesController_CopyInstanceTests
         BadRequestObjectResult badRequest = (BadRequestObjectResult)actual;
         Assert.Contains("copy from an archived instance is not enabled for this app", badRequest!.Value!.ToString());
 
-        fixture.Mock<IAppMetadata>().VerifyAll();
         fixture.VerifyNoOtherCalls();
     }
 
@@ -56,10 +55,7 @@ public class InstancesController_CopyInstanceTests
         using var fixture = InstancesControllerFixture.Create(auth);
         const string Org = "ttd";
         const string AppName = "copy-instance";
-        fixture
-            .Mock<IAppMetadata>()
-            .Setup(a => a.ApplicationMetadata)
-            .Returns(CreateApplicationMetadata(Org, AppName, false));
+        fixture.AppFiles.SetApplicationMetadata(CreateApplicationMetadata(Org, AppName, false));
 
         // Act
         var controller = fixture.ServiceProvider.GetRequiredService<InstancesController>();
@@ -70,7 +66,6 @@ public class InstancesController_CopyInstanceTests
         BadRequestObjectResult badRequest = (BadRequestObjectResult)actual;
         Assert.Contains("copy from an archived instance is not enabled for this app", badRequest!.Value!.ToString());
 
-        fixture.Mock<IAppMetadata>().VerifyAll();
         fixture.VerifyNoOtherCalls();
     }
 
@@ -92,7 +87,6 @@ public class InstancesController_CopyInstanceTests
         // Assert
         Assert.IsType<ForbidResult>(actual);
 
-        fixture.Mock<IAppMetadata>().VerifyAll();
         fixture.VerifyNoOtherCalls();
     }
 
@@ -108,10 +102,7 @@ public class InstancesController_CopyInstanceTests
             .Returns(TestAuthentication.GetUserPrincipal(65434312));
         const string Org = "ttd";
         const string AppName = "copy-instance";
-        fixture
-            .Mock<IAppMetadata>()
-            .Setup(a => a.ApplicationMetadata)
-            .Returns(CreateApplicationMetadata(Org, AppName, true));
+        fixture.AppFiles.SetApplicationMetadata(CreateApplicationMetadata(Org, AppName, true));
         fixture
             .Mock<IPDP>()
             .Setup<Task<XacmlJsonResponse>>(p =>
@@ -128,7 +119,6 @@ public class InstancesController_CopyInstanceTests
         StatusCodeResult statusCodeResult = (StatusCodeResult)actual;
         Assert.Equal(403, statusCodeResult.StatusCode);
 
-        fixture.Mock<IAppMetadata>().VerifyAll();
         fixture.Mock<IPDP>().VerifyAll();
         fixture.VerifyNoOtherCalls();
     }
@@ -153,10 +143,7 @@ public class InstancesController_CopyInstanceTests
             .Setup(httpContext => httpContext.User)
             .Returns(TestAuthentication.GetUserPrincipal(partyId: instanceOwnerPartyId));
 
-        fixture
-            .Mock<IAppMetadata>()
-            .Setup(a => a.ApplicationMetadata)
-            .Returns(CreateApplicationMetadata(Org, AppName, true));
+        fixture.AppFiles.SetApplicationMetadata(CreateApplicationMetadata(Org, AppName, true));
         fixture
             .Mock<IPDP>()
             .Setup<Task<XacmlJsonResponse>>(p =>
@@ -186,7 +173,6 @@ public class InstancesController_CopyInstanceTests
         BadRequestObjectResult badRequest = (BadRequestObjectResult)actual;
         Assert.Contains("instance being copied must be archived", badRequest!.Value!.ToString());
 
-        fixture.Mock<IAppMetadata>().VerifyAll();
         fixture.Mock<IPDP>().VerifyAll();
         fixture.Mock<IInstanceClientWithStorageMetadata>().VerifyAll();
         fixture.VerifyNoOtherCalls();
@@ -212,10 +198,7 @@ public class InstancesController_CopyInstanceTests
             .Mock<HttpContext>()
             .Setup(httpContext => httpContext.User)
             .Returns(TestAuthentication.GetUserPrincipal(partyId: instanceOwnerPartyId));
-        fixture
-            .Mock<IAppMetadata>()
-            .Setup(a => a.ApplicationMetadata)
-            .Returns(CreateApplicationMetadata(Org, AppName, true));
+        fixture.AppFiles.SetApplicationMetadata(CreateApplicationMetadata(Org, AppName, true));
         fixture
             .Mock<IPDP>()
             .Setup<Task<XacmlJsonResponse>>(p =>
@@ -245,7 +228,6 @@ public class InstancesController_CopyInstanceTests
         BadRequestObjectResult badRequest = (BadRequestObjectResult)actual;
         Assert.Contains("instance being copied must be archived", badRequest!.Value!.ToString());
 
-        fixture.Mock<IAppMetadata>().VerifyAll();
         fixture.Mock<IPDP>().VerifyAll();
         fixture.Mock<IInstanceClientWithStorageMetadata>().VerifyAll();
         fixture.VerifyNoOtherCalls();
@@ -271,10 +253,7 @@ public class InstancesController_CopyInstanceTests
             .Mock<HttpContext>()
             .Setup(httpContext => httpContext.User)
             .Returns(TestAuthentication.GetUserPrincipal(partyId: instanceOwnerPartyId));
-        fixture
-            .Mock<IAppMetadata>()
-            .Setup(a => a.ApplicationMetadata)
-            .Returns(CreateApplicationMetadata(Org, AppName, true));
+        fixture.AppFiles.SetApplicationMetadata(CreateApplicationMetadata(Org, AppName, true));
         fixture
             .Mock<IPDP>()
             .Setup<Task<XacmlJsonResponse>>(p =>
@@ -302,7 +281,6 @@ public class InstancesController_CopyInstanceTests
         );
 
         // Assert
-        fixture.Mock<IAppMetadata>().VerifyAll();
         fixture.Mock<IPDP>().VerifyAll();
         fixture.Mock<IInstanceClientWithStorageMetadata>().VerifyAll();
         fixture.VerifyNoOtherCalls();
@@ -330,10 +308,7 @@ public class InstancesController_CopyInstanceTests
             .Setup(httpContext => httpContext.User)
             .Returns(TestAuthentication.GetUserPrincipal(partyId: instanceOwnerPartyId));
         SetupRequestAcceptHeader(fixture, "application/json");
-        fixture
-            .Mock<IAppMetadata>()
-            .Setup(a => a.ApplicationMetadata)
-            .Returns(CreateApplicationMetadata(Org, AppName, true));
+        fixture.AppFiles.SetApplicationMetadata(CreateApplicationMetadata(Org, AppName, true));
         fixture
             .Mock<IPDP>()
             .Setup<Task<XacmlJsonResponse>>(p =>
@@ -369,7 +344,6 @@ public class InstancesController_CopyInstanceTests
         var response = Assert.IsType<InstantiationValidationResult>(objectResult.Value);
         Assert.False(response.Valid);
 
-        fixture.Mock<IAppMetadata>().VerifyAll();
         fixture.Mock<IPDP>().VerifyAll();
         fixture.Mock<IInstanceClientWithStorageMetadata>().VerifyAll();
         fixture.Mock<IInstantiationValidator>().VerifyAll();
@@ -411,10 +385,7 @@ public class InstancesController_CopyInstanceTests
             .Setup(httpContext => httpContext.User)
             .Returns(TestAuthentication.GetUserPrincipal(partyId: instanceOwnerPartyId));
         SetupRequestAcceptHeader(fixture, acceptHeader);
-        fixture
-            .Mock<IAppMetadata>()
-            .Setup(a => a.ApplicationMetadata)
-            .Returns(CreateApplicationMetadata(Org, AppName, true));
+        fixture.AppFiles.SetApplicationMetadata(CreateApplicationMetadata(Org, AppName, true));
         fixture
             .Mock<IPDP>()
             .Setup<Task<XacmlJsonResponse>>(p =>
@@ -454,7 +425,6 @@ public class InstancesController_CopyInstanceTests
         Assert.False(response.Valid);
         Assert.Equal("Copy not allowed", response.Message);
 
-        fixture.Mock<IAppMetadata>().VerifyAll();
         fixture.Mock<IPDP>().VerifyAll();
         fixture.Mock<IInstanceClientWithStorageMetadata>().VerifyAll();
         fixture.Mock<IInstantiationValidator>().VerifyAll();
@@ -497,7 +467,7 @@ public class InstancesController_CopyInstanceTests
         SetupRequestAcceptHeader(fixture, acceptHeader);
         var application = CreateApplicationMetadata(Org, AppName, true);
         application.Title = new Dictionary<string, string> { ["nb"] = "Skjema <AS>", ["en"] = "Form <Ltd>" };
-        fixture.Mock<IAppMetadata>().Setup(a => a.ApplicationMetadata).Returns(application);
+        fixture.AppFiles.SetApplicationMetadata(application);
         fixture
             .Mock<IPDP>()
             .Setup<Task<XacmlJsonResponse>>(p =>
@@ -547,7 +517,6 @@ public class InstancesController_CopyInstanceTests
         Assert.Contains("<p>Copy not allowed &lt;b&gt;before&lt;/b&gt; 2027</p>", contentResult.Content);
         Assert.DoesNotContain("<b>", contentResult.Content);
 
-        fixture.Mock<IAppMetadata>().VerifyAll();
         fixture.Mock<IPDP>().VerifyAll();
         fixture.Mock<IInstanceClientWithStorageMetadata>().VerifyAll();
         fixture.Mock<IInstantiationValidator>().VerifyAll();
@@ -591,10 +560,7 @@ public class InstancesController_CopyInstanceTests
             .Setup(httpContext => httpContext.User)
             .Returns(TestAuthentication.GetUserPrincipal(partyId: instanceOwnerPartyId));
         SetupRequestAcceptHeader(fixture, "application/json");
-        fixture
-            .Mock<IAppMetadata>()
-            .Setup(a => a.ApplicationMetadata)
-            .Returns(CreateApplicationMetadata(Org, AppName, true));
+        fixture.AppFiles.SetApplicationMetadata(CreateApplicationMetadata(Org, AppName, true));
         fixture
             .Mock<IPDP>()
             .Setup<Task<XacmlJsonResponse>>(p =>
@@ -632,7 +598,6 @@ public class InstancesController_CopyInstanceTests
         ObjectResult objectResult = (ObjectResult)actual;
         Assert.Equal(403, objectResult.StatusCode);
 
-        fixture.Mock<IAppMetadata>().VerifyAll();
         fixture.Mock<IPDP>().VerifyAll();
         fixture.Mock<IInstanceClientWithStorageMetadata>().VerifyAll();
         fixture.Mock<IInstantiationValidator>().VerifyAll();
@@ -690,10 +655,7 @@ public class InstancesController_CopyInstanceTests
             .Setup(httpContext => httpContext.User)
             .Returns(TestAuthentication.GetUserPrincipal(partyId: instanceOwnerPartyId));
         fixture.Mock<HttpContext>().Setup(hc => hc.Request).Returns(Mock.Of<HttpRequest>());
-        fixture
-            .Mock<IAppMetadata>()
-            .Setup(a => a.ApplicationMetadata)
-            .Returns(CreateApplicationMetadata(Org, AppName, true));
+        fixture.AppFiles.SetApplicationMetadata(CreateApplicationMetadata(Org, AppName, true));
         fixture
             .Mock<IPDP>()
             .Setup<Task<XacmlJsonResponse>>(p =>
@@ -810,7 +772,6 @@ public class InstancesController_CopyInstanceTests
         RedirectResult objectResult = (RedirectResult)actual;
         Assert.Contains($"/instance/{instanceOwnerPartyId}/", objectResult.Url);
 
-        fixture.Mock<IAppMetadata>().VerifyAll();
         fixture.Mock<IPDP>().VerifyAll();
         fixture.Mock<IInstanceClientWithStorageMetadata>().VerifyAll();
         fixture
@@ -882,7 +843,7 @@ public class InstancesController_CopyInstanceTests
         // Create app metadata with IncludeAttachments = true to enable binary data copying
         var appMetadata = CreateApplicationMetadata(Org, AppName, true);
         appMetadata.CopyInstanceSettings.IncludeAttachments = true;
-        fixture.Mock<IAppMetadata>().Setup(a => a.ApplicationMetadata).Returns(appMetadata);
+        fixture.AppFiles.SetApplicationMetadata(appMetadata);
         fixture
             .Mock<IPDP>()
             .Setup<Task<XacmlJsonResponse>>(p =>
@@ -1104,7 +1065,7 @@ public class InstancesController_CopyInstanceTests
             .Setup(hc => hc.User)
             .Returns(TestAuthentication.GetUserPrincipal(1337, instanceOwnerPartyId));
         fixture.Mock<HttpContext>().Setup(hc => hc.Request).Returns(Mock.Of<HttpRequest>());
-        fixture.Mock<IAppMetadata>().Setup(a => a.ApplicationMetadata).Returns(appMetadata);
+        fixture.AppFiles.SetApplicationMetadata(appMetadata);
         fixture
             .Mock<IPDP>()
             .Setup<Task<XacmlJsonResponse>>(p =>
@@ -1325,7 +1286,7 @@ public class InstancesController_CopyInstanceTests
             .Setup(hc => hc.User)
             .Returns(TestAuthentication.GetUserPrincipal(1337, instanceOwnerPartyId));
         fixture.Mock<HttpContext>().Setup(hc => hc.Request).Returns(Mock.Of<HttpRequest>());
-        fixture.Mock<IAppMetadata>().Setup(a => a.ApplicationMetadata).Returns(appMetadata);
+        fixture.AppFiles.SetApplicationMetadata(appMetadata);
         fixture
             .Mock<IPDP>()
             .Setup<Task<XacmlJsonResponse>>(p =>
@@ -1517,10 +1478,7 @@ public class InstancesController_CopyInstanceTests
             .Setup(hc => hc.User)
             .Returns(TestAuthentication.GetUserPrincipal(1337, instanceOwnerPartyId));
         fixture.Mock<HttpContext>().Setup(hc => hc.Request).Returns(Mock.Of<HttpRequest>());
-        fixture
-            .Mock<IAppMetadata>()
-            .Setup(a => a.ApplicationMetadata)
-            .Returns(CreateApplicationMetadata(Org, AppName, true));
+        fixture.AppFiles.SetApplicationMetadata(CreateApplicationMetadata(Org, AppName, true));
         fixture
             .Mock<IPDP>()
             .Setup<Task<XacmlJsonResponse>>(p =>
@@ -1882,7 +1840,7 @@ public class InstancesController_CopyInstanceTests
             .Setup(httpContext => httpContext.User)
             .Returns(TestAuthentication.GetUserPrincipal(partyId: instanceOwnerPartyId));
         fixture.Mock<HttpContext>().Setup(hc => hc.Request).Returns(Mock.Of<HttpRequest>());
-        fixture.Mock<IAppMetadata>().Setup(a => a.ApplicationMetadata).Returns(application);
+        fixture.AppFiles.SetApplicationMetadata(application);
         fixture
             .Mock<IPDP>()
             .Setup<Task<XacmlJsonResponse>>(p =>

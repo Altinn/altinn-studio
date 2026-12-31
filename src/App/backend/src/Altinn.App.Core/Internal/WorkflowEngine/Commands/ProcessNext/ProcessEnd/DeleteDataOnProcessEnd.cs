@@ -9,7 +9,7 @@ namespace Altinn.App.Core.Internal.WorkflowEngine.Commands.ProcessNext.ProcessEn
 /// and the process-ended hook has run. The hard delete of the instance belongs to
 /// <see cref="ReleaseProcessingStatus"/>, which must stage it together with the release.
 /// </summary>
-internal sealed class DeleteDataOnProcessEnd(IAppMetadata appMetadata) : IUnitOfWorkCommand
+internal sealed class DeleteDataOnProcessEnd(IAppFiles appFiles) : IUnitOfWorkCommand
 {
     public static string Key => "DeleteDataOnProcessEnd";
 
@@ -30,9 +30,11 @@ internal sealed class DeleteDataOnProcessEnd(IAppMetadata appMetadata) : IUnitOf
 
         try
         {
-            HashSet<string> dataTypesToDelete = appMetadata
-                .ApplicationMetadata.DataTypes.Where(dataType => dataType?.AppLogic?.AutoDeleteOnProcessEnd == true)
-                .Select(dataType => dataType.Id)
+            HashSet<string> dataTypesToDelete = appFiles
+                .ApplicationMetadata.DataTypes.Where(dataType =>
+                    dataType.Value.AppLogic?.AutoDeleteOnProcessEnd == true
+                )
+                .Select(dataType => dataType.Key)
                 .ToHashSet(StringComparer.Ordinal);
 
             foreach (

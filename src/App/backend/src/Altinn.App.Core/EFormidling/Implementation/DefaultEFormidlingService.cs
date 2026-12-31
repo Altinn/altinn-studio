@@ -15,6 +15,7 @@ using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Immutable = Altinn.App.Core.Models.Immutable;
 
 namespace Altinn.App.Core.EFormidling.Implementation;
 
@@ -37,7 +38,7 @@ internal sealed class DefaultEFormidlingService : IEFormidlingService
     private readonly ILogger<DefaultEFormidlingService> _logger;
     private readonly AppSettings? _appSettings;
     private readonly IEFormidlingClient? _eFormidlingClient;
-    private readonly IAppMetadata _appMetadata;
+    private readonly IAppFiles _appFiles;
     private readonly AppImplementationFactory _appImplementationFactory;
     private readonly EFormidlingClientSettings? _clientSettings;
 
@@ -46,7 +47,7 @@ internal sealed class DefaultEFormidlingService : IEFormidlingService
     /// </summary>
     public DefaultEFormidlingService(
         ILogger<DefaultEFormidlingService> logger,
-        IAppMetadata appMetadata,
+        IAppFiles appFiles,
         IServiceProvider sp,
         IOptions<AppSettings>? appSettings = null,
         IEFormidlingClient? eFormidlingClient = null,
@@ -56,7 +57,7 @@ internal sealed class DefaultEFormidlingService : IEFormidlingService
         _logger = logger;
         _appSettings = appSettings?.Value;
         _eFormidlingClient = eFormidlingClient;
-        _appMetadata = appMetadata;
+        _appFiles = appFiles;
         _appImplementationFactory = sp.GetRequiredService<AppImplementationFactory>();
         _clientSettings = clientSettings?.Value;
     }
@@ -354,7 +355,7 @@ internal sealed class DefaultEFormidlingService : IEFormidlingService
         CancellationToken cancellationToken = default
     )
     {
-        ApplicationMetadata applicationMetadata = _appMetadata.ApplicationMetadata;
+        Immutable.ApplicationMetadata applicationMetadata = _appFiles.ApplicationMetadata;
 
         Instance instance = dataAccessor.Instance;
         InstanceIdentifier instanceIdentifier = new(instance);
@@ -363,7 +364,7 @@ internal sealed class DefaultEFormidlingService : IEFormidlingService
         // Keep track of already used file names to ensure they are unique. eFormidling does not allow duplicate filenames.
         HashSet<string> usedFileNames = [eformidlingMetadataFilename];
 
-        List<string> dataTypeIds = applicationMetadata.DataTypes.Select(x => x.Id).ToList();
+        List<string> dataTypeIds = [.. applicationMetadata.DataTypes.Keys];
 
         foreach (DataElement dataElement in instance.Data.OrderBy(x => x.Created))
         {
@@ -376,8 +377,8 @@ internal sealed class DefaultEFormidlingService : IEFormidlingService
                 continue;
             }
 
-            DataType dataType =
-                applicationMetadata.DataTypes.Find(d => d.Id == dataElement.DataType)
+            Immutable.DataType dataType =
+                applicationMetadata.DataTypes.GetValueOrDefault(dataElement.DataType)
                 ?? throw new InvalidOperationException(
                     $"DataType {dataElement.DataType} not found in application metadata"
                 );
@@ -386,7 +387,7 @@ internal sealed class DefaultEFormidlingService : IEFormidlingService
 
             string uniqueFileName = GetUniqueFileName(
                 dataElement.Filename,
-                dataType.Id,
+                dataElement.DataType,
                 hasAppLogic,
                 dataTypeIds,
                 usedFileNames

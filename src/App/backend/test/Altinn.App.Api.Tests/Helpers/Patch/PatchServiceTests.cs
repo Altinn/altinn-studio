@@ -14,6 +14,7 @@ using Altinn.App.Core.Internal.Texts;
 using Altinn.App.Core.Internal.Validation;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Validation;
+using Altinn.App.Tests.Common.Mocks;
 using Altinn.Platform.Storage.Interface.Models;
 using FluentAssertions;
 using Microsoft.AspNetCore.Hosting;
@@ -50,7 +51,7 @@ public sealed class PatchServiceTests : IDisposable
     private readonly Mock<IInstanceClientWithStorageMetadata> _metadataInstanceClientMock;
     private readonly Mock<IDataProcessor> _dataProcessorMock = new(MockBehavior.Strict);
     private readonly Mock<IAppModel> _appModelMock = new(MockBehavior.Strict);
-    private readonly Mock<IAppMetadata> _appMetadataMock = new(MockBehavior.Strict);
+    private readonly FakeAppFiles _appMetadataMock = new();
     private readonly Mock<ITranslationService> _translationServiceMock = new(MockBehavior.Strict);
     private readonly TelemetrySink _telemetrySink = new();
     private readonly Mock<IHostEnvironment> _hostEnvironment = new(MockBehavior.Strict);
@@ -76,7 +77,7 @@ public sealed class PatchServiceTests : IDisposable
         _metadataInstanceClientMock = _instanceClientMock.As<IInstanceClientWithStorageMetadata>();
 
         var applicationMetadata = new ApplicationMetadata("ttd/test") { DataTypes = [_dataType] };
-        _appMetadataMock.Setup(a => a.ApplicationMetadata).Returns(applicationMetadata).Verifiable(Times.AtLeastOnce);
+        _appMetadataMock.SetApplicationMetadata(applicationMetadata);
         _appModelMock
             .Setup(a => a.GetModelType("Altinn.App.Core.Tests.Internal.Patch.PatchServiceTests+MyModel"))
             .Returns(typeof(MyModel))
@@ -129,7 +130,7 @@ public sealed class PatchServiceTests : IDisposable
         services.AddSingleton<IFormDataValidator>(_formDataValidator.Object);
         services.AddSingleton<IValidatorFactory, ValidatorFactory>();
         services.AddTransient<InstanceDataUnitOfWorkInitializer>();
-        services.AddSingleton(_appMetadataMock.Object);
+        services.AddSingleton<IAppFiles>(_appMetadataMock);
         services.AddSingleton(_dataProcessorMock.Object);
         services.AddSingleton(_appResourcesMock.Object);
         services.AddSingleton(_translationServiceMock.Object);

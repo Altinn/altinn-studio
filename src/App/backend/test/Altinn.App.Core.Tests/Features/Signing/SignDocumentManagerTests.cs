@@ -8,6 +8,7 @@ using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Process.Elements.AltinnExtensionProperties;
 using Altinn.App.Core.Internal.Registers;
 using Altinn.App.Core.Models;
+using Altinn.App.Tests.Common.Mocks;
 using Altinn.Platform.Register.Models;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.DependencyInjection;
@@ -25,7 +26,7 @@ public sealed class SignDocumentManagerTests : IDisposable
 {
     private readonly Mock<IAltinnPartyClient> _altinnPartyClient = new(MockBehavior.Strict);
     private readonly Mock<ILogger<SigningService>> _logger = new();
-    private readonly Mock<IAppMetadata> _appMetadata = new();
+    private readonly FakeAppFiles _appMetadata = new();
     private readonly SignDocumentManager _signDocumentManager;
     private readonly ServiceProvider _serviceProvider;
 
@@ -37,16 +38,14 @@ public sealed class SignDocumentManagerTests : IDisposable
         services.AddSingleton(_altinnPartyClient.Object);
         _serviceProvider = services.BuildServiceProvider();
 
-        _appMetadata
-            .Setup(x => x.ApplicationMetadata)
-            .Returns(
-                new ApplicationMetadata("ttd/app")
-                {
-                    DataTypes = [new DataType { Id = SignatureDataTypeId, ActionRequiredToRead = "restricted-read" }],
-                }
-            );
+        _appMetadata.SetApplicationMetadata(
+            new ApplicationMetadata("ttd/app")
+            {
+                DataTypes = [new DataType { Id = SignatureDataTypeId, ActionRequiredToRead = "restricted-read" }],
+            }
+        );
 
-        _signDocumentManager = new SignDocumentManager(_altinnPartyClient.Object, _appMetadata.Object, _logger.Object);
+        _signDocumentManager = new SignDocumentManager(_altinnPartyClient.Object, _appMetadata, _logger.Object);
 
         // Setup default party lookup behavior
         _altinnPartyClient
@@ -774,7 +773,7 @@ public sealed class SignDocumentManagerTests : IDisposable
     public async Task SynchronizeSigneeContextsWithSignDocuments_LogsIdsAndCountsButNoSigneeOrDocument()
     {
         var logger = new FakeLogger<SigningService>();
-        var manager = new SignDocumentManager(_altinnPartyClient.Object, _appMetadata.Object, logger);
+        var manager = new SignDocumentManager(_altinnPartyClient.Object, _appMetadata, logger);
         PersonSignee personSignee = CreatePersonSignee("12345678901", "Test Person");
         personSignee.Party.PartyId = 50001;
         var signeeContext = CreateSigneeContext("Task_1", personSignee);

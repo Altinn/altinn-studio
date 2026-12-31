@@ -13,6 +13,7 @@ using Altinn.App.Core.Internal.Auth;
 using Altinn.App.Core.Internal.Process;
 using Altinn.App.Core.Internal.Process.Elements.AltinnExtensionProperties;
 using Altinn.App.Core.Models;
+using Altinn.App.Tests.Common.Mocks;
 using Altinn.Platform.Storage.Interface.Models;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
@@ -78,7 +79,6 @@ public class DefaultEFormidlingServiceTests
         services.AddLogging(logging => logging.AddProvider(NullLoggerProvider.Instance));
 
         var userTokenProvider = new Mock<IUserTokenProvider>(MockBehavior.Strict);
-        var appMetadata = new Mock<IAppMetadata>(MockBehavior.Strict);
         var eFormidlingMetadata = new Mock<IEFormidlingMetadata>(MockBehavior.Strict);
         var eFormidlingReceivers = new Mock<IEFormidlingReceivers>(MockBehavior.Strict);
         var appSettings = Options.Create(
@@ -148,23 +148,21 @@ public class DefaultEFormidlingServiceTests
             .Setup(a => a.GetBinaryData(It.IsAny<DataElementIdentifier>()))
             .ReturnsAsync(ReadOnlyMemory<byte>.Empty);
 
-        appMetadata
-            .Setup(a => a.ApplicationMetadata)
-            .Returns(
-                new ApplicationMetadata("ttd/test-app")
-                {
-                    Org = "ttd",
-                    DataTypes =
-                    [
-                        new DataType
-                        {
-                            Id = ModelDataType,
-                            AppLogic = new ApplicationLogic { ClassRef = "SomeClass" },
-                        },
-                        new DataType { Id = FileAttachmentsDataType },
-                    ],
-                }
-            );
+        var appFiles = new FakeAppFiles(
+            new ApplicationMetadata("ttd/test-app")
+            {
+                Org = "ttd",
+                DataTypes =
+                [
+                    new DataType
+                    {
+                        Id = ModelDataType,
+                        AppLogic = new ApplicationLogic { ClassRef = "SomeClass" },
+                    },
+                    new DataType { Id = FileAttachmentsDataType },
+                ],
+            }
+        );
         userTokenProvider.Setup(u => u.GetUserToken()).Returns("authz-token");
         eFormidlingReceivers
             .Setup(er => er.GetEFormidlingReceivers(dataAccessor.Object, It.IsAny<string?>()))
@@ -179,7 +177,7 @@ public class DefaultEFormidlingServiceTests
         setupEFormidlingClient?.Invoke(eFormidlingClient);
 
         services.TryAddTransient(_ => userTokenProvider.Object);
-        services.TryAddTransient(_ => appMetadata.Object);
+        services.TryAddTransient<IAppFiles>(_ => appFiles);
         services.TryAddTransient(_ => eFormidlingReceivers.Object);
         services.TryAddTransient(_ => eFormidlingMetadata.Object);
         services.TryAddTransient(_ => appSettings);
@@ -205,7 +203,6 @@ public class DefaultEFormidlingServiceTests
         var result = defaultEformidlingService.SendEFormidlingShipment(dataAccessor.Object, TestConfiguration);
 
         // Assert
-        fixture.Mock<IAppMetadata>().VerifyGet(a => a.ApplicationMetadata);
         fixture
             .Mock<IEFormidlingReceivers>()
             .Verify(er => er.GetEFormidlingReceivers(dataAccessor.Object, It.IsAny<string?>()));
@@ -287,7 +284,6 @@ public class DefaultEFormidlingServiceTests
 
         eFormidlingClient.VerifyNoOtherCalls();
         fixture.Mock<IEFormidlingReceivers>().VerifyNoOtherCalls();
-        fixture.Mock<IAppMetadata>().VerifyNoOtherCalls();
 
         result.IsCompletedSuccessfully.Should().BeTrue();
     }
@@ -363,7 +359,6 @@ public class DefaultEFormidlingServiceTests
         var result = defaultEformidlingService.SendEFormidlingShipment(dataAccessor.Object, TestConfiguration);
 
         // Assert
-        fixture.Mock<IAppMetadata>().VerifyGet(a => a.ApplicationMetadata);
         fixture
             .Mock<IEFormidlingReceivers>()
             .Verify(er => er.GetEFormidlingReceivers(dataAccessor.Object, It.IsAny<string?>()));
@@ -384,7 +379,6 @@ public class DefaultEFormidlingServiceTests
 
         eFormidlingClient.VerifyNoOtherCalls();
         fixture.Mock<IEFormidlingReceivers>().VerifyNoOtherCalls();
-        fixture.Mock<IAppMetadata>().VerifyNoOtherCalls();
 
         result.IsCompletedSuccessfully.Should().BeFalse();
     }

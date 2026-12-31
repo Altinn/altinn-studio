@@ -16,10 +16,12 @@ using Altinn.App.Core.Internal.Sign;
 using Altinn.App.Core.Internal.Texts;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.UserAction;
+using Altinn.App.Tests.Common.Mocks;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.Hosting;
 using Moq;
 using Xunit.Abstractions;
+using Immutable = Altinn.App.Core.Models.Immutable;
 
 namespace Altinn.App.Core.Tests.Features.Signing;
 
@@ -30,14 +32,14 @@ public class SigningReceiptServiceTests(ITestOutputHelper output)
         Mock<IHostEnvironment>? hostEnvironmentMockOverride = null,
         Mock<IDataClient>? dataClientMockOverride = null,
         Mock<IAltinnCdnClient>? altinnCdnClientMockOverride = null,
-        Mock<IAppMetadata>? appMetadataMockOverride = null,
+        FakeAppFiles? appMetadataMockOverride = null,
         ITranslationService? translationServiceOverride = null
     )
     {
         Mock<ICorrespondenceClient> correspondenceClientMock = correspondenceClientMockOverride ?? new();
         Mock<IHostEnvironment> hostEnvironmentMock = hostEnvironmentMockOverride ?? new();
         Mock<IDataClient>? dataClientMock = dataClientMockOverride ?? new();
-        Mock<IAppMetadata> appMetadataMock = appMetadataMockOverride ?? new();
+        FakeAppFiles appMetadataMock = appMetadataMockOverride ?? new();
         Mock<IAltinnCdnClient> altinnCdnClientMock = altinnCdnClientMockOverride ?? new();
         Mock<ITranslationService> translationServiceMock = new();
         return new SigningReceiptService(
@@ -45,7 +47,7 @@ public class SigningReceiptServiceTests(ITestOutputHelper output)
             dataClientMock.Object,
             hostEnvironmentMock.Object,
             altinnCdnClientMock.Object,
-            appMetadataMock.Object,
+            appMetadataMock,
             translationServiceOverride ?? translationServiceMock.Object,
             FakeLoggerXunit.Get<SigningReceiptService>(output)
         );
@@ -99,8 +101,8 @@ public class SigningReceiptServiceTests(ITestOutputHelper output)
             Title = new Dictionary<string, string> { { LanguageConst.Nb, "TestAppName" } },
             Org = "brg",
         };
-        Mock<IAppMetadata> appMetadataMock = new();
-        appMetadataMock.Setup(m => m.ApplicationMetadata).Returns(applicationMetadata);
+        FakeAppFiles appMetadataMock = new();
+        appMetadataMock.SetApplicationMetadata(applicationMetadata);
 
         DataElement signedElement = new()
         {
@@ -225,7 +227,7 @@ public class SigningReceiptServiceTests(ITestOutputHelper output)
         await Assert.ThrowsAsync<ConfigurationException>(() =>
             service.GetCorrespondenceHeaders(
                 recipientNin,
-                applicationMetadata,
+                Immutable.ApplicationMetadata.From(applicationMetadata),
                 correspondenceResources,
                 CancellationToken.None
             )
@@ -258,7 +260,7 @@ public class SigningReceiptServiceTests(ITestOutputHelper output)
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             service.GetCorrespondenceHeaders(
                 recipientNin,
-                applicationMetadata,
+                Immutable.ApplicationMetadata.From(applicationMetadata),
                 correspondenceResources,
                 CancellationToken.None
             )
@@ -315,7 +317,11 @@ public class SigningReceiptServiceTests(ITestOutputHelper output)
         };
 
         // Act
-        CorrespondenceContent result = await service.GetContent(context, appMetadata, senderDetails);
+        CorrespondenceContent result = await service.GetContent(
+            context,
+            Immutable.ApplicationMetadata.From(appMetadata),
+            senderDetails
+        );
 
         // Assert
         Assert.Equal("Custom receipt title", result.Title);
@@ -366,7 +372,11 @@ public class SigningReceiptServiceTests(ITestOutputHelper output)
         };
 
         // Act
-        CorrespondenceContent result = await service.GetContent(context, appMetadata, senderDetails);
+        CorrespondenceContent result = await service.GetContent(
+            context,
+            Immutable.ApplicationMetadata.From(appMetadata),
+            senderDetails
+        );
 
         // Assert
         Assert.Contains("Signeringen er bekreftet", result.Title);
@@ -426,7 +436,7 @@ public class SigningReceiptServiceTests(ITestOutputHelper output)
         IEnumerable<CorrespondenceAttachment> attachments = await SigningReceiptService.GetCorrespondenceAttachments(
             instanceIdentifier,
             dataElementSignatures,
-            appMetadata,
+            Immutable.ApplicationMetadata.From(appMetadata),
             context,
             dataClientMock.Object,
             CancellationToken.None
@@ -511,7 +521,7 @@ public class SigningReceiptServiceTests(ITestOutputHelper output)
             await SigningReceiptService.GetCorrespondenceAttachments(
                 instanceIdentifier,
                 dataElementSignatures,
-                appMetadata,
+                Immutable.ApplicationMetadata.From(appMetadata),
                 context,
                 dataClientMock.Object,
                 CancellationToken.None
@@ -592,7 +602,7 @@ public class SigningReceiptServiceTests(ITestOutputHelper output)
             await SigningReceiptService.GetCorrespondenceAttachments(
                 instanceIdentifier,
                 dataElementSignatures,
-                appMetadata,
+                Immutable.ApplicationMetadata.From(appMetadata),
                 context,
                 dataClientMock.Object,
                 CancellationToken.None
@@ -612,7 +622,10 @@ public class SigningReceiptServiceTests(ITestOutputHelper output)
         ApplicationMetadata applicationMetadata = new("org/app");
 
         // Act
-        string result = SigningReceiptService.GetDataElementFilename(dataElement, applicationMetadata);
+        string result = SigningReceiptService.GetDataElementFilename(
+            dataElement,
+            Immutable.ApplicationMetadata.From(applicationMetadata)
+        );
 
         // Assert
         Assert.Equal("filename", result);
@@ -641,7 +654,10 @@ public class SigningReceiptServiceTests(ITestOutputHelper output)
         };
 
         // Act
-        string result = SigningReceiptService.GetDataElementFilename(dataElement, applicationMetadata);
+        string result = SigningReceiptService.GetDataElementFilename(
+            dataElement,
+            Immutable.ApplicationMetadata.From(applicationMetadata)
+        );
 
         // Assert
         Assert.Equal("typeToMatch.pdf", result);
@@ -671,7 +687,10 @@ public class SigningReceiptServiceTests(ITestOutputHelper output)
         };
 
         // Act
-        string result = SigningReceiptService.GetDataElementFilename(dataElement, applicationMetadata);
+        string result = SigningReceiptService.GetDataElementFilename(
+            dataElement,
+            Immutable.ApplicationMetadata.From(applicationMetadata)
+        );
 
         // Assert
         Assert.Equal("skjemadata_typeToMatch.xml", result);

@@ -8,6 +8,7 @@ using Altinn.App.Core.Internal.Process;
 using Altinn.App.Core.Internal.Process.Elements.AltinnExtensionProperties;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Validation;
+using Altinn.App.Tests.Common.Mocks;
 using Altinn.Platform.Register.Models;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.Logging;
@@ -21,7 +22,7 @@ public class SigningTaskValidatorTest
 {
     private readonly Mock<IProcessReader> _processReaderMock = new();
     private readonly Mock<ISigningService> _signingServiceMock = new();
-    private readonly Mock<IAppMetadata> _appMetadataMock = new();
+    private readonly FakeAppFiles _appMetadataMock = new();
     private readonly Mock<ILogger<SigningTaskValidator>> _loggerMock = new();
     private readonly SigningTaskValidator _validator;
 
@@ -31,7 +32,7 @@ public class SigningTaskValidatorTest
             _loggerMock.Object,
             _processReaderMock.Object,
             _signingServiceMock.Object,
-            _appMetadataMock.Object
+            _appMetadataMock
         );
     }
 
@@ -69,7 +70,7 @@ public class SigningTaskValidatorTest
         _processReaderMock
             .Setup(pr => pr.GetAltinnTaskExtension(taskId))
             .Returns(new AltinnTaskExtension { SignatureConfiguration = signingConfiguration });
-        _appMetadataMock.Setup(am => am.ApplicationMetadata).Returns(appMetadata);
+        _appMetadataMock.SetApplicationMetadata(appMetadata);
         _signingServiceMock
             .Setup(ss =>
                 ss.GetSigneeContexts(It.IsAny<IInstanceDataAccessor>(), signingConfiguration, CancellationToken.None)
@@ -118,7 +119,7 @@ public class SigningTaskValidatorTest
         _processReaderMock
             .Setup(pr => pr.GetAltinnTaskExtension(taskId))
             .Returns(new AltinnTaskExtension { SignatureConfiguration = signingConfiguration });
-        _appMetadataMock.Setup(am => am.ApplicationMetadata).Returns(appMetadata);
+        _appMetadataMock.SetApplicationMetadata(appMetadata);
         _signingServiceMock
             .Setup(ss =>
                 ss.GetSigneeContexts(It.IsAny<IInstanceDataAccessor>(), signingConfiguration, CancellationToken.None)
@@ -158,7 +159,7 @@ public class SigningTaskValidatorTest
         _processReaderMock
             .Setup(pr => pr.GetAltinnTaskExtension(taskId))
             .Returns(new AltinnTaskExtension { SignatureConfiguration = signingConfiguration });
-        _appMetadataMock.Setup(am => am.ApplicationMetadata).Throws(exception);
+        _appMetadataMock.SetApplicationMetadata(() => throw exception);
 
         // Act
         await Assert.ThrowsAsync<Exception>(async () =>
@@ -180,7 +181,7 @@ public class SigningTaskValidatorTest
         _processReaderMock
             .Setup(pr => pr.GetAltinnTaskExtension(taskId))
             .Returns(new AltinnTaskExtension { SignatureConfiguration = signingConfiguration });
-        _appMetadataMock.Setup(am => am.ApplicationMetadata).Returns(appMetadata);
+        _appMetadataMock.SetApplicationMetadata(appMetadata);
         _signingServiceMock
             .Setup(ss =>
                 ss.GetSigneeContexts(It.IsAny<IInstanceDataAccessor>(), signingConfiguration, CancellationToken.None)

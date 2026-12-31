@@ -34,7 +34,7 @@ public class AppResourcesSITests
             WriteApplicationMetadata(appDir);
         }
         var appFiles = TestAppFiles.Load(appDir.FullName);
-        return new AppResourcesSI(appFiles, new AppMetadata(appFiles));
+        return new AppResourcesSI(appFiles);
     }
 
     [Fact]
@@ -435,7 +435,7 @@ public class AppResourcesSITests
                 )
             )
         );
-        IAppResources appResources = new AppResourcesSI(appFiles, new AppMetadata(appFiles));
+        IAppResources appResources = new AppResourcesSI(appFiles);
 
         var exception = Assert.Throws<JsonException>(() => appResources.GetCalculationConfig("legacy"));
 

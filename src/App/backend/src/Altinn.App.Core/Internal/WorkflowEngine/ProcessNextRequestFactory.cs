@@ -127,7 +127,7 @@ internal sealed class ProcessNextRequestFactory
     private readonly IWorkflowCallbackTokenGenerator _callbackTokenGenerator;
     private readonly ProcessStepOptionsResolver _stepOptionsResolver;
     private readonly WorkflowDataEncryptor _encryptor;
-    private readonly IAppMetadata _appMetadata;
+    private readonly IAppFiles _appFiles;
 
     public ProcessNextRequestFactory(
         AppImplementationFactory appImplementationFactory,
@@ -137,7 +137,7 @@ internal sealed class ProcessNextRequestFactory
         IWorkflowCallbackTokenGenerator callbackTokenGenerator,
         ProcessStepOptionsResolver stepOptionsResolver,
         WorkflowDataEncryptor encryptor,
-        IAppMetadata appMetadata
+        IAppFiles appFiles
     )
     {
         _appImplementationFactory = appImplementationFactory;
@@ -147,7 +147,7 @@ internal sealed class ProcessNextRequestFactory
         _callbackTokenGenerator = callbackTokenGenerator;
         _stepOptionsResolver = stepOptionsResolver;
         _encryptor = encryptor;
-        _appMetadata = appMetadata;
+        _appFiles = appFiles;
     }
 
     /// <summary>
@@ -596,7 +596,7 @@ internal sealed class ProcessNextRequestFactory
                             _appImplementationFactory.GetAll<IOnProcessEndedHandler>()
                         ),
                         RegisterEvents = _appSettings.RegisterEventsWithEventsComponent,
-                        ConfirmComplete = _appMetadata.ApplicationMetadata.OnProcessEnd?.Confirm is true,
+                        ConfirmComplete = _appFiles.ApplicationMetadata.OnProcessEnd?.Confirm is true,
                     }
                 );
             default:

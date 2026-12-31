@@ -12,12 +12,14 @@ using Altinn.App.Core.Internal.Process.Elements.AltinnExtensionProperties;
 using Altinn.App.Core.Internal.Profile;
 using Altinn.App.Core.Internal.Texts;
 using Altinn.App.Core.Models;
+using Altinn.App.Tests.Common.Mocks;
 using Altinn.Platform.Register.Models;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Moq;
 using Xunit.Abstractions;
+using Immutable = Altinn.App.Core.Models.Immutable;
 
 namespace Altinn.App.Core.Tests.Features.Signing;
 
@@ -38,20 +40,20 @@ public class SigningCallToActionServiceTests(ITestOutputHelper output)
     private SigningCallToActionService SetupService(
         Mock<ICorrespondenceClient>? correspondenceClientMockOverride = null,
         Mock<IHostEnvironment>? hostEnvironmentMockOverride = null,
-        Mock<IAppMetadata>? appMetadataMockOverride = null,
+        FakeAppFiles? appMetadataMockOverride = null,
         Mock<IProfileClient>? profileClientMockOverride = null,
         ITranslationService? translationServiceOverride = null
     )
     {
         Mock<ICorrespondenceClient> correspondenceClientMock = correspondenceClientMockOverride ?? new();
         Mock<IHostEnvironment> hostEnvironmentMock = hostEnvironmentMockOverride ?? new();
-        Mock<IAppMetadata> appMetadataMock = appMetadataMockOverride ?? new();
+        FakeAppFiles appMetadataMock = appMetadataMockOverride ?? new();
         Mock<ITranslationService> translationServiceMock = new();
         Mock<IProfileClient> profileClientMock = profileClientMockOverride ?? new();
         return new SigningCallToActionService(
             correspondenceClientMock.Object,
             hostEnvironmentMock.Object,
-            appMetadataMock.Object,
+            appMetadataMock,
             profileClientMock.Object,
             translationServiceOverride ?? translationServiceMock.Object,
             FakeLoggerXunit.Get<SigningCallToActionService>(output),
@@ -98,15 +100,15 @@ public class SigningCallToActionServiceTests(ITestOutputHelper output)
         {
             Title = new Dictionary<string, string> { { LanguageConst.Nb, "TestAppName" } },
         };
-        Mock<IAppMetadata> appMetadataMock = new();
-        appMetadataMock.Setup(m => m.ApplicationMetadata).Returns(applicationMetadata);
+        FakeAppFiles appMetadataMock = new();
+        appMetadataMock.SetApplicationMetadata(applicationMetadata);
 
         AppIdentifier appIdentifier = new("org", "app");
         TranslationService translationService = new(
             appIdentifier,
             appResourcesMock.Object,
             FakeLoggerXunit.Get<TranslationService>(output),
-            appMetadataMock.Object
+            appMetadataMock
         );
 
         SigningCallToActionService service = SetupService(
@@ -190,15 +192,15 @@ public class SigningCallToActionServiceTests(ITestOutputHelper output)
         {
             Title = new Dictionary<string, string> { { LanguageConst.Nb, "TestAppName" } },
         };
-        Mock<IAppMetadata> appMetadataMock = new();
-        appMetadataMock.Setup(m => m.ApplicationMetadata).Returns(applicationMetadata);
+        FakeAppFiles appMetadataMock = new();
+        appMetadataMock.SetApplicationMetadata(applicationMetadata);
 
         AppIdentifier appIdentifier = new("org", "app");
         TranslationService translationService = new(
             appIdentifier,
             appResourcesMock.Object,
             FakeLoggerXunit.Get<TranslationService>(output),
-            appMetadataMock.Object
+            appMetadataMock
         );
 
         SigningCallToActionService service = SetupService(
@@ -293,15 +295,15 @@ public class SigningCallToActionServiceTests(ITestOutputHelper output)
         {
             Title = new Dictionary<string, string> { { LanguageConst.Nb, "TestAppName" } },
         };
-        Mock<IAppMetadata> appMetadataMock = new();
-        appMetadataMock.Setup(m => m.ApplicationMetadata).Returns(applicationMetadata);
+        FakeAppFiles appMetadataMock = new();
+        appMetadataMock.SetApplicationMetadata(applicationMetadata);
 
         AppIdentifier appIdentifier = new("org", "app");
         TranslationService translationService = new(
             appIdentifier,
             appResourcesMock.Object,
             FakeLoggerXunit.Get<TranslationService>(output),
-            appMetadataMock.Object
+            appMetadataMock
         );
 
         SigningCallToActionService service = SetupService(
@@ -396,15 +398,15 @@ public class SigningCallToActionServiceTests(ITestOutputHelper output)
         {
             Title = new Dictionary<string, string> { { LanguageConst.Nb, "TestAppName" } },
         };
-        Mock<IAppMetadata> appMetadataMock = new();
-        appMetadataMock.Setup(m => m.ApplicationMetadata).Returns(applicationMetadata);
+        FakeAppFiles appMetadataMock = new();
+        appMetadataMock.SetApplicationMetadata(applicationMetadata);
 
         AppIdentifier appIdentifier = new("org", "app");
         TranslationService translationService = new(
             appIdentifier,
             appResourcesMock.Object,
             FakeLoggerXunit.Get<TranslationService>(output),
-            appMetadataMock.Object
+            appMetadataMock
         );
 
         SigningCallToActionService service = SetupService(
@@ -584,15 +586,15 @@ public class SigningCallToActionServiceTests(ITestOutputHelper output)
             .Callback<SendCorrespondencePayload, CancellationToken>((payload, token) => capturedPayload = payload);
         Mock<IHostEnvironment> hostEnvironmentMock = new();
         hostEnvironmentMock.Setup(m => m.EnvironmentName).Returns("tt02");
-        Mock<IAppMetadata> appMetadataMock = new();
-        appMetadataMock.Setup(m => m.ApplicationMetadata).Returns(new ApplicationMetadata("org/app"));
+        FakeAppFiles appMetadataMock = new();
+        appMetadataMock.SetApplicationMetadata(new ApplicationMetadata("org/app"));
 
         AppIdentifier appIdentifier = new("org", "app");
         TranslationService translationService = new(
             appIdentifier,
             SetupAppResourcesMock().Object,
             FakeLoggerXunit.Get<TranslationService>(output),
-            appMetadataMock.Object
+            appMetadataMock
         );
 
         SigningCallToActionService service = SetupService(
@@ -638,15 +640,15 @@ public class SigningCallToActionServiceTests(ITestOutputHelper output)
         {
             Title = new Dictionary<string, string> { { LanguageConst.Nb, "TestAppName" } },
         };
-        Mock<IAppMetadata> appMetadataMock = new();
-        appMetadataMock.Setup(m => m.ApplicationMetadata).Returns(applicationMetadata);
+        FakeAppFiles appMetadataMock = new();
+        appMetadataMock.SetApplicationMetadata(applicationMetadata);
 
         AppIdentifier appIdentifier = new("org", "app");
         TranslationService translationService = new(
             appIdentifier,
             appResourcesMock.Object,
             FakeLoggerXunit.Get<TranslationService>(output),
-            appMetadataMock.Object
+            appMetadataMock
         );
 
         SigningCallToActionService service = SetupService(
@@ -704,7 +706,7 @@ public class SigningCallToActionServiceTests(ITestOutputHelper output)
             appIdentifier,
             mock.Object,
             FakeLoggerXunit.Get<TranslationService>(output),
-            appMetadata: null
+            appFiles: null
         );
         SigningCallToActionService service = SetupService(translationServiceOverride: translationService);
 
@@ -719,7 +721,7 @@ public class SigningCallToActionServiceTests(ITestOutputHelper output)
         // Act
         ContentWrapper res = await service.GetContent(
             instanceIdentifier,
-            applicationMetadata,
+            Immutable.ApplicationMetadata.From(applicationMetadata),
             sendersParty,
             instanceUrl,
             language,
@@ -770,7 +772,7 @@ public class SigningCallToActionServiceTests(ITestOutputHelper output)
         // Act
         ContentWrapper res = await service.GetContent(
             instanceIdentifier,
-            applicationMetadata,
+            Immutable.ApplicationMetadata.From(applicationMetadata),
             sendersParty,
             instanceUrl,
             language,

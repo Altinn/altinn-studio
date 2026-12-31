@@ -15,7 +15,7 @@ namespace Altinn.App.Clients.Fiks.FiksArkiv;
 internal sealed class FiksArkivConfigValidationService : IHostedService
 {
     private readonly IProcessReader _processReader;
-    private readonly IAppMetadata _appMetadata;
+    private readonly IAppFiles _appFiles;
     private readonly FiksArkivSettings _fiksArkivSettings;
     private readonly AppImplementationFactory _appImplementationFactory;
 
@@ -23,18 +23,19 @@ internal sealed class FiksArkivConfigValidationService : IHostedService
         IOptions<FiksArkivSettings> fiksArkivSettings,
         AppImplementationFactory appImplementationFactory,
         IProcessReader processReader,
-        IAppMetadata appMetadata
+        IAppFiles appFiles
     )
     {
         _fiksArkivSettings = fiksArkivSettings.Value;
         _appImplementationFactory = appImplementationFactory;
         _processReader = processReader;
-        _appMetadata = appMetadata;
+        _appFiles = appFiles;
     }
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
-        ApplicationMetadata appMetadata = _appMetadata.ApplicationMetadata;
+        // IFiksArkivPayloadGenerator.ValidateConfiguration is public and takes the Storage types
+        ApplicationMetadata appMetadata = _appFiles.ApplicationMetadata.ToLegacy();
         IReadOnlyList<ProcessTask> processTasks = _processReader.GetProcessTasks();
 
         ValidateProcessShape(processTasks);

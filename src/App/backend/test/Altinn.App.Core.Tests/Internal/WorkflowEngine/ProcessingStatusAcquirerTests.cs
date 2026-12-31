@@ -21,6 +21,7 @@ using Altinn.App.Core.Internal.WorkflowEngine.Models;
 using Altinn.App.Core.Internal.WorkflowEngine.Models.AppCommand;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Process;
+using Altinn.App.Tests.Common.Mocks;
 using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.Hosting;
@@ -391,15 +392,13 @@ public class ProcessingStatusAcquirerTests
 
         public Setup()
         {
-            var appMetadata = new Mock<IAppMetadata>();
-            appMetadata
-                .Setup(x => x.ApplicationMetadata)
-                .Returns(new ApplicationMetadata("ttd/test-app") { DataTypes = [] });
+            var appMetadata = new FakeAppFiles();
+            appMetadata.SetApplicationMetadata(new ApplicationMetadata("ttd/test-app") { DataTypes = [] });
             var dataClient = new Mock<IDataClient>();
             var unitOfWorkInitializer = new InstanceDataUnitOfWorkInitializer(
                 dataClient.As<IDataClientWithStorageMetadata>().Object,
                 MutationClient.Object,
-                appMetadata.Object,
+                appMetadata,
                 Mock.Of<ITranslationService>(),
                 new ModelSerializationService(null!),
                 Mock.Of<IAppResources>(),
@@ -408,7 +407,7 @@ public class ProcessingStatusAcquirerTests
             var stateService = new WorkflowCallbackStateService(
                 unitOfWorkInitializer,
                 new ModelSerializationService(null!),
-                appMetadata.Object,
+                appMetadata,
                 Mock.Of<IAppModel>(),
                 _signer,
                 TestWorkflowDataEncryptor.Create(),

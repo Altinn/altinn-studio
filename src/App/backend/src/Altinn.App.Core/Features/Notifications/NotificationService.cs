@@ -22,7 +22,7 @@ internal sealed class NotificationService : INotificationService
     private readonly INotificationConditionTokenGenerator _tokenGenerator;
     private readonly IProfileClient _profileClient;
     private readonly IAltinnCdnClient _cdnClient;
-    private readonly IAppMetadata _appMetadata;
+    private readonly IAppFiles _appFiles;
     private readonly IAltinnPartyClient _altinnPartyClient;
     private readonly ILogger<NotificationService> _logger;
     private readonly GeneralSettings _generalSettings;
@@ -32,7 +32,7 @@ internal sealed class NotificationService : INotificationService
         INotificationConditionTokenGenerator tokenGenerator,
         IProfileClient profileClient,
         IAltinnCdnClient cdnClient,
-        IAppMetadata appMetadata,
+        IAppFiles appFiles,
         IAltinnPartyClient altinnPartyClient,
         IOptions<GeneralSettings> generalSettings,
         ILogger<NotificationService> logger
@@ -42,7 +42,7 @@ internal sealed class NotificationService : INotificationService
         _tokenGenerator = tokenGenerator;
         _profileClient = profileClient;
         _cdnClient = cdnClient;
-        _appMetadata = appMetadata;
+        _appFiles = appFiles;
         _altinnPartyClient = altinnPartyClient;
         _logger = logger;
         _generalSettings = generalSettings.Value;
@@ -59,7 +59,8 @@ internal sealed class NotificationService : INotificationService
         InstanceOwner instanceOwner = instance.InstanceOwner;
         string language = await DetermineLanguage(instanceOwner, instantiationNotification.Language, cancellationToken);
         AltinnCdnOrgName? serviceOwnerName = await _cdnClient.GetOrgNameByAppId(instance.AppId, cancellationToken);
-        ApplicationMetadata? appMetadata = _appMetadata.ApplicationMetadata;
+        // The title is read from the legacy type's unmapped properties
+        ApplicationMetadata appMetadata = _appFiles.ApplicationMetadata.ToLegacy();
         string baseUrl = _generalSettings.FormattedExternalAppBaseUrl(new AppIdentifier(instance.AppId));
         Uri callBackUri = CallbackUrlWithAuth(instance, baseUrl);
 

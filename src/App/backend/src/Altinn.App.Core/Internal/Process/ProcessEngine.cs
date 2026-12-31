@@ -49,7 +49,7 @@ internal class ProcessEngine : IProcessEngine
     private readonly WorkflowCallbackStateService _workflowCallbackStateService;
     private readonly IWorkflowEngineService _workflowEngineService;
     private readonly IInstanceClientWithStorageMetadata _instanceClient;
-    private readonly IAppMetadata _appMetadata;
+    private readonly IAppFiles _appFiles;
     private readonly TaskFormDataCleaner _taskFormDataCleaner;
 
     /// <summary>
@@ -81,7 +81,7 @@ internal class ProcessEngine : IProcessEngine
         _appImplementationFactory = serviceProvider.GetRequiredService<AppImplementationFactory>();
         _instanceDataUnitOfWorkInitializer = serviceProvider.GetRequiredService<InstanceDataUnitOfWorkInitializer>();
         _instanceClient = serviceProvider.GetRequiredService<IInstanceClientWithStorageMetadata>();
-        _appMetadata = serviceProvider.GetRequiredService<IAppMetadata>();
+        _appFiles = serviceProvider.GetRequiredService<IAppFiles>();
         _taskFormDataCleaner = serviceProvider.GetRequiredService<TaskFormDataCleaner>();
     }
 
@@ -826,7 +826,7 @@ internal class ProcessEngine : IProcessEngine
             actionHandler is SigningUserAction
             && SignatureConfigurationHelper.SignsOwnFormData(
                 signatureConfiguration,
-                _appMetadata.ApplicationMetadata,
+                _appFiles.ApplicationMetadata,
                 currentTaskId
             )
         )
@@ -897,11 +897,11 @@ internal class ProcessEngine : IProcessEngine
     {
         HashSet<string> signedDataTypes =
         [
-            .. _appMetadata
+            .. _appFiles
                 .ApplicationMetadata.DataTypes.Where(dataType =>
-                    SignatureConfigurationHelper.IsSignedOwnFormData(signatureConfiguration, dataType, taskId)
+                    SignatureConfigurationHelper.IsSignedOwnFormData(signatureConfiguration, dataType.Value, taskId)
                 )
-                .Select(dataType => dataType.Id),
+                .Select(dataType => dataType.Key),
         ];
         HashSet<DataElementIdentifier> notSigned =
         [

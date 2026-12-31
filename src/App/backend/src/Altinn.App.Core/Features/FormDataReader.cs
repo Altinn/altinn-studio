@@ -27,17 +27,17 @@ internal interface IFormDataReader
 internal sealed class FormDataReader : IFormDataReader
 {
     private readonly AppImplementationFactory _appImplementationFactory;
-    private readonly IAppMetadata _appMetadata;
+    private readonly IAppFiles _appFiles;
     private readonly ILogger<FormDataReader> _logger;
 
     public FormDataReader(
         AppImplementationFactory appImplementationFactory,
-        IAppMetadata appMetadata,
+        IAppFiles appFiles,
         ILogger<FormDataReader> logger
     )
     {
         _appImplementationFactory = appImplementationFactory;
-        _appMetadata = appMetadata;
+        _appFiles = appFiles;
         _logger = logger;
     }
 
@@ -123,6 +123,6 @@ internal sealed class FormDataReader : IFormDataReader
     }
 
     private bool CanPersist(Instance instance, DataElement dataElement) =>
-        _appMetadata.ApplicationMetadata.DataTypes.Find(dataType => dataType.Id == dataElement.DataType) is { } dataType
+        _appFiles.ApplicationMetadata.DataTypes.GetValueOrDefault(dataElement.DataType) is { } dataType
         && dataType.IsWritableInCurrentTask(instance, dataElement);
 }

@@ -30,7 +30,7 @@ internal sealed class FormBootstrapService
     );
 
     private readonly IAppResources _appResources;
-    private readonly IAppMetadata _appMetadata;
+    private readonly IAppFiles _appFiles;
     private readonly IAppOptionsService _appOptionsService;
     private readonly IServiceProvider _serviceProvider;
     private readonly AppImplementationFactory _appImplementationFactory;
@@ -46,7 +46,7 @@ internal sealed class FormBootstrapService
     /// </summary>
     public FormBootstrapService(
         IAppResources appResources,
-        IAppMetadata appMetadata,
+        IAppFiles appFiles,
         IAppOptionsService appOptionsService,
         IAppModel appModel,
         IPrefill prefillService,
@@ -56,7 +56,7 @@ internal sealed class FormBootstrapService
     )
     {
         _appResources = appResources;
-        _appMetadata = appMetadata;
+        _appFiles = appFiles;
         _appOptionsService = appOptionsService;
         _serviceProvider = serviceProvider;
         _appImplementationFactory = serviceProvider.GetRequiredService<AppImplementationFactory>();
@@ -219,11 +219,11 @@ internal sealed class FormBootstrapService
     )
     {
         var result = new Dictionary<string, DataModelInfo>();
-        var appMetadata = _appMetadata.ApplicationMetadata;
+        var appMetadata = _appFiles.ApplicationMetadata;
 
         var tasks = dataTypes.Select(async dataType =>
         {
-            var dataTypeDef = appMetadata.DataTypes.FirstOrDefault(dt =>
+            var dataTypeDef = appMetadata.DataTypes.Values.FirstOrDefault(dt =>
                 string.Equals(dt.Id, dataType, StringComparison.OrdinalIgnoreCase)
             );
 
@@ -307,14 +307,14 @@ internal sealed class FormBootstrapService
     {
         _ = cancellationToken;
         var result = new Dictionary<string, DataModelInfo>();
-        var appMetadata = _appMetadata.ApplicationMetadata;
+        var appMetadata = _appFiles.ApplicationMetadata;
         var instanceOwner = await GetStatelessInstanceOwner();
 
         foreach (var dataType in dataTypes)
         {
             try
             {
-                var dataTypeDef = appMetadata.DataTypes.FirstOrDefault(dt =>
+                var dataTypeDef = appMetadata.DataTypes.Values.FirstOrDefault(dt =>
                     string.Equals(dt.Id, dataType, StringComparison.OrdinalIgnoreCase)
                 );
 

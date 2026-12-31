@@ -12,6 +12,7 @@ using Altinn.App.Core.Internal.WorkflowEngine.Models.AppCommand;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Process;
 using Altinn.App.Tests.Common;
+using Altinn.App.Tests.Common.Mocks;
 using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.Options;
@@ -574,13 +575,13 @@ public class CommitProcessStateTests
     private static DeleteDataOnProcessEnd CreateDeleteData(ApplicationMetadata? applicationMetadata = null) =>
         new(CreateAppMetadata(applicationMetadata));
 
-    private static IAppMetadata CreateAppMetadata(ApplicationMetadata? applicationMetadata)
+    private static IAppFiles CreateAppMetadata(ApplicationMetadata? applicationMetadata)
     {
-        var appMetadataMock = new Mock<IAppMetadata>();
-        appMetadataMock
-            .Setup(x => x.ApplicationMetadata)
-            .Returns(applicationMetadata ?? new ApplicationMetadata("ttd/test-app") { DataTypes = [] });
-        return appMetadataMock.Object;
+        var appMetadataMock = new FakeAppFiles();
+        appMetadataMock.SetApplicationMetadata(
+            applicationMetadata ?? new ApplicationMetadata("ttd/test-app") { DataTypes = [] }
+        );
+        return appMetadataMock;
     }
 
     /// <summary>

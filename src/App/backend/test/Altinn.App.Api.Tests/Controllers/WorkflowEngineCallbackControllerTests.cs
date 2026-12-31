@@ -52,6 +52,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Moq;
+using Immutable = Altinn.App.Core.Models.Immutable;
 using NewtonsoftJson = Newtonsoft.Json.JsonConvert;
 
 namespace Altinn.App.Api.Tests.Controllers;
@@ -989,7 +990,7 @@ public class WorkflowEngineCallbackControllerTests
                 services.AppMetadata.AutoDeleteOnProcessEnd = true;
                 services.Services.AddSingleton<IWorkflowEngineCommand>(new ConfirmCompleteOnProcessEnd());
                 services.Services.AddSingleton<IWorkflowEngineCommand>(serviceProvider => new ReleaseProcessingStatus(
-                    serviceProvider.GetRequiredService<IAppMetadata>()
+                    serviceProvider.GetRequiredService<IAppFiles>()
                 ));
             },
             (_, instance) =>
@@ -1971,7 +1972,7 @@ public class WorkflowEngineCallbackControllerTests
             {
                 services.AppMetadata.AutoDeleteOnProcessEnd = true;
                 services.Services.AddSingleton<IWorkflowEngineCommand>(serviceProvider => new ReleaseProcessingStatus(
-                    serviceProvider.GetRequiredService<IAppMetadata>()
+                    serviceProvider.GetRequiredService<IAppFiles>()
                 ));
             },
             (services, instance) =>
@@ -2046,7 +2047,7 @@ public class WorkflowEngineCallbackControllerTests
                 DataType dataType = services.AppMetadata.DataTypes.Single(dataType => dataType.Id == DataTypeId);
                 dataType.AppLogic = new ApplicationLogic { AutoDeleteOnProcessEnd = true };
                 services.Services.AddSingleton<IWorkflowEngineCommand>(serviceProvider => new DeleteDataOnProcessEnd(
-                    serviceProvider.GetRequiredService<IAppMetadata>()
+                    serviceProvider.GetRequiredService<IAppFiles>()
                 ));
             },
             (services, instance) =>
@@ -2426,7 +2427,9 @@ public class WorkflowEngineCallbackControllerTests
 
     private static OpenTelemetry.Logs.LogRecord DenialLog(ControllerSetup setup)
     {
-        string diagnosis = ServiceOwnerAuthorizationDiagnostics.Describe(setup.Services.AppMetadata);
+        string diagnosis = ServiceOwnerAuthorizationDiagnostics.Describe(
+            Immutable.ApplicationMetadata.From(setup.Services.AppMetadata)
+        );
         return Assert.Single(
             setup.ServiceProvider.Logs,
             log =>
@@ -2437,7 +2440,9 @@ public class WorkflowEngineCallbackControllerTests
 
     private static bool LoggedDenialDiagnosis(ControllerSetup setup)
     {
-        string diagnosis = ServiceOwnerAuthorizationDiagnostics.Describe(setup.Services.AppMetadata);
+        string diagnosis = ServiceOwnerAuthorizationDiagnostics.Describe(
+            Immutable.ApplicationMetadata.From(setup.Services.AppMetadata)
+        );
         return setup.ServiceProvider.Logs.Exists(log =>
             log.LogLevel == LogLevel.Error
             && log.FormattedMessage?.Contains(diagnosis, StringComparison.Ordinal) == true

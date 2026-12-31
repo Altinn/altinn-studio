@@ -20,6 +20,7 @@ using Altinn.Platform.Profile.Models;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Immutable = Altinn.App.Core.Models.Immutable;
 using Signee = Altinn.App.Core.Internal.Sign.Signee;
 
 namespace Altinn.App.Core.Features.Action;
@@ -30,7 +31,7 @@ namespace Altinn.App.Core.Features.Action;
 internal class SigningUserAction : IUserAction
 {
     private readonly IProcessReader _processReader;
-    private readonly IAppMetadata _appMetadata;
+    private readonly IAppFiles _appFiles;
     private readonly ISigningReceiptService _signingReceiptService;
     private readonly IInstanceClient _instanceClient;
     private readonly ISigningService _signingService;
@@ -44,7 +45,7 @@ internal class SigningUserAction : IUserAction
         IServiceProvider serviceProvider,
         IProcessReader processReader,
         ISignClient signClient,
-        IAppMetadata appMetadata,
+        IAppFiles appFiles,
         ISigningReceiptService signingReceiptService,
         IInstanceClient instanceClient,
         ILogger<SigningUserAction> logger
@@ -52,7 +53,7 @@ internal class SigningUserAction : IUserAction
     {
         _processReader = processReader;
         _signClient = signClient;
-        _appMetadata = appMetadata;
+        _appFiles = appFiles;
         _signingReceiptService = signingReceiptService;
         _instanceClient = instanceClient;
         _signingService = serviceProvider.GetRequiredService<ISigningService>();
@@ -94,18 +95,19 @@ internal class SigningUserAction : IUserAction
             currentTask.Id
         );
 
-        ApplicationMetadata appMetadata = _appMetadata.ApplicationMetadata;
+        Immutable.ApplicationMetadata appMetadata = _appFiles.ApplicationMetadata;
         AltinnSignatureConfiguration signatureConfiguration =
             currentTask.ExtensionElements?.TaskExtension?.SignatureConfiguration
             ?? throw new ApplicationConfigException(
                 "Missing configuration for signing. Check that the task has a signature configuration and that the data types to sign are defined."
             );
         List<string> dataTypeIds = signatureConfiguration.DataTypesToSign ?? [];
-        List<DataType>? dataTypesToSign =
-            appMetadata.DataTypes?.Where(d => dataTypeIds.Contains(d.Id, StringComparer.OrdinalIgnoreCase)).ToList()
-            ?? throw new ApplicationConfigException(
-                "Faulty configuration for signing task. Unable to get data types to sign."
-            );
+        List<Immutable.DataType> dataTypesToSign =
+        [
+            .. appMetadata
+                .DataTypes.Where(d => dataTypeIds.Contains(d.Key, StringComparer.OrdinalIgnoreCase))
+                .Select(d => d.Value),
+        ];
 
         string signatureDataType =
             GetDataTypeForSignature(currentTask, context.Instance.Data, dataTypesToSign)
@@ -273,7 +275,7 @@ internal class SigningUserAction : IUserAction
     private static string? GetDataTypeForSignature(
         ProcessTask currentTask,
         List<DataElement> dataElements,
-        List<DataType>? dataTypesToSign
+        List<Immutable.DataType>? dataTypesToSign
     )
     {
         var signatureDataType = currentTask.ExtensionElements?.TaskExtension?.SignatureConfiguration?.SignatureDataType;
@@ -291,7 +293,7 @@ internal class SigningUserAction : IUserAction
 
     private static List<DataElementSignature> GetDataElementSignatures(
         List<DataElement> dataElements,
-        List<DataType> dataTypesToSign
+        List<Immutable.DataType> dataTypesToSign
     )
     {
         var connectedDataElements = new List<DataElementSignature>();

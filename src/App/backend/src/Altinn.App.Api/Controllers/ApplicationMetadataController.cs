@@ -2,6 +2,7 @@ using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Models;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Immutable = Altinn.App.Core.Models.Immutable;
 
 namespace Altinn.App.Api.Controllers;
 
@@ -13,17 +14,17 @@ namespace Altinn.App.Api.Controllers;
 [ApiController]
 internal class ApplicationMetadataController : ControllerBase
 {
-    private readonly IAppMetadata _appMetadata;
+    private readonly IAppFiles _appFiles;
     private readonly ILogger<ApplicationMetadataController> _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ApplicationMetadataController"/> class
-    /// <param name="appMetadata">The IAppMetadata service</param>
+    /// <param name="appFiles">The app files</param>
     /// <param name="logger">Logger for ApplicationMetadataController</param>
     /// </summary>
-    public ApplicationMetadataController(IAppMetadata appMetadata, ILogger<ApplicationMetadataController> logger)
+    public ApplicationMetadataController(IAppFiles appFiles, ILogger<ApplicationMetadataController> logger)
     {
-        _appMetadata = appMetadata;
+        _appFiles = appFiles;
         _logger = logger;
     }
 
@@ -46,7 +47,8 @@ internal class ApplicationMetadataController : ControllerBase
         [FromQuery] bool checkOrgApp = true
     )
     {
-        ApplicationMetadata application = _appMetadata.ApplicationMetadata;
+        // The response is the legacy type, which the OpenAPI document and clients know
+        ApplicationMetadata application = _appFiles.ApplicationMetadata.ToLegacy();
 
         string wantedAppId = $"{org}/{app}";
 
@@ -72,10 +74,10 @@ internal class ApplicationMetadataController : ControllerBase
     [HttpGet("{org}/{app}/api/v1/meta/authorizationpolicy")]
     public async Task<ActionResult<string>> GetPolicy(string org, string app)
     {
-        ApplicationMetadata application = _appMetadata.ApplicationMetadata;
+        Immutable.ApplicationMetadata application = _appFiles.ApplicationMetadata;
         try
         {
-            string policy = _appMetadata.XacmlPolicy;
+            string policy = _appFiles.PolicyAsString;
             string wantedAppId = $"{org}/{app}";
 
             if (application.Id.Equals(wantedAppId, StringComparison.Ordinal))
@@ -105,13 +107,13 @@ internal class ApplicationMetadataController : ControllerBase
     [HttpGet("{org}/{app}/api/v1/meta/process")]
     public async Task<ActionResult<string>> GetProcess(string org, string app)
     {
-        ApplicationMetadata application = _appMetadata.ApplicationMetadata;
+        Immutable.ApplicationMetadata application = _appFiles.ApplicationMetadata;
         string wantedAppId = $"{org}/{app}";
         try
         {
             if (application.Id.Equals(wantedAppId, StringComparison.Ordinal))
             {
-                string process = _appMetadata.ProcessDefinition;
+                string process = _appFiles.ProcessDefinitionAsString;
                 return Content(process, "text/xml", System.Text.Encoding.UTF8);
             }
 

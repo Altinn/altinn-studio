@@ -12,6 +12,7 @@ using Altinn.App.Core.Internal.Auth;
 using Altinn.App.Core.Internal.Process.Elements.AltinnExtensionProperties;
 using Altinn.App.Core.Internal.Registers;
 using Altinn.App.Core.Models;
+using Altinn.App.Tests.Common.Mocks;
 using Altinn.Platform.Register.Enums;
 using Altinn.Platform.Register.Models;
 using Altinn.Platform.Storage.Interface.Models;
@@ -37,7 +38,7 @@ public sealed class SigningServiceTests : IDisposable
     private readonly Mock<ILogger<SigningService>> _logger = new();
     private readonly Mock<ISigneeContextsManager> _signeeContextsManager = new(MockBehavior.Strict);
     private readonly Mock<ISignDocumentManager> _signDocumentManager = new(MockBehavior.Strict);
-    private readonly Mock<IAppMetadata> _appMetadata = new(MockBehavior.Strict);
+    private readonly FakeAppFiles _appMetadata = new();
     private readonly Mock<ISigningCallToActionService> _signingCallToActionService = new(MockBehavior.Strict);
     private readonly Mock<IAuthorizationClient> _authorizationClient = new(MockBehavior.Strict);
     private readonly Mock<IHostEnvironment> _hostEnvironment = new(MockBehavior.Strict);
@@ -58,7 +59,7 @@ public sealed class SigningServiceTests : IDisposable
             _altinnPartyClient.Object,
             _altinnCdnClient.Object,
             _signingDelegationService.Object,
-            _appMetadata.Object,
+            _appMetadata,
             _signingCallToActionService.Object,
             _authorizationClient.Object,
             _logger.Object,
@@ -1007,7 +1008,7 @@ public sealed class SigningServiceTests : IDisposable
                     "Task_1"
                 )
             );
-        _appMetadata.Setup(x => x.ApplicationMetadata).Returns(applicationMetadata);
+        _appMetadata.SetApplicationMetadata(applicationMetadata);
         _signeeContextsManager
             .Setup(x =>
                 x.GenerateSigneeContexts(cachedInstanceMutator.Object, signatureConfiguration, CancellationToken.None)
@@ -1021,7 +1022,6 @@ public sealed class SigningServiceTests : IDisposable
         );
 
         cachedInstanceMutator.VerifyAll();
-        _appMetadata.VerifyAll();
     }
 
     [Fact]
@@ -1472,7 +1472,7 @@ public sealed class SigningServiceTests : IDisposable
 
         _altinnCdnClient.Setup(x => x.GetOrgDetails(It.IsAny<CancellationToken>())).ReturnsAsync(orgDetails);
 
-        _appMetadata.Setup(x => x.ApplicationMetadata).Returns(new ApplicationMetadata("ttd/app") { Org = "ttd" });
+        _appMetadata.SetApplicationMetadata(new ApplicationMetadata("ttd/app") { Org = "ttd" });
 
         _altinnPartyClient
             .Setup(x =>

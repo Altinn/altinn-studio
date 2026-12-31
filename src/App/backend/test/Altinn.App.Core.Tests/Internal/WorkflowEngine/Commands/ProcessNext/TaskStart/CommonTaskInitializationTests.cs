@@ -16,6 +16,7 @@ using Altinn.App.Core.Internal.WorkflowEngine.Models;
 using Altinn.App.Core.Internal.WorkflowEngine.Models.AppCommand;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Calculation;
+using Altinn.App.Tests.Common.Mocks;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -115,8 +116,8 @@ public class CommonTaskInitializationTests
         IAppResources? appResources = null
     )
     {
-        var appMetadataMock = new Mock<IAppMetadata>();
-        appMetadataMock.Setup(x => x.ApplicationMetadata).Returns(applicationMetadata);
+        var appMetadataMock = new FakeAppFiles();
+        appMetadataMock.SetApplicationMetadata(applicationMetadata);
 
         prefillMock ??= new Mock<IPrefill>();
         appModelMock ??= new Mock<IAppModel>();
@@ -135,7 +136,7 @@ public class CommonTaskInitializationTests
         services.AddTransient<DataModelFieldCalculator>();
         var sp = services.BuildServiceProvider();
 
-        return new CommonTaskInitialization(appMetadataMock.Object, prefillMock.Object, appModelMock.Object, sp);
+        return new CommonTaskInitialization(appMetadataMock, prefillMock.Object, appModelMock.Object, sp);
     }
 
     [Fact]

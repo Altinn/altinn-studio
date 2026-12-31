@@ -19,7 +19,7 @@ internal sealed class XsdValidator : IValidator
 {
     private readonly ILogger<XsdValidator> _logger;
     private readonly IAppResources _appResourceService;
-    private readonly IAppMetadata _appMetadata;
+    private readonly IAppFiles _appFiles;
     private readonly ModelSerializationService _modelSerializationService;
     private readonly bool _validateCleanData;
 
@@ -29,14 +29,14 @@ internal sealed class XsdValidator : IValidator
     public XsdValidator(
         ILogger<XsdValidator> logger,
         IAppResources appResourceService,
-        IAppMetadata appMetadata,
+        IAppFiles appFiles,
         ModelSerializationService modelSerializationService,
         IOptions<AppSettings> appSettings
     )
     {
         _logger = logger;
         _appResourceService = appResourceService;
-        _appMetadata = appMetadata;
+        _appFiles = appFiles;
         _modelSerializationService = modelSerializationService;
         _validateCleanData = appSettings.Value.RemoveHiddenData || appSettings.Value.ValidateWithoutHiddenData;
     }
@@ -50,7 +50,7 @@ internal sealed class XsdValidator : IValidator
     /// Only run for tasks that has data elements with ClassRef and is likely to have an XSD schema to validate against.
     /// </summary>
     public bool ShouldRunForTask(string taskId) =>
-        _appMetadata.ApplicationMetadata.DataTypes.Exists(dt =>
+        _appFiles.ApplicationMetadata.DataTypes.Values.Any(dt =>
             dt.IsBoundToTask(taskId) && dt.AppLogic?.ClassRef is not null
         );
 

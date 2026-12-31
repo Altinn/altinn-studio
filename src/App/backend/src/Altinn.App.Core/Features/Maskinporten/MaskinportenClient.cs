@@ -82,7 +82,7 @@ internal sealed class MaskinportenClient : IMaskinportenClient, IDisposable
     private readonly IOptionsMonitor<MaskinportenSettings> _options;
     private readonly IOptionsMonitor<PlatformSettings> _platformSettings;
     private readonly IHttpClientFactory _httpClientFactory;
-    private readonly IAppMetadata _appMetadata;
+    private readonly IAppFiles _appFiles;
     private readonly RuntimeEnvironment _runtimeEnvironment;
     private readonly TimeProvider _timeProvider;
     private readonly HybridCache _tokenCache;
@@ -101,7 +101,7 @@ internal sealed class MaskinportenClient : IMaskinportenClient, IDisposable
     /// <param name="platformSettings">Platform settings.</param>
     /// <param name="httpClientFactory">HttpClient factory.</param>
     /// <param name="tokenCache">Token cache store.</param>
-    /// <param name="appMetadata">The app's metadata, for the org that owns it.</param>
+    /// <param name="appFiles">The app files, for the org that owns the app.</param>
     /// <param name="runtimeEnvironment">Tells whether the app runs against localtest.</param>
     /// <param name="logger">Logger interface.</param>
     /// <param name="timeProvider">Optional TimeProvider implementation.</param>
@@ -111,7 +111,7 @@ internal sealed class MaskinportenClient : IMaskinportenClient, IDisposable
         IOptionsMonitor<PlatformSettings> platformSettings,
         IHttpClientFactory httpClientFactory,
         HybridCache tokenCache,
-        IAppMetadata appMetadata,
+        IAppFiles appFiles,
         RuntimeEnvironment runtimeEnvironment,
         ILogger<MaskinportenClient> logger,
         TimeProvider? timeProvider = null,
@@ -124,7 +124,7 @@ internal sealed class MaskinportenClient : IMaskinportenClient, IDisposable
         _timeProvider = timeProvider ?? TimeProvider.System;
         _logger = logger;
         _httpClientFactory = httpClientFactory;
-        _appMetadata = appMetadata;
+        _appFiles = appFiles;
         _runtimeEnvironment = runtimeEnvironment;
         _tokenCache = tokenCache;
     }
@@ -297,7 +297,7 @@ internal sealed class MaskinportenClient : IMaskinportenClient, IDisposable
 
             PlatformSettings platformSettings = _platformSettings.CurrentValue;
             string exchangeUri = platformSettings.ApiAuthenticationEndpoint.TrimEnd('/') + "/exchange/maskinporten";
-            if (IsTestOrg(_appMetadata.ApplicationMetadata.AppIdentifier.Org))
+            if (IsTestOrg(_appFiles.ApplicationMetadata.AppIdentifier.Org))
             {
                 exchangeUri += "?test=true";
             }
@@ -355,7 +355,7 @@ internal sealed class MaskinportenClient : IMaskinportenClient, IDisposable
             );
         }
 
-        string org = _appMetadata.ApplicationMetadata.AppIdentifier.Org;
+        string org = _appFiles.ApplicationMetadata.AppIdentifier.Org;
         string url =
             $"{_runtimeEnvironment.GetPlatformBaseUrl()}/Home/GetTestOrgToken?org={Uri.EscapeDataString(org)}"
             + $"&authenticationLevel=3&scopes={Uri.EscapeDataString(request.FormattedScopes)}";

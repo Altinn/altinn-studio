@@ -3,6 +3,7 @@ using System.Text.Json;
 using Altinn.App.Core.Internal.AltinnCdn;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Models;
+using Altinn.App.Tests.Common.Mocks;
 using FluentAssertions;
 using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.DependencyInjection;
@@ -31,12 +32,7 @@ public class AltinnCdnClientTest
         return (factoryMock, httpClient);
     }
 
-    private static Mock<IAppMetadata> CreateAppMetadataMock(string org)
-    {
-        var mock = new Mock<IAppMetadata>();
-        mock.Setup(x => x.ApplicationMetadata).Returns(new ApplicationMetadata($"{org}/app") { Org = org });
-        return mock;
-    }
+    private static FakeAppFiles CreateAppFiles(string org) => new(new ApplicationMetadata($"{org}/app") { Org = org });
 
     [Fact]
     public async Task GetOrgDetails_ReturnsOrgDetails_WhenResponseIsValid()
@@ -111,10 +107,10 @@ public class AltinnCdnClientTest
 
         var (factoryMock, httpClient) = CreateHttpClientFactoryMock(httpMessageHandlerMock.Object);
         using var _ = httpClient;
-        var appMetadataMock = CreateAppMetadataMock("udi");
+        var appFiles = CreateAppFiles("udi");
         var (cache, cacheProvider) = CreateHybridCache();
         using var __ = cacheProvider;
-        var client = new AltinnCdnClient(cache, factoryMock.Object, appMetadataMock.Object);
+        var client = new AltinnCdnClient(cache, factoryMock.Object, appFiles);
 
         // Act
         var result = await client.GetOrgDetails();
@@ -144,10 +140,10 @@ public class AltinnCdnClientTest
 
         var (factoryMock, httpClient) = CreateHttpClientFactoryMock(httpMessageHandlerMock.Object);
         using var _ = httpClient;
-        var appMetadataMock = CreateAppMetadataMock("nonexistent");
+        var appFiles = CreateAppFiles("nonexistent");
         var (cache, cacheProvider) = CreateHybridCache();
         using var __ = cacheProvider;
-        var client = new AltinnCdnClient(cache, factoryMock.Object, appMetadataMock.Object);
+        var client = new AltinnCdnClient(cache, factoryMock.Object, appFiles);
 
         // Act
         var result = await client.GetOrgDetails();
@@ -173,10 +169,10 @@ public class AltinnCdnClientTest
 
         var (factoryMock, httpClient) = CreateHttpClientFactoryMock(httpMessageHandlerMock.Object);
         using var _ = httpClient;
-        var appMetadataMock = CreateAppMetadataMock("ttd");
+        var appFiles = CreateAppFiles("ttd");
         var (cache, cacheProvider) = CreateHybridCache();
         using var __ = cacheProvider;
-        var client = new AltinnCdnClient(cache, factoryMock.Object, appMetadataMock.Object);
+        var client = new AltinnCdnClient(cache, factoryMock.Object, appFiles);
 
         // Act
         var act = new Func<Task>(() => client.GetOrgDetails());
@@ -205,10 +201,10 @@ public class AltinnCdnClientTest
 
         var (factoryMock, httpClient) = CreateHttpClientFactoryMock(httpMessageHandlerMock.Object);
         using var _ = httpClient;
-        var appMetadataMock = CreateAppMetadataMock("ttd");
+        var appFiles = CreateAppFiles("ttd");
         var (cache, cacheProvider) = CreateHybridCache();
         using var __ = cacheProvider;
-        var altinnCdnClient = new AltinnCdnClient(cache, factoryMock.Object, appMetadataMock.Object);
+        var altinnCdnClient = new AltinnCdnClient(cache, factoryMock.Object, appFiles);
 
         // Act
         var act = new Func<Task>(() => altinnCdnClient.GetOrgDetails(cancellationTokenSource.Token));
@@ -258,10 +254,10 @@ public class AltinnCdnClientTest
 
         var (factoryMock, httpClient) = CreateHttpClientFactoryMock(httpMessageHandlerMock.Object);
         using var _ = httpClient;
-        var appMetadataMock = CreateAppMetadataMock("udi");
+        var appFiles = CreateAppFiles("udi");
         var (cache, cacheProvider) = CreateHybridCache();
         using var __ = cacheProvider;
-        var client = new AltinnCdnClient(cache, factoryMock.Object, appMetadataMock.Object);
+        var client = new AltinnCdnClient(cache, factoryMock.Object, appFiles);
 
         // Act
         var result = await client.GetOrgDetails();
@@ -304,10 +300,10 @@ public class AltinnCdnClientTest
 
         var (factoryMock, httpClient) = CreateHttpClientFactoryMock(httpMessageHandlerMock.Object);
         using var _ = httpClient;
-        var appMetadataMock = CreateAppMetadataMock("udi");
+        var appFiles = CreateAppFiles("udi");
         var (cache, cacheProvider) = CreateHybridCache();
         using var __ = cacheProvider;
-        var client = new AltinnCdnClient(cache, factoryMock.Object, appMetadataMock.Object);
+        var client = new AltinnCdnClient(cache, factoryMock.Object, appFiles);
 
         // Act
         var act = new Func<Task>(() => client.GetOrgDetails());
@@ -360,10 +356,10 @@ public class AltinnCdnClientTest
             .Setup(f => f.CreateClient(nameof(AltinnCdnClient)))
             .Returns(() => new HttpClient(httpMessageHandlerMock.Object));
 
-        var appMetadataMock = CreateAppMetadataMock("udi");
+        var appFiles = CreateAppFiles("udi");
         var (cache, cacheProvider) = CreateHybridCache();
         using var _ = cacheProvider;
-        var client = new AltinnCdnClient(cache, factoryMock.Object, appMetadataMock.Object);
+        var client = new AltinnCdnClient(cache, factoryMock.Object, appFiles);
 
         // Act - first call succeeds and populates _lastKnownGood
         var firstResult = await client.GetOrgDetails();
@@ -420,10 +416,10 @@ public class AltinnCdnClientTest
 
         var (factoryMock, httpClient) = CreateHttpClientFactoryMock(httpMessageHandlerMock.Object);
         using var _ = httpClient;
-        var appMetadataMock = CreateAppMetadataMock("ttd");
+        var appFiles = CreateAppFiles("ttd");
         var (cache, cacheProvider) = CreateHybridCache();
         using var __ = cacheProvider;
-        var client = new AltinnCdnClient(cache, factoryMock.Object, appMetadataMock.Object);
+        var client = new AltinnCdnClient(cache, factoryMock.Object, appFiles);
 
         // Act
         var result = await client.GetOrgDetails();
@@ -472,10 +468,10 @@ public class AltinnCdnClientTest
 
         var (factoryMock, httpClient) = CreateHttpClientFactoryMock(httpMessageHandlerMock.Object);
         using var _ = httpClient;
-        var appMetadataMock = CreateAppMetadataMock("ttd");
+        var appFiles = CreateAppFiles("ttd");
         var (cache, cacheProvider) = CreateHybridCache();
         using var __ = cacheProvider;
-        var client = new AltinnCdnClient(cache, factoryMock.Object, appMetadataMock.Object);
+        var client = new AltinnCdnClient(cache, factoryMock.Object, appFiles);
 
         // Act
         var result = await client.GetOrgDetails();

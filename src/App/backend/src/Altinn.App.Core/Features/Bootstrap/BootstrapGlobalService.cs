@@ -20,7 +20,7 @@ using Microsoft.Extensions.Options;
 namespace Altinn.App.Core.Features.Bootstrap;
 
 internal sealed class BootstrapGlobalService(
-    IAppMetadata _appMetadata,
+    IAppFiles _appFiles,
     IAppResources _appResources,
     IOptions<FrontEndSettings> _frontEndSettings,
     IOptionsMonitor<PlatformFrontendSettings> _platformFrontendSettings,
@@ -46,7 +46,8 @@ internal sealed class BootstrapGlobalService(
         string? language
     )
     {
-        var appMetadata = _appMetadata.ApplicationMetadata;
+        // Serialized for the frontend as the legacy type
+        var appMetadata = _appFiles.ApplicationMetadata.ToLegacy();
         var footerTask = GetFooterLayout();
         var textResourcesTask = GetTextResources(org, app, language);
         var availableLanguagesTask = _applicationLanguage.GetApplicationLanguages();

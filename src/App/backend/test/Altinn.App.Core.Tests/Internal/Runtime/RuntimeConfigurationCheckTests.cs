@@ -10,6 +10,7 @@ using Altinn.App.Core.Internal.Process;
 using Altinn.App.Core.Internal.Process.Elements;
 using Altinn.App.Core.Internal.Process.Elements.AltinnExtensionProperties;
 using Altinn.App.Core.Internal.Runtime;
+using Altinn.App.Tests.Common.Mocks;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -319,7 +320,7 @@ public sealed class RuntimeConfigurationCheckTests : IDisposable
             .Returns(new AppImplementationFactory(services.Object));
         return new DefaultEFormidlingService(
             NullLogger<DefaultEFormidlingService>.Instance,
-            Mock.Of<IAppMetadata>(),
+            new FakeAppFiles(),
             services.Object
         );
     }
