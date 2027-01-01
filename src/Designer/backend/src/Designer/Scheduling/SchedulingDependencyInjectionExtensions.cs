@@ -59,6 +59,17 @@ public static class SchedulingDependencyInjectionExtensions
                     .WithCronSchedule(AppActivityCollectionJobConstants.CronScheduleNightly)
             );
 
+            configure.AddJob<PublishedAppsCountJob>(options =>
+                options.WithIdentity(PublishedAppsCountJobConstants.JobKey).StoreDurably()
+            );
+
+            configure.AddTrigger(options =>
+                options
+                    .ForJob(PublishedAppsCountJobConstants.JobKey)
+                    .WithIdentity(PublishedAppsCountJobConstants.TriggerName)
+                    .WithCronSchedule(PublishedAppsCountJobConstants.CronScheduleNightly)
+            );
+
             configure.AddJob<ChatInactivityCleanupJob>(options =>
                 options.WithIdentity(ChatInactivityCleanupJobConstants.JobName)
             );
