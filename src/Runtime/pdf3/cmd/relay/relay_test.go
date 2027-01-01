@@ -41,6 +41,7 @@ import (
 	"altinn.studio/pdf3/internal/telemetry"
 	"altinn.studio/pdf3/internal/telemetry/attr"
 	itesting "altinn.studio/pdf3/internal/testing"
+	"altinn.studio/pdf3/internal/types"
 
 	sharedserviceowner "altinn.studio/common/domain/serviceowner"
 )
@@ -1065,13 +1066,12 @@ func TestRelayRejectsBadRequestsLocally(t *testing.T) {
 	}
 }
 
-// TestRelayAnswersRequestsItCantForwardAsTheProxy pins the local proxy's answers, which
-// TestGeneratePdf_OversizedBody in cmd/proxy pins too, outside test internals mode as in a cluster.
+// TestRelayAnswersRequestsItCantForwardAsTheProxy runs outside test internals mode as in a cluster.
 func TestRelayAnswersRequestsItCantForwardAsTheProxy(t *testing.T) {
 	iruntime.IsTestInternalsMode = false
 	t.Cleanup(func() { iruntime.IsTestInternalsMode = true })
 
-	oversized := `{"url":"https://ttd.apps.tt02.altinn.no/` + strings.Repeat("x", maxBodySize) + `"}`
+	oversized := `{"url":"https://ttd.apps.tt02.altinn.no/` + strings.Repeat("x", types.MaxRequestSize) + `"}`
 	illegalTestHeader := ihttp.ProblemDetails{
 		Type:   "https://tools.ietf.org/html/rfc7231#section-6.5.1",
 		Title:  "Bad Request",
@@ -1103,19 +1103,6 @@ func TestRelayAnswersRequestsItCantForwardAsTheProxy(t *testing.T) {
 			want:          illegalTestHeader,
 		},
 		{
-			name:          "test internals header and Content-Length too large",
-			body:          oversized,
-			contentType:   "application/json",
-			contentLength: int64(len(oversized)),
-			testInput:     "{}",
-			want: ihttp.ProblemDetails{
-				Type:   "https://tools.ietf.org/html/rfc7231#section-6.5.11",
-				Title:  "Request Entity Too Large",
-				Status: http.StatusRequestEntityTooLarge,
-				Detail: "Request body too large (max 65536 bytes)",
-			},
-		},
-		{
 			name:          "with Content-Length",
 			contentType:   "application/json",
 			contentLength: int64(len(oversized)),
@@ -1123,7 +1110,7 @@ func TestRelayAnswersRequestsItCantForwardAsTheProxy(t *testing.T) {
 				Type:   "https://tools.ietf.org/html/rfc7231#section-6.5.11",
 				Title:  "Request Entity Too Large",
 				Status: http.StatusRequestEntityTooLarge,
-				Detail: "Request body too large (max 65536 bytes)",
+				Detail: "Request body too large (max 33554432 bytes)",
 			},
 		},
 		{
@@ -1131,10 +1118,10 @@ func TestRelayAnswersRequestsItCantForwardAsTheProxy(t *testing.T) {
 			contentType:   "application/json",
 			contentLength: -1,
 			want: ihttp.ProblemDetails{
-				Type:   "https://tools.ietf.org/html/rfc7231#section-6.5.1",
-				Title:  "Bad Request",
-				Status: http.StatusBadRequest,
-				Detail: "Invalid JSON payload: http: request body too large",
+				Type:   "https://tools.ietf.org/html/rfc7231#section-6.5.11",
+				Title:  "Request Entity Too Large",
+				Status: http.StatusRequestEntityTooLarge,
+				Detail: "Request body too large (max 33554432 bytes)",
 			},
 		},
 		{

@@ -152,8 +152,9 @@ func ResolveHostParametersForEnvironment(environment string) HostParameters {
 	// Production timeouts - aligned with k8s terminationGracePeriodSeconds
 	return HostParameters{
 		ReadinessDrainDelay: 5 * time.Second,
-		ShutdownPeriod:      45 * time.Second,
-		ShutdownHardPeriod:  3 * time.Second,
+		// As long as the proxy waits for a document
+		ShutdownPeriod:     95 * time.Second,
+		ShutdownHardPeriod: 3 * time.Second,
 	}
 }
 

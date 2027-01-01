@@ -16,6 +16,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"altinn.studio/pdf3/internal/config"
+	iruntime "altinn.studio/pdf3/internal/runtime"
 	"altinn.studio/pdf3/internal/serviceowner"
 	"altinn.studio/pdf3/internal/telemetry/attr"
 	"altinn.studio/pdf3/internal/types"
@@ -88,6 +89,32 @@ func TestGeneratePdfHandlerLogsURLWithoutQueryOrFragment(t *testing.T) {
 	for _, leaked := range []string{"pass", "secret", "instance"} {
 		if strings.Contains(line, leaked) {
 			t.Errorf("log contains %q: %q", leaked, line)
+		}
+	}
+}
+
+func TestHandlers_AnswerWithTheStatusOfTheError(t *testing.T) {
+	iruntime.IsTestInternalsMode = false
+	t.Cleanup(func() { iruntime.IsTestInternalsMode = true })
+	logger := slog.New(slog.DiscardHandler)
+	for errType, want := range map[error]int{
+		types.ErrQueueFull:       http.StatusTooManyRequests,
+		types.ErrDocumentRefused: http.StatusUnprocessableEntity,
+		types.ErrPictureFailed:   http.StatusFailedDependency,
+		types.ErrTimeout:         http.StatusInternalServerError,
+	} {
+		gen := stubGenerator{err: types.NewPDFError(errType, "", nil)}
+		for name, handler := range map[string]http.HandlerFunc{
+			"cluster":   generatePdfHandler(logger, gen, &config.Config{}),
+			"localtest": generateLocalPdfHandler(logger, gen, &config.Config{}),
+		} {
+			body := strings.NewReader(`{"appUrl":"http://example.com","document":{}}`)
+			r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/generate", body)
+			r.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			if handler(w, r); w.Code != want {
+				t.Errorf("%s answers %q with %d, want %d", name, errType, w.Code, want)
+			}
 		}
 	}
 }

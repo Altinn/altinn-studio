@@ -134,7 +134,7 @@ spec:
       automountServiceAccountToken: false
       # The relay's own shutdown, runtime.Host's drain and shutdown periods, plus 5s for the
       # Linkerd proxy's drain after it has exited.
-      terminationGracePeriodSeconds: 65
+      terminationGracePeriodSeconds: 115
       securityContext:
         runAsUser: 65534
         runAsGroup: 65534

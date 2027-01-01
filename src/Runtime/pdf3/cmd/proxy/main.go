@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -211,16 +210,6 @@ func generatePdf(
 			})
 			return
 		}
-		const maxBodySize = 1024 * 64 // 64K should be plenty for the JSON request
-		if r.ContentLength > maxBodySize {
-			ihttp.WriteProblemDetails(logger, w, r, http.StatusRequestEntityTooLarge, ihttp.ProblemDetails{
-				Type:   "https://tools.ietf.org/html/rfc7231#section-6.5.11",
-				Title:  "Request Entity Too Large",
-				Status: http.StatusRequestEntityTooLarge,
-				Detail: fmt.Sprintf("Request body too large (max %d bytes)", maxBodySize),
-			})
-			return
-		}
 		if !iruntime.IsTestInternalsMode && r.Header.Get(testing.TestInputHeaderName) != "" {
 			ihttp.WriteProblemDetails(logger, w, r, http.StatusBadRequest, ihttp.ProblemDetails{
 				Type:   "https://tools.ietf.org/html/rfc7231#section-6.5.1",
@@ -231,25 +220,22 @@ func generatePdf(
 			return
 		}
 
-		r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
 		defer func() {
 			if closeErr := r.Body.Close(); closeErr != nil {
 				logger.WarnContext(r.Context(), "Failed to close request body", attr.Error, closeErr)
 			}
 		}()
 
-		var req types.PdfRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			ihttp.WriteProblemDetails(logger, w, r, http.StatusBadRequest, ihttp.ProblemDetails{
-				Type:   "https://tools.ietf.org/html/rfc7231#section-6.5.1",
-				Title:  "Bad Request",
-				Status: http.StatusBadRequest,
-				Detail: fmt.Sprintf("Invalid JSON payload: %v", err),
-			})
+		req, reqBody, problem := ihttp.ReadPdfRequest(w, r)
+		if problem != nil {
+			ihttp.WriteProblemDetails(logger, w, r, problem.Status, *problem)
 			return
 		}
-		recordURLKind(r.Context(), appHostname, req.URL)
-		recordApp(r.Context(), appHostname, req.URL)
+		telemetry.RecordRequestKind(r.Context(), req)
+		if req.Document == nil {
+			recordURLKind(r.Context(), appHostname, req.URL)
+		}
+		recordApp(r.Context(), appHostname, req.Address())
 
 		// Validate request
 		if err := req.Validate(); err != nil {
@@ -269,22 +255,12 @@ func generatePdf(
 		//   means we might try to allocate a worker for 10 seconds before giving up.
 		//   If the cluster has available capacity a pod can boot in 2-10 seconds
 		const maxRetries = 40
-		reqLogger := logger.With(attr.RequestURL, telemetry.RedactURL(req.URL), attr.MaxRetries, maxRetries)
+		reqLogger := logger.With(attr.RequestURL, telemetry.RedactURL(req.Address()), attr.MaxRetries, maxRetries)
 		reqLogger.Info("Generating PDF")
 
-		// Prepare request body
-		reqBody, err := json.Marshal(req)
-		if err != nil {
-			ihttp.WriteProblemDetails(reqLogger, w, r, http.StatusInternalServerError, ihttp.ProblemDetails{
-				Type:   "https://tools.ietf.org/html/rfc7231#section-6.6.1",
-				Title:  "Internal Server Error",
-				Status: http.StatusInternalServerError,
-				Detail: fmt.Sprintf("Failed to marshal request: %v", err),
-			})
-			return
-		}
-
 		workerEndpoint := workerAddr + "/generate"
+		workerClient := *client
+		workerClient.Timeout = req.Timeout()
 
 		attempt := 1
 		for {
@@ -293,7 +269,7 @@ func generatePdf(
 			ret := callWorker(
 				reqLogger,
 				r.Context(),
-				client,
+				&workerClient,
 				workerEndpoint,
 				r,
 				w,
@@ -461,16 +437,6 @@ func callWorker(
 		errorDetail = string(errorDetailBytes)
 	}
 
-	problemType := "https://tools.ietf.org/html/rfc7231#section-6.6.1"
-	problemTitle := "Internal Server Error"
-	if statusCode == http.StatusTooManyRequests {
-		problemType = "https://tools.ietf.org/html/rfc6585#section-4"
-		problemTitle = "Too Many Requests"
-	} else if statusCode >= 400 && statusCode < 500 {
-		problemType = "https://tools.ietf.org/html/rfc7231#section-6.5.1"
-		problemTitle = "Bad Request"
-	}
-
 	// In test internals mode, pass back the worker IP even on errors
 	// so tests can still fetch test output from the correct worker
 	if iruntime.IsTestInternalsMode && testing.HasTestHeader(r.Header) {
@@ -479,12 +445,11 @@ func callWorker(
 		w.Header().Set("X-Worker-Id", workerId)
 	}
 
-	ihttp.WriteProblemDetails(logger, w, r, statusCode, ihttp.ProblemDetails{
-		Type:   problemType,
-		Title:  problemTitle,
-		Status: statusCode,
-		Detail: errorDetail,
-	})
+	ihttp.WriteProblemDetails(logger, w, r, statusCode, ihttp.GenerationProblem(statusCode, errorDetail))
+	if statusCode == http.StatusUnprocessableEntity || statusCode == http.StatusFailedDependency {
+		// Nothing has failed, and the worker has logged why it refuses the document
+		return true
+	}
 	logger.ErrorContext(
 		ctx,
 		"Error during generation",

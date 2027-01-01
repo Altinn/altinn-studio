@@ -103,6 +103,9 @@ func (g *Custom) IsReady() bool {
 }
 
 func (g *Custom) Generate(ctx context.Context, request types.PdfRequest) (*types.PdfResult, *types.PDFError) {
+	if request.Document != nil {
+		return nil, types.NewPDFError(types.ErrDocumentRefused, "the worker has no printer", nil)
+	}
 	// The URL as logs show it: without query or fragment.
 	requestURL := telemetry.RedactURL(request.URL)
 	session := g.session.Load()

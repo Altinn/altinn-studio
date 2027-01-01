@@ -117,8 +117,9 @@ spec:
               app: pdf3-worker
       serviceAccountName: pdf3-worker
       automountServiceAccountToken: false
-      # 60s to finish the renders in progress. Keep in line with runtime.Host.
-      terminationGracePeriodSeconds: 60
+      # 110s to finish the renders in progress and the documents that wait, which take up to 90s. Keep in line with
+      # runtime.Host.
+      terminationGracePeriodSeconds: 110
       volumes:
       - emptyDir:
           medium: Memory

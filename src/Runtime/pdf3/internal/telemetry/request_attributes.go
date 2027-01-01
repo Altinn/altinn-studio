@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
@@ -53,7 +54,11 @@ func (d *RequestAttributes) SetPdfRequest(req types.PdfRequest) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 
-	d.setURLLocked(req.URL)
+	d.setURLLocked(req.Address())
+	if req.Document != nil {
+		d.setKVLocked(attribute.Int(attr.RequestDocumentSizeBytes, len(*req.Document)))
+		return
+	}
 	d.setWaitForLocked(req.WaitFor)
 
 	d.setKVLocked(attribute.Int(attr.RequestCookiesCount, len(req.Cookies)))
@@ -97,6 +102,17 @@ func (d *RequestAttributes) SetPdfRequest(req types.PdfRequest) {
 	if req.Options.Margin.Left != "" {
 		d.setKVLocked(attribute.String(attr.RequestOptionsMarginLeft, req.Options.Margin.Left))
 	}
+}
+
+// RecordRequestKind records what req asks for a PDF of, on the entry span and metrics of the HTTP request in ctx.
+func RecordRequestKind(ctx context.Context, req types.PdfRequest) {
+	kind := attribute.String(attr.RequestKind, "page")
+	if req.Document != nil {
+		kind = attribute.String(attr.RequestKind, "document")
+	}
+	labeler, _ := otelhttp.LabelerFromContext(ctx)
+	labeler.Add(kind)
+	trace.SpanFromContext(ctx).SetAttributes(kind)
 }
 
 // SetServiceOwner records the service owner the request is for. It records nothing for "", an

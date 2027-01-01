@@ -165,7 +165,7 @@ func main() {
 	logger.Info("Server shut down gracefully")
 }
 
-//nolint:funlen,gocognit // Localtest request normalization and response mapping are still easier to follow in one place.
+//nolint:funlen // Localtest request normalization and response mapping are still easier to follow in one place.
 func generateLocalPdfHandler(
 	logger *slog.Logger,
 	gen types.PdfGenerator,
@@ -203,34 +203,15 @@ func generateLocalPdfHandler(
 			})
 			return
 		}
-		const maxBodySize = 1024 * 64 // 64K should be plenty for the JSON request
-		if r.ContentLength > maxBodySize {
-			ihttp.WriteProblemDetails(logger, w, r, http.StatusRequestEntityTooLarge, ihttp.ProblemDetails{
-				Type:                 "https://tools.ietf.org/html/rfc7231#section-6.5.11",
-				Title:                "Request Entity Too Large",
-				Status:               http.StatusRequestEntityTooLarge,
-				Detail:               fmt.Sprintf("Request body too large (max %d bytes)", maxBodySize),
-				TraceRejectionReason: "request_entity_too_large",
-			})
-			return
-		}
-
-		r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
 		defer func() {
 			if closeErr := r.Body.Close(); closeErr != nil {
 				logger.WarnContext(r.Context(), "Failed to close request body", attr.Error, closeErr)
 			}
 		}()
 
-		var req types.PdfRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			ihttp.WriteProblemDetails(logger, w, r, http.StatusBadRequest, ihttp.ProblemDetails{
-				Type:                 "https://tools.ietf.org/html/rfc7231#section-6.5.1",
-				Title:                "Bad Request",
-				Status:               http.StatusBadRequest,
-				Detail:               fmt.Sprintf("Invalid JSON payload: %v", err),
-				TraceRejectionReason: "invalid_json",
-			})
+		req, _, problem := ihttp.ReadPdfRequest(w, r)
+		if problem != nil {
+			ihttp.WriteProblemDetails(logger, w, r, problem.Status, *problem)
 			return
 		}
 
@@ -253,9 +234,10 @@ func generateLocalPdfHandler(
 			req.URL = normalizedURL
 		}
 
-		reqLogger := logger.With(attr.RequestURL, telemetry.RedactURL(req.URL))
+		reqLogger := logger.With(attr.RequestURL, telemetry.RedactURL(req.Address()))
 		data.SetPdfRequest(req)
-		data.SetApp(appName(req.URL, cfg.AppHostname))
+		telemetry.RecordRequestKind(r.Context(), req)
+		data.SetApp(appName(req.Address(), cfg.AppHostname))
 
 		if err := req.Validate(); err != nil {
 			ihttp.WriteProblemDetails(reqLogger, w, r, http.StatusBadRequest, ihttp.ProblemDetails{
@@ -273,23 +255,8 @@ func generateLocalPdfHandler(
 
 		if pdfErr != nil {
 			recordPDFError(r.Context(), reqLogger, span, pdfErr)
-			errStr := pdfErr.Error()
-			errorCode := http.StatusInternalServerError
-
-			problemType := "https://tools.ietf.org/html/rfc7231#section-6.6.1"
-			problemTitle := "Internal Server Error"
-			if pdfErr.Is(types.ErrQueueFull) {
-				problemType = "https://tools.ietf.org/html/rfc6585#section-4"
-				problemTitle = "Too Many Requests"
-				errorCode = http.StatusTooManyRequests
-			}
-
-			ihttp.WriteProblemDetails(reqLogger, w, r, errorCode, ihttp.ProblemDetails{
-				Type:   problemType,
-				Title:  problemTitle,
-				Status: errorCode,
-				Detail: errStr,
-			})
+			problem := ihttp.GenerationProblem(statusOf(pdfErr), pdfErr.Error())
+			ihttp.WriteProblemDetails(reqLogger, w, r, problem.Status, problem)
 			return
 		}
 
@@ -369,7 +336,6 @@ func parseCanonicalLocaltestBaseURL(localtestBaseURL string) (*url.URL, error) {
 
 var errInvalidLocaltestPublicBaseURL = errors.New("invalid localtest public base URL")
 
-//nolint:funlen,gocognit // This handler keeps telemetry bookkeeping and response mapping in one flow.
 func generatePdfHandler(logger *slog.Logger, gen types.PdfGenerator, cfg *config.Config) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Worker-Id", workerId)
@@ -412,16 +378,17 @@ func generatePdfHandler(logger *slog.Logger, gen types.PdfGenerator, cfg *config
 			}
 		}()
 
-		var req types.PdfRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			data.SetRejection("invalid_json")
-			ihttp.WriteText(r.Context(), logger, w, http.StatusBadRequest, fmt.Sprintf("Invalid JSON payload: %v", err))
+		req, _, problem := ihttp.ReadPdfRequest(w, r)
+		if problem != nil {
+			data.SetRejection(problem.TraceRejectionReason)
+			ihttp.WriteText(r.Context(), logger, w, problem.Status, problem.Detail)
 			return
 		}
 
-		reqLogger := logger.With(attr.RequestURL, telemetry.RedactURL(req.URL))
+		reqLogger := logger.With(attr.RequestURL, telemetry.RedactURL(req.Address()))
 		data.SetPdfRequest(req)
-		data.SetApp(appName(req.URL, cfg.AppHostname))
+		telemetry.RecordRequestKind(r.Context(), req)
+		data.SetApp(appName(req.Address(), cfg.AppHostname))
 
 		requestContext := r.Context()
 		if iruntime.IsTestInternalsMode && testing.HasTestHeader(r.Header) {
@@ -435,15 +402,7 @@ func generatePdfHandler(logger *slog.Logger, gen types.PdfGenerator, cfg *config
 
 		if pdfErr != nil {
 			recordPDFError(r.Context(), reqLogger, span, pdfErr)
-			errStr := pdfErr.Error()
-			errorCode := http.StatusInternalServerError
-
-			// Map specific errors to HTTP status codes
-			if pdfErr.Is(types.ErrQueueFull) {
-				errorCode = http.StatusTooManyRequests
-			}
-
-			ihttp.WriteText(r.Context(), reqLogger, w, errorCode, errStr)
+			ihttp.WriteText(r.Context(), reqLogger, w, statusOf(pdfErr), pdfErr.Error())
 			return
 		}
 
@@ -564,6 +523,21 @@ func setWorkerSpanAttrs(span trace.Span) {
 	)
 }
 
+// statusOf returns the status that answers pdfErr. Only a document gives 422 and 424, which the app acts on: it can never
+// be printed, or perhaps when the app has fetched its pictures again.
+func statusOf(pdfErr *types.PDFError) int {
+	switch {
+	case pdfErr.Is(types.ErrQueueFull):
+		return http.StatusTooManyRequests
+	case pdfErr.Is(types.ErrDocumentRefused):
+		return http.StatusUnprocessableEntity
+	case pdfErr.Is(types.ErrPictureFailed):
+		return http.StatusFailedDependency
+	default:
+		return http.StatusInternalServerError
+	}
+}
+
 // recordPDFError records a failed generation on the request's entry span and, as error.type, on
 // its HTTP server metrics, which otherwise only show a 500 whatever the reason. The error's
 // details go in an error log correlated with the trace.
@@ -577,6 +551,18 @@ func recordPDFError(ctx context.Context, logger *slog.Logger, span trace.Span, p
 		return
 	}
 	errorType := pdfErr.ErrorType()
+	if statusOf(pdfErr) < http.StatusInternalServerError {
+		telemetry.RequestAttributesFromContext(ctx).SetRejection(errorType)
+		logger.WarnContext(
+			ctx,
+			"Document refused",
+			attr.ResponseRejectionReason,
+			errorType,
+			attr.ErrorDetail,
+			pdfErr.Error(),
+		)
+		return
+	}
 	labeler, _ := otelhttp.LabelerFromContext(ctx)
 	labeler.Add(semconv.ErrorTypeKey.String(errorType))
 	commontelemetry.SetError(span, errorType, pdfErr)

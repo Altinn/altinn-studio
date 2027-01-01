@@ -1,6 +1,7 @@
 package types
 
 import (
+	"encoding/json"
 	"errors"
 	"testing"
 )
@@ -261,6 +262,25 @@ func TestPdfRequest_Validate_AllFormats(t *testing.T) {
 }
 
 var errTestCause = errors.New("cause")
+
+func TestPdfRequest_DocumentIsRefusedByAPdf3ThatDoesNotKnowIt(t *testing.T) {
+	document := json.RawMessage(`{}`)
+	sent, err := json.Marshal(PdfRequest{Document: &document, AppURL: "https://ttd.apps.altinn.no/ttd/my-app/"})
+	if err != nil {
+		t.Fatalf("Marshal() error = %v", err)
+	}
+	var known PdfRequest
+	if err := json.Unmarshal(sent, &known); err != nil {
+		t.Fatalf("Unmarshal() error = %v", err)
+	}
+	if err := known.Validate(); err != nil {
+		t.Errorf("Validate() error = %v, want none", err)
+	}
+	known.Document = nil
+	if err := known.Validate(); !errors.Is(err, errURLRequired) {
+		t.Errorf("Validate() without the document error = %v, want %v", err, errURLRequired)
+	}
+}
 
 func TestPDFError_Error(t *testing.T) {
 	cause := errTestCause

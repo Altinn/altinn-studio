@@ -164,11 +164,10 @@ spec:
       serviceAccountName: pdf3-proxy-sa
       automountServiceAccountToken: false
       # The proxy calls PDF workers which may take some time.
-      # The client (the apps) timeout after roughly 30 seconds
-      # so 60s for the process should give plenty of time to close down/drain active requests
+      # A document takes up to about 95 seconds, so 110s for the process gives time to close down/drain active requests
       # before finally terminating, plus 5s for the Linkerd proxy's drain after it has exited.
       # Changing this should also lead to changes in the `runtime.Host` configuration of the process
-      terminationGracePeriodSeconds: 65
+      terminationGracePeriodSeconds: 115
       securityContext:
         # Run as 'nobody'
         runAsUser: 65534
