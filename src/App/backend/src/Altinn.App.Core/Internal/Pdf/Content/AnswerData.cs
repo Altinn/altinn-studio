@@ -1,3 +1,4 @@
+using System.Globalization;
 using Altinn.App.Core.Internal.Texts;
 
 namespace Altinn.App.Core.Internal.Pdf.Content;
@@ -19,6 +20,30 @@ internal sealed record WrittenAnswer(string? Shown, string? InForm = null) : Ans
     public override bool IsEmpty => Shown is null;
 
     public override string Text => InForm ?? Shown ?? "";
+}
+
+/// <param name="Options">What is chosen, without what the app's filter leaves out of several choices.</param>
+/// <param name="IsSingle">Whether only one can be chosen.</param>
+internal sealed record ChosenAnswer(IReadOnlyList<ChosenOption> Options, bool IsSingle) : AnswerData
+{
+    public override bool IsEmpty => Options.Count == 0;
+
+    /// <summary>The form leaves out several choices without a label, but shows the value of a single one.</summary>
+    public override string Text =>
+        IsSingle
+            ? string.Concat(Options.Select(option => option.Label ?? option.Value))
+            // The form keeps the choices in a JavaScript object, which has whole numbers first
+            : string.Join(
+                ", ",
+                Options.OrderBy(option => GetWholeNumber(option.Value)).Select(option => option.Label).OfType<string>()
+            );
+
+    /// <summary>The number that the text is written just like, or more than any when there is none.</summary>
+    private static uint GetWholeNumber(string text) =>
+        uint.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out uint number)
+        && number.ToString(CultureInfo.InvariantCulture) == text
+            ? number
+            : uint.MaxValue;
 }
 
 /// <summary>An answer with several values, such as an address.</summary>

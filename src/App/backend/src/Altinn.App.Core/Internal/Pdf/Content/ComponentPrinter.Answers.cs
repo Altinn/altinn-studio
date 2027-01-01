@@ -1,8 +1,14 @@
+using Altinn.App.Core.Internal.Texts;
+using Altinn.App.Core.Models.Expressions;
+
 namespace Altinn.App.Core.Internal.Pdf.Content;
 
 // How answers are shown
 internal sealed partial class ComponentPrinter
 {
+    /// <summary>The app's own summaries have a line for each choice from this length, unless the layout says.</summary>
+    private const int LongestLineOfChoices = 75;
+
     private async Task<Printed> PrintAnswer(PrintRequest request)
     {
         if (request.Type.Name == "Custom")
@@ -19,7 +25,7 @@ internal sealed partial class ComponentPrinter
                 request,
                 parts
             ),
-            _ => await ShowField(request, ShowAnswer(data)),
+            _ => await ShowField(request, await ShowAnswer(request, data)),
         };
         return new Printed(block, await GetContent(request, data.IsEmpty));
     }
@@ -69,13 +75,99 @@ internal sealed partial class ComponentPrinter
     }
 
     /// <summary>The answer without its label, or null when there is none.</summary>
-    private static Answer? ShowAnswer(AnswerData data) =>
+    private async Task<Answer?> ShowAnswer(PrintRequest request, AnswerData data) =>
         data switch
         {
             WrittenAnswer { Shown: { } text } => new Value(text),
+            ChosenAnswer chosen => await ShowChoices(request, chosen),
             AnswerInParts { IsEmpty: false } parts => new Value(parts.Shown),
             _ => null,
         };
+
+    private async Task<Answer?> ShowChoices(PrintRequest request, ChosenAnswer chosen)
+    {
+        SummaryOptions options = request.Options;
+        bool isInForm = !options.IsSummary;
+        bool isWithoutLabel = chosen.Options is [{ Label: null, IsUnknown: false }];
+        // Only the form has every choice. Elsewhere, a checkbox that is alone is shown when it has no label, since its value,
+        // such as "true", says less than the box does.
+        bool hasBoxes = request.Type.Name is "Checkboxes" or "RadioButtons" && isInForm;
+        if (
+            (hasBoxes || (request.Type.Name is "Checkboxes" && isWithoutLabel))
+            && await ShowEveryChoice(request, chosen) is { } every
+            && (every.Items is [{ Content: "" }] || isInForm)
+        )
+        {
+            return every;
+        }
+
+        if (chosen is { IsSingle: true, Options: [{ Label: null } only] })
+        {
+            LogIfUnknown(request, only);
+            return new Value(only.Value);
+        }
+
+        List<string> labels = [.. chosen.Options.Select(option => GetLabel(request, option))];
+        string all = string.Join(", ", labels);
+        bool isList = options switch
+        {
+            _ when chosen.IsSingle || isInForm || options.IsCompact is true => false,
+            { IsLegacy: true } => true,
+            _ => request.Overrides.DisplayType is { } type ? type == "list" : all.Length >= LongestLineOfChoices,
+        };
+        return labels.Count == 0 ? null
+            : isList ? new LabelList(labels)
+            : new Label(all);
+    }
+
+    /// <summary>
+    /// Every option, since what the user has not chosen can matter too, or null when it is not known what the options are.
+    /// </summary>
+    private async Task<Choices?> ShowEveryChoice(PrintRequest request, ChosenAnswer chosen)
+    {
+        const int mostInRow = 2;
+        OptionsSettings settings = request.GetSettings<OptionsSettings>();
+        List<(string Value, string Label)> options = await sources.Options.GetOffered(settings, request.Context);
+        if (options.Count == 0)
+        {
+            return null;
+        }
+
+        List<ChosenOption> others = [.. chosen.Options.Where(option => option.IsUnknown)];
+        // Only a box that is alone can do without a text, since the title then says what it is for
+        bool isAlone = options.Count + others.Count == 1;
+        List<Choice> choices = [];
+        foreach ((string value, string label) in options)
+        {
+            bool isChosen = chosen.Options.Any(option => option.Value == value);
+            bool needsText = isChosen && label.Length == 0 && !isAlone;
+            choices.Add(new Choice(needsText ? PrintTexts.Escape(value) : label, isChosen));
+        }
+
+        choices.AddRange(others.Select(option => new Choice(GetLabel(request, option), IsChosen: true)));
+        return new Choices(choices)
+        {
+            IsSingle = request.Type.Name == "RadioButtons",
+            IsRow = settings.Layout is null ? choices.Count <= mostInRow : settings.Layout == "row",
+            ChosenAlt = await sources.Texts.Get(BuiltInTextResources.PdfChosen),
+            NotChosenAlt = await sources.Texts.Get(BuiltInTextResources.PdfNotChosen),
+        };
+    }
+
+    /// <summary>The label of a choice, or its value when it has none.</summary>
+    private string GetLabel(PlacedComponent component, ChosenOption option)
+    {
+        LogIfUnknown(component, option);
+        return option.Label ?? PrintTexts.Escape(option.Value);
+    }
+
+    private void LogIfUnknown(PlacedComponent component, ChosenOption option)
+    {
+        if (option.IsUnknown)
+        {
+            sources.Options.LogUnknownChoice(component.Context);
+        }
+    }
 
     /// <summary>A field for each part, below the component's title. An address has it as the label of its first part.</summary>
     private async Task<Group> ShowParts(PrintRequest request, AnswerInParts answer)
@@ -116,6 +208,27 @@ internal sealed partial class ComponentPrinter
             TitleLevel = 2,
             Description = description,
         };
+    }
+
+    private async Task<Printed> PrintLikert(PrintRequest request)
+    {
+        List<Printed> questions = [];
+        List<ComponentContext> rows = await ComponentValues.GetRows(
+            request.Component.DataModelBindings["questions"],
+            request.Context
+        );
+        foreach (ComponentContext context in rows.Take(request.GetSettings<LikertSettings>().GetRows()))
+        {
+            PrintRequest row = request with { Context = context };
+            ChosenAnswer answer = await answers.ReadChoice(row, await row.GetBound("answer"));
+            string? question = await sources.Texts.GetBinding(context, "questions");
+            Field field = await ShowField(row, question, description: null, await ShowChoices(row, answer));
+            questions.Add(new Printed(field, await GetContent(row, answer.IsEmpty)));
+        }
+
+        string? title = await GetTitle(request);
+        string? description = await GetDescription(request);
+        return Printed.Container(questions, blocks => new Group(blocks) { Title = title, Description = description });
     }
 
     private async Task<PrintedContent> GetContent(PlacedComponent component, bool isEmpty)

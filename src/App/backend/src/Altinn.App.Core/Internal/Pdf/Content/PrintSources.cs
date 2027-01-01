@@ -29,6 +29,7 @@ internal sealed class PrintSources
         Expressions = Create<PrintExpressions>();
         Texts = Create<PrintTexts>(Expressions, App.AppIdentifier, language);
         Images = services.GetRequiredService<PrintImages>();
+        Options = Create<OptionLabels>(Expressions, Texts);
         Owner = Create<AppOwner>(Texts, Images);
         Instance = new InstanceFacts(
             instance,
@@ -46,6 +47,8 @@ internal sealed class PrintSources
     public PrintTexts Texts { get; }
 
     public PrintImages Images { get; }
+
+    public OptionLabels Options { get; }
 
     public AppOwner Owner { get; }
 

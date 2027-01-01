@@ -1,5 +1,6 @@
 using Altinn.App.Core.Internal.Pdf.Content;
 using Altinn.App.Core.Models;
+using Altinn.Platform.Storage.Interface.Models;
 using static Altinn.App.Core.Tests.Internal.Pdf.Content.PrintTestApp;
 
 namespace Altinn.App.Core.Tests.Internal.Pdf.Content;

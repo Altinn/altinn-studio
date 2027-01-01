@@ -1,3 +1,5 @@
+using Altinn.App.Core.Internal.Pdf.Content;
+
 namespace Altinn.App.Core.Tests.Internal.Pdf.Content;
 
 /// <summary>What expressions in a PDF can look up.</summary>

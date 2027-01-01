@@ -34,6 +34,18 @@ internal static class BuiltInTextResources
         ],
     };
 
+    public static readonly BackendTextResource PdfChosen = new()
+    {
+        Key = "pdf.choice_selected",
+        Texts = new LocalizedText(nb: "Valgt", nn: "Vald", en: "Selected"),
+    };
+
+    public static readonly BackendTextResource PdfNotChosen = new()
+    {
+        Key = "pdf.choice_not_selected",
+        Texts = new LocalizedText(nb: "Ikke valgt", nn: "Ikkje vald", en: "Not selected"),
+    };
+
     /// <summary>
     /// The texts that are not validation issue texts. Those are in <see cref="BuiltInValidationIssues.All"/>.
     /// </summary>
@@ -41,6 +53,8 @@ internal static class BuiltInTextResources
     [
         PdfPreviewText,
         PdfDefaultFileName,
+        PdfChosen,
+        PdfNotChosen,
         .. PdfTexts.All,
     ];
 

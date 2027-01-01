@@ -37,6 +37,32 @@ public class OptionsControllerTests : ApiTestBase
         Assert.Contains("lang=esperanto", headerValue);
     }
 
+    /// <summary>Typst PDFs ask the app's code for options without this endpoint, and have to give it the same.</summary>
+    [Fact]
+    public async Task Get_GivesTheAppsCodeEveryParameter_WithNullForAnEmptyOne()
+    {
+        Dictionary<string, string>? parameters = null;
+        var provider = new Mock<IAppOptionsProvider>(MockBehavior.Strict);
+        provider
+            .Setup(p => p.GetAppOptions("nb", It.IsAny<Dictionary<string, string>>()))
+            .Callback((string? _, Dictionary<string, string> asked) => parameters = asked)
+            .ReturnsAsync(new AppOptions { Options = [] });
+        provider.Setup(p => p.Id).Returns("test");
+        OverrideServicesForThisTest = services => services.AddSingleton(provider.Object);
+
+        const string app = "tdd/contributer-restriction";
+        HttpClient client = GetRootedClient("tdd", "contributer-restriction");
+        using HttpResponseMessage response = await client.GetAsync(
+            $"/{app}/api/options/test?language=nb&fylke=46&kommune="
+        );
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(
+            [("language", "nb"), ("fylke", "46"), ("kommune", null)],
+            parameters!.Select(parameter => (parameter.Key, (string?)parameter.Value))
+        );
+    }
+
     [Fact]
     public async Task Get_ShouldReturnParametersInHeaderWithSpecialChars()
     {

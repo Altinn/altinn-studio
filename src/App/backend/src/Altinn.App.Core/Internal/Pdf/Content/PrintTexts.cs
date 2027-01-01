@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Language;
 using Altinn.App.Core.Internal.Texts;
@@ -8,7 +9,7 @@ using Altinn.Platform.Storage.Interface.Models;
 namespace Altinn.App.Core.Internal.Pdf.Content;
 
 /// <summary>Resolves the app's texts in the PDF's language.</summary>
-internal sealed class PrintTexts(
+internal sealed partial class PrintTexts(
     PrintExpressions expressions,
     ITranslationService translations,
     IAppResources resources,
@@ -73,6 +74,9 @@ internal sealed class PrintTexts(
         await translations.TranslateTextKey(text.Key, language, text.CreateCustomTextParameters(parameters))
         ?? text.Key;
 
+    /// <summary>Plain text as Markdown that shows it as it is.</summary>
+    public static string Escape(string plainText) => MarkdownPunctuation().Replace(plainText, @"\$0");
+
     /// <param name="key">The key of a text that does not belong to a component, such as the app's name.</param>
     /// <param name="form">Where the text finds the form data, or null when there is no form.</param>
     public async Task<string?> Find(string key, ComponentContext? form)
@@ -99,4 +103,7 @@ internal sealed class PrintTexts(
 
         return _keys.Contains(text);
     }
+
+    [GeneratedRegex(@"[!-/:-@\[-`{-~]")]
+    private static partial Regex MarkdownPunctuation();
 }

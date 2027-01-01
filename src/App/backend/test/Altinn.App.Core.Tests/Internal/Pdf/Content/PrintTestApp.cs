@@ -4,9 +4,13 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using Altinn.App.Core.Features;
+using Altinn.App.Core.Features.Auth;
+using Altinn.App.Core.Features.Maskinporten;
+using Altinn.App.Core.Features.Options;
 using Altinn.App.Core.Helpers.Serialization;
 using Altinn.App.Core.Internal.AltinnCdn;
 using Altinn.App.Core.Internal.App;
+using Altinn.App.Core.Internal.Auth;
 using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Language;
 using Altinn.App.Core.Internal.Pdf;
@@ -21,6 +25,7 @@ using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Primitives;
 using Moq;
 using Group = Altinn.App.Core.Internal.Pdf.Content.Group;
@@ -55,6 +60,10 @@ internal sealed class PrintTestApp
 
     /// <summary>The Custom components that the last PDF leaves out.</summary>
     public IReadOnlyCollection<string> CustomComponents { get; private set; } = [];
+
+    /// <summary>What the app's log warns about.</summary>
+    public IEnumerable<string?> Warnings =>
+        _services.Logs.Where(log => log.LogLevel >= LogLevel.Warning).Select(log => log.FormattedMessage);
 
     public ApplicationMetadata Metadata => _services.AppMetadata;
 
@@ -148,6 +157,23 @@ internal sealed class PrintTestApp
     public PrintTestApp WithSettings(Action<LayoutSettings> change, string folder = TaskId)
     {
         change(GetSettings(folder));
+        return this;
+    }
+
+    public PrintTestApp WithOptions(string id, params (string? Value, string Label)[] options)
+    {
+        _services
+            .Mock<IAppOptionsService>()
+            .Setup(service => service.GetOptions(id, It.IsAny<string>(), It.IsAny<Dictionary<string, string>>()))
+            .ReturnsAsync(
+                new AppOptions
+                {
+                    Options =
+                    [
+                        .. options.Select(option => new AppOption { Value = option.Value, Label = option.Label }),
+                    ],
+                }
+            );
         return this;
     }
 
@@ -316,6 +342,10 @@ internal sealed class PrintTestApp
 
     private void AddServices()
     {
+        _services
+            .Mock<IAppOptionsService>()
+            .Setup(service => service.IsInstanceAppOptionsProviderRegistered(It.IsAny<string>()))
+            .Returns(false);
         _services
             .Mock<IAltinnPartyClient>()
             .Setup(client =>

@@ -183,6 +183,22 @@ An app changes one of these texts by adding a text resource with the same key.
 |---|---|---|
 | `appName` | `text`: `appName`, or "Altinn PDF" when it has no value | The app's name, from the appName text. |
 
+## `pdf.choice_selected`
+
+| Language | Default text |
+|---|---|
+| nb | Valgt |
+| nn | Vald |
+| en | Selected |
+
+## `pdf.choice_not_selected`
+
+| Language | Default text |
+|---|---|
+| nb | Ikke valgt |
+| nn | Ikkje vald |
+| en | Not selected |
+
 ## `general.empty_summary`
 
 | Language | Default text |

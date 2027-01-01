@@ -41,6 +41,7 @@ public class OldSummaryTests
 
     [Theory]
     [InlineData("navn", "Navn: Kari")]
+    [InlineData("valg", "Valg: Første + Andre")]
     [InlineData("adresse", "Bosted: Kari a,b")]
     [InlineData("søker", "[Søker]\n    Fødselsnummer: Kari\n    Navn: a,b")]
     [InlineData("gruppe", "[Gruppe] Box\n    Navn = Kari")]

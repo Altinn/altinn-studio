@@ -14,6 +14,9 @@ public sealed class Skjema
     [JsonPropertyName("dato")]
     public DateTime? Dato { get; set; }
 
+    [JsonPropertyName("ja")]
+    public bool? Ja { get; set; }
+
     [JsonPropertyName("personer")]
     public List<Person>? Personer { get; set; }
 }

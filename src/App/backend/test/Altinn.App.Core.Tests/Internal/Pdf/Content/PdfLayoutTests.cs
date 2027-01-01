@@ -1,3 +1,4 @@
+using System.Globalization;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Pdf.Content;
 using static Altinn.App.Core.Tests.Internal.Pdf.Content.PrintTestApp;
@@ -15,7 +16,14 @@ public class PdfLayoutTests
         {"id":"tom","type":"Input","textResourceBindings":{"title":"Tom"},"dataModelBindings":{"simpleBinding":"tom"}}
         """;
 
+    private const string LongChoices = """
+        {"id":"flere","type":"MultipleSelect","textResourceBindings":{"title":"Flere"},"dataModelBindings":{"simpleBinding":"navn"},"optionsId":"lange"}
+        """;
+
     private static Skjema Data => new() { Navn = "Kari" };
+
+    private static Skjema TwoPeople =>
+        new() { Personer = [new Person { Navn = "Kari", Alder = 40 }, new Person { Navn = "Ola" }] };
 
     [Fact]
     public async Task PrintsOnlyThePdfLayout()
@@ -376,6 +384,45 @@ public class PdfLayoutTests
     }
 
     [Fact]
+    public async Task Choices_ShowTheirLabels_AndUnknownValuesAsTheyAre()
+    {
+        string pdf = await new PrintTestApp()
+            .WithOptions("byer", ("1", "Oslo"), ("2", "Bergen"))
+            .WithPage("Side1", EmptyInput)
+            .WithPdfLayout(
+                """
+                {"id":"en","type":"Dropdown","textResourceBindings":{"title":"Én"},"dataModelBindings":{"simpleBinding":"navn"},"optionsId":"byer"},
+                {"id":"flere","type":"MultipleSelect","textResourceBindings":{"title":"Flere"},"dataModelBindings":{"simpleBinding":"tom"},"optionsId":"byer"}
+                """
+            )
+            .Print(new Skjema { Navn = "9", Tom = "2,1,9" });
+
+        AssertPrinted(
+            """
+            Én: 9
+            Flere: Bergen, Oslo, 9
+            """,
+            pdf
+        );
+    }
+
+    [Fact]
+    public async Task ChoiceAmongTheRowsOfAGroup_ShowsTheRowsLabel()
+    {
+        string pdf = await new PrintTestApp()
+            .WithPage("Side1", NameInput)
+            .WithPdfLayout(
+                """
+                {"id":"hvem","type":"Dropdown","textResourceBindings":{"title":"Hvem"},"dataModelBindings":{"simpleBinding":"navn"},
+                 "source":{"group":"personer","value":"personer[{0}].alder","label":["concat","Person ",["dataModel","personer.navn"]]}}
+                """
+            )
+            .Print(new Skjema { Navn = "40", Personer = TwoPeople.Personer });
+
+        AssertPrinted("Hvem: Person Kari", pdf);
+    }
+
+    [Fact]
     public async Task SummaryOfAComponent_KeepsTheComponentsPageBreak()
     {
         string pdf = await new PrintTestApp()
@@ -384,6 +431,50 @@ public class PdfLayoutTests
             .Print(Data);
 
         AssertPrinted("Navn: Kari <- new page", pdf);
+    }
+
+    [Theory]
+    [InlineData("list", "Flere: Oslo + Bergen")]
+    [InlineData("string", "Flere: Oslo, Bergen")]
+    public async Task SummaryOfCheckboxes_FollowsItsDisplayType(string displayType, string expected)
+    {
+        string pdf = await new PrintTestApp()
+            .WithOptions("byer", ("1", "Oslo"), ("2", "Bergen"))
+            .WithPage(
+                "Side1",
+                """{"id":"flere","type":"Checkboxes","textResourceBindings":{"title":"Flere"},"dataModelBindings":{"simpleBinding":"navn"},"optionsId":"byer"}"""
+            )
+            .WithPdfLayout(
+                $$"""
+                {"id":"s","type":"Summary2","target":{"type":"component","id":"flere"},
+                 "overrides":[{"componentId":"flere","displayType":"{{displayType}}"}]}
+                """
+            )
+            .Print(new Skjema { Navn = "1,2" });
+
+        AssertPrinted(expected, pdf);
+    }
+
+    [Theory]
+    [InlineData(74, "", "Flere: {0}, {1}")]
+    [InlineData(75, "", "Flere: {0} + {1}")]
+    [InlineData(75, "\"isCompact\":true,", "[] CompactSummary\n  Flere = {0}, {1}")]
+    [InlineData(75, null, "Flere: {0}, {1}")]
+    public async Task LongChoices_AreAListInASummaryThatIsNotCompact(int length, string? summary, string expected)
+    {
+        string first = new('x', 30);
+        string second = new('y', length - first.Length - ", ".Length);
+        string pdf = await new PrintTestApp()
+            .WithOptions("lange", ("1", first), ("2", second))
+            .WithPage("Side1", summary is null ? NameInput : LongChoices)
+            .WithPdfLayout(
+                summary is null
+                    ? LongChoices
+                    : $$"""{"id":"s","type":"Summary2",{{summary}}"target":{"type":"component","id":"flere"} }"""
+            )
+            .Print(new Skjema { Navn = "1,2" });
+
+        AssertPrinted(string.Format(CultureInfo.InvariantCulture, expected, first, second), pdf);
     }
 
     [Fact]
@@ -451,6 +542,25 @@ public class PdfLayoutTests
         AssertPrinted(expected, pdf);
     }
 
+    [Fact]
+    public async Task OptionLabels_AreTexts_AndAnswersAreNot()
+    {
+        PdfDocument document = await new PrintTestApp()
+            .WithPage("Side1", NameInput)
+            .WithPdfLayout(
+                """
+                {"id":"valg","type":"Dropdown","dataModelBindings":{"simpleBinding":"ja"},"options":[{"value":true,"label":"**Ja**"},{"value":false,"label":"Nei"}]},
+                {"id":"navn2","type":"Input","dataModelBindings":{"simpleBinding":"navn"}}
+                """
+            )
+            .Build(new Skjema { Ja = true, Navn = "**Kari**" });
+
+        Assert.Equal(
+            [new Label("**Ja**"), new Value("**Kari**")],
+            document.Blocks.Cast<Field>().Select(field => field.Answer)
+        );
+    }
+
     [Theory]
     [InlineData("navn.tittel", "Fullt navn")]
     [InlineData("navn.kort", "Fullt navn")]
@@ -470,6 +580,24 @@ public class PdfLayoutTests
             .Print(new Skjema { Navn = "navn.felles" });
 
         AssertPrinted(expected, pdf);
+    }
+
+    [Fact]
+    public async Task QuestionsInALikert_CanBeKeysOfTexts()
+    {
+        string pdf = await new PrintTestApp()
+            .WithPage("Side1", NameInput)
+            .WithText("spørsmål", "{0}", variable: "personer[{0}].navn")
+            .WithText("trivsel", "Trives du?")
+            .WithPdfLayout(
+                """
+                {"id":"likert","type":"Likert","textResourceBindings":{"questions":"spørsmål"},
+                 "dataModelBindings":{"questions":"personer","answer":"personer.alder"},"options":[{"value":1,"label":"Ja"}]}
+                """
+            )
+            .Print(new Skjema { Personer = [new Person { Navn = "trivsel", Alder = 1 }] });
+
+        AssertPrinted("Trives du?: Ja", pdf);
     }
 
     [Fact]

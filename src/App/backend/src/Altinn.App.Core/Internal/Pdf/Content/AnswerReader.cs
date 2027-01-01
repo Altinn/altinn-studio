@@ -14,14 +14,23 @@ internal sealed class AnswerReader(PrintSources sources)
         component.Type.Name switch
         {
             "Address" => await ReadAddress(component),
+            "Checkboxes" or "MultipleSelect" => await ReadChoices(component),
             "Custom" => new WrittenAnswer(await JoinBound(component, ", ")),
             "Date" or "Datepicker" => ReadDate(component, await ReadValue(component)),
+            "Dropdown" or "LikertItem" or "Option" or "RadioButtons" => await ReadChoice(
+                component,
+                await ReadValue(component)
+            ),
             "Input" or "Number" => await ReadNumberOrText(component, await ReadValue(component)),
             "OrganizationLookup" => await ReadOrganization(component),
             "PersonLookup" => await ReadPerson(component),
             "Text" or "TextArea" or "TimePicker" => new WrittenAnswer(await ReadValue(component)),
             _ => throw new UnreachableException($"Nothing reads the answers in {component.Type.Name}."),
         };
+
+    /// <summary>The option that a stored value is the choice of.</summary>
+    public async Task<ChosenAnswer> ReadChoice(PlacedComponent component, string? value) =>
+        new(value is null ? [] : [await FindOption(component, value)], IsSingle: true);
 
     /// <summary>The value that the layout gives, or else the one in the form data.</summary>
     private async Task<string?> ReadValue(PlacedComponent component)
@@ -82,6 +91,52 @@ internal sealed class AnswerReader(PrintSources sources)
         before += before.Length > 0 && char.IsLetterOrDigit(before[^1]) ? space : "";
         return before + value + (after.Length > 0 ? space + after : "");
     }
+
+    private async Task<ChosenAnswer> ReadChoices(PlacedComponent component)
+    {
+        List<ChosenOption> chosen = [];
+        foreach (string value in (await ReadChosenValues(component)).Distinct())
+        {
+            ChosenOption option = await FindOption(component, value);
+            if (!option.IsFilteredOut)
+            {
+                chosen.Add(option);
+            }
+        }
+
+        return new ChosenAnswer(chosen, IsSingle: false);
+    }
+
+    private async Task<IReadOnlyList<string>> ReadChosenValues(PlacedComponent component)
+    {
+        if (component.Component.DataModelBindings.ContainsKey("group"))
+        {
+            List<string> values = [];
+            foreach (ComponentContext row in component.Context.ChildContexts)
+            {
+                // A table can show the component although it is hidden, but a row that is not checked is no choice
+                if (!await sources.Expressions.IsHiddenItself(row) && await ComponentValues.GetBound(row) is { } value)
+                {
+                    values.Add(value);
+                }
+            }
+
+            return values;
+        }
+
+        if (await component.GetBound() is not { } all)
+        {
+            return [];
+        }
+
+        // The app's code can set a boolean to false, which is a box that is not ticked unless there is an option for it
+        bool isNotTicked =
+            await ComponentValues.IsFalse(component.Context) && (await FindOption(component, all)).IsUnknown;
+        return isNotTicked ? [] : all.Split(',', StringSplitOptions.RemoveEmptyEntries);
+    }
+
+    private async Task<ChosenOption> FindOption(PlacedComponent component, string value) =>
+        await sources.Options.Find(value, component.GetSettings<OptionsSettings>(), component.Context);
 
     private static async Task<AnswerInParts> ReadAddress(PlacedComponent component)
     {

@@ -157,6 +157,25 @@ internal sealed record AddressSettings
     public bool Simplified { get; init; } = true;
 }
 
+internal sealed record LikertSettings
+{
+    public IReadOnlyList<LikertFilter> Filter { get; init; } = [];
+
+    /// <summary>The questions to show, when several components share a list of questions.</summary>
+    public Range GetRows()
+    {
+        // The setting's first row is number 0, and the row that it stops at is not shown
+        return (Get("start") ?? 0)..(Get("stop") ?? ^0);
+
+        Index? Get(string key) => Filter.FirstOrDefault(filter => filter.Key == key) is { } found ? found.Value : null;
+    }
+}
+
+internal sealed record LikertFilter(string Key)
+{
+    public required int Value { get; init; }
+}
+
 internal sealed record GroupSettings(string? GroupingIndicator, int? HeadingLevel);
 
 /// <summary>The parts of Cards and Tabs, which each show some of the component's children.</summary>
@@ -181,6 +200,31 @@ internal sealed record InstanceInformationElements
 
     public bool ReferenceNumber { get; init; } = true;
 }
+
+internal sealed record OptionsSettings
+{
+    public string? OptionsId { get; init; }
+
+    public IReadOnlyList<OptionSettings>? Options { get; init; }
+
+    public OptionsSourceSettings? Source { get; init; }
+
+    public IReadOnlyDictionary<string, Expression>? QueryParameters { get; init; }
+
+    /// <summary>Whether to offer an option, which the expression asks about with the function "value".</summary>
+    public Expression? OptionFilter { get; init; }
+
+    /// <summary>"asc" or "desc" when the options are in the order of their labels.</summary>
+    public string? SortOrder { get; init; }
+
+    /// <summary>"row" or "column", or null when it depends on how many options there are.</summary>
+    public string? Layout { get; init; }
+}
+
+internal sealed record OptionSettings(JsonElement Value, string Label);
+
+/// <summary>Options made from the rows of a repeating group.</summary>
+internal sealed record OptionsSourceSettings(string Group, Expression Label, string Value, string? DataType);
 
 internal sealed record LegacySummarySettings
 {

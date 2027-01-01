@@ -1,10 +1,14 @@
 using System.Net;
 using System.Text;
+using Altinn.App.Core.Features.Maskinporten.Exceptions;
+using Altinn.App.Core.Features.Options;
 using Altinn.App.Core.Features.Payment.Models;
+using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Internal.Pdf;
 using Altinn.App.Core.Internal.Pdf.Content;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Testing;
+using Moq;
 
 namespace Altinn.App.Core.Tests.Internal.Pdf.Content;
 
@@ -19,6 +23,52 @@ public class ServiceFailureTests
         """;
 
     private static readonly Skjema _data = new() { Navn = "Kari" };
+
+    private static readonly Dictionary<string, Func<Exception, PrintTestApp>> _apps = new()
+    {
+        ["options"] = WithFailingOptions,
+    };
+
+    private static readonly string[] _ofTheApp = ["options"];
+
+    public static TheoryData<string, int?> PassingFailures => Combine<int?>(_ofTheApp, [null, 400, 404, 503]);
+
+    public static TheoryData<string, int> PlatformFailures => Combine(_ofTheApp, [401, 403, 404, 503]);
+
+    private static TheoryData<string, TStatus> Combine<TStatus>(string[] services, TStatus[] statuses)
+    {
+        TheoryData<string, TStatus> failures = [];
+        foreach (string service in services)
+        {
+            foreach (TStatus status in statuses)
+            {
+                failures.Add(service, status);
+            }
+        }
+
+        return failures;
+    }
+
+    [Theory]
+    [MemberData(nameof(PassingFailures))]
+    public async Task ServiceThatFails_StopsThePdfUntilItWorks(string service, int? status) =>
+        await AssertStopsForNow(service, new HttpRequestException("Nede", null, (HttpStatusCode?)status));
+
+    /// <summary>The platform can refuse for a while too, such as when Storage cannot ask Altinn Authorization.</summary>
+    [Theory]
+    [MemberData(nameof(PlatformFailures))]
+    public async Task PlatformThatFails_StopsThePdfUntilItWorks(string service, int status)
+    {
+        await AssertStopsForNow(service, new PlatformHttpException((HttpStatusCode)status, "Platform"));
+        await AssertStopsForNow(service, new MaskinportenAuthenticationException($"Maskinporten answered {status}"));
+        await AssertStopsForNow(
+            service,
+            new MaskinportenAuthenticationException(
+                "Authentication with Altinn failed",
+                new HttpRequestException("Exchange", null, (HttpStatusCode)status)
+            )
+        );
+    }
 
     [Theory]
     [InlineData(HttpStatusCode.UnprocessableEntity, true)]
@@ -154,5 +204,33 @@ public class ServiceFailureTests
         var failure = await Assert.ThrowsAsync<PdfGenerationException>(() => app.Build(_data));
         Assert.False(failure.IsPermanent);
         return failure;
+    }
+
+    private static async Task AssertStopsForNow(string service, Exception cause)
+    {
+        Exception? exception = await Record.ExceptionAsync(() => _apps[service](cause).Build(_data));
+
+        Assert.Contains(cause, GetCauses(exception));
+        Assert.IsNotType<PdfGenerationException>(exception);
+    }
+
+    private static IEnumerable<Exception> GetCauses(Exception? exception)
+    {
+        for (; exception is not null; exception = exception.InnerException)
+        {
+            yield return exception;
+        }
+    }
+
+    private static PrintTestApp WithFailingOptions(Exception exception)
+    {
+        PrintTestApp app = new PrintTestApp().WithPage(
+            "Side1",
+            """{"id":"valg","type":"Dropdown","dataModelBindings":{"simpleBinding":"navn"},"optionsId":"skoler"}"""
+        );
+        app.Mock<IAppOptionsService>()
+            .Setup(options => options.GetOptions("skoler", It.IsAny<string>(), It.IsAny<Dictionary<string, string>>()))
+            .ThrowsAsync(exception);
+        return app;
     }
 }

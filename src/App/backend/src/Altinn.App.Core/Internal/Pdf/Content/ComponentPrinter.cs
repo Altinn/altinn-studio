@@ -159,6 +159,7 @@ internal sealed partial class ComponentPrinter(PrintScopes scopes, PrintSources 
                     Description = description,
                 }
             ),
+            "Likert" => await PrintLikert(request),
             "Link" => Printed.Presentational(
                 new Link(title ?? "", await sources.Texts.GetBinding(request.Context, "target") ?? "")
             ),

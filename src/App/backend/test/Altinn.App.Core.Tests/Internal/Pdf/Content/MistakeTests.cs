@@ -1,9 +1,12 @@
 using System.Net;
 using Altinn.App.Core.Features;
+using Altinn.App.Core.Features.Options;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Pdf;
 using Altinn.App.Core.Internal.Pdf.Content;
 using Altinn.App.Core.Internal.Process.Elements;
+using Altinn.App.Core.Models;
+using Moq;
 using static Altinn.App.Core.Tests.Internal.Pdf.Content.PrintTestApp;
 
 namespace Altinn.App.Core.Tests.Internal.Pdf.Content;
@@ -119,6 +122,64 @@ public class MistakeTests
             .Print(Data);
 
         AssertPrinted("Navn: Kari\n | Kari\n", pdf);
+    }
+
+    /// <summary>The app's own code for options, which gets the same parameters as from the app.</summary>
+    [Fact]
+    public async Task Options_AreAskedForWithTheLanguageAndEveryParameter()
+    {
+        Dictionary<string, string>? asked = null;
+        PrintTestApp app = new PrintTestApp().WithPage(
+            "Side1",
+            """
+            {"id":"valg","type":"Dropdown","textResourceBindings":{"title":"Valg"},"dataModelBindings":{"simpleBinding":"navn"},"optionsId":"skoler",
+             "queryParameters":{"kommune":["dataModel","tom"],"navn":["dataModel","navn"],"feil":["finnes ikke"]}}
+            """
+        );
+        app.Mock<IAppOptionsService>()
+            .Setup(options => options.GetOptions("skoler", It.IsAny<string>(), It.IsAny<Dictionary<string, string>>()))
+            .Callback((string _, string? _, Dictionary<string, string> parameters) => asked = parameters)
+            .ReturnsAsync(new AppOptions { Options = [new AppOption { Value = "Kari", Label = "Karis skole" }] });
+
+        string pdf = await app.Print(Data);
+
+        AssertPrinted("Facts\nValg: Karis skole\n", pdf);
+        Assert.Equal(
+            [("language", "nb"), ("kommune", null), ("navn", "Kari"), ("feil", null)],
+            asked!.Select(parameter => (parameter.Key, (string?)parameter.Value))
+        );
+    }
+
+    [Fact]
+    public async Task OptionsWhoseCodeFails_LeaveTheValue()
+    {
+        PrintTestApp app = WithFailingOptions(new KeyNotFoundException());
+
+        AssertPrinted("Facts\nValg: Kari\n", await app.Print(Data));
+        Assert.Single(app.Warnings, warning => warning!.Contains("skoler", StringComparison.Ordinal));
+    }
+
+    /// <summary>The PDF is made again later, and then has the texts.</summary>
+    [Theory]
+    [InlineData(Dropdown)]
+    public async Task OptionsFromAServiceThatFails_StopThePdf(string component)
+    {
+        PrintTestApp app = WithFailingOptions(new HttpRequestException(), component);
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => app.Print(Data));
+    }
+
+    private const string Dropdown = """
+        {"id":"valg","type":"Dropdown","textResourceBindings":{"title":"Valg"},"dataModelBindings":{"simpleBinding":"navn"},"optionsId":"skoler"}
+        """;
+
+    private static PrintTestApp WithFailingOptions(Exception exception, string component = Dropdown)
+    {
+        PrintTestApp app = new PrintTestApp().WithPage("Side1", component);
+        app.Mock<IAppOptionsService>()
+            .Setup(options => options.GetOptions("skoler", It.IsAny<string>(), It.IsAny<Dictionary<string, string>>()))
+            .ThrowsAsync(exception);
+        return app;
     }
 
     [Theory]
