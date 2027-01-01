@@ -5,19 +5,19 @@ import type { IParty } from 'src/types/shared';
 const langTools = staticUseLanguageForTests({ language: {} });
 
 describe('returnConfirmSummaryObject', () => {
-  it('should return sender with ssn prefix when ssn is present', () => {
+  it.each(['010175*****', '01017512345'])('should return sender with the ssn %s as given', (ssn) => {
     const result = returnConfirmSummaryObject({
       langTools,
       instanceOwnerParty: {
         partyId: 50001,
         name: 'Ola Privatperson',
-        ssn: '01017512345',
+        ssn,
       } as IParty,
     });
 
     expect(result).toEqual({
       'confirm.sender': {
-        value: '010175*****-Ola Privatperson',
+        value: `${ssn}-Ola Privatperson`,
       },
     });
   });
@@ -28,7 +28,7 @@ describe('returnConfirmSummaryObject', () => {
       instanceOwnerParty: {
         partyId: 50001,
         name: 'Ola Privatperson',
-        ssn: '01017512345',
+        ssn: '010175*****',
         orgNumber: '987654321',
       } as IParty,
     });
@@ -107,7 +107,7 @@ describe('returnConfirmSummaryObject', () => {
       instanceOwnerParty: {
         partyId: 50001,
         name: 'Ola Privatperson',
-        ssn: '01017512345',
+        ssn: '010175*****',
       } as IParty,
     });
 

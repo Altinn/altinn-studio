@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net;
 using Altinn.App.Api.Extensions;
+using Altinn.App.Api.Helpers;
 using Altinn.App.Api.Infrastructure.Filters;
 using Altinn.App.Api.Models;
 using Altinn.App.Core.Constants;
@@ -36,6 +37,7 @@ internal class ProcessController : ControllerBase
     private readonly ProcessStateEnricher _processStateEnricher;
     private readonly IRegisterClient _registerClient;
     private readonly IDataElementAccessChecker _dataElementAccessChecker;
+    private readonly NationalIdentityNumberVisibility _nationalIdentityNumberVisibility;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ProcessController"/>
@@ -56,6 +58,7 @@ internal class ProcessController : ControllerBase
         _processStateEnricher = processStateEnricher;
         _registerClient = serviceProvider.GetRequiredService<IRegisterClient>();
         _dataElementAccessChecker = serviceProvider.GetRequiredService<IDataElementAccessChecker>();
+        _nationalIdentityNumberVisibility = serviceProvider.GetRequiredService<NationalIdentityNumberVisibility>();
     }
 
     /// <summary>
@@ -214,7 +217,8 @@ internal class ProcessController : ControllerBase
                 var dto = EnrichedInstanceResponse.From(
                     await instance.WithOnlyAccessibleDataElements(_dataElementAccessChecker),
                     await instanceOwnerPartyTask,
-                    await processStateTask
+                    await processStateTask,
+                    _nationalIdentityNumberVisibility
                 );
 
                 return ProcessChangeResponse(result, dto);
@@ -336,13 +340,12 @@ internal class ProcessController : ControllerBase
     {
         try
         {
-            return Ok(
-                await _processClient.GetProcessHistory(
-                    instanceGuid.ToString(),
-                    instanceOwnerPartyId.ToString(CultureInfo.InvariantCulture),
-                    cancellationToken: cancellationToken
-                )
+            ProcessHistoryList history = await _processClient.GetProcessHistory(
+                instanceGuid.ToString(),
+                instanceOwnerPartyId.ToString(CultureInfo.InvariantCulture),
+                cancellationToken: cancellationToken
             );
+            return Ok(_nationalIdentityNumberVisibility.MaskIfRequired(history));
         }
         catch (PlatformHttpException e)
         {

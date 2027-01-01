@@ -10,6 +10,14 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ## [Unreleased]
 
+### Added
+
+- `showFullNationalIdentityNumber: true` in `applicationmetadata.json` shows full national identity numbers in the app, such as the instance owner's on the receipt and in the PDF. ([#22609](https://github.com/Altinn/altinn-studio/issues/22609))
+
+### Changed
+
+- Breaking: The app's API responses mask the instance owner's national identity number, and those of the people in the process history, after the first six digits, except to the app's service owner. Integrations that read them with a user, organization or system user token need `showFullNationalIdentityNumber: true` in `applicationmetadata.json`, or read them from Storage. ([#22609](https://github.com/Altinn/altinn-studio/issues/22609))
+
 ### Fixed
 
 - When the app saves data as XML, it keeps what reading the XML back gives. A property left out of the XML, because it is empty, equals its `[DefaultValue]`, or `ShouldSerialize{Name}()` or `{Name}Specified` says so, keeps its initial value. Empty rows in `[XmlElement]` lists and arrays are removed, and a `DataType = "date"` value loses its time. ([#22722](https://github.com/Altinn/altinn-studio/issues/22722))

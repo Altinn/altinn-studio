@@ -39,6 +39,20 @@ public class AppMetadataTest
         Assert.Equal(json, Encoding.UTF8.GetString(files.ApplicationMetadata.Span));
     }
 
+    [Theory]
+    [InlineData("", null)]
+    [InlineData(""", "showFullNationalIdentityNumber": false""", false)]
+    [InlineData(""", "showFullNationalIdentityNumber": true""", true)]
+    public void GetApplicationMetadata_reads_showFullNationalIdentityNumber(string setting, bool? expected)
+    {
+        string json = $$"""{ "id": "ttd/app", "dataTypes": []{{setting}} }""";
+        var files = new AppFiles(Encoding.UTF8.GetBytes(json), null, null);
+
+        var metadata = SetupAppMetadata(files).ApplicationMetadata;
+
+        Assert.Equal(expected, metadata.ShowFullNationalIdentityNumber);
+    }
+
     [Fact]
     public async Task GetApplicationMetadata_desrializes_file_from_disk()
     {

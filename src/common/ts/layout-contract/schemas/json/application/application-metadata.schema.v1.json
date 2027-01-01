@@ -78,6 +78,11 @@
       "title": "Disallow user instantiation",
       "description": "Disallows instantiation by users. When this value is true, only organisations/system users can can instantiate in production. Users can still copy their own instances (if copying is enabled in the app). This configuration only applies to the production environment."
     },
+    "showFullNationalIdentityNumber": {
+      "type": "boolean",
+      "title": "Show full national identity number",
+      "description": "Shows the instance owner's full national identity number inside an instance, such as on the receipt and in the PDF, and in the app's API responses. By default only the first six digits are shown, except to the service owner."
+    },
     "validTo": {
       "type": "string",
       "title": "Valid to",

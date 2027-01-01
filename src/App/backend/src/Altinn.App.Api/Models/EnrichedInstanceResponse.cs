@@ -1,4 +1,5 @@
 #nullable disable
+using Altinn.App.Api.Helpers;
 using Altinn.Platform.Register.Models;
 using Altinn.Platform.Storage.Interface.Models;
 using Newtonsoft.Json;
@@ -106,21 +107,14 @@ internal sealed class EnrichedInstanceResponse
     internal static EnrichedInstanceResponse From(
         Instance instance,
         Party instanceOwnerParty,
-        CoreAppProcessState processState
+        CoreAppProcessState processState,
+        NationalIdentityNumberVisibility visibility
     )
     {
         return new EnrichedInstanceResponse
         {
             Id = instance.Id,
-            InstanceOwner = new InstanceOwnerResponse
-            {
-                PartyId = instance.InstanceOwner.PartyId,
-                PersonNumber = instance.InstanceOwner.PersonNumber,
-                OrganizationNumber = instance.InstanceOwner.OrganisationNumber,
-                Username = instance.InstanceOwner.Username,
-                ExternalIdentifier = instance.InstanceOwner.ExternalIdentifier,
-                Party = PartyResponse.From(instanceOwnerParty),
-            },
+            InstanceOwner = InstanceOwnerResponse.From(instance.InstanceOwner, instanceOwnerParty, visibility),
             AppId = instance.AppId,
             Org = instance.Org,
             SelfLinks = instance.SelfLinks,

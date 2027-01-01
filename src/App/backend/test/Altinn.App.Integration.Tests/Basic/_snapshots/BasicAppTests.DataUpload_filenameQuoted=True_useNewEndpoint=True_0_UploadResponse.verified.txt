@@ -71,7 +71,7 @@
       Id: 501337/<instanceGuid>,
       InstanceOwner: {
         PartyId: 501337,
-        PersonNumber: 01039012345
+        PersonNumber: 010390*****
       },
       AppId: ttd/basic,
       Org: ttd,

@@ -41,4 +41,19 @@ describe('application metadata schema', () => {
   ])('rejects a data type with %o', (dataType) => {
     expect(validate(metadataWithDataType(dataType))).toBe(false);
   });
+
+  it.each([true, false])(
+    'accepts showFullNationalIdentityNumber %s',
+    (showFullNationalIdentityNumber) => {
+      const metadata = { ...metadataWithDataType({}), showFullNationalIdentityNumber };
+      expect(validate(metadata), JSON.stringify(validate.errors)).toBe(true);
+    },
+  );
+
+  it.each(['true', 1, null])(
+    'rejects showFullNationalIdentityNumber %o',
+    (showFullNationalIdentityNumber) => {
+      expect(validate({ ...metadataWithDataType({}), showFullNationalIdentityNumber })).toBe(false);
+    },
+  );
 });
