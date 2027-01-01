@@ -141,6 +141,15 @@ const (
 	QueueCapacity = prefix + "queue.capacity"
 )
 
+// The printer that a document waited for and was printed by. If it was tried with an ordinary printer first, these are
+// about the large one.
+const (
+	// PrinterSize is ordinary or large.
+	PrinterSize       = prefix + "printer.size"
+	PrinterWaitMs     = prefix + "printer.wait_ms"
+	PrinterDurationMs = prefix + "printer.duration_ms"
+)
+
 // SessionID is the browser session a request ran in.
 const SessionID = prefix + "session.id"
 
