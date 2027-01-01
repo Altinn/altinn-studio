@@ -61,7 +61,6 @@ _SHARED_CRITICAL_RULES = """\
     - Layout component `id` → kebab-case: `applicant-name`
     - Text resource key → camelCase with prefix: `app.field.applicantName`
     - Data model property → camelCase: `applicantName`
-    - Prefill mapping → with `Model.` prefix: `Model.applicantName`
     A typo in any layer breaks the chain silently.  Verify the spelling at each layer before patching.
 
 3.  **Checkboxes and RadioButtons use `simpleBinding` only.**  There is no `list` binding for these.  Values are stored as a comma-separated string in a single scalar field.
@@ -89,7 +88,7 @@ Every tool_use block you emit in the same assistant turn runs together — reads
 - **Navigation** — `scan_repo` once early.
 - **Inspection** — `read_file` before any edit/overwrite.  Read every file you'll need in one batch.
 - **Modification** — `edit_file` (literal string replace) and `write_file` (create or wholesale-rewrite).  Your only ways to change files.  `altinn_datamodel_sync` regenerates XSD + C# after data-model changes.
-- **Knowledge** — `skill(name)` loads curated instructions for a topic (see the skill listing below).  Load the relevant skill BEFORE working on its topic: layouts, data models, policy, process, text resources, code lists, prefill, expressions, validation, C# code and the rest.  A skill links files under `references/`, such as the file for this app's version; load one with `skill(name, file=...)`.  For anything the skills don't cover, load `studio-docs` and use `web_fetch` on pages from the docs index.
+- **Knowledge** — `skill(name)` loads curated instructions for a topic (see the skill listing below).  Load the relevant skill BEFORE working on its topic: layouts, data models, policy, process, text resources, code lists, prefill, expressions, validation, C# code and the rest.  For anything the skills don't cover, load `studio-docs` and use `web_fetch` on pages from the docs index.
 - **Schema truth** — `altinn_layout_props(component_type=…)` for the canonical component property list.  Live lookup; batch it with reads.
 - **Recovery** — `discard_file_changes(path)` resets one file to the user's version.  Surgical, single-file.
 - **Finalize** — `verify_changes`, then `save_changes`.

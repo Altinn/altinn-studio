@@ -247,7 +247,7 @@ class TestEditFile:
             ctx,
         )
         assert result.is_error
-        assert "no change" in result.content.lower()
+        assert "set `new_string` to `old_string` plus the text you want to add" in result.content
 
     async def test_denied_in_read_only_mode(self, tmp_path: Path):
         tool = EditFileTool()

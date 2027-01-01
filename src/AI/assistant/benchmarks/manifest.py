@@ -228,7 +228,7 @@ def _skill(score: str, name: str, text: str, checks: str, blind: str, task: str)
             kind="coverage",
             title=f"The {SKILLS[component][0]} skill is measured on one app",
             task=task,
-            acceptance="Each check in the skill's 'Before you finish' list has a check here, on more than one app.",
+            acceptance="Each rule in the skill has a check here, on more than one app.",
         ),
     )
 
@@ -619,8 +619,8 @@ BEHAVIORS = (
             "defaultDataType. A v8 app has layout-sets.json for every folder, and no taskIds or App/ui/Settings.json. "
             "A component of the other version fails build.components-valid."
         ),
-        "Only the rules the bench knows. A new rule in a version file needs a check here too.",
-        "Add a check here for each rule a version file adds.",
+        "Only the rules the bench knows. A new version rule in a skill needs a check here too.",
+        "Add a check here for each version rule a skill adds.",
     ),
     *_skill(
         "bench_scaffold_intact",

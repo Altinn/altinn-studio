@@ -58,7 +58,7 @@ class EditFileTool(WriteTool[EditFileArgs]):
         "same `old_string`.\n"
         "  - `old_string matches N times` — broaden `old_string` with extra "
         "context, or set `replace_all=true` if you want every match changed.\n"
-        "  - `new_string equals old_string` — nothing to do.\n\n"
+        "  - `new_string` is the same as `old_string` — your change is missing from `new_string`.\n\n"
         "Each successful edit lands on disk immediately and the file is "
         "marked as changed — call `verify_changes` once your set of edits "
         "is complete, then `save_changes`."
@@ -69,7 +69,11 @@ class EditFileTool(WriteTool[EditFileArgs]):
     async def run(self, args: EditFileArgs, ctx: LoopContext) -> ToolResult:
         if args.old_string == args.new_string:
             return ToolResult(
-                content="`old_string` equals `new_string` — no change to apply.",
+                content=(
+                    f"Nothing changed in {args.path}: `new_string` is the same as `old_string`.  "
+                    "To insert text, set `new_string` to `old_string` plus the text you want to add.  "
+                    "If the file already has the text, do not send this edit again."
+                ),
                 is_error=True,
             )
         file = _read_file_to_edit(ctx, args.path)

@@ -10,7 +10,7 @@ model loads it with the `skill` tool.
 
 The loop's `read_file` reads only the app repository, so it can never
 reach a skill's own files.  The `skill` tool therefore loads any file the
-body links to on request, such as the version file for the app.
+body links to on request.
 """
 
 from __future__ import annotations

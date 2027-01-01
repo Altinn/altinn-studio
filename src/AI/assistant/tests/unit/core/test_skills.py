@@ -224,11 +224,6 @@ class TestSkillTool:
         assert skill.content == "# Skill body here"
         assert version_file.content == "## In v9 apps"
 
-    def test_the_description_says_how_the_version_file_reaches_the_model(self, tmp_path):
-        _write_skill(tmp_path, "known")
-
-        assert "the file for the app's version" in SkillTool(discover_skills(tmp_path)).description
-
     @pytest.mark.asyncio
     async def test_loads_a_linked_file(self, tmp_path):
         skill_file = _write_skill(tmp_path, "known")

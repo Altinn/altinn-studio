@@ -29,7 +29,7 @@ class SkillArgs(BaseModel):
     file: str | None = Field(
         default=None,
         description=(
-            "A file the skill links to, relative to the skill, such as `references/task-types.md`. "
+            "A file the skill links to, relative to the skill, such as `references/example.md`. "
             "Leave it out to load the skill itself."
         ),
     )
@@ -51,8 +51,7 @@ class SkillTool(Tool[SkillArgs]):
             "Load the full instructions for a skill: curated knowledge about one part of an Altinn app. "
             "The skill listing in your system prompt shows what each skill covers. Load the skill BEFORE "
             "you work on its topic; the content is authoritative. "
-            "A skill links files under `references/`, such as the file for the app's version. "
-            "Load one with `file` when the skill tells you to. "
+            "If a skill links a file under `references/`, load it with `file`. "
             f"Available: {names}."
         )
 

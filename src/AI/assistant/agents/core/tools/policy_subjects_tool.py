@@ -65,7 +65,7 @@ _ROLE_LISTS: dict[RoleKind, _RoleList] = {
         ),
         empty="Designer lists no roles apart from Altinn 2 roles.",
     ),
-    # Remove on 1 January 2027, together with the skill's references/altinn2-roles.md.
+    # Remove on 1 January 2027, together with the Altinn 2 roles in the studio-policy skill.
     "altinn2_roles": _RoleList(
         altinn2=True,
         intro=(

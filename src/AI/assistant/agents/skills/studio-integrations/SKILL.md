@@ -3,134 +3,63 @@ name: studio-integrations
 description: "How an Altinn app talks to other systems: Maskinporten, external APIs over HttpClient, Correspondence, email and SMS notifications, Altinn Events, eFormidling, Fiks Arkiv, and system users and API scopes for callers."
 ---
 
-The `studio-app-lib` skill says where custom code goes, the `studio-process` skill covers the service tasks for
-eFormidling and Fiks Arkiv, and the `studio-policy` skill writes the rights.
-
-## App version
-
-The major version of the `Altinn.App.Api` package (or `Altinn.App.Api.Experimental`) in `App/App.csproj` is the
-app's version. Before you change
-anything, read [references/v8.md](references/v8.md) for a v8 app or [references/v9.md](references/v9.md) for a v9 app.
-Maskinporten differs the most.
+Read the docs page for the integration first. These parts are easy to get wrong:
 
 ## Maskinporten
 
-The app uses Maskinporten when it calls another system as the service owner rather than as the logged-in user. A
-token carries scopes, and Maskinporten grants a scope only to a client that is registered with it.
+- `IMaskinportenClient` is built in. Add it to a client in `Program.cs` with
+  `services.AddHttpClient<MyClient>().UseMaskinportenAuthorization("<scope>")`, or `UseMaskinportenAltinnAuthorization`
+  for an Altinn API. In v8 before 8.7, the first is `UseMaskinportenAuthorisation`.
+- The user adds each scope to the app in Studio. Tell them which ones.
+- v9: a `MaskinportenSettings` section has no effect, and `ConfigureMaskinportenClient` does not build. The app has only
+  the client that Studio makes.
+- v8: when Studio makes the client, do not write `MaskinportenSettings` yourself.
 
-- Every app has a built-in `IMaskinportenClient`. Do not register it.
-- Attach it to an `HttpClient` in `RegisterCustomAppServices` in `Program.cs`. The client then puts a token on every
-  request:
+## Messages and notifications
 
-  ```csharp
-  services.AddHttpClient<MyApiClient>().UseMaskinportenAuthorization("scope:a", "scope:b");
-  services.AddHttpClient<MyAltinnClient>().UseMaskinportenAltinnAuthorization("altinn:some.scope");
-  ```
+- Correspondence: use `ICorrespondenceClient` with `CorrespondenceAuthenticationMethod.Default()`, and the scope
+  `altinn:correspondence.write`. v8 needs 8.12.2, the scopes `altinn:serviceowner/instances.read` and
+  `altinn:serviceowner/instances.write` too, and `write` for your organization in the policy of the resource. Do not use
+  `CorrespondenceAuthorisation`, which is on the v8 page.
+- Email and SMS: use `INotificationOrderClient`, in v8 from 8.11.0, and not `IEmailNotificationClient` or
+  `ISmsNotificationClient`. In v8, set `RequestedSendTime` to `DateTime.UtcNow.AddMinutes(1)`.
+- Send last in the code, after all that can fail, with an idempotency key that is the same when the code runs again. In
+  a v9 hook, use `context.StepId`. `ICorrespondenceClient` in v8 has no such key, so a second run sends a second
+  message.
 
-  Use `UseMaskinportenAuthorization` for APIs that take a Maskinporten token, and
-  `UseMaskinportenAltinnAuthorization` for Altinn APIs, which need the token exchanged for an Altinn token.
-- To get a token in other code, inject `IMaskinportenClient` and call `GetAccessToken(scopes)` or
-  `GetAltinnExchangedToken(scopes)`.
-- Every scope the code requests must be on the client the app uses. When Studio provides the client, add the scope
-  in Studio, on the Maskinporten tab of the app settings. Your organization must have access to the scope from its
-  owner, and the user who adds it must be allowed to manage Maskinporten clients for the organization. Scopes take
-  effect when the app is next built and deployed.
-- Calls to the app's own instances as the service owner also need the policy to grant `[org]` `read` and `write`.
-- Never put a client's key or ID in the repository. The version files say where the client comes from and how a
-  local run gets one.
+## Events
 
-## External APIs
-
-- Put the calls in a typed client class, register it with `services.AddHttpClient<MyApiClient>()` and inject it where
-  the data is needed: prefill, data processing, a code list, validation or a process hook. The `studio-app-lib` skill
-  says which interface fits.
-- Keep the base URL and other plain settings in a section of the app's own in `appsettings.json`, with overrides in
-  `appsettings.Staging.json` and `appsettings.Production.json`. Keep API keys in Key Vault, as the
-  `studio-app-settings` skill says.
-- Authenticate with Maskinporten as above, or with a key you read through `ISecretsClient` or from configuration.
-- For code lists from public registers, such as SSB and Kartverket, the `Altinn.Codelists` package already calls the
-  API. The `studio-code-lists` skill covers it.
-- To show data from another system in the form without storing it, implement `IExternalApiClient`. Its `Id` is the
-  name the expression `["externalApi", "<id>", "<path>"]` uses, with the same case. The frontend fetches the data
-  from `.../api/external/<id>`, and the app calls every registered client each time. Use `externalApi` only for text
-  that the user sees. The backend cannot evaluate it, so do not use it in `hidden`, `required`, validation or the
-  process.
-
-## Correspondence
-
-The app sends messages to the Altinn inbox through the built-in `ICorrespondenceClient`. Do not register it.
-
-- Build the message with `CorrespondenceRequestBuilder.Create()`: `WithResourceId`, `WithSendersReference`,
-  `WithRecipient`, `WithContent`, then optional notification and attachments, then `Build()`.
-- Send it with `Send(new SendCorrespondencePayload(request, CorrespondenceAuthenticationMethod.Default()))`.
-  `Default()` gets a token from the app's Maskinporten client, so the client needs `altinn:correspondence.write`.
-- Every message belongs to a resource in the resource registry, not to the app. The resource's policy must let the
-  recipients `read`. Use the role code `priv` for people.
-- Correspondence lets the sender past the resource's policy only when the token has the scope `altinn:serviceowner`
-  and the sending organization owns the resource. In every other case the policy must grant your organization
-  `write`. Granting `write` is always safe. The version files say whether `Default()` asks for
-  `altinn:serviceowner`.
-- Send from code that runs once per instance, such as a process hook, and send last, after everything that can
-  fail. The version files say how to keep a retry from sending twice.
-
-## Notifications
-
-- `INotificationOrderClient.Order` orders an email or SMS from Altinn Notifications. It is built in. The app
-  authenticates with its own platform token, so it needs no Maskinporten scope and no settings.
-- Do not use `IEmailNotificationClient` or `ISmsNotificationClient`. Altinn Notifications is removing their
-  endpoints, and v9 does not have them.
-- Order the notification after everything else in the code has succeeded. Give each order its own `IdempotencyId`,
-  the same each time the code runs again. The version files say what to build it from.
-- Set `RequestedSendTime` to `DateTime.UtcNow.AddMinutes(1)`. Altinn Notifications refuses the default value and any
-  time before the order arrives.
-- A system that creates an instance through the API can ask the app to notify the instance owner, with the
-  `notification` field of the instantiation request.
-- A correspondence carries its own notification. Use `WithNotification` on the request instead.
-
-## Altinn Events
-
-- With `"RegisterEventsWithEventsComponent": true` under `AppSettings`, the app publishes `app.instance.created`,
-  `app.instance.process.movedTo.<taskId>`, `app.instance.process.completed` and `app.instance.substatus.changed`. The
-  template sets it to `false`.
-- `IEventsClient.AddEvent(eventType, instance)`, from `Altinn.App.Core.Internal.Events`, publishes an event of your
-  own. It works whatever the setting is.
-- An event says which instance it is about, not the data. The subscriber fetches the data and must handle the same
-  event twice and events out of order.
-- A subscriber sets up its subscription in Altinn Events, not in the app. Receiving events in the app differs between
-  the versions.
+A v9 app can publish events but not receive them. Do the work in a service task.
 
 ## eFormidling and Fiks Arkiv
 
-Both send the instance's data to the recipient's archive or case system from a service task in the process. The
-`studio-process` skill places the task. [references/eformidling-and-fiks-arkiv.md](references/eformidling-and-fiks-arkiv.md)
-covers the registration, settings, receivers and secrets they need.
+- Use a service task. v8 also has an older setup, with `eFormidling` in `applicationmetadata.json`. Do not use both.
+- v8: put a feedback task after the service task, which waits for the answer. v9: the service task waits itself.
+- v8: eFormidling needs the scopes `altinn:serviceowner/instances.read` and `altinn:serviceowner/instances.write`.
+- The platform sets `AppSettings:EFormidlingSender`. In TT02 and production, the sending fails with another number.
+- Fiks Arkiv in v8 needs two gateways with a flow for `reject`. The one after the service task is for a sending that
+  fails, and the user needs `reject` in the service task. The one after the feedback task is for a refusal from the
+  archive, and the service owner needs `reject` in the feedback task. Without `ErrorHandling` and `SuccessHandling` in
+  `FiksArkivSettings`, the instance stays in the feedback task.
+- Fiks Arkiv in v9 needs one gateway with a flow for `reject`, right after the service task, or the app does not start.
 
 ## Systems that call the app
 
-Other systems call the app's API with an Altinn token. Three kinds of caller are common:
+A system user needs an access package in the policy, and no change in the app's code. v8 needs 8.6.0. Adding `apiScopes`
+to `applicationmetadata.json` locks out each system whose token lacks the scope.
 
-- An end-user system on behalf of a logged-in person, through ID-porten, with `altinn:instances.read` and
-  `altinn:instances.write`.
-- An end-user system as a system user. The vendor registers the system in Altinn's system register with rights to the
-  resource `app_<org>_<app>`, and the customer approves a system user. The vendor gets a Maskinporten token for the
-  system user and exchanges it for an Altinn token. The app needs no configuration for this.
-- The service owner's own systems, through Maskinporten with `altinn:serviceowner/instances.read` and
-  `altinn:serviceowner/instances.write`.
+## Docs
 
-The policy decides what each caller may do. A system user gets the rights the system asks for, and the person who
-approves it must hold those rights through roles or access packages. The `studio-policy` skill writes the rules.
-
-- To branch on the caller in code, inject `IAuthenticationContext` and test `Current`: `Authenticated.User`,
-  `Authenticated.SystemUser`, `Authenticated.Org` or `Authenticated.ServiceOwner`.
-- `apiScopes` in `applicationmetadata.json` makes the instance APIs require app-specific scopes. `users` applies to
-  users, system users and organizations, and `serviceOwners` to the service owner. Each has `read`, for `GET`, and
-  `write`, for every other method. `[app]` in a scope becomes the app's name. Without `apiScopes`, the app checks no
-  scopes. A token without the scope gets `403`, so adding `apiScopes` locks out every client that lacks it. Agree on
-  the scopes with the systems that call the app first.
-
-## Before you finish
-
-- Every scope the code requests is on the Maskinporten client the app uses, both deployed and locally.
-- No key, password, client ID or token is in the repository.
-- Every client class is registered in `Program.cs`.
-- The resource, policy and Maskinporten scopes for Correspondence are in place before the first send.
+- v8: [Maskinporten](https://docs.altinn.studio/nb/altinn-studio/v8/guides/integration/maskinporten/),
+  [Correspondence](https://docs.altinn.studio/nb/altinn-studio/v8/guides/integration/correspondence/maskinporten/),
+  [email](https://docs.altinn.studio/nb/altinn-studio/v8/reference/logic/notifications/email/),
+  [external APIs](https://docs.altinn.studio/nb/altinn-studio/v8/reference/data/external-api/),
+  [eFormidling](https://docs.altinn.studio/nb/altinn-studio/v8/guides/development/eformidling/service-task/),
+  [Fiks Arkiv](https://docs.altinn.studio/nb/altinn-studio/v8/guides/development/fiks-arkiv/)
+- v9: [Maskinporten](https://docs.altinn.studio/nb/altinn-studio/v9/develop-a-service/integration/maskinporten/),
+  [Correspondence](https://docs.altinn.studio/nb/altinn-studio/v9/develop-a-service/integration/correspondence/maskinporten/),
+  [email](https://docs.altinn.studio/nb/altinn-studio/v9/develop-a-service/integration/notifications/email/),
+  [external APIs](https://docs.altinn.studio/nb/altinn-studio/v9/develop-a-service/integration/external-api/),
+  [events](https://docs.altinn.studio/nb/altinn-studio/v9/develop-a-service/integration/events/),
+  [eFormidling](https://docs.altinn.studio/nb/altinn-studio/v9/receive-data/eformidling/),
+  [Fiks Arkiv](https://docs.altinn.studio/nb/altinn-studio/v9/receive-data/fiks-arkiv/)
