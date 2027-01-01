@@ -14,6 +14,11 @@ public class LookTests
         {"id":"indre","type":"Group","textResourceBindings":{"title":"Indre"},"children":[]}
         """;
 
+    private const string Grid = """
+        {"id":"rutenett","type":"Grid","rows":[{"cells":[{"component":"i-rutenett"}]}]},
+        {"id":"i-rutenett","type":"Input","dataModelBindings":{"simpleBinding":"navn"}}
+        """;
+
     private static readonly Skjema _data = new() { Navn = "Kari", Personer = [new Person { Navn = "Kari" }] };
 
     [Theory]
@@ -87,6 +92,18 @@ public class LookTests
         var field = Assert.IsType<Field>(block is Group group ? Assert.Single(group.Blocks) : block);
         string placement = field.LabelPlacement is { } where ? $", {where}" : "";
         Assert.Equal(expected, $"{field.Kind}{placement}{around}");
+    }
+
+    [Theory]
+    [InlineData(Grid, "Grid")]
+    public async Task Table_SaysWhatKindItIs(string pdfLayout, string expected)
+    {
+        PdfDocument document = await new PrintTestApp()
+            .WithPage("Side1", NameInput)
+            .WithPdfLayout(pdfLayout)
+            .Build(_data);
+
+        Assert.Equal(expected, Assert.IsType<Table>(Assert.Single(document.Blocks)).Kind.ToString());
     }
 
     private const string NoticeText = "\"textResourceBindings\":{\"body\":\"Husk\"}";

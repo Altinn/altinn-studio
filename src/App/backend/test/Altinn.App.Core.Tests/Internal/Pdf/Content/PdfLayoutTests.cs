@@ -434,6 +434,32 @@ public class PdfLayoutTests
     }
 
     [Theory]
+    [InlineData(false, "[] table\n  | Navn | Kari\n  | Tom | ")]
+    [InlineData(true, "[] table\n  | Navn | Kari")]
+    public async Task SummaryOfAGrid_HidesRowsWithoutAnswersWhenAsked(bool hideEmptyRows, string expected)
+    {
+        string pdf = await new PrintTestApp()
+            .WithPage(
+                "Side1",
+                $$"""
+                {"id":"rutenett","type":"Grid","rows":[
+                    {"cells":[{"labelFrom":"navn"},{"component":"navn"}]},
+                    {"cells":[{"labelFrom":"tom"},{"component":"tom"}]}]},
+                {{NameInput}},{{EmptyInput}}
+                """
+            )
+            .WithPdfLayout(
+                $$"""
+                {"id":"s","type":"Summary2","target":{"type":"component","id":"rutenett"},
+                 "overrides":[{"componentId":"rutenett","hideEmptyRows":{{(hideEmptyRows ? "true" : "false")}} }]}
+                """
+            )
+            .Print(Data);
+
+        AssertPrinted(expected, pdf);
+    }
+
+    [Theory]
     [InlineData("list", "Flere: Oslo + Bergen")]
     [InlineData("string", "Flere: Oslo, Bergen")]
     public async Task SummaryOfCheckboxes_FollowsItsDisplayType(string displayType, string expected)
@@ -475,6 +501,22 @@ public class PdfLayoutTests
             .Print(new Skjema { Navn = "1,2" });
 
         AssertPrinted(string.Format(CultureInfo.InvariantCulture, expected, first, second), pdf);
+    }
+
+    [Fact]
+    public async Task LongChoicesInATable_AreOnOneLine()
+    {
+        string label = new('x', 80);
+        string pdf = await new PrintTestApp()
+            .WithOptions("lange", ("1", label), ("2", label))
+            .WithPage(
+                "Side1",
+                $$"""{"id":"rutenett","type":"Grid","rows":[{"cells":[{"component":"flere"}]}]},{{LongChoices}}"""
+            )
+            .WithPdfLayout("""{"id":"s","type":"Summary2","target":{"type":"component","id":"rutenett"}}""")
+            .Print(new Skjema { Navn = "1,2" });
+
+        AssertPrinted($"[] table\n  | {label}, {label}", pdf);
     }
 
     [Fact]
@@ -601,6 +643,69 @@ public class PdfLayoutTests
     }
 
     [Fact]
+    public async Task ColumnOfAGrid_IsAsWideAsItsHeaderOrWidestCellAsks()
+    {
+        PdfDocument document = await new PrintTestApp()
+            .WithPage("Side1", NameInput)
+            .WithPdfLayout(
+                """
+                {"id":"rutenett","type":"Grid","rows":[
+                    {"header":true,"cells":[{"text":"To","width":"90%","cellStyle":{"colSpan":2}},{"text":"c","columnOptions":{"width":"30%"}},{"text":"d","columnOptions":{"width":"auto"}}]},
+                    {"cells":[{"text":"a","columnOptions":{"width":"80%"}},{"text":"b","width":"10%"},{"text":"c","width":"20%"},null]},
+                    {"cells":[{"text":"a"},{"text":"b","width":"20%"},{"text":"c"},{"text":"d"}]}]}
+                """
+            )
+            .Build(Data);
+
+        Assert.Equal([null, 0.1674, 0.2511, null], GetWidths(document));
+    }
+
+    [Fact]
+    public async Task OuterColumnsOfAGrid_GetWhatTheFrontendTakesFromAllOfThem()
+    {
+        PdfDocument document = await new PrintTestApp()
+            .WithPage("Side1", NameInput)
+            .WithPdfLayout(
+                """
+                {"id":"rutenett","type":"Grid","rows":[{"header":true,"cells":[
+                    {"text":"a","columnOptions":{"width":"20%"}},{"text":"b","columnOptions":{"width":"20%"}},
+                    {"text":"c","columnOptions":{"width":"30%"}},{"text":"d","columnOptions":{"width":"30%"}}]}]}
+                """
+            )
+            .Build(Data);
+
+        Assert.Equal([0.2489, 0.1674, 0.2511, 0.3326], GetWidths(document));
+    }
+
+    private static IEnumerable<double?> GetWidths(PdfDocument document) =>
+        Assert
+            .IsType<Table>(Assert.Single(document.Blocks))
+            .Widths!.Select(width => width is { } share ? Math.Round(share, 4) : (double?)null);
+
+    [Fact]
+    public async Task ColumnOfAGrid_IsAlignedByItsHeader_AndACellByItself()
+    {
+        PdfDocument document = await new PrintTestApp()
+            .WithPage("Side1", NameInput)
+            .WithPdfLayout(
+                """
+                {"id":"rutenett","type":"Grid","rows":[
+                    {"header":true,"cells":[{"text":"To","cellStyle":{"colSpan":2}},{"text":"Sum","columnOptions":{"alignText":"right"}},{"text":"Alene","alignText":"center"}]},
+                    {"cells":[{"text":"a","columnOptions":{"alignText":"right"}},{"text":"b"},{"component":"svar"},{"text":"d"}]},
+                    {"cells":[{"text":"a"},{"text":"b"},{"text":"c","alignText":"left"},null]},
+                    {"cells":[{"labelFrom":"svar","alignText":"center"},{"text":"b"},{"labelFrom":"svar"},null]}]},
+                {"id":"svar","type":"Text","value":"1"}
+                """
+            )
+            .Build(Data);
+
+        Assert.Equal(
+            ["start end center", "start start end start", "start start start start", "start start start start"],
+            GetAlignments(document)
+        );
+    }
+
+    [Fact]
     public async Task DateFromTheDataModel_IsPrintedInTheDefaultFormat()
     {
         string pdf = await new PrintTestApp()
@@ -612,6 +717,12 @@ public class PdfLayoutTests
 
         AssertPrinted("Dato: 24.12.2026", pdf);
     }
+
+    private static IEnumerable<string> GetAlignments(PdfDocument document) =>
+        document
+            .Blocks.OfType<Table>()
+            .Single()
+            .Rows.Select(row => string.Join(' ', row.Cells.Select(cell => $"{cell.Align}".ToLowerInvariant())));
 
     [Fact]
     public async Task PartOfAnAddress_HasTheAppsLabel_AndTheFirstOneTheTitle()

@@ -3,7 +3,7 @@ using Altinn.App.Core.Models.Expressions;
 
 namespace Altinn.App.Core.Internal.Pdf.Content;
 
-// How answers are shown
+// How answers are shown: in a field with a label, or alone in a table cell
 internal sealed partial class ComponentPrinter
 {
     /// <summary>The app's own summaries have a line for each choice from this length, unless the layout says.</summary>
@@ -21,10 +21,12 @@ internal sealed partial class ComponentPrinter
         Block? block = data switch
         {
             // The older Summary has an address in one text
-            AnswerInParts parts when request is not { Options.IsLegacy: true, Type.Name: "Address" } => await ShowParts(
-                request,
-                parts
-            ),
+            AnswerInParts parts
+                when !request.IsInCell && request is not { Options.IsLegacy: true, Type.Name: "Address" } =>
+                await ShowParts(request, parts),
+            _ when request.IsInCell => await ShowAnswer(request, data) is { } answer
+                ? new Field(Label: null, Description: null, answer)
+                : null,
             _ => await ShowField(request, await ShowAnswer(request, data)),
         };
         return new Printed(block, await GetContent(request, data.IsEmpty));
@@ -95,7 +97,7 @@ internal sealed partial class ComponentPrinter
         if (
             (hasBoxes || (request.Type.Name is "Checkboxes" && isWithoutLabel))
             && await ShowEveryChoice(request, chosen) is { } every
-            && (every.Items is [{ Content: "" }] || isInForm)
+            && (every.Items is [{ Content: "" }] || (isInForm && !request.IsInCell))
         )
         {
             return every;
@@ -111,7 +113,7 @@ internal sealed partial class ComponentPrinter
         string all = string.Join(", ", labels);
         bool isList = options switch
         {
-            _ when chosen.IsSingle || isInForm || options.IsCompact is true => false,
+            _ when chosen.IsSingle || request.IsInCell || isInForm || options.IsCompact is true => false,
             { IsLegacy: true } => true,
             _ => request.Overrides.DisplayType is { } type ? type == "list" : all.Length >= LongestLineOfChoices,
         };
@@ -230,6 +232,20 @@ internal sealed partial class ComponentPrinter
         string? description = await GetDescription(request);
         return Printed.Container(questions, blocks => new Group(blocks) { Title = title, Description = description });
     }
+
+    /// <summary>A table with the component's title.</summary>
+    private async Task<Table> ShowTable(
+        PrintRequest request,
+        TableKind kind,
+        List<TableRow> rows,
+        IReadOnlyList<double?>? widths = null
+    ) =>
+        new(kind, rows)
+        {
+            Title = await GetTitle(request),
+            Description = await GetDescription(request),
+            Widths = widths,
+        };
 
     private async Task<PrintedContent> GetContent(PlacedComponent component, bool isEmpty)
     {

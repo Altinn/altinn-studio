@@ -44,6 +44,7 @@ public class OldSummaryTests
     [InlineData("valg", "Valg: Første + Andre")]
     [InlineData("adresse", "Bosted: Kari a,b")]
     [InlineData("søker", "[Søker]\n    Fødselsnummer: Kari\n    Navn: a,b")]
+    [InlineData("rutenett", "[] GridAnswers\n    I rutenett: Kari\n    Sist: a,b")]
     [InlineData("gruppe", "[Gruppe] Box\n    Navn = Kari")]
     public async Task Answers_HaveOnlyTheirTitles(string id, string expected) =>
         AssertPrinted($"[] OldSummary\n  {expected}", await WithSummary(id).Print(_data));

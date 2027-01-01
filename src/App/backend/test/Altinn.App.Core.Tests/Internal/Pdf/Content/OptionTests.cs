@@ -146,6 +146,22 @@ public class OptionTests
         AssertPrinted($"Valg: {expected}", pdf);
     }
 
+    [Fact]
+    public async Task BoxWithoutAText_IsPrintedAsItsValueBesideAChoiceThatIsNotAnOption()
+    {
+        string pdf = await new PrintTestApp()
+            .WithPage("Side1", """{"id":"tekst","type":"Paragraph"}""")
+            .WithPdfLayout(
+                """
+                {"id":"g","type":"Grid","rows":[{"cells":[{"component":"valg"}]}]},
+                {"id":"valg","type":"Checkboxes","dataModelBindings":{"simpleBinding":"tom"},"options":[{"value":"a","label":""}]}
+                """
+            )
+            .Print(new Skjema { Tom = "a,x" });
+
+        AssertPrinted("[] table\n  | a, x", pdf);
+    }
+
     /// <summary>Unlike a filtered one of several choices, as in the app.</summary>
     [Theory]
     [InlineData("Dropdown", "Andre")]

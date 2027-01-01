@@ -25,4 +25,7 @@ internal sealed record PrintRequest(ComponentContext Context, PrintScope Scope, 
 {
     /// <summary>What the summary that it is in says about it.</summary>
     public SummaryOverride Overrides => Options.For(Component);
+
+    /// <summary>Whether it is alone in a table cell, where the table has its label.</summary>
+    public bool IsInCell { get; init; }
 }

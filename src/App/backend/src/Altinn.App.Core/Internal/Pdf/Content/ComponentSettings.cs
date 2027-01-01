@@ -183,6 +183,45 @@ internal sealed record PartsSettings(IReadOnlyList<PartSettings>? Cards, IReadOn
 
 internal sealed record PartSettings(string? Title, string? Description, IReadOnlyList<string>? Children);
 
+internal sealed record GridSettings(IReadOnlyList<GridRowSettings> Rows);
+
+internal sealed record GridRowSettings
+{
+    public bool Header { get; init; }
+
+    public bool ReadOnly { get; init; }
+
+    public required IReadOnlyList<GridCellSettings?> Cells { get; init; }
+}
+
+internal sealed record GridCellSettings
+{
+    public string? Text { get; init; }
+
+    public string? Component { get; init; }
+
+    public string? LabelFrom { get; init; }
+
+    public CellStyle? CellStyle { get; init; }
+
+    public string? Width { get; init; }
+
+    public string? AlignText { get; init; }
+
+    /// <summary>In a header row, the settings for the rest of the column too.</summary>
+    public ColumnSettings? ColumnOptions { get; init; }
+}
+
+internal sealed record CellStyle(Expression? ColSpan);
+
+internal sealed record ColumnSettings(
+    Expression? Hidden,
+    string? Width,
+    string? AlignText,
+    bool? ShowInExpandedEdit,
+    bool? EditInTable
+);
+
 internal sealed record ImageSettings(ImageSource? Image);
 
 /// <summary>An image, with an address for each language it differs in.</summary>

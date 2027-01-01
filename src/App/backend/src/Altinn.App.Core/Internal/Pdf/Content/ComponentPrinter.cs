@@ -50,13 +50,18 @@ internal sealed partial class ComponentPrinter(PrintScopes scopes, PrintSources 
             {
                 var summary = SummaryOptions.From(new LegacySummarySettings { ComponentRef = request.Component.Id });
                 Printed inSummary = await Print(request with { Options = summary });
-                return AsSummary(inSummary, summary);
+                return request.IsInCell ? inSummary : AsSummary(inSummary, summary);
             }
 
             Printed printed = await PrintVisible(request);
             if (printed.Block is not { } block || await IsHiddenBecauseEmpty(printed, request, settings))
             {
                 return printed with { Block = null };
+            }
+
+            if (request.IsInCell)
+            {
+                return printed;
             }
 
             // The block of a summary comes from its target, whose width and page breaks still apply. The older Summary
@@ -132,7 +137,10 @@ internal sealed partial class ComponentPrinter(PrintScopes scopes, PrintSources 
             "Audio" or "Video" => PrintText(await sources.Texts.GetBinding(request.Context, "altText")),
             "Cards" or "Tabs" => await PrintParts(request),
             "Divider" => Printed.Presentational(new Divider()),
+            "Grid" => await PrintGrid(request),
             "Group" => await PrintGroup(request, GetGroupKind(request), GetGroupLevel(request)),
+            // The app shows the title of a row as it shows the rest of the table, whichever component it is
+            "Heading" when request.IsInCell => PrintText(title ?? ""),
             "Heading" => Printed.Presentational(
                 new Heading(
                     request.GetSettings<HeadingSettings>().Size?.ToUpperInvariant() switch
@@ -317,7 +325,7 @@ internal sealed partial class ComponentPrinter(PrintScopes scopes, PrintSources 
             HasNoIcon = !settings.HasIcon,
             IconAlt = settings.HasIcon && iconAlt is not null ? await sources.Texts.Get(iconAlt) : null,
         };
-        GridWidths? grid = request.GetSettings<CommonSettings>().Grid;
+        GridWidths? grid = request.IsInCell ? null : request.GetSettings<CommonSettings>().Grid;
         // In a group of its own when it does not fill its place, since nothing else is to be beside it
         return Printed.Presentational(
             GetWidth(grid?.InnerGrid) is { } width

@@ -52,6 +52,7 @@ internal static class ComponentTypes
         new("Datepicker", Asked, typeof(DateSettings)),
         new("Divider", Other),
         new("Dropdown", Asked, typeof(OptionsSettings)),
+        new("Grid", Other, typeof(GridSettings)),
         new("Group", Other, typeof(GroupSettings)),
         new("Heading", Other, typeof(HeadingSettings)),
         new("IFrame", Other),
