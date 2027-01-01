@@ -8,7 +8,7 @@ use typst::{
 };
 
 use crate::{
-    blocks::{COLUMN_GAP, description},
+    blocks::{COLUMN_GAP, block_of_text, description},
     context::Context,
     document::{Answer, Choice, Choices, Field, FileTransfer, LabelPlacement},
     elements::{
@@ -21,7 +21,7 @@ use crate::{
 };
 
 pub fn field(field: &Field, at: Context) -> Content {
-    let look = look::field(field.kind, at.summary);
+    let look = look::field(field.kind, at.summary, at.cell);
     let label = |weight| label(field, weight, at);
     match &field.answer {
         Answer::List { items } if look.has_bullets => {
@@ -73,10 +73,15 @@ fn field_of_text(field: &Field, look: &FieldLook, at: Context) -> Content {
             })
             .with_stroke(line_below(Line::dashed(SUMMARY_LINE)))
     } else {
-        block(content)
+        block_of_text(content, at)
     };
 
-    whole(field).pack()
+    // A table is kept on one page itself
+    if at.cell.is_some() {
+        field.pack()
+    } else {
+        whole(field).pack()
+    }
 }
 
 /// The label above an answer, with its help text.
@@ -91,7 +96,7 @@ fn label(field: &Field, weight: FontWeight, at: Context) -> Content {
     join([label, description])
 }
 
-fn answer_text(answer: &Answer, weight: FontWeight, at: Context) -> Content {
+fn answer_text(answer: &Answer, weight: Option<FontWeight>, at: Context) -> Content {
     let answer = match answer {
         Answer::None { content } => return lines(content, at).emph().colored(SUBTLE_TEXT),
         Answer::Value { content } => lines(content, at),
@@ -114,7 +119,10 @@ fn answer_text(answer: &Answer, weight: FontWeight, at: Context) -> Content {
         _ => unreachable!("it is no text"),
     };
 
-    answer.weighted(weight)
+    match weight {
+        Some(weight) => answer.weighted(weight),
+        None => answer,
+    }
 }
 
 /// Whether the answer takes more than about a line.

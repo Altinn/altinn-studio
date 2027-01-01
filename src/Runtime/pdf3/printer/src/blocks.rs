@@ -1,10 +1,13 @@
-//! What a document consists of besides answers. Typst decides where on the pages it goes.
+//! What a document consists of besides answers and tables. Typst decides where on the pages it goes.
 
 use std::num::NonZeroUsize;
 
 use typst::{
     foundations::{Content, NativeElement, Packed, Recipe, Selector, Smart::Custom, Styles, Transformation},
-    layout::{BlockElem, ColbreakElem, GridCell, GridChild, GridElem, GridItem, Length, Sides, Sizing, TrackSizings},
+    layout::{
+        BlockElem, ColbreakElem, GridCell, GridChild, GridElem, GridItem, HAlignment, Length, Sides, Sizing,
+        TrackSizings,
+    },
     model::{HeadingElem, ParElem},
     syntax::Span,
     text::{FontWeight, TextElem},
@@ -13,10 +16,11 @@ use typst::{
 use crate::{
     answers::field,
     context::Context,
-    document::{Block, BlockKind, Fact, Group, GroupKind, Notice, Rows},
+    document::{self, Block, BlockKind, Fact, Group, GroupKind, Notice, Rows},
     elements::{self, *},
     look::{self, *},
     rich_text::{Flow, RichText, rich_text, text_with_link},
+    tables::table,
     words::{lines, text},
 };
 
@@ -63,7 +67,7 @@ fn blocks_in_columns(line: &[Block], at: Context) -> Content {
         .with_columns(TrackSizings(vec![share(1.0); COLUMNS].into()))
         .with_column_gutter(TrackSizings([points(COLUMN_GAP).into()].into_iter().collect()))
         .pack();
-    if line.iter().all(|block| is_only_room(block) || is_heading(block)) {
+    if line.iter().all(|block| is_only_room(block) || is_heading(block, at)) {
         // Typst keeps a heading with what is below it, but not the grid that it is in
         return block(columns).with_sticky(true).pack();
     }
@@ -98,10 +102,10 @@ fn is_only_room(block: &Block) -> bool {
     block.width.is_some() && matches!(&block.kind, BlockKind::Text { content } if content.is_empty())
 }
 
-fn is_heading(block: &Block) -> bool {
+fn is_heading(block: &Block, at: Context) -> bool {
     match &block.kind {
         BlockKind::Heading { .. } => true,
-        BlockKind::Text { content } => RichText::parse(content).heading_level().is_some(),
+        BlockKind::Text { content } => at.cell.is_none() && RichText::parse(content).heading_level().is_some(),
         _ => false,
     }
 }
@@ -147,10 +151,13 @@ fn block_content(block: &Block, at: Context) -> Content {
         } => facts(items, *has_strong_values, at),
         BlockKind::Group(content) => group(content, at),
         BlockKind::Rows(content) => rows(content, at),
+        BlockKind::Table(content) => table(content, at),
     }
 }
 
 pub struct HeadingLook {
+    /// Without a size, it is that of its level.
+    pub size: Option<f64>,
     pub weight: FontWeight,
     pub above: f64,
     pub below: f64,
@@ -159,6 +166,7 @@ pub struct HeadingLook {
 impl Default for HeadingLook {
     fn default() -> Self {
         Self {
+            size: None,
             weight: MEDIUM,
             above: GAP_BETWEEN,
             below: GAP_BETWEEN,
@@ -172,17 +180,29 @@ pub fn heading(level: usize, body: Content, look: HeadingLook, at: Context) -> C
         return Content::empty();
     }
 
-    let body = body
-        .sized(heading_size(level))
+    let size = look.size.unwrap_or_else(|| heading_size(level));
+    let mut body = body
+        .sized(size)
         .weighted(look.weight)
-        .set(TextElem::tracking, Length::zero())
-        .set(ParElem::leading, parts_of_the_size(HEADING_LEADING));
+        .set(TextElem::tracking, Length::zero());
+    if look.size.is_none() {
+        body = body.set(ParElem::leading, parts_of_the_size(HEADING_LEADING));
+    }
 
     heading_element(level, body, look.above, look.below, at)
 }
 
 /// A heading with no look of its own.
 fn heading_element(level: usize, body: Content, above: f64, below: f64, at: Context) -> Content {
+    if at.is_in_header_row() {
+        // It is repeated on the next pages, and so would its bookmark be
+        return block(body)
+            .with_sticky(true)
+            .with_above(spacing(above))
+            .with_below(spacing(below))
+            .pack();
+    }
+
     let mut styles = Styles::new();
     styles.set(BlockElem::above, spacing(above));
     styles.set(BlockElem::below, spacing(below));
@@ -202,19 +222,19 @@ fn title(source: &str, level: usize, look: HeadingLook, at: Context) -> Content 
     let source = RichText::parse(source);
     let (level, look) = match source.heading_level() {
         Some(level) => {
-            let own_look = HeadingLook { weight: MEDIUM, ..look };
+            let own_look = HeadingLook {
+                size: None,
+                weight: MEDIUM,
+                ..look
+            };
 
             (level, own_look)
         }
         None => (level, look),
     };
+    let size = look.size.unwrap_or_else(|| heading_size(level));
 
-    heading(
-        level,
-        source.show(Flow::Inline, at.in_heading(heading_size(level))),
-        look,
-        at,
-    )
+    heading(level, source.show(Flow::Inline, at.in_heading(size)), look, at)
 }
 
 /// The title and the help text of what is below them.
@@ -258,7 +278,7 @@ fn in_short_lines(source: &RichText, size: f64, at: Context) -> BlockElem {
 
 fn text_block(source: &RichText, at: Context) -> Content {
     match source.heading_level() {
-        Some(level) => {
+        Some(level) if at.cell.is_none() => {
             let body = source.show(Flow::Inline, at.in_heading(heading_size(level)));
 
             heading(level, body, HeadingLook::default(), at)
@@ -268,7 +288,22 @@ fn text_block(source: &RichText, at: Context) -> Content {
 }
 
 fn text_of_its_own(source: &RichText, at: Context) -> Content {
-    in_short_lines(source, SMALL_SIZE, at).pack()
+    if at.cell.is_none() {
+        return in_short_lines(source, SMALL_SIZE, at).pack();
+    }
+
+    // It has the size of the table's text, and a help text is close to it
+    block_of_text(source.show(Flow::Block, at), at)
+        .with_below(spacing(GAP_TIGHT))
+        .pack()
+}
+
+pub fn block_of_text(text: Content, at: Context) -> BlockElem {
+    if at.cell.is_some_and(|cell| cell.is_single_text) {
+        block_in_cell(text)
+    } else {
+        block(text)
+    }
 }
 
 fn attachment(name: &str, is_link: bool, at: Context) -> Content {
@@ -578,6 +613,14 @@ fn part(body: Content) -> BlockElem {
     wide_block(body).with_above(spacing(0.0)).with_below(spacing(0.0))
 }
 
-fn count(value: usize) -> NonZeroUsize {
+pub fn horizontal(alignment: document::Alignment) -> HAlignment {
+    match alignment {
+        document::Alignment::Start => HAlignment::Start,
+        document::Alignment::Center => HAlignment::Center,
+        document::Alignment::End => HAlignment::End,
+    }
+}
+
+pub fn count(value: usize) -> NonZeroUsize {
     NonZeroUsize::new(value).unwrap_or(NonZeroUsize::MIN)
 }

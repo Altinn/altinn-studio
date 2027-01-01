@@ -20,14 +20,30 @@ pub struct Context<'a> {
     pub outline: &'a Outline,
     /// The innermost of the groups that decide how fields look.
     pub summary: GroupKind,
-    /// Whether the place is in a group of the form's.
+    /// Whether the place is in a group of the form's or in a table.
     pub is_in_group: bool,
+    pub cell: Option<Cell>,
     /// How wide a line is, in points. Where Typst divides the line by what is in it, this is the least that it can be.
     pub line_width: f64,
     /// The size of the text, in points.
     pub text_size: f64,
     pub is_in_heading: bool,
     pub link_color: Color,
+}
+
+/// What a table cell is in.
+#[derive(Clone, Copy)]
+pub struct Cell {
+    pub row: RowKind,
+    /// Whether a text or an answer is all there is in the cell.
+    pub is_single_text: bool,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum RowKind {
+    Ordinary,
+    Total,
+    Header,
 }
 
 impl<'a> Context<'a> {
@@ -37,6 +53,7 @@ impl<'a> Context<'a> {
             outline,
             summary: GroupKind::Plain,
             is_in_group: false,
+            cell: None,
             line_width: LINE_WIDTH,
             text_size: TEXT_SIZE,
             is_in_heading: false,
@@ -84,6 +101,11 @@ impl<'a> Context<'a> {
                 ..self
             },
         }
+    }
+
+    /// Whether the place is in a heading of a table, which is repeated on the next pages.
+    pub fn is_in_header_row(self) -> bool {
+        self.cell.is_some_and(|cell| cell.row == RowKind::Header)
     }
 
     /// The text with characters that can be printed.

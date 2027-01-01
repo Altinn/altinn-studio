@@ -78,6 +78,7 @@ pub enum BlockKind {
     },
     Group(Group),
     Rows(Rows),
+    Table(Table),
 }
 
 #[derive(Deserialize)]
@@ -221,4 +222,62 @@ pub struct Rows {
     pub description: Option<String>,
     #[serde(default)]
     pub is_nested: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, serde(deny_unknown_fields))]
+pub struct Table {
+    #[serde(default)]
+    pub kind: TableKind,
+    pub rows: Vec<Row>,
+    pub title: Option<String>,
+    pub description: Option<String>,
+    #[serde(default)]
+    pub widths: Vec<Option<f64>>,
+}
+
+#[derive(Clone, Copy, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TableKind {
+    #[default]
+    Standard,
+    RepeatingGroup,
+    Grid,
+    Subform,
+    Files,
+    Signing,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, serde(deny_unknown_fields))]
+pub struct Row {
+    pub cells: Vec<Cell>,
+    #[serde(default)]
+    pub is_header: bool,
+    #[serde(default)]
+    pub is_total: bool,
+    #[serde(default)]
+    pub is_read_only: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, serde(deny_unknown_fields))]
+pub struct Cell {
+    pub blocks: Vec<Block>,
+    pub description: Option<String>,
+    pub column_span: Option<usize>,
+    #[serde(default)]
+    pub align: Alignment,
+}
+
+#[derive(Clone, Copy, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Alignment {
+    #[default]
+    Start,
+    Center,
+    End,
 }

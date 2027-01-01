@@ -1,5 +1,7 @@
 //! How everything looks, in one place. The values are those that the app itself prints with. Sizes are in points.
 
+use std::sync::Arc;
+
 use typst::{
     foundations::Smart::Custom,
     layout::{Abs, Em, Length},
@@ -7,7 +9,10 @@ use typst::{
     visualize::{self, DashLength, Paint, Stroke},
 };
 
-use crate::document::{FieldKind, GroupKind, LabelPlacement, NoticeKind};
+use crate::{
+    context::{Cell, RowKind},
+    document::{FieldKind, GroupKind, LabelPlacement, NoticeKind, TableKind},
+};
 
 pub const TEXT: Color = Color(0x292c30);
 pub const SUBTLE_TEXT: Color = Color(0x5b5d60);
@@ -90,7 +95,8 @@ pub fn group_inset(kind: GroupKind) -> f64 {
 pub struct FieldLook {
     /// That of a label above or beside the answer. One on the same line looks like the text around it.
     pub label_weight: FontWeight,
-    pub answer_weight: FontWeight,
+    /// None is that of the text around it.
+    pub answer_weight: Option<FontWeight>,
     pub label_placement: Option<LabelPlacement>,
     pub has_line_below: bool,
     /// Whether an answer of several texts is a list, and not only lines.
@@ -102,11 +108,13 @@ fn is_old_summary(summary: GroupKind) -> bool {
     matches!(summary, GroupKind::OldSummary | GroupKind::OldSummaryWithoutLines)
 }
 
-pub fn field(kind: FieldKind, summary: GroupKind) -> FieldLook {
-    let (label_weight, answer_weight) = if is_old_summary(summary) || !matches!(kind, FieldKind::Asked) {
-        (SEMIBOLD, REGULAR)
-    } else {
-        (REGULAR, MEDIUM)
+pub fn field(kind: FieldKind, summary: GroupKind, cell: Option<Cell>) -> FieldLook {
+    let (label_weight, answer_weight) = match cell.map(|cell| cell.row) {
+        None if is_old_summary(summary) || !matches!(kind, FieldKind::Asked) => (SEMIBOLD, Some(REGULAR)),
+        None => (REGULAR, Some(MEDIUM)),
+        Some(RowKind::Total) => (SEMIBOLD, Some(MEDIUM)),
+        // Answers in a heading stand out as much as the rest of it
+        Some(RowKind::Ordinary | RowKind::Header) => (SEMIBOLD, None),
     };
     let label_placement = match (summary, kind) {
         // The label of a table of files is above the table in a compact summary, too
@@ -119,7 +127,7 @@ pub fn field(kind: FieldKind, summary: GroupKind) -> FieldLook {
         label_weight,
         answer_weight,
         label_placement,
-        has_line_below: summary == GroupKind::OldSummary,
+        has_line_below: summary == GroupKind::OldSummary && cell.is_none(),
         has_bullets: !is_old_summary(summary),
     }
 }
@@ -144,7 +152,7 @@ impl Color {
     }
 }
 
-/// A line of some width, which can be dashed.
+/// A line of some width, which can be dashed or dotted.
 #[derive(Clone, Copy)]
 pub struct Line {
     pub width: f64,
@@ -156,6 +164,7 @@ pub struct Line {
 pub enum Dash {
     None,
     Dashed,
+    Dotted,
 }
 
 impl Line {
@@ -175,14 +184,20 @@ impl Line {
         let dash = match self.dash {
             Dash::None => None,
             Dash::Dashed => Some(vec![DashLength::Length(points(2.2)), DashLength::Length(points(1.6))]),
+            Dash::Dotted => Some(vec![DashLength::LineWidth, DashLength::Length(points(2.0))]),
         };
 
+        // Typst mixes the line under the last row on a page with the one that ends the table, unless all of it is set
         Stroke {
             paint: Custom(self.color.paint()),
             thickness: Custom(points(self.width)),
             dash: Custom(dash.map(Into::into)),
             ..Stroke::default()
         }
+    }
+
+    pub fn shared_stroke(self) -> Arc<Stroke> {
+        Arc::new(self.stroke())
     }
 }
 
@@ -288,6 +303,132 @@ pub fn notice(kind: NoticeKind, is_in_group: bool) -> NoticeLook {
             title_size: heading_size(2),
             icon_size: if is_in_group { 14.7 } else { 22.0 },
             is_alert: false,
+        },
+    }
+}
+
+pub struct TableLook {
+    pub title_size: f64,
+    pub title_weight: FontWeight,
+    pub title_color: Color,
+    pub text_color: Color,
+    pub inset_x: f64,
+    pub header: RowLook,
+    pub row: RowLook,
+}
+
+#[derive(Clone, Copy)]
+pub struct RowLook {
+    pub size: f64,
+    pub weight: FontWeight,
+    pub line: Option<Line>,
+    pub fill: Option<Color>,
+    pub inset_y: f64,
+    /// Whether a cell that is lower than the others has its content in the middle, and not at the top.
+    pub is_centered: bool,
+}
+
+/// The app means to make its tables alike (TODO 1779 in BaseTable.module.css), which would leave only the standard one.
+pub fn table(kind: TableKind) -> TableLook {
+    let header = RowLook {
+        size: TEXT_SIZE,
+        weight: SEMIBOLD,
+        line: Some(Line::solid(1.5, TABLE_LINE)),
+        fill: None,
+        inset_y: 7.5,
+        is_centered: true,
+    };
+    let row = RowLook {
+        weight: REGULAR,
+        line: Some(Line::solid(0.75, TABLE_LINE)),
+        ..header
+    };
+    let standard = TableLook {
+        title_size: 10.4,
+        title_weight: SEMIBOLD,
+        title_color: TABLE_TEXT,
+        text_color: TABLE_TEXT,
+        inset_x: 5.0,
+        header,
+        row,
+    };
+    let subform_line = Some(Line::solid(0.75, Color(0xdde3e5)));
+
+    match kind {
+        TableKind::Standard => standard,
+        TableKind::RepeatingGroup => TableLook {
+            header: RowLook {
+                line: row.line,
+                ..header
+            },
+            row: RowLook {
+                is_centered: false,
+                ..row
+            },
+            ..standard
+        },
+        TableKind::Grid => TableLook {
+            title_size: heading_size(4),
+            title_weight: MEDIUM,
+            header: RowLook {
+                weight: MEDIUM,
+                line: Some(Line::solid(1.5, TEXT)),
+                ..header
+            },
+            row: RowLook {
+                line: Some(Line::dashed(STRONG_LINE)),
+                ..row
+            },
+            ..standard
+        },
+        TableKind::Subform => TableLook {
+            header: RowLook {
+                line: subform_line,
+                fill: Some(Color(0xf5f5f5)),
+                inset_y: 14.0,
+                ..header
+            },
+            row: RowLook {
+                line: subform_line,
+                inset_y: 12.5,
+                ..row
+            },
+            ..standard
+        },
+        TableKind::Files => TableLook {
+            title_size: TEXT_SIZE,
+            title_color: TEXT,
+            text_color: TEXT,
+            inset_x: 4.0,
+            header: RowLook {
+                size: 6.5,
+                weight: BOLD,
+                line: None,
+                inset_y: 3.0,
+                ..header
+            },
+            row: RowLook {
+                size: SMALL_SIZE,
+                line: Some(Line {
+                    width: 0.75,
+                    color: STRONG_LINE,
+                    dash: Dash::Dotted,
+                }),
+                inset_y: 6.0,
+                ..row
+            },
+            ..standard
+        },
+        TableKind::Signing => TableLook {
+            title_size: heading_size(3),
+            title_weight: MEDIUM,
+            title_color: TEXT,
+            header: RowLook {
+                weight: REGULAR,
+                line: Some(Line::solid(1.5, Color(0x004f96))),
+                ..header
+            },
+            ..standard
         },
     }
 }

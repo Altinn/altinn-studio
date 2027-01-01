@@ -14,7 +14,7 @@ use typst::{
 use typst_layout::PagedDocument;
 
 use super::*;
-use crate::pdf::lay_out;
+use crate::{look::GAP_WITHIN, pdf::lay_out};
 
 /// The fonts that Typst itself comes with, and the first of them once more in the medium weight that they lack.
 pub fn fonts() -> Fonts {
@@ -290,6 +290,14 @@ fn text(content: &str) -> Value {
     json!({ "type": "text", "content": content })
 }
 
+fn cell(blocks: Value) -> Value {
+    json!({ "blocks": blocks })
+}
+
+fn row(is_header: bool, cells: Value) -> Value {
+    json!({ "isHeader": is_header, "cells": cells })
+}
+
 /// A field with only an answer.
 fn answered(answer: Value) -> Value {
     json!({ "type": "field", "answer": answer })
@@ -310,6 +318,28 @@ fn choices(items: Value, is_single: bool, is_row: bool) -> Value {
 
 fn notice(kind: &str) -> Value {
     json!({ "type": "notice", "kind": kind, "severity": "info", "content": "Obs" })
+}
+
+fn table(kind: &str, title: &str) -> Value {
+    let rows = json!([row(true, json!([cell(json!([text("Celle")]))]))]);
+
+    json!({
+        "type": "table", "kind": kind, "title": title, "description": "Beskrivelse", "rows": rows,
+    })
+}
+
+fn table_with_one_cell(is_header: bool, blocks: Value) -> Value {
+    let rows = json!([row(is_header, json!([cell(blocks)]))]);
+
+    json!({ "type": "table", "kind": "standard", "rows": rows })
+}
+
+fn table_of(kind: &str, rows: Vec<Value>) -> Value {
+    json!({ "type": "table", "kind": kind, "rows": rows })
+}
+
+fn one_cell_row(content: &str) -> Value {
+    row(false, json!([cell(json!([text(content)]))]))
 }
 
 fn group(frame: &str, title: &str, blocks: Value) -> Value {
@@ -476,6 +506,18 @@ fn an_accent_that_only_a_later_font_has_does_not_stop_the_pdf() {
 }
 
 #[test]
+fn a_description_is_closer_to_its_title_than_to_the_content() {
+    for kind in ["standard", "grid", "subform", "files"] {
+        let items = printed(json!([table(kind, "Tittel")]));
+
+        assert!(
+            space_between(&items, "Tittel", "Beskrivelse") < space_between(&items, "Beskrivelse", "Celle"),
+            "{kind}: {items:?}"
+        );
+    }
+}
+
+#[test]
 fn a_title_in_any_frame_is_above_the_content() {
     let frames = [
         "plain",
@@ -611,6 +653,13 @@ fn a_field_looks_like_the_summary_that_it_is_in() {
 }
 
 #[test]
+fn an_answer_in_a_table_in_the_older_summary_has_no_line_of_its_own() {
+    let table = table_of("standard", vec![row(false, json!([cell(json!([field("Svar")]))]))]);
+
+    assert!(dashed_lines(&compiled(json!([group("oldSummary", "", json!([table]))])).pages()[0].frame).is_empty());
+}
+
+#[test]
 fn only_the_last_answer_of_a_grid_in_the_older_summary_has_no_line_below_it() {
     let lines = |kind: &str| {
         let answers = group("gridAnswers", "", json!([field("En"), field("To"), field("Tre")]));
@@ -669,6 +718,200 @@ fn a_file_of_any_kind_has_an_icon_and_its_name() {
 }
 
 #[test]
+fn a_link_in_a_heading_that_is_repeated_on_the_next_page_does_not_stop_the_pdf() {
+    let mut rows = vec![row(
+        true,
+        json!([cell(json!([text("[Veiledning](https://altinn.no)")]))]),
+    )];
+    rows.extend((0..100).map(|_| row(false, json!([cell(json!([text("[Lenke](https://altinn.no)")]))]))));
+
+    assert_is_pdf(print_blocks(json!([
+        json!({ "type": "table", "kind": "standard", "rows": rows })
+    ])));
+}
+
+#[test]
+fn a_link_in_a_table_works_unless_it_is_in_a_heading() {
+    let links_in = |is_header: bool| {
+        let table = table_with_one_cell(is_header, json!([text("[Lenke](https://altinn.no)")]));
+
+        count_links(json!([table]))
+    };
+
+    assert_eq!((links_in(true), links_in(false)), (0, 1));
+    let inner = table_with_one_cell(false, json!([text("[Lenke](https://altinn.no)")]));
+    assert_eq!(count_links(json!([table_with_one_cell(true, json!([inner]))])), 0);
+}
+
+#[test]
+fn text_in_a_group_in_a_table_has_the_size_of_the_other_text_in_the_table() {
+    let group = json!({ "type": "group", "kind": "plain", "titleLevel": 4, "blocks": [text("Gruppe")] });
+    let items = printed(json!([
+        table_with_one_cell(false, json!([text("Celle"), group])),
+        text("Utenfor")
+    ]));
+
+    assert_eq!(find(&items, "Gruppe").size, find(&items, "Celle").size);
+    assert_ne!(find(&items, "Gruppe").size, find(&items, "Utenfor").size);
+}
+
+#[test]
+fn a_table_heading_is_repeated_on_the_next_pages_only_when_it_is_first() {
+    let times_printed = |rows_above: usize| {
+        let mut rows = vec![one_cell_row("Rad"); 100];
+        rows.insert(rows_above, row(true, json!([cell(json!([text("Overskrift")]))])));
+        let pages = printed_pages(json!([table_of("standard", rows)]));
+
+        pages
+            .iter()
+            .flatten()
+            .filter(|item| item.content == "Overskrift")
+            .count()
+    };
+
+    assert!(times_printed(0) > 1);
+    assert_eq!(times_printed(10), 1);
+}
+
+#[test]
+fn a_row_of_totals_at_the_top_of_a_table_is_not_repeated_with_the_heading_above_it() {
+    let mut rows = vec![one_cell_row("Rad"); 100];
+    rows.insert(0, row(true, json!([cell(json!([field("Sum")]))])));
+    rows.insert(0, row(true, json!([cell(json!([text("Under")]))])));
+    rows.insert(0, row(true, json!([cell(json!([text("Over")]))])));
+    let pages = printed_pages(json!([table_of("grid", rows)]));
+
+    let is_repeated = |content: &str| pages[1].iter().any(|item| item.content == content);
+    assert_eq!(["Over", "Under", "Sum"].map(is_repeated), [true, true, false]);
+}
+
+#[test]
+fn a_row_of_totals_has_a_heading_of_its_own_and_is_none_of_the_rows_below_it() {
+    let text_cell = |content: &str| cell(json!([text(content)]));
+    let row_of =
+        |is_header: bool, name: &str, sum: &str| row(is_header, json!([text_cell(name), cell(json!([field(sum)]))]));
+    let table = table_of(
+        "grid",
+        vec![
+            row(true, json!([text_cell("Post"), text_cell("Beløp")])),
+            row_of(false, "Lån", "10"),
+            row_of(true, "Sum", "20"),
+            row_of(false, "Gebyr", "30"),
+        ],
+    );
+    let pdf = String::from_utf8_lossy(&print_blocks(json!([table])).unwrap()).into_owned();
+    let part = |line: &str, start: &str, end: char| {
+        let (_, rest) = line.split_once(start)?;
+
+        rest.split_once(end).map(|(part, _)| part.to_owned())
+    };
+    let cells = pdf.lines().filter_map(|line| {
+        let scope = part(line, "/Scope/", '/').unwrap_or("Data".into());
+
+        Some((scope, part(line, "/Headers[", ']')?))
+    });
+
+    // The headings of each cell, by their columns and rows
+    assert_eq!(
+        cells.collect::<Vec<_>>(),
+        [
+            ("Column", ""),
+            ("Column", ""),
+            ("Data", "(U1x0y0)"),
+            ("Data", "(U1x1y0)"),
+            ("Row", "(U1x0y0)"),
+            ("Data", "(U1x1y0)(U1x0y2)"),
+            ("Data", "(U1x0y0)"),
+            ("Data", "(U1x1y0)"),
+        ]
+        .map(|(scope, headings)| (scope.to_owned(), headings.to_owned()))
+    );
+}
+
+#[test]
+fn a_table_that_fits_on_one_page_is_not_split_and_takes_its_heading_along() {
+    // About 35 rows fit on a page
+    for (rows_above, rows, expected) in [
+        (10, 15, [1, 1, 1]),
+        (20, 15, [2, 2, 2]),
+        (20, 40, [1, 1, 2]),
+        // A heading would be alone on the page if the table left
+        (0, 34, [1, 1, 2]),
+    ] {
+        let pages = printed_pages(json!([
+            table_of("standard", vec![one_cell_row("Over"); rows_above]),
+            json!({ "type": "heading", "level": 2, "content": "Overskrift" }),
+            table_of(
+                "standard",
+                [vec![one_cell_row("Rad"); rows - 1], vec![one_cell_row("Siste")]].concat()
+            ),
+        ]));
+        let page_of = |content: &str| {
+            let is_on = |page: &Vec<Printed>| page.iter().any(|item| item.content == content);
+
+            pages.iter().position(is_on).unwrap() + 1
+        };
+
+        assert_eq!(
+            ["Overskrift", "Rad", "Siste"].map(page_of),
+            expected,
+            "{rows_above} + {rows}"
+        );
+    }
+}
+
+#[test]
+fn a_line_is_not_mixed_with_the_one_that_ends_the_table_where_a_page_ends() {
+    let mut rows = vec![one_cell_row("Rad"); 100];
+    rows.push(row(true, json!([cell(json!([text("Sum")]))])));
+    let document = compiled(json!([table_of("grid", rows)]));
+
+    let dashed: Vec<f64> = document
+        .pages()
+        .iter()
+        .flat_map(|page| dashed_lines(&page.frame))
+        .collect();
+    assert!(dashed.len() > 90);
+    assert!(dashed.iter().all(|width| *width == dashed[0]), "{dashed:?}");
+}
+
+#[test]
+fn answers_stand_out_in_a_row_of_totals_and_look_like_the_heading_in_a_heading() {
+    let answer = |row: Value| {
+        let items = printed(json!([json!({ "type": "table", "kind": "standard", "rows": [row] })]));
+
+        (find(&items, "Svar").weight, find(&items, "Celle").weight)
+    };
+    let cells = json!([cell(json!([text("Celle")])), cell(json!([field("Svar")]))]);
+    let mut totals = row(false, cells.clone());
+    totals["isTotal"] = true.into();
+
+    let (ordinary, text) = answer(row(false, cells.clone()));
+    assert_eq!(ordinary, text);
+    let (in_totals, text) = answer(totals);
+    assert!(in_totals > text);
+    let (in_heading, text) = answer(row(true, cells));
+    assert_eq!(in_heading, text);
+    assert!(in_heading > ordinary);
+}
+
+#[test]
+fn a_cell_beside_a_taller_one_is_in_the_middle_except_in_the_rows_of_a_repeating_group() {
+    let is_at_the_top = |kind: &str, is_header: bool| {
+        let cells = json!([cell(json!([text("Over<br>Under")])), cell(json!([text("Celle")]))]);
+        let items = printed(json!([
+            json!({ "type": "table", "kind": kind, "rows": [row(is_header, cells)] })
+        ]));
+
+        find(&items, "Celle").top == find(&items, "Over").top
+    };
+
+    assert!(!is_at_the_top("grid", false));
+    assert!(!is_at_the_top("repeatingGroup", true));
+    assert!(is_at_the_top("repeatingGroup", false));
+}
+
+#[test]
 fn the_text_of_an_alert_has_a_color_of_its_own_and_that_of_a_panel_does_not() {
     let color = |notice: Value| {
         let items = printed(json!([notice, text("Tekst")]));
@@ -683,6 +926,31 @@ fn the_text_of_an_alert_has_a_color_of_its_own_and_that_of_a_panel_does_not() {
 }
 
 #[test]
+fn a_panel_has_a_smaller_icon_in_a_group_a_column_and_a_table() {
+    let icon_size = |block: Value| {
+        let items = printed(json!([block]));
+        let icon = find(&items, "image");
+
+        icon.bottom - icon.top
+    };
+    let panel_in = |kind: &str| icon_size(group(kind, "", json!([notice("panel")])));
+
+    let ordinary = icon_size(notice("panel"));
+    for kind in ["page", "openPage", "compactSummary", "oldSummary"] {
+        assert_eq!(panel_in(kind), ordinary, "{kind}");
+    }
+    for kind in ["plain", "outlined", "box", "accordion"] {
+        assert!(panel_in(kind) < ordinary, "{kind}");
+    }
+    for width in [6, 12] {
+        assert!(icon_size(in_column(width, notice("panel"))) < ordinary, "{width}");
+    }
+    assert!(icon_size(table_with_one_cell(false, json!([notice("panel")]))) < ordinary);
+    let page = group("openPage", "", json!([notice("panel")]));
+    assert_eq!(icon_size(group("indented", "", json!([page]))), ordinary);
+}
+
+#[test]
 fn a_title_that_is_a_heading_in_markdown_has_no_spaces_around_it() {
     // Browsers read the wrong end tag as another heading, with nothing in it
     let group = group("plain", "<h3>Tittel<h3/>", json!([text("Innhold")]));
@@ -690,6 +958,20 @@ fn a_title_that_is_a_heading_in_markdown_has_no_spaces_around_it() {
     let pdf = print_blocks(json!([group])).unwrap();
     // Where a reader sees them is in the bookmark
     assert!(String::from_utf8_lossy(&pdf).contains("/Title(Tittel)"));
+}
+
+#[test]
+fn a_title_that_is_a_heading_in_markdown_looks_like_one_of_its_own_level() {
+    for kind in ["standard", "grid", "subform"] {
+        // Browsers read a wrong end tag as the start of another heading, with nothing in it
+        for title in ["### Tittel", "<h3>Tittel<h3/>"] {
+            let heading = json!({ "type": "heading", "level": 3, "content": "Overskrift" });
+            let items = printed(json!([table(kind, title), heading]));
+            let (title, heading) = (find(&items, "Tittel"), find(&items, "Overskrift"));
+
+            assert_eq!((title.size, title.weight), (heading.size, heading.weight), "{kind}");
+        }
+    }
 }
 
 #[test]
@@ -868,6 +1150,22 @@ fn texts_beside_or_below_each_other_are_paragraphs_of_their_own() {
     ] {
         assert_eq!(structure(json!([block])), expected);
     }
+}
+
+#[test]
+fn a_text_alone_in_a_cell_is_in_the_cell_and_others_are_paragraphs() {
+    let in_cell = |blocks: Value| structure(json!([table_with_one_cell(false, blocks)]));
+    let mut answer = field("42");
+    answer["label"] = "Alder".into();
+
+    assert_eq!(in_cell(json!([text("Du **må** svare")])), ["Cell Du må svare"]);
+    assert_eq!(in_cell(json!([field("Ja")])), ["Cell Ja"]);
+    assert_eq!(in_cell(json!([text("Navn"), field("Kari")])), ["P Navn", "P Kari"]);
+    assert_eq!(in_cell(json!([answer])), ["P Alder", "P 42"]);
+    let mut heading = cell(json!([text("Tittel")]));
+    heading["description"] = "Hjelp".into();
+    let table = table_of("standard", vec![row(true, json!([heading]))]);
+    assert_eq!(structure(json!([table])), ["P Tittel", "P Hjelp"]);
 }
 
 #[test]
@@ -1318,6 +1616,49 @@ fn a_list_in_the_title_of_a_panel_has_its_numbers_and_the_text_between_its_items
 }
 
 #[test]
+fn nothing_is_a_heading_in_the_heading_rows_of_a_table() {
+    let heading = json!({ "type": "heading", "level": 2, "content": "Viktig" });
+
+    for block in [
+        panel("Viktig", "Obs"),
+        panel("### Viktig", "Obs"),
+        heading,
+        text("### Viktig"),
+        text("<h3>Viktig</h3>Obs"),
+    ] {
+        let in_row = |is_header: bool| {
+            let table = table_with_one_cell(is_header, json!([block]));
+
+            structure(json!([table, text("### Etter")]))
+        };
+        let (in_heading, in_cell) = (in_row(true), in_row(false));
+
+        assert_eq!((&*in_heading[0], &*in_cell[0]), ("P Viktig", "H2 Viktig"), "{block}");
+        assert_eq!(in_heading.last().unwrap(), "H2 Etter", "{block}");
+    }
+}
+
+#[test]
+fn a_heading_in_the_heading_row_of_a_table_keeps_its_look() {
+    for heading in [panel("Viktig", "Obs"), text("<h3>Viktig</h3>Obs")] {
+        let look = |is_header: bool| {
+            let items = printed(json!([table_with_one_cell(is_header, json!([heading]))]));
+            let title = find(&items, "Viktig");
+
+            (
+                (title.size, title.weight, title.right - title.left),
+                space_between(&items, "Viktig", "Obs"),
+            )
+        };
+        let ((in_heading, space_in_heading), (in_cell, space_in_cell)) = (look(true), look(false));
+
+        assert_eq!(in_heading, in_cell);
+        // The text below is bolder in a heading row, and its letters a little higher
+        assert!((space_in_heading - space_in_cell).abs() < 0.2);
+    }
+}
+
+#[test]
 fn headings_below_the_sixth_level_are_at_the_sixth() {
     let headings = (2..10).map(|level| json!({ "type": "heading", "level": level, "content": "Tittel" }));
     let levels = structure(headings.collect());
@@ -1430,6 +1771,36 @@ fn answers_and_boxes_that_fit_on_one_page_are_not_split() {
 
     let pages = printed_pages(json!([text_of_height(0.8), answer(100)]));
     assert_eq!(pages_with(&pages, "Rad")[0], 1);
+}
+
+#[test]
+fn what_is_longer_than_a_page_is_split_also_in_a_column() {
+    let answers = |count: usize| vec![field("Rad"); count];
+    let rows = vec![row(false, json!([cell(json!([field("Rad")]))])); 40];
+    for (mut block, count) in [
+        (field(&vec!["Rad"; 75].join("\n")), 75),
+        (table_of("standard", rows), 40),
+        (group("page", "Side", answers(40).into()), 40),
+    ] {
+        block["width"] = 6.into();
+        let pages = printed_pages(json!([text_of_height(0.4), block]));
+
+        assert_eq!(pages.len(), 2, "{block}");
+        assert_eq!(
+            pages.iter().flatten().filter(|item| item.content == "Rad").count(),
+            count,
+            "{block}"
+        );
+        for items in pages {
+            let lines: Vec<_> = items.iter().filter(|item| item.content == "Rad").collect();
+
+            assert!(
+                lines.is_sorted_by(|above, below| below.top - above.top > 8.0),
+                "{lines:?}"
+            );
+            assert!(lines.iter().all(|line| line.bottom < 842.0 - 54.0), "{lines:?}");
+        }
+    }
 }
 
 #[test]
@@ -1609,6 +1980,60 @@ fn a_cell_of_a_table_in_a_text_spans_the_columns_that_it_says() {
 }
 
 #[test]
+fn a_long_word_stays_in_its_column() {
+    let word = "Organisasjonsnummer";
+    let in_row = |is_header: bool| {
+        let cells: Vec<_> = (0..10).map(|_| cell(json!([text(word)]))).collect();
+
+        table_of("standard", vec![row(is_header, cells.into())])
+    };
+
+    for (block, edge) in [
+        (in_row(true), column_edge(12)),
+        (in_row(false), column_edge(12)),
+        (in_column(1, field(word)), column_edge(1)),
+        (in_column(2, field("kari_nordmann@kommunen.no")), column_edge(2)),
+    ] {
+        assert!(right_edge(json!([block])) < edge, "{block}");
+    }
+    // There is a space to break the line at instead
+    let mut wide = field("Fire ord og organisasjonsnummer");
+    wide["width"] = 3.into();
+    let items = printed(json!([wide]));
+    assert!(
+        items.iter().any(|item| item.content.ends_with("organisasjonsnummer")),
+        "{items:?}"
+    );
+}
+
+#[test]
+fn a_long_word_of_any_length_stays_in_its_column() {
+    // Few words are wider for their length
+    let words: Vec<_> = (5..60)
+        .map(|length| "KOMMUNE".repeat(9)[..length].to_string())
+        .collect();
+    let beside = |word: &str| {
+        let mut field = field(word);
+        field["label"] = word.into();
+        field["labelPlacement"] = "beside".into();
+        field
+    };
+    let heading = |word: &str| json!({ "type": "heading", "level": 1, "content": word });
+    let in_table = |word: &str| table_of("standard", vec![one_cell_row(word)]);
+    let blocks: [&dyn Fn(&str) -> Value; 4] = [&field, &heading, &beside, &in_table];
+
+    for width in [3, 5] {
+        for block in blocks {
+            let blocks = words.iter().map(|word| in_column(width, block(word)));
+
+            // They would otherwise be beside each other
+            let blocks: Vec<_> = blocks.flat_map(|block| [block, in_column(12, text(""))]).collect();
+            assert!(right_edge(blocks.into()) < column_edge(width), "{width}");
+        }
+    }
+}
+
+#[test]
 fn a_word_of_any_length_stays_in_its_place() {
     let in_frame = |frame: &str, word: &str| group(frame, word, json!([field(word)]));
     let with_text = |mut block: Value, word: &str| {
@@ -1684,6 +2109,131 @@ fn a_word_of_any_length_stays_in_its_place() {
     assert!(right_edge(words().map(|word| text(&word)).collect()) < 54.0 + 44.0 * 7.4 + 0.1);
 }
 
+/// What there is on the page when a block is in a table cell with so many points for its content, and an answer is beside it.
+fn printed_in_cell(block: &Value, width: f64) -> Vec<Printed> {
+    const INSET: f64 = 5.0;
+
+    let part = (width + 2.0 * INSET) / 487.276;
+    let cells = json!([cell(json!([block])), cell(json!([field("Nabo")]))]);
+    let mut table = table_of("standard", vec![row(false, cells)]);
+    table["widths"] = json!([part, 1.0 - part]);
+    let mut items = printed(json!([table]));
+    let neighbor = items.pop().unwrap();
+
+    assert_eq!(neighbor.content, "Nabo");
+    for item in &items {
+        assert!(
+            item.right < neighbor.left - 2.0 * INSET + 0.1,
+            "{width}: {item:?} in {block}"
+        );
+    }
+    items
+}
+
+#[test]
+fn a_word_is_divided_exactly_when_its_line_is_too_narrow_in_every_kind_of_block() {
+    /// More than any block takes of the line beside its text.
+    const MOST_AROUND: f64 = 100.0;
+    const PRECISION: f64 = 0.25;
+
+    let group_of = |frame: &str, title: &str, answer: &str| group(frame, title, json!([field(answer)]));
+    let notice_with = |kind: &str, name: &str, content: &str| {
+        let mut notice = notice(kind);
+        notice["content"] = "Obs".into();
+        notice[name] = content.into();
+        notice
+    };
+    let mut without_icon = notice("alert");
+    without_icon["hasNoIcon"] = true.into();
+    let file = |name: &str| json!({ "type": "attachment", "name": name });
+    let choice = json!({ "isChosen": true });
+    let places: [(&str, Show); 26] = [
+        ("answer", &|word| field(word)),
+        ("text", &|word| text(word)),
+        (
+            "heading",
+            &|word| json!({ "type": "heading", "level": 1, "content": word }),
+        ),
+        (
+            "Markdown heading",
+            &|word| json!({ "type": "heading", "level": 3, "content": format!("# {word}") }),
+        ),
+        ("heading in a text", &|word| text(&format!("# {word}\n\nTekst"))),
+        ("terms", &|word| text(&format!("<dl><dd>{word}</dd></dl>"))),
+        ("quotation", &|word| text(&format!("<blockquote>{word}</blockquote>"))),
+        ("two quotations", &|word| {
+            text(&format!("<blockquote><blockquote>{word}</blockquote></blockquote>"))
+        }),
+        ("Panel", &|word| notice_with("panel", "content", word)),
+        ("title of a Panel", &|word| notice_with("panel", "title", word)),
+        ("title in paragraphs", &|word| {
+            notice_with("panel", "title", &format!("Viktig\n\n{word}"))
+        }),
+        ("Alert", &|word| notice_with("alert", "content", word)),
+        ("title of an Alert", &|word| notice_with("alert", "title", word)),
+        ("Alert without an icon", &|word| {
+            let mut notice = without_icon.clone();
+            notice["content"] = word.into();
+            notice
+        }),
+        ("outlined", &|word| group_of("outlined", "", word)),
+        ("title of outlined", &|word| group_of("outlined", word, "Svar")),
+        ("panel of a group", &|word| group_of("panel", "", word)),
+        ("indented", &|word| group_of("indented", "", word)),
+        ("title of indented", &|word| group_of("indented", word, "Svar")),
+        ("box", &|word| group_of("box", "", word)),
+        ("title of dense", &|word| group_of("box", word, "Svar")),
+        ("accordion", &|word| group_of("accordion", "", word)),
+        ("page of a form", &|word| group_of("page", "", word)),
+        ("frame in a frame", &|word| {
+            group("panel", "", json!([group_of("outlined", "", word)]))
+        }),
+        ("choice", &|word| {
+            let mut choice = choice.clone();
+            choice["content"] = word.into();
+            choices(json!([choice]), true, false)
+        }),
+        ("file", &|word| file(word)),
+    ];
+
+    let characters = &fonts().characters;
+    for (name, place) in places {
+        let find_whole = |word: &str, width: f64| {
+            let items = printed_in_cell(&place(word), width);
+
+            items.into_iter().find(|item| item.content == word)
+        };
+
+        // An address is always measured by Typst
+        let address = "www.WWWWWWWWWWWW";
+        let whole = find_whole(address, 380.0).unwrap();
+        let needed = whole.right - whole.left;
+        let (mut too_narrow, mut enough) = (needed - 1.0, needed + MOST_AROUND);
+        while enough - too_narrow > PRECISION {
+            let middle = (too_narrow + enough) / 2.0;
+            if find_whole(address, middle).is_some() {
+                enough = middle;
+            } else {
+                too_narrow = middle;
+            }
+        }
+        let around = enough - needed;
+
+        // The text is only in one piece when the estimate says that the word fits
+        let word = "WWWWWWWWWWWW";
+        let sentence = format!("a {word}");
+        let estimated = characters.width(word) * whole.size * 1.04 + around;
+        assert!(
+            find_whole(&sentence, estimated + 2.0 * PRECISION).is_some(),
+            "{name}: the line is wider"
+        );
+        assert!(
+            find_whole(&sentence, estimated - 2.0 * PRECISION).is_none(),
+            "{name}: the line is narrower"
+        );
+    }
+}
+
 #[test]
 fn words_that_are_read_from_right_to_left_are_in_that_order_when_one_is_bold() {
     for source in ["שלום **עולם**", "**مرحبا** بالعالم"] {
@@ -1723,6 +2273,22 @@ fn a_long_file_name_does_not_reach_the_status_beside_it() {
             "{items:?}"
         );
     }
+}
+
+#[test]
+fn a_word_in_the_smaller_text_of_a_table_of_files_is_not_divided_when_it_fits() {
+    const INSET: f64 = 4.0;
+
+    let word = "WWWWWWWWWWWW";
+    let needed = fonts().characters.width(word) * 7.4 * 1.04;
+    let part = (needed + 1.0 + 2.0 * INSET) / 487.276;
+    let sentence = format!("a {word}");
+    let cells = json!([cell(json!([field(&sentence)])), cell(json!([]))]);
+    let mut table = table_of("files", vec![row(false, cells)]);
+    table["widths"] = json!([part, 1.0 - part]);
+    let items = printed(json!([table]));
+
+    assert!(items.iter().any(|item| item.content == sentence), "{items:?}");
 }
 
 #[test]
@@ -1832,6 +2398,18 @@ fn a_part_that_is_too_wide_for_a_line_starts_beside_the_one_before() {
 }
 
 #[test]
+fn a_word_in_a_column_that_has_no_room_has_a_character_on_each_line() {
+    let cells: Vec<_> = (0..50).map(|_| cell(json!([field("888888")]))).collect();
+    let items = printed(json!([table_of("standard", vec![row(false, cells.into())])]));
+
+    assert_eq!(
+        items.iter().filter(|item| item.content == "8").count(),
+        50 * 6,
+        "{items:?}"
+    );
+}
+
+#[test]
 fn words_that_are_read_from_right_to_left_are_in_that_order() {
     let places = |width: usize, phrase: &str| {
         let items = printed(json!([in_column(width, field(phrase))]));
@@ -1869,6 +2447,65 @@ fn what_is_beside_words_that_are_read_from_right_to_left_stays_in_its_column() {
         assert!(right_edge(blocks) < column_edge(width), "{items:?}");
         assert_eq!(printed, digits, "{items:?}");
     }
+}
+
+#[test]
+fn a_short_word_in_a_table_stays_in_its_cell_also_in_a_heading_a_list_or_a_quotation() {
+    let heading = |source: &str| json!({ "type": "heading", "level": 1, "content": source });
+    let blocks = [
+        heading("WWWW"),
+        heading("# WWWW"),
+        text("# WWWW"),
+        list(&["WWWW"]),
+        text("- WWWW"),
+        text("88. WWWW"),
+        text("<blockquote>WWWW</blockquote>"),
+        text("<dl><dd>WWWW</dd></dl>"),
+        json!({ "type": "attachment", "name": "WWWW" }),
+        choices(json!([{ "content": "WWWW" }]), true, false),
+        json!({ "type": "notice", "kind": "alert", "severity": "info", "content": "WWW" }),
+        group("outlined", "", json!([field("WWWW")])),
+    ];
+    for block in blocks {
+        let cells: Vec<_> = (0..10).map(|_| cell(json!([block]))).collect();
+        let edge = right_edge(json!([table_of("standard", vec![row(false, cells.into())])]));
+
+        assert!(edge < column_edge(12) - 5.0, "{block}: {edge}");
+    }
+}
+
+#[test]
+fn a_date_is_only_divided_when_there_is_no_other_place() {
+    // The widths of the columns are those of a table with as many
+    for (value, columns, date) in [
+        ("Undertegnet 18.09.2026 av organisasjonssjefen", 6, "18.09.2026"),
+        ("Undertegnet\u{a0}18.09.2026\u{a0}av\u{a0}sjefen", 6, "18.09.2026"),
+        (
+            "Beløpet\u{a0}er\u{a0}1\u{a0}234\u{a0}567,50\u{a0}kr",
+            6,
+            "1\u{a0}234\u{a0}567,50",
+        ),
+        ("altinn.no/saksbehandling/2026-09-18/oversikt", 6, "2026-09-18"),
+        ("Fra 18.09.2026", 9, "18.09.2026"),
+        ("1234-5678-9012-3456-7890", 9, "9012-3456"),
+        ("Kr 1\u{a0}234\u{a0}567,50", 9, "1\u{a0}234\u{a0}567,50"),
+        ("3\u{a0}005\u{a0}102\u{a0}323,54", 11, "323,54"),
+        ("3\u{a0}005\u{a0}102\u{a0}323,5406", 8, "323,5406"),
+    ] {
+        let cells: Vec<_> = (0..columns).map(|_| cell(json!([field(value)]))).collect();
+        let items = printed(json!([table_of("standard", vec![row(false, cells.into())])]));
+
+        assert!(items.iter().any(|item| item.content.contains(date)), "{items:?}");
+    }
+}
+
+#[test]
+fn a_row_that_cannot_be_changed_is_gray() {
+    let mut read_only = one_cell_row("Celle");
+    read_only["isReadOnly"] = true.into();
+
+    assert!(fills(json!([table_of("grid", vec![one_cell_row("Celle")])])).is_empty());
+    assert_eq!(fills(json!([table_of("grid", vec![read_only])])).len(), 1);
 }
 
 #[test]
@@ -1926,6 +2563,17 @@ fn a_help_text_is_below_a_short_answer_and_above_a_long_one() {
 
     assert!(is_above_help("Svar"));
     assert!(!is_above_help(&"Svar ".repeat(30)));
+}
+
+#[test]
+fn a_help_text_in_a_heading_is_smaller_than_the_heading() {
+    let mut cell = cell(json!([text("Tittel")]));
+    cell["description"] = "Hjelp".into();
+    let items = printed(json!([table_of("standard", vec![row(true, json!([cell]))])]));
+    let (title, help) = (find(&items, "Tittel"), find(&items, "Hjelp"));
+
+    assert!(help.size < title.size && help.weight < title.weight);
+    assert!(help.top - title.bottom < GAP_WITHIN);
 }
 
 #[test]

@@ -585,6 +585,10 @@ fn link(address: &str, body: Content, is_struck: bool, at: Context) -> Content {
         return body;
     };
     let body = underlined(body, is_struck).colored(at.link_color);
+    if at.is_in_header_row() {
+        // PDF/UA allows no links in headings, since they are repeated on the next pages
+        return body;
+    }
 
     LinkElem::new(LinkTarget::Dest(Destination::Url(address)), body).pack()
 }

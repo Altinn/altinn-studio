@@ -11,6 +11,7 @@ mod look;
 mod page;
 mod pdf;
 mod rich_text;
+mod tables;
 #[cfg(test)]
 mod tests;
 mod words;

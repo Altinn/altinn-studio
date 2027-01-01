@@ -63,7 +63,13 @@ pub fn parts_spacing(gap: f64) -> Smart<Spacing> {
 }
 
 pub fn block(body: Content) -> BlockElem {
-    BlockElem::new().with_body(Some(BlockBody::Content(paragraphs(body))))
+    block_in_cell(paragraphs(body))
+}
+
+/// A block with the only text in a table cell, which is an element in the PDF itself. A form can have tens of thousands of
+/// cells, and a paragraph in each would take more memory than there is.
+pub fn block_in_cell(body: Content) -> BlockElem {
+    BlockElem::new().with_body(Some(BlockBody::Content(body)))
 }
 
 /// Makes paragraphs of the text that is in none. Typst does that itself where there is a paragraph break or a block beside the
