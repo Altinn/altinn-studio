@@ -286,6 +286,7 @@ public class SigningReceiptServiceTests(ITestOutputHelper output)
         TranslationService translationService = new(
             appIdentifier,
             appResourcesMock.Object,
+            new AppFilesAccessor(new AppFiles()),
             FakeLoggerXunit.Get<TranslationService>(output)
         );
 
@@ -338,6 +339,7 @@ public class SigningReceiptServiceTests(ITestOutputHelper output)
         TranslationService translationService = new(
             appIdentifier,
             appResourcesMock.Object,
+            new AppFilesAccessor(new AppFiles()),
             FakeLoggerXunit.Get<TranslationService>(output)
         );
 

@@ -64,6 +64,7 @@ public sealed class DataAccessorFixture
         MutationClientMock = DataClientMock.As<IInstanceMutationClient>();
         AppMetadataMock.Setup(a => a.ApplicationMetadata).Returns(ApplicationMetadata);
         ServiceCollection.AddSingleton(AppResourcesMock.Object);
+        ServiceCollection.AddSingleton(new AppFilesAccessor(new AppFiles()));
         ServiceCollection.AddSingleton(AppMetadataMock.Object);
         ServiceCollection.AddSingleton(Options.Create(FrontEndSettings));
         ServiceCollection.AddSingleton(Options.Create(GeneralSettings));

@@ -10,6 +10,11 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ## [Unreleased]
 
+### Changed
+
+- Validating a form with many missing required fields is faster and uses less memory. ([#22752](https://github.com/Altinn/altinn-studio/pull/22752))
+- Breaking: If your app registers its own `IAppResources`, `GetTexts` must return the same texts every time. The app libraries read each language once for texts such as validation messages and signing notifications, so texts that change while the app runs no longer reach them. ([#22752](https://github.com/Altinn/altinn-studio/pull/22752))
+
 ### Fixed
 
 - When the app saves data as XML, it keeps what reading the XML back gives. A property left out of the XML, because it is empty, equals its `[DefaultValue]`, or `ShouldSerialize{Name}()` or `{Name}Specified` says so, keeps its initial value. Empty rows in `[XmlElement]` lists and arrays are removed, and a `DataType = "date"` value loses its time. ([#22722](https://github.com/Altinn/altinn-studio/issues/22722))

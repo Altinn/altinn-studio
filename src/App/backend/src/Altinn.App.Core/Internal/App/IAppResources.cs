@@ -22,6 +22,10 @@ public interface IAppResources
     /// <summary>
     /// Get the text resources in a specific language.
     /// </summary>
+    /// <remarks>
+    /// Return the same texts every time: <see cref="Texts.ITranslationService"/> reads each language only once, until
+    /// the app files change.
+    /// </remarks>
     /// <param name="org">Unique identifier of the organization responsible for the app.</param>
     /// <param name="app">Application identifier which is unique within an organization.</param>
     /// <param name="language">The two letter language code.</param>

@@ -69,6 +69,7 @@ public static class LayoutTestUtils
         resources.Setup(r => r.GetLayoutModelForFolder(TaskId)).Returns(layoutModel);
 
         services.AddSingleton(resources.Object);
+        services.AddSingleton(new AppFilesAccessor(new AppFiles()));
         services.AddSingleton(appMetadata.Object);
         // services.AddSingleton(appModel.Object);
         services.AddTransient<ILayoutEvaluatorStateInitializer, LayoutEvaluatorStateInitializer>();

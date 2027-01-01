@@ -384,6 +384,7 @@ public class TestFunctions
         var translationService = new TranslationService(
             new Core.Models.AppIdentifier("org", "app"),
             appResourcesMock.Object,
+            new AppFilesAccessor(new AppFiles()),
             FakeLoggerXunit.Get<TranslationService>(_output)
         );
 

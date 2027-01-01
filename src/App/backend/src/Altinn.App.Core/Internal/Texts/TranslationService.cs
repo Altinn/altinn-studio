@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.RegularExpressions;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Internal.App;
@@ -20,12 +21,15 @@ internal sealed class TranslationService : ITranslationService
     private readonly string _org;
     private readonly string _app;
     private readonly IAppResources _appResources;
+    private readonly AppFilesAccessor _appFiles;
     private readonly IAppMetadata? _appMetadata;
     private readonly ILogger<TranslationService> _logger;
+    private volatile CachedTexts? _cached;
 
     public TranslationService(
         AppIdentifier appIdentifier,
         IAppResources appResources,
+        AppFilesAccessor appFiles,
         ILogger<TranslationService> logger,
         IAppMetadata? appMetadata = null
     )
@@ -33,6 +37,7 @@ internal sealed class TranslationService : ITranslationService
         _org = appIdentifier.Org;
         _app = appIdentifier.App;
         _appResources = appResources;
+        _appFiles = appFiles;
         _logger = logger;
         _appMetadata = appMetadata;
     }
@@ -376,13 +381,13 @@ internal sealed class TranslationService : ITranslationService
     private async Task<TextResourceElement?> GetTextResourceElement(string key, string? language)
     {
         language ??= LanguageConst.Nb;
-        TextResource? textResource = await _appResources.GetTexts(_org, _app, language);
+        var texts = await GetTextsByKey(language);
 
-        if (textResource is null && language != LanguageConst.Nb)
+        if (texts is null && language != LanguageConst.Nb)
         {
-            textResource = await _appResources.GetTexts(_org, _app, LanguageConst.Nb);
+            texts = await GetTextsByKey(LanguageConst.Nb);
         }
-        var resource = textResource?.Resources.Find(resource => resource.Id == key);
+        var resource = texts?.GetValueOrDefault(key);
         if (resource is not null)
         {
             return resource;
@@ -391,7 +396,7 @@ internal sealed class TranslationService : ITranslationService
         if (key == "appName")
         {
             // Previous apps might have used "ServiceName" as key for the app name, so we check that as a fallback
-            resource = textResource?.Resources.Find(r => r.Id == "ServiceName");
+            resource = texts?.GetValueOrDefault("ServiceName");
             if (resource is not null)
             {
                 return resource;
@@ -413,6 +418,51 @@ internal sealed class TranslationService : ITranslationService
 
         return null;
     }
+
+    /// <summary>
+    /// The app's texts in the language by key, or null when it has none. Cached until the app files are reloaded.
+    /// </summary>
+    private async Task<IReadOnlyDictionary<string, TextResourceElement>?> GetTextsByKey(string language)
+    {
+        // Read before the texts: if the files are reloaded in between, the texts are cached for the old snapshot and
+        // read again
+        AppFiles files = _appFiles.Current;
+        CachedTexts? cached = _cached;
+        if (cached is null || !ReferenceEquals(cached.Source, files))
+        {
+            _cached = cached = new CachedTexts(files, new(StringComparer.Ordinal));
+        }
+
+        if (cached.ByLanguage.TryGetValue(language, out var texts))
+        {
+            return texts;
+        }
+
+        TextResource? textResource = await _appResources.GetTexts(_org, _app, language);
+        if (textResource is null)
+        {
+            // Not cached, since the language comes from the request and could be anything
+            return null;
+        }
+
+        var textsByKey = new Dictionary<string, TextResourceElement>(StringComparer.Ordinal);
+        foreach (var element in textResource.Resources)
+        {
+            // Some apps have the same key twice, and the first one is the text to use
+            if (element?.Id is not null)
+            {
+                textsByKey.TryAdd(element.Id, element);
+            }
+        }
+
+        cached.ByLanguage[language] = textsByKey;
+        return textsByKey;
+    }
+
+    private sealed record CachedTexts(
+        AppFiles Source,
+        ConcurrentDictionary<string, IReadOnlyDictionary<string, TextResourceElement>> ByLanguage
+    );
 
     /// <summary>
     /// Get the translated value of a text resource
