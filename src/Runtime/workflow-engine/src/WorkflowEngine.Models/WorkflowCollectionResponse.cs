@@ -47,6 +47,67 @@ public sealed record WorkflowCollectionResponse
     [JsonPropertyName("workflowCounts")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CollectionWorkflowCounts? WorkflowCounts { get; init; }
+
+    /// <summary>
+    /// Gets the newest failure among the collection's <see cref="PersistentItemStatus.Failed"/> workflows, so a
+    /// consumer listing collections can say why each one is failing without reading its workflows. Absent when no
+    /// workflow of the collection is in that status, and from an older engine.
+    /// </summary>
+    [JsonPropertyName("latestFailure")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CollectionLatestFailure? LatestFailure { get; init; }
+}
+
+/// <summary>
+/// The step a failed workflow stopped on and that step's last error. It reads the failure the way the failure
+/// groups do, so a collection's latest failure and the group that counts it name the same step and error.
+/// </summary>
+public sealed record CollectionLatestFailure
+{
+    /// <summary>
+    /// Gets the database ID of the failed workflow.
+    /// </summary>
+    [JsonPropertyName("workflowId")]
+    public required Guid WorkflowId { get; init; }
+
+    /// <summary>
+    /// Gets when the workflow failed.
+    /// </summary>
+    [JsonPropertyName("failedAt")]
+    public required DateTimeOffset FailedAt { get; init; }
+
+    /// <summary>
+    /// Gets the operation ID of the step that failed.
+    /// </summary>
+    [JsonPropertyName("stepOperationId")]
+    public required string StepOperationId { get; init; }
+
+    /// <summary>
+    /// Gets the labels of the step that failed. Empty when it has none.
+    /// </summary>
+    [JsonPropertyName("stepLabels")]
+    public required IReadOnlyDictionary<string, string> StepLabels { get; init; }
+
+    /// <summary>
+    /// Gets the HTTP status of the step's last error, when the error came with one.
+    /// </summary>
+    [JsonPropertyName("httpStatusCode")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? HttpStatusCode { get; init; }
+
+    /// <summary>
+    /// Gets the type of the step's last error, when the caller's command reported one.
+    /// </summary>
+    [JsonPropertyName("errorType")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ErrorType { get; init; }
+
+    /// <summary>
+    /// Gets the start of the step's last error message. Absent when the step recorded no error.
+    /// </summary>
+    [JsonPropertyName("message")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Message { get; init; }
 }
 
 /// <summary>

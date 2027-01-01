@@ -10,13 +10,15 @@ namespace WorkflowEngine.Models;
 /// <param name="HttpStatusCode">Optional HTTP status code captured from the underlying transport.</param>
 /// <param name="DeferDelay">For <see cref="ExecutionStatus.Deferred"/> outcomes: how long to wait before re-executing the step (this deferral only — see <see cref="CommandDefinition.WaitBudget"/> for the total).</param>
 /// <param name="StateOut">For <see cref="ExecutionStatus.Success"/> and <see cref="ExecutionStatus.Deferred"/> outcomes: the state the step produced, stored as <see cref="Step.StateOut"/>. <c>null</c> keeps the step's current state.</param>
+/// <param name="ErrorType">For failed outcomes: a short name for the kind of failure, stored as <see cref="ErrorEntry.ErrorType"/>. It must be the same for every failure with the same cause, so it holds no identifiers or other per-attempt values.</param>
 public record struct ExecutionResult(
     ExecutionStatus Status,
     string? Message = null,
     Exception? Exception = null,
     int? HttpStatusCode = null,
     TimeSpan? DeferDelay = null,
-    string? StateOut = null
+    string? StateOut = null,
+    string? ErrorType = null
 )
 {
     /// <summary>
@@ -39,8 +41,9 @@ public record struct ExecutionResult(
     public static ExecutionResult RetryableError(
         string message,
         Exception? exception = null,
-        int? httpStatusCode = null
-    ) => new(ExecutionStatus.RetryableError, message, exception, httpStatusCode);
+        int? httpStatusCode = null,
+        string? errorType = null
+    ) => new(ExecutionStatus.RetryableError, message, exception, httpStatusCode, ErrorType: errorType);
 
     /// <summary>
     /// Creates a retryable error execution result. This indicates a failure that may succeed when retried.
@@ -54,8 +57,9 @@ public record struct ExecutionResult(
     public static ExecutionResult CriticalError(
         string message,
         Exception? exception = null,
-        int? httpStatusCode = null
-    ) => new(ExecutionStatus.CriticalError, message, exception, httpStatusCode);
+        int? httpStatusCode = null,
+        string? errorType = null
+    ) => new(ExecutionStatus.CriticalError, message, exception, httpStatusCode, ErrorType: errorType);
 
     /// <summary>
     /// Creates a critical error execution result. This is a non-recoverable error that should not be retried.

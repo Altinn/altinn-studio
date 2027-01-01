@@ -1,6 +1,7 @@
 using System.Net.Sockets;
 using System.Runtime.CompilerServices;
 using WorkflowEngine.Models;
+using WorkflowEngine.Models.Exceptions;
 using WorkflowEngine.Resilience.Extensions;
 using WorkflowEngine.Resilience.Models;
 using WorkflowEngine.Telemetry;
@@ -31,6 +32,9 @@ internal sealed partial class EngineRepository
     {
         var decision = exception switch
         {
+            // The write may have happened, and another attempt would do it again on other rows
+            CommitOutcomeUnknownException => RetryDecision.Abort,
+
             // Network/connection issues - retryable
             TimeoutException => RetryDecision.Retry,
             SocketException => RetryDecision.Retry,

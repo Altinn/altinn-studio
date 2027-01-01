@@ -48,6 +48,17 @@ internal static partial class EngineRepositoryLogs
         Exception ex
     );
 
+    [LoggerMessage(
+        LogLevel.Error,
+        "Failed to resume the selected failed workflows of namespace {Namespace} after all retries exhausted. Database down? Error: {Message}"
+    )]
+    internal static partial void FailedToBulkResumeWorkflows(
+        this ILogger<EngineRepository> logger,
+        string @namespace,
+        string message,
+        Exception ex
+    );
+
     [LoggerMessage(LogLevel.Debug, "Successfully updated {StepCount} steps in database")]
     internal static partial void SuccessfullyUpdatedSteps(this ILogger<EngineRepository> logger, int stepCount);
 

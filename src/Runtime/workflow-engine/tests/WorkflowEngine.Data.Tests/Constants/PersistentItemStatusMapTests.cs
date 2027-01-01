@@ -61,6 +61,10 @@ public class PersistentItemStatusMapTests
             PersistentItemStatusMap.RequeuedSqlLiteral,
             PersistentItemStatusMap.ToSqlList([PersistentItemStatus.Requeued])
         );
+        Assert.Equal(
+            PersistentItemStatusMap.CompletedSqlLiteral,
+            PersistentItemStatusMap.ToSqlList([PersistentItemStatus.Completed])
+        );
     }
 
     [Fact]
