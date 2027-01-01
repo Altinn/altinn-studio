@@ -73,6 +73,7 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - `studioctl app upgrade v9` removes `AddAzureKeyVaultAsConfigProvider()`, since the runtime puts the app's secrets into its configuration, and the `if` that leaves empty. ([#22655](https://github.com/Altinn/altinn-studio/pull/22655))
 - `studioctl app build` and `studioctl app run --mode container` build an app without a Dockerfile with Studio's default for its line of base images, as a deploy does. ([#22379](https://github.com/Altinn/altinn-studio/pull/22379))
 - `studioctl app upgrade v9` turns the eFormidling service task it adds off for Development with `<altinn:disabled env="development">`, since a local run has no eFormidling and v9 does not start locally with the task on. ([#22373](https://github.com/Altinn/altinn-studio/pull/22373))
+- Instantiation notifications work locally. Localtest lists them on the _Messages_ page and reports them delivered, or not sent when the app's send condition says so. `studioctl run` provides the app code that signs that condition. Put `localtest:failed`, `localtest:reserved` or `localtest:pending` in the notification's text for another outcome. ([#21686](https://github.com/Altinn/altinn-studio/pull/21686))
 
 ### Changed
 
