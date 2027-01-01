@@ -1,8 +1,6 @@
-using System.Text.RegularExpressions;
 using Altinn.App.Core.Constants;
 using Altinn.App.Core.Extensions;
 using Altinn.App.Core.Features.Options;
-using Altinn.App.Core.Features.Options.Altinn3LibraryCodeList;
 using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Internal.Language;
 using Altinn.App.Core.Models;
@@ -16,23 +14,17 @@ namespace Altinn.App.Api.Controllers;
 /// </summary>
 [Route("{org}/{app}/api/options")]
 [ApiController]
-internal partial class OptionsController : ControllerBase
+internal class OptionsController : ControllerBase
 {
     private readonly IAppOptionsService _appOptionsService;
-    private readonly IAltinn3LibraryCodeListService _altinn3LibraryCodeListService;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="OptionsController"/> class.
     /// </summary>
     /// <param name="appOptionsService">Service for handling app options</param>
-    /// <param name="altinn3LibraryCodeListService">Service for handling Altinn 3 library code lists.</param>
-    public OptionsController(
-        IAppOptionsService appOptionsService,
-        IAltinn3LibraryCodeListService altinn3LibraryCodeListService
-    )
+    public OptionsController(IAppOptionsService appOptionsService)
     {
         _appOptionsService = appOptionsService;
-        _altinn3LibraryCodeListService = altinn3LibraryCodeListService;
     }
 
     /// <summary>
@@ -59,19 +51,10 @@ internal partial class OptionsController : ControllerBase
         [FromQuery] string? language = null
     )
     {
-        var libRefMatch = LibraryRefRegex().Match(optionsIdOrLibraryRef);
         AppOptions appOptions;
         try
         {
-            appOptions = libRefMatch.Success is false
-                ? await _appOptionsService.GetOptions(optionsIdOrLibraryRef, language, queryParams)
-                : await _altinn3LibraryCodeListService.GetAppOptions(
-                    libRefMatch.Groups["org"].Value,
-                    libRefMatch.Groups["codeListId"].Value,
-                    libRefMatch.Groups["version"].Value,
-                    language,
-                    HttpContext.RequestAborted
-                );
+            appOptions = await _appOptionsService.GetOptions(optionsIdOrLibraryRef, language, queryParams);
         }
         catch (HttpRequestException exception)
         {
@@ -147,16 +130,7 @@ internal partial class OptionsController : ControllerBase
             // Try to get non instance specific options if no options provider was found.
             if (appOptions?.Options == null)
             {
-                var libRefMatch = LibraryRefRegex().Match(optionsIdOrLibraryRef);
-                appOptions = libRefMatch.Success is false
-                    ? await _appOptionsService.GetOptions(optionsIdOrLibraryRef, language, queryParams)
-                    : await _altinn3LibraryCodeListService.GetAppOptions(
-                        libRefMatch.Groups["org"].Value,
-                        libRefMatch.Groups["codeListId"].Value,
-                        libRefMatch.Groups["version"].Value,
-                        language,
-                        HttpContext.RequestAborted
-                    );
+                appOptions = await _appOptionsService.GetOptions(optionsIdOrLibraryRef, language, queryParams);
             }
         }
         catch (HttpRequestException exception)
@@ -178,9 +152,6 @@ internal partial class OptionsController : ControllerBase
 
         return Ok(appOptions.Options);
     }
-
-    [GeneratedRegex(@"^lib\*\*(?<org>[a-zA-Z0-9]+)\*\*(?<codeListId>[a-zA-Z0-9_-]+)\*\*(?<version>[a-zA-Z0-9._-]+)$")]
-    private static partial Regex LibraryRefRegex();
 
     private ObjectResult OptionsProblem(HttpRequestException exception, string optionsIdOrLibraryRef)
     {

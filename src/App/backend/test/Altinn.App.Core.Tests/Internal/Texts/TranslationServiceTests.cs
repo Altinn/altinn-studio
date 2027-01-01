@@ -319,7 +319,7 @@ public class TranslationServiceTests
     }
 
     [Fact]
-    public async Task TranslateTextKey_UsesTheFirstTextWhenAKeyIsRepeated()
+    public async Task TranslateTextKey_UsesTheLastTextWhenAKeyIsRepeated_AsTheFrontendDoes()
     {
         var translationService = TranslationServiceFor(
             new AppFilesAccessor(
@@ -327,7 +327,7 @@ public class TranslationServiceTests
             )
         );
 
-        Assert.Equal("first", await translationService.TranslateTextKey("text", LanguageConst.Nb));
+        Assert.Equal("second", await translationService.TranslateTextKey("text", LanguageConst.Nb));
     }
 
     [Theory]
