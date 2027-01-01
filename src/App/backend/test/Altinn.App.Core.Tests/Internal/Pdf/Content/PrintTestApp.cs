@@ -1,0 +1,406 @@
+using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
+using System.Text;
+using System.Text.Json;
+using Altinn.App.Core.Features;
+using Altinn.App.Core.Helpers.Serialization;
+using Altinn.App.Core.Internal.AltinnCdn;
+using Altinn.App.Core.Internal.App;
+using Altinn.App.Core.Internal.Data;
+using Altinn.App.Core.Internal.Language;
+using Altinn.App.Core.Internal.Pdf;
+using Altinn.App.Core.Internal.Pdf.Content;
+using Altinn.App.Core.Internal.Registers;
+using Altinn.App.Core.Models;
+using Altinn.App.Core.Models.Layout.Components;
+using Altinn.App.Tests.Common.Auth;
+using Altinn.App.Tests.Common.Fixtures;
+using Altinn.Platform.Register.Models;
+using Altinn.Platform.Storage.Interface.Models;
+using Microsoft.Extensions.DependencyInjection;
+using Moq;
+using Group = Altinn.App.Core.Internal.Pdf.Content.Group;
+
+namespace Altinn.App.Core.Tests.Internal.Pdf.Content;
+
+/// <summary>An app with the layouts of a test, whose PDF's content comes out as short lines of text.</summary>
+internal sealed class PrintTestApp
+{
+    public const string TaskId = "Task_1";
+    public const string SubformFolder = "Fangst";
+    public const string OtherSubformFolder = "Fangst2";
+
+    private readonly MockedServiceCollection _services = new();
+    private readonly Dictionary<string, Dictionary<string, JsonElement>> _folders = [];
+    private readonly Dictionary<string, LayoutSettings> _settings = [];
+    private readonly List<Underskjema> _entries = [];
+    private AltinnCdnOrgDetails? _owner;
+    private string[] _languages = ["nb"];
+    private readonly DataType _dataType;
+    private readonly DataType _entryType;
+
+    public PrintTestApp()
+    {
+        _dataType = _services.AddDataType<Skjema>("skjema", taskId: TaskId);
+        _entryType = _services.AddDataType<Underskjema>("underskjema", taskId: TaskId, maxCount: 0);
+    }
+
+    /// <summary>The ID that the subform's entries have, in the order they are in the instance.</summary>
+    public List<string> EntryIds { get; } = [];
+
+    public ApplicationMetadata Metadata => _services.AppMetadata;
+
+    public Mock<T> Mock<T>()
+        where T : class => _services.Mock<T>();
+
+    /// <summary>Adds the entries of the subform in the UI folder "Fangst".</summary>
+    public PrintTestApp WithEntries(params Underskjema[] entries)
+    {
+        _entries.AddRange(entries);
+        return this;
+    }
+
+    /// <param name="id">The text's key.</param>
+    /// <param name="value">The text, with {0} for the variable.</param>
+    /// <param name="variable">The field in the form data that the variable is.</param>
+    /// <param name="language">The language of the text.</param>
+    public PrintTestApp WithText(string id, string value, string? variable = null, string language = "nb")
+    {
+        _services.AddTextResource(
+            language,
+            new TextResourceElement
+            {
+                Id = id,
+                Value = value,
+                Variables = variable is null
+                    ? null
+                    : [new TextResourceVariable { Key = variable, DataSource = "dataModel.default" }],
+            }
+        );
+        return this;
+    }
+
+    /// <summary>Sets the languages that the app has files with texts in, which is bokmål otherwise.</summary>
+    public PrintTestApp WithLanguages(params string[] languages)
+    {
+        _languages = languages;
+        return this;
+    }
+
+    /// <summary>Sets the name that Altinn has for the app's owner.</summary>
+    public PrintTestApp WithOwner(string name)
+    {
+        _owner = new AltinnCdnOrgDetails
+        {
+            Name = new AltinnCdnOrgName
+            {
+                Nb = name,
+                Nn = name,
+                En = name,
+            },
+            Environments = [],
+        };
+        return this;
+    }
+
+    /// <summary>Adds a page's components, given as the elements of its layout array.</summary>
+    public PrintTestApp WithPage(
+        string name,
+        [StringSyntax("json")] string components,
+        string folder = TaskId,
+        [StringSyntax("json")] string hidden = "false"
+    )
+    {
+        using var layout = JsonDocument.Parse($$"""{"data":{"hidden":{{hidden}},"layout":[{{components}}] } }""");
+        _folders.TryAdd(folder, []);
+        _folders[folder].Add(name, layout.RootElement.Clone());
+        return this;
+    }
+
+    /// <summary>Adds the PDF layout, which is not one of the pages users go through.</summary>
+    public PrintTestApp WithPdfLayout([StringSyntax("json")] string components)
+    {
+        GetSettings(TaskId).Pages!.PdfLayoutName = "Pdf";
+        return WithPage("Pdf", components);
+    }
+
+    public PrintTestApp WithSettings(Action<LayoutSettings> change, string folder = TaskId)
+    {
+        change(GetSettings(folder));
+        return this;
+    }
+
+    public async Task<string> Print(
+        Skjema data,
+        IReadOnlyList<string>? coveredTaskIds = null,
+        int? subformEntry = null
+    ) => Show((await Build(data, coveredTaskIds, subformEntry)).Blocks);
+
+    /// <param name="data">The form data.</param>
+    /// <param name="coveredTaskIds">The tasks an automatic PDF covers.</param>
+    /// <param name="subformEntry">Which entry in the subform to print, instead of the task.</param>
+    /// <param name="isServiceOwner">Whether the PDF is made with the service owner's rights.</param>
+    /// <param name="language">The language that is asked for.</param>
+    public async Task<PdfDocument> Build(
+        Skjema data,
+        IReadOnlyList<string>? coveredTaskIds = null,
+        int? subformEntry = null,
+        bool isServiceOwner = false,
+        string language = "nb"
+    )
+    {
+        await using WrappedServiceProvider provider = BuildProvider();
+        return await Build(provider, data, coveredTaskIds, subformEntry, isServiceOwner, language);
+    }
+
+    /// <summary>Starts the app, to make several PDFs without starting it again.</summary>
+    public RunningApp Start() => new(this, BuildProvider());
+
+    public sealed class RunningApp(PrintTestApp app, WrappedServiceProvider provider) : IAsyncDisposable
+    {
+        public async Task<string> Print(Skjema data, string language = "nb") =>
+            Show((await app.Build(provider, data, language: language)).Blocks);
+
+        /// <summary>Changes the PDF layout's file, as a developer does while the app runs.</summary>
+        public void ChangePdfLayout([StringSyntax("json")] string components)
+        {
+            app._folders[TaskId].Remove("Pdf");
+            app.WithPage("Pdf", components);
+            app._services.ReloadAppFiles();
+        }
+
+        public ValueTask DisposeAsync() => provider.DisposeAsync();
+    }
+
+    private async Task<PdfDocument> Build(
+        WrappedServiceProvider provider,
+        Skjema data,
+        IReadOnlyList<string>? coveredTaskIds = null,
+        int? subformEntry = null,
+        bool isServiceOwner = false,
+        string language = "nb"
+    )
+    {
+        Instance instance = await CreateInstance(provider, data);
+        return await provider
+            .GetRequiredService<PdfDocumentBuilder>()
+            .Build(
+                instance,
+                TaskId,
+                coveredTaskIds,
+                subformEntry is { } index ? new SubformPdfContext(SubformFolder, EntryIds[index]) : null,
+                language,
+                isServiceOwner ? StorageAuthenticationMethod.ServiceOwner() : null
+            );
+    }
+
+    private WrappedServiceProvider BuildProvider()
+    {
+        AddLayouts();
+        AddServices();
+        return _services.BuildServiceProvider();
+    }
+
+    private async Task<Instance> CreateInstance(WrappedServiceProvider provider, Skjema data)
+    {
+        Instance instance = (await provider.CreateInstanceDataUnitOfWork(data, _dataType, language: null)).Instance;
+        instance.Org = MockedServiceCollection.Org;
+        instance.LastChanged = new DateTime(2026, 6, 5, 12, 0, 0, DateTimeKind.Utc);
+        AddDataElements(instance, provider.GetRequiredService<ModelSerializationService>());
+        return instance;
+    }
+
+    private void AddLayouts()
+    {
+        foreach ((string folder, Dictionary<string, JsonElement> layouts) in _folders)
+        {
+            LayoutSettings settings = GetSettings(folder);
+            settings.Pages!.Order ??= [.. layouts.Keys.Where(name => name != settings.Pages.PdfLayoutName)];
+            _services.AddLayoutSet(
+                settings.DefaultDataType == _entryType.Id ? _entryType : _dataType,
+                settings.Pages.Order.Select(page => PageComponent.Parse(layouts[page], page, folder))
+            );
+            _services
+                .Mock<IAppResources>()
+                .Setup(resources => resources.GetLayoutsInFolder(folder))
+                .Returns(() => JsonSerializer.Serialize(layouts));
+        }
+
+        _services
+            .Mock<IAppResources>()
+            .Setup(resources => resources.GetLayoutSettingsForFolder(It.IsAny<string>()))
+            .Returns((string folder) => _settings.GetValueOrDefault(folder));
+        _services
+            .Mock<IAppResources>()
+            .Setup(resources => resources.GetGlobalUiSettings())
+            .Returns((GlobalPageSettings?)null);
+    }
+
+    private void AddServices()
+    {
+        _services
+            .Mock<IAltinnPartyClient>()
+            .Setup(client =>
+                client.GetParty(
+                    It.IsAny<int>(),
+                    It.IsAny<StorageAuthenticationMethod?>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(new Party { Name = "Kari Nordmann" });
+        _services
+            .Mock<IAltinnCdnClient>()
+            .Setup(client => client.GetOrgDetails(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(_owner);
+        _services
+            .Mock<IApplicationLanguage>()
+            .Setup(languages => languages.GetApplicationLanguages())
+            .ReturnsAsync([
+                .. _languages.Select(language => new Core.Models.ApplicationLanguage { Language = language }),
+            ]);
+        _services.Services.AddTransient<IFormDataReader, FormDataReader>();
+        _services.Services.AddSingleton<PrintLayouts>();
+        _services.Services.AddTransient<PdfDocumentBuilder>();
+    }
+
+    private void AddDataElements(Instance instance, ModelSerializationService serializer)
+    {
+        foreach (Underskjema entry in _entries)
+        {
+            DataElement element = Add(Guid.NewGuid().ToString(), _entryType.Id, filename: null, tags: []);
+            EntryIds.Add(element.Id);
+            _services.Storage.AddDataRaw(
+                Guid.Parse(element.Id),
+                serializer.SerializeToStorage(entry, _entryType, element).data.ToArray()
+            );
+        }
+
+        _services.Storage.AddInstance(instance);
+
+        DataElement Add(string id, string type, string? filename, string[] tags)
+        {
+            var element = new DataElement
+            {
+                Id = id,
+                DataType = type,
+                ContentType = "application/xml",
+                Filename = filename,
+                Tags = [.. tags],
+            };
+            instance.Data.Add(element);
+            return element;
+        }
+    }
+
+    private LayoutSettings GetSettings(string folder)
+    {
+        if (!_settings.TryGetValue(folder, out LayoutSettings? settings))
+        {
+            settings = new LayoutSettings
+            {
+                DefaultDataType = folder is SubformFolder or OtherSubformFolder ? _entryType.Id : _dataType.Id,
+                Pages = new Pages(),
+                Components = new Components(),
+            };
+            _settings.Add(folder, settings);
+        }
+
+        return settings;
+    }
+
+    public static void AssertPrinted(string expected, string actual) =>
+        Assert.Equal(expected.ReplaceLineEndings("\n").TrimEnd('\n'), actual.ReplaceLineEndings("\n").TrimEnd('\n'));
+
+    private static string Show(IEnumerable<Block> blocks, string indent = "", GroupKind around = GroupKind.Plain)
+    {
+        var lines = new StringBuilder();
+        foreach (Block block in blocks)
+        {
+            string width = block.Width is { } columns ? $" ({columns}/12)" : "";
+            string pageBreak = (block.BreakBefore ? " <- new page" : "") + (block.BreakAfter ? " -> new page" : "");
+            string? line = block switch
+            {
+                Heading heading => $"{new string('#', heading.Level)} {heading.Content}",
+                Text text => text.Content,
+                Html html => $"<html>{html.Content}",
+                Link link => $"{link.Content} -> {link.Address}",
+                Field field => $"{field.Label}{Separator(field)}{Show(field.Answer)}",
+                Core.Internal.Pdf.Content.Attachment attachment => attachment.Name,
+                Signature signature => $"{signature.Signer} / {signature.Time}",
+                Group { Kind: GroupKind.Plain or GroupKind.OpenPage, Title: null } => null,
+                Group group => $"[{group.Title}]{(group.Kind is GroupKind.Plain ? "" : $" {group.Kind}")}",
+                Rows rows => $"[{rows.Title}] rows",
+                Table table => $"[{table.Title}] table",
+                Image image => $"image {Show(image.Data)} of {image.Alt}",
+                _ => block.GetType().Name,
+            };
+            bool isShown = line is not null || width.Length + pageBreak.Length > 0;
+            if (isShown)
+            {
+                lines.AppendLine($"{indent}{line ?? "[]"}{width}{pageBreak}");
+            }
+
+            string inner = isShown ? indent + "  " : indent;
+            lines.Append(
+                block switch
+                {
+                    Group group => Show(
+                        group.Blocks,
+                        inner,
+                        group.Kind is GroupKind.Plain or GroupKind.OpenPage ? around : group.Kind
+                    ),
+                    Rows rows => string.Join(
+                        $"{inner}--{Environment.NewLine}",
+                        rows.Items.Select(row => Show(row, inner, around))
+                    ),
+                    Table table => string.Concat(
+                        table.Rows.Select(row => $"{inner}{ShowRow(row)}{Environment.NewLine}")
+                    ),
+                    _ => "",
+                }
+            );
+        }
+
+        return lines.ToString();
+
+        string Separator(Field field) =>
+            field.LabelPlacement switch
+            {
+                LabelPlacement.SameLine => " = ",
+                LabelPlacement.Beside => " | ",
+                _ => around is GroupKind.CompactSummary or GroupKind.Box ? " = " : ": ",
+            };
+    }
+
+    private static string Show(Answer answer) =>
+        answer switch
+        {
+            Value value => value.Content,
+            Label label => label.Content,
+            NoAnswer none => $"({none.Content})",
+            LabelList list => string.Join(" + ", list.Items),
+            Choices choices => string.Join(
+                " ",
+                choices.Items.Select(choice => $"[{(choice.IsChosen ? "x" : " ")}] {choice.Content}")
+            )
+                + (choices.IsSingle ? " (one)" : "")
+                + (choices.IsRow ? " (row)" : ""),
+            FileTransfer transfer => $"{transfer.Name} / {transfer.Status} ({transfer.Severity}), {transfer.Id}",
+            Picture picture => $"image {Show(picture.Data)} of {picture.Alt}",
+            Map map => $"{map.Location} ({map.Tiles.Count} tiles, {map.Attribution})",
+            _ => throw new UnreachableException(),
+        };
+
+    private static string Show(byte[]? image) => image is null ? "?" : Encoding.UTF8.GetString(image);
+
+    private static string ShowRow(TableRow row)
+    {
+        IEnumerable<string> cells = row.Cells.Select(cell =>
+            Show(cell.Blocks).TrimEnd().TrimStart(':', ' ').ReplaceLineEndings(" ")
+            + (cell.Description is { } description ? $" ({description})" : "")
+            + (cell.ColumnSpan is { } columns ? $" <{columns} columns>" : "")
+        );
+        string start = (row.IsHeader ? "=" : "|") + (row.IsTotal ? "!" : "") + (row.IsReadOnly ? "~" : "");
+        return $"{start} {string.Join(" | ", cells)}";
+    }
+}

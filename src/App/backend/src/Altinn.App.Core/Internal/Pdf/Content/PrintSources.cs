@@ -1,0 +1,53 @@
+using Altinn.App.Core.Features;
+using Altinn.App.Core.Internal.App;
+using Altinn.App.Core.Internal.Registers;
+using Altinn.App.Core.Models;
+using Altinn.Platform.Storage.Interface.Models;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Altinn.App.Core.Internal.Pdf.Content;
+
+/// <summary>Where a PDF gets what is neither in the layouts nor in the form data.</summary>
+internal sealed class PrintSources
+{
+    private readonly IServiceProvider _services;
+
+    /// <param name="services">The app's services.</param>
+    /// <param name="instance">The instance to print.</param>
+    /// <param name="language">The language of the texts.</param>
+    /// <param name="authenticationMethod">How to read the data, or null for the current user's rights.</param>
+    public PrintSources(
+        IServiceProvider services,
+        Instance instance,
+        string language,
+        StorageAuthenticationMethod? authenticationMethod
+    )
+    {
+        _services = services;
+        var metadata = services.GetRequiredService<IAppMetadata>();
+        App = metadata.ApplicationMetadata;
+        Expressions = Create<PrintExpressions>();
+        Texts = Create<PrintTexts>(Expressions, App.AppIdentifier, language);
+        Owner = Create<AppOwner>(Texts);
+        Instance = new InstanceFacts(
+            instance,
+            Owner,
+            services.GetRequiredService<IAltinnPartyClient>(),
+            authenticationMethod,
+            Texts
+        );
+    }
+
+    public ApplicationMetadata App { get; }
+
+    public PrintExpressions Expressions { get; }
+
+    public PrintTexts Texts { get; }
+
+    public AppOwner Owner { get; }
+
+    public InstanceFacts Instance { get; }
+
+    /// <summary>Makes something that also needs services of the app's.</summary>
+    private T Create<T>(params object[] parameters) => ActivatorUtilities.CreateInstance<T>(_services, parameters);
+}

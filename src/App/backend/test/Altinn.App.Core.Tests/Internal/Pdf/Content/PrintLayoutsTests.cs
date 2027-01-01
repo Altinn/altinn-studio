@@ -5,6 +5,7 @@ using Altinn.App.Core.Models.Layout.Components.Base;
 using Altinn.App.Tests.Common;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
+using static Altinn.App.Core.Tests.Internal.Pdf.Content.PrintTestApp;
 
 namespace Altinn.App.Core.Tests.Internal.Pdf.Content;
 
@@ -14,6 +15,8 @@ public class PrintLayoutsTests
     private const string NameInput = """
         {"id":"navn","type":"Input","textResourceBindings":{"title":"Navn"},"dataModelBindings":{"simpleBinding":"navn"}}
         """;
+
+    private static readonly Skjema _data = new() { Navn = "Kari" };
 
     [Fact]
     public void WhatIsWorkedOutFromTheLayouts_IsKept()
@@ -41,6 +44,40 @@ public class PrintLayoutsTests
     }
 
     [Fact]
+    public async Task LayoutThatIsChangedWhileTheAppRuns_IsInTheNextPdf()
+    {
+        await using RunningApp running = new PrintTestApp()
+            .WithPage("Side1", NameInput)
+            .WithPdfLayout(Text("Før"))
+            .Start();
+        AssertPrinted("Før", await running.Print(_data));
+
+        running.ChangePdfLayout(Text("Etter"));
+
+        AssertPrinted("Etter", await running.Print(_data));
+    }
+
+    [Theory]
+    [InlineData(
+        """{"id":"feil","type":"Paragraph","grid":true}""",
+        "Component 'feil' has a setting that the PDF cannot read: $.grid: "
+    )]
+    [InlineData("""{"id":"feil"}""", "Component must have a string 'type' property. Was Undefined")]
+    public async Task MistakeInALayout_StopsEveryPdf_WithTheSameError(string component, string expected)
+    {
+        await using RunningApp running = new PrintTestApp()
+            .WithPage("Side1", NameInput)
+            .WithPdfLayout(component)
+            .Start();
+
+        Exception? first = await Record.ExceptionAsync(() => running.Print(_data));
+        Exception? second = await Record.ExceptionAsync(() => running.Print(_data));
+
+        Assert.Contains(expected, first?.ToString(), StringComparison.Ordinal);
+        Assert.Contains(expected, second?.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task App_KeepsTheLayoutsBetweenRequests()
     {
         await using WebApplication app = AppBuilder.Build();
@@ -63,7 +100,10 @@ public class PrintLayoutsTests
         );
         return (
             layouts,
-            [.. layouts.Pages.SelectMany(page => PageComponent.Parse(page.Value, page.Name, "Task_1").ChildComponents)]
+            [.. layouts.Pages.SelectMany(page => PageComponent.Parse(page.Value, page.Name, TaskId).ChildComponents)]
         );
     }
+
+    private static string Text(string text) =>
+        $$"""{"id":"tekst","type":"Paragraph","textResourceBindings":{"title":"{{text}}"} }""";
 }

@@ -32,8 +32,24 @@ internal static class ComponentTypes
 {
     private static readonly FrozenDictionary<string, ComponentType> _all = new ComponentType[]
     {
+        new("ActionButton", Control),
+        new("Audio", Other),
+        new("Button", Control),
+        new("ButtonGroup", Control),
+        new("CustomButton", Control),
+        new("Divider", Other),
         new("Heading", Other, typeof(HeadingSettings)),
+        new("IFrame", Other),
+        new("InstanceInformation", Other, typeof(InstanceInformationSettings)),
+        new("InstantiationButton", Control),
+        new("Link", LayoutOnly),
+        new("NavigationBar", Control),
+        new("NavigationButtons", Control),
         new("Paragraph", Other),
+        new("PDFPreviewButton", Control),
+        new("PrintButton", Control),
+        new("SigningActions", Control),
+        new("Video", Other),
     }.ToFrozenDictionary(type => type.Name, StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The type with the name, or one that nothing is known about, which stops the PDF where it is printed.</summary>

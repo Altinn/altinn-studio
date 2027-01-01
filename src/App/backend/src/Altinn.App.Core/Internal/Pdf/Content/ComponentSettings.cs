@@ -46,6 +46,8 @@ internal sealed record CommonSettings
     public GridWidths? Grid { get; init; }
 
     public PageBreakSettings? PageBreak { get; init; }
+
+    public bool RenderAsSummary { get; init; }
 }
 
 internal sealed record GridWidths
@@ -130,4 +132,17 @@ internal sealed record NumberPattern
 
     /// <summary>What a # is when there are no more digits.</summary>
     public string? Mask { get; init; }
+}
+
+internal sealed record InstanceInformationSettings(InstanceInformationElements? Elements);
+
+internal sealed record InstanceInformationElements
+{
+    public bool DateSent { get; init; } = true;
+
+    public bool Sender { get; init; } = true;
+
+    public bool Receiver { get; init; } = true;
+
+    public bool ReferenceNumber { get; init; } = true;
 }

@@ -1,5 +1,6 @@
 using System.Collections.Frozen;
 using Altinn.App.Core.Features.Validation.Default;
+using Altinn.App.Core.Internal.Pdf.Content;
 
 namespace Altinn.App.Core.Internal.Texts;
 
@@ -36,7 +37,12 @@ internal static class BuiltInTextResources
     /// <summary>
     /// The texts that are not validation issue texts. Those are in <see cref="BuiltInValidationIssues.All"/>.
     /// </summary>
-    public static readonly IReadOnlyList<BackendTextResource> Other = [PdfPreviewText, PdfDefaultFileName];
+    public static readonly IReadOnlyList<BackendTextResource> Other =
+    [
+        PdfPreviewText,
+        PdfDefaultFileName,
+        .. PdfTexts.All,
+    ];
 
     /// <summary>
     /// Every built-in text: the validation issue texts, then the others.

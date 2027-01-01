@@ -90,7 +90,10 @@ public sealed class ComponentContext
         return await GetMemoizedIsHidden();
     }
 
-    private async Task<bool> GetMemoizedIsHidden()
+    /// <summary>
+    /// Whether the component's own condition hides it, whatever it is in
+    /// </summary>
+    internal async Task<bool> GetMemoizedIsHidden()
     {
         if (_isHidden.HasValue)
         {

@@ -182,3 +182,35 @@ An app changes one of these texts by adding a text resource with the same key.
 | Variable | Source | Description |
 |---|---|---|
 | `appName` | `text`: `appName`, or "Altinn PDF" when it has no value | The app's name, from the appName text. |
+
+## `receipt.date_sent`
+
+| Language | Default text |
+|---|---|
+| nb | Dato sendt |
+| nn | Dato sendt |
+| en | Date sent |
+
+## `receipt.sender`
+
+| Language | Default text |
+|---|---|
+| nb | Avsender |
+| nn | Avsendar |
+| en | Sender |
+
+## `receipt.receiver`
+
+| Language | Default text |
+|---|---|
+| nb | Mottaker |
+| nn | Mottakar |
+| en | Receiver |
+
+## `receipt.ref_num`
+
+| Language | Default text |
+|---|---|
+| nb | Referansenummer |
+| nn | Referansenummer |
+| en | Reference number |

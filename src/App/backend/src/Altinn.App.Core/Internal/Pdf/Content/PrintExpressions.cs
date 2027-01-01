@@ -10,6 +10,7 @@ namespace Altinn.App.Core.Internal.Pdf.Content;
 /// </summary>
 internal sealed class PrintExpressions(ILogger<PrintExpressions> logger)
 {
+    private readonly Dictionary<ComponentContext, bool> _isHidden = [];
     private readonly HashSet<(string? ComponentId, string Reason)> _logged = [];
 
     public Task<ExpressionValue> Evaluate(Expression expression, ComponentContext context) =>
@@ -18,6 +19,27 @@ internal sealed class PrintExpressions(ILogger<PrintExpressions> logger)
     /// <summary>The value as a text, or null when it is empty.</summary>
     public async Task<string?> GetText(Expression expression, ComponentContext context) =>
         (await Evaluate(expression, context)).ToStringForText() is { Length: > 0 } text ? text : null;
+
+    public async Task<bool> IsTrue(Expression? expression, ComponentContext context) =>
+        expression is { } condition && (await Evaluate(condition, context)).ToBoolLoose() is true;
+
+    /// <summary>Whether the component, or something it is in, is hidden.</summary>
+    public async Task<bool> IsHidden(ComponentContext context)
+    {
+        if (!_isHidden.TryGetValue(context, out bool isHidden))
+        {
+            // The context can answer for the parents too, but a mistake in one of their conditions would then be an
+            // answer for this component
+            isHidden = (context.Parent is { } parent && await IsHidden(parent)) || await IsHiddenItself(context);
+            _isHidden.Add(context, isHidden);
+        }
+
+        return isHidden;
+    }
+
+    /// <summary>Whether the component is hidden by its own condition, whatever hides what it is in.</summary>
+    public async Task<bool> IsHiddenItself(ComponentContext context) =>
+        context.Component is not null && await OrElse(false, context.GetMemoizedIsHidden(), context);
 
     private async Task<T> OrElse<T>(T standard, Task<T> evaluation, ComponentContext context)
     {

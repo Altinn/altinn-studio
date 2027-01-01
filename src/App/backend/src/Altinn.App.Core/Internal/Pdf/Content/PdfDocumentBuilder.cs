@@ -1,0 +1,179 @@
+using Altinn.App.Core.Features;
+using Altinn.App.Core.Internal.App;
+using Altinn.App.Core.Internal.Data;
+using Altinn.App.Core.Internal.Language;
+using Altinn.App.Core.Models.Expressions;
+using Altinn.Platform.Storage.Interface.Models;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Altinn.App.Core.Internal.Pdf.Content;
+
+/// <summary>
+/// Works out what a task's PDF contains: the task's own PDF layout, or every page of the tasks it covers.
+/// </summary>
+internal sealed class PdfDocumentBuilder(
+    IAppResources resources,
+    InstanceDataUnitOfWorkInitializer unitOfWork,
+    IApplicationLanguage languages,
+    IServiceProvider services
+)
+{
+    /// <param name="instance">The instance to print.</param>
+    /// <param name="taskId">The task the PDF belongs to, whose PDF layout is used if it has one.</param>
+    /// <param name="coveredTaskIds">The tasks an automatic PDF covers, or null for the task itself.</param>
+    /// <param name="subformEntry">The subform entry to print instead of the task, or null.</param>
+    /// <param name="requestedLanguage">The language to print in, if the app has texts in it.</param>
+    /// <param name="authenticationMethod">How to read the data, or null for the current user's rights.</param>
+    public async Task<PdfDocument> Build(
+        Instance instance,
+        string taskId,
+        IReadOnlyList<string>? coveredTaskIds,
+        SubformPdfContext? subformEntry,
+        string requestedLanguage,
+        StorageAuthenticationMethod? authenticationMethod
+    )
+    {
+        string language = await ChooseLanguage(requestedLanguage);
+        var sources = new PrintSources(services, instance, language, authenticationMethod);
+        var scopes = new PrintScopes(
+            instance,
+            language,
+            authenticationMethod,
+            unitOfWork,
+            resources,
+            services.GetRequiredService<PrintLayouts>(),
+            services.GetRequiredService<IFormDataReader>()
+        );
+        var printer = new ComponentPrinter(sources);
+
+        PrintScope? scope = subformEntry is null
+            ? await scopes.Get(taskId)
+            : await scopes.GetEntry(subformEntry.UiFolder, new(subformEntry.DataElementId), task: null);
+        ComponentContext? form = scope?.Form;
+        IReadOnlyList<Block> blocks;
+        if (scope?.Settings.Pages?.PdfLayoutName is { Length: > 0 } layoutName)
+        {
+            blocks = await PrintLayout(layoutName, scope, printer);
+        }
+        else
+        {
+            List<PrintScope> covered =
+                coveredTaskIds is not null ? await OpenTasks(coveredTaskIds, scopes)
+                : scope is not null ? [scope]
+                : [];
+            form ??= covered.FirstOrDefault()?.Form;
+            blocks =
+            [
+                await sources.Instance.Print(elements: null, form),
+                .. await PrintTasks(covered, printer, sources.Expressions),
+            ];
+        }
+
+        // The name can be the key of another text, which can be blank
+        string? appName = await sources.Texts.Find("appName", form);
+        string name = string.IsNullOrWhiteSpace(appName) ? instance.AppId : appName;
+        return new PdfDocument
+        {
+            Language = language,
+            Name = name,
+            Blocks = blocks,
+        };
+    }
+
+    /// <summary>
+    /// The language of everything in the PDF. As in the frontend, it is one that the app has texts in, since the built-in
+    /// texts would otherwise be in another language than the app's own. What is asked for comes from the callers of the
+    /// API and can be anything, such as "nb-NO".
+    /// </summary>
+    private async Task<string> ChooseLanguage(string requested)
+    {
+        List<string> available = [.. (await languages.GetApplicationLanguages()).Select(language => language.Language)];
+        string[] preferred =
+        [
+            requested,
+            requested.Split('-', '_')[0],
+            LanguageConst.Nb,
+            LanguageConst.Nn,
+            LanguageConst.En,
+        ];
+        return preferred
+                .Select(code =>
+                    available.Find(language => string.Equals(language, code, StringComparison.OrdinalIgnoreCase))
+                )
+                .FirstOrDefault(language => language is not null)
+            ?? available.FirstOrDefault()
+            ?? LanguageConst.Nb;
+    }
+
+    /// <summary>Opens the tasks that have a UI folder.</summary>
+    private static async Task<List<PrintScope>> OpenTasks(IEnumerable<string> taskIds, PrintScopes scopes)
+    {
+        List<PrintScope> tasks = [];
+        foreach (string taskId in taskIds)
+        {
+            if (await scopes.Get(taskId) is { } task)
+            {
+                tasks.Add(task);
+            }
+        }
+
+        return tasks;
+    }
+
+    private static async Task<List<Block>> PrintLayout(string name, PrintScope scope, ComponentPrinter printer)
+    {
+        ComponentContext layout =
+            scope.FindPage(name)
+            ?? throw new ApplicationConfigException(
+                scope.Pages.Count > 0
+                    ? $"There is no layout with the name in pdfLayoutName, '{name}'."
+                    : "There is no form data for the PDF layout."
+            );
+        return Printed.Blocks(await printer.Print(layout.ChildContexts, scope, SummaryOptions.NotASummary));
+    }
+
+    private static async Task<List<Block>> PrintTasks(
+        IEnumerable<PrintScope> tasks,
+        ComponentPrinter printer,
+        PrintExpressions expressions
+    )
+    {
+        List<Block> blocks = [];
+        foreach (PrintScope task in tasks)
+        {
+            blocks.Add(
+                new Group(await PrintTask(task, printer, expressions))
+                {
+                    Kind = GroupKind.OpenPage,
+                    BreakBefore = blocks.Count > 0,
+                }
+            );
+        }
+
+        return blocks;
+    }
+
+    private static async Task<List<Block>> PrintTask(
+        PrintScope scope,
+        ComponentPrinter printer,
+        PrintExpressions expressions
+    )
+    {
+        IReadOnlyCollection<string> excludedPages = scope.Settings.Pages?.ExcludeFromPdf ?? [];
+        List<Block> blocks = [];
+        foreach (string pageId in scope.PageOrder.Except(excludedPages))
+        {
+            if (scope.FindPage(pageId) is not { } page || await expressions.IsHidden(page))
+            {
+                continue;
+            }
+
+            List<ComponentContext> components = page.ChildContexts.FindAll(context =>
+                context.Component is { } component && !scope.GetSettings<CommonSettings>(component).RenderAsSummary
+            );
+            blocks.AddRange(Printed.Blocks(await printer.Print(components, scope, SummaryOptions.Automatic)));
+        }
+
+        return blocks;
+    }
+}
