@@ -331,6 +331,128 @@ internal static class PdfTexts
 
     public static readonly BackendTextResource PaymentVat = Add("payment.component.vat", "MVA", "MVA", "VAT");
 
+    public static readonly BackendTextResource SigneeName = Add("signee_list.header_name", "Navn", "Namn", "Name");
+
+    public static readonly BackendTextResource SigneeOnBehalfOf = Add(
+        "signee_list.header_on_behalf_of",
+        "På vegne av",
+        "På vegne av",
+        "On behalf of"
+    );
+
+    public static readonly BackendTextResource SigneeStatus = Add(
+        "signee_list.header_status",
+        "Status",
+        "Status",
+        "Status"
+    );
+
+    public static readonly BackendTextResource SigneeSigned = Add(
+        "signee_list.signee_status_signed",
+        "Signert",
+        "Signert",
+        "Signed"
+    );
+
+    public static readonly BackendTextResource SigneeWaiting = Add(
+        "signee_list.signee_status_waiting",
+        "Venter på signering",
+        "Ventar på signering",
+        "Waiting for signing"
+    );
+
+    public static readonly BackendTextResource SigneeDelegationFailed = Add(
+        "signee_list.signee_status_delegation_failed",
+        "Delegering mislyktes",
+        "Delegering mislukkast",
+        "Delegation failed"
+    );
+
+    public static readonly BackendTextResource SigneeNotificationFailed = Add(
+        "signee_list.signee_status_notification_failed",
+        "Varsling mislyktes",
+        "Varsling mislukkast",
+        "Notification failed"
+    );
+
+    public static readonly BackendTextResource SigneeUnknownName = Add(
+        "signee_list_summary.name_placeholder",
+        "Ukjent navn",
+        "Ukjent namn",
+        "Unknown name"
+    );
+
+    public static readonly BackendTextResource SigneeInSummaryOnBehalfOf = Add(
+        "signee_list_summary.on_behalf_of",
+        "på vegne av",
+        "på vegne av",
+        "on behalf of"
+    );
+
+    public static readonly BackendTextResource NoSignatures = Add(
+        "signee_list_summary.no_signatures",
+        "Ingen signaturer funnet.",
+        "Ingen signaturar.",
+        "No signatures found."
+    );
+
+    public static readonly BackendTextResource NoSignees = Add(
+        "signee_list.no_signees",
+        "Ingen signatarer funnet.",
+        "Ingen signatarar funne.",
+        "No signees found."
+    );
+
+    public static readonly BackendTextResource SignedTime = Add(
+        "signee_list_summary.signed_time",
+        "Digitalt signert gjennom Altinn {0}",
+        "Digitalt signert gjennom Altinn {0}",
+        "Digitally signed through Altinn {0}",
+        BackendTextVariable.CustomTextParameter("0", "When the document was signed.")
+    );
+
+    public static readonly BackendTextResource DocumentName = Add(
+        "signing_document_list.header_filename",
+        "Navn",
+        "Namn",
+        "Name"
+    );
+
+    public static readonly BackendTextResource DocumentType = Add(
+        "signing_document_list.header_attachment_type",
+        "Vedleggstype",
+        "Vedleggstype",
+        "Attachment type"
+    );
+
+    public static readonly BackendTextResource DocumentSize = Add(
+        "signing_document_list.header_size",
+        "Størrelse",
+        "Storleik",
+        "Size"
+    );
+
+    public static readonly BackendTextResource DocumentIsForm = Add(
+        "signing_document_list.attachment_type_form",
+        "Skjema",
+        "Skjema",
+        "Form"
+    );
+
+    public static readonly BackendTextResource SignedDocuments = Add(
+        "signing_document_list_summary.header",
+        "Signerte dokumenter",
+        "Signerte dokument",
+        "Signed documents"
+    );
+
+    public static readonly BackendTextResource EmptyTable = Add(
+        "general.empty_table",
+        "Ingen data funnet.",
+        "Ingen data funne.",
+        "No data found."
+    );
+
     public static readonly BackendTextResource Warning = Add(
         "group.validation_severity_warning",
         "Advarsel",

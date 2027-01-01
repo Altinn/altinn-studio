@@ -186,6 +186,17 @@ internal sealed partial class ComponentPrinter(PrintScopes scopes, PrintSources 
             ),
             "PaymentDetails" => PrintIfSetUp(request, await sources.Payments.PrintOrder(title, description)),
             "RepeatingGroup" => await PrintRepeatingGroup(request),
+            "SigneeList" => request.Options.IsSummary
+                ? await sources.Signing.PrintSignatures(request.Scope, title) ?? PrintIfSetUp(request, null)
+                : PrintIfSetUp(request, await sources.Signing.PrintSignees(request.Scope, title, description)),
+            "SigningDocumentList" => PrintIfSetUp(
+                request,
+                await sources.Signing.PrintDocuments(
+                    request.Scope,
+                    title ?? (request.Options.IsSummary ? await sources.Texts.Get(PdfTexts.SignedDocuments) : null),
+                    description
+                )
+            ),
             "Summary" => await PrintLegacySummary(request),
             "Summary2" => await PrintSummary(request),
             _ => throw Refuse(request, "There is no such type."),

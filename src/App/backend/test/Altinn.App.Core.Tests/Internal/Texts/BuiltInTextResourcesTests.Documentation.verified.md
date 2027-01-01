@@ -608,6 +608,152 @@ An app changes one of these texts by adding a text resource with the same key.
 | nn | MVA |
 | en | VAT |
 
+## `signee_list.header_name`
+
+| Language | Default text |
+|---|---|
+| nb | Navn |
+| nn | Namn |
+| en | Name |
+
+## `signee_list.header_on_behalf_of`
+
+| Language | Default text |
+|---|---|
+| nb | På vegne av |
+| nn | På vegne av |
+| en | On behalf of |
+
+## `signee_list.header_status`
+
+| Language | Default text |
+|---|---|
+| all | Status |
+
+## `signee_list.signee_status_signed`
+
+| Language | Default text |
+|---|---|
+| nb | Signert |
+| nn | Signert |
+| en | Signed |
+
+## `signee_list.signee_status_waiting`
+
+| Language | Default text |
+|---|---|
+| nb | Venter på signering |
+| nn | Ventar på signering |
+| en | Waiting for signing |
+
+## `signee_list.signee_status_delegation_failed`
+
+| Language | Default text |
+|---|---|
+| nb | Delegering mislyktes |
+| nn | Delegering mislukkast |
+| en | Delegation failed |
+
+## `signee_list.signee_status_notification_failed`
+
+| Language | Default text |
+|---|---|
+| nb | Varsling mislyktes |
+| nn | Varsling mislukkast |
+| en | Notification failed |
+
+## `signee_list_summary.name_placeholder`
+
+| Language | Default text |
+|---|---|
+| nb | Ukjent navn |
+| nn | Ukjent namn |
+| en | Unknown name |
+
+## `signee_list_summary.on_behalf_of`
+
+| Language | Default text |
+|---|---|
+| nb | på vegne av |
+| nn | på vegne av |
+| en | on behalf of |
+
+## `signee_list_summary.no_signatures`
+
+| Language | Default text |
+|---|---|
+| nb | Ingen signaturer funnet. |
+| nn | Ingen signaturar. |
+| en | No signatures found. |
+
+## `signee_list.no_signees`
+
+| Language | Default text |
+|---|---|
+| nb | Ingen signatarer funnet. |
+| nn | Ingen signatarar funne. |
+| en | No signees found. |
+
+## `signee_list_summary.signed_time`
+
+| Language | Default text |
+|---|---|
+| nb | Digitalt signert gjennom Altinn {0} |
+| nn | Digitalt signert gjennom Altinn {0} |
+| en | Digitally signed through Altinn {0} |
+
+| Variable | Source | Description |
+|---|---|---|
+| `0` | `customTextParameters` | When the document was signed. |
+
+## `signing_document_list.header_filename`
+
+| Language | Default text |
+|---|---|
+| nb | Navn |
+| nn | Namn |
+| en | Name |
+
+## `signing_document_list.header_attachment_type`
+
+| Language | Default text |
+|---|---|
+| nb | Vedleggstype |
+| nn | Vedleggstype |
+| en | Attachment type |
+
+## `signing_document_list.header_size`
+
+| Language | Default text |
+|---|---|
+| nb | Størrelse |
+| nn | Storleik |
+| en | Size |
+
+## `signing_document_list.attachment_type_form`
+
+| Language | Default text |
+|---|---|
+| nb | Skjema |
+| nn | Skjema |
+| en | Form |
+
+## `signing_document_list_summary.header`
+
+| Language | Default text |
+|---|---|
+| nb | Signerte dokumenter |
+| nn | Signerte dokument |
+| en | Signed documents |
+
+## `general.empty_table`
+
+| Language | Default text |
+|---|---|
+| nb | Ingen data funnet. |
+| nn | Ingen data funne. |
+| en | No data found. |
+
 ## `group.validation_severity_warning`
 
 | Language | Default text |

@@ -11,6 +11,7 @@ using Altinn.App.Core.Features.DataLists;
 using Altinn.App.Core.Features.Maskinporten;
 using Altinn.App.Core.Features.Options;
 using Altinn.App.Core.Features.Payment.Services;
+using Altinn.App.Core.Features.Signing.Services;
 using Altinn.App.Core.Helpers.Serialization;
 using Altinn.App.Core.Internal.AltinnCdn;
 using Altinn.App.Core.Internal.App;
@@ -127,6 +128,15 @@ internal sealed class PrintTestApp
     public PrintTestApp WithTelemetry(TelemetrySink sink)
     {
         _services.Services.AddSingleton(sink.Object);
+        return this;
+    }
+
+    /// <summary>Uses the app's own code for the service instead of a mock.</summary>
+    public PrintTestApp WithService<TService, TImplementation>()
+        where TService : class
+        where TImplementation : class, TService
+    {
+        _services.Services.AddSingleton<TService, TImplementation>();
         return this;
     }
 
@@ -430,6 +440,7 @@ internal sealed class PrintTestApp
             ]);
         _services.Mock<IDataListsService>();
         _services.Mock<IPaymentService>();
+        _services.Mock<ISigningService>();
         _services.Mock<IAuthorizationService>();
         _services.Mock<IAuthenticationContext>().Setup(context => context.Current).Returns(() => _caller);
         _services

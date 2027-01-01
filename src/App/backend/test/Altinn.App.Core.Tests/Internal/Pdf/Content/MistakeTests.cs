@@ -276,6 +276,8 @@ public class MistakeTests
     )]
     [InlineData("\"type\":\"Payment\"", "It belongs in a payment or signing task that the app has set up.")]
     [InlineData("\"type\":\"PaymentDetails\"", "It belongs in a payment or signing task that the app has set up.")]
+    [InlineData("\"type\":\"SigneeList\"", "It belongs in a payment or signing task that the app has set up.")]
+    [InlineData("\"type\":\"SigningDocumentList\"", "It belongs in a payment or signing task that the app has set up.")]
     public async Task ComponentThatTheAppHasToCorrect_StopsThePdfForGood_AndIsNamed(string component, string reason)
     {
         PrintTestApp app = new PrintTestApp()

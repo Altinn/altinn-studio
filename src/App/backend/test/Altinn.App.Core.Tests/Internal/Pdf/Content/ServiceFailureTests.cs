@@ -1,12 +1,19 @@
 using System.Net;
 using System.Text;
+using System.Text.Json;
+using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.DataLists;
 using Altinn.App.Core.Features.Maskinporten.Exceptions;
 using Altinn.App.Core.Features.Options;
 using Altinn.App.Core.Features.Payment;
+using Altinn.App.Core.Features.Payment.Exceptions;
 using Altinn.App.Core.Features.Payment.Models;
 using Altinn.App.Core.Features.Payment.Services;
+using Altinn.App.Core.Features.Signing.Exceptions;
+using Altinn.App.Core.Features.Signing.Services;
 using Altinn.App.Core.Helpers;
+using Altinn.App.Core.Internal.App;
+using Altinn.App.Core.Internal.Auth;
 using Altinn.App.Core.Internal.Pdf;
 using Altinn.App.Core.Internal.Pdf.Content;
 using Altinn.App.Core.Internal.Process.Elements.AltinnExtensionProperties;
@@ -31,6 +38,7 @@ public class ServiceFailureTests
 
     private static readonly Dictionary<string, Func<Exception, PrintTestApp>> _apps = new()
     {
+        ["signees"] = cause => WithFailingSignees(new SigningException("Failed to look up party.", cause)),
         ["payment"] = cause => WithFailingPayment(cause),
         ["options"] = WithFailingOptions,
         ["data list"] = WithFailingDataList,
@@ -40,7 +48,7 @@ public class ServiceFailureTests
 
     public static TheoryData<string, int?> PassingFailures => Combine<int?>(_ofTheApp, [null, 400, 404, 503]);
 
-    public static TheoryData<string, int> PlatformFailures => Combine(_ofTheApp, [401, 403, 404, 503]);
+    public static TheoryData<string, int> PlatformFailures => Combine(["signees", .. _ofTheApp], [401, 403, 404, 503]);
 
     private static TheoryData<string, TStatus> Combine<TStatus>(string[] services, TStatus[] statuses)
     {
@@ -75,6 +83,57 @@ public class ServiceFailureTests
                 new HttpRequestException("Exchange", null, (HttpStatusCode)status)
             )
         );
+    }
+
+    [Fact]
+    public async Task PaymentOrSignaturesThatCannotBeRead_StopThePdf()
+    {
+        var payment = new PaymentException("Checkout information is missing in the response from Nets");
+        var signees = new SigningException("Could not get signee");
+
+        Assert.Same(payment, (await GetFailure(WithFailingPayment(payment))).InnerException);
+        Assert.Same(signees, (await GetFailure(WithFailingSignees(signees))).InnerException);
+    }
+
+    [Theory]
+    [InlineData("{")]
+    [InlineData("null")]
+    [InlineData("")]
+    public async Task StoredPaymentOrSignatureThatIsNotOne_StopsThePdf(string content)
+    {
+        PrintTestApp payment = WithPayment().WithService<IPaymentService, PaymentService>();
+        PrintTestApp signees = WithSignees()
+            .WithService<ISigningService, SigningService>()
+            .WithService<ISigneeContextsManager, SigneeContextsManager>()
+            .WithService<ISignDocumentManager, SignDocumentManager>();
+        signees.Mock<ISigningDelegationService>();
+        signees.Mock<ISigningCallToActionService>();
+        signees.Mock<IAuthorizationClient>();
+
+        AssertIsAboutContent(await GetFailure(payment.WithUpload("betalingsdata", content)));
+        AssertIsAboutContent(await GetFailure(signees.WithUpload("signatur", content)));
+
+        static void AssertIsAboutContent(PdfGenerationException failure) =>
+            Assert.True(
+                failure.InnerException is JsonException
+                    || failure.InnerException?.Message.Contains("deserialize", StringComparison.Ordinal) is true,
+                failure.ToString()
+            );
+    }
+
+    [Fact]
+    public async Task PaymentAndSignaturesThatTheAppHasNotSetUp_StopThePdfForGood()
+    {
+        PrintTestApp payment = WithFailingPayment(new PaymentException("No calculator"), hasCalculator: false);
+        PrintTestApp signees = WithFailingSignees(
+            new ApplicationConfigException("Not set up"),
+            signatureDataType: null
+        );
+
+        foreach (PrintTestApp app in new[] { payment, signees })
+        {
+            Assert.True((await Assert.ThrowsAsync<PdfGenerationException>(() => app.Build(_data))).IsPermanent);
+        }
     }
 
     [Theory]
@@ -245,6 +304,34 @@ public class ServiceFailureTests
         {
             yield return exception;
         }
+    }
+
+    private static PrintTestApp WithSignees(string? signatureDataType = "signatur") =>
+        new PrintTestApp()
+            .WithTask(
+                PrintTestApp.TaskId,
+                new AltinnTaskExtension
+                {
+                    TaskType = "signing",
+                    SignatureConfiguration = new AltinnSignatureConfiguration { SignatureDataType = signatureDataType },
+                }
+            )
+            .WithPage("Side1", Input)
+            .WithPdfLayout("""{"id":"signatarer","type":"SigneeList"}""");
+
+    private static PrintTestApp WithFailingSignees(Exception exception, string? signatureDataType = "signatur")
+    {
+        PrintTestApp app = WithSignees(signatureDataType);
+        app.Mock<ISigningService>()
+            .Setup(signing =>
+                signing.GetSigneeContexts(
+                    It.IsAny<IInstanceDataAccessor>(),
+                    It.IsAny<AltinnSignatureConfiguration>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ThrowsAsync(exception);
+        return app;
     }
 
     private static PrintTestApp WithPayment(bool hasCalculator = true)

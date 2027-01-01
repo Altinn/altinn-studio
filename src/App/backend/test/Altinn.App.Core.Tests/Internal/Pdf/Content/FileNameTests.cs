@@ -1,4 +1,5 @@
 using Altinn.App.Core.Internal.Pdf.Content;
+using Altinn.App.Core.Internal.Process.Elements.AltinnExtensionProperties;
 
 namespace Altinn.App.Core.Tests.Internal.Pdf.Content;
 
@@ -17,6 +18,7 @@ public class FileNameTests
     [InlineData(Upload, """{"id":"s","type":"Summary2","target":{"type":"component","id":"filer"} }""")]
     [InlineData(Upload, """{"id":"s","type":"Summary","componentRef":"filer"}""")]
     [InlineData(Upload, """{"id":"v","type":"AttachmentList"}""")]
+    [InlineData(Upload, """{"id":"d","type":"SigningDocumentList"}""")]
     [InlineData(Image, """{"id":"s","type":"Summary2","target":{"type":"component","id":"filer"} }""")]
     [InlineData(Image, """{"id":"s","type":"Summary","componentRef":"gruppe"}""")]
     [InlineData(Transfer, """{"id":"s","type":"Summary2","target":{"type":"component","id":"fil"} }""")]
@@ -24,6 +26,14 @@ public class FileNameTests
     {
         string id = component == Transfer ? "fil" : "filer";
         string pdf = await new PrintTestApp()
+            .WithTask(
+                PrintTestApp.TaskId,
+                new AltinnTaskExtension
+                {
+                    TaskType = "signing",
+                    SignatureConfiguration = new AltinnSignatureConfiguration { DataTypesToSign = ["filer"] },
+                }
+            )
             .WithPage("Side1", $$"""{"id":"gruppe","type":"Group","children":["{{id}}"]},{{component}}""")
             .WithPdfLayout(pdfLayout)
             .WithUpload("filer", Name)

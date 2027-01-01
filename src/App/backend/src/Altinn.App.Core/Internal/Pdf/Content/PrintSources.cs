@@ -45,6 +45,7 @@ internal sealed class PrintSources
             Texts
         );
         Payments = Create<PaymentPrinter>(instance, Texts);
+        Signing = Create<SigningPrinter>(Texts);
         Rights = new ReaderRights(
             instance,
             metadata,
@@ -73,6 +74,8 @@ internal sealed class PrintSources
     public InstanceFacts Instance { get; }
 
     public PaymentPrinter Payments { get; }
+
+    public SigningPrinter Signing { get; }
 
     public ReaderRights Rights { get; }
 
