@@ -206,6 +206,79 @@ public class FullTests(ITestOutputHelper output)
         await Verify(RunFormDataWrapper([syntax], applicationMetadata));
     }
 
+    [Fact]
+    public void ModelsWithTheSameLastPartOfTheirNames_EachGetAWrapper()
+    {
+        var source = """
+            #nullable enable
+
+            namespace Altinn.App.Models.Main_M
+            {
+                public class Main_M
+                {
+                    public string? Name { get; set; }
+                }
+            }
+
+            namespace Altinn.App.Models.Sub_M
+            {
+                public class Sub_M
+                {
+                    public string? Name { get; set; }
+                }
+            }
+            """;
+        var syntax = CSharpSyntaxTree.ParseText(source, path: "models/Models.cs");
+
+        var applicationMetadata = """
+            {
+                "dataTypes": [
+                    { "id": "main", "appLogic": { "classRef": "Altinn.App.Models.Main_M.Main_M" } },
+                    { "id": "sub", "appLogic": { "classRef": "Altinn.App.Models.Sub_M.Sub_M" } }
+                ]
+            }
+            """;
+
+        var result = RunFormDataWrapper([syntax], applicationMetadata);
+
+        Assert.Equal(
+            [
+                "Altinn_App_Models_Main_M_Main_MFormDataWrapper.g.cs",
+                "Altinn_App_Models_Sub_M_Sub_MFormDataWrapper.g.cs",
+            ],
+            result.GeneratedTrees.Select(tree => Path.GetFileName(tree.FilePath)).Order()
+        );
+    }
+
+    [Fact]
+    public void ModelUsedByTwoDataTypes_GetsOneWrapper()
+    {
+        var source = """
+            #nullable enable
+
+            namespace Altinn.App.SourceGenerator.Tests;
+
+            public class Skjema
+            {
+                public string? Name { get; set; }
+            }
+            """;
+        var syntax = CSharpSyntaxTree.ParseText(source, path: "models/Models.cs");
+
+        var applicationMetadata = """
+            {
+                "dataTypes": [
+                    { "id": "draft", "appLogic": { "classRef": "Altinn.App.SourceGenerator.Tests.Skjema" } },
+                    { "id": "final", "appLogic": { "classRef": "Altinn.App.SourceGenerator.Tests.Skjema" } }
+                ]
+            }
+            """;
+
+        var result = RunFormDataWrapper([syntax], applicationMetadata);
+
+        Assert.Single(result.GeneratedTrees);
+    }
+
     private GeneratorDriverRunResult RunFormDataWrapper(SyntaxTree[] sources, string applicationMetadata)
     {
         var currentAssembly = Assembly.GetAssembly(typeof(Skjema));
