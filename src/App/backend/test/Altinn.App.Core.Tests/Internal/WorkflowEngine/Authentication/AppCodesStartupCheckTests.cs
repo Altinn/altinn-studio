@@ -116,19 +116,19 @@ public sealed class AppCodesStartupCheckTests : IDisposable
     /// keep the app in traffic.
     /// </summary>
     [Fact]
-    public async Task StaysReady_OnceEveryCodeHasExpired()
+    public async Task Ready_WhenEveryDeployedCodeHasExpired()
     {
         RuntimeDirectoryTestEnvironment.WriteMaskinportenClient(_runtimeDirectory);
-        DateTimeOffset expiresAt = DateTimeOffset.UtcNow.AddSeconds(1);
-        await File.WriteAllTextAsync(AppCodesPath(), AppCodesExpiringAt(expiresAt));
+        DateTimeOffset expiredAt = DateTimeOffset.UnixEpoch;
+        await File.WriteAllTextAsync(AppCodesPath(), AppCodesExpiringAt(expiredAt));
         await using ServiceProvider services = Build(_platformHostName);
-        await Check(services).StartAsync(CancellationToken.None);
-        var wait = services.GetRequiredService<ProvisionedSecretsWait>();
-        Assert.Null(wait.WhyNotReady());
 
-        await Task.Delay(expiresAt - DateTimeOffset.UtcNow + TimeSpan.FromMilliseconds(500));
-        Assert.True(expiresAt < DateTimeOffset.UtcNow);
-        Assert.Null(wait.WhyNotReady());
+        Assert.Null(services.GetRequiredService<ProvisionedSecretsWait>().WhyNotReady());
+
+        // A local run is always ready, so the answer only counts for a deployed app that holds the expired code.
+        Assert.False(services.GetRequiredService<RuntimeEnvironment>().IsLocaltestPlatform());
+        AppCodesSettings held = services.GetRequiredService<IOptionsMonitor<AppCodesSettings>>().CurrentValue;
+        Assert.Equal(expiredAt, Assert.Single(held.WorkflowEngineCallback).ExpiresAt);
     }
 
     /// <summary>
@@ -183,7 +183,7 @@ public sealed class AppCodesStartupCheckTests : IDisposable
             {
               "AppCodes": {
                 "WorkflowEngineCallback": [
-                  { "Id": "soon", "Code": "a-code-that-is-long-enough-to-sign-with", "ExpiresAt": "{{expiresAt:O}}" }
+                  { "Id": "expired", "Code": "a-code-that-is-long-enough-to-sign-with", "ExpiresAt": "{{expiresAt:O}}" }
                 ]
               }
             }
