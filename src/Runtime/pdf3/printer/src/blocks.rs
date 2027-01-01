@@ -5,19 +5,21 @@ use std::num::NonZeroUsize;
 use typst::{
     foundations::{Content, NativeElement, Packed, Recipe, Selector, Smart::Custom, Styles, Transformation},
     layout::{
-        BlockElem, ColbreakElem, GridCell, GridChild, GridElem, GridItem, HAlignment, Length, Sides, Sizing,
+        Alignment, BlockElem, ColbreakElem, GridCell, GridChild, GridElem, GridItem, HAlignment, Length, Sides, Sizing,
         TrackSizings,
     },
     model::{HeadingElem, ParElem},
     syntax::Span,
     text::{FontWeight, TextElem},
+    visualize::ImageElem,
 };
 
 use crate::{
     answers::field,
     context::Context,
-    document::{self, Block, BlockKind, Fact, Group, GroupKind, Notice, Rows},
+    document::{self, Block, BlockKind, Fact, File, Group, GroupKind, Image, Notice, Rows},
     elements::{self, *},
+    images::shown_image,
     look::{self, *},
     rich_text::{Flow, RichText, rich_text, text_with_link},
     tables::table,
@@ -152,6 +154,7 @@ fn block_content(block: &Block, at: Context) -> Content {
         BlockKind::Group(content) => group(content, at),
         BlockKind::Rows(content) => rows(content, at),
         BlockKind::Table(content) => table(content, at),
+        BlockKind::Image(content) => image_block(content, at),
     }
 }
 
@@ -468,6 +471,39 @@ fn notice_title(title: Content) -> Content {
         .set(ParElem::leading, parts_of_the_size(HEADING_LEADING));
 
     block(title).with_sticky(true).with_below(spacing(GAP_WITHIN)).pack()
+}
+
+fn image_block(image: &Image, at: Context) -> Content {
+    let content = match &image.data {
+        Some(data) => {
+            let scale = image.scale.unwrap_or(1.0);
+            let most_pixels = image.max_width.unwrap_or(f64::INFINITY);
+
+            own_size_image(data, image.alt.as_deref(), scale, most_pixels, image.align, at).map(labeled)
+        }
+        None => image.alt.as_ref().map(|alt| block(lines(alt, at).emph()).pack()),
+    };
+
+    wide_block(content.unwrap_or_default()).pack()
+}
+
+/// An image with its own size, unless there is less room.
+pub fn own_size_image(
+    data: &File,
+    alt: Option<&str>,
+    scale: f64,
+    most_pixels: f64,
+    align: document::Alignment,
+    at: Context,
+) -> Option<Content> {
+    let sized = |image: ImageElem, own_width: f64| {
+        let width = (own_width * PIXEL).min(at.line_width) * scale;
+
+        image.with_width(Custom(points(width.min(most_pixels * PIXEL)).into()))
+    };
+    let image = shown_image("An image", data, alt, at, sized)?;
+
+    Some(image.aligned(Alignment::H(horizontal(align))))
 }
 
 fn group(group: &Group, at: Context) -> Content {

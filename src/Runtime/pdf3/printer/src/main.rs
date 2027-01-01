@@ -7,6 +7,7 @@ mod context;
 mod document;
 mod elements;
 mod fonts;
+mod images;
 mod look;
 mod page;
 mod pdf;
@@ -47,6 +48,7 @@ const MEGABYTE: u64 = 1024 * 1024;
 #[derive(Debug, PartialEq)]
 pub enum Unprintable {
     ForGood(String),
+    ForNow(String),
 }
 
 impl<T: Into<String>> From<T> for Unprintable {
@@ -102,6 +104,7 @@ fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
         let (status, content) = match print(&fonts, &document) {
             Ok(pdf) => (0, pdf),
             Err(Unprintable::ForGood(reason)) => (1, reason.into_bytes()),
+            Err(Unprintable::ForNow(reason)) => (2, reason.into_bytes()),
         };
         // Before the answer, since the next document can come right after it. When none can, it only takes time.
         if most_left > 0 {

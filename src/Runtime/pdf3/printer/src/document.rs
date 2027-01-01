@@ -4,7 +4,9 @@
 //!
 //! The tests refuse a field that nothing here reads. A PDF would be without it, and nothing would say so.
 
-use serde::Deserialize;
+use base64::{Engine, prelude::BASE64_STANDARD};
+use serde::{Deserialize, Deserializer, de::Error};
+use typst::foundations::Bytes;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -14,8 +16,42 @@ pub struct Document {
     pub name: String,
     pub heading: Option<String>,
     pub owner: Option<String>,
+    pub logo: Option<Logo>,
     pub footer: Option<Footer>,
     pub blocks: Vec<Block>,
+}
+
+/// An image file.
+pub struct File(pub Bytes);
+
+impl<'de> Deserialize<'de> for File {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let base64 = String::deserialize(deserializer)?;
+
+        BASE64_STANDARD
+            .decode(base64)
+            .map(|data| Self(Bytes::new(data)))
+            .map_err(D::Error::custom)
+    }
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, serde(deny_unknown_fields))]
+pub struct Logo {
+    pub data: File,
+    pub alt: Option<String>,
+    #[serde(default)]
+    pub size: LogoSize,
+    pub owner: Option<String>,
+}
+
+#[derive(Clone, Copy, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LogoSize {
+    #[default]
+    Small,
+    Medium,
+    Large,
 }
 
 #[derive(Deserialize)]
@@ -79,6 +115,7 @@ pub enum BlockKind {
     Group(Group),
     Rows(Rows),
     Table(Table),
+    Image(Image),
 }
 
 #[derive(Deserialize)]
@@ -141,6 +178,7 @@ pub enum Answer {
     List { items: Vec<String> },
     Choices(Choices),
     Transfer(FileTransfer),
+    Picture { data: File, alt: Option<String> },
 }
 
 #[derive(Deserialize)]
@@ -280,4 +318,16 @@ pub enum Alignment {
     Start,
     Center,
     End,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, serde(deny_unknown_fields))]
+pub struct Image {
+    pub data: Option<File>,
+    pub alt: Option<String>,
+    pub scale: Option<f64>,
+    pub max_width: Option<f64>,
+    #[serde(default)]
+    pub align: Alignment,
 }

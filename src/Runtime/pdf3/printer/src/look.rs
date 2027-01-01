@@ -11,7 +11,7 @@ use typst::{
 
 use crate::{
     context::{Cell, RowKind},
-    document::{FieldKind, GroupKind, LabelPlacement, NoticeKind, TableKind},
+    document::{FieldKind, GroupKind, LabelPlacement, LogoSize, NoticeKind, TableKind},
 };
 
 pub const TEXT: Color = Color(0x292c30);
@@ -41,6 +41,10 @@ pub const FOOTER_EDGE: f64 = 8.0;
 pub const TEXT_SIZE: f64 = 8.2;
 pub const SMALL_SIZE: f64 = 7.4;
 pub const RADIUS: f64 = 2.0;
+/// Browsers print 96 pixels to the inch.
+pub const PIXEL: f64 = 0.75;
+/// The most pixels that a picture the user has uploaded is wide.
+pub const PICTURE_WIDTH: f64 = 150.0;
 /// About 70 characters, since longer lines are hard to read. In parts of the size of the text.
 pub const LINE_LENGTH: f64 = 44.0;
 /// The space between the capitals of one line and the line above, in parts of the size of the text. With the height of the
@@ -56,6 +60,7 @@ pub const LIST_INDENT: f64 = 20.0;
 pub const GAP_TIGHT: f64 = 6.0;
 pub const GAP_WITHIN: f64 = 9.7;
 pub const GAP_BETWEEN: f64 = 17.0;
+pub const GAP_LOGO: f64 = 25.0;
 
 /// The level that a title looks like when the app does not say.
 pub const STANDARD_LEVEL: usize = 4;
@@ -64,6 +69,14 @@ const HEADING_SIZES: [f64; 6] = [13.0, 11.1, 9.3, 8.3, 8.3, 8.3];
 
 pub fn heading_size(level: usize) -> f64 {
     HEADING_SIZES[level.clamp(1, HEADING_SIZES.len()) - 1]
+}
+
+pub fn logo_height(size: LogoSize) -> f64 {
+    match size {
+        LogoSize::Small => 24.0,
+        LogoSize::Medium => 42.0,
+        LogoSize::Large => 78.0,
+    }
 }
 
 pub const REGULAR: FontWeight = FontWeight::REGULAR;

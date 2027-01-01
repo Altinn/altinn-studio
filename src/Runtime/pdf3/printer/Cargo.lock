@@ -1742,10 +1742,12 @@ checksum = "925383efa346730478fb4838dbe9137d2a47675ad789c546d150a6e1dd4ab31c"
 name = "printer"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "comrak",
  "ego-tree",
  "hypher",
  "icu_segmenter",
+ "image",
  "memmap2",
  "mimalloc",
  "rayon",
@@ -1763,6 +1765,8 @@ dependencies = [
  "typst-utils",
  "unicode-normalization",
  "unicode-segmentation",
+ "usvg",
+ "zune-jpeg",
 ]
 
 [[package]]

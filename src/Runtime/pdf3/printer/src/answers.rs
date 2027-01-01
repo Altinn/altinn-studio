@@ -8,9 +8,9 @@ use typst::{
 };
 
 use crate::{
-    blocks::{COLUMN_GAP, block_of_text, description},
+    blocks::{COLUMN_GAP, block_of_text, description, own_size_image},
     context::Context,
-    document::{Answer, Choice, Choices, Field, FileTransfer, LabelPlacement},
+    document::{self, Answer, Choice, Choices, Field, FileTransfer, LabelPlacement},
     elements::{
         Styled, block, border, columns, corners, drawn, icon, inset, join, labeled, line_below, parts_spacing, share,
         spacing, whole, wide_block,
@@ -29,6 +29,11 @@ pub fn field(field: &Field, at: Context) -> Content {
         }
         Answer::Choices(answer) => whole(block(Content::sequence([label(REGULAR), choices(answer, at)]))),
         Answer::Transfer(file) => return Content::sequence([label(REGULAR), transfer(file, at)]),
+        Answer::Picture { data, alt } => {
+            let picture = own_size_image(data, alt.as_deref(), 1.0, PICTURE_WIDTH, document::Alignment::Start, at);
+
+            wide_block(join([Some(label(REGULAR)), picture.map(labeled)]))
+        }
         _ => return field_of_text(field, &look, at),
     }
     .pack()

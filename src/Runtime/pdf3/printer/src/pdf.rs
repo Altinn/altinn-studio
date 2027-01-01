@@ -114,20 +114,42 @@ fn describe(errors: &[SourceDiagnostic]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use typst::{foundations::Styles, model::DocumentElem, text::TextElem};
+    use typst::{
+        foundations::{Bytes, NativeElement, Styles},
+        model::DocumentElem,
+        text::TextElem,
+        visualize::VectorFormat,
+    };
 
     use super::*;
-    use crate::tests::fonts;
+    use crate::{elements::image, images::tests::drawing_with, tests::fonts};
 
     #[test]
     fn an_error_says_why_without_what_is_in_the_document() {
-        let mut title = Styles::new();
-        title.set(DocumentElem::title, Some(TextElem::packed("Skjema")));
-        let content = TextElem::packed("Kari \u{4e2d}").styled_with_map(title);
+        let drawing = |content: &str| {
+            let drawing = Bytes::from_string(drawing_with(content));
 
-        assert_eq!(
-            make_pdf(&content, &fonts()).unwrap_err(),
-            "Typst refuses the document: could not be displayed with"
-        );
+            image(drawing, VectorFormat::Svg.into(), Some("Tegning")).pack()
+        };
+        let error_from = |content: Content| {
+            let mut title = Styles::new();
+            title.set(DocumentElem::title, Some(TextElem::packed("Skjema")));
+
+            make_pdf(&content.styled_with_map(title), &fonts()).unwrap_err()
+        };
+
+        for (content, reason) in [
+            (
+                drawing(r#"<image href="Kari-Nordmann.jpg" width="9" height="9"/>"#),
+                "failed to load linked image",
+            ),
+            (
+                drawing("<text y='9'>Kari \u{4e2d}</text>"),
+                "could not be displayed with",
+            ),
+            (TextElem::packed("Kari \u{4e2d}"), "could not be displayed with"),
+        ] {
+            assert_eq!(error_from(content), format!("Typst refuses the document: {reason}"));
+        }
     }
 }

@@ -1,5 +1,6 @@
 //! What documents look like when they are printed, and what is in the structure for screen readers.
 
+use base64::{Engine, prelude::BASE64_STANDARD};
 use serde_json::{Value, json};
 use typst::{
     foundations::{Bytes, Content, NativeElement, StyleChain},
@@ -14,7 +15,7 @@ use typst::{
 use typst_layout::PagedDocument;
 
 use super::*;
-use crate::{look::GAP_WITHIN, pdf::lay_out};
+use crate::{images::tests::PHOTO_FOR_PRINTING_INK, look::GAP_WITHIN, pdf::lay_out};
 
 /// The fonts that Typst itself comes with, and the first of them once more in the medium weight that they lack.
 pub fn fonts() -> Fonts {
@@ -54,6 +55,32 @@ fn laid_out(document: &[u8]) -> PagedDocument {
     let document = serde_json::from_slice(document).unwrap();
 
     lay_out(&page::document(&document, &fonts).unwrap(), &fonts).unwrap()
+}
+
+/// How wide the only image in the document is, in the pixels that browsers print 96 of to the inch.
+fn printed_image_width(mut properties: Value) -> f64 {
+    properties["type"] = "image".into();
+    properties["align"] = "start".into();
+
+    let widths: Vec<f64> = compiled(json!([properties]))
+        .pages()
+        .iter()
+        .flat_map(|page| image_widths(&page.frame))
+        .collect();
+
+    assert_eq!(widths.len(), 1);
+    (widths[0] / 0.75).round()
+}
+
+fn image_widths(frame: &Frame) -> Vec<f64> {
+    frame
+        .items()
+        .flat_map(|(_, item)| match item {
+            FrameItem::Group(group) => image_widths(&group.frame),
+            FrameItem::Image(_, size, _) => vec![size.x.to_pt()],
+            _ => Vec::new(),
+        })
+        .collect()
 }
 
 /// The colors of the areas on the first page.
@@ -342,6 +369,12 @@ fn one_cell_row(content: &str) -> Value {
     row(false, json!([cell(json!([text(content)]))]))
 }
 
+fn image_of_width(pixels: u32) -> String {
+    let image = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{pixels}" height="9"/>"#);
+
+    BASE64_STANDARD.encode(image)
+}
+
 fn group(frame: &str, title: &str, blocks: Value) -> Value {
     json!({
         "type": "group", "kind": frame, "title": title, "titleLevel": 2, "blocks": blocks,
@@ -503,6 +536,78 @@ fn an_accent_that_only_a_later_font_has_does_not_stop_the_pdf() {
     assert_is_pdf(print_blocks(json!([
         json!({ "type": "text", "content": text.join(" ") }),
     ])));
+}
+
+#[test]
+fn a_photo_for_printing_ink_and_a_drawing_with_a_long_comment_are_printed() {
+    let drawing = |before: &str| {
+        format!(r#"{before}<svg xmlns="http://www.w3.org/2000/svg" width="90" height="90"/>"#).into_bytes()
+    };
+    let comment = format!("<!-- {} -->", "lisens ".repeat(400));
+
+    for image in [PHOTO_FOR_PRINTING_INK.to_vec(), drawing(&comment)] {
+        let data = BASE64_STANDARD.encode(image);
+        let block = json!({ "type": "image", "data": data, "alt": "Et bilde" });
+
+        assert!(
+            printed(json!([block])).iter().any(|item| item.content == "image"),
+            "{data}"
+        );
+        assert_is_pdf(print_blocks(json!([block])));
+    }
+}
+
+#[test]
+fn an_image_with_an_empty_text_about_it_does_not_stop_the_pdf() {
+    assert_is_pdf(print_blocks(json!([
+        json!({ "type": "image", "data": image_of_width(9), "alt": "" })
+    ])));
+}
+
+#[test]
+fn an_image_is_sized_from_its_own_width() {
+    assert_eq!(
+        printed_image_width(json!({ "data": image_of_width(120), "scale": 0.5 })),
+        60.0
+    );
+    assert_eq!(
+        printed_image_width(json!({ "data": image_of_width(120), "scale": 4 })),
+        480.0
+    );
+}
+
+#[test]
+fn an_image_wider_than_the_page_is_sized_from_the_page() {
+    let page = printed_image_width(json!({ "data": image_of_width(2000), "scale": 1 }));
+
+    assert_eq!(page, 650.0);
+    assert_eq!(
+        printed_image_width(json!({ "data": image_of_width(2000), "scale": 0.5 })),
+        325.0
+    );
+}
+
+#[test]
+fn an_image_is_not_wider_than_its_maximum() {
+    assert_eq!(
+        printed_image_width(json!({ "data": image_of_width(300), "maxWidth": 150 })),
+        150.0
+    );
+    assert_eq!(
+        printed_image_width(json!({ "data": image_of_width(120), "maxWidth": 150 })),
+        120.0
+    );
+}
+
+#[test]
+fn a_picture_that_the_user_has_uploaded_is_at_most_150_pixels_wide() {
+    let width = |pixels: u32| {
+        let picture = answered(json!({ "type": "picture", "data": image_of_width(pixels) }));
+
+        (image_widths(&compiled(json!([picture])).pages()[0].frame)[0] / 0.75).round()
+    };
+
+    assert_eq!([300, 120].map(width), [150.0, 120.0]);
 }
 
 #[test]
@@ -2292,6 +2397,32 @@ fn a_word_in_the_smaller_text_of_a_table_of_files_is_not_divided_when_it_fits() 
 }
 
 #[test]
+fn long_words_around_the_form_stay_in_their_places() {
+    let printed = |length: usize| {
+        let mut document: Value = serde_json::from_slice(&document_with(json!([]))).unwrap();
+        document["heading"] = "6".repeat(length).into();
+        document["logo"] = json!({ "data": image_of_width(90), "size": "small", "owner": "7".repeat(length) });
+        document["footer"] = json!({ "title": "8".repeat(length), "reference": "Referanse" });
+        let printed = laid_out(document.to_string().as_bytes());
+
+        items_in(&printed.pages()[0].frame)
+    };
+
+    for length in (50..130).step_by(4) {
+        let items = printed(length);
+        let reference = find(&items, " ID").left;
+        for item in &items {
+            let limit = if item.content.starts_with('8') {
+                reference
+            } else {
+                541.4
+            };
+            assert!(item.right < limit, "{length}: {item:?}");
+        }
+    }
+}
+
+#[test]
 fn only_words_of_a_language_get_a_hyphen_where_they_are_divided() {
     let divided = |value: &str| {
         let blocks = json!([in_column(2, field(value))]);
@@ -2497,6 +2628,19 @@ fn a_date_is_only_divided_when_there_is_no_other_place() {
 
         assert!(items.iter().any(|item| item.content.contains(date)), "{items:?}");
     }
+}
+
+#[test]
+fn a_logo_wider_than_the_page_is_shown_in_full() {
+    let mut document: Value = serde_json::from_slice(&document_with(json!([]))).unwrap();
+    document["logo"] = json!({ "data": image_of_width(900), "size": "small" });
+    let printed = laid_out(document.to_string().as_bytes());
+
+    let logo = items_in(&printed.pages()[0].frame).remove(0);
+    let width = logo.right - logo.left;
+    assert!(width < 488.0, "{width}");
+    let ratio = width / (logo.bottom - logo.top);
+    assert_eq!((logo.content.as_str(), ratio.round()), ("image", 100.0));
 }
 
 #[test]

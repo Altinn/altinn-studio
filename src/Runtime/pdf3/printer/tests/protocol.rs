@@ -11,6 +11,7 @@ use std::{
     time::Duration,
 };
 
+use base64::{Engine, prelude::BASE64_STANDARD};
 use serde_json::{Value, json};
 
 /// The program with a font for each that it needs. All of them are the same one, which Typst itself comes with.
@@ -121,12 +122,29 @@ fn document_with_names(name: &str, count: usize) -> String {
     document_with((0..count).map(field).collect())
 }
 
+fn document_with_image(file: &str) -> String {
+    document_with(json!([{ "type": "image", "data": BASE64_STANDARD.encode(file) }]))
+}
+
 #[test]
 fn a_document_that_cannot_be_printed_is_refused_and_the_next_one_is_printed() {
     let mut printer = Printer::start("refused", 1536, 30, 192);
 
-    let reason = "The document is not one that the printer knows, at line 1 column 1";
-    assert_eq!(printer.print("Kari"), Some((1, reason.into())));
+    for (document, status, reason) in [
+        (
+            "Kari".into(),
+            1,
+            "The document is not one that the printer knows, at line 1 column 1",
+        ),
+        (
+            document_with_image("BM bilde"),
+            1,
+            "An image cannot be in a PDF, since it is image/bmp",
+        ),
+        (document_with_image("ikke et bilde"), 2, "An image is damaged"),
+    ] {
+        assert_eq!(printer.print(&document), Some((status, reason.into())));
+    }
     assert!(printer.pdf(&document_with_fields(1)).starts_with("%PDF"));
     let (status, errors) = printer.end();
     assert!(status.success());
@@ -141,6 +159,7 @@ fn a_pdf_is_the_same_whatever_was_printed_before_it() {
 
     let first = printer.pdf(&names);
     printer.pdf(&other);
+    printer.print(&document_with_image("ikke et bilde"));
     assert!(printer.pdf(&names) == first);
     assert!(printer.pdf(&names) == first);
 }

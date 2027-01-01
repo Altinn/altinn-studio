@@ -12,7 +12,8 @@ the next one. [pdf3](../README.md) starts it and has all that a service needs.
   a PDF takes.
 
 Every PDF is PDF/A-2a and PDF/UA-1. What users and apps write should not stop a PDF: a character that no font has is
-replaced. Pictures in the app's texts are not fetched. The PDF says what they are of.
+replaced. A picture that is missing, damaged or in a format that a PDF cannot have does stop it, since the PDF would be
+stored without the picture. Pictures in the app's texts are not fetched. The PDF says what they are of.
 
 ## Protocol
 
@@ -25,10 +26,11 @@ It prints documents from standard input until that ends. Lengths are four bytes,
 - In: the length of the document, and the document as JSON.
 - Out: a status of one byte, the length of the rest, and the PDF or the reason that there is none.
 
-| Status | Meaning                           |
-| ------ | --------------------------------- |
-| 0      | The PDF                           |
-| 1      | The document can never be printed |
+| Status | Meaning                                                              |
+| ------ | -------------------------------------------------------------------- |
+| 0      | The PDF                                                              |
+| 1      | The document can never be printed                                    |
+| 2      | A picture is damaged, and may be whole when the app fetches it again |
 
 The limits are the memory of the process and the processor time of each document. The system stops the process with a
 signal when a document reaches one. 1,536 MB is enough for a neighbor notice to about 2,300 neighbors, which is 1,300

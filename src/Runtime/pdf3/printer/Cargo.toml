@@ -7,10 +7,12 @@ license = "MIT"
 publish = false
 
 [dependencies]
+base64 = "0.22.1"
 comrak = { version = "1.4.0", default-features = false }
 ego-tree = "0.11.1"
 hypher = "0.1.8"
 icu_segmenter = "2.4.0"
+image = { version = "0.25.10", default-features = false }
 memmap2 = "0.9.12"
 mimalloc = { version = "0.1.52", default-features = false }
 rayon = "1.12.0"
@@ -28,6 +30,8 @@ typst-pdf = "0.15.1"
 typst-utils = "0.15.1"
 unicode-normalization = "0.1.26"
 unicode-segmentation = "1.14.0"
+usvg = { version = "0.47.0", default-features = false }
+zune-jpeg = "0.5.17"
 
 [profile.release]
 lto = "thin"

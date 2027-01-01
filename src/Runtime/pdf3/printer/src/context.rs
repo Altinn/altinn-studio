@@ -3,6 +3,7 @@
 use std::{cell::RefCell, num::NonZeroUsize};
 
 use crate::{
+    Unprintable,
     document::GroupKind,
     fonts::Fonts,
     look::{Color, LINE_WIDTH, LINK, TEXT_SIZE},
@@ -12,6 +13,8 @@ use crate::{
 pub struct Shared<'a> {
     pub fonts: &'a Fonts,
     pub is_english: bool,
+    /// Why the document cannot be printed, when one of its pictures cannot.
+    pub unprintable: RefCell<Option<Unprintable>>,
 }
 
 #[derive(Clone, Copy)]

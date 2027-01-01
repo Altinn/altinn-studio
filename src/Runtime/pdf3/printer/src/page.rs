@@ -1,4 +1,4 @@
-//! What is around the content of a PDF: the page, the heading and the footer.
+//! What is around the content of a PDF: the page, the logo, the heading and the footer.
 
 use typst::{
     comemo::Tracked,
@@ -13,15 +13,17 @@ use typst::{
     model::{DocumentElem, ListElem, ListMarker, NumberingPattern, ParElem},
     syntax::Span,
     text::{FontFeatures, Tag, TextElem, TextSize},
+    visualize::ImageFit,
 };
 
 use crate::{
     Unprintable,
     blocks::{HeadingLook, blocks, heading},
     context::{Context, Outline, Shared},
-    document::{Document, Footer},
-    elements::{Styled, block, border, columns, inset, join, share, spacing},
+    document::{Document, Footer, Logo},
+    elements::{Styled, block, border, centered_columns, columns, inset, join, share, spacing},
     fonts::Fonts,
+    images::shown_image,
     look::*,
     words::text,
 };
@@ -31,11 +33,13 @@ pub fn document(document: &Document, fonts: &Fonts) -> Result<Content, Unprintab
     let shared = Shared {
         fonts,
         is_english: document.language == "en",
+        unprintable: None.into(),
     };
     let outline = Outline::default();
     let at = Context::new(&shared, &outline);
 
     let mut content = join([
+        document.logo.as_ref().map(|picture| logo(picture, at)),
         document
             .owner
             .as_ref()
@@ -52,6 +56,9 @@ pub fn document(document: &Document, fonts: &Fonts) -> Result<Content, Unprintab
         }),
         Some(blocks(&document.blocks, at)),
     ]);
+    if let Some(reason) = shared.unprintable.take() {
+        return Err(reason);
+    }
 
     let mut styles = page_styles();
     if let Some(about) = &document.footer {
@@ -103,6 +110,21 @@ fn page_styles() -> Styles {
     styles.set(TextElem::features, FontFeatures(features.into_iter().collect()));
 
     styles
+}
+
+fn logo(logo: &Logo, at: Context) -> Content {
+    let image = shown_image("The logo", &logo.data, logo.alt.as_deref(), at, |image, _| {
+        // A wide logo is smaller, instead of without its ends
+        image
+            .with_height(points(logo_height(logo.size)).into())
+            .with_fit(ImageFit::Contain)
+    });
+    let half = at.with_width((at.line_width - GAP_WITHIN) / 2.0);
+    let owner = logo.owner.as_ref().map(|owner| text(owner, half));
+
+    block(centered_columns(image.into_iter().chain(owner), GAP_WITHIN))
+        .with_below(spacing(GAP_LOGO))
+        .pack()
 }
 
 fn footer(footer: &Footer, page_number: Content, at: Context) -> Content {
