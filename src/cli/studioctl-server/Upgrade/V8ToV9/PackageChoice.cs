@@ -93,6 +93,46 @@ internal sealed record PackageChoice(Finding Finding, PackageMove? Move = null)
         );
     }
 
+    /// <summary>
+    /// The Fiks client at the version of the app library. An earlier v9 version also satisfies NuGet, but only the two
+    /// of one release are built and tested together.
+    /// </summary>
+    public static PackageChoice? ForFiksClient(
+        AppPath path,
+        List<ProjectReferenceItems.Item> items,
+        PublishedPackage? package,
+        NuGetVersion? target
+    )
+    {
+        var id = items[0].Name;
+        if (package is null || target is null)
+            return Unknown(path, id);
+
+        if (items is not [{ Version: { } from } item] || !PackageVersions.TryReadEditable(item, out var current, out _))
+            return new PackageChoice(
+                Finding.Manual(
+                    "project.packageVersionNotEditable",
+                    $"{id} is released with Altinn.App, and its version in {path} cannot be changed automatically. Set it to {target} manually, the version of Altinn.App.",
+                    [new Evidence(path, Symbol: id)]
+                )
+            );
+
+        if (current >= target && !V9Packages.IsPullRequestBuild(id))
+            return null;
+
+        if (package.Find(target) is null)
+            return new PackageChoice(
+                Finding.Manual(
+                    "project.noPackageForV9",
+                    $"{id} {item.Version} must be the same version as Altinn.App, but the package sources do not publish {V9Packages.FiksClient} {target}. Upgrade it when it is published, or remove it.",
+                    [new Evidence(path, Symbol: id)]
+                )
+            );
+
+        var move = V9Packages.MoveTo(id, from, target);
+        return new PackageChoice(V9Packages.Moved(path, move, "project.packageForV9"), move);
+    }
+
     private static bool DependsOnAppLibrary(PublishedVersion version) =>
         V9Packages.AppLibrary.Any(id => version.Accepts(id).Any());
 

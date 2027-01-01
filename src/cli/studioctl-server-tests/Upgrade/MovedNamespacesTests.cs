@@ -64,15 +64,27 @@ public sealed class MovedNamespacesTests
     }
 
     [Fact]
+    public async Task AGlobalDirectiveMovesAlsoBesideAnOrdinaryOneForTheNewNamespace()
+    {
+        var app = TestApp.Empty().WithFile("App/Usings.cs", "global using Old.Space;\nusing New.Space;\n");
+
+        var run = await UpgradeRun.Of(app, Moved(("Old.Space", "New.Space")));
+
+        Assert.Equal("global using New.Space;\nusing New.Space;\n", run.Text("App/Usings.cs"));
+    }
+
+    [Fact]
     public async Task ADirectiveForTheNewNamespaceIsNotWrittenTwice()
     {
         var app = TestApp
             .Empty()
             .WithFile("App/A.cs", "using Old.Space;\nusing New.Space;\nusing Old.Space;\n\nclass A { }\n")
-            .WithFile("App/B.cs", "global using Old.Space;\nusing Old.Space;\n");
+            .WithFile("App/B.cs", "global using Old.Space;\nusing Old.Space;\n")
+            .WithFile("App/C.cs", "global using New.Space;\nusing Old.Space;\n");
 
         var run = await UpgradeRun.Of(app, Moved(("Old.Space", "New.Space")));
 
+        Assert.Equal("global using New.Space;\n", run.Text("App/C.cs"));
         Assert.Equal("using New.Space;\n\nclass A { }\n", run.Text("App/A.cs"));
         Assert.Equal("global using New.Space;\n", run.Text("App/B.cs"));
     }

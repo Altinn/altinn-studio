@@ -60,7 +60,7 @@ internal sealed class ProjectFramework(
                 .References.Packages.Where(item => FormsAppLibrary.FindName(item.Name) is not null)
                 .ToList();
             var inheritedAppPackages = (inheritedReferences?.Packages ?? [])
-                .Where(item => FormsAppLibrary.FindName(item.Name) is not null)
+                .Where(item => V9Packages.ReleasedName(item.Name) is not null)
                 .ToList();
             var appProjects = said
                 .References.Projects.Concat(inheritedReferences?.Projects ?? [])
@@ -91,15 +91,7 @@ internal sealed class ProjectFramework(
 
                 plan.WriteLibrary(write);
                 foreach (var move in plan.LibraryMoves)
-                    run.Report(
-                        Finding.Changed(
-                            "project.packageFloor",
-                            move.ReplacementId is { } id
-                                ? $"Replaced {move.Id} {move.From} with {id} {move.To} in {file.Path}."
-                                : $"Moved {move.Id} from {move.From} to {move.To} in {file.Path}.",
-                            [new Evidence(file.Path, Symbol: move.Id)]
-                        )
-                    );
+                    run.Report(V9Packages.Moved(file.Path, move, "project.packageFloor"));
             }
 
             if (framework.Write(write))
@@ -226,7 +218,7 @@ internal sealed class ProjectFramework(
                 || item.Conditional
                 || item.VersionOverride is not null
                 || string.IsNullOrEmpty(item.Version)
-                || !seen.Add(FormsAppLibrary.FindBaseName(item.Name) ?? item.Name)
+                || !seen.Add(V9Packages.ReleasedName(item.Name) ?? item.Name)
                 || (
                     !PackageVersions.TryParseExact(item.Version, out _, out _)
                     && !PackageVersions.IsRangeOrFloating(item.Version)
@@ -315,7 +307,7 @@ internal sealed class ProjectFramework(
                 var included = project
                     .References.Packages.Where(item => item.Operation == ProjectReferenceItems.Operation.Include)
                     .ToLookup(
-                        item => FormsAppLibrary.FindBaseName(item.Name) ?? item.Name,
+                        item => V9Packages.ReleasedName(item.Name) ?? item.Name,
                         StringComparer.OrdinalIgnoreCase
                     );
                 var matched = ready.Targets.Where(target => included.Contains(target.PackageId)).ToList();
@@ -375,7 +367,8 @@ internal sealed class ProjectFramework(
     }
 
     private static bool IsSupportedInheritedVersion(ProjectReferenceItems.Item item) =>
-        PackageVersions.TryReadEditable(item, out var version, out _)
+        !V9Packages.IsPullRequestBuild(item.Name)
+        && PackageVersions.TryReadEditable(item, out var version, out _)
         && version.Major == V9Packages.First.Major
         && version >= V9Packages.First;
 

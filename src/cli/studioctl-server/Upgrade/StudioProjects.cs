@@ -35,6 +35,10 @@ internal abstract record StudioProjects
             ["src", "App", "backend", "src", "Altinn.App.Core", "Altinn.App.Core.csproj"]
         ),
         (FormsAppLibrary.ApiPackageName, ["src", "App", "backend", "src", "Altinn.App.Api", "Altinn.App.Api.csproj"]),
+        (
+            "Altinn.App.Clients.Fiks",
+            ["src", "App", "backend", "src", "Altinn.App.Clients.Fiks", "Altinn.App.Clients.Fiks.csproj"]
+        ),
         ("Altinn.Codelists", ["src", "App", "codelists", "src", "Altinn.Codelists", "Altinn.Codelists.csproj"]),
         (
             "Altinn.FileAnalyzers",

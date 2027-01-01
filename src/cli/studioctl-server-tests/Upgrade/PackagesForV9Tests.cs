@@ -81,6 +81,90 @@ public sealed class PackagesForV9Tests
         Assert.Equal("Altinn.Codelists", Assert.Single(finding.Evidence).Symbol);
     }
 
+    [Theory]
+    [InlineData("Altinn.App.Clients.Fiks", "8.12.19", "project.packageForV9")]
+    [InlineData("Altinn.App.Clients.Fiks", "9.0.0-preview.10", "project.packageForV9")]
+    [InlineData("Altinn.App.Clients.Fiks.Experimental", "8.12.0-pr.5532", "project.pullRequestBuildReplaced")]
+    public async Task MovesTheFiksClientToTheVersionOfTheAppLibrary(string package, string version, string code)
+    {
+        var run = await Run(
+            $"""
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <ItemGroup>
+                <PackageReference Include="Altinn.App.Api" Version="{Target}" />
+                <PackageReference Include="{package}" Version="{version}" />
+              </ItemGroup>
+            </Project>
+            """,
+            Published(AppLibraryPackage("Altinn.App.Clients.Fiks", "8.12.19", "9.0.0-preview.10", Target))
+        );
+
+        Assert.Contains($"Include=\"Altinn.App.Clients.Fiks\" Version=\"{Target}\"", run.Text(AppPaths.Project));
+        Assert.Equal(code, Assert.Single(run.Step(Id).Findings).Code);
+    }
+
+    [Fact]
+    public void TheTargetIsAVersionTheReferencedFiksClientHasToo()
+    {
+        PublishedPackages Sources(params string[] fiks) =>
+            new([
+                AppLibraryPackage("Altinn.App.Api", Target, "9.0.0-preview.19"),
+                AppLibraryPackage("Altinn.App.Core", Target, "9.0.0-preview.19"),
+                AppLibraryPackage("Altinn.App.Clients.Fiks", fiks),
+            ]);
+
+        Assert.Equal("9.0.0-preview.19", V9Packages.Target(Sources(Target))?.ToString());
+        Assert.Equal(Target, V9Packages.Target(Sources(Target), withFiksClient: true)?.ToString());
+        Assert.Equal("9.0.0-preview.19", V9Packages.Target(Sources("8.12.19"), withFiksClient: true)?.ToString());
+    }
+
+    [Fact]
+    public async Task TheFiksClientFollowsANewerAppLibraryThatTheAppHasChosen()
+    {
+        const string newer = "9.1.0-preview.1";
+        var run = await Run(
+            $"""
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <ItemGroup>
+                <PackageReference Include="Altinn.App.Api" Version="{newer}" />
+                <PackageReference Include="Altinn.App.Clients.Fiks" Version="8.12.19" />
+              </ItemGroup>
+            </Project>
+            """,
+            new PublishedPackages([
+                AppLibraryPackage("Altinn.App.Api", "9.0.0", newer),
+                AppLibraryPackage("Altinn.App.Core", "9.0.0", newer),
+                AppLibraryPackage("Altinn.App.Clients.Fiks", "8.12.19", "9.0.0", newer),
+            ])
+        );
+
+        Assert.Contains($"Include=\"Altinn.App.Clients.Fiks\" Version=\"{newer}\"", run.Text(AppPaths.Project));
+    }
+
+    [Theory]
+    [InlineData(
+        "<PackageReference Include=\"Altinn.App.Clients.Fiks\" Version=\"$(FiksVersion)\" />",
+        "project.packageVersionNotEditable"
+    )]
+    [InlineData(
+        "<PackageReference Include=\"Altinn.App.Clients.Fiks\" Version=\"8.12.19\" /><PackageReference Include=\"Altinn.App.Clients.Fiks.Experimental\" Version=\"8.12.0-pr.1\" />",
+        "project.packageVersionNotEditable"
+    )]
+    [InlineData(
+        "<PackageReference Include=\"Altinn.App.Clients.Fiks\" Version=\"8.12.19\" />",
+        "project.noPackageForV9"
+    )]
+    public async Task LeavesAFiksClientItCannotMoveToAPerson(string references, string code)
+    {
+        var project = $"<Project><ItemGroup>{references}</ItemGroup></Project>";
+
+        var run = await Run(project, Published(AppLibraryPackage("Altinn.App.Clients.Fiks", "8.12.19")));
+
+        Assert.Equal(project, run.Text(AppPaths.Project));
+        var finding = Assert.Single(run.Step(Id).Findings);
+        Assert.Equal((FindingKind.Manual, code), (finding.Kind, finding.Code));
+    }
+
     [Fact]
     public async Task AnEmptyGroupForTheTargetFrameworkHasNoAppLibraryDependency()
     {

@@ -59,6 +59,28 @@ public sealed class V8ToV9VerifyTests
         Assert.Equal(AppPath.Parse(AppPaths.Project), Assert.Single(problem.Evidence).Path);
     }
 
+    [Theory]
+    [InlineData("Altinn.App.Api.Experimental", "8.12.15-pr.1", "Altinn.App.Api", "9.0.5", true)]
+    [InlineData("Altinn.App.Api.Experimental", "9.1.0-pr.1", "Altinn.App.Api", "9.0.5", true)]
+    [InlineData("Altinn.App.Api.Experimental", "8.12.15-pr.1", "Altinn.App.Api.Experimental", "9.0.5", false)]
+    public void AcceptsAPullRequestBuildMovedToTheReleasedPackageOnly(
+        string package,
+        string version,
+        string movedPackage,
+        string movedVersion,
+        bool accepted
+    )
+    {
+        static AppDescription Project(string package, string version) =>
+            Describe(
+                $"""<Project><ItemGroup><PackageReference Include="{package}" Version="{version}" /></ItemGroup></Project>"""
+            );
+
+        var problem = new V8ToV9Upgrade().VerifyProject(Project(package, version), Project(movedPackage, movedVersion));
+
+        Assert.Equal(accepted ? null : "project.packageTargetMismatch", problem?.Code);
+    }
+
     [Fact]
     public void FailsWhenTheProjectFileWasRemovedOrMadeMalformed()
     {

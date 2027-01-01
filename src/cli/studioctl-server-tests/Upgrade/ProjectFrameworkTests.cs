@@ -153,6 +153,82 @@ public sealed class ProjectFrameworkTests
         Assert.Equal((FindingKind.Changed, "project.frameworkMoved"), (finding.Kind, finding.Code));
     }
 
+    [Theory]
+    [InlineData("8.12.15-pr.6845.pdf.e2930d84", "only if it was merged before that release")]
+    [InlineData("9.1.0-pr.7001.pdf.e2930d84", "a version after 9.0.0-preview.18")]
+    public async Task ReplacesPullRequestBuildsWithTheReleasedPackages(string version, string message)
+    {
+        var run = await Run(
+            $"""
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="Altinn.App.Api.Experimental" Version="{version}" PrivateAssets="all" />
+                <PackageReference Include="Altinn.App.Core.Experimental">
+                  <Version>{version}</Version>
+                </PackageReference>
+              </ItemGroup>
+            </Project>
+            """
+        );
+
+        var project = run.Text(AppPaths.Project);
+        Assert.Contains(
+            $"""<PackageReference Include="Altinn.App.Api" Version="{Target}" PrivateAssets="all" />""",
+            project,
+            StringComparison.Ordinal
+        );
+        Assert.Contains(
+            $"""
+                <PackageReference Include="Altinn.App.Core">
+                  <Version>{Target}</Version>
+            """,
+            project,
+            StringComparison.Ordinal
+        );
+        var replaced = run.Step(Id).Findings.Where(finding => finding.Code == "project.pullRequestBuildReplaced");
+        Assert.Equal(
+            ["Altinn.App.Api.Experimental", "Altinn.App.Core.Experimental"],
+            replaced.Select(finding => Assert.Single(finding.Evidence).Symbol)
+        );
+        Assert.All(replaced, finding => Assert.Equal(FindingKind.Warning, finding.Kind));
+        Assert.All(replaced, finding => Assert.Contains(message, finding.Message, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task LeavesAPullRequestBuildBesideTheReleasedPackageToAPerson()
+    {
+        var project =
+            "<Project><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup><ItemGroup><PackageReference Include=\"Altinn.App.Api\" Version=\"8.12.18\" /><PackageReference Include=\"Altinn.App.Api.Experimental\" Version=\"8.12.15-pr.1\" /></ItemGroup></Project>";
+
+        var run = await Run(project);
+
+        Assert.Equal(project, run.Text(AppPaths.Project));
+        Assert.Equal("project.uneditableVersion", Assert.Single(run.Step(Id).Findings).Code);
+    }
+
+    [Theory]
+    [InlineData("Altinn.App.Api.Experimental", "9.0.0-preview.19-pr.1")]
+    [InlineData("Altinn.App.Clients.Fiks.Experimental", "9.0.0-preview.19-pr.1")]
+    [InlineData("Altinn.App.Clients.Fiks", "8.12.18")]
+    public async Task RefusesInheritedPackagesThatDoNotFitV9(string package, string version)
+    {
+        const string project =
+            "<Project><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup><ItemGroup><PackageReference Include=\"Altinn.App.Api\" Version=\"8.12.18\" /></ItemGroup></Project>";
+        var app = TestApp
+            .Empty()
+            .WithFile(AppPaths.Project, project)
+            .WithFile(
+                AppPaths.BuildPropsName,
+                $"""<Project><ItemGroup><PackageReference Include="{package}" Version="{version}" /></ItemGroup></Project>"""
+            );
+
+        var run = await Run(app);
+
+        Assert.Equal(project, run.Text(AppPaths.Project));
+        Assert.Equal("project.inheritedVersions", Assert.Single(run.Step(Id).Findings).Code);
+    }
+
     [Fact]
     public async Task AlreadyUpgradedProjectIsLeftAlone()
     {

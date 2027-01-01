@@ -245,6 +245,43 @@ public sealed class StudioProjectsTests : IDisposable
     }
 
     [Fact]
+    public async Task ProjectFrameworkConvertsTheFiksClientAndPullRequestBuilds()
+    {
+        var ready = new StudioProjects.Ready(
+            "/studio",
+            [
+                new("Altinn.App.Core", "/studio/Core.csproj", "../../Core.csproj"),
+                new("Altinn.App.Api", "/studio/Api.csproj", "../../Api.csproj"),
+                new("Altinn.App.Clients.Fiks", "/studio/Fiks.csproj", "../../Fiks.csproj"),
+            ]
+        );
+        var app = TestApp
+            .Empty()
+            .WithFile(
+                AppPaths.Project,
+                """
+                <Project Sdk="Microsoft.NET.Sdk.Web">
+                  <PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup>
+                  <ItemGroup>
+                    <PackageReference Include="Altinn.App.Api.Experimental" Version="8.12.15-pr.1" />
+                    <PackageReference Include="Altinn.App.Core.Experimental" Version="8.12.15-pr.1" />
+                    <PackageReference Include="Altinn.App.Clients.Fiks" Version="8.12.19" />
+                  </ItemGroup>
+                </Project>
+                """
+            );
+
+        var run = await UpgradeRun.Of(app, new ProjectFramework(ready));
+
+        var doc = XDocument.Parse(run.Text(AppPaths.Project));
+        Assert.Empty(doc.Descendants("PackageReference"));
+        Assert.Equal(
+            ["../../Core.csproj", "../../Api.csproj", "../../Fiks.csproj"],
+            doc.Descendants("ProjectReference").Select(e => e.Attribute("Include")?.Value)
+        );
+    }
+
+    [Fact]
     public async Task ProjectFrameworkMissingSourceProjectPreservesFrameworkAndReferences()
     {
         var ready = new StudioProjects.Ready(
