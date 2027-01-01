@@ -1,0 +1,51 @@
+# The printer
+
+Makes the PDFs of Altinn apps with [Typst](https://typst.app). It reads a document, writes a PDF, forgets both and takes
+the next one. [pdf3](../README.md) starts it and has all that a service needs.
+
+- What a PDF says is up to the app's backend, in `Altinn.App.Core/Internal/Pdf/Content`. It says what things are and what
+  they are in, and nothing about how they look.
+- How that looks is decided here. The sizes, colors and distances are in [`look.rs`](src/look.rs).
+- The content is made of Typst's elements in Rust. To run a template in Typst's own language takes a third of the time that
+  a PDF takes.
+
+Every PDF is PDF/A-2a and PDF/UA-1.
+
+## Protocol
+
+```sh
+printer <fonts folder> <megabytes> <seconds> <megabytes left>
+```
+
+It prints documents from standard input until that ends. Lengths are four bytes, the lowest first.
+
+- In: the length of the document, and the document as JSON.
+- Out: a status of one byte, the length of the rest, and the PDF or the reason that there is none.
+
+| Status | Meaning                           |
+| ------ | --------------------------------- |
+| 0      | The PDF                           |
+| 1      | The document can never be printed |
+
+The limits are the memory of the process and the processor time of each document. The system stops the process with a
+signal when a document reaches one. 1,536 MB is enough for a neighbor notice to about 2,300 neighbors, which is 1,300
+pages, and 256 MB for nearly all other documents.
+
+Nothing of a document is left when the next one is printed, but the process keeps the memory for it. When that is more
+than the megabytes that can be left, it ends with exit code 0 after the answer. With 0, it prints one document. When it
+ends as the next document is sent, that has not been read and can be sent to another process.
+
+Neither the reasons nor standard error have anything from the document.
+
+## Try it
+
+```sh
+./fetch-fonts.sh <fonts folder>
+cargo test
+```
+
+The script fetches 27 MB of fonts, all with the SIL Open Font License: Inter, which the app's own pages have, and Noto for
+signs, emoji and the scripts that Inter lacks. [`fonts.sha256`](fonts.sha256) lists them in the order that they are tried
+in, and the program does not start without all of them.
+
+`make check` formats, lints and tests the program.

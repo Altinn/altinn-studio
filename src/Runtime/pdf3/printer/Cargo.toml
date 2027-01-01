@@ -1,0 +1,32 @@
+[package]
+name = "printer"
+description = "Prints the PDFs of Altinn apps with Typst"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+memmap2 = "0.9.12"
+mimalloc = { version = "0.1.52", default-features = false }
+rayon = "1.12.0"
+rustix = { version = "1.1.7", features = ["param", "process", "time"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+time = "0.3.55"
+typst = "0.15.1"
+typst-layout = "0.15.1"
+typst-pdf = "0.15.1"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+
+[dev-dependencies]
+typst-assets = { version = "0.15.1", features = ["fonts"] }
+
+[patch.crates-io]
+citationberg = { git = "https://github.com/typst/citationberg", rev = "072ae9f46b503f6151481ecd02560ac34de5fb78" }
+
+# The repository's own workspace cannot hold this package: a patch applies to a whole workspace.
+[workspace]
