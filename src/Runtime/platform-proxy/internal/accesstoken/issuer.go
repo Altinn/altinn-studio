@@ -45,8 +45,11 @@ type Issuer struct {
 }
 
 type issuedToken struct {
-	renewAt time.Time
-	value   string
+	value string
+	// renewAt is when the token is due for renewal, in Unix seconds: wall clock time, like the token's exp. A
+	// time.Time from time.Now would carry a monotonic clock reading, which Before compares instead, and the
+	// monotonic clock stops while the machine sleeps, so a token would be reused after its exp.
+	renewAt int64
 }
 
 // NewIssuer returns an issuer of tokens for the service owner serviceOwner, such as ttd. It has no
@@ -111,14 +114,14 @@ func (i *Issuer) Token(name app.Name) (string, error) {
 		return "", ErrNoCredentials
 	}
 	now := i.now()
-	if token, ok := i.tokens[appName]; ok && now.Before(token.renewAt) {
+	if token, ok := i.tokens[appName]; ok && now.Unix() < token.renewAt {
 		return token.value, nil
 	}
 	token, err := i.sign(now, appName)
 	if err != nil {
 		return "", err
 	}
-	i.tokens[appName] = issuedToken{value: token, renewAt: now.Add(renewAfter)}
+	i.tokens[appName] = issuedToken{value: token, renewAt: now.Add(renewAfter).Unix()}
 	return token, nil
 }
 
