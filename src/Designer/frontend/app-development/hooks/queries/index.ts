@@ -13,3 +13,4 @@ export { useUserQuery } from 'app-shared/hooks/queries/useUserQuery';
 export { useAppPolicyQuery } from './useAppPolicyQuery';
 export { useAppConfigQuery } from './useAppConfigQuery';
 export { useAppSettingsQuery } from './useAppSettingsQuery';
+export { useAppStatusQuery } from './useAppStatusQuery';

@@ -11,6 +11,9 @@ export const availableMaskinportenScopesPath = (org, app) => `${apiBasePath}/${o
 export const selectedMaskinportenScopesPath = (org, app) => `${apiBasePath}/${org}/${app}/app-scopes`; // Get, Put
 export const appSettingsPath = (org, app) => `${apiBasePathV1}/${org}/${app}/app-settings`; // Get, Put
 
+// App status
+export const appStatusPath = (org, app) => `${apiBasePath}/${org}/${app}/app-status`; // Get, Put
+
 // ApplicationMetadata
 export const appMetadataPath = (org, app) => `${apiBasePath}/${org}/${app}/metadata`; // Get, Put, Post
 export const appMetadataAttachmentPath = (org, app) => `${apiBasePath}/${org}/${app}/metadata/attachment-component`; // Post, Put, Delete

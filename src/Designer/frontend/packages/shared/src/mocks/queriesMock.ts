@@ -94,6 +94,7 @@ import type { SharedResourcesResponse } from 'app-shared/types/api/SharedResourc
 import type { CustomTemplateList } from 'app-shared/types/CustomTemplate';
 import type { AppTemplate } from 'app-shared/types/AppTemplate';
 import type { AppSettings } from 'app-shared/types/AppSettings';
+import type { AppStatusResponse } from 'app-shared/types/api/AppStatusResponse';
 import type { PreviewSession, PreviewSessionInstance } from 'app-shared/types/api/PreviewSession';
 
 export const queriesMock: ServicesContextProps = {
@@ -104,6 +105,7 @@ export const queriesMock: ServicesContextProps = {
     .fn()
     .mockImplementation(() => Promise.resolve<AppReleasesResponse>(appReleasesResponse)),
   getAppVersion: vi.fn().mockImplementation(() => Promise.resolve<AppVersion>(appVersion)),
+  getAppStatus: vi.fn().mockImplementation(() => Promise.resolve<AppStatusResponse>({})),
   getAvailableResourcesFromOrg: vi
     .fn()
     .mockImplementation(() => Promise.resolve<ExternalResource[]>([])),
@@ -336,6 +338,7 @@ export const queriesMock: ServicesContextProps = {
   createOrgCodeList: vi.fn().mockImplementation(() => Promise.resolve()),
   createOrgTextResources: vi.fn().mockImplementation(() => Promise.resolve()),
   createRelease: vi.fn().mockImplementation(() => Promise.resolve()),
+  updateAppStatus: vi.fn().mockImplementation(() => Promise.resolve<AppStatusResponse>({})),
   createRepoCommit: vi
     .fn()
     .mockImplementation(() => Promise.resolve<CreateRepoCommitPayload>(createRepoCommitPayload)),
