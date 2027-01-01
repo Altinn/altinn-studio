@@ -5,6 +5,7 @@ using Altinn.App.Core.Helpers.Serialization;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Instances;
+using Altinn.App.Core.Internal.Pdf;
 using Altinn.App.Core.Internal.Storage;
 using Altinn.App.Core.Internal.Texts;
 using Altinn.App.Core.Internal.WorkflowEngine.Commands;
@@ -260,6 +261,21 @@ public class ExecuteServiceTaskTests
         Assert.True(failed.NonRetryable);
         Assert.Equal("ServiceTaskResultUnknown", failed.ExceptionType);
         Assert.Contains(nameof(RogueResult), failed.ErrorMessage, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Execute_WhenServiceTaskThrows_IsRetriedUnlessTheFailureIsPermanent(bool isPermanent)
+    {
+        var failure = new PdfGenerationException("Refused") { IsPermanent = isPermanent };
+        var command = CreateCommand(new FakeServiceTask(_ => throw failure));
+
+        var result = await ((IUnitOfWorkCommand)command).Execute(CreateContext(CreateInstance(), "myServiceTask"));
+
+        FailedWorkflowEngineCommandResult failed = Assert.IsType<FailedWorkflowEngineCommandResult>(result);
+        Assert.Equal(isPermanent, failed.NonRetryable);
+        Assert.Same(failure, failed.Exception);
     }
 
     [Fact]

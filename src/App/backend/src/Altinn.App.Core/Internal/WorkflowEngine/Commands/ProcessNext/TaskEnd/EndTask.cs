@@ -40,7 +40,7 @@ internal sealed class EndTask : UnitOfWorkCommandBase<ProcessTaskStagePayload>
         }
         catch (Exception ex)
         {
-            return FailedWorkflowEngineCommandResult.Retryable(ex);
+            return FailedWorkflowEngineCommandResult.FromException(ex);
         }
     }
 }
