@@ -480,7 +480,11 @@ public class TestFunctions
                 );
                 _output.WriteLine($"Unexpected result: {evaluationResult}");
             };
-            (await act.Should().ThrowAsync<Exception>()).WithMessage($"*{test.ExpectsFailure}*");
+            var exception = (await act.Should().ThrowAsync<Exception>()).Which;
+            string message = exception is ExpressionEvaluatorTypeErrorException { Details: var details }
+                ? details
+                : exception.Message;
+            message.Should().MatchEquivalentOf($"*{test.ExpectsFailure}*");
 
             return;
         }

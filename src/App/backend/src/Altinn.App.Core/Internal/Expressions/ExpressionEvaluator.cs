@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Altinn.App.Core.Features;
+using Altinn.App.Core.Helpers.DataModel;
 using Altinn.App.Core.Internal.Expressions.FunctionEvaluators;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Expressions;
@@ -126,7 +127,8 @@ public static partial class ExpressionEvaluator
             ExpressionFunction.average => Average(args),
             ExpressionFunction.count => Count(args),
             ExpressionFunction.INVALID => throw new ExpressionEvaluatorTypeErrorException(
-                $"Function {expr.Args.FirstOrDefault()} not implemented in backend {expr}"
+                $"Function {expr.Args.FirstOrDefault()} not implemented in backend",
+                details: $"Function {expr.Args.FirstOrDefault()} not implemented in backend {expr}"
             ),
             _ => throw new UnreachableException($"Function {(int)expr.Function} not a valid enum value {expr}"),
         };
@@ -213,7 +215,18 @@ public static partial class ExpressionEvaluator
                 args
             ),
         };
-        return await DataModel(key, context.DataElementIdentifier, context.RowIndices, state);
+        try
+        {
+            return await DataModel(key, context.DataElementIdentifier, context.RowIndices, state);
+        }
+        catch (DataModelException exception)
+        {
+            // The path can be made from answers, and the message has it
+            throw new ExpressionEvaluatorTypeErrorException(
+                "The path in the data model is not valid",
+                details: exception.Message
+            );
+        }
     }
 
     private static async Task<ExpressionValue> DataModel(
@@ -238,9 +251,10 @@ public static partial class ExpressionEvaluator
         {
             [{ ValueKind: JsonValueKind.String } arg] => arg.String,
             [{ } arg] => throw new ExpressionEvaluatorTypeErrorException(
-                $"Cannot lookup component {arg}",
+                $"Cannot lookup component {ExpressionEvaluatorTypeErrorException.TypeOf(arg)}",
                 ExpressionFunction.component,
-                args
+                args,
+                details: $"Cannot lookup component {arg}"
             ),
             _ => throw new ExpressionEvaluatorTypeErrorException(
                 $"Expected 1 argument",
@@ -261,7 +275,10 @@ public static partial class ExpressionEvaluator
             var rowIndexInfo = (
                 (context.RowIndices?.Length > 0) ? " with row indices " + string.Join(", ", context.RowIndices) : null
             );
-            throw new ArgumentException($"Unable to find component with identifier {componentId}{rowIndexInfo}");
+            throw new ExpressionEvaluatorTypeErrorException(
+                $"Unable to find the component{rowIndexInfo}",
+                details: $"Unable to find component with identifier {componentId}{rowIndexInfo}"
+            );
         }
 
         if (targetContext.HasChildContexts)
@@ -399,7 +416,8 @@ public static partial class ExpressionEvaluator
                 { ValueKind: JsonValueKind.String } => arg.String,
                 { ValueKind: JsonValueKind.Null } => null,
                 _ => throw new ExpressionEvaluatorTypeErrorException(
-                    $"Date expressions only accept strings or null, got {arg} of type {arg.ValueKind}"
+                    $"Date expressions only accept strings or null, got {ExpressionEvaluatorTypeErrorException.TypeOf(arg)}",
+                    details: $"Date expressions only accept strings or null, got {arg} of type {arg.ValueKind}"
                 ),
             }
         );
@@ -411,7 +429,10 @@ public static partial class ExpressionEvaluator
         var date = UnicodeDateTimeTokenConverter.Parse(dateStr, out hasTimezone);
         if (date is null)
         {
-            throw new ExpressionEvaluatorTypeErrorException($"Unable to parse date \"{dateStr}\": Unknown format");
+            throw new ExpressionEvaluatorTypeErrorException(
+                "Unable to parse date: Unknown format",
+                details: $"Unable to parse date \"{dateStr}\": Unknown format"
+            );
         }
 
         return date;
@@ -730,7 +751,10 @@ public static partial class ExpressionEvaluator
     private static bool PrepareBooleanArg(ExpressionValue arg)
     {
         return arg.ToBoolLoose()
-            ?? throw new ExpressionEvaluatorTypeErrorException($"Expected boolean, got value {arg}");
+            ?? throw new ExpressionEvaluatorTypeErrorException(
+                $"Expected boolean, got {ExpressionEvaluatorTypeErrorException.TypeOf(arg)}",
+                details: $"Expected boolean, got value {arg}"
+            );
     }
 
     private static bool? And(ExpressionValue[] args)
@@ -823,7 +847,10 @@ public static partial class ExpressionEvaluator
         return arg.ValueKind switch
         {
             JsonValueKind.True or JsonValueKind.False or JsonValueKind.Array or JsonValueKind.Object =>
-                throw new ExpressionEvaluatorTypeErrorException($"Expected number, got value {arg}"),
+                throw new ExpressionEvaluatorTypeErrorException(
+                    $"Expected number, got {ExpressionEvaluatorTypeErrorException.TypeOf(arg)}",
+                    details: $"Expected number, got value {arg}"
+                ),
             JsonValueKind.String => ParseNumber(arg.String, throwException: true),
             JsonValueKind.Number => arg.Number,
 
@@ -889,7 +916,10 @@ public static partial class ExpressionEvaluator
 
         if (throwException)
         {
-            throw new ExpressionEvaluatorTypeErrorException($"Expected number, got value \"{s}\"{NumberHint(s)}");
+            throw new ExpressionEvaluatorTypeErrorException(
+                $"Expected number, got another text{NumberHint(s)}",
+                details: $"Expected number, got value \"{s}\"{NumberHint(s)}"
+            );
         }
         return null;
     }
@@ -1003,7 +1033,10 @@ public static partial class ExpressionEvaluator
         }
         if (index < 0 || index >= positionalArguments.Length)
         {
-            throw new ExpressionEvaluatorTypeErrorException($"Index {index} out of range");
+            throw new ExpressionEvaluatorTypeErrorException(
+                "Index out of range",
+                details: $"Index {index} out of range"
+            );
         }
 
         return positionalArguments[index.Value];
@@ -1035,7 +1068,8 @@ public static partial class ExpressionEvaluator
         if (expressionValue.ValueKind != JsonValueKind.Array)
         {
             throw new ExpressionEvaluatorTypeErrorException(
-                $"Expected argument to be list, got {expressionValue.ValueKind}"
+                $"Expected argument to be list, got {ExpressionEvaluatorTypeErrorException.TypeOf(expressionValue)}",
+                details: $"Expected argument to be list, got {expressionValue.ValueKind}"
             );
         }
 
@@ -1054,7 +1088,8 @@ public static partial class ExpressionEvaluator
         if (arrayExpressionValue.ValueKind != JsonValueKind.Array)
         {
             throw new ExpressionEvaluatorTypeErrorException(
-                $"Expected argument to be list, got {arrayExpressionValue.ValueKind}"
+                $"Expected argument to be list, got {ExpressionEvaluatorTypeErrorException.TypeOf(arrayExpressionValue)}",
+                details: $"Expected argument to be list, got {arrayExpressionValue.ValueKind}"
             );
         }
 
@@ -1081,7 +1116,8 @@ public static partial class ExpressionEvaluator
         if (expressionValue.ValueKind != JsonValueKind.Array)
         {
             throw new ExpressionEvaluatorTypeErrorException(
-                $"Expected argument to be list, got {expressionValue.ValueKind}"
+                $"Expected argument to be list, got {ExpressionEvaluatorTypeErrorException.TypeOf(expressionValue)}",
+                details: $"Expected argument to be list, got {expressionValue.ValueKind}"
             );
         }
         return expressionValue.JsonArray.Count;
@@ -1110,7 +1146,8 @@ public static partial class ExpressionEvaluator
         catch (OverflowException)
         {
             throw new ExpressionEvaluatorTypeErrorException(
-                $"Arithmetic overflow: {aDouble} and {bDouble} or operation on them exceeds the supported range"
+                "Arithmetic overflow: One of the operands or the result of the operation exceeds the supported range",
+                details: $"Arithmetic overflow: {aDouble} and {bDouble} or operation on them exceeds the supported range"
             );
         }
         catch (DivideByZeroException)

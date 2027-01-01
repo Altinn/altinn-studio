@@ -13,6 +13,7 @@ using Altinn.App.Core.Helpers.Serialization;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.AppModel;
 using Altinn.App.Core.Internal.Data;
+using Altinn.App.Core.Internal.Expressions;
 using Altinn.App.Core.Internal.Texts;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Calculation;
@@ -413,13 +414,21 @@ public sealed class SharedCalculationTests(ITestOutputHelper output)
     /// <summary>
     /// Every expected substring matches a logged record, and every logged record matches an expected substring.
     /// Without a list, nothing may be logged at that level. An error is logged with the exception that failed the
-    /// calculation, so the substring can be a part of its message, as it is on the frontend.
+    /// calculation, so the substring can be a part of its message, as it is on the frontend. The backend keeps the values
+    /// in the expression out of that message, so those are read from its details.
     /// </summary>
     private static void AssertLogs(string level, List<string>? expected, List<FakeLogRecord> records)
     {
         expected ??= [];
         var texts = records
-            .Select(record => record.Exception is null ? record.Message : $"{record.Message}: {record.Exception}")
+            .Select(record =>
+                record.Exception switch
+                {
+                    null => record.Message,
+                    ExpressionEvaluatorTypeErrorException exception => $"{record.Message}: {exception.Details}",
+                    var exception => $"{record.Message}: {exception}",
+                }
+            )
             .ToList();
         foreach (var substring in expected)
         {
