@@ -176,6 +176,161 @@ internal static class PdfTexts
         "File being sent"
     );
 
+    public static readonly BackendTextResource PaymentReceipt = Add(
+        "payment.receipt.title",
+        "Betalingskvittering",
+        "Betalingskvittering",
+        "Payment receipt"
+    );
+
+    public static readonly BackendTextResource PaymentId = Add(
+        "payment.receipt.payment_id",
+        "Betalings-ID",
+        "Betalings-ID",
+        "Payment ID"
+    );
+
+    public static readonly BackendTextResource PaymentReference = Add(
+        "payment.receipt.altinn_ref",
+        "Altinn reference",
+        "Altinn referanse",
+        "Altinn reference"
+    );
+
+    public static readonly BackendTextResource PaymentDate = Add(
+        "payment.receipt.payment_date",
+        "Dato for kjøp",
+        "Dato for kjøp",
+        "Date of purchase"
+    );
+
+    public static readonly BackendTextResource PaymentTotalAmount = Add(
+        "payment.receipt.total_amount",
+        "Total beløp",
+        "Total beløp",
+        "Total amount"
+    );
+
+    public static readonly BackendTextResource PaymentReceiver = Add(
+        "payment.receipt.receiver",
+        "Mottaker",
+        "Mottakar",
+        "Receiver"
+    );
+
+    public static readonly BackendTextResource PaymentPayer = Add(
+        "payment.receipt.payer",
+        "Betaler",
+        "Betaler",
+        "Payer"
+    );
+
+    public static readonly BackendTextResource PaymentName = Add("payment.receipt.name", "Navn", "Namn", "Name");
+
+    public static readonly BackendTextResource PaymentPhone = Add(
+        "payment.receipt.phone",
+        "Telefon",
+        "Telefon",
+        "Phone"
+    );
+
+    public static readonly BackendTextResource PaymentCompanyName = Add(
+        "payment.receipt.company_name",
+        "Firmanavn",
+        "Firmanamn",
+        "Company name"
+    );
+
+    public static readonly BackendTextResource PaymentPayerOrganizationNumber = Add(
+        "payment.receipt.org_number",
+        "Organisasjonsnummer",
+        "Organisasjonsnummer",
+        "Organisation number"
+    );
+
+    public static readonly BackendTextResource PaymentContactPerson = Add(
+        "payment.receipt.contact_person",
+        "Kontaktperson",
+        "Kontaktperson",
+        "Contact person"
+    );
+
+    public static readonly BackendTextResource PaymentContactPhone = Add(
+        "payment.receipt.contact_phone",
+        "Kontakttelefon",
+        "Kontakttelefon",
+        "Contact phone"
+    );
+
+    public static readonly BackendTextResource PaymentContactEmail = Add(
+        "payment.receipt.contact_email",
+        "Kontakt-e-post",
+        "Kontakt-e-post",
+        "Contact email"
+    );
+
+    public static readonly BackendTextResource PaymentAddress = Add(
+        "payment.receipt.address",
+        "Adresse",
+        "Adresse",
+        "Address"
+    );
+
+    public static readonly BackendTextResource PaymentReceiverOrganizationNumber = Add(
+        "payment.receipt.org_num",
+        "Organisasjonsnummer",
+        "Organisasjonsnummer",
+        "Org number"
+    );
+
+    public static readonly BackendTextResource PaymentAccountNumber = Add(
+        "payment.receipt.account_number",
+        "Kontonummer",
+        "Kontonummer",
+        "Account number"
+    );
+
+    public static readonly BackendTextResource PaymentCardNumber = Add(
+        "payment.receipt.card_number",
+        "Kortnummer",
+        "Kortnummer",
+        "Card number"
+    );
+
+    public static readonly BackendTextResource PaymentCardExpiry = Add(
+        "payment.receipt.card_expiry",
+        "Utløpsdato",
+        "Utløpsdato",
+        "Card expiry"
+    );
+
+    public static readonly BackendTextResource PaymentEmail = Add("payment.receipt.email", "E-post", "E-post", "Email");
+
+    public static readonly BackendTextResource PaymentDescription = Add(
+        "payment.component.description",
+        "Beskrivelse",
+        "Skildring",
+        "Description"
+    );
+
+    public static readonly BackendTextResource PaymentQuantity = Add(
+        "payment.component.quantity",
+        "Antall",
+        "Tal",
+        "Quantity"
+    );
+
+    public static readonly BackendTextResource PaymentPrice = Add("payment.component.price", "Pris", "Pris", "Price");
+
+    public static readonly BackendTextResource PaymentTotal = Add(
+        "payment.component.total",
+        "Totalt",
+        "Totalt",
+        "Total"
+    );
+
+    public static readonly BackendTextResource PaymentVat = Add("payment.component.vat", "MVA", "MVA", "VAT");
+
     public static readonly BackendTextResource Warning = Add(
         "group.validation_severity_warning",
         "Advarsel",

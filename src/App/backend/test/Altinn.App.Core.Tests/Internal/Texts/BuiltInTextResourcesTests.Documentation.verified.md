@@ -408,6 +408,206 @@ An app changes one of these texts by adding a text resource with the same key.
 | nn | Fila som blir sendt |
 | en | File being sent |
 
+## `payment.receipt.title`
+
+| Language | Default text |
+|---|---|
+| nb | Betalingskvittering |
+| nn | Betalingskvittering |
+| en | Payment receipt |
+
+## `payment.receipt.payment_id`
+
+| Language | Default text |
+|---|---|
+| nb | Betalings-ID |
+| nn | Betalings-ID |
+| en | Payment ID |
+
+## `payment.receipt.altinn_ref`
+
+| Language | Default text |
+|---|---|
+| nb | Altinn reference |
+| nn | Altinn referanse |
+| en | Altinn reference |
+
+## `payment.receipt.payment_date`
+
+| Language | Default text |
+|---|---|
+| nb | Dato for kjøp |
+| nn | Dato for kjøp |
+| en | Date of purchase |
+
+## `payment.receipt.total_amount`
+
+| Language | Default text |
+|---|---|
+| nb | Total beløp |
+| nn | Total beløp |
+| en | Total amount |
+
+## `payment.receipt.receiver`
+
+| Language | Default text |
+|---|---|
+| nb | Mottaker |
+| nn | Mottakar |
+| en | Receiver |
+
+## `payment.receipt.payer`
+
+| Language | Default text |
+|---|---|
+| nb | Betaler |
+| nn | Betaler |
+| en | Payer |
+
+## `payment.receipt.name`
+
+| Language | Default text |
+|---|---|
+| nb | Navn |
+| nn | Namn |
+| en | Name |
+
+## `payment.receipt.phone`
+
+| Language | Default text |
+|---|---|
+| nb | Telefon |
+| nn | Telefon |
+| en | Phone |
+
+## `payment.receipt.company_name`
+
+| Language | Default text |
+|---|---|
+| nb | Firmanavn |
+| nn | Firmanamn |
+| en | Company name |
+
+## `payment.receipt.org_number`
+
+| Language | Default text |
+|---|---|
+| nb | Organisasjonsnummer |
+| nn | Organisasjonsnummer |
+| en | Organisation number |
+
+## `payment.receipt.contact_person`
+
+| Language | Default text |
+|---|---|
+| nb | Kontaktperson |
+| nn | Kontaktperson |
+| en | Contact person |
+
+## `payment.receipt.contact_phone`
+
+| Language | Default text |
+|---|---|
+| nb | Kontakttelefon |
+| nn | Kontakttelefon |
+| en | Contact phone |
+
+## `payment.receipt.contact_email`
+
+| Language | Default text |
+|---|---|
+| nb | Kontakt-e-post |
+| nn | Kontakt-e-post |
+| en | Contact email |
+
+## `payment.receipt.address`
+
+| Language | Default text |
+|---|---|
+| nb | Adresse |
+| nn | Adresse |
+| en | Address |
+
+## `payment.receipt.org_num`
+
+| Language | Default text |
+|---|---|
+| nb | Organisasjonsnummer |
+| nn | Organisasjonsnummer |
+| en | Org number |
+
+## `payment.receipt.account_number`
+
+| Language | Default text |
+|---|---|
+| nb | Kontonummer |
+| nn | Kontonummer |
+| en | Account number |
+
+## `payment.receipt.card_number`
+
+| Language | Default text |
+|---|---|
+| nb | Kortnummer |
+| nn | Kortnummer |
+| en | Card number |
+
+## `payment.receipt.card_expiry`
+
+| Language | Default text |
+|---|---|
+| nb | Utløpsdato |
+| nn | Utløpsdato |
+| en | Card expiry |
+
+## `payment.receipt.email`
+
+| Language | Default text |
+|---|---|
+| nb | E-post |
+| nn | E-post |
+| en | Email |
+
+## `payment.component.description`
+
+| Language | Default text |
+|---|---|
+| nb | Beskrivelse |
+| nn | Skildring |
+| en | Description |
+
+## `payment.component.quantity`
+
+| Language | Default text |
+|---|---|
+| nb | Antall |
+| nn | Tal |
+| en | Quantity |
+
+## `payment.component.price`
+
+| Language | Default text |
+|---|---|
+| nb | Pris |
+| nn | Pris |
+| en | Price |
+
+## `payment.component.total`
+
+| Language | Default text |
+|---|---|
+| nb | Totalt |
+| nn | Totalt |
+| en | Total |
+
+## `payment.component.vat`
+
+| Language | Default text |
+|---|---|
+| nb | MVA |
+| nn | MVA |
+| en | VAT |
+
 ## `group.validation_severity_warning`
 
 | Language | Default text |

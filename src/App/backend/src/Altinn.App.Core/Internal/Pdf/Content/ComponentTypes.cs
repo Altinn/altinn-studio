@@ -77,6 +77,8 @@ internal static class ComponentTypes
         new("OrganizationLookup", Asked),
         new("Panel", Other, typeof(NoticeSettings)),
         new("Paragraph", Other),
+        new("Payment", Other),
+        new("PaymentDetails", Other),
         new("PDFPreviewButton", Control),
         new("PersonLookup", Asked),
         new("PrintButton", Control),

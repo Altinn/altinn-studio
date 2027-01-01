@@ -10,6 +10,7 @@ using Altinn.App.Core.Features.Auth;
 using Altinn.App.Core.Features.DataLists;
 using Altinn.App.Core.Features.Maskinporten;
 using Altinn.App.Core.Features.Options;
+using Altinn.App.Core.Features.Payment.Services;
 using Altinn.App.Core.Helpers.Serialization;
 using Altinn.App.Core.Internal.AltinnCdn;
 using Altinn.App.Core.Internal.App;
@@ -18,6 +19,8 @@ using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Language;
 using Altinn.App.Core.Internal.Pdf;
 using Altinn.App.Core.Internal.Pdf.Content;
+using Altinn.App.Core.Internal.Process;
+using Altinn.App.Core.Internal.Process.Elements.AltinnExtensionProperties;
 using Altinn.App.Core.Internal.Registers;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Layout.Components;
@@ -48,6 +51,7 @@ internal sealed class PrintTestApp
     private readonly MockedServiceCollection _services = new();
     private readonly Dictionary<string, Dictionary<string, JsonElement>> _folders = [];
     private readonly Dictionary<string, LayoutSettings> _settings = [];
+    private readonly Dictionary<string, AltinnTaskExtension> _tasks = [];
     private readonly Dictionary<string, byte[]> _files = [];
     private readonly List<(string Type, string Name, string[] Tags)> _uploads = [];
     private readonly List<Underskjema> _entries = [];
@@ -97,6 +101,12 @@ internal sealed class PrintTestApp
     public PrintTestApp WithEntries(params Underskjema[] entries)
     {
         _entries.AddRange(entries);
+        return this;
+    }
+
+    public PrintTestApp WithTask(string taskId, AltinnTaskExtension task)
+    {
+        _tasks.Add(taskId, task);
         return this;
     }
 
@@ -409,12 +419,17 @@ internal sealed class PrintTestApp
             .Setup(client => client.GetOrgDetails(It.IsAny<CancellationToken>()))
             .ReturnsAsync(_owner);
         _services
+            .Mock<IProcessReader>()
+            .Setup(process => process.GetAltinnTaskExtension(It.IsAny<string>()))
+            .Returns((string taskId) => _tasks.GetValueOrDefault(taskId));
+        _services
             .Mock<IApplicationLanguage>()
             .Setup(languages => languages.GetApplicationLanguages())
             .ReturnsAsync([
                 .. _languages.Select(language => new Core.Models.ApplicationLanguage { Language = language }),
             ]);
         _services.Mock<IDataListsService>();
+        _services.Mock<IPaymentService>();
         _services.Mock<IAuthorizationService>();
         _services.Mock<IAuthenticationContext>().Setup(context => context.Current).Returns(() => _caller);
         _services
@@ -430,6 +445,7 @@ internal sealed class PrintTestApp
         _services
             .Services.AddHttpClient(nameof(PrintImages))
             .ConfigurePrimaryHttpMessageHandler(() => new WebAddresses(_files));
+        _services.Services.AddSingleton<AppImplementationFactory>();
         _services.Services.AddTransient<IFormDataReader, FormDataReader>();
         _services.Services.AddSingleton<PrintLayouts>();
         _services.Services.AddTransient<PrintImages>();

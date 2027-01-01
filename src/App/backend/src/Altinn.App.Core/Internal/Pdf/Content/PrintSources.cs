@@ -44,6 +44,7 @@ internal sealed class PrintSources
             authenticationMethod,
             Texts
         );
+        Payments = Create<PaymentPrinter>(instance, Texts);
         Rights = new ReaderRights(
             instance,
             metadata,
@@ -70,6 +71,8 @@ internal sealed class PrintSources
     public AppOwner Owner { get; }
 
     public InstanceFacts Instance { get; }
+
+    public PaymentPrinter Payments { get; }
 
     public ReaderRights Rights { get; }
 

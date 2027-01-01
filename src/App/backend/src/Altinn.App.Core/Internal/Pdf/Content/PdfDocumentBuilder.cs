@@ -1,7 +1,9 @@
+using Altinn.App.Core.Constants;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Language;
+using Altinn.App.Core.Internal.Process;
 using Altinn.App.Core.Internal.Texts;
 using Altinn.App.Core.Models.Expressions;
 using Altinn.App.Core.Models.Layout.Components;
@@ -85,7 +87,7 @@ internal sealed class PdfDocumentBuilder(
         {
             Language = language,
             Name = name,
-            Heading = hidesName ? null : name,
+            Heading = hidesName ? null : await GetHeading(name, instance, sources.Texts),
             Owner = await sources.Owner.GetName(form),
             Logo = await sources.Owner.GetLogo(form),
             Footer = await GetFooter(instance, hidesName ? null : name, isPreview, sources.Texts),
@@ -194,6 +196,15 @@ internal sealed class PdfDocumentBuilder(
         // Each entry is on a page of its own, so they come after everything else
         blocks.AddRange(Printed.Blocks(await printer.Print(subforms, scope, SummaryOptions.Automatic)));
         return blocks;
+    }
+
+    private async Task<string> GetHeading(string appName, Instance instance, PrintTexts texts)
+    {
+        string? taskId = instance.Process?.CurrentTask?.ElementId;
+        var process = services.GetRequiredService<IProcessReader>();
+        bool isPayment =
+            taskId is not null && process.GetAltinnTaskExtension(taskId)?.TaskType == AltinnTaskTypes.Payment;
+        return isPayment ? $"{appName} - {await texts.Get(PdfTexts.PaymentReceipt)}" : appName;
     }
 
     private async Task<bool> HidesAppName(PrintScope scope, PrintExpressions expressions)

@@ -6,6 +6,7 @@ using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Pdf;
 using Altinn.App.Core.Internal.Pdf.Content;
 using Altinn.App.Core.Internal.Process.Elements;
+using Altinn.App.Core.Internal.Process.Elements.AltinnExtensionProperties;
 using Altinn.App.Core.Models;
 using Moq;
 using static Altinn.App.Core.Tests.Internal.Pdf.Content.PrintTestApp;
@@ -273,9 +274,12 @@ public class MistakeTests
         "\"type\":\"Summary\",\"componentRef\":\"finnes-ikke\"",
         "There is no component 'finnes-ikke' to summarize."
     )]
+    [InlineData("\"type\":\"Payment\"", "It belongs in a payment or signing task that the app has set up.")]
+    [InlineData("\"type\":\"PaymentDetails\"", "It belongs in a payment or signing task that the app has set up.")]
     public async Task ComponentThatTheAppHasToCorrect_StopsThePdfForGood_AndIsNamed(string component, string reason)
     {
         PrintTestApp app = new PrintTestApp()
+            .WithTask(PrintTestApp.TaskId, new AltinnTaskExtension { TaskType = "pdf" })
             .WithPage("Side1", NameInput)
             .WithPdfLayout($$"""{"id":"feil",{{component}} }""");
 

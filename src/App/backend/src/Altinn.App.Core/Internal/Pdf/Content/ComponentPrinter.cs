@@ -175,6 +175,16 @@ internal sealed partial class ComponentPrinter(PrintScopes scopes, PrintSources 
             ),
             // Apps use one without a text to move the components beside it to the right
             "Paragraph" => PrintText(title ?? (TakesRoomBesideOthers(request) ? "" : null)),
+            "Payment" => PrintIfSetUp(
+                request,
+                await sources.Payments.PrintPayment(
+                    request.Scope.Folder,
+                    title,
+                    description,
+                    isReceipt: request.Options.IsSummary
+                )
+            ),
+            "PaymentDetails" => PrintIfSetUp(request, await sources.Payments.PrintOrder(title, description)),
             "RepeatingGroup" => await PrintRepeatingGroup(request),
             "Summary" => await PrintLegacySummary(request),
             "Summary2" => await PrintSummary(request),
@@ -358,6 +368,11 @@ internal sealed partial class ComponentPrinter(PrintScopes scopes, PrintSources 
             }
         );
     }
+
+    private static Printed PrintIfSetUp(PrintRequest request, Block? block) =>
+        block is null
+            ? throw Refuse(request, "It belongs in a payment or signing task that the app has set up.")
+            : Printed.Presentational(block);
 
     /// <param name="request">The component.</param>
     /// <param name="kind">What the group is.</param>

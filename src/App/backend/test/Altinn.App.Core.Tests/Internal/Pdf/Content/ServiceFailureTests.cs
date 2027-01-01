@@ -3,10 +3,14 @@ using System.Text;
 using Altinn.App.Core.Features.DataLists;
 using Altinn.App.Core.Features.Maskinporten.Exceptions;
 using Altinn.App.Core.Features.Options;
+using Altinn.App.Core.Features.Payment;
 using Altinn.App.Core.Features.Payment.Models;
+using Altinn.App.Core.Features.Payment.Services;
 using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Internal.Pdf;
 using Altinn.App.Core.Internal.Pdf.Content;
+using Altinn.App.Core.Internal.Process.Elements.AltinnExtensionProperties;
+using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Testing;
 using Moq;
@@ -27,11 +31,12 @@ public class ServiceFailureTests
 
     private static readonly Dictionary<string, Func<Exception, PrintTestApp>> _apps = new()
     {
+        ["payment"] = cause => WithFailingPayment(cause),
         ["options"] = WithFailingOptions,
         ["data list"] = WithFailingDataList,
     };
 
-    private static readonly string[] _ofTheApp = ["options", "data list"];
+    private static readonly string[] _ofTheApp = ["payment", "options", "data list"];
 
     public static TheoryData<string, int?> PassingFailures => Combine<int?>(_ofTheApp, [null, 400, 404, 503]);
 
@@ -240,6 +245,48 @@ public class ServiceFailureTests
         {
             yield return exception;
         }
+    }
+
+    private static PrintTestApp WithPayment(bool hasCalculator = true)
+    {
+        PrintTestApp app = new PrintTestApp()
+            .WithTask(
+                PrintTestApp.TaskId,
+                new AltinnTaskExtension
+                {
+                    TaskType = "payment",
+                    PaymentConfiguration = new AltinnPaymentConfiguration
+                    {
+                        PaymentDataType = "betalingsdata",
+                        PaymentReceiptPdfDataType = "kvittering",
+                    },
+                }
+            )
+            .WithPage("Side1", Input)
+            .WithPdfLayout("""{"id":"betaling","type":"Payment"}""");
+        if (hasCalculator)
+        {
+            app.Mock<IOrderDetailsCalculator>();
+        }
+
+        return app;
+    }
+
+    private static PrintTestApp WithFailingPayment(Exception exception, bool hasCalculator = true)
+    {
+        PrintTestApp app = WithPayment(hasCalculator);
+        app.Mock<IPaymentService>()
+            .Setup(payments =>
+                payments.CheckPaymentStatus(
+                    It.IsAny<Instance>(),
+                    It.IsAny<ValidAltinnPaymentConfiguration>(),
+                    PrintTestApp.TaskId,
+                    "nb",
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ThrowsAsync(exception);
+        return app;
     }
 
     private static PrintTestApp WithFailingOptions(Exception exception)
