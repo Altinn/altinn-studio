@@ -10,10 +10,12 @@ using Altinn.App.Core.Internal.Profile;
 using Altinn.App.Core.Internal.Registers;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Notifications.Future;
+using Altinn.App.Tests.Common.Mocks;
 using Altinn.Platform.Profile.Models;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.Logging;
 using Moq;
+using Immutable = Altinn.App.Core.Models.Immutable;
 
 namespace Altinn.App.Core.Tests.Features.Notifications;
 
@@ -23,7 +25,7 @@ public class NotificationServiceTests
     private readonly Mock<IProfileClient> _profileClientMock = new();
     private readonly Mock<IAltinnCdnClient> _cdnClientMock = new();
     private readonly Mock<IAltinnPartyClient> _partyClientMock = new();
-    private readonly Mock<IAppMetadata> _appMetadataMock = new();
+    private readonly FakeAppFiles _appMetadataMock = new();
     private readonly Mock<ILogger<NotificationService>> _logger = new();
     private readonly Mock<INotificationConditionTokenGenerator> _tokenGenerator = new();
 
@@ -33,7 +35,7 @@ public class NotificationServiceTests
             _tokenGenerator.Object,
             _profileClientMock.Object,
             _cdnClientMock.Object,
-            _appMetadataMock.Object,
+            _appMetadataMock,
             _partyClientMock.Object,
             Microsoft.Extensions.Options.Options.Create(TestRuntimeConfiguration.GeneralSettings()),
             _logger.Object
@@ -249,7 +251,10 @@ public class NotificationServiceTests
     {
         var metadata = new ApplicationMetadata("ttd/app") { UnmappedProperties = null };
 
-        var result = NotificationService.GetTitleFromMetadata(LanguageConst.Nb, metadata);
+        var result = NotificationService.GetTitleFromMetadata(
+            LanguageConst.Nb,
+            TestApplicationMetadata.ToImmutable(metadata)
+        );
 
         Assert.Null(result);
     }
@@ -265,7 +270,10 @@ public class NotificationServiceTests
             },
         };
 
-        var result = NotificationService.GetTitleFromMetadata(LanguageConst.Nb, metadata);
+        var result = NotificationService.GetTitleFromMetadata(
+            LanguageConst.Nb,
+            TestApplicationMetadata.ToImmutable(metadata)
+        );
 
         Assert.Null(result);
     }
@@ -290,7 +298,7 @@ public class NotificationServiceTests
             UnmappedProperties = new Dictionary<string, object> { ["title"] = titleJson },
         };
 
-        var result = NotificationService.GetTitleFromMetadata(language, metadata);
+        var result = NotificationService.GetTitleFromMetadata(language, TestApplicationMetadata.ToImmutable(metadata));
 
         Assert.Equal(expectedTitle, result);
     }
@@ -307,7 +315,10 @@ public class NotificationServiceTests
             UnmappedProperties = new Dictionary<string, object> { ["title"] = titleJson },
         };
 
-        var result = NotificationService.GetTitleFromMetadata(LanguageConst.En, metadata);
+        var result = NotificationService.GetTitleFromMetadata(
+            LanguageConst.En,
+            TestApplicationMetadata.ToImmutable(metadata)
+        );
 
         Assert.Null(result);
     }

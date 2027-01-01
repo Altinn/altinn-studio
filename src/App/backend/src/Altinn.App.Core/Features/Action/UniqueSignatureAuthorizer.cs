@@ -8,6 +8,7 @@ using Altinn.App.Core.Internal.Process;
 using Altinn.App.Core.Internal.Process.Elements;
 using Altinn.App.Core.Models;
 using Altinn.Platform.Storage.Interface.Models;
+using Immutable = Altinn.App.Core.Models.Immutable;
 
 namespace Altinn.App.Core.Features.Action;
 
@@ -22,7 +23,7 @@ public class UniqueSignatureAuthorizer : IUserActionAuthorizer
         PropertyNameCaseInsensitive = true,
     };
 
-    private readonly IAppMetadata _appMetadata;
+    private readonly IAppFiles _appFiles;
     private readonly IProcessReader _processReader;
     private readonly IInstanceClient _instanceClient;
     private readonly IDataClient _dataClient;
@@ -33,18 +34,18 @@ public class UniqueSignatureAuthorizer : IUserActionAuthorizer
     /// <param name="processReader">The process reader</param>
     /// <param name="instanceClient">The instance client</param>
     /// <param name="dataClient">The data client</param>
-    /// <param name="appMetadata">The application metadata</param>
+    /// <param name="appFiles">The app files</param>
     public UniqueSignatureAuthorizer(
         IProcessReader processReader,
         IInstanceClient instanceClient,
         IDataClient dataClient,
-        IAppMetadata appMetadata
+        IAppFiles appFiles
     )
     {
         _processReader = processReader;
         _instanceClient = instanceClient;
         _dataClient = dataClient;
-        _appMetadata = appMetadata;
+        _appFiles = appFiles;
     }
 
     /// <inheritdoc />
@@ -60,7 +61,7 @@ public class UniqueSignatureAuthorizer : IUserActionAuthorizer
             > 0
         )
         {
-            var appMetadata = _appMetadata.ApplicationMetadata;
+            var appMetadata = _appFiles.ApplicationMetadata;
             var instance = await _instanceClient.GetInstance(
                 appMetadata.AppIdentifier.App,
                 appMetadata.AppIdentifier.Org,
@@ -101,16 +102,14 @@ public class UniqueSignatureAuthorizer : IUserActionAuthorizer
     private async Task<Signee?> GetSigneeFromSignDocument(
         InstanceIdentifier instanceIdentifier,
         DataElement dataElement,
-        ApplicationMetadata appMetadata
+        Immutable.ApplicationMetadata appMetadata
     )
     {
         // A user who signs cannot read a signature data type that requires an action to read, so the app reads it.
         // Storage requires no action for a blank one.
         bool restrictedRead =
-            appMetadata.DataTypes?.Exists(dataType =>
-                dataType.Id == dataElement.DataType && !string.IsNullOrWhiteSpace(dataType.ActionRequiredToRead)
-            )
-            is true;
+            appMetadata.DataTypes.TryGetValue(dataElement.DataType, out var dataType)
+            && !string.IsNullOrWhiteSpace(dataType.ActionRequiredToRead);
         await using var data = await _dataClient.GetBinaryData(
             instanceIdentifier.InstanceOwnerPartyId,
             instanceIdentifier.InstanceGuid,

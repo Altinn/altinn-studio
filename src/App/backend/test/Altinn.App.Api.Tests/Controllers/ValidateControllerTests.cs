@@ -13,6 +13,7 @@ using Altinn.App.Core.Internal.Texts;
 using Altinn.App.Core.Internal.Validation;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Validation;
+using Altinn.App.Tests.Common.Mocks;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -31,7 +32,7 @@ public class ValidateControllerTests
 
     private readonly Mock<IInstanceClient> _instanceClientMock = new(MockBehavior.Strict);
     private readonly Mock<IInstanceClientWithStorageMetadata> _metadataInstanceClientMock;
-    private readonly Mock<IAppMetadata> _appMetadataMock = new(MockBehavior.Strict);
+    private readonly FakeAppFiles _appMetadataMock = new();
     private readonly Mock<IValidationService> _validationServiceMock = new(MockBehavior.Strict);
     private readonly Mock<IDataClient> _dataClientMock = new(MockBehavior.Strict);
     private readonly Mock<IAppModel> _appModelMock = new(MockBehavior.Strict);
@@ -45,13 +46,11 @@ public class ValidateControllerTests
         var metadataDataClientMock = _dataClientMock.As<IDataClientWithStorageMetadata>();
         var mutationClientMock = _dataClientMock.As<IInstanceMutationClient>();
 
-        _appMetadataMock
-            .Setup(a => a.ApplicationMetadata)
-            .Returns(new ApplicationMetadata($"{Org}/{App}") { DataTypes = [] });
+        _appMetadataMock.SetApplicationMetadata(new ApplicationMetadata($"{Org}/{App}") { DataTypes = [] });
 
         _services.AddSingleton(_instanceClientMock.Object);
         _services.AddSingleton(_metadataInstanceClientMock.Object);
-        _services.AddSingleton(_appMetadataMock.Object);
+        _services.AddSingleton<IAppFiles>(_appMetadataMock);
         _services.AddSingleton(_validationServiceMock.Object);
         _services.AddSingleton(_dataClientMock.Object);
         _services.AddSingleton(metadataDataClientMock.Object);

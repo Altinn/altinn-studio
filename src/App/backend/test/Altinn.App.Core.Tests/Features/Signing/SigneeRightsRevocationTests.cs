@@ -10,6 +10,7 @@ using Altinn.App.Core.Internal.Auth;
 using Altinn.App.Core.Internal.Process.Elements.AltinnExtensionProperties;
 using Altinn.App.Core.Internal.Registers;
 using Altinn.App.Core.Models;
+using Altinn.App.Tests.Common.Mocks;
 using Altinn.Platform.Register.Models;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.DependencyInjection;
@@ -123,19 +124,17 @@ public sealed class SigneeRightsRevocationTests : IDisposable
         var hostEnvironment = new Mock<IHostEnvironment>();
         hostEnvironment.Setup(x => x.EnvironmentName).Returns("Development");
 
-        var appMetadata = new Mock<IAppMetadata>();
-        appMetadata
-            .Setup(x => x.ApplicationMetadata)
-            .Returns(
-                new ApplicationMetadata("ttd/app")
-                {
-                    DataTypes =
-                    [
-                        new DataType { Id = SigneeStatesDataTypeId, ActionRequiredToRead = "restricted-read" },
-                        new DataType { Id = SignatureDataTypeId, ActionRequiredToRead = "restricted-read" },
-                    ],
-                }
-            );
+        var appMetadata = new FakeAppFiles();
+        appMetadata.SetApplicationMetadata(
+            new ApplicationMetadata("ttd/app")
+            {
+                DataTypes =
+                [
+                    new DataType { Id = SigneeStatesDataTypeId, ActionRequiredToRead = "restricted-read" },
+                    new DataType { Id = SignatureDataTypeId, ActionRequiredToRead = "restricted-read" },
+                ],
+            }
+        );
 
         _altinnPartyClient
             .Setup(x =>
@@ -165,21 +164,17 @@ public sealed class SigneeRightsRevocationTests : IDisposable
                 _accessManagementClient.Object,
                 new Mock<ILogger<SigningDelegationService>>().Object
             ),
-            appMetadata.Object,
+            appMetadata,
             new Mock<ISigningCallToActionService>().Object,
             new Mock<IAuthorizationClient>().Object,
             new Mock<ILogger<SigningService>>().Object,
             new SigneeContextsManager(
                 _altinnPartyClient.Object,
                 _serviceProvider.GetRequiredService<AppImplementationFactory>(),
-                appMetadata.Object,
+                appMetadata,
                 new Mock<ILogger<SigneeContextsManager>>().Object
             ),
-            new SignDocumentManager(
-                _altinnPartyClient.Object,
-                appMetadata.Object,
-                new Mock<ILogger<SigningService>>().Object
-            )
+            new SignDocumentManager(_altinnPartyClient.Object, appMetadata, new Mock<ILogger<SigningService>>().Object)
         );
     }
 

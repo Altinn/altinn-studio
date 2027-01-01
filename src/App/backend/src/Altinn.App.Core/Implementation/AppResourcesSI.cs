@@ -3,11 +3,13 @@ using System.Text.Json;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Calculation;
+using Altinn.App.Core.Models.Immutable.Utils;
 using Altinn.App.Core.Models.Layout;
 using Altinn.App.Core.Models.Layout.Components;
 using Altinn.Platform.Storage.Interface.Models;
 using Newtonsoft.Json;
 using static System.Text.Json.JsonSerializer;
+using Immutable = Altinn.App.Core.Models.Immutable;
 
 namespace Altinn.App.Core.Implementation;
 
@@ -28,17 +30,14 @@ internal sealed class AppResourcesSI : IAppResources
     private const string JsonExtension = ".json";
 
     private readonly AppFilesAccessor _appFiles;
-    private readonly IAppMetadata _appMetadata;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="AppResourcesSI"/> class.
     /// </summary>
     /// <param name="appFiles">The app resource files.</param>
-    /// <param name="appMetadata">The application metadata.</param>
-    public AppResourcesSI(AppFilesAccessor appFiles, IAppMetadata appMetadata)
+    public AppResourcesSI(AppFilesAccessor appFiles)
     {
         _appFiles = appFiles;
-        _appMetadata = appMetadata;
     }
 
     /// <inheritdoc />
@@ -100,19 +99,9 @@ internal sealed class AppResourcesSI : IAppResources
     /// <inheritdoc />
     public string GetClassRefForLogicDataType(string dataType)
     {
-        ApplicationMetadata applicationMetadata = _appMetadata.ApplicationMetadata;
-        string classRef = string.Empty;
-
-        DataType? element = applicationMetadata.DataTypes.SingleOrDefault(d =>
-            d.Id.Equals(dataType, StringComparison.Ordinal)
-        );
-
-        if (element != null)
-        {
-            classRef = element.AppLogic.ClassRef;
-        }
-
-        return classRef;
+        return _appFiles.Parsed.ApplicationMetadata.DataTypes.TryGetValue(dataType, out var element)
+            ? element.AppLogic?.ClassRef ?? string.Empty
+            : string.Empty;
     }
 
     /// <inheritdoc />
@@ -151,9 +140,7 @@ internal sealed class AppResourcesSI : IAppResources
             return null;
         }
 
-        // Through IAppMetadata rather than from the snapshot, so a data type an app's own implementation adds is
-        // found here the same way it is everywhere else
-        var dataTypes = _appMetadata.ApplicationMetadata.DataTypes;
+        var dataTypes = _appFiles.Parsed.ApplicationMetadata.DataTypes;
         var layouts = ui.Folders.Select(f => LoadLayout(files, f.Key, f.Value, dataTypes)).ToList();
         return new LayoutModel(layouts, folder);
     }
@@ -186,7 +173,7 @@ internal sealed class AppResourcesSI : IAppResources
         AppFiles files,
         string folderId,
         LayoutSettings settings,
-        List<DataType> dataTypes
+        ImmutableKeyedList<string, Immutable.DataType> dataTypes
     )
     {
         var simplePageOrder = settings?.Pages?.Order;
@@ -221,13 +208,18 @@ internal sealed class AppResourcesSI : IAppResources
         }
 
         var dataType =
-            dataTypes.Find(d => d.Id == settings?.DefaultDataType)
-            ?? dataTypes.Find(d => d.AppLogic?.ClassRef is not null)
+            (
+                settings?.DefaultDataType is { } defaultDataType
+                && dataTypes.TryGetValue(defaultDataType, out var named)
+                    ? named
+                    : null
+            )
+            ?? dataTypes.FirstOrDefault(d => d.AppLogic?.ClassRef is not null)
             ?? throw new InvalidOperationException(
                 $"Layout folder {folderId} default data type missing, or does not exist in applicationmetadata.json"
             );
 
-        return new UiFolderComponent(pages, folderId, dataType);
+        return new UiFolderComponent(pages, folderId, dataType.ToLegacy());
     }
 
     /// <inheritdoc />

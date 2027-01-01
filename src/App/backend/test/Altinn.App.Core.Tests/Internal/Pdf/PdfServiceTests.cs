@@ -18,6 +18,7 @@ using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Expressions;
 using Altinn.App.Core.Tests.TestUtils;
 using Altinn.App.PlatformServices.Tests.Mocks;
+using Altinn.App.Tests.Common.Mocks;
 using Altinn.Platform.Storage.Interface.Models;
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
@@ -902,12 +903,12 @@ public class PdfServiceTests
 
     private static InstanceDataUnitOfWorkInitializer CreateInstanceDataUnitOfWorkInitializer(IAppResources appResources)
     {
-        var appMetadata = new Mock<IAppMetadata>();
-        appMetadata.Setup(a => a.ApplicationMetadata).Returns(new ApplicationMetadata("digdir/not-really-an-app"));
+        var appMetadata = new FakeAppFiles();
+        appMetadata.SetApplicationMetadata(new ApplicationMetadata("digdir/not-really-an-app"));
         return new InstanceDataUnitOfWorkInitializer(
             Mock.Of<IDataClientWithStorageMetadata>(),
             Mock.Of<IInstanceMutationClient>(),
-            appMetadata.Object,
+            appMetadata,
             Mock.Of<ITranslationService>(),
             new ModelSerializationService(null!),
             appResources,

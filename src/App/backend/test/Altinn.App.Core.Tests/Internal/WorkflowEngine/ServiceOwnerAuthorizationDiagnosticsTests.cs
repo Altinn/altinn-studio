@@ -3,6 +3,7 @@ using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Internal.WorkflowEngine;
 using Altinn.App.Core.Internal.WorkflowEngine.Commands;
 using Altinn.App.Core.Models;
+using Immutable = Altinn.App.Core.Models.Immutable;
 
 namespace Altinn.App.Core.Tests.Internal.WorkflowEngine;
 
@@ -63,7 +64,9 @@ public class ServiceOwnerAuthorizationDiagnosticsTests
     [Fact]
     public void Describes_The_App_Owner_The_Policy_File_And_The_Required_Actions()
     {
-        string description = ServiceOwnerAuthorizationDiagnostics.Describe(new ApplicationMetadata("ttd/myapp"));
+        string description = ServiceOwnerAuthorizationDiagnostics.Describe(
+            TestApplicationMetadata.ToImmutable(new ApplicationMetadata("ttd/myapp"))
+        );
 
         Assert.Contains("'ttd'", description, StringComparison.Ordinal);
         Assert.Contains("ttd/myapp", description, StringComparison.Ordinal);
@@ -80,7 +83,9 @@ public class ServiceOwnerAuthorizationDiagnosticsTests
         // Hook and service-task commands wrap exceptions from app-implemented handlers, so a 403 from
         // a platform call an app's own handler makes lands here too. The message may not assert that
         // the app's policy is at fault when it cannot know that.
-        string description = ServiceOwnerAuthorizationDiagnostics.Describe(new ApplicationMetadata("ttd/myapp"));
+        string description = ServiceOwnerAuthorizationDiagnostics.Describe(
+            TestApplicationMetadata.ToImmutable(new ApplicationMetadata("ttd/myapp"))
+        );
 
         Assert.Contains("If it was one the app makes on its own behalf", description, StringComparison.Ordinal);
         Assert.Contains("your own handler makes can be unrelated", description, StringComparison.Ordinal);
@@ -91,7 +96,9 @@ public class ServiceOwnerAuthorizationDiagnosticsTests
     {
         // Storage answers 403 both for a missing grant and when Altinn Authorization fails to decide, so a
         // reader who finds the policy in order must not be left looking for a gap that is not there.
-        string description = ServiceOwnerAuthorizationDiagnostics.Describe(new ApplicationMetadata("ttd/myapp"));
+        string description = ServiceOwnerAuthorizationDiagnostics.Describe(
+            TestApplicationMetadata.ToImmutable(new ApplicationMetadata("ttd/myapp"))
+        );
 
         Assert.Contains("temporary failure in Altinn Authorization", description, StringComparison.Ordinal);
     }

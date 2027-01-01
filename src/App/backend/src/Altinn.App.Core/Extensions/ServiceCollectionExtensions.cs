@@ -165,7 +165,10 @@ public static class ServiceCollectionExtensions
         services.TryAddTransient<IPDP, PDPAppSI>();
         services.TryAddTransient<IPrefill, PrefillSI>();
         // AppFilesAccessor itself is loaded and registered by AddAltinnAppServices through AppFilesDI.AddAppFiles
+        services.TryAddSingleton<IAppFiles, AppFilesService>();
+#pragma warning disable CS0618 // IAppMetadata is obsolete, and still registered for apps that have not moved to IAppFiles
         services.TryAddSingleton<IAppMetadata, AppMetadata>();
+#pragma warning restore CS0618
         services.TryAddSingleton<IAppResources, AppResourcesSI>();
         services.TryAddSingleton<IFrontendFeatures, FrontendFeatures>();
         services.TryAddSingleton<IIndexPageGenerator, IndexPageGenerator>();

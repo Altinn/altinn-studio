@@ -11,6 +11,7 @@ using Altinn.App.Core.Internal.WorkflowEngine.Models.AppCommand;
 using Altinn.App.Core.Models;
 using Altinn.Platform.Profile.Models;
 using Altinn.Platform.Register.Models;
+using Immutable = Altinn.App.Core.Models.Immutable;
 
 namespace Altinn.App.Core.Features.Auth;
 
@@ -197,7 +198,7 @@ public abstract class Authenticated
         private readonly Func<int, Task<UserProfile?>> _getUserProfile;
         private readonly Func<int, Task<Party?>> _lookupParty;
         private readonly Func<Task<List<Party>?>> _getPartyList;
-        private readonly ApplicationMetadata _appMetadata;
+        private readonly Immutable.ApplicationMetadata _appMetadata;
 
         internal User(
             int userId,
@@ -353,9 +354,10 @@ public abstract class Authenticated
             else if (validateSelectedParty && partyList is not null)
                 canRepresent = PartyListHelper.ContainsPartyWithAccess(partyList, SelectedPartyId);
 
+            // The public InstantiationHelper takes the Storage type
             var partiesAllowedToInstantiate = InstantiationHelper.FilterPartiesByAllowedPartyTypes(
                 parties,
-                _appMetadata.PartyTypesAllowed
+                _appMetadata.PartyTypesAllowed?.ToLegacy()
             );
 
             _extra = new Details(
@@ -393,7 +395,7 @@ public abstract class Authenticated
         public string AuthenticationMethod { get; }
 
         private readonly Func<string, Task<Party>> _lookupParty;
-        private readonly ApplicationMetadata _appMetadata;
+        private readonly Immutable.ApplicationMetadata _appMetadata;
 
         internal Org(string orgNo, int authenticationLevel, string authenticationMethod, ref ParseContext context)
             : base(ref context)
@@ -420,7 +422,10 @@ public abstract class Authenticated
         {
             var party = await _lookupParty(OrgNo);
 
-            var canInstantiate = InstantiationHelper.IsPartyAllowedToInstantiate(party, _appMetadata.PartyTypesAllowed);
+            var canInstantiate = InstantiationHelper.IsPartyAllowedToInstantiate(
+                party,
+                _appMetadata.PartyTypesAllowed?.ToLegacy()
+            );
 
             return new Details(party, canInstantiate);
         }
@@ -525,7 +530,7 @@ public abstract class Authenticated
         public string AuthenticationMethod { get; }
 
         private readonly Func<string, Task<Party>> _lookupParty;
-        private readonly ApplicationMetadata _appMetadata;
+        private readonly Immutable.ApplicationMetadata _appMetadata;
 
         internal SystemUser(
             IReadOnlyList<Guid> systemUserId,
@@ -565,7 +570,10 @@ public abstract class Authenticated
         {
             var party = await _lookupParty(SystemUserOrgNr.Get(OrganizationNumberFormat.Local));
 
-            var canInstantiate = InstantiationHelper.IsPartyAllowedToInstantiate(party, _appMetadata.PartyTypesAllowed);
+            var canInstantiate = InstantiationHelper.IsPartyAllowedToInstantiate(
+                party,
+                _appMetadata.PartyTypesAllowed?.ToLegacy()
+            );
 
             return new Details(party, canInstantiate);
         }
@@ -575,7 +583,7 @@ public abstract class Authenticated
         string tokenStr,
         JwtSecurityToken? parsedToken,
         bool isAuthenticated,
-        ApplicationMetadata appMetadata,
+        Immutable.ApplicationMetadata appMetadata,
         Func<IReadOnlyList<string>> getSelectedPartyCookieValues,
         Func<int, Task<UserProfile?>> getUserProfile,
         Func<int, Task<Party?>> lookupUserParty,
@@ -587,7 +595,7 @@ public abstract class Authenticated
         string tokenStr,
         JwtSecurityToken? parsedToken,
         bool isAuthenticated,
-        ApplicationMetadata appMetadata,
+        Immutable.ApplicationMetadata appMetadata,
         Func<IReadOnlyList<string>> getSelectedPartyCookieValues,
         Func<int, Task<UserProfile?>> getUserProfile,
         Func<int, Task<Party?>> lookupUserParty,
@@ -695,7 +703,7 @@ public abstract class Authenticated
     internal record struct ParseContext(
         string TokenStr,
         bool IsAuthenticated,
-        ApplicationMetadata AppMetadata,
+        Immutable.ApplicationMetadata AppMetadata,
         Func<IReadOnlyList<string>> GetSelectedPartyCookieValues,
         Func<int, Task<UserProfile?>> GetUserProfile,
         Func<int, Task<Party?>> LookupUserParty,
@@ -841,7 +849,7 @@ public abstract class Authenticated
         InstanceIdentifier? instanceId,
         Actor actor,
         Func<int, Task<UserProfile?>> getUserProfile,
-        ApplicationMetadata appMetadata
+        Immutable.ApplicationMetadata appMetadata
     )
     {
         // Nothing looks up a user, party or profile through the callback principal itself. The profile of the user it
@@ -877,7 +885,7 @@ public abstract class Authenticated
         string tokenStr,
         JwtSecurityToken? parsedToken,
         bool isAuthenticated,
-        ApplicationMetadata appMetadata,
+        Immutable.ApplicationMetadata appMetadata,
         Func<IReadOnlyList<string>> getSelectedPartyCookieValues,
         Func<int, Task<UserProfile?>> getUserProfile,
         Func<int, Task<Party?>> lookupUserParty,

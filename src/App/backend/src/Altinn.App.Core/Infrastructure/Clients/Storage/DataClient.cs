@@ -30,7 +30,7 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
     private readonly PlatformSettings _platformSettings;
     private readonly ILogger _logger;
     private readonly IAuthenticationTokenResolver _authenticationTokenResolver;
-    private readonly IAppMetadata _appMetadata;
+    private readonly IAppFiles _appFiles;
     private readonly ModelSerializationService _modelSerializationService;
     private readonly Telemetry? _telemetry;
     private readonly HttpClient _client;
@@ -46,7 +46,7 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
     public DataClient(HttpClient httpClient, IServiceProvider serviceProvider)
     {
         _authenticationTokenResolver = serviceProvider.GetRequiredService<IAuthenticationTokenResolver>();
-        _appMetadata = serviceProvider.GetRequiredService<IAppMetadata>();
+        _appFiles = serviceProvider.GetRequiredService<IAppFiles>();
         _modelSerializationService = serviceProvider.GetRequiredService<ModelSerializationService>();
         _platformSettings = serviceProvider.GetRequiredService<IOptionsMonitor<PlatformSettings>>().CurrentValue;
         _logger = serviceProvider.GetRequiredService<ILogger<DataClient>>();
@@ -68,10 +68,10 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
     )
     {
         using var activity = _telemetry?.StartInsertFormDataActivity(instance);
-        var appMetadata = _appMetadata.ApplicationMetadata;
-        var dataType =
-            appMetadata.DataTypes.Find(d => d.Id == dataTypeId)
-            ?? throw new InvalidOperationException($"Data type {dataTypeId} not found in applicationmetadata.json");
+        // ModelSerializationService takes the Storage type
+        var dataType = _appFiles.ApplicationMetadata.DataTypes.TryGetValue(dataTypeId, out var found)
+            ? found.ToLegacy()
+            : throw new InvalidOperationException($"Data type {dataTypeId} not found in applicationmetadata.json");
 
         var (data, contentType) = _modelSerializationService.SerializeToStorage(dataToSerialize, dataType, null);
 
@@ -98,11 +98,10 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
     {
         using var activity = _telemetry?.StartUpdateDataActivity(instance, dataElement);
 
-        var appMetadata = _appMetadata.ApplicationMetadata;
-
-        var dataType =
-            appMetadata.DataTypes.Find(d => d.Id == dataElement.DataType)
-            ?? throw new InvalidOperationException(
+        // ModelSerializationService takes the Storage type
+        var dataType = _appFiles.ApplicationMetadata.DataTypes.TryGetValue(dataElement.DataType, out var found)
+            ? found.ToLegacy()
+            : throw new InvalidOperationException(
                 $"Data type {dataElement.DataType} not found in applicationmetadata.json"
             );
 
@@ -202,10 +201,10 @@ internal sealed class DataClient : IDataClient, IDataClientWithStorageMetadata, 
         ArgumentNullException.ThrowIfNull(dataElement);
         using var activity = _telemetry?.StartGetFormDataActivity(instance);
 
-        var appMetadata = _appMetadata.ApplicationMetadata;
-        var dataType =
-            appMetadata.DataTypes.Find(d => d.Id == dataElement.DataType)
-            ?? throw new InvalidOperationException(
+        // ModelSerializationService takes the Storage type
+        var dataType = _appFiles.ApplicationMetadata.DataTypes.TryGetValue(dataElement.DataType, out var found)
+            ? found.ToLegacy()
+            : throw new InvalidOperationException(
                 $"Data type {dataElement.DataType} not found in applicationmetadata.json"
             );
 

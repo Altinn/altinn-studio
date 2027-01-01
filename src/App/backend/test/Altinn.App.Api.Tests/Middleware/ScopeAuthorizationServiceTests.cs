@@ -3,6 +3,7 @@ using Altinn.App.Api.Infrastructure.Middleware;
 using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Models;
+using Altinn.App.Tests.Common.Mocks;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Controllers;
@@ -79,7 +80,7 @@ public class ScopeAuthorizationServiceTests
     private static ScopeAuthorizationService CreateService(ApplicationMetadata appMetadata, params Endpoint[] endpoints)
     {
         return new ScopeAuthorizationService(
-            Mock.Of<IAppMetadata>(m => m.ApplicationMetadata == appMetadata),
+            new FakeAppFiles(appMetadata),
             [new TestEndpointDataSource(endpoints)],
             Mock.Of<IHostApplicationLifetime>(),
             Options.Create(TestRuntimeConfiguration.GeneralSettings()),

@@ -11,6 +11,7 @@ using Altinn.App.Core.Models.Validation;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
+using Immutable = Altinn.App.Core.Models.Immutable;
 
 namespace Altinn.App.Core.Features.Validation.Default;
 
@@ -21,7 +22,7 @@ internal sealed class SignatureHashValidator(
     ISigningService signingService,
     IProcessReader processReader,
     IDataClient dataClient,
-    IAppMetadata appMetadata,
+    IAppFiles appFiles,
     IHttpContextAccessor httpContextAccessor,
     ILogger<SignatureHashValidator> logger
 ) : IValidator
@@ -66,7 +67,7 @@ internal sealed class SignatureHashValidator(
             processReader.GetAltinnTaskExtension(taskId)?.SignatureConfiguration
             ?? throw new ApplicationConfigException("Signing configuration not found in AltinnTaskExtension");
 
-        ApplicationMetadata applicationMetadata = appMetadata.ApplicationMetadata;
+        Immutable.ApplicationMetadata applicationMetadata = appFiles.ApplicationMetadata;
 
         List<SigneeContext> signeeContextsResults = await signingService.GetSigneeContexts(
             dataAccessor,
@@ -108,7 +109,7 @@ internal sealed class SignatureHashValidator(
     private async Task<ValidationIssue?> ValidateDataElementSignature(
         SignDocument.DataElementSignature dataElementSignature,
         Instance instance,
-        ApplicationMetadata applicationMetadata,
+        Immutable.ApplicationMetadata applicationMetadata,
         CancellationToken cancellationToken
     )
     {
@@ -147,14 +148,18 @@ internal sealed class SignatureHashValidator(
     }
 
     private static bool HasRestrictedRead(
-        ApplicationMetadata applicationMetadata,
+        Immutable.ApplicationMetadata applicationMetadata,
         Instance instance,
         string dataElementId
     )
     {
         DataElement? dataElement = instance.Data.FirstOrDefault(de => de.Id == dataElementId);
         string? dataTypeId = dataElement?.DataType;
-        DataType? dataType = applicationMetadata.DataTypes.FirstOrDefault(dt => dt.Id == dataTypeId);
+        Immutable.DataType? dataType = null;
+        if (dataTypeId is not null)
+        {
+            applicationMetadata.DataTypes.TryGetValue(dataTypeId, out dataType);
+        }
 
         if (dataType == null)
         {

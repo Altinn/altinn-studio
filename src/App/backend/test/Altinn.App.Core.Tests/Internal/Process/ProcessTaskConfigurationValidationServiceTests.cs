@@ -12,6 +12,7 @@ using Altinn.App.Core.Internal.Process.ProcessTasks.ServiceTasks;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Tests.Internal.Process.TestUtils;
 using Altinn.App.PlatformServices.Tests.Internal.Process.StubGatewayFilters;
+using Altinn.App.Tests.Common.Mocks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -231,11 +232,9 @@ public class ProcessTaskConfigurationValidationServiceTests
             {
                 if (failingDependency == "metadata")
                 {
-                    var metadata = new Mock<IAppMetadata>();
-                    metadata
-                        .Setup(m => m.ApplicationMetadata)
-                        .Throws(new InvalidOperationException("unreadable metadata"));
-                    services.AddSingleton(metadata.Object);
+                    var metadata = new FakeAppFiles();
+                    metadata.SetApplicationMetadata(() => throw new InvalidOperationException("unreadable metadata"));
+                    services.AddSingleton<IAppFiles>(metadata);
                 }
                 if (failingDependency == "task")
                     services.AddTransient<IProcessTask>(_ => throw new InvalidOperationException("unreadable task"));
@@ -1069,9 +1068,9 @@ public class ProcessTaskConfigurationValidationServiceTests
     {
         var services = new ServiceCollection();
         services.AddSingleton(processReader);
-        var metadata = new Mock<IAppMetadata>();
-        metadata.Setup(m => m.ApplicationMetadata).Returns(new ApplicationMetadata("ttd/app"));
-        services.AddSingleton(metadata.Object);
+        var metadata = new FakeAppFiles();
+        metadata.SetApplicationMetadata(new ApplicationMetadata("ttd/app"));
+        services.AddSingleton<IAppFiles>(metadata);
         var environment = new Mock<IHostEnvironment>();
         environment.SetupGet(e => e.EnvironmentName).Returns("tt02");
         services.AddSingleton(environment.Object);

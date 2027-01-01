@@ -12,9 +12,11 @@ using Altinn.App.Core.Internal.Storage;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Process;
 using Altinn.App.Core.Tests.Internal.Process.TestData;
+using Altinn.App.Tests.Common.Mocks;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.Options;
 using Moq;
+using Immutable = Altinn.App.Core.Models.Immutable;
 
 namespace Altinn.App.Core.Tests.Internal.Process;
 
@@ -22,7 +24,7 @@ public class ExpressionsExclusiveGatewayTests
 {
     private readonly Mock<IAppResources> _resources = new(MockBehavior.Strict);
     private readonly Mock<IAppModel> _appModel = new(MockBehavior.Strict);
-    private readonly Mock<IAppMetadata> _appMetadata = new(MockBehavior.Strict);
+    private readonly FakeAppFiles _appMetadata = new();
     private readonly Mock<IDataClientWithStorageMetadata> _dataClient = new(MockBehavior.Strict);
     private readonly Mock<IInstanceMutationClient> _mutationClient;
 
@@ -293,7 +295,7 @@ public class ExpressionsExclusiveGatewayTests
             .Returns(new UiConfiguration { Folders = folders, Settings = null });
         var appMetadata = new ApplicationMetadata(AppId) { DataTypes = dataTypes };
         var modelSerializationService = new ModelSerializationService(_appModel.Object);
-        _appMetadata.Setup(m => m.ApplicationMetadata).Returns(appMetadata).Verifiable(Times.AtLeastOnce);
+        _appMetadata.SetApplicationMetadata(appMetadata);
         if (formData != null)
         {
             _dataClient
@@ -319,7 +321,7 @@ public class ExpressionsExclusiveGatewayTests
             storageVersionMetadata: StorageVersionMetadata.Empty,
             dataClient: _dataClient.Object,
             mutationClient: _mutationClient.Object,
-            appMetadata: appMetadata,
+            appMetadata: TestApplicationMetadata.ToImmutable(appMetadata),
             translationService: null!,
             modelSerializationService: modelSerializationService,
             appResources: null!,
@@ -332,7 +334,7 @@ public class ExpressionsExclusiveGatewayTests
         var layoutStateInit = new LayoutEvaluatorStateInitializer(
             _resources.Object,
             null!,
-            _appMetadata.Object,
+            _appMetadata,
             frontendSettings
         );
         return (new ExpressionsExclusiveGateway(layoutStateInit, _resources.Object), dataAccessor);

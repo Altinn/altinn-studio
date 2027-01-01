@@ -77,7 +77,7 @@ void RegisterCustomAppServices(IServiceCollection services, IConfiguration confi
 - The app does not find classes by itself. A class you do not register never runs, and the build does not warn.
 - Register under the interface the table names. A service task is registered as `IServiceTask`, not `IProcessTask`.
 - Register as transient, as the docs do. Inject what the class needs through its constructor, such as
-  `IAppMetadata`, `IAppResources` or `IDataClient`.
+  `IAppResources` or `IDataClient`, and the application metadata through `IAppMetadata` in v8 or `IAppFiles` in v9.
 - `IUserActionAuthorizer` is the exception. Register it with one of the `AddTransientUserActionAuthorizerFor...`
   methods, which take the action and task it applies to.
 - Altinn.Codelists, eFormidling, Fiks Arkiv and Maskinporten have their own registration methods. Their skills

@@ -7,6 +7,7 @@ using Altinn.App.Core.Internal.Validation;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Validation;
 using Altinn.App.Core.Tests.LayoutExpressions.TestUtilities;
+using Altinn.App.Tests.Common.Mocks;
 using Altinn.Platform.Storage.Interface.Models;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
@@ -32,7 +33,7 @@ public class ValidationServiceTests : IAsyncLifetime
         Data = [],
     };
 
-    private readonly Mock<IAppMetadata> _appMetadataMock = new(MockBehavior.Strict);
+    private readonly FakeAppFiles _appMetadataMock = new();
     private readonly Mock<ITranslationService> _translationServiceMock = new(MockBehavior.Loose);
     private readonly Mock<IDataElementAccessChecker> _dataElementAccessCheckerMock = new(MockBehavior.Strict);
     private readonly Mock<IHostEnvironment> _hostEnvironmentMock = new(MockBehavior.Strict);
@@ -64,12 +65,12 @@ public class ValidationServiceTests : IAsyncLifetime
         _services.AddTelemetrySink();
         _services.AddFakeLoggingWithXunit(output);
         _services.AddTransient<IValidatorFactory, ValidatorFactory>();
-        _services.AddSingleton(_appMetadataMock.Object);
+        _services.AddSingleton<IAppFiles>(_appMetadataMock);
         _services.AddSingleton(_translationServiceMock.Object);
         _services.AddSingleton(_dataElementAccessCheckerMock.Object);
         _services.AddAppImplementationFactory();
 
-        _appMetadataMock.Setup(am => am.ApplicationMetadata).Returns(_appMetadata);
+        _appMetadataMock.SetApplicationMetadata(_appMetadata);
         _serviceProvider = new(() => _services.BuildStrictServiceProvider());
     }
 

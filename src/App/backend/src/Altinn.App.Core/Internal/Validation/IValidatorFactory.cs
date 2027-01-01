@@ -5,7 +5,8 @@ using Altinn.App.Core.Features.Validation.Default;
 using Altinn.App.Core.Features.Validation.Wrappers;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Data;
-using Altinn.Platform.Storage.Interface.Models;
+using Altinn.App.Core.Models.Immutable;
+using Altinn.App.Core.Models.Immutable.Utils;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
@@ -29,7 +30,7 @@ public interface IValidatorFactory
 internal sealed class ValidatorFactory : IValidatorFactory
 {
     private readonly IOptions<GeneralSettings> _generalSettings;
-    private readonly IAppMetadata _appMetadata;
+    private readonly IAppFiles _appFiles;
     private readonly AppImplementationFactory _appImplementationFactory;
     private readonly IDataElementAccessChecker _dataElementAccessChecker;
     private readonly IHostEnvironment _hostEnvironment;
@@ -39,13 +40,13 @@ internal sealed class ValidatorFactory : IValidatorFactory
     /// </summary>
     public ValidatorFactory(
         IOptions<GeneralSettings> generalSettings,
-        IAppMetadata appMetadata,
+        IAppFiles appFiles,
         IServiceProvider serviceProvider,
         IHostEnvironment hostEnvironment
     )
     {
         _generalSettings = generalSettings;
-        _appMetadata = appMetadata;
+        _appFiles = appFiles;
         _appImplementationFactory = serviceProvider.GetRequiredService<AppImplementationFactory>();
         _dataElementAccessChecker = serviceProvider.GetRequiredService<IDataElementAccessChecker>();
         _hostEnvironment = hostEnvironment;
@@ -63,7 +64,10 @@ internal sealed class ValidatorFactory : IValidatorFactory
         return validators.Where(tv => tv.TaskId == "*" || tv.TaskId == taskId);
     }
 
-    private IEnumerable<IDataElementValidator> GetDataElementValidators(string taskId, List<DataType> dataTypes)
+    private IEnumerable<IDataElementValidator> GetDataElementValidators(
+        string taskId,
+        ImmutableKeyedList<string, DataType> dataTypes
+    )
     {
         var validators = _appImplementationFactory.GetAll<IDataElementValidator>();
         foreach (var dataElementValidator in validators)
@@ -74,8 +78,7 @@ internal sealed class ValidatorFactory : IValidatorFactory
             }
             else
             {
-                var dataType = dataTypes.Find(d => d.Id == dataElementValidator.DataType);
-                if (dataType is null)
+                if (!dataTypes.TryGetValue(dataElementValidator.DataType, out var dataType))
                 {
                     throw new InvalidOperationException(
                         $"DataType {dataElementValidator.DataType} from {dataElementValidator.ValidationSource} not found in dataTypes from applicationmetadata"
@@ -89,7 +92,10 @@ internal sealed class ValidatorFactory : IValidatorFactory
         }
     }
 
-    private IEnumerable<IFormDataValidator> GetFormDataValidators(string taskId, List<DataType> dataTypes)
+    private IEnumerable<IFormDataValidator> GetFormDataValidators(
+        string taskId,
+        ImmutableKeyedList<string, DataType> dataTypes
+    )
     {
         var validators = _appImplementationFactory.GetAll<IFormDataValidator>();
         foreach (var formDataValidator in validators)
@@ -100,8 +106,7 @@ internal sealed class ValidatorFactory : IValidatorFactory
             }
             else
             {
-                var dataType = dataTypes.Find(d => d.Id == formDataValidator.DataType);
-                if (dataType is null)
+                if (!dataTypes.TryGetValue(formDataValidator.DataType, out var dataType))
                 {
                     throw new InvalidOperationException(
                         $"DataType {formDataValidator.DataType} from {formDataValidator.ValidationSource} not found in dataTypes from applicationmetadata"
@@ -126,7 +131,7 @@ internal sealed class ValidatorFactory : IValidatorFactory
         validators.AddRange(GetIValidators(taskId));
         // add legacy task validators, data element validators and form data validators
         validators.AddRange(GetTaskValidators(taskId).Select(tv => new TaskValidatorWrapper(tv)));
-        var dataTypes = _appMetadata.ApplicationMetadata.DataTypes;
+        var dataTypes = _appFiles.ApplicationMetadata.DataTypes;
 
         validators.AddRange(
             GetDataElementValidators(taskId, dataTypes)

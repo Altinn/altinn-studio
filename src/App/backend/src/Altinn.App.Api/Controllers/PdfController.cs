@@ -30,7 +30,7 @@ internal class PdfController : ControllerBase
     private readonly IProcessReader _processReader;
     private readonly IAuthenticationContext _authenticationContext;
     private readonly IAppResources _appResources;
-    private readonly IAppMetadata _appMetadata;
+    private readonly IAppFiles _appFiles;
     private readonly IDataElementAccessChecker _dataElementAccessChecker;
 
     /// <summary>
@@ -41,7 +41,7 @@ internal class PdfController : ControllerBase
     /// <param name="processReader">The process reader</param>
     /// <param name="authenticationContext">The authentication context, for the user's language</param>
     /// <param name="appResources">The app resources, for the UI folder a subform PDF service task renders</param>
-    /// <param name="appMetadata">The app metadata, for the data type PDF service tasks store PDFs in</param>
+    /// <param name="appFiles">The app files, for the data type PDF service tasks store PDFs in</param>
     /// <param name="dataElementAccessChecker">Checks whether the user may read the PDFs that PDF service tasks store</param>
     public PdfController(
         IInstanceClient instanceClient,
@@ -49,7 +49,7 @@ internal class PdfController : ControllerBase
         IProcessReader processReader,
         IAuthenticationContext authenticationContext,
         IAppResources appResources,
-        IAppMetadata appMetadata,
+        IAppFiles appFiles,
         IDataElementAccessChecker dataElementAccessChecker
     )
     {
@@ -58,7 +58,7 @@ internal class PdfController : ControllerBase
         _processReader = processReader;
         _authenticationContext = authenticationContext;
         _appResources = appResources;
-        _appMetadata = appMetadata;
+        _appFiles = appFiles;
         _dataElementAccessChecker = dataElementAccessChecker;
     }
 
@@ -107,7 +107,7 @@ internal class PdfController : ControllerBase
         // Storage finds an instance by its id alone, so it can belong to another app
         bool belongsToThisApp = string.Equals(
             instance.AppId,
-            _appMetadata.ApplicationMetadata.Id,
+            _appFiles.ApplicationMetadata.Id,
             StringComparison.OrdinalIgnoreCase
         );
         if (currentTaskId == null || !belongsToThisApp)
@@ -232,11 +232,10 @@ internal class PdfController : ControllerBase
     /// </remarks>
     private async Task<StorageAuthenticationMethod?> GetPreviewAuthenticationMethod(Instance instance)
     {
-        DataType? storedPdfDataType = _appMetadata.ApplicationMetadata.DataTypes.Find(dataType =>
-            string.Equals(dataType.Id, PdfService.PdfElementType, StringComparison.Ordinal)
-        );
+        // IDataElementAccessChecker takes the Storage type
         bool userMayReadStoredPdfs =
-            storedPdfDataType is not null && await _dataElementAccessChecker.CanRead(instance, storedPdfDataType);
+            _appFiles.ApplicationMetadata.DataTypes.TryGetValue(PdfService.PdfElementType, out var storedPdfDataType)
+            && await _dataElementAccessChecker.CanRead(instance, storedPdfDataType.ToLegacy());
         return userMayReadStoredPdfs ? StorageAuthenticationMethod.ServiceOwner() : null;
     }
 

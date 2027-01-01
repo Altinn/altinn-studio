@@ -13,6 +13,7 @@ using Altinn.App.Core.Internal.WorkflowEngine;
 using Altinn.App.Core.Internal.WorkflowEngine.Authentication;
 using Altinn.App.Core.Internal.WorkflowEngine.Models;
 using Altinn.App.Core.Models;
+using Altinn.App.Tests.Common.Mocks;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
@@ -68,7 +69,7 @@ public class WorkflowCallbackStateCarryTests
 
     private static WorkflowCallbackStateService CreateService(WorkflowStateSigner? signer = null)
     {
-        IAppMetadata appMetadata = CreateAppMetadata();
+        IAppFiles appMetadata = CreateAppMetadata();
 
         return new WorkflowCallbackStateService(
             CreateInitializer(appMetadata),
@@ -315,7 +316,7 @@ public class WorkflowCallbackStateCarryTests
     private static Task<InstanceDataUnitOfWork> CreateUnitOfWork() =>
         CreateInitializer(CreateAppMetadata()).Init(CreateInstance(), _versions, "Task_1", "nb");
 
-    private static InstanceDataUnitOfWorkInitializer CreateInitializer(IAppMetadata appMetadata)
+    private static InstanceDataUnitOfWorkInitializer CreateInitializer(IAppFiles appMetadata)
     {
         var dataClient = new Mock<IDataClient>();
         Mock<IDataClientWithStorageMetadata> metadataClient = dataClient.As<IDataClientWithStorageMetadata>();
@@ -332,12 +333,10 @@ public class WorkflowCallbackStateCarryTests
         );
     }
 
-    private static IAppMetadata CreateAppMetadata()
+    private static IAppFiles CreateAppMetadata()
     {
-        var appMetadata = new Mock<IAppMetadata>();
-        appMetadata
-            .Setup(x => x.ApplicationMetadata)
-            .Returns(new ApplicationMetadata("ttd/test-app") { DataTypes = [] });
-        return appMetadata.Object;
+        var appMetadata = new FakeAppFiles();
+        appMetadata.SetApplicationMetadata(new ApplicationMetadata("ttd/test-app") { DataTypes = [] });
+        return appMetadata;
     }
 }

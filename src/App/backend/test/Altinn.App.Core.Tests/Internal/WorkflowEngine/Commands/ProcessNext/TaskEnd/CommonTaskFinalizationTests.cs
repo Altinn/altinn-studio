@@ -22,6 +22,7 @@ using Altinn.App.Core.Internal.WorkflowEngine.Models.AppCommand;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Layout;
 using Altinn.App.Tests.Common.Fixtures;
+using Altinn.App.Tests.Common.Mocks;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -81,15 +82,15 @@ public class CommonTaskFinalizationTests
         ISignDocumentManager? signDocumentManager = null
     )
     {
-        var appMetadataMock = new Mock<IAppMetadata>();
-        appMetadataMock.Setup(x => x.ApplicationMetadata).Returns(applicationMetadata);
+        var appMetadataMock = new FakeAppFiles();
+        appMetadataMock.SetApplicationMetadata(applicationMetadata);
 
         var appModelMock = new Mock<IAppModel>();
         appResources ??= new Mock<IAppResources>().Object;
         var layoutEvaluatorStateInitializer = new LayoutEvaluatorStateInitializer(
             appResources,
             Mock.Of<ITranslationService>(),
-            appMetadataMock.Object,
+            appMetadataMock,
             Options.Create(new FrontEndSettings())
         );
 
@@ -103,7 +104,7 @@ public class CommonTaskFinalizationTests
         }
 
         return new CommonTaskFinalization(
-            appMetadataMock.Object,
+            appMetadataMock,
             appModelMock.Object,
             processReader ?? new Mock<IProcessReader>().Object,
             signDocumentManager ?? new Mock<ISignDocumentManager>(MockBehavior.Strict).Object,

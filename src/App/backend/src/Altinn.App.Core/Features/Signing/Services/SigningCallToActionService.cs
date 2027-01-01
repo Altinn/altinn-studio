@@ -18,13 +18,14 @@ using Altinn.Platform.Register.Models;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Immutable = Altinn.App.Core.Models.Immutable;
 
 namespace Altinn.App.Core.Features.Signing.Services;
 
 internal sealed class SigningCallToActionService(
     ICorrespondenceClient correspondenceClient,
     IHostEnvironment hostEnvironment,
-    IAppMetadata appMetadata,
+    IAppFiles appFiles,
     IProfileClient profileClient,
     ITranslationService translationService,
     ILogger<SigningCallToActionService> logger,
@@ -34,7 +35,7 @@ internal sealed class SigningCallToActionService(
 {
     private readonly ICorrespondenceClient _correspondenceClient = correspondenceClient;
     private readonly IHostEnvironment _hostEnvironment = hostEnvironment;
-    private readonly IAppMetadata _appMetadata = appMetadata;
+    private readonly IAppFiles _appFiles = appFiles;
     private readonly IProfileClient _profileClient = profileClient;
     private readonly ILogger<SigningCallToActionService> _logger = logger;
     private readonly Telemetry? _telemetry = telemetry;
@@ -52,7 +53,7 @@ internal sealed class SigningCallToActionService(
     )
     {
         using var activity = _telemetry?.StartSendSignCallToActionActivity();
-        ApplicationMetadata applicationMetadata = _appMetadata.ApplicationMetadata;
+        Immutable.ApplicationMetadata applicationMetadata = _appFiles.ApplicationMetadata;
 
         HostingEnvironment env = AltinnEnvironments.GetHostingEnvironment(_hostEnvironment);
         var resource = AltinnTaskExtension.GetConfigForEnvironment(env, correspondenceResources)?.Value;
@@ -123,7 +124,7 @@ internal sealed class SigningCallToActionService(
 
     internal async Task<ContentWrapper> GetContent(
         InstanceIdentifier instanceIdentifier,
-        ApplicationMetadata appMetadata,
+        Immutable.ApplicationMetadata appMetadata,
         Party senderParty,
         string instanceUrl,
         string language,
@@ -141,7 +142,7 @@ internal sealed class SigningCallToActionService(
         string? reminderSmsBody = null;
         string? appName = null;
 
-        string appOwner = senderParty.Name ?? appMetadata.Org;
+        string appOwner = senderParty.Name ?? appMetadata.AppIdentifier.Org;
 
         try
         {
@@ -209,8 +210,8 @@ internal sealed class SigningCallToActionService(
         if (string.IsNullOrWhiteSpace(appName))
         {
             appName =
-                appMetadata.Title?.GetValueOrDefault(language)
-                ?? appMetadata.Title?.FirstOrDefault().Value
+                appMetadata.Title.GetValueOrDefault(language)
+                ?? appMetadata.Title.FirstOrDefault().Value
                 ?? appMetadata.Id;
         }
 

@@ -20,6 +20,7 @@ using Altinn.App.Core.Internal.WorkflowEngine.Models.Engine;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Process;
 using Altinn.App.Tests.Common.Auth;
+using Altinn.App.Tests.Common.Mocks;
 using Altinn.Platform.Storage.Interface.Enums;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.AspNetCore.Http;
@@ -2450,7 +2451,7 @@ public partial class WorkflowEngineServiceTests
             callbackTokenGenerator.Object,
             new ProcessStepOptionsResolver([]),
             encryptor ?? TestWorkflowDataEncryptor.Create(),
-            Mock.Of<IAppMetadata>(metadata => metadata.ApplicationMetadata == new ApplicationMetadata(Namespace))
+            new FakeAppFiles(new ApplicationMetadata(Namespace))
         );
     }
 

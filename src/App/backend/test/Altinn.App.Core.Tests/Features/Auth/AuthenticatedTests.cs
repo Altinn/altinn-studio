@@ -12,6 +12,7 @@ using Altinn.Platform.Profile.Models;
 using Altinn.Platform.Register.Enums;
 using Altinn.Platform.Register.Models;
 using static Altinn.App.Core.Features.Auth.Authenticated;
+using Immutable = Altinn.App.Core.Models.Immutable;
 
 namespace Altinn.App.Core.Tests.Features.Auth;
 
@@ -404,7 +405,9 @@ public class AuthenticatedTests
                         tokenStr: token,
                         parsedToken: null,
                         isAuthenticated: true,
-                        appMetadata: TestAuthentication.NewApplicationMetadata(appMetadataOrg),
+                        appMetadata: TestApplicationMetadata.ToImmutable(
+                            TestAuthentication.NewApplicationMetadata(appMetadataOrg)
+                        ),
                         getSelectedPartyCookieValues: () =>
                             [ReadClaimInt(AltinnClaimTypes.PartyId).ToString(CultureInfo.InvariantCulture)],
                         getUserProfile: userId =>
@@ -446,7 +449,9 @@ public class AuthenticatedTests
                         tokenStr: token,
                         parsedToken: null,
                         isAuthenticated: true,
-                        appMetadata: TestAuthentication.NewApplicationMetadata(appMetadataOrg),
+                        appMetadata: TestApplicationMetadata.ToImmutable(
+                            TestAuthentication.NewApplicationMetadata(appMetadataOrg)
+                        ),
                         getSelectedPartyCookieValues: () =>
                             [ReadClaimInt(AltinnClaimTypes.PartyId).ToString(CultureInfo.InvariantCulture)],
                         getUserProfile: userId =>
@@ -477,7 +482,9 @@ public class AuthenticatedTests
                         tokenStr: token,
                         parsedToken: null,
                         isAuthenticated: true,
-                        appMetadata: TestAuthentication.NewApplicationMetadata(appMetadataOrg),
+                        appMetadata: TestApplicationMetadata.ToImmutable(
+                            TestAuthentication.NewApplicationMetadata(appMetadataOrg)
+                        ),
                         getSelectedPartyCookieValues: null!,
                         getUserProfile: null!,
                         lookupUserParty: null!,
@@ -508,7 +515,9 @@ public class AuthenticatedTests
                         tokenStr: token,
                         parsedToken: null,
                         isAuthenticated: true,
-                        appMetadata: TestAuthentication.NewApplicationMetadata(appMetadataOrg),
+                        appMetadata: TestApplicationMetadata.ToImmutable(
+                            TestAuthentication.NewApplicationMetadata(appMetadataOrg)
+                        ),
                         getSelectedPartyCookieValues: null!,
                         getUserProfile: null!,
                         lookupUserParty: null!,
@@ -539,7 +548,9 @@ public class AuthenticatedTests
                         tokenStr: token,
                         parsedToken: null,
                         isAuthenticated: true,
-                        appMetadata: TestAuthentication.NewApplicationMetadata(appMetadataOrg),
+                        appMetadata: TestApplicationMetadata.ToImmutable(
+                            TestAuthentication.NewApplicationMetadata(appMetadataOrg)
+                        ),
                         getSelectedPartyCookieValues: null!,
                         getUserProfile: null!,
                         lookupUserParty: null!,
@@ -571,7 +582,9 @@ public class AuthenticatedTests
                         tokenStr: token,
                         parsedToken: null,
                         isAuthenticated: true,
-                        appMetadata: TestAuthentication.NewApplicationMetadata(appMetadataOrg),
+                        appMetadata: TestApplicationMetadata.ToImmutable(
+                            TestAuthentication.NewApplicationMetadata(appMetadataOrg)
+                        ),
                         getSelectedPartyCookieValues: null!,
                         getUserProfile: null!,
                         lookupUserParty: null!,

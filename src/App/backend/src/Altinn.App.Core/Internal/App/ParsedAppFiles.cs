@@ -19,8 +19,9 @@ internal sealed class ParsedAppFiles
 
     /// <summary>
     /// <c>config/applicationmetadata.json</c> in <see cref="Files"/>, with the runtime values the app adds (the
-    /// feature flags and the external API ids) and the default <c>onEntry</c>. Every reader of the snapshot shares
-    /// it, so it is immutable; a reader that needs the public type takes a copy of its own with
+    /// feature flags and the external API ids) and the default <c>onEntry</c>, served by
+    /// <see cref="IAppFiles.ApplicationMetadata"/>. Every reader of the snapshot shares it, so it is immutable; a
+    /// reader that needs the public type takes a copy of its own with
     /// <see cref="Immutable.ApplicationMetadata.ToLegacy"/>.
     /// </summary>
     public Immutable.ApplicationMetadata ApplicationMetadata { get; }

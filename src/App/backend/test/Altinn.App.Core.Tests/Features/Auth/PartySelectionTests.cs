@@ -4,6 +4,7 @@ using Altinn.App.Tests.Common.Auth;
 using Altinn.Platform.Profile.Models;
 using Altinn.Platform.Register.Enums;
 using Altinn.Platform.Register.Models;
+using Immutable = Altinn.App.Core.Models.Immutable;
 
 namespace Altinn.App.Core.Tests.Features.Auth;
 
@@ -53,7 +54,7 @@ public class PartySelectionTests
                     tokenStr: TestAuthentication.GetUserToken(UserId, UserPartyId),
                     parsedToken: null,
                     isAuthenticated: true,
-                    appMetadata: TestAuthentication.NewApplicationMetadata("ttd"),
+                    appMetadata: TestApplicationMetadata.ToImmutable(TestAuthentication.NewApplicationMetadata("ttd")),
                     getSelectedPartyCookieValues: () => partyCookies,
                     getUserProfile: _ =>
                         Task.FromResult<UserProfile?>(

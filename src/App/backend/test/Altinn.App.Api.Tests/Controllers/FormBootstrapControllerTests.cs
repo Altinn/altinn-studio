@@ -14,6 +14,7 @@ using Altinn.App.Core.Internal.Prefill;
 using Altinn.App.Core.Internal.Storage;
 using Altinn.App.Core.Internal.Validation;
 using Altinn.App.Core.Models;
+using Altinn.App.Tests.Common.Mocks;
 using Altinn.Authorization.ABAC.Xacml;
 using Altinn.Authorization.ABAC.Xacml.JsonProfile;
 using Altinn.Common.PEP.Interfaces;
@@ -332,27 +333,25 @@ public class FormBootstrapControllerTests
         ApplicationMetadata? appMetadata = null
     )
     {
-        var appMetadataMock = new Mock<IAppMetadata>();
-        appMetadataMock
-            .Setup(x => x.ApplicationMetadata)
-            .Returns(
-                appMetadata
-                    ?? new ApplicationMetadata("org/app")
-                    {
-                        DataTypes =
-                        [
-                            new DataType
+        var appMetadataMock = new FakeAppFiles();
+        appMetadataMock.SetApplicationMetadata(
+            appMetadata
+                ?? new ApplicationMetadata("org/app")
+                {
+                    DataTypes =
+                    [
+                        new DataType
+                        {
+                            Id = "model",
+                            AppLogic = new()
                             {
-                                Id = "model",
-                                AppLogic = new()
-                                {
-                                    ClassRef = typeof(DummyModel).FullName,
-                                    AllowAnonymousOnStateless = true,
-                                },
+                                ClassRef = typeof(DummyModel).FullName,
+                                AllowAnonymousOnStateless = true,
                             },
-                        ],
-                    }
-            );
+                        },
+                    ],
+                }
+        );
 
         var implementationServices = new ServiceCollection();
         implementationServices.AddSingleton<IHttpContextAccessor, HttpContextAccessor>();
@@ -365,7 +364,7 @@ public class FormBootstrapControllerTests
 
         var formBootstrapService = new FormBootstrapService(
             appResources,
-            appMetadataMock.Object,
+            appMetadataMock,
             Mock.Of<IAppOptionsService>(),
             new AppModelMock<DummyModel>(),
             Mock.Of<IPrefill>(),
@@ -383,7 +382,7 @@ public class FormBootstrapControllerTests
             controllerServices.BuildServiceProvider(),
             Mock.Of<IInstanceClient>(),
             appResources,
-            appMetadataMock.Object,
+            appMetadataMock,
             pdp ?? Mock.Of<IPDP>(),
             authenticationContext ?? Mock.Of<IAuthenticationContext>(),
             Mock.Of<ILogger<FormBootstrapController>>()

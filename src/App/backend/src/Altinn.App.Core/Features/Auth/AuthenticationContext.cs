@@ -11,6 +11,7 @@ using Altinn.Platform.Register.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Options;
 using Microsoft.Net.Http.Headers;
+using Immutable = Altinn.App.Core.Models.Immutable;
 
 namespace Altinn.App.Core.Features.Auth;
 
@@ -23,7 +24,7 @@ internal sealed class AuthenticationContext : IAuthenticationContext
     private readonly IProfileClient _profileClient;
     private readonly IAltinnPartyClient _altinnPartyClient;
     private readonly IAuthorizationClient _authorizationClient;
-    private readonly IAppMetadata _appMetadata;
+    private readonly IAppFiles _appFiles;
     private readonly RuntimeEnvironment _runtimeEnvironment;
 
     public AuthenticationContext(
@@ -33,7 +34,7 @@ internal sealed class AuthenticationContext : IAuthenticationContext
         IProfileClient profileClient,
         IAltinnPartyClient altinnPartyClient,
         IAuthorizationClient authorizationClient,
-        IAppMetadata appMetadata,
+        IAppFiles appFiles,
         RuntimeEnvironment runtimeEnvironment
     )
     {
@@ -43,7 +44,7 @@ internal sealed class AuthenticationContext : IAuthenticationContext
         _profileClient = profileClient;
         _altinnPartyClient = altinnPartyClient;
         _authorizationClient = authorizationClient;
-        _appMetadata = appMetadata;
+        _appFiles = appFiles;
         _runtimeEnvironment = runtimeEnvironment;
     }
 
@@ -82,6 +83,8 @@ internal sealed class AuthenticationContext : IAuthenticationContext
                         parsedToken.Payload.TryGetValue("actual_iss", out var actualIss) && actualIss is "localtest";
                 }
 
+                Immutable.ApplicationMetadata appMetadata = _appFiles.ApplicationMetadata;
+
                 // Workflow-engine callbacks authenticate via their own scheme. Their principal carries no Altinn
                 // user/org claims, only the actor the callback acts for, so it maps to a dedicated Authenticated.App
                 // rather than being run through the user/org token classification (which the legacy localtest
@@ -103,7 +106,7 @@ internal sealed class AuthenticationContext : IAuthenticationContext
                         ResolveInstanceFromRoute(httpContext),
                         actor,
                         (int userId) => _profileClient.GetUserProfile(userId),
-                        _appMetadata.ApplicationMetadata
+                        appMetadata
                     );
                 }
                 else
@@ -114,7 +117,7 @@ internal sealed class AuthenticationContext : IAuthenticationContext
                             tokenStr: token,
                             parsedToken,
                             isAuthenticated: !string.IsNullOrWhiteSpace(token),
-                            _appMetadata.ApplicationMetadata,
+                            appMetadata,
                             () =>
                                 ReadSelectedPartyCookieValues(
                                     httpContext.Request,
@@ -133,7 +136,7 @@ internal sealed class AuthenticationContext : IAuthenticationContext
                             tokenStr: token,
                             parsedToken,
                             isAuthenticated: isAuthenticated,
-                            _appMetadata.ApplicationMetadata,
+                            appMetadata,
                             () =>
                                 ReadSelectedPartyCookieValues(
                                     httpContext.Request,

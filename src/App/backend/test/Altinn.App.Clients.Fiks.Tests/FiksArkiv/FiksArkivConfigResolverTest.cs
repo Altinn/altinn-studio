@@ -109,14 +109,9 @@ public class FiksArkivConfigResolverTest
         // Arrange
         await using var fixture = TestFixture.Create(services => services.AddFiksArkiv());
 
-        fixture
-            .AppMetadataMock.Setup(x => x.ApplicationMetadata)
-            .Returns(
-                new ApplicationMetadata(appId)
-                {
-                    Title = new Dictionary<string, string?> { [LanguageConst.Nb] = appTitle },
-                }
-            );
+        fixture.AppMetadataMock.SetApplicationMetadata(
+            new ApplicationMetadata(appId) { Title = new Dictionary<string, string?> { [LanguageConst.Nb] = appTitle } }
+        );
 
         fixture
             .TranslationServiceMock.Setup(x => x.TranslateTextKey("appName", LanguageConst.Nb, null))
@@ -413,7 +408,7 @@ public class FiksArkivConfigResolverTest
                 options.ExternalAppBaseUrl = "https://{org}.apps.{hostName}/{org}/{app}/";
             });
         });
-        fixture.AppMetadataMock.Setup(x => x.ApplicationMetadata).Returns(appMetadata);
+        fixture.AppMetadataMock.SetApplicationMetadata(appMetadata);
 
         // Act
         var result = fixture.FiksArkivConfigResolver.GetInstanceReference(instance);
@@ -449,7 +444,7 @@ public class FiksArkivConfigResolverTest
                 options.ExternalAppBaseUrl = "https://{org}.apps.{hostName}/{org}/{app}/";
             });
         });
-        fixture.AppMetadataMock.Setup(x => x.ApplicationMetadata).Returns(appMetadata);
+        fixture.AppMetadataMock.SetApplicationMetadata(appMetadata);
 
         // Act
         var result = fixture.FiksArkivConfigResolver.GetRecipientParty(instance, recipient);

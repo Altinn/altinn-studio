@@ -5,7 +5,7 @@ namespace Altinn.App.Core.Internal.App;
 
 /// <summary>
 /// Deserializes <c>config/applicationmetadata.json</c> from <see cref="AppFiles"/>. Shared by the services that need
-/// the file as it is on disk, without the runtime values <see cref="IAppMetadata"/> adds on top.
+/// the file as it is on disk, without the runtime values <see cref="IAppFiles"/> adds on top.
 /// </summary>
 internal static class ApplicationMetadataParser
 {

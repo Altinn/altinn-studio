@@ -20,7 +20,6 @@ public class EventsClientTest
 {
     private readonly Mock<HttpMessageHandler> handlerMock;
     private readonly Mock<IAuthenticationTokenResolver> authenticationTokenResolverMock;
-    private readonly Mock<IAppMetadata> _appMetadataMock;
     private readonly IOptionsMonitor<PlatformSettings> platformSettingsOptions;
     private readonly IOptions<GeneralSettings> generalSettingsOptions;
 
@@ -32,7 +31,6 @@ public class EventsClientTest
         );
         handlerMock = new Mock<HttpMessageHandler>(MockBehavior.Strict);
         authenticationTokenResolverMock = new Mock<IAuthenticationTokenResolver>();
-        _appMetadataMock = new Mock<IAppMetadata>();
     }
 
     private IServiceProvider BuildServiceProvider(Telemetry telemetry = null)
@@ -41,7 +39,6 @@ public class EventsClientTest
         services.AddSingleton(platformSettingsOptions);
         services.AddSingleton(generalSettingsOptions);
         services.AddSingleton(authenticationTokenResolverMock.Object);
-        services.AddSingleton(_appMetadataMock.Object);
         if (telemetry != null)
             services.AddSingleton(telemetry);
         return services.BuildServiceProvider();
@@ -281,9 +278,6 @@ public class EventsClientTest
         authenticationTokenResolverMock
             .Setup(a => a.GetAccessToken(It.IsAny<AuthenticationMethod>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(JwtToken.Parse(validJwtToken));
-
-        ApplicationMetadata app = new ApplicationMetadata("ttd/best-app") { Id = "ttd/best-app", Org = "ttd" };
-        _appMetadataMock.Setup(ar => ar.ApplicationMetadata).Returns(app);
 
         handlerMock
             .Protected()

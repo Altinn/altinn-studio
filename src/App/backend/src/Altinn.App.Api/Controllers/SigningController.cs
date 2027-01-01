@@ -42,7 +42,7 @@ internal class SigningController : ControllerBase
         IInstanceClient instanceClient,
         IProcessReader processReader,
         IAuthenticationContext authenticationContext,
-        IAppMetadata appMetadata,
+        IAppFiles appFiles,
         ILogger<SigningController> logger
     )
     {

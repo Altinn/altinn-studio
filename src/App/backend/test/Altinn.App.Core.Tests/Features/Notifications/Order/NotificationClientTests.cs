@@ -240,11 +240,6 @@ public class NotificationCancelClientTests
             logging.AddProvider(NullLoggerProvider.Instance);
         });
 
-        var appId = Guid.NewGuid().ToString();
-        var appDataMock = new Mock<IAppMetadata>();
-        appDataMock.Setup(a => a.ApplicationMetadata).Returns(new ApplicationMetadata($"ttd/{appId}"));
-        services.AddSingleton<IAppMetadata>(appDataMock.Object);
-
         services.AddSingleton<IOptionsMonitor<PlatformSettings>>(
             new TestOptionsMonitor<PlatformSettings>(TestRuntimeConfiguration.PlatformSettings())
         );

@@ -11,6 +11,7 @@ using Altinn.App.Core.Models.Layout;
 using Altinn.App.Core.Models.Validation;
 using Altinn.App.Core.Tests.LayoutExpressions.TestUtilities;
 using Altinn.App.Core.Tests.TestUtils;
+using Altinn.App.Tests.Common.Mocks;
 using Altinn.Platform.Storage.Interface.Models;
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
@@ -26,7 +27,7 @@ public class ExpressionValidatorTests
     private readonly ExpressionValidator _validator;
     private readonly Mock<ILogger<ExpressionValidator>> _logger = new();
     private readonly Mock<IAppResources> _appResources = new(MockBehavior.Strict);
-    private readonly Mock<IAppMetadata> _appMetadata = new(MockBehavior.Strict);
+    private readonly FakeAppFiles _appMetadata = new();
     private readonly IOptions<FrontEndSettings> _frontendSettings = Microsoft.Extensions.Options.Options.Create(
         new FrontEndSettings()
     );
@@ -50,7 +51,7 @@ public class ExpressionValidatorTests
         _validator = new ExpressionValidator(
             _logger.Object,
             _appResources.Object,
-            _appMetadata.Object,
+            _appMetadata,
             serviceProviderMock.Object
         );
     }

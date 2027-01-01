@@ -32,8 +32,7 @@ public class AppResourcesSITests
 
     private static AppResourcesSI CreateAppResources(TestApp app)
     {
-        var appFiles = app.Accessor();
-        return new AppResourcesSI(appFiles, new AppMetadata(appFiles));
+        return new AppResourcesSI(app.Accessor());
     }
 
     [Fact]
@@ -114,35 +113,20 @@ public class AppResourcesSITests
     }
 
     [Fact]
-    public void GetLayoutModelForFolder_finds_a_data_type_the_apps_own_IAppMetadata_adds()
+    public void GetLayoutModelForFolder_uses_the_data_type_with_app_logic_when_the_default_data_type_is_unknown()
     {
-        var appFiles = App(
+        // A data type an app's own IAppMetadata adds does not count: the app reads only config/applicationmetadata.json
+        AppResourcesSI appResources = CreateAppResources(
+            App(
                 ("ui/Task_1/Settings.json", """{ "defaultDataType": "added", "pages": { "order": ["page1"] } }"""),
                 ("ui/Task_1/layouts/page1.json", """{ "data": { "layout": [] } }""")
             )
-            .Accessor();
-        var appMetadata = new Mock<IAppMetadata>();
-        appMetadata
-            .Setup(m => m.ApplicationMetadata)
-            .Returns(
-                new ApplicationMetadata("ttd/app")
-                {
-                    DataTypes =
-                    [
-                        new DataType
-                        {
-                            Id = "added",
-                            AppLogic = new() { ClassRef = "Model.Added" },
-                        },
-                    ],
-                }
-            );
-        var appResources = new AppResourcesSI(appFiles, appMetadata.Object);
+        );
 
         var model = appResources.GetLayoutModelForFolder("Task_1");
 
         model.Should().NotBeNull();
-        model!.DefaultDataType.Id.Should().Be("added");
+        model!.DefaultDataType.Id.Should().Be("main");
     }
 
     [Fact]
@@ -276,7 +260,7 @@ public class AppResourcesSITests
                 )
             )
         );
-        IAppResources appResources = new AppResourcesSI(appFiles, new AppMetadata(appFiles));
+        IAppResources appResources = new AppResourcesSI(appFiles);
 
         var exception = Assert.Throws<JsonException>(() => appResources.GetCalculationConfig("legacy"));
 

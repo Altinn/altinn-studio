@@ -16,6 +16,7 @@ using Altinn.App.Core.Models.Layout;
 using Altinn.App.Core.Models.Layout.Components;
 using Altinn.App.Core.Tests.Features.Validators.Default;
 using Altinn.App.Core.Tests.LayoutExpressions.TestUtilities;
+using Altinn.App.Tests.Common.Mocks;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.ModelBinding.Validation;
@@ -295,7 +296,7 @@ public sealed class SubFormTests : IClassFixture<DataAnnotationsTestFixture>, ID
     );
 
     private readonly Mock<IAppResources> _appResourcesMock = new(MockBehavior.Strict);
-    private readonly Mock<IAppMetadata> _appMetadataMock = new(MockBehavior.Strict);
+    private readonly FakeAppFiles _appMetadataMock = new();
     private readonly Mock<ITranslationService> _translationServiceMock = new(MockBehavior.Loose);
     private readonly Mock<IHttpContextAccessor> _httpContextAccessorMock = new(MockBehavior.Loose);
     private readonly Mock<IDataElementAccessChecker> _dataElementAccessCheckerMock = new(MockBehavior.Strict);
@@ -338,7 +339,7 @@ public sealed class SubFormTests : IClassFixture<DataAnnotationsTestFixture>, ID
         _output = output;
         _services.AddAppImplementationFactory();
         _services.AddSingleton(_appResourcesMock.Object);
-        _services.AddSingleton(_appMetadataMock.Object);
+        _services.AddSingleton<IAppFiles>(_appMetadataMock);
         _services.AddSingleton(_translationServiceMock.Object);
         _services.AddSingleton(_httpContextAccessorMock.Object);
         _services.AddSingleton(_dataElementAccessCheckerMock.Object);
@@ -353,7 +354,7 @@ public sealed class SubFormTests : IClassFixture<DataAnnotationsTestFixture>, ID
         _services.AddTransient<ILayoutEvaluatorStateInitializer, LayoutEvaluatorStateInitializer>();
 
         _services.AddFakeLoggingWithXunit(output);
-        _appMetadataMock.Setup(m => m.ApplicationMetadata).Returns(_applicationMetadata);
+        _appMetadataMock.SetApplicationMetadata(_applicationMetadata);
         _appResourcesMock
             .Setup(ar => ar.GetLayoutModelForFolder(TaskId))
             .Returns(new LayoutModel([_mainLayoutComponent, _subLayoutComponent], null));
@@ -420,6 +421,5 @@ public sealed class SubFormTests : IClassFixture<DataAnnotationsTestFixture>, ID
     public void Dispose()
     {
         _appResourcesMock?.Verify();
-        _appMetadataMock?.Verify();
     }
 }

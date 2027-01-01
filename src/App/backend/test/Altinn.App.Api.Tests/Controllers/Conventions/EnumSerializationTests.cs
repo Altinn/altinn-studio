@@ -22,7 +22,6 @@ public class EnumSerializationTests : ApiTestBase
     private const int PartyId = 500600;
 
     private readonly Mock<IAuthorizationClient> _authorizationClientMock;
-    private readonly Mock<IAppMetadata> _appMetadataMock;
 
     public EnumSerializationTests(ITestOutputHelper outputHelper)
         : base(outputHelper)
@@ -32,13 +31,6 @@ public class EnumSerializationTests : ApiTestBase
         _authorizationClientMock
             .Setup(a => a.GetPartyList(It.IsAny<StorageAuthenticationMethod?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([new() { PartyTypeName = PartyType.Person }]);
-
-        _appMetadataMock = new Mock<IAppMetadata>();
-        _appMetadataMock
-            .Setup(s => s.ApplicationMetadata)
-            .Returns(
-                new ApplicationMetadata(id: "ttd/test") { PartyTypesAllowed = new PartyTypesAllowed { Person = true } }
-            );
 
         OverrideServicesForAllTests = (services) =>
         {
@@ -51,8 +43,7 @@ public class EnumSerializationTests : ApiTestBase
                 });
 
             services.AddSingleton(_authorizationClientMock.Object);
-            services.AddSingleton(_appMetadataMock.Object);
-            // The authentication context reads the party types from the app files, not from IAppMetadata
+            // The authentication context reads the party types from the app files
             services.AddSingleton(
                 AppFilesMutationHook.ApplicationMetadata(app =>
                     app.PartyTypesAllowed = new PartyTypesAllowed { Person = true }

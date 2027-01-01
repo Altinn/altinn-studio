@@ -25,20 +25,20 @@ internal sealed class CommonTaskInitialization : UnitOfWorkCommandBase<CommonTas
 
     public override string GetKey() => Key;
 
-    private readonly IAppMetadata _appMetadata;
+    private readonly IAppFiles _appFiles;
     private readonly IPrefill _prefillService;
     private readonly IAppModel _appModel;
     private readonly AppImplementationFactory _appImplementationFactory;
     private readonly IServiceProvider _serviceProvider;
 
     public CommonTaskInitialization(
-        IAppMetadata appMetadata,
+        IAppFiles appFiles,
         IPrefill prefillService,
         IAppModel appModel,
         IServiceProvider serviceProvider
     )
     {
-        _appMetadata = appMetadata;
+        _appFiles = appFiles;
         _prefillService = prefillService;
         _appModel = appModel;
         _appImplementationFactory = serviceProvider.GetRequiredService<AppImplementationFactory>();
@@ -50,31 +50,35 @@ internal sealed class CommonTaskInitialization : UnitOfWorkCommandBase<CommonTas
         CommonTaskInitializationPayload payload
     )
     {
-        ApplicationMetadata applicationMetadata = _appMetadata.ApplicationMetadata;
         IInstanceDataMutator instanceDataMutator = context.InstanceDataMutator;
         Instance instance = instanceDataMutator.Instance;
         string taskId = instance.Process.CurrentTask.ElementId;
         var created = new List<DataElementChange>();
 
-        foreach (
-            DataType dataType in applicationMetadata.DataTypes.Where(dt =>
-                dt.IsBoundToTask(taskId) && dt.AppLogic?.AutoCreate == true
-            )
-        )
+        foreach (var dataType in _appFiles.ApplicationMetadata.DataTypes)
         {
-            DataElement? dataElement = instance.Data?.Find(d => d.DataType == dataType.Id);
+            string dataTypeId = dataType.Id;
+            if (!dataType.IsBoundToTask(taskId) || dataType.AppLogic is not { AutoCreate: true } appLogic)
+            {
+                continue;
+            }
+
+            DataElement? dataElement = instance.Data?.Find(d => d.DataType == dataTypeId);
             if (dataElement != null)
             {
                 continue;
             }
 
-            object data = _appModel.Create(dataType.AppLogic.ClassRef);
+            object data = _appModel.Create(
+                appLogic.ClassRef
+                    ?? throw new ApplicationConfigException($"Data type '{dataTypeId}' has autoCreate but no classRef")
+            );
 
-            await _prefillService.PrefillDataModel(instance.InstanceOwner.PartyId, dataType.Id, data, payload.Prefill);
+            await _prefillService.PrefillDataModel(instance.InstanceOwner.PartyId, dataTypeId, data, payload.Prefill);
             var instantiationProcessor = _appImplementationFactory.GetRequired<IInstantiationProcessor>();
             await instantiationProcessor.DataCreation(instanceDataMutator, data, payload.Prefill);
 
-            if (instanceDataMutator.AddFormDataElement(dataType.Id, data) is { } change)
+            if (instanceDataMutator.AddFormDataElement(dataTypeId, data) is { } change)
             {
                 created.Add(change);
             }

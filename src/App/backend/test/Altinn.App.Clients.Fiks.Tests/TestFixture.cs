@@ -29,6 +29,7 @@ using Altinn.App.Core.Internal.Registers;
 using Altinn.App.Core.Internal.Texts;
 using Altinn.App.Core.Models;
 using Altinn.App.Tests.Common;
+using Altinn.App.Tests.Common.Mocks;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -50,7 +51,7 @@ namespace Altinn.App.Clients.Fiks.Tests;
 internal sealed record TestFixture(
     WebApplication App,
     Mock<IHostEnvironment> HostEnvironmentMock,
-    Mock<IAppMetadata> AppMetadataMock,
+    FakeAppFiles AppMetadataMock,
     Mock<IMaskinportenClient> MaskinportenClientMock,
     Mock<ILoggerFactory> LoggerFactoryMock,
     Mock<IDataClient> DataClientMock,
@@ -94,7 +95,7 @@ internal sealed record TestFixture(
     public IFiksIOClientFactory FiksIOClientFactory => App.Services.GetRequiredService<IFiksIOClientFactory>();
     public IProcessReader ProcessReader => App.Services.GetRequiredService<IProcessReader>();
     public IHttpClientFactory HttpClientFactory => App.Services.GetRequiredService<IHttpClientFactory>();
-    public IAppMetadata AppMetadata => App.Services.GetRequiredService<IAppMetadata>();
+    public IAppFiles AppMetadata => App.Services.GetRequiredService<IAppFiles>();
     public AppImplementationFactory AppImplementationFactory =>
         App.Services.GetRequiredService<AppImplementationFactory>();
 
@@ -133,7 +134,7 @@ internal sealed record TestFixture(
 
         // Mocks
         var hostEnvironmentMock = new Mock<IHostEnvironment>();
-        var appMetadataMock = new Mock<IAppMetadata>();
+        var appMetadataMock = new FakeAppFiles();
         var maskinportenClientMock = new Mock<IMaskinportenClient>();
         var dataClientMock = new Mock<IDataClient>();
         var dataClientWithStorageMetadataMock = dataClientMock.As<IDataClientWithStorageMetadata>();
@@ -177,10 +178,10 @@ internal sealed record TestFixture(
             .Returns(() => new HttpClient(httpMessageHandlerMock.Object));
         hostEnvironmentMock.Setup(x => x.EnvironmentName).Returns(hostEnvironment);
         loggerFactoryMock.Setup(x => x.CreateLogger(It.IsAny<string>())).Returns(Mock.Of<ILogger>());
-        appMetadataMock.Setup(x => x.ApplicationMetadata).Returns(new ApplicationMetadata("ttd/unit-testing"));
+        appMetadataMock.SetApplicationMetadata(new ApplicationMetadata("ttd/unit-testing"));
 
         builder.Services.AddSingleton(hostEnvironmentMock.Object);
-        builder.Services.AddSingleton(appMetadataMock.Object);
+        builder.Services.AddSingleton<IAppFiles>(appMetadataMock);
         builder.Services.AddSingleton(maskinportenClientMock.Object);
         builder.Services.AddSingleton(loggerFactoryMock.Object);
         builder.Services.AddSingleton<IDataClient>(dataClientMock.Object);

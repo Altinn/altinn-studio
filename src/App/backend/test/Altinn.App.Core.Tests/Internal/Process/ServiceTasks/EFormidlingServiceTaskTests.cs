@@ -22,6 +22,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Moq;
+using Immutable = Altinn.App.Core.Models.Immutable;
 
 namespace Altinn.App.Core.Tests.Internal.Process.ServiceTasks;
 
@@ -843,7 +844,7 @@ public class EFormidlingServiceTaskTests
             new StorageVersionMetadata(InstanceVersion: 12, ProcessStateVersion: 8),
             dataClient.Object,
             mutationClient,
-            new ApplicationMetadata("ttd/test-app") { DataTypes = [] },
+            TestApplicationMetadata.ToImmutable(new ApplicationMetadata("ttd/test-app") { DataTypes = [] }),
             Mock.Of<ITranslationService>(),
             new ModelSerializationService(null!),
             Mock.Of<IAppResources>(),

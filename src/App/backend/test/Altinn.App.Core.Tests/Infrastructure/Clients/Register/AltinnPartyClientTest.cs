@@ -179,9 +179,6 @@ public class AltinnPartyClientTest
         {
             var loggerMock = new Mock<ILogger<AltinnPartyClient>>();
 
-            var appMetadataMock = new Mock<IAppMetadata>();
-            appMetadataMock.Setup(m => m.ApplicationMetadata).Returns(new ApplicationMetadata("org/app"));
-
             // Valid JWT format required by JwtToken.Parse
             const string validJwtToken =
                 "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c";
@@ -223,7 +220,6 @@ public class AltinnPartyClientTest
 
             var services = new ServiceCollection();
             services.AddSingleton(loggerMock.Object);
-            services.AddSingleton(appMetadataMock.Object);
             services.AddSingleton(authenticationTokenResolverMock.Object);
             services.AddSingleton<IOptionsMonitor<PlatformSettings>>(
                 new TestOptionsMonitor<PlatformSettings>(

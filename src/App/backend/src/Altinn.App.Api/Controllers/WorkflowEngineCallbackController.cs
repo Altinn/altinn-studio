@@ -14,6 +14,7 @@ using Altinn.App.Core.Internal.WorkflowEngine.Models.AppCommand;
 using Altinn.App.Core.Models;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Immutable = Altinn.App.Core.Models.Immutable;
 
 namespace Altinn.App.Api.Controllers;
 
@@ -613,7 +614,9 @@ internal class WorkflowEngineCallbackController : ControllerBase
         activity?.SetTag(Telemetry.InternalLabels.ServiceOwnerAuthorizationDenied, true);
         activity?.Errored("service_owner_authorization_denied", ServiceOwnerDenied);
 
-        ApplicationMetadata appMetadata = _serviceProvider.GetRequiredService<IAppMetadata>().ApplicationMetadata;
+        Immutable.ApplicationMetadata appMetadata = _serviceProvider
+            .GetRequiredService<IAppFiles>()
+            .ApplicationMetadata;
 
         _logger.LogError(
             exception,

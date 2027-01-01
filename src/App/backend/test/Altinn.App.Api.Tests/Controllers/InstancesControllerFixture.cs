@@ -27,6 +27,7 @@ using Altinn.App.Core.Internal.Registers;
 using Altinn.App.Core.Internal.Texts;
 using Altinn.App.Core.Internal.Validation;
 using Altinn.App.Core.Internal.WorkflowEngine;
+using Altinn.App.Tests.Common.Mocks;
 using Altinn.Common.PEP.Interfaces;
 using Altinn.Platform.Storage.Interface.Models;
 using FluentAssertions;
@@ -44,6 +45,11 @@ internal sealed record InstancesControllerFixture(IServiceProvider ServiceProvid
 {
     public Mock<T> Mock<T>()
         where T : class => Moq.Mock.Get(ServiceProvider.GetRequiredService<T>());
+
+    /// <summary>
+    /// The app files the controller reads, whose application metadata a test sets.
+    /// </summary>
+    public FakeAppFiles AppFiles => (FakeAppFiles)ServiceProvider.GetRequiredService<IAppFiles>();
 
     public static async Task<(InstanceResponse Instance, string Response)> CreateInstanceSimplified(
         string org,
@@ -99,7 +105,6 @@ internal sealed record InstancesControllerFixture(IServiceProvider ServiceProvid
         Mock<IInstanceClient>().VerifyNoOtherCalls();
         if (verifyDataClient)
             Mock<IDataClient>().VerifyNoOtherCalls();
-        Mock<IAppMetadata>().VerifyNoOtherCalls();
         if (verifyAppModel)
             Mock<IAppModel>().VerifyNoOtherCalls();
         if (verifyInstantiationProcessor)
@@ -137,7 +142,7 @@ internal sealed record InstancesControllerFixture(IServiceProvider ServiceProvid
         services.AddSingleton<IDataClient>(dataClientMock.Object);
         services.AddSingleton<IDataClientWithStorageMetadata>(metadataDataClientMock.Object);
         services.AddSingleton<IInstanceMutationClient>(mutationClientMock.Object);
-        services.AddSingleton(new Mock<IAppMetadata>(MockBehavior.Strict).Object);
+        services.AddSingleton<IAppFiles>(new FakeAppFiles());
         services.AddSingleton(new Mock<IAppModel>(MockBehavior.Strict).Object);
         services.AddSingleton(new Mock<IInstantiationProcessor>(MockBehavior.Loose).Object);
         services.AddSingleton(new Mock<IInstantiationValidator>(MockBehavior.Strict).Object);

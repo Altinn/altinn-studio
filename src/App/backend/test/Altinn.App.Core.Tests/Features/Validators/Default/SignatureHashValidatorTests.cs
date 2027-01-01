@@ -12,6 +12,7 @@ using Altinn.App.Core.Internal.Process;
 using Altinn.App.Core.Internal.Process.Elements.AltinnExtensionProperties;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Validation;
+using Altinn.App.Tests.Common.Mocks;
 using Altinn.Platform.Register.Models;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.AspNetCore.Http;
@@ -26,7 +27,7 @@ public class SignatureHashValidatorTests
     private readonly Mock<IProcessReader> _processReaderMock = new();
     private readonly Mock<ISigningService> _signingServiceMock = new();
     private readonly Mock<IDataClient> _dataClientMock = new();
-    private readonly Mock<IAppMetadata> _appMetadataMock = new();
+    private readonly FakeAppFiles _appMetadataMock = new();
     private readonly Mock<IInstanceDataAccessor> _dataAccessorMock = new();
     private readonly SignatureHashValidator _validator;
 
@@ -36,7 +37,7 @@ public class SignatureHashValidatorTests
             _signingServiceMock.Object,
             _processReaderMock.Object,
             _dataClientMock.Object,
-            _appMetadataMock.Object,
+            _appMetadataMock,
             new Mock<IHttpContextAccessor>().Object,
             new Mock<ILogger<SignatureHashValidator>>().Object
         );
@@ -400,7 +401,7 @@ public class SignatureHashValidatorTests
             .Setup(x => x.GetAltinnTaskExtension("signing-task"))
             .Returns(new AltinnTaskExtension { SignatureConfiguration = signingConfiguration });
 
-        _appMetadataMock.Setup(x => x.ApplicationMetadata).Returns(applicationMetadata);
+        _appMetadataMock.SetApplicationMetadata(applicationMetadata);
 
         _signingServiceMock
             .Setup(x =>

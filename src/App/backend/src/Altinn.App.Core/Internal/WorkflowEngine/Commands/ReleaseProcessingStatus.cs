@@ -11,7 +11,7 @@ namespace Altinn.App.Core.Internal.WorkflowEngine.Commands;
 /// <c>autoDeleteOnProcessEnd</c>, the same save hard-deletes the instance, the only shape Storage accepts
 /// for a workflow-owned hard delete.
 /// </summary>
-internal sealed class ReleaseProcessingStatus(IAppMetadata appMetadata) : IUnitOfWorkCommand
+internal sealed class ReleaseProcessingStatus(IAppFiles appFiles) : IUnitOfWorkCommand
 {
     public static string Key => "ReleaseProcessingStatus";
 
@@ -42,7 +42,7 @@ internal sealed class ReleaseProcessingStatus(IAppMetadata appMetadata) : IUnitO
 
         try
         {
-            if (process.Ended is not null && appMetadata.ApplicationMetadata.AutoDeleteOnProcessEnd == true)
+            if (process.Ended is not null && appFiles.ApplicationMetadata.AutoDeleteOnProcessEnd == true)
             {
                 unitOfWork.HardDeleteInstance();
             }

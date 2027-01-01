@@ -8,11 +8,11 @@ using Altinn.App.Core.Features.Signing.Models;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Process.Elements.AltinnExtensionProperties;
 using Altinn.App.Core.Internal.Registers;
-using Altinn.App.Core.Models;
 using Altinn.Platform.Register.Models;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.Logging;
 using static Altinn.App.Core.Features.Signing.Models.Signee;
+using Immutable = Altinn.App.Core.Models.Immutable;
 using Signee = Altinn.App.Core.Features.Signing.Models.Signee;
 
 namespace Altinn.App.Core.Features.Signing.Services;
@@ -20,7 +20,7 @@ namespace Altinn.App.Core.Features.Signing.Services;
 internal sealed class SigneeContextsManager(
     IAltinnPartyClient altinnPartyClient,
     AppImplementationFactory appImplementationFactory,
-    IAppMetadata appMetadata,
+    IAppFiles appFiles,
     ILogger<SigneeContextsManager> logger,
     Telemetry? telemetry = null
 ) : ISigneeContextsManager
@@ -172,7 +172,7 @@ internal sealed class SigneeContextsManager(
                 "SigneeStatesDataTypeId is not set in the signature configuration."
             );
 
-        ApplicationMetadata applicationMetadata = appMetadata.ApplicationMetadata;
+        Immutable.ApplicationMetadata applicationMetadata = appFiles.ApplicationMetadata;
         instanceDataAccessor.OverrideAuthenticationMethodForRestrictedDataTypes(
             applicationMetadata,
             [signatureConfiguration.SigneeStatesDataTypeId],

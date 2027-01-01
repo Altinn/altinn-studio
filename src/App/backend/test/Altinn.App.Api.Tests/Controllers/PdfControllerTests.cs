@@ -20,6 +20,7 @@ using Altinn.App.Core.Internal.Process.ProcessTasks.ServiceTasks;
 using Altinn.App.Core.Internal.Texts;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Expressions;
+using Altinn.App.Tests.Common.Mocks;
 using Altinn.Platform.Profile.Models;
 using Altinn.Platform.Storage.Interface.Models;
 using FluentAssertions;
@@ -29,7 +30,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Moq;
 using Moq.Protected;
-using IAppMetadata = Altinn.App.Core.Internal.App.IAppMetadata;
+using IAppFiles = Altinn.App.Core.Internal.App.IAppFiles;
 using IAppResources = Altinn.App.Core.Internal.App.IAppResources;
 
 namespace Altinn.App.Api.Tests.Controllers;
@@ -51,7 +52,7 @@ public class PdfControllerTests
     private readonly Mock<IInstanceClient> _instanceClient = new();
     private readonly Mock<IAppModel> _appModel = new();
     private readonly Mock<IProcessReader> _processReader = new();
-    private readonly Mock<IAppMetadata> _appMetadata = new();
+    private readonly FakeAppFiles _appMetadata = new();
     private readonly Mock<IDataElementAccessChecker> _dataElementAccessChecker = new();
     private readonly Mock<IDataClientWithStorageMetadata> _dataClientWithStorageMetadata;
     private readonly Mock<IInstanceMutationClient> _mutationClient;
@@ -115,7 +116,7 @@ public class PdfControllerTests
             new InstanceDataUnitOfWorkInitializer(
                 _dataClientWithStorageMetadata.Object,
                 _mutationClient.Object,
-                _appMetadata.Object,
+                _appMetadata,
                 _translationService.Object,
                 new ModelSerializationService(_appModel.Object),
                 _appResources.Object,
@@ -133,7 +134,7 @@ public class PdfControllerTests
             _processReader.Object,
             _authenticationContext.Object,
             _appResources.Object,
-            _appMetadata.Object,
+            _appMetadata,
             _dataElementAccessChecker.Object
         );
     }
@@ -701,7 +702,7 @@ public class PdfControllerTests
             authorizationService.Object,
             new HttpContextAccessor { HttpContext = new DefaultHttpContext() },
             _authenticationContext.Object,
-            _appMetadata.Object
+            _appMetadata
         );
         _dataElementAccessChecker
             .Setup(x => x.CanRead(It.IsAny<Instance>(), It.IsAny<DataType>()))
@@ -737,15 +738,12 @@ public class PdfControllerTests
             );
 
     private void SetupDataTypes(params string[] ids) =>
-        _appMetadata
-            .Setup(a => a.ApplicationMetadata)
-            .Returns(
-                new ApplicationMetadata($"{_org}/{_app}")
-                {
-                    DataTypes = ids.Select(id => new DataType { Id = id, ActionRequiredToRead = $"read-{id}" })
-                        .ToList(),
-                }
-            );
+        _appMetadata.SetApplicationMetadata(
+            new ApplicationMetadata($"{_org}/{_app}")
+            {
+                DataTypes = ids.Select(id => new DataType { Id = id, ActionRequiredToRead = $"read-{id}" }).ToList(),
+            }
+        );
 
     private async Task<(ServiceTaskResult Result, List<List<string>?> RenderedTasks)> ExecutePdfServiceTask(
         string pdfTaskId

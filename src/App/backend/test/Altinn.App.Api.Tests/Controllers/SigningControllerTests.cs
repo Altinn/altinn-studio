@@ -17,6 +17,7 @@ using Altinn.App.Core.Internal.Process.Elements.AltinnExtensionProperties;
 using Altinn.App.Core.Internal.Storage;
 using Altinn.App.Core.Internal.Texts;
 using Altinn.App.Core.Models;
+using Altinn.App.Tests.Common.Mocks;
 using Altinn.Platform.Register.Models;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.AspNetCore.Http;
@@ -37,7 +38,7 @@ public class SigningControllerTests
     private readonly Mock<IProcessReader> _processReaderMock = new(MockBehavior.Strict);
     private readonly Mock<ISigningService> _signingServiceMock = new(MockBehavior.Strict);
     private readonly Mock<IDataClient> _dataClientMock = new(MockBehavior.Strict);
-    private readonly Mock<IAppMetadata> _applicationMetadataMock = new(MockBehavior.Strict);
+    private readonly FakeAppFiles _applicationMetadataMock = new();
     private readonly Mock<ITranslationService> _translationServiceMock = new(MockBehavior.Strict);
     private readonly Mock<IAppModel> _appModelMock = new(MockBehavior.Strict);
     private readonly Mock<IAppResources> _appResourcesMock = new(MockBehavior.Strict);
@@ -74,7 +75,7 @@ public class SigningControllerTests
         _serviceCollection.AddSingleton(_dataClientMock.Object);
         _serviceCollection.AddSingleton(metadataDataClientMock.Object);
         _serviceCollection.AddSingleton(mutationClientMock.Object);
-        _serviceCollection.AddSingleton(_applicationMetadataMock.Object);
+        _serviceCollection.AddSingleton<IAppFiles>(_applicationMetadataMock);
         _serviceCollection.AddSingleton(_translationServiceMock.Object);
         _serviceCollection.AddSingleton(_appResourcesMock.Object);
         _serviceCollection.AddSingleton(_processReaderMock.Object);
@@ -128,17 +129,15 @@ public class SigningControllerTests
                 },
             ]);
 
-        _applicationMetadataMock
-            .Setup(a => a.ApplicationMetadata)
-            .Returns(
-                new ApplicationMetadata("ttd/app")
-                {
-                    DataTypes =
-                    [
-                        // this test does not verify the data types
-                    ],
-                }
-            );
+        _applicationMetadataMock.SetApplicationMetadata(
+            new ApplicationMetadata("ttd/app")
+            {
+                DataTypes =
+                [
+                    // this test does not verify the data types
+                ],
+            }
+        );
     }
 
     [Fact]

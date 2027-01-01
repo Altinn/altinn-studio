@@ -14,6 +14,7 @@ using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Process;
 using Altinn.App.Core.Models.Validation;
 using Altinn.App.Core.Tests.Internal.Process.TestUtils;
+using Altinn.App.Tests.Common.Mocks;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
@@ -111,7 +112,7 @@ public sealed partial class ProcessEngineTest
             )
         );
         var appMetadata = new ApplicationMetadata("org/app") { DataTypes = [modelType, unsignedType] };
-        services.AddSingleton(Mock.Of<IAppMetadata>(m => m.ApplicationMetadata == appMetadata));
+        services.AddSingleton<IAppFiles>(new FakeAppFiles(appMetadata));
         services.AddSingleton(
             Mock.Of<IAppModel>(m => m.GetModelType(typeof(SignedModel).FullName!) == typeof(SignedModel))
         );
