@@ -1,3 +1,4 @@
+using System.Net;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Pdf;
@@ -27,6 +28,24 @@ public class MistakeTests
 
     private static string Summary(string id) =>
         $$"""{"id":"s-{{id}}","type":"Summary2","target":{"type":"component","id":"{{id}}"} }""";
+
+    [Theory]
+    [InlineData(HttpStatusCode.UnprocessableEntity, "The PDF service answered 422: too deep")]
+    [InlineData(HttpStatusCode.FailedDependency, "The PDF service answered 424: too deep")]
+    [InlineData(HttpStatusCode.InternalServerError, "The PDF service answered 500")]
+    public async Task ServiceThatCannotPrint_IsQuotedOnlyWhenItsReasonHasNoAnswers(
+        HttpStatusCode status,
+        string expected
+    )
+    {
+        const string answer = """{"title":"Kan ikke skrives ut","detail":"too deep"}""";
+        PrintTestApp app = new PrintTestApp().WithPage("Side1", NameInput);
+
+        var exception = await Assert.ThrowsAsync<PdfGenerationException>(() => app.MakePdf(Data, status, answer));
+
+        Assert.Equal(expected, exception.Message);
+        Assert.Equal(answer, exception.Data["responseContent"]);
+    }
 
     [Theory]
     [InlineData("""["not",["dataModel","navn"]]""")]

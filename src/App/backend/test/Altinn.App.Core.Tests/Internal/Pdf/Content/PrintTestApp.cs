@@ -75,6 +75,12 @@ internal sealed class PrintTestApp
         return this;
     }
 
+    public PrintTestApp WithTelemetry(TelemetrySink sink)
+    {
+        _services.Services.AddSingleton(sink.Object);
+        return this;
+    }
+
     /// <param name="id">The text's key.</param>
     /// <param name="value">The text, with {0} for the variable.</param>
     /// <param name="variable">The field in the form data that the variable is.</param>
@@ -211,6 +217,35 @@ internal sealed class PrintTestApp
         return document;
     }
 
+    /// <summary>Makes a PDF with a PDF service that gives the answer.</summary>
+    public async Task<byte[]> MakePdf(Skjema data, HttpStatusCode status, string answer)
+    {
+        _services
+            .Services.AddHttpClient(nameof(TypstPdfService))
+            .ConfigurePrimaryHttpMessageHandler(() => new PdfServiceAnswer(status, answer));
+        _services.Services.AddTransient<TypstPdfService>();
+        await using WrappedServiceProvider provider = BuildProvider();
+        Instance instance = await CreateInstance(provider, data);
+        return await provider.GetRequiredService<TypstPdfService>().GeneratePdf(instance, TaskId, language: "nb");
+    }
+
+    /// <summary>What a PDF service with the answer gets when a PDF is made before and after the change.</summary>
+    public async Task<IReadOnlyList<string>> SendTwice(Skjema data, HttpStatusCode status, Action change)
+    {
+        List<string> documents = [];
+        _services
+            .Services.AddHttpClient(nameof(TypstPdfService))
+            .ConfigurePrimaryHttpMessageHandler(() => new PdfServiceAnswer(status, "{}", documents));
+        _services.Services.AddTransient<TypstPdfService>();
+        await using WrappedServiceProvider provider = BuildProvider();
+        Instance instance = await CreateInstance(provider, data);
+        TypstPdfService service = provider.GetRequiredService<TypstPdfService>();
+        await Record.ExceptionAsync(() => service.GeneratePdf(instance, TaskId, language: "nb"));
+        change();
+        await Record.ExceptionAsync(() => service.GeneratePdf(instance, TaskId, language: "nb"));
+        return documents;
+    }
+
     private WrappedServiceProvider BuildProvider()
     {
         AddLayouts();
@@ -225,6 +260,32 @@ internal sealed class PrintTestApp
         instance.LastChanged = new DateTime(2026, 6, 5, 12, 0, 0, DateTimeKind.Utc);
         AddDataElements(instance, provider.GetRequiredService<ModelSerializationService>());
         return instance;
+    }
+
+    private sealed class PdfServiceAnswer(HttpStatusCode status, string answer, List<string>? documents = null)
+        : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken
+        )
+        {
+            string content = await request.Content!.ReadAsStringAsync(cancellationToken);
+            documents?.Add(content);
+            using var json = JsonDocument.Parse(content);
+            string appUrl = TestRuntimeConfiguration
+                .GeneralSettings()
+                .FormattedExternalAppBaseUrl(
+                    new AppIdentifier(MockedServiceCollection.Org, MockedServiceCollection.App)
+                );
+            bool isForTheApp =
+                request.RequestUri!.ToString() == "http://localhost:5300/pdf"
+                && json.RootElement.GetProperty("appUrl").GetString() == appUrl;
+            return new HttpResponseMessage(isForTheApp ? status : HttpStatusCode.NotFound)
+            {
+                Content = new StringContent(answer),
+            };
+        }
     }
 
     private void AddLayouts()

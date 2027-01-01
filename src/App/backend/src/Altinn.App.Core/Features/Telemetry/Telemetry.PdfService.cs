@@ -12,4 +12,7 @@ partial class Telemetry
         activity?.SetTaskId(taskId);
         return activity;
     }
+
+    /// <summary>The app's work on what a PDF without a browser says.</summary>
+    internal Activity? StartBuildPdfDocumentActivity() => LibraryActivitySource.StartActivity("pdf.build_document");
 }

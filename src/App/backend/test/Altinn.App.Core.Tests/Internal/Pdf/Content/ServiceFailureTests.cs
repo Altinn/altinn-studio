@@ -21,6 +21,28 @@ public class ServiceFailureTests
     private static readonly Skjema _data = new() { Navn = "Kari" };
 
     [Theory]
+    [InlineData(HttpStatusCode.UnprocessableEntity, true)]
+    [InlineData(HttpStatusCode.RequestEntityTooLarge, false)]
+    [InlineData(HttpStatusCode.FailedDependency, false)]
+    [InlineData(HttpStatusCode.RequestTimeout, false)]
+    [InlineData(HttpStatusCode.TooManyRequests, false)]
+    [InlineData(HttpStatusCode.InternalServerError, false)]
+    [InlineData(HttpStatusCode.ServiceUnavailable, false)]
+    public async Task OnlyADocumentThatThePdfServiceCannotPrint_StopsThePdfForGood(
+        HttpStatusCode status,
+        bool isPermanent
+    )
+    {
+        PrintTestApp app = new PrintTestApp().WithPage("Side1", Input);
+
+        var exception = await Assert.ThrowsAsync<PdfGenerationException>(() =>
+            app.MakePdf(_data, status, answer: "{}")
+        );
+
+        Assert.Equal(isPermanent, exception.IsPermanent);
+    }
+
+    [Theory]
     [InlineData("https://eksempel.no/borte.svg")]
     [InlineData("https://eksempel.no/stor.svg")]
     [InlineData("https://avslag.eksempel.no/fisk.svg")]
@@ -68,6 +90,24 @@ public class ServiceFailureTests
         var page = Assert.IsType<Group>(document.Blocks[^1]);
         var image = Assert.IsType<Image>(Assert.Single(page.Blocks));
         Assert.Equal("fisk", Encoding.UTF8.GetString(image.Data ?? []));
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.FailedDependency, "whole")]
+    [InlineData(HttpStatusCode.ServiceUnavailable, "damaged")]
+    public async Task PictureOnTheWeb_IsFetchedAgainOnlyWhenOneWasDamaged(HttpStatusCode status, string expected)
+    {
+        const string address = "https://eksempel.no/fisk.svg";
+        PrintTestApp app = WithImage(address).WithFile(address, "damaged");
+
+        IReadOnlyList<string> documents = await app.SendTwice(
+            _data,
+            status,
+            change: () => app.WithFile(address, "whole")
+        );
+
+        string data = Convert.ToBase64String(Encoding.UTF8.GetBytes(expected));
+        Assert.Contains(data, documents[1], StringComparison.Ordinal);
     }
 
     [Theory]

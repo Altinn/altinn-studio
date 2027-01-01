@@ -63,6 +63,9 @@ internal sealed class PrintImages(
         }
     }
 
+    /// <summary>Has every image fetched again the next time, since one of them was damaged.</summary>
+    public async Task Forget() => await cache.RemoveByTagAsync(CacheTag);
+
     /// <summary>The web address, or null when the address is a path in the app itself.</summary>
     private Uri? GetUrl(string address, string appId)
     {

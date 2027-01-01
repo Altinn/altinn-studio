@@ -265,8 +265,16 @@ public static class ServiceCollectionExtensions
     private static void AddPdfServices(IServiceCollection services)
     {
         services.AddHttpClient<IPdfGeneratorClient, PdfGeneratorClient>();
-        services.TryAddTransient<IPdfService, PdfService>();
+        services.TryAddTransient<PdfService>();
+        services.TryAddTransient<TypstPdfService>();
+        services.TryAddTransient<PdfDocumentBuilder>();
         services.TryAddSingleton<PrintLayouts>();
+        services.TryAddTransient<PrintImages>();
+        services.TryAddTransient<IPdfService>(provider =>
+            TypstPdfService.IsChosen(provider.GetRequiredService<IConfiguration>())
+                ? provider.GetRequiredService<TypstPdfService>()
+                : provider.GetRequiredService<PdfService>()
+        );
     }
 
     private static void AddPaymentServices(
