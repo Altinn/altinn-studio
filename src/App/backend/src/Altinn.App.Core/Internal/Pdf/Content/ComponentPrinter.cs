@@ -1,3 +1,4 @@
+using Altinn.App.Core.Internal.Texts;
 using Altinn.App.Core.Models.Expressions;
 using Altinn.App.Core.Models.Layout.Components;
 using Altinn.App.Core.Models.Layout.Components.Base;
@@ -121,8 +122,17 @@ internal sealed partial class ComponentPrinter(PrintScopes scopes, PrintSources 
         string? description = await GetDescription(request);
         return request.Type.Name switch
         {
+            "Accordion" => await PrintGroup(request, GroupKind.Accordion, level: 2),
+            // The form shows only the accordions, also when the app has given the group a title
+            "AccordionGroup" => Printed.Container(
+                await Print(request.Context.ChildContexts, request.Scope, request.Options),
+                blocks => new Group(blocks) { Kind = GroupKind.Accordions }
+            ),
+            "Alert" or "Panel" => await PrintNotice(request),
             "Audio" or "Video" => PrintText(await sources.Texts.GetBinding(request.Context, "altText")),
+            "Cards" or "Tabs" => await PrintParts(request),
             "Divider" => Printed.Presentational(new Divider()),
+            "Group" => await PrintGroup(request, GetGroupKind(request), GetGroupLevel(request)),
             "Heading" => Printed.Presentational(
                 new Heading(
                     request.GetSettings<HeadingSettings>().Size?.ToUpperInvariant() switch
@@ -282,6 +292,43 @@ internal sealed partial class ComponentPrinter(PrintScopes scopes, PrintSources 
         return Printed.Container(pages, blocks => new Group(blocks));
     }
 
+    private async Task<Printed> PrintNotice(PrintRequest request)
+    {
+        NoticeSettings settings = request.GetSettings<NoticeSettings>();
+        string? title = await GetTitle(request);
+        string? text = await sources.Texts.GetBinding(request.Context, "body");
+        if (title is null && text is null)
+        {
+            return Printed.Nothing;
+        }
+
+        bool isAlert = request.Type.Name == "Alert";
+        string severity = (isAlert ? settings.Severity : settings.Variant) ?? "info";
+        BackendTextResource? iconAlt = severity switch
+        {
+            "warning" => PdfTexts.Warning,
+            "error" or "danger" => PdfTexts.Error,
+            "success" => PdfTexts.Success,
+            _ => null,
+        };
+        var notice = new Notice(isAlert ? NoticeKind.Alert : NoticeKind.Panel, severity, title, text)
+        {
+            HasNoIcon = !settings.HasIcon,
+            IconAlt = settings.HasIcon && iconAlt is not null ? await sources.Texts.Get(iconAlt) : null,
+        };
+        GridWidths? grid = request.GetSettings<CommonSettings>().Grid;
+        // In a group of its own when it does not fill its place, since nothing else is to be beside it
+        return Printed.Presentational(
+            GetWidth(grid?.InnerGrid) is { } width
+                ? new Group([notice with { Width = width }])
+                // What a grid leaves out is all of the width
+                : notice with
+                {
+                    Width = grid is null ? null : GridWidth.Full,
+                }
+        );
+    }
+
     private async Task<Printed> PrintImage(PrintRequest request)
     {
         ImageSource? image = request.GetSettings<ImageSettings>().Image;
@@ -295,6 +342,84 @@ internal sealed partial class ComponentPrinter(PrintScopes scopes, PrintSources 
                 Align = Widths.GetAlignment(image?.Align),
             }
         );
+    }
+
+    /// <param name="request">The component.</param>
+    /// <param name="kind">What the group is.</param>
+    /// <param name="level">The level of its title when the layout does not say.</param>
+    private async Task<Printed> PrintGroup(PrintRequest request, GroupKind kind, int level)
+    {
+        bool isBox = kind is GroupKind.Box;
+        var group = new Group([])
+        {
+            Kind = kind,
+            Title = await GetTitle(request),
+            TitleLevel = isBox ? null : request.GetSettings<GroupSettings>().HeadingLevel ?? level,
+            Description = await GetDescription(request),
+        };
+        SummaryOptions options = isBox ? request.Options.InBox() : request.Options;
+        return Printed.Container(
+            await Print(request.Context.ChildContexts, request.Scope, options),
+            blocks => group with { Blocks = blocks }
+        );
+    }
+
+    /// <summary>A summary frames a group in another group, and the form frames the ones the app asks it to.</summary>
+    private static GroupKind GetGroupKind(PrintRequest request) =>
+        request.Options switch
+        {
+            { IsLegacy: true } => request.Options.IsLargeGroup ? GroupKind.Plain : GroupKind.Box,
+            { IsSummary: true } => IsInGroup(request) ? GroupKind.Outlined : GroupKind.Plain,
+            _ => request.GetSettings<GroupSettings>().GroupingIndicator switch
+            {
+                "panel" => GroupKind.Panel,
+                "indented" when request.Context.Parent?.Component is PageComponent => GroupKind.Indented,
+                _ => GroupKind.Plain,
+            },
+        };
+
+    private static int GetGroupLevel(PrintRequest request)
+    {
+        int outermost = request.Options is { IsLegacy: false, IsSummary: true } ? 3 : 2;
+        return IsInGroup(request) ? outermost + 1 : outermost;
+    }
+
+    private static bool IsInGroup(PrintRequest request) =>
+        request.Context.Parent?.Component is NonRepeatingGroupComponent parent
+        // A summary starts with the component it is of, and only a Group makes the Groups in it smaller
+        && (
+            request.Options is not { IsLegacy: false, IsSummary: true }
+            || (parent.Type == "Group" && request.Component.Id != request.Options.Target)
+        );
+
+    /// <summary>Cards and tabs, one part below the other. A summary shows the names of tabs only.</summary>
+    private async Task<Printed> PrintParts(PrintRequest request)
+    {
+        PartsSettings settings = request.GetSettings<PartsSettings>();
+        bool isSummary = request.Options.IsSummary;
+        List<Printed> parts = [];
+        foreach (PartSettings part in settings.Cards ?? settings.Tabs ?? [])
+        {
+            string? title = isSummary && settings.Tabs is null ? null : part.Title;
+            string? description = isSummary ? null : part.Description;
+            var group = new Group([])
+            {
+                Title = await sources.Texts.Translate(title, request.Context),
+                Description = await sources.Texts.Translate(description, request.Context),
+            };
+            IEnumerable<ComponentContext> children = (part.Children ?? [])
+                .Select(id => FindChild(request.Context, id))
+                .OfType<ComponentContext>();
+            parts.Add(
+                Printed.Container(
+                    await Print(children, request.Scope, request.Options.InPart()),
+                    blocks => group with { Blocks = blocks }
+                )
+            );
+        }
+
+        string? ownTitle = isSummary ? null : await GetTitle(request);
+        return Printed.Container(parts, blocks => new Group(blocks) { Title = ownTitle });
     }
 
     /// <summary>The failure of a component that no PDF can be made with until the app has corrected it.</summary>
@@ -334,4 +459,7 @@ internal sealed partial class ComponentPrinter(PrintScopes scopes, PrintSources 
 
     /// <summary>The width on paper, which is wide enough for the app's small screens but not for its medium ones.</summary>
     private static int? GetWidth(GridWidths? grid) => (grid?.Sm ?? grid?.Xs)?.Columns;
+
+    private static ComponentContext? FindChild(ComponentContext parent, string? id) =>
+        parent.ChildContexts.Find(child => child.Component?.Id == id);
 }

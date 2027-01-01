@@ -162,6 +162,54 @@ public class ComponentTests
         AssertPrinted("Lyden av havet\n<html><b>Innhold</b>", pdf);
     }
 
+    [Theory]
+    [InlineData("s", """{"id":"s","type":"Summary2","target":{"type":"component","id":"g"}}""")]
+    [InlineData("s", """{"id":"s","type":"Summary","componentRef":"g","largeGroup":true}""")]
+    [InlineData("g", "")]
+    public async Task AccordionGroup_HasNoTitleOrDescription_AsInTheForm(string printed, string summary)
+    {
+        const string group = """
+            {"id":"g","type":"AccordionGroup","textResourceBindings":{"title":"Gruppe","description":"Om gruppen"},"children":["a"]},
+            {"id":"a","type":"Accordion","textResourceBindings":{"title":"En"},"children":["t"]},
+            {"id":"t","type":"Paragraph","textResourceBindings":{"title":"Tekst"}}
+            """;
+        bool isSummary = printed == "s";
+        PdfDocument document = await new PrintTestApp()
+            .WithPage("Side1", isSummary ? group : "")
+            .WithPdfLayout(isSummary ? summary : group)
+            .Build(_data);
+
+        var printedGroup = Assert.IsType<Group>(Assert.Single(document.Blocks));
+        Group accordions =
+            printedGroup.Kind is GroupKind.OldSummary
+                ? Assert.IsType<Group>(Assert.Single(printedGroup.Blocks))
+                : printedGroup;
+        Assert.Equal((null, null), (accordions.Title, accordions.Description));
+        Assert.Equal("En", Assert.IsType<Group>(Assert.Single(accordions.Blocks)).Title);
+    }
+
+    [Fact]
+    public async Task AccordionGroupThatIsExcluded_TakesItsAccordionsWithIt()
+    {
+        string pdf = await new PrintTestApp()
+            .WithPdfLayout("""{"id":"s","type":"Summary2","target":{"type":"layoutSet"}}""")
+            .WithPage(
+                "Side1",
+                """
+                {"id":"g1","type":"AccordionGroup","children":["a1"]},
+                {"id":"a1","type":"Accordion","textResourceBindings":{"title":"En"},"children":["t1"]},
+                {"id":"t1","type":"Paragraph","textResourceBindings":{"title":"Tekst 1"}},
+                {"id":"g2","type":"AccordionGroup","children":["a2"]},
+                {"id":"a2","type":"Accordion","textResourceBindings":{"title":"To"},"children":["t2"]},
+                {"id":"t2","type":"Paragraph","textResourceBindings":{"title":"Tekst 2"}}
+                """
+            )
+            .WithSettings(settings => settings.Components!.ExcludeFromPdf = ["g1"])
+            .Print(_data);
+
+        AssertPrinted("[] Accordions\n  [To] Accordion\n    Tekst 2", pdf);
+    }
+
     [Fact]
     public async Task Link_HasItsTextAndAddress()
     {

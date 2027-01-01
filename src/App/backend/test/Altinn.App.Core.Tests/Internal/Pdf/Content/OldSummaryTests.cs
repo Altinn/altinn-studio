@@ -43,6 +43,7 @@ public class OldSummaryTests
     [InlineData("navn", "Navn: Kari")]
     [InlineData("adresse", "Bosted: Kari a,b")]
     [InlineData("søker", "[Søker]\n    Fødselsnummer: Kari\n    Navn: a,b")]
+    [InlineData("gruppe", "[Gruppe] Box\n    Navn = Kari")]
     public async Task Answers_HaveOnlyTheirTitles(string id, string expected) =>
         AssertPrinted($"[] OldSummary\n  {expected}", await WithSummary(id).Print(_data));
 
@@ -52,6 +53,24 @@ public class OldSummaryTests
         PdfDocument document = await WithSummary("navn").Build(_data);
 
         Assert.Null(Assert.Single(GetFields(document.Blocks)).Description);
+    }
+
+    [Fact]
+    public async Task ParagraphWithoutAText_TakesNoRoom_SinceComponentsAreNotBesideEachOther()
+    {
+        string pdf = await new PrintTestApp()
+            .WithPage(
+                "Side1",
+                """
+                {"id":"gruppe","type":"Group","children":["tom","navn"]},
+                {"id":"tom","type":"Paragraph","textResourceBindings":{"title":""},"grid":{"xs":6}},
+                {"id":"navn","type":"Input","grid":{"xs":6},"textResourceBindings":{"title":"Navn"},"dataModelBindings":{"simpleBinding":"navn"}}
+                """
+            )
+            .WithPdfLayout("""{"id":"s","type":"Summary","componentRef":"gruppe","largeGroup":true}""")
+            .Print(_data);
+
+        AssertPrinted("[] OldSummary\n  Navn: Kari", pdf);
     }
 
     private static IEnumerable<Field> GetFields(IEnumerable<Block> blocks) =>

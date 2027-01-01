@@ -29,6 +29,10 @@ public class SummaryFromOutsideTests
     [Theory]
     [InlineData("""{"id":"s","type":"Summary","componentRef":"tekst"}""", "[] OldSummary\n  Om radene")]
     [InlineData("""{"id":"s","type":"Summary2","target":{"type":"component","id":"i-boks"}}""", $"I boks: {Empty}")]
+    [InlineData(
+        """{"id":"s","type":"Summary2","target":{"type":"component","id":"boks"}}""",
+        $"[Boks]\n  I boks: {Empty}"
+    )]
     [InlineData("""{"id":"s","type":"Summary2","target":{"type":"component","id":"skjult"}}""", "")]
     public async Task Component_IsPrintedAsEmpty_WhetherThereAreRowsOrNot(string summary, string expected)
     {

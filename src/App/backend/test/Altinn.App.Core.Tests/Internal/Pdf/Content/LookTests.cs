@@ -9,7 +9,49 @@ public class LookTests
         {"id":"navn","type":"Input","textResourceBindings":{"title":"Navn"},"dataModelBindings":{"simpleBinding":"navn"}}
         """;
 
+    private const string Groups = """
+        {"id":"ytre","type":"Group","textResourceBindings":{"title":"Ytre"},"children":["indre"]},
+        {"id":"indre","type":"Group","textResourceBindings":{"title":"Indre"},"children":[]}
+        """;
+
     private static readonly Skjema _data = new() { Navn = "Kari", Personer = [new Person { Navn = "Kari" }] };
+
+    [Theory]
+    [InlineData("""{"id":"s","type":"Summary2","target":{"type":"component","id":"ytre"}}""", "Ytre 3, Indre 4")]
+    [InlineData("""{"id":"s","type":"Summary2","target":{"type":"component","id":"indre"}}""", "Indre 3")]
+    [InlineData("""{"id":"s","type":"Summary","componentRef":"valgt"}""", "Valgt 4")]
+    [InlineData("""{"id":"s","type":"Summary","componentRef":"ytre","largeGroup":true}""", "Ytre 2, Indre 3")]
+    [InlineData("""{"id":"s","type":"Summary2","target":{"type":"component","id":"valgt"}}""", "Valgt 5")]
+    [InlineData(
+        """
+            {"id":"y","type":"Group","textResourceBindings":{"title":"Direkte"},"children":["i"]},
+            {"id":"i","type":"Group","textResourceBindings":{"title":"Under"},"children":[]}
+            """,
+        "Direkte 2, Under 3"
+    )]
+    [InlineData("""{"id":"p","type":"PersonLookup","textResourceBindings":{"title":"Søker"}}""", "Søker 2")]
+    [InlineData("""{"id":"a","type":"Accordion","textResourceBindings":{"title":"Mer"},"children":[]}""", "Mer 2")]
+    public async Task Title_HasTheLevelThatTheAppGivesIt(string pdfLayout, string expected)
+    {
+        const string others = """
+            {"id":"valgt","type":"Group","headingLevel":5,"textResourceBindings":{"title":"Valgt"},"children":[]}
+            """;
+        PdfDocument document = await new PrintTestApp()
+            .WithPage("Side1", $"{Groups},{others}")
+            .WithPdfLayout(pdfLayout)
+            .Build(_data);
+
+        Assert.Equal(expected, string.Join(", ", GetTitles(document.Blocks)));
+
+        static IEnumerable<string> GetTitles(IEnumerable<Block> blocks) =>
+            blocks
+                .OfType<Group>()
+                .SelectMany(group =>
+                    (group.Title is null ? Array.Empty<string>() : [$"{group.Title} {group.TitleLevel ?? 4}"]).Concat(
+                        GetTitles(group.Blocks)
+                    )
+                );
+    }
 
     [Theory]
     [InlineData("""{"id":"t","type":"Text","value":"1"}""", "Given, Beside")]
@@ -47,6 +89,56 @@ public class LookTests
         Assert.Equal(expected, $"{field.Kind}{placement}{around}");
     }
 
+    private const string NoticeText = "\"textResourceBindings\":{\"body\":\"Husk\"}";
+
+    [Theory]
+    [InlineData("""{"id":"n","type":"Panel","variant":"warning",""", "Panel warning, icon")]
+    [InlineData("""{"id":"n","type":"Panel","severity":"danger",""", "Panel info, icon")]
+    [InlineData("""{"id":"n","type":"Panel","showIcon":false,""", "Panel info")]
+    [InlineData("""{"id":"n","type":"Panel","showIcon":"info",""", "Panel info, icon")]
+    [InlineData("""{"id":"n","type":"Alert","severity":"danger",""", "Alert danger, icon")]
+    public async Task Notice_IsAsImportantAsTheLayoutSays(string component, string expected)
+    {
+        PdfDocument document = await new PrintTestApp()
+            .WithPage("Side1", NameInput)
+            .WithPdfLayout(component + NoticeText + "}")
+            .Build(_data);
+
+        var notice = Assert.IsType<Notice>(Assert.Single(document.Blocks));
+        Assert.Equal(expected, $"{notice.Kind} {notice.Severity}{(notice.HasNoIcon ? "" : ", icon")}");
+    }
+
+    [Theory]
+    [InlineData("Panel", "\"variant\":\"warning\"", "Advarsel")]
+    [InlineData("Panel", "\"variant\":\"error\"", "Feil")]
+    [InlineData("Panel", "\"variant\":\"success\"", "Suksess")]
+    [InlineData("Panel", "\"variant\":\"info\"", null)]
+    [InlineData("Panel", "\"variant\":\"warning\",\"showIcon\":false", null)]
+    [InlineData("Alert", "\"severity\":\"danger\"", "Feil")]
+    public async Task Notice_SaysWhatItsIconMeans_UnlessItIsInformation(string type, string settings, string? expected)
+    {
+        PdfDocument document = await new PrintTestApp()
+            .WithPage("Side1", NameInput)
+            .WithPdfLayout($$"""{"id":"n","type":"{{type}}",{{settings}},{{NoticeText}} }""")
+            .Build(_data);
+
+        Assert.Equal(expected, Assert.IsType<Notice>(Assert.Single(document.Blocks)).IconAlt);
+    }
+
+    [Theory]
+    [InlineData("", null)]
+    [InlineData("\"grid\":{},", 12)]
+    [InlineData("\"grid\":{\"xs\":6},", 6)]
+    public async Task Notice_HasAWidthWhenItHasAGrid(string grid, int? expected)
+    {
+        PdfDocument document = await new PrintTestApp()
+            .WithPage("Side1", NameInput)
+            .WithPdfLayout($$"""{"id":"n","type":"Panel",{{grid}}{{NoticeText}} }""")
+            .Build(_data);
+
+        Assert.Equal(expected, Assert.IsType<Notice>(Assert.Single(document.Blocks)).Width);
+    }
+
     [Theory]
     [InlineData("true", "Page", "Side1")]
     [InlineData("false", "OpenPage", null)]
@@ -67,5 +159,65 @@ public class LookTests
         PdfDocument document = await new PrintTestApp().WithPage("Side1", NameInput).Build(_data);
 
         Assert.Equal(GroupKind.OpenPage, document.Blocks.OfType<Group>().Last().Kind);
+    }
+
+    [Fact]
+    public async Task Notice_IsAsWideAsItsInnerGrid()
+    {
+        PdfDocument document = await new PrintTestApp()
+            .WithPage("Side1", NameInput)
+            .WithPdfLayout($$"""{"id":"n","type":"Alert","grid":{"innerGrid":{"sm":8} },{{NoticeText}} }""")
+            .Build(_data);
+
+        // In a group of its own, since nothing else is to be beside it
+        var group = Assert.IsType<Group>(Assert.Single(document.Blocks));
+        Assert.Null(group.Width);
+        Assert.Equal(8, Assert.Single(group.Blocks).Width);
+    }
+
+    [Theory]
+    [InlineData("Panel")]
+    [InlineData("Alert")]
+    public async Task NoticeWithoutTexts_IsNotPrinted(string type)
+    {
+        PdfDocument document = await new PrintTestApp()
+            .WithPage("Side1", NameInput)
+            .WithPdfLayout($$"""{"id":"n","type":"{{type}}","textResourceBindings":{} }""")
+            .Build(_data);
+
+        Assert.Empty(document.Blocks);
+    }
+
+    [Theory]
+    [InlineData("panel", "Panel")]
+    [InlineData("indented", "Indented")]
+    public async Task GroupInTheLayout_HasTheFrameThatItAsksFor(string indicator, string expected)
+    {
+        PdfDocument document = await new PrintTestApp()
+            .WithPage("Side1", NameInput)
+            .WithPdfLayout(
+                $$"""{"id":"g","type":"Group","textResourceBindings":{"title":"G"},"groupingIndicator":"{{indicator}}","children":[]}"""
+            )
+            .Build(_data);
+
+        Assert.Equal(expected, Assert.IsType<Group>(Assert.Single(document.Blocks)).Kind.ToString());
+    }
+
+    [Fact]
+    public async Task IndentedGroupInAnIndentedGroup_IsNotIndentedFurther()
+    {
+        PdfDocument document = await new PrintTestApp()
+            .WithPage("Side1", NameInput)
+            .WithPdfLayout(
+                """
+                {"id":"ytre","type":"Group","textResourceBindings":{"title":"Ytre"},"groupingIndicator":"indented","children":["indre"]},
+                {"id":"indre","type":"Group","textResourceBindings":{"title":"Indre"},"groupingIndicator":"indented","children":[]}
+                """
+            )
+            .Build(_data);
+
+        var outer = Assert.IsType<Group>(Assert.Single(document.Blocks));
+        var inner = Assert.IsType<Group>(Assert.Single(outer.Blocks));
+        Assert.Equal((GroupKind.Indented, GroupKind.Plain), (outer.Kind, inner.Kind));
     }
 }

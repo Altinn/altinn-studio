@@ -294,3 +294,27 @@ An app changes one of these texts by adding a text resource with the same key.
 | nb | Organisasjonsnavn |
 | nn | Organisasjonsnamn |
 | en | Organisation name |
+
+## `group.validation_severity_warning`
+
+| Language | Default text |
+|---|---|
+| nb | Advarsel |
+| nn | Åtvaring |
+| en | Warning |
+
+## `group.validation_severity_error`
+
+| Language | Default text |
+|---|---|
+| nb | Feil |
+| nn | Feil |
+| en | Error |
+
+## `group.validation_severity_success`
+
+| Language | Default text |
+|---|---|
+| nb | Suksess |
+| nn | Suksess |
+| en | Success |

@@ -57,6 +57,9 @@ internal sealed record GridWidths
     public GridWidth? Xs { get; init; }
 
     public GridWidth? Sm { get; init; }
+
+    /// <summary>The width of what is in the component, as a part of the component's own.</summary>
+    public GridWidths? InnerGrid { get; init; }
 }
 
 /// <summary>How many of the columns of a line something covers, or null when the layout says "auto".</summary>
@@ -99,6 +102,12 @@ internal sealed record PageBreakSettings
 }
 
 internal sealed record HeadingSettings(string? Size);
+
+internal sealed record NoticeSettings(string? Severity, string? Variant, JsonElement? ShowIcon)
+{
+    /// <summary>The app hides the icon for false only, and there are layouts with other values than the two valid ones.</summary>
+    public bool HasIcon => ShowIcon is not { ValueKind: JsonValueKind.False };
+}
 
 /// <summary>Settings of the components that show a value the layout gives them: Text, Number, Date and Option.</summary>
 internal sealed record ValueSettings(Expression? Value, string? Direction);
@@ -147,6 +156,13 @@ internal sealed record AddressSettings
 {
     public bool Simplified { get; init; } = true;
 }
+
+internal sealed record GroupSettings(string? GroupingIndicator, int? HeadingLevel);
+
+/// <summary>The parts of Cards and Tabs, which each show some of the component's children.</summary>
+internal sealed record PartsSettings(IReadOnlyList<PartSettings>? Cards, IReadOnlyList<PartSettings>? Tabs);
+
+internal sealed record PartSettings(string? Title, string? Description, IReadOnlyList<string>? Children);
 
 internal sealed record ImageSettings(ImageSource? Image);
 

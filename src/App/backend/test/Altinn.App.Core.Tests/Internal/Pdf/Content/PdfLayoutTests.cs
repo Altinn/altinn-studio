@@ -138,6 +138,23 @@ public class PdfLayoutTests
         AssertPrinted("[Om innsendingen] AboutTheInstance\n  Facts", pdf);
     }
 
+    [Fact]
+    public async Task WhatHasNothingToShow_TakesNoRoom()
+    {
+        PdfDocument document = await new PrintTestApp()
+            .WithPage("Side1", NameInput)
+            .WithPdfLayout(
+                """
+                {"id":"p","type":"Paragraph","textResourceBindings":{"title":["dataModel","tom"]}},
+                {"id":"g","type":"AccordionGroup","children":["a"]},
+                {"id":"a","type":"Accordion","textResourceBindings":{"title":"A"},"hidden":true,"children":[]}
+                """
+            )
+            .Build(Data);
+
+        Assert.Empty(document.Blocks);
+    }
+
     [Theory]
     [InlineData("Paragraph", "6", " (6/12)\nNavn: Kari (6/12)")]
     [InlineData("Paragraph", "12", "Navn: Kari (6/12)")]
@@ -157,6 +174,25 @@ public class PdfLayoutTests
 
         AssertPrinted(expected, form);
         AssertPrinted(expected, summary);
+    }
+
+    [Fact]
+    public async Task ParagraphWithoutAText_TakesNoRoomWhenNothingIsBesideIt()
+    {
+        PdfDocument document = await new PrintTestApp()
+            .WithPage(
+                "Side1",
+                """
+                {"id":"ytre","type":"Group","children":["indre"]},
+                {"id":"indre","type":"Group","children":["p","skjult"]},
+                {"id":"p","type":"Paragraph","textResourceBindings":{"title":""},"grid":{"xs":6}},
+                {"id":"skjult","type":"Input","hidden":true,"grid":{"xs":6},"dataModelBindings":{"simpleBinding":"navn"}}
+                """
+            )
+            .WithPdfLayout("""{"id":"s","type":"Summary2","target":{"type":"component","id":"ytre"}}""")
+            .Build(Data);
+
+        Assert.Empty(document.Blocks);
     }
 
     [Fact]
@@ -348,6 +384,71 @@ public class PdfLayoutTests
             .Print(Data);
 
         AssertPrinted("Navn: Kari <- new page", pdf);
+    }
+
+    [Fact]
+    public async Task Groups_AreFramedByTheLayout_AndInSummariesWhenNested()
+    {
+        const string groups = """
+            {"id":"ytre","type":"Group","textResourceBindings":{"title":"Ytre"},"groupingIndicator":"panel","children":["indre"]},
+            {"id":"indre","type":"Group","textResourceBindings":{"title":"Indre"},"children":[]}
+            """;
+        PrintTestApp App() => new PrintTestApp().WithPage("Side1", groups);
+
+        AssertPrinted(
+            "[Ytre] Panel\n  [Indre]",
+            await App().WithPdfLayout(groups.Replace("ytre", "ytre2").Replace("indre", "indre2")).Print(Data)
+        );
+        AssertPrinted(
+            "[Ytre]\n  [Indre] Outlined",
+            await App()
+                .WithPdfLayout("""{"id":"s","type":"Summary2","target":{"type":"component","id":"ytre"}}""")
+                .Print(Data)
+        );
+    }
+
+    [Theory]
+    [InlineData("Cards", "cards", "Navn: Kari")]
+    [InlineData("Tabs", "tabs", "[Del]\n  Navn: Kari")]
+    public async Task SummaryOfParts_NamesTabsButNotCards(string type, string parts, string expected)
+    {
+        string pdf = await new PrintTestApp()
+            .WithPage(
+                "Side1",
+                $$"""{"id":"deler","type":"{{type}}","{{parts}}":[{"id":"del","title":"Del","children":["navn"]}]},{{NameInput}}"""
+            )
+            .WithPdfLayout("""{"id":"s","type":"Summary2","target":{"type":"component","id":"deler"}}""")
+            .Print(Data);
+
+        AssertPrinted(expected, pdf);
+    }
+
+    [Theory]
+    [InlineData("g", " ", "Navn: Kari")]
+    [InlineData("g", "nøkkel-til-tom-tekst", "Navn: Kari")]
+    [InlineData("g", "", "Navn: Kari")]
+    [InlineData("alene", " ", ": Kari")]
+    [InlineData("alene", "", "Alene: Kari")]
+    public async Task BlankSummaryTitle_HidesTheTitle_ButAnEmptyOneOnlyThatOfAGroup(
+        string id,
+        string summaryTitle,
+        string expected
+    )
+    {
+        string pdf = await new PrintTestApp()
+            .WithText("nøkkel-til-tom-tekst", "")
+            .WithPage(
+                "Side1",
+                $$"""
+                {"id":"g","type":"Group","textResourceBindings":{"title":"Gruppe","summaryTitle":"{{summaryTitle}}"},"children":["navn"]},
+                {"id":"alene","type":"Input","textResourceBindings":{"title":"Alene","summaryTitle":"{{summaryTitle}}"},"dataModelBindings":{"simpleBinding":"navn"} },
+                {{NameInput}}
+                """
+            )
+            .WithPdfLayout($$"""{"id":"s","type":"Summary2","target":{"type":"component","id":"{{id}}"} }""")
+            .Print(Data);
+
+        AssertPrinted(expected, pdf);
     }
 
     [Theory]

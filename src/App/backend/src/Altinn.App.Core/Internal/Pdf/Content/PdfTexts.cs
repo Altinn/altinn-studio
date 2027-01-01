@@ -96,6 +96,22 @@ internal static class PdfTexts
         "Organisation name"
     );
 
+    public static readonly BackendTextResource Warning = Add(
+        "group.validation_severity_warning",
+        "Advarsel",
+        "Åtvaring",
+        "Warning"
+    );
+
+    public static readonly BackendTextResource Error = Add("group.validation_severity_error", "Feil", "Feil", "Error");
+
+    public static readonly BackendTextResource Success = Add(
+        "group.validation_severity_success",
+        "Suksess",
+        "Suksess",
+        "Success"
+    );
+
     private static BackendTextResource Add(
         string key,
         string nb,

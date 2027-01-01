@@ -163,6 +163,7 @@ public class MistakeTests
 
     [Theory]
     [InlineData(Broken)]
+    [InlineData("""{"id":"gruppe","type":"Group","children":["feil"]},""" + Broken)]
     public async Task ComponentThatCannotBePrinted_StopsThePdfUntilItCan_AndIsNamed(string components)
     {
         PrintTestApp app = new PrintTestApp().WithPage("Side1", $"{components},{NameInput}");
