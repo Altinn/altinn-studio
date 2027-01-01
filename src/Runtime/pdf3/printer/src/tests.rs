@@ -1,5 +1,7 @@
 //! What documents look like when they are printed, and what is in the structure for screen readers.
 
+use std::fs;
+
 use base64::{Engine, prelude::BASE64_STANDARD};
 use serde_json::{Value, json};
 use typst::{
@@ -405,6 +407,30 @@ fn assert_is_pdf(result: Result<Vec<u8>, Unprintable>) {
 #[test]
 fn a_document_with_every_kind_of_block_can_be_printed() {
     assert_is_pdf(print(&fonts(), include_bytes!("../training/every-block.json")));
+}
+
+#[test]
+fn what_released_app_libraries_send_can_be_printed() {
+    let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/documents");
+    let mut files = 0;
+    for file in fs::read_dir(folder).unwrap() {
+        let path = file.unwrap().path();
+        let examples = fs::read_to_string(&path).unwrap();
+        // The app's test writes a byte order mark first
+        let documents: Vec<Value> = serde_json::from_str(examples.trim_start_matches('\u{feff}')).unwrap();
+        for (index, document) in documents.iter().enumerate() {
+            let (text, place) = (document.to_string(), format!("document {index} in {}", path.display()));
+            // What the printer itself says about a field does not name it
+            if let Err(error) = serde_json::from_str::<Document>(&text) {
+                panic!("{place}: {error}");
+            }
+            let result = print(&fonts(), text.as_bytes());
+            assert!(result.is_ok(), "{place}: {result:?}");
+        }
+        files += 1;
+    }
+
+    assert_ne!(files, 0);
 }
 
 #[test]

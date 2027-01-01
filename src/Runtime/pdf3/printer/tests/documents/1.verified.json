@@ -1,0 +1,4026 @@
+﻿[
+  {
+    "language": "nb",
+    "name": "Skjema",
+    "blocks": [
+      {
+        "type": "heading",
+        "level": 2,
+        "content": "Overskrift"
+      },
+      {
+        "type": "text",
+        "content": "Tekst"
+      },
+      {
+        "type": "html",
+        "content": "\u003Cp\u003ENettside\u003C/p\u003E"
+      },
+      {
+        "type": "link",
+        "content": "Lenke",
+        "address": "https://example.com"
+      },
+      {
+        "type": "divider"
+      },
+      {
+        "type": "notice",
+        "severity": "info"
+      },
+      {
+        "type": "field",
+        "answer": {
+          "type": "value",
+          "content": "Kari"
+        }
+      },
+      {
+        "type": "field",
+        "answer": {
+          "type": "label",
+          "content": "R\u00F8d"
+        }
+      },
+      {
+        "type": "field",
+        "answer": {
+          "type": "none",
+          "content": "Ikke svart"
+        }
+      },
+      {
+        "type": "field",
+        "answer": {
+          "type": "list",
+          "items": []
+        }
+      },
+      {
+        "type": "field",
+        "answer": {
+          "type": "choices",
+          "items": []
+        }
+      },
+      {
+        "type": "field",
+        "answer": {
+          "type": "transfer",
+          "name": "fil.pdf",
+          "id": "ID: 1",
+          "status": "Sendt",
+          "severity": "success"
+        }
+      },
+      {
+        "type": "field",
+        "answer": {
+          "type": "picture",
+          "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg=="
+        }
+      },
+      {
+        "type": "field",
+        "answer": {
+          "type": "map",
+          "width": 650,
+          "height": 300,
+          "tiles": [],
+          "attribution": "Kartverket",
+          "shapes": [],
+          "markers": [],
+          "labels": []
+        }
+      },
+      {
+        "type": "attachment",
+        "name": "fil.pdf"
+      },
+      {
+        "type": "signature",
+        "signer": "Kari Nordmann",
+        "time": "Signert 25.12.2026"
+      },
+      {
+        "type": "facts",
+        "items": []
+      },
+      {
+        "type": "group",
+        "blocks": []
+      },
+      {
+        "type": "rows",
+        "items": []
+      },
+      {
+        "type": "table",
+        "rows": []
+      },
+      {
+        "type": "image"
+      }
+    ]
+  },
+  {
+    "language": "nb",
+    "name": "Skjema",
+    "heading": "Skjema",
+    "owner": "Etaten",
+    "logo": {
+      "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==",
+      "alt": "Logoen",
+      "size": "medium",
+      "owner": "Etaten"
+    },
+    "footer": {
+      "notice": "Forh\u00E5ndsvisning",
+      "title": "Skjema",
+      "generated": "25.12.2026 12:00",
+      "reference": "1234"
+    },
+    "blocks": [
+      {
+        "type": "heading",
+        "level": 2,
+        "content": "Overskrift",
+        "width": 12,
+        "breakBefore": true,
+        "breakAfter": true
+      },
+      {
+        "type": "text",
+        "content": "Tekst",
+        "width": 6
+      },
+      {
+        "type": "html",
+        "content": "\u003Cp\u003ENettside\u003C/p\u003E",
+        "width": 6
+      },
+      {
+        "type": "link",
+        "content": "Lenke",
+        "address": "https://example.com",
+        "width": 6
+      },
+      {
+        "type": "divider",
+        "width": 12
+      },
+      {
+        "type": "notice",
+        "severity": "warning",
+        "title": "Tittel",
+        "content": "Tekst",
+        "iconAlt": "Advarsel",
+        "width": 6
+      },
+      {
+        "type": "notice",
+        "kind": "alert",
+        "severity": "warning",
+        "title": "Tittel",
+        "content": "Tekst",
+        "iconAlt": "Advarsel",
+        "width": 6
+      },
+      {
+        "type": "notice",
+        "severity": "warning",
+        "title": "Tittel",
+        "content": "Tekst",
+        "hasNoIcon": true,
+        "width": 6
+      },
+      {
+        "type": "field",
+        "label": "Navn",
+        "description": "Beskrivelse",
+        "answer": {
+          "type": "value",
+          "content": "Kari"
+        },
+        "width": 6
+      },
+      {
+        "type": "field",
+        "label": "Navn",
+        "description": "Beskrivelse",
+        "answer": {
+          "type": "value",
+          "content": "Kari"
+        },
+        "kind": "given",
+        "width": 6
+      },
+      {
+        "type": "field",
+        "label": "Navn",
+        "description": "Beskrivelse",
+        "answer": {
+          "type": "value",
+          "content": "Kari"
+        },
+        "kind": "upload",
+        "width": 6
+      },
+      {
+        "type": "field",
+        "label": "Navn",
+        "description": "Beskrivelse",
+        "answer": {
+          "type": "value",
+          "content": "Kari"
+        },
+        "labelPlacement": "sameLine",
+        "width": 6
+      },
+      {
+        "type": "field",
+        "label": "Navn",
+        "description": "Beskrivelse",
+        "answer": {
+          "type": "value",
+          "content": "Kari"
+        },
+        "labelPlacement": "beside",
+        "width": 6
+      },
+      {
+        "type": "field",
+        "label": "Navn",
+        "description": "Beskrivelse",
+        "answer": {
+          "type": "value",
+          "content": "Kari\nNordmann"
+        },
+        "width": 6
+      },
+      {
+        "type": "field",
+        "label": "Navn",
+        "description": "Beskrivelse",
+        "answer": {
+          "type": "label",
+          "content": "**R\u00F8d**"
+        },
+        "width": 6
+      },
+      {
+        "type": "field",
+        "label": "Navn",
+        "description": "Beskrivelse",
+        "answer": {
+          "type": "none",
+          "content": "Ikke svart"
+        },
+        "width": 6
+      },
+      {
+        "type": "field",
+        "label": "Navn",
+        "description": "Beskrivelse",
+        "answer": {
+          "type": "list",
+          "items": [
+            "Norsk",
+            "Samisk"
+          ]
+        },
+        "width": 6
+      },
+      {
+        "type": "field",
+        "label": "Navn",
+        "description": "Beskrivelse",
+        "answer": {
+          "type": "choices",
+          "items": [
+            {
+              "content": "R\u00F8d",
+              "isChosen": true
+            },
+            {
+              "content": "Bl\u00E5"
+            }
+          ],
+          "isSingle": true,
+          "isRow": true,
+          "chosenAlt": "Valgt",
+          "notChosenAlt": "Ikke valgt"
+        },
+        "width": 6
+      },
+      {
+        "type": "field",
+        "label": "Navn",
+        "description": "Beskrivelse",
+        "answer": {
+          "type": "transfer",
+          "name": "fil.pdf",
+          "id": "ID: 1",
+          "status": "Sendt",
+          "severity": "success"
+        },
+        "width": 6
+      },
+      {
+        "type": "field",
+        "label": "Navn",
+        "description": "Beskrivelse",
+        "answer": {
+          "type": "picture",
+          "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==",
+          "alt": "hus.png"
+        },
+        "width": 6
+      },
+      {
+        "type": "field",
+        "label": "Navn",
+        "description": "Beskrivelse",
+        "answer": {
+          "type": "map",
+          "width": 650,
+          "height": 300,
+          "tiles": [
+            {
+              "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==",
+              "x": 10,
+              "y": 20
+            }
+          ],
+          "attribution": "Kartverket",
+          "shapes": [
+            {
+              "lines": [
+                [
+                  {
+                    "x": 1,
+                    "y": 2
+                  },
+                  {
+                    "x": 30,
+                    "y": 40
+                  },
+                  {
+                    "x": 5,
+                    "y": 60
+                  }
+                ]
+              ],
+              "isArea": true
+            }
+          ],
+          "markers": [
+            {
+              "x": 50,
+              "y": 50
+            }
+          ],
+          "labels": [
+            {
+              "content": "Hytta",
+              "place": {
+                "x": 60,
+                "y": 60
+              }
+            }
+          ],
+          "location": "Oslo"
+        },
+        "width": 6
+      },
+      {
+        "type": "attachment",
+        "name": "fil.pdf",
+        "isLink": true,
+        "width": 6
+      },
+      {
+        "type": "signature",
+        "signer": "Kari Nordmann",
+        "time": "Signert 25.12.2026",
+        "width": 6
+      },
+      {
+        "type": "facts",
+        "items": [
+          {
+            "name": "Referanse",
+            "value": "1234"
+          }
+        ],
+        "hasStrongValues": true,
+        "width": 6
+      },
+      {
+        "type": "group",
+        "blocks": [
+          {
+            "type": "text",
+            "content": "Innhold"
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "value",
+              "content": "Kari\nNordmann"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "label",
+              "content": "**R\u00F8d**"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "none",
+              "content": "Ikke svart"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "list",
+              "items": [
+                "Norsk",
+                "Samisk"
+              ]
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "choices",
+              "items": [
+                {
+                  "content": "R\u00F8d",
+                  "isChosen": true
+                },
+                {
+                  "content": "Bl\u00E5"
+                }
+              ],
+              "isSingle": true,
+              "isRow": true,
+              "chosenAlt": "Valgt",
+              "notChosenAlt": "Ikke valgt"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "transfer",
+              "name": "fil.pdf",
+              "id": "ID: 1",
+              "status": "Sendt",
+              "severity": "success"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "picture",
+              "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==",
+              "alt": "hus.png"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "map",
+              "width": 650,
+              "height": 300,
+              "tiles": [
+                {
+                  "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==",
+                  "x": 10,
+                  "y": 20
+                }
+              ],
+              "attribution": "Kartverket",
+              "shapes": [
+                {
+                  "lines": [
+                    [
+                      {
+                        "x": 1,
+                        "y": 2
+                      },
+                      {
+                        "x": 30,
+                        "y": 40
+                      },
+                      {
+                        "x": 5,
+                        "y": 60
+                      }
+                    ]
+                  ],
+                  "isArea": true
+                }
+              ],
+              "markers": [
+                {
+                  "x": 50,
+                  "y": 50
+                }
+              ],
+              "labels": [
+                {
+                  "content": "Hytta",
+                  "place": {
+                    "x": 60,
+                    "y": 60
+                  }
+                }
+              ],
+              "location": "Oslo"
+            }
+          }
+        ],
+        "title": "Gruppe",
+        "titleLevel": 3,
+        "description": "Beskrivelse",
+        "width": 6
+      },
+      {
+        "type": "group",
+        "blocks": [
+          {
+            "type": "text",
+            "content": "Innhold"
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "value",
+              "content": "Kari\nNordmann"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "label",
+              "content": "**R\u00F8d**"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "none",
+              "content": "Ikke svart"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "list",
+              "items": [
+                "Norsk",
+                "Samisk"
+              ]
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "choices",
+              "items": [
+                {
+                  "content": "R\u00F8d",
+                  "isChosen": true
+                },
+                {
+                  "content": "Bl\u00E5"
+                }
+              ],
+              "isSingle": true,
+              "isRow": true,
+              "chosenAlt": "Valgt",
+              "notChosenAlt": "Ikke valgt"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "transfer",
+              "name": "fil.pdf",
+              "id": "ID: 1",
+              "status": "Sendt",
+              "severity": "success"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "picture",
+              "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==",
+              "alt": "hus.png"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "map",
+              "width": 650,
+              "height": 300,
+              "tiles": [
+                {
+                  "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==",
+                  "x": 10,
+                  "y": 20
+                }
+              ],
+              "attribution": "Kartverket",
+              "shapes": [
+                {
+                  "lines": [
+                    [
+                      {
+                        "x": 1,
+                        "y": 2
+                      },
+                      {
+                        "x": 30,
+                        "y": 40
+                      },
+                      {
+                        "x": 5,
+                        "y": 60
+                      }
+                    ]
+                  ],
+                  "isArea": true
+                }
+              ],
+              "markers": [
+                {
+                  "x": 50,
+                  "y": 50
+                }
+              ],
+              "labels": [
+                {
+                  "content": "Hytta",
+                  "place": {
+                    "x": 60,
+                    "y": 60
+                  }
+                }
+              ],
+              "location": "Oslo"
+            }
+          }
+        ],
+        "kind": "outlined",
+        "title": "Gruppe",
+        "titleLevel": 3,
+        "description": "Beskrivelse",
+        "width": 6
+      },
+      {
+        "type": "group",
+        "blocks": [
+          {
+            "type": "text",
+            "content": "Innhold"
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "value",
+              "content": "Kari\nNordmann"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "label",
+              "content": "**R\u00F8d**"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "none",
+              "content": "Ikke svart"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "list",
+              "items": [
+                "Norsk",
+                "Samisk"
+              ]
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "choices",
+              "items": [
+                {
+                  "content": "R\u00F8d",
+                  "isChosen": true
+                },
+                {
+                  "content": "Bl\u00E5"
+                }
+              ],
+              "isSingle": true,
+              "isRow": true,
+              "chosenAlt": "Valgt",
+              "notChosenAlt": "Ikke valgt"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "transfer",
+              "name": "fil.pdf",
+              "id": "ID: 1",
+              "status": "Sendt",
+              "severity": "success"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "picture",
+              "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==",
+              "alt": "hus.png"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "map",
+              "width": 650,
+              "height": 300,
+              "tiles": [
+                {
+                  "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==",
+                  "x": 10,
+                  "y": 20
+                }
+              ],
+              "attribution": "Kartverket",
+              "shapes": [
+                {
+                  "lines": [
+                    [
+                      {
+                        "x": 1,
+                        "y": 2
+                      },
+                      {
+                        "x": 30,
+                        "y": 40
+                      },
+                      {
+                        "x": 5,
+                        "y": 60
+                      }
+                    ]
+                  ],
+                  "isArea": true
+                }
+              ],
+              "markers": [
+                {
+                  "x": 50,
+                  "y": 50
+                }
+              ],
+              "labels": [
+                {
+                  "content": "Hytta",
+                  "place": {
+                    "x": 60,
+                    "y": 60
+                  }
+                }
+              ],
+              "location": "Oslo"
+            }
+          }
+        ],
+        "kind": "panel",
+        "title": "Gruppe",
+        "titleLevel": 3,
+        "description": "Beskrivelse",
+        "width": 6
+      },
+      {
+        "type": "group",
+        "blocks": [
+          {
+            "type": "text",
+            "content": "Innhold"
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "value",
+              "content": "Kari\nNordmann"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "label",
+              "content": "**R\u00F8d**"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "none",
+              "content": "Ikke svart"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "list",
+              "items": [
+                "Norsk",
+                "Samisk"
+              ]
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "choices",
+              "items": [
+                {
+                  "content": "R\u00F8d",
+                  "isChosen": true
+                },
+                {
+                  "content": "Bl\u00E5"
+                }
+              ],
+              "isSingle": true,
+              "isRow": true,
+              "chosenAlt": "Valgt",
+              "notChosenAlt": "Ikke valgt"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "transfer",
+              "name": "fil.pdf",
+              "id": "ID: 1",
+              "status": "Sendt",
+              "severity": "success"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "picture",
+              "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==",
+              "alt": "hus.png"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "map",
+              "width": 650,
+              "height": 300,
+              "tiles": [
+                {
+                  "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==",
+                  "x": 10,
+                  "y": 20
+                }
+              ],
+              "attribution": "Kartverket",
+              "shapes": [
+                {
+                  "lines": [
+                    [
+                      {
+                        "x": 1,
+                        "y": 2
+                      },
+                      {
+                        "x": 30,
+                        "y": 40
+                      },
+                      {
+                        "x": 5,
+                        "y": 60
+                      }
+                    ]
+                  ],
+                  "isArea": true
+                }
+              ],
+              "markers": [
+                {
+                  "x": 50,
+                  "y": 50
+                }
+              ],
+              "labels": [
+                {
+                  "content": "Hytta",
+                  "place": {
+                    "x": 60,
+                    "y": 60
+                  }
+                }
+              ],
+              "location": "Oslo"
+            }
+          }
+        ],
+        "kind": "indented",
+        "title": "Gruppe",
+        "titleLevel": 3,
+        "description": "Beskrivelse",
+        "width": 6
+      },
+      {
+        "type": "group",
+        "blocks": [
+          {
+            "type": "text",
+            "content": "Innhold"
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "value",
+              "content": "Kari\nNordmann"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "label",
+              "content": "**R\u00F8d**"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "none",
+              "content": "Ikke svart"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "list",
+              "items": [
+                "Norsk",
+                "Samisk"
+              ]
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "choices",
+              "items": [
+                {
+                  "content": "R\u00F8d",
+                  "isChosen": true
+                },
+                {
+                  "content": "Bl\u00E5"
+                }
+              ],
+              "isSingle": true,
+              "isRow": true,
+              "chosenAlt": "Valgt",
+              "notChosenAlt": "Ikke valgt"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "transfer",
+              "name": "fil.pdf",
+              "id": "ID: 1",
+              "status": "Sendt",
+              "severity": "success"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "picture",
+              "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==",
+              "alt": "hus.png"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "map",
+              "width": 650,
+              "height": 300,
+              "tiles": [
+                {
+                  "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==",
+                  "x": 10,
+                  "y": 20
+                }
+              ],
+              "attribution": "Kartverket",
+              "shapes": [
+                {
+                  "lines": [
+                    [
+                      {
+                        "x": 1,
+                        "y": 2
+                      },
+                      {
+                        "x": 30,
+                        "y": 40
+                      },
+                      {
+                        "x": 5,
+                        "y": 60
+                      }
+                    ]
+                  ],
+                  "isArea": true
+                }
+              ],
+              "markers": [
+                {
+                  "x": 50,
+                  "y": 50
+                }
+              ],
+              "labels": [
+                {
+                  "content": "Hytta",
+                  "place": {
+                    "x": 60,
+                    "y": 60
+                  }
+                }
+              ],
+              "location": "Oslo"
+            }
+          }
+        ],
+        "kind": "accordion",
+        "title": "Gruppe",
+        "titleLevel": 3,
+        "description": "Beskrivelse",
+        "width": 6
+      },
+      {
+        "type": "group",
+        "blocks": [
+          {
+            "type": "text",
+            "content": "Innhold"
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "value",
+              "content": "Kari\nNordmann"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "label",
+              "content": "**R\u00F8d**"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "none",
+              "content": "Ikke svart"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "list",
+              "items": [
+                "Norsk",
+                "Samisk"
+              ]
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "choices",
+              "items": [
+                {
+                  "content": "R\u00F8d",
+                  "isChosen": true
+                },
+                {
+                  "content": "Bl\u00E5"
+                }
+              ],
+              "isSingle": true,
+              "isRow": true,
+              "chosenAlt": "Valgt",
+              "notChosenAlt": "Ikke valgt"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "transfer",
+              "name": "fil.pdf",
+              "id": "ID: 1",
+              "status": "Sendt",
+              "severity": "success"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "picture",
+              "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==",
+              "alt": "hus.png"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "map",
+              "width": 650,
+              "height": 300,
+              "tiles": [
+                {
+                  "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==",
+                  "x": 10,
+                  "y": 20
+                }
+              ],
+              "attribution": "Kartverket",
+              "shapes": [
+                {
+                  "lines": [
+                    [
+                      {
+                        "x": 1,
+                        "y": 2
+                      },
+                      {
+                        "x": 30,
+                        "y": 40
+                      },
+                      {
+                        "x": 5,
+                        "y": 60
+                      }
+                    ]
+                  ],
+                  "isArea": true
+                }
+              ],
+              "markers": [
+                {
+                  "x": 50,
+                  "y": 50
+                }
+              ],
+              "labels": [
+                {
+                  "content": "Hytta",
+                  "place": {
+                    "x": 60,
+                    "y": 60
+                  }
+                }
+              ],
+              "location": "Oslo"
+            }
+          }
+        ],
+        "kind": "accordions",
+        "title": "Gruppe",
+        "titleLevel": 3,
+        "description": "Beskrivelse",
+        "width": 6
+      },
+      {
+        "type": "group",
+        "blocks": [
+          {
+            "type": "text",
+            "content": "Innhold"
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "value",
+              "content": "Kari\nNordmann"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "label",
+              "content": "**R\u00F8d**"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "none",
+              "content": "Ikke svart"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "list",
+              "items": [
+                "Norsk",
+                "Samisk"
+              ]
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "choices",
+              "items": [
+                {
+                  "content": "R\u00F8d",
+                  "isChosen": true
+                },
+                {
+                  "content": "Bl\u00E5"
+                }
+              ],
+              "isSingle": true,
+              "isRow": true,
+              "chosenAlt": "Valgt",
+              "notChosenAlt": "Ikke valgt"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "transfer",
+              "name": "fil.pdf",
+              "id": "ID: 1",
+              "status": "Sendt",
+              "severity": "success"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "picture",
+              "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==",
+              "alt": "hus.png"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "map",
+              "width": 650,
+              "height": 300,
+              "tiles": [
+                {
+                  "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==",
+                  "x": 10,
+                  "y": 20
+                }
+              ],
+              "attribution": "Kartverket",
+              "shapes": [
+                {
+                  "lines": [
+                    [
+                      {
+                        "x": 1,
+                        "y": 2
+                      },
+                      {
+                        "x": 30,
+                        "y": 40
+                      },
+                      {
+                        "x": 5,
+                        "y": 60
+                      }
+                    ]
+                  ],
+                  "isArea": true
+                }
+              ],
+              "markers": [
+                {
+                  "x": 50,
+                  "y": 50
+                }
+              ],
+              "labels": [
+                {
+                  "content": "Hytta",
+                  "place": {
+                    "x": 60,
+                    "y": 60
+                  }
+                }
+              ],
+              "location": "Oslo"
+            }
+          }
+        ],
+        "kind": "page",
+        "title": "Gruppe",
+        "titleLevel": 3,
+        "description": "Beskrivelse",
+        "width": 6
+      },
+      {
+        "type": "group",
+        "blocks": [
+          {
+            "type": "text",
+            "content": "Innhold"
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "value",
+              "content": "Kari\nNordmann"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "label",
+              "content": "**R\u00F8d**"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "none",
+              "content": "Ikke svart"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "list",
+              "items": [
+                "Norsk",
+                "Samisk"
+              ]
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "choices",
+              "items": [
+                {
+                  "content": "R\u00F8d",
+                  "isChosen": true
+                },
+                {
+                  "content": "Bl\u00E5"
+                }
+              ],
+              "isSingle": true,
+              "isRow": true,
+              "chosenAlt": "Valgt",
+              "notChosenAlt": "Ikke valgt"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "transfer",
+              "name": "fil.pdf",
+              "id": "ID: 1",
+              "status": "Sendt",
+              "severity": "success"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "picture",
+              "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==",
+              "alt": "hus.png"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "map",
+              "width": 650,
+              "height": 300,
+              "tiles": [
+                {
+                  "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==",
+                  "x": 10,
+                  "y": 20
+                }
+              ],
+              "attribution": "Kartverket",
+              "shapes": [
+                {
+                  "lines": [
+                    [
+                      {
+                        "x": 1,
+                        "y": 2
+                      },
+                      {
+                        "x": 30,
+                        "y": 40
+                      },
+                      {
+                        "x": 5,
+                        "y": 60
+                      }
+                    ]
+                  ],
+                  "isArea": true
+                }
+              ],
+              "markers": [
+                {
+                  "x": 50,
+                  "y": 50
+                }
+              ],
+              "labels": [
+                {
+                  "content": "Hytta",
+                  "place": {
+                    "x": 60,
+                    "y": 60
+                  }
+                }
+              ],
+              "location": "Oslo"
+            }
+          }
+        ],
+        "kind": "openPage",
+        "title": "Gruppe",
+        "titleLevel": 3,
+        "description": "Beskrivelse",
+        "width": 6
+      },
+      {
+        "type": "group",
+        "blocks": [
+          {
+            "type": "text",
+            "content": "Innhold"
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "value",
+              "content": "Kari\nNordmann"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "label",
+              "content": "**R\u00F8d**"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "none",
+              "content": "Ikke svart"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "list",
+              "items": [
+                "Norsk",
+                "Samisk"
+              ]
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "choices",
+              "items": [
+                {
+                  "content": "R\u00F8d",
+                  "isChosen": true
+                },
+                {
+                  "content": "Bl\u00E5"
+                }
+              ],
+              "isSingle": true,
+              "isRow": true,
+              "chosenAlt": "Valgt",
+              "notChosenAlt": "Ikke valgt"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "transfer",
+              "name": "fil.pdf",
+              "id": "ID: 1",
+              "status": "Sendt",
+              "severity": "success"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "picture",
+              "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==",
+              "alt": "hus.png"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "map",
+              "width": 650,
+              "height": 300,
+              "tiles": [
+                {
+                  "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==",
+                  "x": 10,
+                  "y": 20
+                }
+              ],
+              "attribution": "Kartverket",
+              "shapes": [
+                {
+                  "lines": [
+                    [
+                      {
+                        "x": 1,
+                        "y": 2
+                      },
+                      {
+                        "x": 30,
+                        "y": 40
+                      },
+                      {
+                        "x": 5,
+                        "y": 60
+                      }
+                    ]
+                  ],
+                  "isArea": true
+                }
+              ],
+              "markers": [
+                {
+                  "x": 50,
+                  "y": 50
+                }
+              ],
+              "labels": [
+                {
+                  "content": "Hytta",
+                  "place": {
+                    "x": 60,
+                    "y": 60
+                  }
+                }
+              ],
+              "location": "Oslo"
+            }
+          }
+        ],
+        "kind": "aboutTheInstance",
+        "title": "Gruppe",
+        "titleLevel": 3,
+        "description": "Beskrivelse",
+        "width": 6
+      },
+      {
+        "type": "group",
+        "blocks": [
+          {
+            "type": "text",
+            "content": "Innhold"
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "value",
+              "content": "Kari\nNordmann"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "label",
+              "content": "**R\u00F8d**"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "none",
+              "content": "Ikke svart"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "list",
+              "items": [
+                "Norsk",
+                "Samisk"
+              ]
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "choices",
+              "items": [
+                {
+                  "content": "R\u00F8d",
+                  "isChosen": true
+                },
+                {
+                  "content": "Bl\u00E5"
+                }
+              ],
+              "isSingle": true,
+              "isRow": true,
+              "chosenAlt": "Valgt",
+              "notChosenAlt": "Ikke valgt"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "transfer",
+              "name": "fil.pdf",
+              "id": "ID: 1",
+              "status": "Sendt",
+              "severity": "success"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "picture",
+              "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==",
+              "alt": "hus.png"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "map",
+              "width": 650,
+              "height": 300,
+              "tiles": [
+                {
+                  "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==",
+                  "x": 10,
+                  "y": 20
+                }
+              ],
+              "attribution": "Kartverket",
+              "shapes": [
+                {
+                  "lines": [
+                    [
+                      {
+                        "x": 1,
+                        "y": 2
+                      },
+                      {
+                        "x": 30,
+                        "y": 40
+                      },
+                      {
+                        "x": 5,
+                        "y": 60
+                      }
+                    ]
+                  ],
+                  "isArea": true
+                }
+              ],
+              "markers": [
+                {
+                  "x": 50,
+                  "y": 50
+                }
+              ],
+              "labels": [
+                {
+                  "content": "Hytta",
+                  "place": {
+                    "x": 60,
+                    "y": 60
+                  }
+                }
+              ],
+              "location": "Oslo"
+            }
+          }
+        ],
+        "kind": "compactSummary",
+        "title": "Gruppe",
+        "titleLevel": 3,
+        "description": "Beskrivelse",
+        "width": 6
+      },
+      {
+        "type": "group",
+        "blocks": [
+          {
+            "type": "text",
+            "content": "Innhold"
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "value",
+              "content": "Kari\nNordmann"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "label",
+              "content": "**R\u00F8d**"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "none",
+              "content": "Ikke svart"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "list",
+              "items": [
+                "Norsk",
+                "Samisk"
+              ]
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "choices",
+              "items": [
+                {
+                  "content": "R\u00F8d",
+                  "isChosen": true
+                },
+                {
+                  "content": "Bl\u00E5"
+                }
+              ],
+              "isSingle": true,
+              "isRow": true,
+              "chosenAlt": "Valgt",
+              "notChosenAlt": "Ikke valgt"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "transfer",
+              "name": "fil.pdf",
+              "id": "ID: 1",
+              "status": "Sendt",
+              "severity": "success"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "picture",
+              "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==",
+              "alt": "hus.png"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "map",
+              "width": 650,
+              "height": 300,
+              "tiles": [
+                {
+                  "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==",
+                  "x": 10,
+                  "y": 20
+                }
+              ],
+              "attribution": "Kartverket",
+              "shapes": [
+                {
+                  "lines": [
+                    [
+                      {
+                        "x": 1,
+                        "y": 2
+                      },
+                      {
+                        "x": 30,
+                        "y": 40
+                      },
+                      {
+                        "x": 5,
+                        "y": 60
+                      }
+                    ]
+                  ],
+                  "isArea": true
+                }
+              ],
+              "markers": [
+                {
+                  "x": 50,
+                  "y": 50
+                }
+              ],
+              "labels": [
+                {
+                  "content": "Hytta",
+                  "place": {
+                    "x": 60,
+                    "y": 60
+                  }
+                }
+              ],
+              "location": "Oslo"
+            }
+          }
+        ],
+        "kind": "oldSummary",
+        "title": "Gruppe",
+        "titleLevel": 3,
+        "description": "Beskrivelse",
+        "width": 6
+      },
+      {
+        "type": "group",
+        "blocks": [
+          {
+            "type": "text",
+            "content": "Innhold"
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "value",
+              "content": "Kari\nNordmann"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "label",
+              "content": "**R\u00F8d**"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "none",
+              "content": "Ikke svart"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "list",
+              "items": [
+                "Norsk",
+                "Samisk"
+              ]
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "choices",
+              "items": [
+                {
+                  "content": "R\u00F8d",
+                  "isChosen": true
+                },
+                {
+                  "content": "Bl\u00E5"
+                }
+              ],
+              "isSingle": true,
+              "isRow": true,
+              "chosenAlt": "Valgt",
+              "notChosenAlt": "Ikke valgt"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "transfer",
+              "name": "fil.pdf",
+              "id": "ID: 1",
+              "status": "Sendt",
+              "severity": "success"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "picture",
+              "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==",
+              "alt": "hus.png"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "map",
+              "width": 650,
+              "height": 300,
+              "tiles": [
+                {
+                  "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==",
+                  "x": 10,
+                  "y": 20
+                }
+              ],
+              "attribution": "Kartverket",
+              "shapes": [
+                {
+                  "lines": [
+                    [
+                      {
+                        "x": 1,
+                        "y": 2
+                      },
+                      {
+                        "x": 30,
+                        "y": 40
+                      },
+                      {
+                        "x": 5,
+                        "y": 60
+                      }
+                    ]
+                  ],
+                  "isArea": true
+                }
+              ],
+              "markers": [
+                {
+                  "x": 50,
+                  "y": 50
+                }
+              ],
+              "labels": [
+                {
+                  "content": "Hytta",
+                  "place": {
+                    "x": 60,
+                    "y": 60
+                  }
+                }
+              ],
+              "location": "Oslo"
+            }
+          }
+        ],
+        "kind": "oldSummaryWithoutLines",
+        "title": "Gruppe",
+        "titleLevel": 3,
+        "description": "Beskrivelse",
+        "width": 6
+      },
+      {
+        "type": "group",
+        "blocks": [
+          {
+            "type": "text",
+            "content": "Innhold"
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "value",
+              "content": "Kari\nNordmann"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "label",
+              "content": "**R\u00F8d**"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "none",
+              "content": "Ikke svart"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "list",
+              "items": [
+                "Norsk",
+                "Samisk"
+              ]
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "choices",
+              "items": [
+                {
+                  "content": "R\u00F8d",
+                  "isChosen": true
+                },
+                {
+                  "content": "Bl\u00E5"
+                }
+              ],
+              "isSingle": true,
+              "isRow": true,
+              "chosenAlt": "Valgt",
+              "notChosenAlt": "Ikke valgt"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "transfer",
+              "name": "fil.pdf",
+              "id": "ID: 1",
+              "status": "Sendt",
+              "severity": "success"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "picture",
+              "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==",
+              "alt": "hus.png"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "map",
+              "width": 650,
+              "height": 300,
+              "tiles": [
+                {
+                  "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==",
+                  "x": 10,
+                  "y": 20
+                }
+              ],
+              "attribution": "Kartverket",
+              "shapes": [
+                {
+                  "lines": [
+                    [
+                      {
+                        "x": 1,
+                        "y": 2
+                      },
+                      {
+                        "x": 30,
+                        "y": 40
+                      },
+                      {
+                        "x": 5,
+                        "y": 60
+                      }
+                    ]
+                  ],
+                  "isArea": true
+                }
+              ],
+              "markers": [
+                {
+                  "x": 50,
+                  "y": 50
+                }
+              ],
+              "labels": [
+                {
+                  "content": "Hytta",
+                  "place": {
+                    "x": 60,
+                    "y": 60
+                  }
+                }
+              ],
+              "location": "Oslo"
+            }
+          }
+        ],
+        "kind": "box",
+        "title": "Gruppe",
+        "titleLevel": 3,
+        "description": "Beskrivelse",
+        "width": 6
+      },
+      {
+        "type": "group",
+        "blocks": [
+          {
+            "type": "text",
+            "content": "Innhold"
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "value",
+              "content": "Kari\nNordmann"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "label",
+              "content": "**R\u00F8d**"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "none",
+              "content": "Ikke svart"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "list",
+              "items": [
+                "Norsk",
+                "Samisk"
+              ]
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "choices",
+              "items": [
+                {
+                  "content": "R\u00F8d",
+                  "isChosen": true
+                },
+                {
+                  "content": "Bl\u00E5"
+                }
+              ],
+              "isSingle": true,
+              "isRow": true,
+              "chosenAlt": "Valgt",
+              "notChosenAlt": "Ikke valgt"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "transfer",
+              "name": "fil.pdf",
+              "id": "ID: 1",
+              "status": "Sendt",
+              "severity": "success"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "picture",
+              "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==",
+              "alt": "hus.png"
+            }
+          },
+          {
+            "type": "field",
+            "label": "Navn",
+            "answer": {
+              "type": "map",
+              "width": 650,
+              "height": 300,
+              "tiles": [
+                {
+                  "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==",
+                  "x": 10,
+                  "y": 20
+                }
+              ],
+              "attribution": "Kartverket",
+              "shapes": [
+                {
+                  "lines": [
+                    [
+                      {
+                        "x": 1,
+                        "y": 2
+                      },
+                      {
+                        "x": 30,
+                        "y": 40
+                      },
+                      {
+                        "x": 5,
+                        "y": 60
+                      }
+                    ]
+                  ],
+                  "isArea": true
+                }
+              ],
+              "markers": [
+                {
+                  "x": 50,
+                  "y": 50
+                }
+              ],
+              "labels": [
+                {
+                  "content": "Hytta",
+                  "place": {
+                    "x": 60,
+                    "y": 60
+                  }
+                }
+              ],
+              "location": "Oslo"
+            }
+          }
+        ],
+        "kind": "gridAnswers",
+        "title": "Gruppe",
+        "titleLevel": 3,
+        "description": "Beskrivelse",
+        "width": 6
+      },
+      {
+        "type": "rows",
+        "items": [
+          [
+            {
+              "type": "field",
+              "label": "Navn",
+              "answer": {
+                "type": "value",
+                "content": "Kari"
+              }
+            }
+          ],
+          [
+            {
+              "type": "field",
+              "label": "Navn",
+              "answer": {
+                "type": "value",
+                "content": "Ola"
+              }
+            }
+          ]
+        ],
+        "title": "Personer",
+        "description": "Beskrivelse",
+        "isNested": true,
+        "width": 6
+      },
+      {
+        "type": "table",
+        "rows": [
+          {
+            "cells": [
+              {
+                "blocks": [
+                  {
+                    "type": "text",
+                    "content": "Navn"
+                  }
+                ],
+                "description": "Beskrivelse"
+              },
+              {
+                "blocks": [
+                  {
+                    "type": "text",
+                    "content": "Start"
+                  }
+                ]
+              },
+              {
+                "blocks": [
+                  {
+                    "type": "text",
+                    "content": "Center"
+                  }
+                ],
+                "align": "center"
+              },
+              {
+                "blocks": [
+                  {
+                    "type": "text",
+                    "content": "End"
+                  }
+                ],
+                "align": "end"
+              }
+            ],
+            "isHeader": true
+          },
+          {
+            "cells": [
+              {
+                "blocks": [
+                  {
+                    "type": "field",
+                    "answer": {
+                      "type": "value",
+                      "content": "Kari"
+                    }
+                  }
+                ],
+                "columnSpan": 4
+              }
+            ],
+            "isTotal": true,
+            "isReadOnly": true
+          },
+          {
+            "cells": [
+              {
+                "blocks": [
+                  {
+                    "type": "field",
+                    "answer": {
+                      "type": "value",
+                      "content": "Kari\nNordmann"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "cells": [
+              {
+                "blocks": [
+                  {
+                    "type": "field",
+                    "answer": {
+                      "type": "label",
+                      "content": "**R\u00F8d**"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "cells": [
+              {
+                "blocks": [
+                  {
+                    "type": "field",
+                    "answer": {
+                      "type": "none",
+                      "content": "Ikke svart"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "cells": [
+              {
+                "blocks": [
+                  {
+                    "type": "field",
+                    "answer": {
+                      "type": "list",
+                      "items": [
+                        "Norsk",
+                        "Samisk"
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "cells": [
+              {
+                "blocks": [
+                  {
+                    "type": "field",
+                    "answer": {
+                      "type": "choices",
+                      "items": [
+                        {
+                          "content": "R\u00F8d",
+                          "isChosen": true
+                        },
+                        {
+                          "content": "Bl\u00E5"
+                        }
+                      ],
+                      "isSingle": true,
+                      "isRow": true,
+                      "chosenAlt": "Valgt",
+                      "notChosenAlt": "Ikke valgt"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "cells": [
+              {
+                "blocks": [
+                  {
+                    "type": "field",
+                    "answer": {
+                      "type": "transfer",
+                      "name": "fil.pdf",
+                      "id": "ID: 1",
+                      "status": "Sendt",
+                      "severity": "success"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "cells": [
+              {
+                "blocks": [
+                  {
+                    "type": "field",
+                    "answer": {
+                      "type": "picture",
+                      "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==",
+                      "alt": "hus.png"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "cells": [
+              {
+                "blocks": [
+                  {
+                    "type": "field",
+                    "answer": {
+                      "type": "map",
+                      "width": 650,
+                      "height": 300,
+                      "tiles": [
+                        {
+                          "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==",
+                          "x": 10,
+                          "y": 20
+                        }
+                      ],
+                      "attribution": "Kartverket",
+                      "shapes": [
+                        {
+                          "lines": [
+                            [
+                              {
+                                "x": 1,
+                                "y": 2
+                              },
+                              {
+                                "x": 30,
+                                "y": 40
+                              },
+                              {
+                                "x": 5,
+                                "y": 60
+                              }
+                            ]
+                          ],
+                          "isArea": true
+                        }
+                      ],
+                      "markers": [
+                        {
+                          "x": 50,
+                          "y": 50
+                        }
+                      ],
+                      "labels": [
+                        {
+                          "content": "Hytta",
+                          "place": {
+                            "x": 60,
+                            "y": 60
+                          }
+                        }
+                      ],
+                      "location": "Oslo"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "title": "Tabell",
+        "description": "Beskrivelse",
+        "widths": [
+          0.25,
+          null,
+          null,
+          null
+        ],
+        "width": 6
+      },
+      {
+        "type": "table",
+        "kind": "repeatingGroup",
+        "rows": [
+          {
+            "cells": [
+              {
+                "blocks": [
+                  {
+                    "type": "text",
+                    "content": "Navn"
+                  }
+                ],
+                "description": "Beskrivelse"
+              },
+              {
+                "blocks": [
+                  {
+                    "type": "text",
+                    "content": "Start"
+                  }
+                ]
+              },
+              {
+                "blocks": [
+                  {
+                    "type": "text",
+                    "content": "Center"
+                  }
+                ],
+                "align": "center"
+              },
+              {
+                "blocks": [
+                  {
+                    "type": "text",
+                    "content": "End"
+                  }
+                ],
+                "align": "end"
+              }
+            ],
+            "isHeader": true
+          },
+          {
+            "cells": [
+              {
+                "blocks": [
+                  {
+                    "type": "field",
+                    "answer": {
+                      "type": "value",
+                      "content": "Kari"
+                    }
+                  }
+                ],
+                "columnSpan": 4
+              }
+            ],
+            "isTotal": true,
+            "isReadOnly": true
+          },
+          {
+            "cells": [
+              {
+                "blocks": [
+                  {
+                    "type": "field",
+                    "answer": {
+                      "type": "value",
+                      "content": "Kari\nNordmann"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "cells": [
+              {
+                "blocks": [
+                  {
+                    "type": "field",
+                    "answer": {
+                      "type": "label",
+                      "content": "**R\u00F8d**"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "cells": [
+              {
+                "blocks": [
+                  {
+                    "type": "field",
+                    "answer": {
+                      "type": "none",
+                      "content": "Ikke svart"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "cells": [
+              {
+                "blocks": [
+                  {
+                    "type": "field",
+                    "answer": {
+                      "type": "list",
+                      "items": [
+                        "Norsk",
+                        "Samisk"
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "cells": [
+              {
+                "blocks": [
+                  {
+                    "type": "field",
+                    "answer": {
+                      "type": "choices",
+                      "items": [
+                        {
+                          "content": "R\u00F8d",
+                          "isChosen": true
+                        },
+                        {
+                          "content": "Bl\u00E5"
+                        }
+                      ],
+                      "isSingle": true,
+                      "isRow": true,
+                      "chosenAlt": "Valgt",
+                      "notChosenAlt": "Ikke valgt"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "cells": [
+              {
+                "blocks": [
+                  {
+                    "type": "field",
+                    "answer": {
+                      "type": "transfer",
+                      "name": "fil.pdf",
+                      "id": "ID: 1",
+                      "status": "Sendt",
+                      "severity": "success"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "cells": [
+              {
+                "blocks": [
+                  {
+                    "type": "field",
+                    "answer": {
+                      "type": "picture",
+                      "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==",
+                      "alt": "hus.png"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "cells": [
+              {
+                "blocks": [
+                  {
+                    "type": "field",
+                    "answer": {
+                      "type": "map",
+                      "width": 650,
+                      "height": 300,
+                      "tiles": [
+                        {
+                          "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==",
+                          "x": 10,
+                          "y": 20
+                        }
+                      ],
+                      "attribution": "Kartverket",
+                      "shapes": [
+                        {
+                          "lines": [
+                            [
+                              {
+                                "x": 1,
+                                "y": 2
+                              },
+                              {
+                                "x": 30,
+                                "y": 40
+                              },
+                              {
+                                "x": 5,
+                                "y": 60
+                              }
+                            ]
+                          ],
+                          "isArea": true
+                        }
+                      ],
+                      "markers": [
+                        {
+                          "x": 50,
+                          "y": 50
+                        }
+                      ],
+                      "labels": [
+                        {
+                          "content": "Hytta",
+                          "place": {
+                            "x": 60,
+                            "y": 60
+                          }
+                        }
+                      ],
+                      "location": "Oslo"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "title": "Tabell",
+        "description": "Beskrivelse",
+        "widths": [
+          0.25,
+          null,
+          null,
+          null
+        ],
+        "width": 6
+      },
+      {
+        "type": "table",
+        "kind": "grid",
+        "rows": [
+          {
+            "cells": [
+              {
+                "blocks": [
+                  {
+                    "type": "text",
+                    "content": "Navn"
+                  }
+                ],
+                "description": "Beskrivelse"
+              },
+              {
+                "blocks": [
+                  {
+                    "type": "text",
+                    "content": "Start"
+                  }
+                ]
+              },
+              {
+                "blocks": [
+                  {
+                    "type": "text",
+                    "content": "Center"
+                  }
+                ],
+                "align": "center"
+              },
+              {
+                "blocks": [
+                  {
+                    "type": "text",
+                    "content": "End"
+                  }
+                ],
+                "align": "end"
+              }
+            ],
+            "isHeader": true
+          },
+          {
+            "cells": [
+              {
+                "blocks": [
+                  {
+                    "type": "field",
+                    "answer": {
+                      "type": "value",
+                      "content": "Kari"
+                    }
+                  }
+                ],
+                "columnSpan": 4
+              }
+            ],
+            "isTotal": true,
+            "isReadOnly": true
+          },
+          {
+            "cells": [
+              {
+                "blocks": [
+                  {
+                    "type": "field",
+                    "answer": {
+                      "type": "value",
+                      "content": "Kari\nNordmann"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "cells": [
+              {
+                "blocks": [
+                  {
+                    "type": "field",
+                    "answer": {
+                      "type": "label",
+                      "content": "**R\u00F8d**"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "cells": [
+              {
+                "blocks": [
+                  {
+                    "type": "field",
+                    "answer": {
+                      "type": "none",
+                      "content": "Ikke svart"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "cells": [
+              {
+                "blocks": [
+                  {
+                    "type": "field",
+                    "answer": {
+                      "type": "list",
+                      "items": [
+                        "Norsk",
+                        "Samisk"
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "cells": [
+              {
+                "blocks": [
+                  {
+                    "type": "field",
+                    "answer": {
+                      "type": "choices",
+                      "items": [
+                        {
+                          "content": "R\u00F8d",
+                          "isChosen": true
+                        },
+                        {
+                          "content": "Bl\u00E5"
+                        }
+                      ],
+                      "isSingle": true,
+                      "isRow": true,
+                      "chosenAlt": "Valgt",
+                      "notChosenAlt": "Ikke valgt"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "cells": [
+              {
+                "blocks": [
+                  {
+                    "type": "field",
+                    "answer": {
+                      "type": "transfer",
+                      "name": "fil.pdf",
+                      "id": "ID: 1",
+                      "status": "Sendt",
+                      "severity": "success"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "cells": [
+              {
+                "blocks": [
+                  {
+                    "type": "field",
+                    "answer": {
+                      "type": "picture",
+                      "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==",
+                      "alt": "hus.png"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "cells": [
+              {
+                "blocks": [
+                  {
+                    "type": "field",
+                    "answer": {
+                      "type": "map",
+                      "width": 650,
+                      "height": 300,
+                      "tiles": [
+                        {
+                          "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==",
+                          "x": 10,
+                          "y": 20
+                        }
+                      ],
+                      "attribution": "Kartverket",
+                      "shapes": [
+                        {
+                          "lines": [
+                            [
+                              {
+                                "x": 1,
+                                "y": 2
+                              },
+                              {
+                                "x": 30,
+                                "y": 40
+                              },
+                              {
+                                "x": 5,
+                                "y": 60
+                              }
+                            ]
+                          ],
+                          "isArea": true
+                        }
+                      ],
+                      "markers": [
+                        {
+                          "x": 50,
+                          "y": 50
+                        }
+                      ],
+                      "labels": [
+                        {
+                          "content": "Hytta",
+                          "place": {
+                            "x": 60,
+                            "y": 60
+                          }
+                        }
+                      ],
+                      "location": "Oslo"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "title": "Tabell",
+        "description": "Beskrivelse",
+        "widths": [
+          0.25,
+          null,
+          null,
+          null
+        ],
+        "width": 6
+      },
+      {
+        "type": "table",
+        "kind": "subform",
+        "rows": [
+          {
+            "cells": [
+              {
+                "blocks": [
+                  {
+                    "type": "text",
+                    "content": "Navn"
+                  }
+                ],
+                "description": "Beskrivelse"
+              },
+              {
+                "blocks": [
+                  {
+                    "type": "text",
+                    "content": "Start"
+                  }
+                ]
+              },
+              {
+                "blocks": [
+                  {
+                    "type": "text",
+                    "content": "Center"
+                  }
+                ],
+                "align": "center"
+              },
+              {
+                "blocks": [
+                  {
+                    "type": "text",
+                    "content": "End"
+                  }
+                ],
+                "align": "end"
+              }
+            ],
+            "isHeader": true
+          },
+          {
+            "cells": [
+              {
+                "blocks": [
+                  {
+                    "type": "field",
+                    "answer": {
+                      "type": "value",
+                      "content": "Kari"
+                    }
+                  }
+                ],
+                "columnSpan": 4
+              }
+            ],
+            "isTotal": true,
+            "isReadOnly": true
+          },
+          {
+            "cells": [
+              {
+                "blocks": [
+                  {
+                    "type": "field",
+                    "answer": {
+                      "type": "value",
+                      "content": "Kari\nNordmann"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "cells": [
+              {
+                "blocks": [
+                  {
+                    "type": "field",
+                    "answer": {
+                      "type": "label",
+                      "content": "**R\u00F8d**"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "cells": [
+              {
+                "blocks": [
+                  {
+                    "type": "field",
+                    "answer": {
+                      "type": "none",
+                      "content": "Ikke svart"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "cells": [
+              {
+                "blocks": [
+                  {
+                    "type": "field",
+                    "answer": {
+                      "type": "list",
+                      "items": [
+                        "Norsk",
+                        "Samisk"
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "cells": [
+              {
+                "blocks": [
+                  {
+                    "type": "field",
+                    "answer": {
+                      "type": "choices",
+                      "items": [
+                        {
+                          "content": "R\u00F8d",
+                          "isChosen": true
+                        },
+                        {
+                          "content": "Bl\u00E5"
+                        }
+                      ],
+                      "isSingle": true,
+                      "isRow": true,
+                      "chosenAlt": "Valgt",
+                      "notChosenAlt": "Ikke valgt"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "cells": [
+              {
+                "blocks": [
+                  {
+                    "type": "field",
+                    "answer": {
+                      "type": "transfer",
+                      "name": "fil.pdf",
+                      "id": "ID: 1",
+                      "status": "Sendt",
+                      "severity": "success"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "cells": [
+              {
+                "blocks": [
+                  {
+                    "type": "field",
+                    "answer": {
+                      "type": "picture",
+                      "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==",
+                      "alt": "hus.png"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "cells": [
+              {
+                "blocks": [
+                  {
+                    "type": "field",
+                    "answer": {
+                      "type": "map",
+                      "width": 650,
+                      "height": 300,
+                      "tiles": [
+                        {
+                          "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==",
+                          "x": 10,
+                          "y": 20
+                        }
+                      ],
+                      "attribution": "Kartverket",
+                      "shapes": [
+                        {
+                          "lines": [
+                            [
+                              {
+                                "x": 1,
+                                "y": 2
+                              },
+                              {
+                                "x": 30,
+                                "y": 40
+                              },
+                              {
+                                "x": 5,
+                                "y": 60
+                              }
+                            ]
+                          ],
+                          "isArea": true
+                        }
+                      ],
+                      "markers": [
+                        {
+                          "x": 50,
+                          "y": 50
+                        }
+                      ],
+                      "labels": [
+                        {
+                          "content": "Hytta",
+                          "place": {
+                            "x": 60,
+                            "y": 60
+                          }
+                        }
+                      ],
+                      "location": "Oslo"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "title": "Tabell",
+        "description": "Beskrivelse",
+        "widths": [
+          0.25,
+          null,
+          null,
+          null
+        ],
+        "width": 6
+      },
+      {
+        "type": "table",
+        "kind": "files",
+        "rows": [
+          {
+            "cells": [
+              {
+                "blocks": [
+                  {
+                    "type": "text",
+                    "content": "Navn"
+                  }
+                ],
+                "description": "Beskrivelse"
+              },
+              {
+                "blocks": [
+                  {
+                    "type": "text",
+                    "content": "Start"
+                  }
+                ]
+              },
+              {
+                "blocks": [
+                  {
+                    "type": "text",
+                    "content": "Center"
+                  }
+                ],
+                "align": "center"
+              },
+              {
+                "blocks": [
+                  {
+                    "type": "text",
+                    "content": "End"
+                  }
+                ],
+                "align": "end"
+              }
+            ],
+            "isHeader": true
+          },
+          {
+            "cells": [
+              {
+                "blocks": [
+                  {
+                    "type": "field",
+                    "answer": {
+                      "type": "value",
+                      "content": "Kari"
+                    }
+                  }
+                ],
+                "columnSpan": 4
+              }
+            ],
+            "isTotal": true,
+            "isReadOnly": true
+          },
+          {
+            "cells": [
+              {
+                "blocks": [
+                  {
+                    "type": "field",
+                    "answer": {
+                      "type": "value",
+                      "content": "Kari\nNordmann"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "cells": [
+              {
+                "blocks": [
+                  {
+                    "type": "field",
+                    "answer": {
+                      "type": "label",
+                      "content": "**R\u00F8d**"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "cells": [
+              {
+                "blocks": [
+                  {
+                    "type": "field",
+                    "answer": {
+                      "type": "none",
+                      "content": "Ikke svart"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "cells": [
+              {
+                "blocks": [
+                  {
+                    "type": "field",
+                    "answer": {
+                      "type": "list",
+                      "items": [
+                        "Norsk",
+                        "Samisk"
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "cells": [
+              {
+                "blocks": [
+                  {
+                    "type": "field",
+                    "answer": {
+                      "type": "choices",
+                      "items": [
+                        {
+                          "content": "R\u00F8d",
+                          "isChosen": true
+                        },
+                        {
+                          "content": "Bl\u00E5"
+                        }
+                      ],
+                      "isSingle": true,
+                      "isRow": true,
+                      "chosenAlt": "Valgt",
+                      "notChosenAlt": "Ikke valgt"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "cells": [
+              {
+                "blocks": [
+                  {
+                    "type": "field",
+                    "answer": {
+                      "type": "transfer",
+                      "name": "fil.pdf",
+                      "id": "ID: 1",
+                      "status": "Sendt",
+                      "severity": "success"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "cells": [
+              {
+                "blocks": [
+                  {
+                    "type": "field",
+                    "answer": {
+                      "type": "picture",
+                      "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==",
+                      "alt": "hus.png"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "cells": [
+              {
+                "blocks": [
+                  {
+                    "type": "field",
+                    "answer": {
+                      "type": "map",
+                      "width": 650,
+                      "height": 300,
+                      "tiles": [
+                        {
+                          "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==",
+                          "x": 10,
+                          "y": 20
+                        }
+                      ],
+                      "attribution": "Kartverket",
+                      "shapes": [
+                        {
+                          "lines": [
+                            [
+                              {
+                                "x": 1,
+                                "y": 2
+                              },
+                              {
+                                "x": 30,
+                                "y": 40
+                              },
+                              {
+                                "x": 5,
+                                "y": 60
+                              }
+                            ]
+                          ],
+                          "isArea": true
+                        }
+                      ],
+                      "markers": [
+                        {
+                          "x": 50,
+                          "y": 50
+                        }
+                      ],
+                      "labels": [
+                        {
+                          "content": "Hytta",
+                          "place": {
+                            "x": 60,
+                            "y": 60
+                          }
+                        }
+                      ],
+                      "location": "Oslo"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "title": "Tabell",
+        "description": "Beskrivelse",
+        "widths": [
+          0.25,
+          null,
+          null,
+          null
+        ],
+        "width": 6
+      },
+      {
+        "type": "table",
+        "kind": "signing",
+        "rows": [
+          {
+            "cells": [
+              {
+                "blocks": [
+                  {
+                    "type": "text",
+                    "content": "Navn"
+                  }
+                ],
+                "description": "Beskrivelse"
+              },
+              {
+                "blocks": [
+                  {
+                    "type": "text",
+                    "content": "Start"
+                  }
+                ]
+              },
+              {
+                "blocks": [
+                  {
+                    "type": "text",
+                    "content": "Center"
+                  }
+                ],
+                "align": "center"
+              },
+              {
+                "blocks": [
+                  {
+                    "type": "text",
+                    "content": "End"
+                  }
+                ],
+                "align": "end"
+              }
+            ],
+            "isHeader": true
+          },
+          {
+            "cells": [
+              {
+                "blocks": [
+                  {
+                    "type": "field",
+                    "answer": {
+                      "type": "value",
+                      "content": "Kari"
+                    }
+                  }
+                ],
+                "columnSpan": 4
+              }
+            ],
+            "isTotal": true,
+            "isReadOnly": true
+          },
+          {
+            "cells": [
+              {
+                "blocks": [
+                  {
+                    "type": "field",
+                    "answer": {
+                      "type": "value",
+                      "content": "Kari\nNordmann"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "cells": [
+              {
+                "blocks": [
+                  {
+                    "type": "field",
+                    "answer": {
+                      "type": "label",
+                      "content": "**R\u00F8d**"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "cells": [
+              {
+                "blocks": [
+                  {
+                    "type": "field",
+                    "answer": {
+                      "type": "none",
+                      "content": "Ikke svart"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "cells": [
+              {
+                "blocks": [
+                  {
+                    "type": "field",
+                    "answer": {
+                      "type": "list",
+                      "items": [
+                        "Norsk",
+                        "Samisk"
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "cells": [
+              {
+                "blocks": [
+                  {
+                    "type": "field",
+                    "answer": {
+                      "type": "choices",
+                      "items": [
+                        {
+                          "content": "R\u00F8d",
+                          "isChosen": true
+                        },
+                        {
+                          "content": "Bl\u00E5"
+                        }
+                      ],
+                      "isSingle": true,
+                      "isRow": true,
+                      "chosenAlt": "Valgt",
+                      "notChosenAlt": "Ikke valgt"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "cells": [
+              {
+                "blocks": [
+                  {
+                    "type": "field",
+                    "answer": {
+                      "type": "transfer",
+                      "name": "fil.pdf",
+                      "id": "ID: 1",
+                      "status": "Sendt",
+                      "severity": "success"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "cells": [
+              {
+                "blocks": [
+                  {
+                    "type": "field",
+                    "answer": {
+                      "type": "picture",
+                      "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==",
+                      "alt": "hus.png"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "cells": [
+              {
+                "blocks": [
+                  {
+                    "type": "field",
+                    "answer": {
+                      "type": "map",
+                      "width": 650,
+                      "height": 300,
+                      "tiles": [
+                        {
+                          "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==",
+                          "x": 10,
+                          "y": 20
+                        }
+                      ],
+                      "attribution": "Kartverket",
+                      "shapes": [
+                        {
+                          "lines": [
+                            [
+                              {
+                                "x": 1,
+                                "y": 2
+                              },
+                              {
+                                "x": 30,
+                                "y": 40
+                              },
+                              {
+                                "x": 5,
+                                "y": 60
+                              }
+                            ]
+                          ],
+                          "isArea": true
+                        }
+                      ],
+                      "markers": [
+                        {
+                          "x": 50,
+                          "y": 50
+                        }
+                      ],
+                      "labels": [
+                        {
+                          "content": "Hytta",
+                          "place": {
+                            "x": 60,
+                            "y": 60
+                          }
+                        }
+                      ],
+                      "location": "Oslo"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "title": "Tabell",
+        "description": "Beskrivelse",
+        "widths": [
+          0.25,
+          null,
+          null,
+          null
+        ],
+        "width": 6
+      },
+      {
+        "type": "image",
+        "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==",
+        "alt": "Et bilde",
+        "scale": 0.5,
+        "maxWidth": 100,
+        "align": "center",
+        "width": 6
+      }
+    ]
+  },
+  {
+    "language": "nb",
+    "name": "Skjema",
+    "logo": {
+      "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg=="
+    },
+    "footer": {},
+    "blocks": []
+  },
+  {
+    "language": "nb",
+    "name": "Skjema",
+    "logo": {
+      "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==",
+      "size": "large"
+    },
+    "footer": {},
+    "blocks": []
+  }
+]

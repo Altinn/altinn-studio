@@ -61,3 +61,14 @@ To print one document by hand:
 python3 -c 'import struct, sys; d = open(sys.argv[1], "rb").read(); sys.stdout.buffer.write(struct.pack("<I", len(d)) + d)' \
   training/every-block.json | cargo run --release -- <fonts folder> 1536 30 0 | tail -c +6 >every-block.pdf
 ```
+
+## Changes to what apps send
+
+Apps are upgraded one at a time, but all of them use the same version of this program. It must therefore go on printing
+what every released version of the app library sends:
+
+- What is added to [`document.rs`](src/document.rs) must be optional, and the PDF the same as before without it.
+- pdf3 is deployed with the new printer before the app library that sends something new is released.
+- [`tests/documents`](tests/documents) has examples of everything that an app can send. The app library's
+  `DocumentFormatTests` writes them, and `cargo test` prints them. A change to the format gets a new file with the next
+  number, and the file of a released version is never changed.

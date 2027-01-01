@@ -1,6 +1,7 @@
 //! What a PDF says, as the app's backend sends it. The types are described in its `PdfDocument.cs`.
 //!
-//! What has the value that it has when nobody sets it is not sent.
+//! What has the value that it has when nobody sets it is not sent. What is added here must be optional. The README says why,
+//! under "Changes to what apps send".
 //!
 //! The tests refuse a field that nothing here reads. A PDF would be without it, and nothing would say so.
 
