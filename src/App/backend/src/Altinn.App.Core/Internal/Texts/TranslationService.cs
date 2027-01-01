@@ -448,10 +448,10 @@ internal sealed class TranslationService : ITranslationService
         var textsByKey = new Dictionary<string, TextResourceElement>(StringComparer.Ordinal);
         foreach (var element in textResource.Resources)
         {
-            // Some apps have the same key twice, and the first one is the text to use
+            // Some apps have the same key twice, and the frontend shows the last one
             if (element?.Id is not null)
             {
-                textsByKey.TryAdd(element.Id, element);
+                textsByKey[element.Id] = element;
             }
         }
 

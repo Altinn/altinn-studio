@@ -18,6 +18,8 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 ### Fixed
 
 - After going from one instance to another without reloading the page, the app shows the owner and the latest changes of the instance that is open, not of the first one. Only what the page showed was wrong, not what was saved. ([#22766](https://github.com/Altinn/altinn-studio/pull/22766))
+- When an app has the same text ID twice, texts from the backend, such as validation messages, use the last one, as the form does. Before, they used the first. ([#22811](https://github.com/Altinn/altinn-studio/pull/22811))
+- Code that asks `IAppOptionsService` for options can use a code list from the Altinn library by its reference, such as `lib**digdir**municipalities**latest`. Before, only the form could. ([#22811](https://github.com/Altinn/altinn-studio/pull/22811))
 
 ## [9.0.0-preview.20] - 2026-12-22
 
