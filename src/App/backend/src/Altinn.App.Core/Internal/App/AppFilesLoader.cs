@@ -1,14 +1,16 @@
 using System.Collections.Immutable;
 using System.Text.Json;
 using Altinn.App.Core.Models.Calculation;
+using Microsoft.Extensions.Logging;
 
 namespace Altinn.App.Core.Internal.App;
 
 /// <summary>
 /// Builds an <see cref="AppFiles"/> snapshot from the app folder, whose layout is fixed: the folder and file names
-/// below are the ones Studio creates. <see cref="Scan"/> only reads directory metadata, so that
-/// <see cref="AppFilesPoller"/> can cheaply tell whether a reload is needed; <see cref="Load(AppFilesScan)"/>
-/// reads and validates the contents.
+/// below are the ones Studio creates, and <see cref="Classify"/> knows them. <see cref="Scan"/> only reads directory
+/// metadata, so that <see cref="AppFilesHostedService"/> can cheaply tell whether a reload is needed;
+/// <see cref="Load(AppFilesScan)"/> reads and validates the contents. Tests build a snapshot from files in memory with
+/// <see cref="Load(IEnumerable{ValueTuple{string, ReadOnlyMemory{byte}}})"/>, which treats them the same way.
 /// </summary>
 internal static class AppFilesLoader
 {
@@ -51,72 +53,85 @@ internal static class AppFilesLoader
         ArgumentException.ThrowIfNullOrWhiteSpace(basePath);
         var scanner = new Scanner(Path.GetFullPath(basePath));
 
-        scanner.AddFile(ApplicationMetadataPath, AppFileKind.ApplicationMetadata);
-        scanner.AddFile(XacmlPolicyPath, AppFileKind.XacmlPolicy);
-        scanner.AddFile(ProcessDefinitionPath, AppFileKind.ProcessDefinition);
-        scanner.AddFile(FrontendAssetsPath, AppFileKind.FrontendAssets);
-
-        foreach (var name in scanner.FileNames(TextsFolder))
-        {
-            if (
-                name.Length > TextResourcePrefix.Length + JsonExtension.Length
-                && name.StartsWith(TextResourcePrefix, StringComparison.Ordinal)
-                && name.EndsWith(JsonExtension, StringComparison.Ordinal)
-            )
-            {
-                scanner.AddFile(
-                    $"{TextsFolder}/{name}",
-                    AppFileKind.TextResource,
-                    name[TextResourcePrefix.Length..^JsonExtension.Length]
-                );
-            }
-        }
-
-        foreach (var name in scanner.FileNames(ModelsFolder))
-        {
-            if (ClassifyModelFile(name) is ({ } kind, { } dataTypeId))
-            {
-                scanner.AddFile($"{ModelsFolder}/{name}", kind, dataTypeId);
-            }
-        }
-
-        foreach (var name in scanner.FileNames(OptionsFolder))
-        {
-            if (JsonName(name) is { } optionId)
-            {
-                scanner.AddFile($"{OptionsFolder}/{name}", AppFileKind.Options, optionId);
-            }
-        }
-
-        scanner.AddFile($"{UiFolder}/{UiSettingsFileName}", AppFileKind.UiSettings);
-        scanner.AddFile($"{UiFolder}/{FooterFileName}", AppFileKind.Footer);
+        // The folders that can hold app files. Classify decides which of their files are app files.
+        scanner.AddFiles(ConfigFolder);
+        scanner.AddFiles(Parent(XacmlPolicyPath));
+        scanner.AddFiles(Parent(ProcessDefinitionPath));
+        scanner.AddFiles(TextsFolder);
+        scanner.AddFiles(ModelsFolder);
+        scanner.AddFiles(OptionsFolder);
+        scanner.AddFiles(UiFolder);
         foreach (var folder in scanner.DirectoryNames(UiFolder))
         {
-            scanner.AddFile($"{UiFolder}/{folder}/{UiSettingsFileName}", AppFileKind.UiFolderSettings, folder);
-
-            var layoutsPath = $"{UiFolder}/{folder}/{LayoutsFolderName}";
-            foreach (var name in scanner.FileNames(layoutsPath))
-            {
-                if (JsonName(name) is { } page)
-                {
-                    scanner.AddFile($"{layoutsPath}/{name}", AppFileKind.Layout, folder, page);
-                }
-            }
+            scanner.AddFiles($"{UiFolder}/{folder}");
+            scanner.AddFiles($"{UiFolder}/{folder}/{LayoutsFolderName}");
         }
-
-        foreach (var name in scanner.FileNames(CustomCssFolder))
-        {
-            scanner.AddFile($"{CustomCssFolder}/{name}", AppFileKind.CustomCss, name);
-        }
-
-        foreach (var name in scanner.FileNames(CustomJsFolder))
-        {
-            scanner.AddFile($"{CustomJsFolder}/{name}", AppFileKind.CustomJs, name);
-        }
-
-        scanner.AddFile(LegacyIndexPagePath, AppFileKind.LegacyIndexPage);
+        scanner.AddFiles(CustomCssFolder);
+        scanner.AddFiles(CustomJsFolder);
+        scanner.AddFiles(Parent(LegacyIndexPagePath));
 
         return scanner.Build();
+    }
+
+    /// <summary>
+    /// What an app file is, from its path, or null when the app does not read the file. The one place that knows
+    /// the folder and file names of the app files, used for files on disk and in memory alike.
+    /// </summary>
+    /// <param name="relativePath">Path relative to the app folder with '/' separators, matched ordinally</param>
+    /// <returns>The kind, the key (language, data type id, option id, ui folder or custom file name, depending on
+    /// the kind, otherwise empty) and the layout page (for <see cref="AppFileKind.Layout"/>, otherwise empty)</returns>
+    internal static (AppFileKind Kind, string Key, string Page)? Classify(string relativePath)
+    {
+        switch (relativePath)
+        {
+            case ApplicationMetadataPath:
+                return (AppFileKind.ApplicationMetadata, "", "");
+            case XacmlPolicyPath:
+                return (AppFileKind.XacmlPolicy, "", "");
+            case ProcessDefinitionPath:
+                return (AppFileKind.ProcessDefinition, "", "");
+            case FrontendAssetsPath:
+                return (AppFileKind.FrontendAssets, "", "");
+            case LegacyIndexPagePath:
+                return (AppFileKind.LegacyIndexPage, "", "");
+        }
+
+        var segments = relativePath.Split('/');
+        if (segments.Any(s => s.Length == 0))
+        {
+            return null;
+        }
+
+        string name = segments[^1];
+        string folder = string.Join('/', segments[..^1]);
+        switch (segments.Length)
+        {
+            case 2 when folder == ModelsFolder:
+                return ClassifyModelFile(name) is ({ } kind, { } dataTypeId) ? (kind, dataTypeId, "") : null;
+            case 2 when folder == OptionsFolder:
+                return JsonName(name) is { } optionId ? (AppFileKind.Options, optionId, "") : null;
+            case 2 when folder == UiFolder && name == UiSettingsFileName:
+                return (AppFileKind.UiSettings, "", "");
+            case 2 when folder == UiFolder && name == FooterFileName:
+                return (AppFileKind.Footer, "", "");
+            case 3 when folder == TextsFolder:
+                return
+                    name.Length > TextResourcePrefix.Length + JsonExtension.Length
+                    && name.StartsWith(TextResourcePrefix, StringComparison.Ordinal)
+                    && name.EndsWith(JsonExtension, StringComparison.Ordinal)
+                    ? (AppFileKind.TextResource, name[TextResourcePrefix.Length..^JsonExtension.Length], "")
+                    : null;
+            case 3 when folder == CustomCssFolder:
+                return (AppFileKind.CustomCss, name, "");
+            case 3 when folder == CustomJsFolder:
+                return (AppFileKind.CustomJs, name, "");
+            case 3 when segments[0] == UiFolder && name == UiSettingsFileName:
+                return (AppFileKind.UiFolderSettings, segments[1], "");
+            case 4 when segments[0] == UiFolder && segments[2] == LayoutsFolderName:
+                return JsonName(name) is { } page ? (AppFileKind.Layout, segments[1], page) : null;
+            default:
+                return null;
+        }
     }
 
     /// <summary>
@@ -125,15 +140,65 @@ internal static class AppFilesLoader
     /// its configuration files: an app has at most a few hundred small files, read once at startup.
     /// </summary>
     /// <exception cref="ApplicationConfigException">With every problem found, when the app files cannot be loaded.</exception>
-    public static AppFiles Load(AppFilesScan scan)
+    public static AppFiles Load(AppFilesScan scan) =>
+        Load(scan.Files, scan.Stamps, file => File.ReadAllBytes(Path.Join(scan.BasePath, file.Stamp.RelativePath)));
+
+    /// <summary>
+    /// Builds the snapshot from files in memory, such as in tests, the same way as from the app folder: each path is
+    /// classified by <see cref="Classify"/>, files the app does not read are ignored, a UTF-8 byte order mark is
+    /// removed and the same problems are reported. There is no modification time, so the stamps have the path, the
+    /// size and zero ticks, and <see cref="AppFiles.IsLoadedFrom"/> does not match a scan of a folder.
+    /// </summary>
+    /// <param name="files">Paths relative to the app folder with '/' separators, and the contents of each file</param>
+    /// <exception cref="ArgumentException">When a path starts with '/', has a '\' or an empty, '.' or '..'
+    /// segment, or is given more than once.</exception>
+    /// <exception cref="ApplicationConfigException">With every problem found, when the app files cannot be loaded.</exception>
+    internal static AppFiles Load(IEnumerable<(string Path, ReadOnlyMemory<byte> Contents)> files)
     {
-        var files = scan.Files;
+        ArgumentNullException.ThrowIfNull(files);
+        var scanned = new List<(ScannedFile File, ReadOnlyMemory<byte> Contents)>();
+        var paths = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (path, contents) in files)
+        {
+            if (path.Length == 0 || path.Contains('\\') || path.Split('/').Any(s => s is "" or "." or ".."))
+            {
+                throw new ArgumentException($"'{path}' is not a relative path with '/' separators", nameof(files));
+            }
+
+            if (!paths.Add(path))
+            {
+                throw new ArgumentException($"'{path}' is given more than once", nameof(files));
+            }
+
+            if (Classify(path) is var (kind, key, page))
+            {
+                scanned.Add((new ScannedFile(new AppFileStamp(path, contents.Length, 0), kind, key, page), contents));
+            }
+        }
+
+        scanned.Sort((a, b) => string.CompareOrdinal(a.File.Stamp.RelativePath, b.File.Stamp.RelativePath));
+        var byPath = scanned.ToDictionary(f => f.File.Stamp.RelativePath, f => f.Contents, StringComparer.Ordinal);
+        ImmutableArray<ScannedFile> scannedFiles = [.. scanned.Select(f => f.File)];
+        return Load(scannedFiles, [.. scannedFiles.Select(f => f.Stamp)], file => byPath[file.Stamp.RelativePath]);
+    }
+
+    /// <param name="files">The app files, sorted by path</param>
+    /// <param name="stamps">The stamps of <paramref name="files"/></param>
+    /// <param name="read">Reads the contents of a file, with any byte order mark. May throw
+    /// <see cref="IOException"/> or <see cref="UnauthorizedAccessException"/>, which are reported as problems.</param>
+    private static AppFiles Load(
+        ImmutableArray<ScannedFile> files,
+        ImmutableArray<AppFileStamp> stamps,
+        Func<ScannedFile, ReadOnlyMemory<byte>> read
+    )
+    {
         var contents = new ReadOnlyMemory<byte>[files.Length];
-        var errors = new List<string>();
+        var errors = new List<AppFileDiagnostic>();
 
         for (int i = 0; i < files.Length; i++)
         {
             var file = files[i];
+            string path = file.Stamp.RelativePath;
             if (!HasContents(file.Kind))
             {
                 continue;
@@ -142,11 +207,11 @@ internal static class AppFilesLoader
             ReadOnlyMemory<byte> bytes;
             try
             {
-                bytes = WithoutBom(File.ReadAllBytes(Path.Join(scan.BasePath, file.Stamp.RelativePath)));
+                bytes = WithoutBom(read(file));
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
-                errors.Add($"{file.Stamp.RelativePath}: {e.Message}");
+                errors.Add(Error(path, e.Message));
                 continue;
             }
 
@@ -158,21 +223,29 @@ internal static class AppFilesLoader
                 }
                 catch (JsonException e)
                 {
-                    errors.Add($"{file.Stamp.RelativePath}: {e.Message}");
+                    errors.Add(Error(path, e.Message));
                     continue;
                 }
             }
 
             if (file.Kind == AppFileKind.ModelCalculation)
             {
-                // The parser names the file in its message
                 try
                 {
-                    CalculationConfig.Parse(bytes, file.Stamp.RelativePath);
+                    CalculationConfig.Parse(bytes, path);
                 }
                 catch (JsonException e)
                 {
-                    errors.Add(e.Message);
+                    // The parser starts its message with the path
+                    string prefix = $"{path}: ";
+                    errors.Add(
+                        Error(
+                            path,
+                            e.Message.StartsWith(prefix, StringComparison.Ordinal)
+                                ? e.Message[prefix.Length..]
+                                : e.Message
+                        )
+                    );
                     continue;
                 }
             }
@@ -182,25 +255,49 @@ internal static class AppFilesLoader
 
         if (!files.Any(f => f.Kind == AppFileKind.ApplicationMetadata))
         {
-            errors.Add($"{ApplicationMetadataPath}: the application metadata file is missing");
+            errors.Add(Error(ApplicationMetadataPath, "the application metadata file is missing"));
         }
 
         if (errors.Count > 0)
         {
-            errors.Sort(StringComparer.Ordinal);
-            throw new ApplicationConfigException(
-                "The app files cannot be loaded. Fix the following and restart the app:"
-                    + Environment.NewLine
-                    + string.Join(Environment.NewLine, errors.Select(e => $" - {e}"))
-            );
+            throw CannotLoad(errors);
         }
 
-        return Build(scan, contents);
+        return Build(files, contents, stamps);
     }
 
-    private static AppFiles Build(AppFilesScan scan, ReadOnlyMemory<byte>[] contents)
+    /// <summary>
+    /// The exception for app files that cannot be loaded, listing every error sorted, one per line as
+    /// <c>{path}: {message}</c>, and with the errors in <see cref="ApplicationConfigException.Problems"/>. Shared
+    /// with <see cref="ParsedAppFiles.Parse"/>, so a broken app reports problems in one format wherever they are
+    /// found.
+    /// </summary>
+    /// <param name="errors">The errors</param>
+    internal static ApplicationConfigException CannotLoad(IEnumerable<AppFileDiagnostic> errors)
     {
-        var files = scan.Files;
+        ImmutableArray<AppFileDiagnostic> sorted = [.. errors.OrderBy(Line, StringComparer.Ordinal)];
+        return new ApplicationConfigException(
+            "The app files cannot be loaded. Fix the following and restart the app:"
+                + Environment.NewLine
+                + string.Join(Environment.NewLine, sorted.Select(e => $" - {Line(e)}"))
+        )
+        {
+            Problems = sorted,
+        };
+    }
+
+    private static string Line(AppFileDiagnostic error) => $"{error.Path}: {error.Message}";
+
+    private static AppFileDiagnostic Error(string path, string message) => new(LogLevel.Error, path, message);
+
+    private static string Parent(string relativePath) => relativePath[..relativePath.LastIndexOf('/')];
+
+    private static AppFiles Build(
+        ImmutableArray<ScannedFile> files,
+        ReadOnlyMemory<byte>[] contents,
+        ImmutableArray<AppFileStamp> stamps
+    )
+    {
         ReadOnlyMemory<byte>? applicationMetadata = null;
         ReadOnlyMemory<byte>? xacmlPolicy = null;
         ReadOnlyMemory<byte>? processDefinition = null;
@@ -297,7 +394,7 @@ internal static class AppFilesLoader
             customCss.ToImmutable(),
             customJs.ToImmutable(),
             hasLegacyIndexPage,
-            scan.Stamps
+            stamps
         );
 
         ModelBuilder Model(string dataTypeId)
@@ -364,8 +461,8 @@ internal static class AppFilesLoader
     /// <summary>
     /// Skips a leading UTF-8 byte order mark without copying.
     /// </summary>
-    private static ReadOnlyMemory<byte> WithoutBom(byte[] bytes) =>
-        bytes.AsSpan().StartsWith(_utf8Bom) ? bytes.AsMemory(_utf8Bom.Length) : bytes;
+    private static ReadOnlyMemory<byte> WithoutBom(ReadOnlyMemory<byte> bytes) =>
+        bytes.Span.StartsWith(_utf8Bom) ? bytes[_utf8Bom.Length..] : bytes;
 
     /// <summary>
     /// Finds files by listing their folders and matching every path segment ordinally, instead of asking the file
@@ -377,24 +474,32 @@ internal static class AppFilesLoader
         private readonly List<ScannedFile> _files = [];
         private readonly Dictionary<string, Listing?> _listings = new(StringComparer.Ordinal);
 
-        public void AddFile(string relativePath, AppFileKind kind, string key = "", string page = "")
+        /// <summary>
+        /// Adds the files in a folder that <see cref="Classify"/> recognizes.
+        /// </summary>
+        public void AddFiles(string relativeDirectory)
         {
-            var (parent, name) = Split(relativePath);
-            if (GetListing(parent)?.Files.GetValueOrDefault(name) is { } info)
+            if (GetListing(relativeDirectory) is not { } listing)
             {
-                _files.Add(
-                    new ScannedFile(
-                        new AppFileStamp(relativePath, info.Length, info.LastWriteTimeUtc.Ticks),
-                        kind,
-                        key,
-                        page
-                    )
-                );
+                return;
+            }
+
+            foreach (var (name, info) in listing.Files)
+            {
+                string relativePath = $"{relativeDirectory}/{name}";
+                if (Classify(relativePath) is var (kind, key, page))
+                {
+                    _files.Add(
+                        new ScannedFile(
+                            new AppFileStamp(relativePath, info.Length, info.LastWriteTimeUtc.Ticks),
+                            kind,
+                            key,
+                            page
+                        )
+                    );
+                }
             }
         }
-
-        public IEnumerable<string> FileNames(string relativeDirectory) =>
-            GetListing(relativeDirectory) is { } listing ? listing.Files.Keys : [];
 
         public IEnumerable<string> DirectoryNames(string relativeDirectory) =>
             GetListing(relativeDirectory) is { } listing ? listing.Directories.Keys : [];

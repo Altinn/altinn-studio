@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Altinn.App.Core.Exceptions;
 
 namespace Altinn.App.Core.Internal.App;
@@ -26,4 +27,10 @@ public class ApplicationConfigException : ConfigurationException
     /// <param name="innerException">Inner exception</param>
     public ApplicationConfigException(string? message, Exception? innerException)
         : base(message, innerException) { }
+
+    /// <summary>
+    /// The errors in the app files that the message lists, sorted as in the message, when the exception is about
+    /// app files that cannot be loaded. Otherwise empty.
+    /// </summary>
+    internal ImmutableArray<AppFileDiagnostic> Problems { get; init; } = [];
 }

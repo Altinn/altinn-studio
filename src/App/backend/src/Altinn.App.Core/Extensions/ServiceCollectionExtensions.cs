@@ -135,10 +135,10 @@ public static class ServiceCollectionExtensions
     }
 
     /// <summary>
-    /// Registers the app's <see cref="Models.AppIdentifier"/> from the loaded <c>config/applicationmetadata.json</c>. It is
-    /// read from the file rather than through <see cref="IAppMetadata"/>, whose application metadata is enriched with
-    /// the ids of the app's <c>IExternalApiClient</c> implementations: constructing those to ask for their ids would
-    /// resolve the <see cref="Models.AppIdentifier"/> they may inject, which is this registration, without end.
+    /// Registers the app's <see cref="Models.AppIdentifier"/> from the loaded <c>config/applicationmetadata.json</c>. The
+    /// id does not depend on the runtime values, so it is read from the file. An <c>IExternalApiClient</c> may inject
+    /// the identifier, and the app constructs those clients when it starts to read their ids, so the identifier must
+    /// not wait for those values.
     /// </summary>
     internal static void AddApplicationIdentifier(IServiceCollection services)
     {

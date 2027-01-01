@@ -1,44 +1,28 @@
-using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Features.Options;
-using Altinn.App.Core.Internal.App;
-using Altinn.App.Core.Tests.Internal.App;
 
 namespace Altinn.App.Core.Tests.Features.Options;
 
-public sealed class AppOptionsFileHandlerTests : IDisposable
+public sealed class AppOptionsFileHandlerTests
 {
-    private readonly DirectoryInfo _appDir = Directory.CreateTempSubdirectory("AppOptionsFileHandler-");
-
-    public void Dispose() => _appDir.Delete(recursive: true);
-
-    private AppOptionsFileHandler CreateHandler()
-    {
-        TestAppFiles.WriteMinimalApplicationMetadata(_appDir.FullName);
-        var appFiles = TestAppFiles.Load(_appDir.FullName);
-        return new AppOptionsFileHandler(appFiles);
-    }
-
-    private void WriteOptions(string optionId, string content)
-    {
-        string path = Path.Join(_appDir.FullName, "options", $"{optionId}.json");
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        File.WriteAllText(path, content);
-    }
+    private static AppOptionsFileHandler CreateHandler(TestApp app) => new(app.Accessor());
 
     [Fact]
     public async Task Reads_the_option_list_from_the_app_files()
     {
-        WriteOptions(
-            "land",
-            """
-            [
-                // comments and trailing commas are accepted
-                { "value": "NO", "label": "Norge", "description": "Landet", "helpText": "Hjelp" },
-                { "value": "SE", "label": "Sverige" },
-            ]
-            """
+        var handler = CreateHandler(
+            TestApp.Files(
+                (
+                    "options/land.json",
+                    """
+                    [
+                        // comments and trailing commas are accepted
+                        { "value": "NO", "label": "Norge", "description": "Landet", "helpText": "Hjelp" },
+                        { "value": "SE", "label": "Sverige" },
+                    ]
+                    """
+                )
+            )
         );
-        var handler = CreateHandler();
 
         var options = await handler.ReadOptionsFromFile("land");
 
@@ -63,7 +47,7 @@ public sealed class AppOptionsFileHandlerTests : IDisposable
     [Fact]
     public async Task Returns_null_when_the_option_list_does_not_exist()
     {
-        var handler = CreateHandler();
+        var handler = CreateHandler(TestApp.Files());
 
         Assert.Null(await handler.ReadOptionsFromFile("missing"));
     }
@@ -71,8 +55,7 @@ public sealed class AppOptionsFileHandlerTests : IDisposable
     [Fact]
     public async Task Option_ids_are_looked_up_by_name_and_cannot_leave_the_options_folder()
     {
-        WriteOptions("land", "[]");
-        var handler = CreateHandler();
+        var handler = CreateHandler(TestApp.Files(("options/land.json", "[]")));
 
         Assert.Null(await handler.ReadOptionsFromFile("../options/land"));
         Assert.Null(await handler.ReadOptionsFromFile("../config/applicationmetadata"));

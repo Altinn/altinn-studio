@@ -6,23 +6,11 @@ using Moq;
 
 namespace Altinn.App.Core.Tests.Internal.App;
 
-public sealed class IndexPageGeneratorTests : IDisposable
+public sealed class IndexPageGeneratorTests
 {
-    private readonly DirectoryInfo _appDir = Directory.CreateTempSubdirectory("IndexPageGenerator-");
-
-    public void Dispose() => _appDir.Delete(recursive: true);
-
-    private void WriteFile(string relativePath, string content)
+    private static IndexPageGenerator CreateGenerator(TestApp app)
     {
-        string path = Path.Join(_appDir.FullName, relativePath);
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        File.WriteAllText(path, content);
-    }
-
-    private IndexPageGenerator CreateGenerator()
-    {
-        TestAppFiles.WriteMinimalApplicationMetadata(_appDir.FullName);
-        var appFiles = TestAppFiles.Load(_appDir.FullName);
+        var appFiles = app.Accessor();
         var frontendFeatures = new Mock<IFrontendFeatures>();
         frontendFeatures.Setup(f => f.GetDictionary()).Returns(new Dictionary<string, bool>());
         return new IndexPageGenerator(frontendFeatures.Object, appFiles);
@@ -31,19 +19,22 @@ public sealed class IndexPageGeneratorTests : IDisposable
     [Fact]
     public async Task Custom_assets_and_frontend_assets_are_linked_from_the_app_files()
     {
-        WriteFile(
-            "config/assets.json",
-            """
-            {
-                "stylesheets": [{ "url": "https://cdn.example.com/theme.css" }],
-                "scripts": [{ "url": "https://cdn.example.com/lib.js", "defer": true }]
-            }
-            """
+        var generator = CreateGenerator(
+            TestApp.Files(
+                (
+                    "config/assets.json",
+                    """
+                    {
+                        "stylesheets": [{ "url": "https://cdn.example.com/theme.css" }],
+                        "scripts": [{ "url": "https://cdn.example.com/lib.js", "defer": true }]
+                    }
+                    """
+                ),
+                ("wwwroot/custom-css/b.css", "body {}"),
+                ("wwwroot/custom-css/a.css", "html {}"),
+                ("wwwroot/custom-js/x.js", "console.log(1)")
+            )
         );
-        WriteFile("wwwroot/custom-css/b.css", "body {}");
-        WriteFile("wwwroot/custom-css/a.css", "html {}");
-        WriteFile("wwwroot/custom-js/x.js", "console.log(1)");
-        var generator = CreateGenerator();
 
         var globalState = new BootstrapGlobalResponse
         {
@@ -73,7 +64,7 @@ public sealed class IndexPageGeneratorTests : IDisposable
         string? expectedJson
     )
     {
-        var generator = CreateGenerator();
+        var generator = CreateGenerator(TestApp.Files());
         var globalState = new BootstrapGlobalResponse
         {
             ApplicationMetadata = new ApplicationMetadata("ttd/app"),
@@ -100,8 +91,7 @@ public sealed class IndexPageGeneratorTests : IDisposable
     [Fact]
     public void Legacy_index_page_is_detected()
     {
-        WriteFile("views/Home/Index.cshtml", "@page");
-        var generator = CreateGenerator();
+        var generator = CreateGenerator(TestApp.Files(("views/Home/Index.cshtml", "@page")));
 
         Assert.True(generator.HasLegacyIndexCshtml);
     }

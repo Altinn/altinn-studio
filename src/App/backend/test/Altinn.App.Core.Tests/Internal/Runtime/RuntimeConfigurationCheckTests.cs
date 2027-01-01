@@ -1,5 +1,3 @@
-using System.Collections.Immutable;
-using System.Text;
 using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Constants;
 using Altinn.App.Core.EFormidling.Implementation;
@@ -379,34 +377,12 @@ public sealed class RuntimeConfigurationCheckTests : IDisposable
         var hostEnvironment = new Mock<IHostEnvironment>();
         hostEnvironment.Setup(host => host.EnvironmentName).Returns(Environments.Development);
 
-        UiFiles ui = layout is null
-            ? UiFiles.Empty
-            : new UiFiles(
-                folders: ImmutableSortedDictionary.CreateRange(
-                    StringComparer.Ordinal,
-                    [
-                        KeyValuePair.Create(
-                            "form",
-                            new UiFolderFiles(
-                                layouts: ImmutableSortedDictionary.CreateRange(
-                                    StringComparer.Ordinal,
-                                    [
-                                        KeyValuePair.Create(
-                                            "page",
-                                            new ReadOnlyMemory<byte>(Encoding.UTF8.GetBytes(layout))
-                                        ),
-                                    ]
-                                )
-                            )
-                        ),
-                    ]
-                )
-            );
+        var app = layout is null ? TestApp.Files() : TestApp.Files(("ui/form/layouts/page.json", layout));
 
         var check = new RuntimeConfigurationCheck(
             configuration,
             services.BuildServiceProvider(),
-            new AppFilesAccessor(new AppFiles(ui: ui)),
+            app.Accessor(),
             Options.Create(appSettings ?? new AppSettings()),
             hostEnvironment.Object,
             NullLogger<RuntimeConfigurationCheck>.Instance
