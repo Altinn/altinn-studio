@@ -4,8 +4,10 @@ use typst::{
     foundations::Smart::Custom,
     layout::{Abs, Em, Length},
     text::FontWeight,
-    visualize::{self, Paint, Stroke},
+    visualize::{self, DashLength, Paint, Stroke},
 };
+
+use crate::document::NoticeKind;
 
 pub const TEXT: Color = Color(0x292c30);
 pub const SUBTLE_TEXT: Color = Color(0x5b5d60);
@@ -24,6 +26,7 @@ pub const FOOTER_GAP: f64 = PAGE_MARGIN / 2.0;
 pub const FOOTER_EDGE: f64 = 8.0;
 pub const TEXT_SIZE: f64 = 8.2;
 pub const SMALL_SIZE: f64 = 7.4;
+pub const RADIUS: f64 = 2.0;
 /// About 70 characters, since longer lines are hard to read. In parts of the size of the text.
 pub const LINE_LENGTH: f64 = 44.0;
 /// The space between the capitals of one line and the line above, in parts of the size of the text. With the height of the
@@ -37,6 +40,7 @@ pub const TRACKING: f64 = 0.006;
 pub const LIST_INDENT: f64 = 20.0;
 
 pub const GAP_TIGHT: f64 = 6.0;
+pub const GAP_WITHIN: f64 = 9.7;
 pub const GAP_BETWEEN: f64 = 17.0;
 
 const HEADING_SIZES: [f64; 6] = [13.0, 11.1, 9.3, 8.3, 8.3, 8.3];
@@ -45,7 +49,9 @@ pub fn heading_size(level: usize) -> f64 {
     HEADING_SIZES[level.clamp(1, HEADING_SIZES.len()) - 1]
 }
 
+pub const REGULAR: FontWeight = FontWeight::REGULAR;
 pub const MEDIUM: FontWeight = FontWeight::MEDIUM;
+pub const SEMIBOLD: FontWeight = FontWeight::SEMIBOLD;
 pub const BOLD: FontWeight = FontWeight::BOLD;
 
 /// A color as red, green and blue.
@@ -57,6 +63,10 @@ impl Color {
         Paint::Solid(self.color())
     }
 
+    pub fn hex(self) -> String {
+        format!("#{:06x}", self.0)
+    }
+
     fn color(self) -> visualize::Color {
         let [_, red, green, blue] = self.0.to_be_bytes();
 
@@ -64,22 +74,43 @@ impl Color {
     }
 }
 
-/// A line of some width.
+/// A line of some width, which can be dashed.
 #[derive(Clone, Copy)]
 pub struct Line {
     pub width: f64,
     pub color: Color,
+    pub dash: Dash,
+}
+
+#[derive(Clone, Copy)]
+pub enum Dash {
+    None,
+    Dashed,
 }
 
 impl Line {
     pub const fn solid(width: f64, color: Color) -> Self {
-        Self { width, color }
+        let dash = Dash::None;
+
+        Self { width, color, dash }
+    }
+
+    pub const fn dashed(color: Color) -> Self {
+        let (width, dash) = (0.75, Dash::Dashed);
+
+        Self { width, color, dash }
     }
 
     pub fn stroke(self) -> Stroke {
+        let dash = match self.dash {
+            Dash::None => None,
+            Dash::Dashed => Some(vec![DashLength::Length(points(2.2)), DashLength::Length(points(1.6))]),
+        };
+
         Stroke {
             paint: Custom(self.color.paint()),
             thickness: Custom(points(self.width)),
+            dash: Custom(dash.map(Into::into)),
             ..Stroke::default()
         }
     }
@@ -91,4 +122,92 @@ pub fn points(value: f64) -> Length {
 
 pub fn parts_of_the_size(value: f64) -> Length {
     Em::new(value).into()
+}
+
+pub struct Severity {
+    pub fill: Color,
+    pub line: Color,
+    pub text: Color,
+    pub icon: &'static str,
+    pub filled_icon: &'static str,
+    pub icon_color: Color,
+    pub filled_icon_color: Color,
+}
+
+pub fn severity(name: &str) -> Severity {
+    match name {
+        "success" => Severity {
+            fill: Color(0xdaeddd),
+            line: Color(0x108c22),
+            text: Color(0x023409),
+            icon: include_str!("../icons/CheckmarkCircle.svg"),
+            filled_icon: include_str!("../icons/CheckmarkCircleFill.svg"),
+            icon_color: Color(0x068718),
+            filled_icon_color: Color(0x056d13),
+        },
+        "warning" => Severity {
+            fill: Color(0xfae6c6),
+            line: Color(0xa56d13),
+            text: Color(0x3c2807),
+            icon: include_str!("../icons/ExclamationmarkTriangle.svg"),
+            filled_icon: include_str!("../icons/ExclamationmarkTriangleFill.svg"),
+            icon_color: Color(0xa56d13),
+            filled_icon_color: Color(0x80540f),
+        },
+        // An Alert and a Panel have different names for it
+        "danger" | "error" => Severity {
+            fill: Color(0xf8e4e4),
+            line: Color(0xce4d4d),
+            text: Color(0x590d0d),
+            icon: include_str!("../icons/XMarkOctagon.svg"),
+            filled_icon: include_str!("../icons/XMarkOctagonFill.svg"),
+            icon_color: Color(0xc01b1b),
+            filled_icon_color: Color(0xb81a1a),
+        },
+        _ => Severity {
+            fill: Color(0xdcebf6),
+            line: Color(0x1f7dc5),
+            text: Color(0x042d4d),
+            icon: include_str!("../icons/InformationSquare.svg"),
+            filled_icon: include_str!("../icons/InformationSquareFill.svg"),
+            icon_color: Color(0x0860a3),
+            filled_icon_color: Color(0x0860a3),
+        },
+    }
+}
+
+pub const FILE_ICON: &str = include_str!("../icons/File.svg");
+
+pub fn file_icon(name: &str) -> &'static str {
+    let extension = name.rsplit('.').next().unwrap_or_default().to_lowercase();
+
+    match extension.as_str() {
+        "pdf" => include_str!("../icons/FilePdf.svg"),
+        "doc" | "docx" => include_str!("../icons/FileWord.svg"),
+        "xls" | "xlsx" => include_str!("../icons/FileExcel.svg"),
+        "csv" => include_str!("../icons/FileCsv.svg"),
+        _ => FILE_ICON,
+    }
+}
+
+pub struct NoticeLook {
+    pub title_size: f64,
+    pub icon_size: f64,
+    pub is_alert: bool,
+}
+
+/// A Panel in a group has a smaller icon.
+pub fn notice(kind: NoticeKind, is_in_group: bool) -> NoticeLook {
+    match kind {
+        NoticeKind::Alert => NoticeLook {
+            title_size: heading_size(3),
+            icon_size: 11.0,
+            is_alert: true,
+        },
+        NoticeKind::Panel => NoticeLook {
+            title_size: heading_size(2),
+            icon_size: if is_in_group { 14.7 } else { 22.0 },
+            is_alert: false,
+        },
+    }
 }

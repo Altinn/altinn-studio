@@ -5,13 +5,13 @@ use typst::foundations::{Content, NativeElement};
 use crate::{
     context::Context,
     document::{Answer, Field},
-    elements::{Styled, block},
+    elements::{Styled, block, whole},
     look::{MEDIUM, SUBTLE_TEXT},
     words::lines,
 };
 
 pub fn field(field: &Field, at: Context) -> Content {
-    block(answer_text(&field.answer, at)).pack()
+    whole(block(answer_text(&field.answer, at))).pack()
 }
 
 fn answer_text(answer: &Answer, at: Context) -> Content {

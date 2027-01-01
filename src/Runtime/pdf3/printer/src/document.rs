@@ -44,11 +44,60 @@ pub struct Block {
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
 #[cfg_attr(test, serde(deny_unknown_fields))]
 pub enum BlockKind {
-    Heading { level: usize, content: String },
-    Text { content: String },
-    Html { content: String },
-    Link { content: String, address: String },
+    Heading {
+        level: usize,
+        content: String,
+    },
+    Text {
+        content: String,
+    },
+    Html {
+        content: String,
+    },
+    Link {
+        content: String,
+        address: String,
+    },
+    // With braces, since serde lets a variant without them have any field
+    Divider {},
+    Notice(Notice),
     Field(Field),
+    Attachment {
+        name: String,
+        #[serde(default)]
+        is_link: bool,
+    },
+    Signature {
+        signer: String,
+        time: String,
+    },
+    Facts {
+        items: Vec<Fact>,
+        #[serde(default)]
+        has_strong_values: bool,
+    },
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, serde(deny_unknown_fields))]
+pub struct Notice {
+    #[serde(default)]
+    pub kind: NoticeKind,
+    pub severity: String,
+    pub title: Option<String>,
+    pub content: Option<String>,
+    #[serde(default)]
+    pub has_no_icon: bool,
+    pub icon_alt: Option<String>,
+}
+
+#[derive(Clone, Copy, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum NoticeKind {
+    #[default]
+    Panel,
+    Alert,
 }
 
 #[derive(Deserialize)]
@@ -63,4 +112,11 @@ pub struct Field {
 pub enum Answer {
     Value { content: String },
     None { content: String },
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, serde(deny_unknown_fields))]
+pub struct Fact {
+    pub name: String,
+    pub value: String,
 }

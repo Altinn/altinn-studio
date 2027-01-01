@@ -5,7 +5,9 @@ the next one. [pdf3](../README.md) starts it and has all that a service needs.
 
 - What a PDF says is up to the app's backend, in `Altinn.App.Core/Internal/Pdf/Content`. It says what things are and what
   they are in, and nothing about how they look.
-- How that looks is decided here. The sizes, colors and distances are in [`look.rs`](src/look.rs).
+- How that looks is decided here, from the [`Context`](src/context.rs) of each place: which summary or table it is in, how
+  wide a line is and how large the text. The sizes, colors and distances are in [`look.rs`](src/look.rs), and the icons
+  are from [Aksel](https://aksel.nav.no/ikoner) (MIT license).
 - The content is made of Typst's elements in Rust. To run a template in Typst's own language takes a third of the time that
   a PDF takes.
 

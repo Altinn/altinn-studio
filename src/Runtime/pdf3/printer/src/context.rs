@@ -17,6 +17,8 @@ pub struct Shared<'a> {
 pub struct Context<'a> {
     pub shared: &'a Shared<'a>,
     pub outline: &'a Outline,
+    /// Whether the place is in a group of the form's.
+    pub is_in_group: bool,
     /// How wide a line is, in points. Where Typst divides the line by what is in it, this is the least that it can be.
     pub line_width: f64,
     /// The size of the text, in points.
@@ -30,6 +32,7 @@ impl<'a> Context<'a> {
         Self {
             shared,
             outline,
+            is_in_group: false,
             line_width: LINE_WIDTH,
             text_size: TEXT_SIZE,
             is_in_heading: false,
@@ -60,16 +63,31 @@ impl<'a> Context<'a> {
     pub fn printable(self, text: &str) -> String {
         self.shared.fonts.characters.printable_text(text)
     }
+
+    /// The alternative text of an image, when it has one that can be printed.
+    pub fn alt(self, alt: Option<&str>) -> Option<String> {
+        alt.map(|alt| self.printable(alt)).filter(|alt| !alt.is_empty())
+    }
 }
 
 /// The levels of the headings that have been so far. PDF/UA allows no level to be skipped, so the level of a heading in the
 /// PDF comes from the headings that it is under, and the one that the app chose only says which those are.
 #[derive(Default)]
 pub struct Outline {
+    /// How many headings all of these are below, whatever their levels.
+    outside: usize,
     levels: RefCell<Vec<usize>>,
 }
 
 impl Outline {
+    /// For a part that has headings of its own, all of them below those that the part is under.
+    pub fn of_part(&self) -> Self {
+        Self {
+            outside: self.outside + self.levels.borrow().len(),
+            levels: RefCell::default(),
+        }
+    }
+
     /// The level in the PDF of the next heading.
     pub fn add(&self, level: usize) -> NonZeroUsize {
         /// PDF has no headings below this level.
@@ -77,7 +95,7 @@ impl Outline {
 
         let mut levels = self.levels.borrow_mut();
         levels.retain(|&above| above < level);
-        let number = levels.len();
+        let number = self.outside + levels.len();
         levels.push(level);
 
         NonZeroUsize::MIN.saturating_add(number.min(LOWEST - 1))

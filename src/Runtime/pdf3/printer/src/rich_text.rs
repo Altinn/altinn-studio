@@ -61,6 +61,10 @@ impl RichText {
         ElementRef::wrap(only)
     }
 
+    pub fn is_paragraph(&self) -> bool {
+        self.only_element().is_some_and(is_paragraph)
+    }
+
     /// The level of a text that is nothing but a heading, such as "### Vedlegg".
     pub fn heading_level(&self) -> Option<usize> {
         self.only_element().and_then(heading_level)
