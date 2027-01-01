@@ -391,6 +391,12 @@ public class ValidationServiceOldTests
     }
 
     [Fact]
+    public void ModelKeyToField_PropertyWithoutAttr_ReturnsCamelCaseName()
+    {
+        ModelStateHelpers.ModelKeyToField("NoAttribute[2]", typeof(TestModel)).Should().Be("noAttribute[2]");
+    }
+
+    [Fact]
     public void ModelKeyToField_SubModel_ReturnsMappedString()
     {
         ModelStateHelpers.ModelKeyToField("SubTestModel.DecimalNumber", typeof(TestModel)).Should().Be("sub.decimal");
@@ -509,6 +515,8 @@ public class ValidationServiceOldTests
 
         [JsonPropertyName("subList")]
         public List<SubTestModel> SubTestModelList { get; set; } = default!;
+
+        public List<string> NoAttribute { get; set; } = default!;
     }
 
     public class SubTestModel

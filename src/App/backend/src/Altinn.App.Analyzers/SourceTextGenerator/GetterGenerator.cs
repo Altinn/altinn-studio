@@ -106,7 +106,11 @@ internal static class GetterGenerator
 
             """
         );
-        foreach (var child in modelPathNode.Properties)
+        foreach (
+            var child in modelPathNode
+                .Properties.Where(child => !child.IsLeftOutOfWrittenJson)
+                .Concat(modelPathNode.CalculatedValues)
+        )
         {
             builder.Append(
                 child switch
@@ -123,10 +127,11 @@ internal static class GetterGenerator
 
         // Return null for unknown paths
         // Could be an exception when we have proper validation
+        // Without the cast, C# finds one type for all values in a class that only has numbers, and turns them into doubles
         builder.Append(
             """
                         // _ => throw new global::Altinn.App.Core.Helpers.DataModel.DataModelException($"{path} is not a valid path."),
-                        _ => null,
+                        _ => (object?)null,
                     };
                 }
 

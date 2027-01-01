@@ -135,11 +135,13 @@ public class InstanceDataAccessorFake : IInstanceDataAccessor, IEnumerable<KeyVa
         _translationService?.TranslateTextKey(key, this, context, customTextParameters)
         ?? Task.FromResult<string?>(null);
 
+    private LayoutEvaluatorState? _layoutEvaluatorState;
+
     public LayoutEvaluatorState GetLayoutEvaluatorState()
     {
         ArgumentNullException.ThrowIfNull(_translationService);
         ArgumentNullException.ThrowIfNull(_frontEndSettings);
-        return new LayoutEvaluatorState(
+        _layoutEvaluatorState ??= new LayoutEvaluatorState(
             this,
             _layout,
             _translationService,
@@ -148,7 +150,12 @@ public class InstanceDataAccessorFake : IInstanceDataAccessor, IEnumerable<KeyVa
             Language,
             TimeZoneInfo.Utc
         );
+        _layoutEvaluatorState.Presentation = Presentation;
+        return _layoutEvaluatorState;
     }
+
+    /// <summary>What expressions can look up when the app is shown to someone, or null when it is not.</summary>
+    internal IPresentationDataSources? Presentation { get; set; }
 
     public Task<ReadOnlyMemory<byte>> GetBinaryData(DataElementIdentifier dataElementIdentifier)
     {

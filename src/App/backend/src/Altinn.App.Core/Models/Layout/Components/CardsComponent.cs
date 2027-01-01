@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Models.Layout.Components.Base;
 
 namespace Altinn.App.Core.Models.Layout.Components;
@@ -24,7 +25,7 @@ public sealed class CardsComponent : ReferenceComponent
         }
 
         var cards =
-            cardsElement.Deserialize<List<CardsConfig>>()
+            cardsElement.Deserialize<List<CardsConfig>>(AppFileJson.SerializerOptions)
             ?? throw new JsonException("Failed to deserialize cards in CardsComponent.");
 
         return new CardsComponent()

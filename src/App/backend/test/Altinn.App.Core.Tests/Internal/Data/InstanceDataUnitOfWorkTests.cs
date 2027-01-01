@@ -657,7 +657,7 @@ public sealed class InstanceDataUnitOfWorkTests
             {
                 Id = derivedFieldId,
                 DataTypeId = formDataElement.DataType,
-                Path = nameof(PaymentForm.Status),
+                Path = "status",
             },
         ];
         setup.Services.Storage.GetInstanceAndData(setup.InstanceOwnerPartyId, setup.InstanceGuid).instance.DataValues =
@@ -730,7 +730,7 @@ public sealed class InstanceDataUnitOfWorkTests
             {
                 Id = derivedFieldId,
                 DataTypeId = formDataElement.DataType,
-                Path = nameof(PaymentForm.Status),
+                Path = "status",
             },
         ];
         setup.Services.AppMetadata.PresentationFields =
@@ -739,7 +739,7 @@ public sealed class InstanceDataUnitOfWorkTests
             {
                 Id = presentationFieldId,
                 DataTypeId = formDataElement.DataType,
-                Path = nameof(PaymentForm.Status),
+                Path = "status",
             },
         ];
         setup.DataMutator.RemoveDataElement(formDataElement);
@@ -878,7 +878,7 @@ public sealed class InstanceDataUnitOfWorkTests
             {
                 Id = "paymentStatus",
                 DataTypeId = formDataType.Id,
-                Path = nameof(PaymentForm.Status),
+                Path = "status",
             },
         ];
         setup.Services.AppMetadata.PresentationFields =
@@ -887,7 +887,7 @@ public sealed class InstanceDataUnitOfWorkTests
             {
                 Id = "customerName",
                 DataTypeId = formDataType.Id,
-                Path = nameof(PaymentForm.CustomerName),
+                Path = "customerName",
             },
         ];
 
@@ -1219,7 +1219,7 @@ public sealed class InstanceDataUnitOfWorkTests
             {
                 Id = "paymentStatus",
                 DataTypeId = formDataType.Id,
-                Path = nameof(PaymentForm.Status),
+                Path = "status",
             },
         ];
         setup.Services.AppMetadata.PresentationFields =
@@ -1228,7 +1228,7 @@ public sealed class InstanceDataUnitOfWorkTests
             {
                 Id = "customerName",
                 DataTypeId = formDataType.Id,
-                Path = nameof(PaymentForm.CustomerName),
+                Path = "customerName",
             },
         ];
 
@@ -2325,7 +2325,7 @@ public sealed class InstanceDataUnitOfWorkTests
             {
                 Id = "paymentStatus",
                 DataTypeId = formDataType.Id,
-                Path = nameof(PaymentForm.Status),
+                Path = "status",
             },
         ];
         setup.Services.AppMetadata.PresentationFields =
@@ -2334,7 +2334,7 @@ public sealed class InstanceDataUnitOfWorkTests
             {
                 Id = "customerName",
                 DataTypeId = formDataType.Id,
-                Path = nameof(PaymentForm.CustomerName),
+                Path = "customerName",
             },
         ];
 
@@ -2420,7 +2420,7 @@ public sealed class InstanceDataUnitOfWorkTests
             {
                 Id = "paymentStatus",
                 DataTypeId = formDataElement.DataType,
-                Path = nameof(PaymentForm.Status),
+                Path = "status",
             },
         ];
         setup.Services.AppMetadata.PresentationFields =
@@ -2429,7 +2429,7 @@ public sealed class InstanceDataUnitOfWorkTests
             {
                 Id = "customerName",
                 DataTypeId = formDataElement.DataType,
-                Path = nameof(PaymentForm.CustomerName),
+                Path = "customerName",
             },
         ];
         setup.DataMutator.Instance.DataValues = [];

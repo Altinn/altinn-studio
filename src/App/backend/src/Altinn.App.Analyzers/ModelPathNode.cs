@@ -23,9 +23,13 @@ public record ModelPathNode
         bool isNullableList = false,
         bool isIndexableList = true,
         bool isNonNullableValueType = false,
-        bool hasInitialValue = false
+        bool hasInitialValue = false,
+        ModelPathNode[]? calculatedValues = null,
+        bool isLeftOutOfWrittenJson = false
     )
     {
+        CalculatedValues = calculatedValues ?? [];
+        IsLeftOutOfWrittenJson = isLeftOutOfWrittenJson;
         IsNonNullableValueType = isNonNullableValueType;
         HasInitialValue = hasInitialValue;
         CSharpName = cSharpName;
@@ -116,6 +120,17 @@ public record ModelPathNode
     /// </summary>
     [DebuggerBrowsable(DebuggerBrowsableState.RootHidden)]
     public EquatableArray<ModelPathNode> Properties { get; init; }
+
+    /// <summary>
+    /// What the app's class calculates, such as "IsAdult => Age >= 18". It is in the JSON that the API writes, so it can
+    /// be read, but never written.
+    /// </summary>
+    public EquatableArray<ModelPathNode> CalculatedValues { get; }
+
+    /// <summary>
+    /// The API reads the property but does not write it, so a form does not know its value.
+    /// </summary>
+    public bool IsLeftOutOfWrittenJson { get; }
 
     private string _debugDisplayString =>
         $"{JsonName}{(ListType is null ? "" : "[]")} with {Properties.Count} children";

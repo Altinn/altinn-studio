@@ -29,6 +29,22 @@ public class JsonIgnoreAttributeTests
         Assert.Equal(ignored, SourceReaderUtils.HasJsonIgnoreAttribute(property));
     }
 
+    [Theory]
+    [InlineData("[JsonIgnore]", true)]
+    [InlineData("[JsonIgnore(Condition = JsonIgnoreCondition.WhenWriting)]", true)]
+    [InlineData("[JsonIgnore(Condition = JsonIgnoreCondition.WhenReading)]", false)]
+    [InlineData("[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]", false)]
+    [InlineData("", false)]
+    public void IsLeftOutOfWrittenJson_ForConditionsWithoutAnyValueInTheJson(string attribute, bool isLeftOut)
+    {
+        var property = GetPropertySymbol(
+            $"using System.Text.Json.Serialization; public class TestClass {{ {attribute} public string P {{ get; set; }} }}",
+            "P"
+        );
+
+        Assert.Equal(isLeftOut, SourceReaderUtils.IsLeftOutOfWrittenJson(property));
+    }
+
     private static IPropertySymbol GetPropertySymbol(string source, string propertyName)
     {
         var syntaxTree = CSharpSyntaxTree.ParseText(source);

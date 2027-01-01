@@ -10,11 +10,36 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ## [Unreleased]
 
+### Added
+
+- Preview: the app's backend can make PDFs without a browser, in a small part of the time. Set `PdfGeneratorSettings__Renderer` to `Typst` to try it. Components of type `Custom` are left out of these PDFs, and a warning in the log names them. ([#22814](https://github.com/Altinn/altinn-studio/pull/22814))
+- If your app registers its own `IAppResources` and makes PDFs without a browser, `GetLayoutsInFolder` must return the same layouts every time. They are read once. ([#22814](https://github.com/Altinn/altinn-studio/pull/22814))
+
+### Changed
+
+- Validating a form with many missing required fields is faster and uses less memory. ([#22752](https://github.com/Altinn/altinn-studio/pull/22752))
+- Breaking: If your app registers its own `IAppResources`, `GetTexts` must return the same texts every time. The app libraries read each language once for texts such as validation messages and signing notifications, so texts that change while the app runs no longer reach them. ([#22752](https://github.com/Altinn/altinn-studio/pull/22752))
+
 ### Fixed
 
 - When the app saves data as XML, it keeps what reading the XML back gives. A property left out of the XML, because it is empty, equals its `[DefaultValue]`, or `ShouldSerialize{Name}()` or `{Name}Specified` says so, keeps its initial value. Empty rows in `[XmlElement]` lists and arrays are removed, and a `DataType = "date"` value loses its time. ([#22722](https://github.com/Altinn/altinn-studio/issues/22722))
 - Saving a list or array of texts that contains characters XML cannot hold no longer fails. The characters are replaced with �, as they already were in single texts. ([#22722](https://github.com/Altinn/altinn-studio/issues/22722))
 - After going from one instance to another without reloading the page, the app shows the owner and the latest changes of the instance that is open, not of the first one. Only what the page showed was wrong, not what was saved. ([#22766](https://github.com/Altinn/altinn-studio/pull/22766))
+- Apps with data model classes whose names end the same, such as `RR0007H_M` and `RR0007U_M`, or with several data types that use the same class, no longer build with the warning CS8785, and they read form data faster. ([#22764](https://github.com/Altinn/altinn-studio/pull/22764))
+- Data model fields without `[JsonPropertyName]` now work in conditions, texts and validation in the backend, and validation messages for them show up at the field. Use the name that the form uses: the C# name in camel case, such as `firstName`. ([#22770](https://github.com/Altinn/altinn-studio/pull/22770))
+- Answers that the form shows are no longer deleted at the end of a task when a condition looks up `list.0.field` or `list.length` with `dataModel`. The backend reads these paths as the form does, also in text variables. ([#22771](https://github.com/Altinn/altinn-studio/pull/22771))
+- An index on something that is not a list, such as `person[0].name`, finds nothing in the backend either. A field with such a condition can now count as hidden, as it does in the form. ([#22771](https://github.com/Altinn/altinn-studio/pull/22771))
+- Conditions, texts and validation in the backend can read texts, numbers, dates, yes/no values and enums that the data model calculates, such as `public bool IsAdult => Age >= 18`. The form already showed them, while the backend treated them as empty. ([#22772](https://github.com/Altinn/altinn-studio/pull/22772))
+- Large whole numbers keep their exact value in conditions, texts and validation in the backend, also in a data model class that only has numbers of different types. ([#22773](https://github.com/Altinn/altinn-studio/pull/22773))
+- An app no longer stops with a stack overflow when a `hidden` or `hiddenRow` condition asks for a component that depends on the same condition, or when texts have each other as variables. ([#22774](https://github.com/Altinn/altinn-studio/pull/22774))
+- Notifications and PDFs have the name of the app also when its name is blank in the chosen language: the next of its names that is not blank, or its ID. ([#22775](https://github.com/Altinn/altinn-studio/pull/22775))
+- What users have answered no longer ends up in the app's log when an expression cannot be evaluated. The message says what types the values have. If you need the values, read `ExpressionEvaluatorTypeErrorException.Details`. ([#22777](https://github.com/Altinn/altinn-studio/pull/22777))
+- An app with a small mistake in a layout works in the backend too, as it already did in the form: an extra comma inside a component, an ID used twice, a child that does not exist or is in two groups, a page in the order that has no file, or choices without a list. ([#22810](https://github.com/Altinn/altinn-studio/pull/22810))
+- An `Accordion` in a hidden `AccordionGroup` counts as hidden when the backend validates and removes hidden data, as it does in the form. ([#22810](https://github.com/Altinn/altinn-studio/pull/22810))
+- When an app has the same text ID twice, texts from the backend, such as validation messages, use the last one, as the form does. Before, they used the first. ([#22811](https://github.com/Altinn/altinn-studio/pull/22811))
+- Code that asks `IAppOptionsService` for options can use a code list from the Altinn library by its reference, such as `lib**digdir**municipalities**latest`. Before, only the form could. ([#22811](https://github.com/Altinn/altinn-studio/pull/22811))
+- `isSameDay` in the backend compares two moments by the days they have in the user's time zone, as the form does and as `formatDate` already shows them. ([#22814](https://github.com/Altinn/altinn-studio/pull/22814))
+- The expression functions `linkToPage` and `linkToComponent` also work in the backend. ([#22814](https://github.com/Altinn/altinn-studio/pull/22814))
 
 ## [9.0.0-preview.20] - 2026-12-22
 

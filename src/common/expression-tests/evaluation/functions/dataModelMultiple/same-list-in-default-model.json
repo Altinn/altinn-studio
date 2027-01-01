@@ -1,0 +1,76 @@
+{
+  "name": "A row in a non-default data model says nothing about a list with the same name in the default model",
+  "context": {
+    "component": "name",
+    "rowIndices": [1],
+    "currentLayout": "Page1"
+  },
+  "layouts": {
+    "Page1": {
+      "$schema": "https://altinncdn.no/schemas/json/layout/layout.schema.v1.json",
+      "data": {
+        "layout": [
+          {
+            "id": "rows",
+            "type": "RepeatingGroup",
+            "dataModelBindings": {
+              "group": { "dataType": "other", "field": "rows" }
+            },
+            "children": ["name"]
+          },
+          {
+            "id": "name",
+            "type": "Input",
+            "dataModelBindings": {
+              "simpleBinding": { "dataType": "other", "field": "rows.name" }
+            }
+          }
+        ]
+      }
+    }
+  },
+  "dataModels": [
+    {
+      "dataElement": {
+        "id": "00dd7417-5b4e-402a-bb73-007537071f1d",
+        "dataType": "default"
+      },
+      "data": {
+        "rows": [
+          { "altinnRowId": "a0", "name": "first" },
+          { "altinnRowId": "a1", "name": "second" }
+        ]
+      }
+    },
+    {
+      "dataElement": {
+        "id": "10dd7417-5b4e-402a-bb73-007537071f13",
+        "dataType": "other"
+      },
+      "data": {
+        "rows": [
+          { "altinnRowId": "b0", "name": "x" },
+          { "altinnRowId": "b1", "name": "y" },
+          { "altinnRowId": "b2", "name": "z" }
+        ]
+      }
+    }
+  ],
+  "testCases": [
+    {
+      "name": "Length of the list in the default model",
+      "expression": ["dataModel", "rows.length"],
+      "expects": 2
+    },
+    {
+      "name": "First row of the list in the default model",
+      "expression": ["dataModel", "rows.0.name"],
+      "expects": "first"
+    },
+    {
+      "name": "The list the row is in",
+      "expression": ["dataModel", "rows.length", "other"],
+      "expects": null
+    }
+  ]
+}

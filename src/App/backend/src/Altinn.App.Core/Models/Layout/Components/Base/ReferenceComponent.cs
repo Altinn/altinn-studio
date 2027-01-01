@@ -27,27 +27,11 @@ public abstract class ReferenceComponent : BaseLayoutComponent
         var components = new Dictionary<string, BaseLayoutComponent>();
         foreach (var componentId in ChildReferences)
         {
+            // As users see the form, a component is where it is mentioned first, and one that does not exist is nowhere
             if (unclaimedComponents.Remove(componentId, out var component))
             {
                 claimedComponents[componentId] = Id;
-            }
-            else
-            {
-                // Invalid reference. Throw the appropriate exception.
-                if (claimedComponents.TryGetValue(componentId, out var claimedComponent))
-                {
-                    throw new ArgumentException(
-                        $"""Attempted to claim child with id "{componentId}" to component "{Id}", but it has already been claimed by "{claimedComponent}"."""
-                    );
-                }
-                throw new ArgumentException(
-                    $"""Attempted to claim child with id "{componentId}" to component "{Id}", but the componentId does not exist"""
-                );
-            }
-
-            if (!components.TryAdd(component.Id, component))
-            {
-                throw new ArgumentException($"Component with id {component.Id} is claimed twice by {Id}.");
+                components.Add(componentId, component);
             }
         }
 
@@ -55,12 +39,10 @@ public abstract class ReferenceComponent : BaseLayoutComponent
     }
 
     /// <summary>
-    /// Gets the collection of child components that have been claimed as children by this component.
-    ///
-    /// Will be populated after the <see cref="ClaimChildren"/> method is called.
+    /// Gets the contexts of the children with the given ids, for those that this component has claimed.
     /// </summary>
-    private protected async Task<ComponentContext> GetClaimedChildComponentContext(
-        string componentId,
+    private protected async Task<List<ComponentContext>> GetClaimedChildContexts(
+        IEnumerable<string> componentIds,
         IInstanceDataAccessor dataAccessor,
         DataElementIdentifier defaultDataElementIdentifier,
         int[]? rowIndexes,
@@ -74,12 +56,18 @@ public abstract class ReferenceComponent : BaseLayoutComponent
             );
         }
 
-        if (!_claimedChildrenLookup.TryGetValue(componentId, out var component))
+        List<ComponentContext> contexts = [];
+        foreach (var componentId in componentIds)
         {
-            throw new ArgumentException($"Child component with ID '{componentId}' is not claimed.");
+            if (_claimedChildrenLookup.TryGetValue(componentId, out var component))
+            {
+                contexts.Add(
+                    await component.GetContext(dataAccessor, defaultDataElementIdentifier, rowIndexes, layoutsLookup)
+                );
+            }
         }
 
-        return await component.GetContext(dataAccessor, defaultDataElementIdentifier, rowIndexes, layoutsLookup);
+        return contexts;
     }
 
     /// <inheritdoc />
@@ -97,20 +85,13 @@ public abstract class ReferenceComponent : BaseLayoutComponent
             );
         }
 
-        List<ComponentContext> childContexts = [];
-        foreach (var childId in ChildReferences)
-        {
-            childContexts.Add(
-                await GetClaimedChildComponentContext(
-                    childId,
-                    dataAccessor,
-                    defaultDataElementIdentifier,
-                    rowIndexes,
-                    layoutsLookup
-                )
-            );
-        }
-
+        var childContexts = await GetClaimedChildContexts(
+            ChildReferences,
+            dataAccessor,
+            defaultDataElementIdentifier,
+            rowIndexes,
+            layoutsLookup
+        );
         return new ComponentContext(dataAccessor, this, rowIndexes, defaultDataElementIdentifier, childContexts);
     }
 }

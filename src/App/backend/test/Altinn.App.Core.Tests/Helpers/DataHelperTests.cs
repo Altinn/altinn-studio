@@ -37,8 +37,8 @@ public class DataHelperTests
     {
         List<DataField> fields =
         [
-            Field("Navn", "Soknad.NavnElev", "datamodel"),
-            Field("NavnManuelt", "Soknad.NavnElevManuelt", "datamodel"),
+            Field("Navn", "soknad.navnElev", "datamodel"),
+            Field("NavnManuelt", "soknad.navnElevManuelt", "datamodel"),
         ];
 
         var updated = DataHelper.GetUpdatedDataValues(fields, [], "datamodel", Data, "presentationFields");
@@ -53,8 +53,8 @@ public class DataHelperTests
         // same key has already been added", which named neither the file nor the field at fault.
         List<DataField> fields =
         [
-            Field("Navn", "Soknad.NavnElev", "datamodel"),
-            Field("Navn", "Soknad.NavnElevManuelt", "datamodel"),
+            Field("Navn", "soknad.navnElev", "datamodel"),
+            Field("Navn", "soknad.navnElevManuelt", "datamodel"),
         ];
 
         var exception = Assert.Throws<ApplicationConfigException>(() =>
@@ -64,8 +64,8 @@ public class DataHelperTests
         Assert.Contains("applicationmetadata.json", exception.Message, StringComparison.Ordinal);
         Assert.Contains("'presentationFields'", exception.Message, StringComparison.Ordinal);
         Assert.Contains("'Navn'", exception.Message, StringComparison.Ordinal);
-        Assert.Contains("'Soknad.NavnElev'", exception.Message, StringComparison.Ordinal);
-        Assert.Contains("'Soknad.NavnElevManuelt'", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("'soknad.navnElev'", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("'soknad.navnElevManuelt'", exception.Message, StringComparison.Ordinal);
         Assert.Contains("'datamodel'", exception.Message, StringComparison.Ordinal);
     }
 
@@ -74,8 +74,8 @@ public class DataHelperTests
     {
         List<DataField> fields =
         [
-            Field("Navn", "Soknad.NavnElev", "datamodel"),
-            Field("Navn", "Soknad.NavnElevManuelt", "datamodel"),
+            Field("Navn", "soknad.navnElev", "datamodel"),
+            Field("Navn", "soknad.navnElevManuelt", "datamodel"),
         ];
 
         var exception = Assert.Throws<ApplicationConfigException>(() =>
@@ -90,8 +90,8 @@ public class DataHelperTests
     {
         List<DataField> fields =
         [
-            Field("Navn", "Soknad.NavnElev", "datamodel"),
-            Field("Navn", "Soknad.NavnElevManuelt", "datamodel"),
+            Field("Navn", "soknad.navnElev", "datamodel"),
+            Field("Navn", "soknad.navnElevManuelt", "datamodel"),
         ];
 
         var exception = Assert.Throws<ApplicationConfigException>(() =>
@@ -110,8 +110,8 @@ public class DataHelperTests
         // resolves to last-writer-wins on the instance rather than a failure. Apps rely on this.
         List<DataField> fields =
         [
-            Field("Navn", "Soknad.NavnElev", "datamodel"),
-            Field("Navn", "Soknad.NavnElevManuelt", "other-model"),
+            Field("Navn", "soknad.navnElev", "datamodel"),
+            Field("Navn", "soknad.navnElevManuelt", "other-model"),
         ];
 
         var updated = DataHelper.GetUpdatedDataValues(fields, [], "datamodel", Data, "presentationFields");
@@ -125,9 +125,9 @@ public class DataHelperTests
         // The entry for 'other-model' used to end the pass, so 'NavnManuelt' was never computed.
         List<DataField> fields =
         [
-            Field("Navn", "Soknad.NavnElev", "datamodel"),
+            Field("Navn", "soknad.navnElev", "datamodel"),
             Field("Ignorert", "Whatever.Path", "other-model"),
-            Field("NavnManuelt", "Soknad.NavnElevManuelt", "datamodel"),
+            Field("NavnManuelt", "soknad.navnElevManuelt", "datamodel"),
         ];
 
         var updated = DataHelper.GetUpdatedDataValues(fields, [], "datamodel", Data, "presentationFields");
@@ -143,9 +143,9 @@ public class DataHelperTests
         // second model used to yield nothing at all, because the very first entry ended the pass.
         List<DataField> fields =
         [
-            Field("Virksomhetsnavn", "Soknad.NavnElev", "friv-model"),
-            Field("Organisasjonsnummer", "Soknad.NavnElevManuelt", "friv-model"),
-            Field("Virksomhetsnavn", "Soknad.NavnElevManuelt", "erfr-model"),
+            Field("Virksomhetsnavn", "soknad.navnElev", "friv-model"),
+            Field("Organisasjonsnummer", "soknad.navnElevManuelt", "friv-model"),
+            Field("Virksomhetsnavn", "soknad.navnElevManuelt", "erfr-model"),
         ];
 
         var updated = DataHelper.GetUpdatedDataValues(fields, [], "erfr-model", Data, "presentationFields");
@@ -160,23 +160,23 @@ public class DataHelperTests
         // ALTINNAPP0900 - the rule keys on (id, dataTypeId) wherever the entries sit.
         List<DataField> fields =
         [
-            Field("Navn", "Soknad.NavnElev", "datamodel"),
+            Field("Navn", "soknad.navnElev", "datamodel"),
             Field("Ignorert", "Whatever.Path", "other-model"),
-            Field("Navn", "Soknad.NavnElevManuelt", "datamodel"),
+            Field("Navn", "soknad.navnElevManuelt", "datamodel"),
         ];
 
         var exception = Assert.Throws<ApplicationConfigException>(() =>
             DataHelper.GetUpdatedDataValues(fields, [], "datamodel", Data, "presentationFields")
         );
 
-        Assert.Contains("'Soknad.NavnElev'", exception.Message, StringComparison.Ordinal);
-        Assert.Contains("'Soknad.NavnElevManuelt'", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("'soknad.navnElev'", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("'soknad.navnElevManuelt'", exception.Message, StringComparison.Ordinal);
     }
 
     [Fact]
     public void GetUpdatedDataValues_Returns_Nothing_When_No_Field_Matches_The_Data_Type()
     {
-        List<DataField> fields = [Field("Navn", "Soknad.NavnElev", "other-model")];
+        List<DataField> fields = [Field("Navn", "soknad.navnElev", "other-model")];
 
         var updated = DataHelper.GetUpdatedDataValues(fields, [], "datamodel", Data, "presentationFields");
 
@@ -186,7 +186,7 @@ public class DataHelperTests
     [Fact]
     public void GetUpdatedDataValues_Reports_Only_Values_That_Changed()
     {
-        List<DataField> fields = [Field("Navn", "Soknad.NavnElev", "datamodel")];
+        List<DataField> fields = [Field("Navn", "soknad.navnElev", "datamodel")];
         Dictionary<string, string?> current = new() { ["Navn"] = "Kari" };
 
         var updated = DataHelper.GetUpdatedDataValues(fields, current, "datamodel", Data, "presentationFields");
@@ -203,8 +203,8 @@ public class DataHelperTests
         // asked for the same removal on every comparison and made every save carry a no-op update.
         List<DataField> fields =
         [
-            Field("Navn", "Soknad.NavnElev", "datamodel"),
-            Field("NavnManuelt", "Soknad.NavnElevManuelt", "datamodel"),
+            Field("Navn", "soknad.navnElev", "datamodel"),
+            Field("NavnManuelt", "soknad.navnElevManuelt", "datamodel"),
         ];
         Model data = new()
         {
@@ -222,8 +222,8 @@ public class DataHelperTests
         // Instance.DataValues and Instance.PresentationTexts are null until something has been stored.
         List<DataField> fields =
         [
-            Field("Navn", "Soknad.NavnElev", "datamodel"),
-            Field("NavnManuelt", "Soknad.NavnElevManuelt", "datamodel"),
+            Field("Navn", "soknad.navnElev", "datamodel"),
+            Field("NavnManuelt", "soknad.navnElevManuelt", "datamodel"),
         ];
         Model data = new()
         {
@@ -241,7 +241,7 @@ public class DataHelperTests
     public void GetUpdatedDataValues_Reports_A_Present_Value_That_Became_Empty(string? emptyValue)
     {
         // The stored value has to be removed, so this is still a change.
-        List<DataField> fields = [Field("NavnManuelt", "Soknad.NavnElevManuelt", "datamodel")];
+        List<DataField> fields = [Field("NavnManuelt", "soknad.navnElevManuelt", "datamodel")];
         Dictionary<string, string?> current = new() { ["NavnManuelt"] = "Ola" };
         Model data = new()
         {

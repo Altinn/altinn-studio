@@ -7,6 +7,7 @@ namespace Altinn.App.Core.Tests.LayoutExpressions.FullTests.CleanDataAccessor;
 /// </summary>
 public record CheckboxModel
 {
+    [JsonPropertyName("Items")]
     public List<Item?>? Items { get; set; }
 
     public record Item
@@ -15,7 +16,10 @@ public record CheckboxModel
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         public Guid AltinnRowId { get; set; }
 
+        [JsonPropertyName("Name")]
         public string? Name { get; set; }
+
+        [JsonPropertyName("Selected")]
         public bool? Selected { get; set; }
     }
 }

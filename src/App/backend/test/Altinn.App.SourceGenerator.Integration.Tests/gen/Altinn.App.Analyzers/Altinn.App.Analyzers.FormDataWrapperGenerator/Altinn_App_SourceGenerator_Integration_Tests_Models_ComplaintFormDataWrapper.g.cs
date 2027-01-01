@@ -78,8 +78,11 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Complain
             "claimants" => GetRecursive(model.Claimants, path, literalIndex, nextOffset),
             "agent" when literalIndex is -1 => GetRecursive(model.Agent, path, nextOffset),
             "reference" when nextOffset is -1 && literalIndex is -1 => model.Reference,
+            "title" when nextOffset is -1 && literalIndex is -1 => model.Title,
+            "stage" when nextOffset is -1 && literalIndex is -1 => model.Stage,
+            "alias" when nextOffset is -1 && literalIndex is -1 => model.Alias,
             // _ => throw new global::Altinn.App.Core.Helpers.DataModel.DataModelException($"{path} is not a valid path."),
-            _ => null,
+            _ => (object?)null,
         };
     }
 
@@ -121,8 +124,9 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Complain
             "altinnRowId" when nextOffset is -1 && literalIndex is -1 => model.AltinnRowId,
             "name" when nextOffset is -1 && literalIndex is -1 => model.Name,
             "contact" when literalIndex is -1 => GetRecursive(model.Contact, path, nextOffset),
+            "isOwner" when nextOffset is -1 && literalIndex is -1 => model.IsOwner,
             // _ => throw new global::Altinn.App.Core.Helpers.DataModel.DataModelException($"{path} is not a valid path."),
-            _ => null,
+            _ => (object?)null,
         };
     }
 
@@ -140,8 +144,10 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Complain
         return ParseSegment(path, offset, out int nextOffset, out int literalIndex) switch
         {
             "email" when nextOffset is -1 && literalIndex is -1 => model.Email,
+            "sF_Phone" when nextOffset is -1 && literalIndex is -1 => model.SF_Phone,
+            "hasEmail" when nextOffset is -1 && literalIndex is -1 => model.HasEmail,
             // _ => throw new global::Altinn.App.Core.Helpers.DataModel.DataModelException($"{path} is not a valid path."),
-            _ => null,
+            _ => (object?)null,
         };
     }
 
@@ -162,7 +168,7 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Complain
             "name" when nextOffset is -1 && literalIndex is -1 => model.Name,
             "contact" when literalIndex is -1 => GetRecursive(model.Contact, path, nextOffset),
             // _ => throw new global::Altinn.App.Core.Helpers.DataModel.DataModelException($"{path} is not a valid path."),
-            _ => null,
+            _ => (object?)null,
         };
     }
 
@@ -232,6 +238,13 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Complain
                     nextOffset,
                     value
                 );
+            case "onlyRead" when nextOffset is -1 && literalIndex is -1:
+                if (value.TryDeserialize<string?>(out var result_OnlyRead))
+                {
+                    model.OnlyRead = result_OnlyRead;
+                    return true;
+                }
+                return false;
             case "reference" when nextOffset is -1 && literalIndex is -1:
                 if (value.TryDeserialize<string?>(out var result_Reference))
                 {
@@ -391,6 +404,13 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Complain
                 if (value.TryDeserialize<string?>(out var result_Email))
                 {
                     model.Email = result_Email;
+                    return true;
+                }
+                return false;
+            case "sF_Phone" when nextOffset is -1 && literalIndex is -1:
+                if (value.TryDeserialize<string?>(out var result_SF_Phone))
+                {
+                    model.SF_Phone = result_SF_Phone;
                     return true;
                 }
                 return false;
@@ -704,7 +724,7 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Complain
                     );
                 }
                 return;
-            case "agent":
+            case "agent" when literalIndex is -1:
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 5;
                 if (pathOffset != -1)
@@ -718,9 +738,25 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Complain
                     );
                 }
                 return;
-            case "reference":
+            case "onlyRead" when literalIndex is -1 && pathOffset is -1:
+                segment.CopyTo(buffer.Slice(bufferOffset));
+                bufferOffset += 8;
+                return;
+            case "reference" when literalIndex is -1 && pathOffset is -1:
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 9;
+                return;
+            case "title" when literalIndex is -1 && pathOffset is -1:
+                segment.CopyTo(buffer.Slice(bufferOffset));
+                bufferOffset += 5;
+                return;
+            case "stage" when literalIndex is -1 && pathOffset is -1:
+                segment.CopyTo(buffer.Slice(bufferOffset));
+                bufferOffset += 5;
+                return;
+            case "alias" when literalIndex is -1 && pathOffset is -1:
+                segment.CopyTo(buffer.Slice(bufferOffset));
+                bufferOffset += 5;
                 return;
             default:
                 bufferOffset = 0;
@@ -743,19 +779,19 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Complain
         var segment = ParseSegment(path, pathOffset, out pathOffset, out int literalIndex);
         switch (segment)
         {
-            case "role":
+            case "role" when literalIndex is -1 && pathOffset is -1:
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 4;
                 return;
-            case "altinnRowId":
+            case "altinnRowId" when literalIndex is -1 && pathOffset is -1:
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 11;
                 return;
-            case "name":
+            case "name" when literalIndex is -1 && pathOffset is -1:
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 4;
                 return;
-            case "contact":
+            case "contact" when literalIndex is -1:
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 7;
                 if (pathOffset != -1)
@@ -768,6 +804,10 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Complain
                         ref bufferOffset
                     );
                 }
+                return;
+            case "isOwner" when literalIndex is -1 && pathOffset is -1:
+                segment.CopyTo(buffer.Slice(bufferOffset));
+                bufferOffset += 7;
                 return;
             default:
                 bufferOffset = 0;
@@ -790,9 +830,17 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Complain
         var segment = ParseSegment(path, pathOffset, out pathOffset, out int literalIndex);
         switch (segment)
         {
-            case "email":
+            case "email" when literalIndex is -1 && pathOffset is -1:
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 5;
+                return;
+            case "sF_Phone" when literalIndex is -1 && pathOffset is -1:
+                segment.CopyTo(buffer.Slice(bufferOffset));
+                bufferOffset += 8;
+                return;
+            case "hasEmail" when literalIndex is -1 && pathOffset is -1:
+                segment.CopyTo(buffer.Slice(bufferOffset));
+                bufferOffset += 8;
                 return;
             default:
                 bufferOffset = 0;
@@ -815,15 +863,15 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Complain
         var segment = ParseSegment(path, pathOffset, out pathOffset, out int literalIndex);
         switch (segment)
         {
-            case "altinnRowId":
+            case "altinnRowId" when literalIndex is -1 && pathOffset is -1:
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 11;
                 return;
-            case "name":
+            case "name" when literalIndex is -1 && pathOffset is -1:
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 4;
                 return;
-            case "contact":
+            case "contact" when literalIndex is -1:
                 segment.CopyTo(buffer.Slice(bufferOffset));
                 bufferOffset += 7;
                 if (pathOffset != -1)
@@ -871,6 +919,7 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Complain
             // Initialize properties
             Claimants = CopyRecursive(data.Claimants),
             Agent = CopyRecursive(data.Agent),
+            OnlyRead = data.OnlyRead,
             Reference = data.Reference,
         };
     }
@@ -929,6 +978,7 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Complain
         {
             // Initialize properties
             Email = data.Email,
+            SF_Phone = data.SF_Phone,
         };
     }
 
@@ -988,6 +1038,9 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Complain
                 break;
             case "agent":
                 RemoveRecursive(model.Agent, path, nextOffset);
+                break;
+            case "onlyRead" when (nextOffset is -1) && (literalIndex is -1):
+                model.OnlyRead = default;
                 break;
             case "reference" when (nextOffset is -1) && (literalIndex is -1):
                 model.Reference = default;
@@ -1068,6 +1121,9 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Complain
         {
             case "email" when (nextOffset is -1) && (literalIndex is -1):
                 model.Email = default;
+                break;
+            case "sF_Phone" when (nextOffset is -1) && (literalIndex is -1):
+                model.SF_Phone = default;
                 break;
             default:
                 // throw new ArgumentException("{path} is not a valid path.");
@@ -1315,6 +1371,13 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Complain
 //               "IsNullable": true,
 //               "TypeName": "string",
 //               "IsJsonValueType": true,
+//             },
+//             {
+//               "JsonName": "sF_Phone",
+//               "CSharpName": "SF_Phone",
+//               "IsNullable": true,
+//               "TypeName": "string",
+//               "IsJsonValueType": true,
 //             }
 //           ]
 //         }
@@ -1354,10 +1417,24 @@ public sealed class Altinn_App_SourceGenerator_Integration_Tests_Models_Complain
 //               "IsNullable": true,
 //               "TypeName": "string",
 //               "IsJsonValueType": true,
+//             },
+//             {
+//               "JsonName": "sF_Phone",
+//               "CSharpName": "SF_Phone",
+//               "IsNullable": true,
+//               "TypeName": "string",
+//               "IsJsonValueType": true,
 //             }
 //           ]
 //         }
 //       ]
+//     },
+//     {
+//       "JsonName": "onlyRead",
+//       "CSharpName": "OnlyRead",
+//       "IsNullable": true,
+//       "TypeName": "string",
+//       "IsJsonValueType": true,
 //     },
 //     {
 //       "JsonName": "reference",

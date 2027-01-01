@@ -7,6 +7,7 @@ using Altinn.App.Core.Internal.Texts;
 using Altinn.App.Core.Models.Expressions;
 using Altinn.App.Core.Models.Layout;
 using Altinn.App.Core.Models.Layout.Components;
+using Altinn.App.Core.Tests.Internal.Pdf.Content;
 using Altinn.App.Core.Tests.LayoutExpressions.TestUtilities;
 using Altinn.App.Core.Tests.TestUtils;
 using Altinn.Platform.Storage.Interface.Models;
@@ -18,16 +19,9 @@ namespace Altinn.App.Core.Tests.LayoutExpressions.CommonTests;
 
 public class TestFunctions
 {
-    private static readonly string[] _functionFoldersNotYetImplemented = ["authContext", "externalApi", "value"];
+    private static readonly string[] _functionFoldersNotYetImplemented = ["value"];
 
-    private static readonly string[] _frontendOnlyFunctionFolders =
-    [
-        "_experimentalSelectAndMap",
-        "displayValue",
-        "linkToComponent",
-        "linkToPage",
-        "optionLabel",
-    ];
+    private static readonly string[] _frontendOnlyFunctionFolders = ["_experimentalSelectAndMap"];
 
     private readonly ITestOutputHelper _output;
 
@@ -264,6 +258,30 @@ public class TestFunctions
     [SharedTest("count")]
     public async Task Count_Theory(string testName, string folder) => await RunTestCase(testName, folder);
 
+    [Theory]
+    [SharedTest("optionLabel")]
+    public async Task OptionLabel_Theory(string testName, string folder) => await RunTestCase(testName, folder);
+
+    [Theory]
+    [SharedTest("externalApi")]
+    public async Task ExternalApi_Theory(string testName, string folder) => await RunTestCase(testName, folder);
+
+    [Theory]
+    [SharedTest("authContext")]
+    public async Task AuthContext_Theory(string testName, string folder) => await RunTestCase(testName, folder);
+
+    [Theory]
+    [SharedTest("linkToPage")]
+    public async Task LinkToPage_Theory(string testName, string folder) => await RunTestCase(testName, folder);
+
+    [Theory]
+    [SharedTest("linkToComponent")]
+    public async Task LinkToComponent_Theory(string testName, string folder) => await RunTestCase(testName, folder);
+
+    [Theory]
+    [SharedTest("displayValue")]
+    public async Task DisplayValue_Theory(string testName, string folder) => await RunTestCase(testName, folder);
+
     private static async Task<ExpressionTestCaseRoot> LoadTestCase(string file, string folder)
     {
         ExpressionTestCaseRoot testCase = new();
@@ -363,7 +381,7 @@ public class TestFunctions
                 }
                 """
             );
-            var pageId = "page";
+            var pageId = "FormLayout";
             var layoutId = "layout";
 
             var layout = new UiFolderComponent(
@@ -384,6 +402,7 @@ public class TestFunctions
         var translationService = new TranslationService(
             new Core.Models.AppIdentifier("org", "app"),
             appResourcesMock.Object,
+            new AppFilesAccessor(new AppFiles()),
             FakeLoggerXunit.Get<TranslationService>(_output)
         );
 
@@ -411,6 +430,15 @@ public class TestFunctions
                 language
             );
         }
+
+        test.Instance.Process =
+            test.Process ?? new ProcessState { CurrentTask = new ProcessElementInfo { ElementId = "Task_1" } };
+        test.Instance.Data.AddRange(test.InstanceDataElements);
+        ((InstanceDataAccessorFake)dataAccessor).Presentation = new PresentationForTest(
+            test,
+            dataAccessor.Instance,
+            component => PrintedDisplayValue.Get(component, test.Layouts!, language)
+        );
 
         var state = dataAccessor.GetLayoutEvaluatorState();
         Assert.NotNull(state);
@@ -480,7 +508,11 @@ public class TestFunctions
                 );
                 _output.WriteLine($"Unexpected result: {evaluationResult}");
             };
-            (await act.Should().ThrowAsync<Exception>()).WithMessage($"*{test.ExpectsFailure}*");
+            var exception = (await act.Should().ThrowAsync<Exception>()).Which;
+            string message = exception is ExpressionEvaluatorTypeErrorException { Details: var details }
+                ? details
+                : exception.Message;
+            message.Should().MatchEquivalentOf($"*{test.ExpectsFailure}*");
 
             return;
         }
@@ -523,6 +555,30 @@ public class TestFunctions
                 );
                 break;
         }
+    }
+
+    [Theory]
+    [InlineData(ExpressionFunction.optionLabel, 2)]
+    [InlineData(ExpressionFunction.externalApi, 2)]
+    [InlineData(ExpressionFunction.authContext, 1)]
+    public async Task Functions_for_presentation_are_refused_elsewhere(ExpressionFunction function, int arguments)
+    {
+        var data = DynamicClassBuilder.DataAccessorFromJsonDocument(
+            new Instance(),
+            Mock.Of<ITranslationService>(),
+            layout: null,
+            new FrontEndSettings(),
+            JsonDocument.Parse("{}").RootElement,
+            gatewayAction: null,
+            language: null
+        );
+        var expression = new Expression(function, [.. Enumerable.Repeat(new Expression("a"), arguments)]);
+        var context = new ComponentContext(data, component: null, rowIndices: null, dataElementIdentifier: null);
+
+        // The error that expressions with functions the backend does not have give
+        await Assert.ThrowsAsync<ExpressionEvaluatorTypeErrorException>(() =>
+            ExpressionEvaluator.EvaluateExpressionToExpressionValue(data, expression, context)
+        );
     }
 
     [Fact]

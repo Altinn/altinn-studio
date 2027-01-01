@@ -1,0 +1,82 @@
+{
+  "name": "An index on something that is not a list finds nothing",
+  "dataModels": [
+    {
+      "dataElement": {
+        "id": "00dd7417-5b4e-402a-bb73-007537071f1d",
+        "dataType": "default"
+      },
+      "data": {
+        "person": {
+          "name": "Kari",
+          "boat": {
+            "length": 12
+          }
+        },
+        "rows": [
+          {
+            "altinnRowId": "r0",
+            "name": "first",
+            "children": [
+              {
+                "altinnRowId": "r0c0",
+                "name": "a"
+              }
+            ]
+          },
+          {
+            "altinnRowId": "r1",
+            "name": "second",
+            "children": [
+              {
+                "altinnRowId": "r1c0",
+                "name": "b"
+              },
+              {
+                "altinnRowId": "r1c1",
+                "name": "c"
+              },
+              {
+                "altinnRowId": "r1c2",
+                "name": "d"
+              }
+            ]
+          }
+        ],
+        "others": [
+          {
+            "altinnRowId": "o0",
+            "name": "x"
+          },
+          {
+            "altinnRowId": "o1",
+            "name": "y"
+          },
+          {
+            "altinnRowId": "o2",
+            "name": "z"
+          }
+        ],
+        "numbers": [7, 8],
+        "empty": []
+      }
+    }
+  ],
+  "testCases": [
+    {
+      "name": "Field of an object with an index",
+      "expression": ["dataModel", "person[0].name"],
+      "expects": null
+    },
+    {
+      "name": "Value with an index",
+      "expression": ["dataModel", "person.name[0]"],
+      "expects": null
+    },
+    {
+      "name": "Field of a value in a list",
+      "expression": ["dataModel", "numbers[0].name"],
+      "expects": null
+    }
+  ]
+}

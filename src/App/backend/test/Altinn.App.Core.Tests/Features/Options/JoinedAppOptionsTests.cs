@@ -55,6 +55,7 @@ public class JoinedAppOptionsTests
         _serviceCollection.AddSingleton(_neverUsedOptionsProviderMock.Object);
 
         _serviceCollection.AddHttpClient<IAltinn3LibraryCodeListApiClient, Altinn3LibraryCodeListApiClient>();
+        _serviceCollection.AddSingleton(new Mock<IAltinn3LibraryCodeListService>(MockBehavior.Strict).Object);
         _serviceCollection.AddHybridCache();
         _serviceCollection.AddSingleton<AppOptionsFactory>();
         _serviceCollection.AddSingleton<InstanceAppOptionsFactory>();

@@ -134,6 +134,34 @@ public class AppResourcesSITests
     }
 
     [Fact]
+    public void GetLayoutModelForFolder_leaves_out_a_page_that_has_no_file()
+    {
+        var tempDir = Directory.CreateTempSubdirectory("AppResourcesSI-LayoutModel-");
+        try
+        {
+            WriteApplicationMetadata(tempDir);
+            var uiDir = Path.Join(tempDir.FullName, "ui");
+            Directory.CreateDirectory(Path.Join(uiDir, "Task_1", "layouts"));
+
+            File.WriteAllText(
+                Path.Join(uiDir, "Task_1", "Settings.json"),
+                """{ "defaultDataType": "main", "pages": { "order": ["missing", "page1"] } }"""
+            );
+            File.WriteAllText(Path.Join(uiDir, "Task_1", "layouts", "page1.json"), """{ "data": { "layout": [] } }""");
+
+            AppResourcesSI appResources = CreateAppResources(tempDir);
+
+            var model = appResources.GetLayoutModelForFolder("Task_1");
+
+            model!.DefaultFolder.Pages.Select(page => page.PageId).Should().Equal("page1");
+        }
+        finally
+        {
+            Directory.Delete(tempDir.FullName, true);
+        }
+    }
+
+    [Fact]
     public void GetLayoutModelForFolder_reads_data_types_from_application_metadata()
     {
         var tempDir = Directory.CreateTempSubdirectory("AppResourcesSI-LayoutModel-");

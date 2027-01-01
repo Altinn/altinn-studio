@@ -1,8 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Text.Json;
 using Altinn.App.Core.Helpers.DataModel;
 using Altinn.App.Core.Internal.Data;
+using Altinn.App.Core.Internal.Expressions;
 using Altinn.App.SourceGenerator.Integration.Tests.Models;
+using Altinn.Platform.Storage.Interface.Models;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -45,6 +48,40 @@ public class TestGeneratedGetter(ITestOutputHelper testOutputHelper)
         ],
         EierAdresse = null,
     };
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Get_FindsAPropertyWithoutJsonNameByItsNameInTheApi(bool reflection)
+    {
+        var complaint = new Complaint { Agent = new() { Contact = new() { SF_Phone = "12345678" } } };
+        IFormDataWrapper dataWrapper = reflection
+            ? new ReflectionFormDataWrapper(complaint, null!)
+            : new Altinn_App_SourceGenerator_Integration_Tests_Models_ComplaintFormDataWrapper(complaint, null!);
+
+        var json = JsonSerializer.SerializeToNode(complaint, JsonSerializerOptions.Web);
+
+        Assert.Equal("12345678", (string?)json?["agent"]?["contact"]?["sF_Phone"]);
+        Assert.Equal("12345678", dataWrapper.Get("agent.contact.sF_Phone"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ObjectReadIntoAnExpression_KeepsPropertiesWithoutJsonNameWhenItIsWrittenBack(bool reflection)
+    {
+        var complaint = new Complaint { Agent = new() { Contact = new() { SF_Phone = "12345678" } } };
+        IFormDataWrapper dataWrapper = reflection
+            ? new ReflectionFormDataWrapper(complaint, null!)
+            : new Altinn_App_SourceGenerator_Integration_Tests_Models_ComplaintFormDataWrapper(complaint, null!);
+        var agent = ExpressionValue.FromObject(dataWrapper.Get("agent"));
+
+        Assert.Equal("12345678", agent.JsonElement.GetProperty("contact").GetProperty("sF_Phone").GetString());
+
+        complaint.Agent = null;
+        Assert.True(dataWrapper.Set("agent", agent));
+        Assert.Equal("12345678", complaint.Agent?.Contact?.SF_Phone);
+    }
 
     [Fact]
     public void TestGetWithTypeExtensions()
@@ -279,6 +316,20 @@ public class TestGeneratedGetter(ITestOutputHelper testOutputHelper)
                 out literalIndex
             )
         );
+    }
+
+    [Fact]
+    public void Get_WhenAllValuesAreNumbers_KeepsTheTypeOfEach()
+    {
+        // The nearest double is another number
+        var measurement = new Measurement { Count = 9007199254740993, Share = 0.5 };
+        var wrapper = new Altinn_App_SourceGenerator_Integration_Tests_Models_MeasurementFormDataWrapper(
+            measurement,
+            new DataType { Id = "measurement" }
+        );
+
+        Assert.Equal(9007199254740993L, wrapper.Get("count"));
+        Assert.Equal(0.5, wrapper.Get("share"));
     }
 
     [Fact]

@@ -1,0 +1,97 @@
+{
+  "name": "The length of a list is its number of rows",
+  "dataModels": [
+    {
+      "dataElement": {
+        "id": "00dd7417-5b4e-402a-bb73-007537071f1d",
+        "dataType": "default"
+      },
+      "data": {
+        "person": {
+          "name": "Kari",
+          "boat": {
+            "length": 12
+          }
+        },
+        "rows": [
+          {
+            "altinnRowId": "r0",
+            "name": "first",
+            "children": [
+              {
+                "altinnRowId": "r0c0",
+                "name": "a"
+              }
+            ]
+          },
+          {
+            "altinnRowId": "r1",
+            "name": "second",
+            "children": [
+              {
+                "altinnRowId": "r1c0",
+                "name": "b"
+              },
+              {
+                "altinnRowId": "r1c1",
+                "name": "c"
+              },
+              {
+                "altinnRowId": "r1c2",
+                "name": "d"
+              }
+            ]
+          }
+        ],
+        "others": [
+          {
+            "altinnRowId": "o0",
+            "name": "x"
+          },
+          {
+            "altinnRowId": "o1",
+            "name": "y"
+          },
+          {
+            "altinnRowId": "o2",
+            "name": "z"
+          }
+        ],
+        "numbers": [7, 8],
+        "empty": []
+      }
+    }
+  ],
+  "testCases": [
+    {
+      "name": "List with rows",
+      "expression": ["dataModel", "rows.length"],
+      "expects": 2
+    },
+    {
+      "name": "List without rows",
+      "expression": ["dataModel", "empty.length"],
+      "expects": 0
+    },
+    {
+      "name": "List that does not exist",
+      "expression": ["dataModel", "missing.length"],
+      "expects": null
+    },
+    {
+      "name": "List in a row",
+      "expression": ["dataModel", "rows.1.children.length"],
+      "expects": 3
+    },
+    {
+      "name": "List in a row with an index in brackets",
+      "expression": ["dataModel", "rows[0].children.length"],
+      "expects": 1
+    },
+    {
+      "name": "Field with the name length",
+      "expression": ["dataModel", "person.boat.length"],
+      "expects": 12
+    }
+  ]
+}

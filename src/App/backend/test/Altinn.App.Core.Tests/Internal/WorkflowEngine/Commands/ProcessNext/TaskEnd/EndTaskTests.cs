@@ -1,6 +1,7 @@
 #pragma warning disable CS0618 // The default pipeline runs the deprecated Start, End and Abandon until they are removed.
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Process;
+using Altinn.App.Core.Internal.Pdf;
 using Altinn.App.Core.Internal.Process.ProcessTasks;
 using Altinn.App.Core.Internal.WorkflowEngine.Commands;
 using Altinn.App.Core.Internal.WorkflowEngine.Commands.ProcessNext.TaskEnd;
@@ -108,5 +109,20 @@ public class EndTaskTests
         var failed = Assert.IsType<FailedWorkflowEngineCommandResult>(result);
         Assert.Equal("End failed", failed.ErrorMessage);
         Assert.Equal("InvalidOperationException", failed.ExceptionType);
+        Assert.False(failed.NonRetryable);
+    }
+
+    [Fact]
+    public async Task Execute_WhenTheStageThrowsAPermanentFailure_IsNotRetried()
+    {
+        var failure = new PdfGenerationException("Refused") { IsPermanent = true };
+        var command = CreateCommand(new ThrowingTask(failure));
+
+        var failed = Assert.IsType<FailedWorkflowEngineCommandResult>(
+            await command.Execute(CreateContext(CreateInstance()))
+        );
+
+        Assert.True(failed.NonRetryable);
+        Assert.Same(failure, failed.Exception);
     }
 }

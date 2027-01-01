@@ -1,0 +1,45 @@
+{
+  "valid": true,
+  "expectedHierarchy": [
+    {
+      "id": "group",
+      "children": [
+        {
+          "id": "accordion",
+          "children": [
+            {
+              "id": "name"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "layout": {
+    "data": {
+      "layout": [
+        {
+          "id": "group",
+          "type": "AccordionGroup",
+          "children": [
+            "accordion"
+          ]
+        },
+        {
+          "id": "accordion",
+          "type": "Accordion",
+          "children": [
+            "name"
+          ]
+        },
+        {
+          "id": "name",
+          "type": "Input",
+          "dataModelBindings": {
+            "simpleBinding": "form.name"
+          }
+        }
+      ]
+    }
+  }
+}

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Altinn.App.Core.Features;
+using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Expressions;
 using Altinn.App.Core.Models.Expressions;
@@ -102,7 +103,7 @@ public sealed class RepeatingGroupComponent : Base.ReferenceComponent
                     $"If present, RepeatingGroupComponent \"{propertyName}\" property must be an array."
                 );
             }
-            return gridConfigElement.Deserialize<List<GridComponent.GridRowConfig>>()
+            return gridConfigElement.Deserialize<List<GridComponent.GridRowConfig>>(AppFileJson.SerializerOptions)
                 ?? throw new JsonException($"Failed to deserialize {propertyName} in RepeatingGroupComponent.");
         }
 
@@ -173,18 +174,15 @@ public sealed class RepeatingGroupComponent : Base.ReferenceComponent
     {
         var childContexts = new List<ComponentContext>();
 
-        foreach (var componentId in BeforeChildReferences)
-        {
-            childContexts.Add(
-                await GetClaimedChildComponentContext(
-                    componentId,
-                    dataAccessor,
-                    defaultDataElementIdentifier,
-                    rowIndexes,
-                    layoutsLookup
-                )
-            );
-        }
+        childContexts.AddRange(
+            await GetClaimedChildContexts(
+                BeforeChildReferences,
+                dataAccessor,
+                defaultDataElementIdentifier,
+                rowIndexes,
+                layoutsLookup
+            )
+        );
 
         var formDataWrapper = await dataAccessor.GetFormDataWrapper(GroupModelBinding, defaultDataElementIdentifier);
         int rowCount = formDataWrapper?.GetRowCount(GroupModelBinding.Field, rowIndexes ?? []) ?? 0;
@@ -194,20 +192,13 @@ public sealed class RepeatingGroupComponent : Base.ReferenceComponent
         for (int i = 0; i < rowCount; i++)
         {
             var subRowIndexes = GetSubRowIndexes(rowIndexes, i);
-            List<ComponentContext> rowChildren = [];
-            foreach (var componentId in RepeatingChildReferences)
-            {
-                rowChildren.Add(
-                    await GetClaimedChildComponentContext(
-                        componentId,
-                        dataAccessor,
-                        defaultDataElementIdentifier,
-                        subRowIndexes,
-                        layoutsLookup
-                    )
-                );
-            }
-
+            var rowChildren = await GetClaimedChildContexts(
+                RepeatingChildReferences,
+                dataAccessor,
+                defaultDataElementIdentifier,
+                subRowIndexes,
+                layoutsLookup
+            );
             childContexts.Add(
                 new ComponentContext(
                     dataAccessor,
@@ -219,18 +210,15 @@ public sealed class RepeatingGroupComponent : Base.ReferenceComponent
             );
         }
 
-        foreach (var componentId in AfterChildReferences)
-        {
-            childContexts.Add(
-                await GetClaimedChildComponentContext(
-                    componentId,
-                    dataAccessor,
-                    defaultDataElementIdentifier,
-                    rowIndexes,
-                    layoutsLookup
-                )
-            );
-        }
+        childContexts.AddRange(
+            await GetClaimedChildContexts(
+                AfterChildReferences,
+                dataAccessor,
+                defaultDataElementIdentifier,
+                rowIndexes,
+                layoutsLookup
+            )
+        );
 
         return new ComponentContext(dataAccessor, this, rowIndexes, defaultDataElementIdentifier, childContexts);
     }

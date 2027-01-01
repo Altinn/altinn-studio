@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
 using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Internal.Data;
@@ -5,6 +7,7 @@ using Altinn.App.Core.Internal.Texts;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Expressions;
 using Altinn.App.Core.Models.Layout;
+using Altinn.App.Core.Models.Layout.Components;
 using Altinn.Platform.Storage.Interface.Models;
 
 namespace Altinn.App.Core.Internal.Expressions;
@@ -13,14 +16,14 @@ namespace Altinn.App.Core.Internal.Expressions;
 /// Collection class to hold all the shared state that is required for evaluating expressions in a layout.
 /// This will gradually be removed and replaced by IInstanceDataAccessor
 /// </summary>
-public class LayoutEvaluatorState
+public partial class LayoutEvaluatorState
 {
     private readonly LayoutModel? _componentModel;
     private readonly ITranslationService _translationService;
     private readonly FrontEndSettings _frontEndSettings;
     private readonly string? _gatewayAction;
     private readonly string? _language;
-    private readonly TimeZoneInfo? _timeZone;
+    private TimeZoneInfo? _timeZone;
     private List<ComponentContext>? _rootContext;
 
     /// <summary>
@@ -65,6 +68,11 @@ public class LayoutEvaluatorState
     public IInstanceDataAccessor DataAccessor { get; }
 
     /// <summary>
+    /// What only a presentation of the app can look up, or null when expressions are evaluated for something else.
+    /// </summary>
+    internal IPresentationDataSources? Presentation { get; set; }
+
+    /// <summary>
     /// Whether a component model was loaded, which it is not for a task without layouts
     /// </summary>
     internal bool HasComponentModel => _componentModel is not null;
@@ -86,6 +94,11 @@ public class LayoutEvaluatorState
     }
 
     /// <summary>
+    /// Uses these contexts instead of generating them, when only a part of the layout is shown.
+    /// </summary>
+    internal void UseComponentContexts(List<ComponentContext> contexts) => _rootContext = contexts;
+
+    /// <summary>
     /// Get frontend setting with specified key
     /// </summary>
     public string? GetFrontendSetting(string key)
@@ -102,6 +115,11 @@ public class LayoutEvaluatorState
     /// Gets the current timezone
     /// </summary>
     public TimeZoneInfo? GetTimeZone() => _timeZone;
+
+    /// <summary>
+    /// Shows and compares dates in this time zone, for what has no viewer of its own, such as a PDF.
+    /// </summary>
+    internal void UseTimeZone(TimeZoneInfo timeZone) => _timeZone = timeZone;
 
     /// <summary>
     /// Get a specific component context from the state relative to another contexts subform data element and row indexes.
@@ -181,6 +199,103 @@ public class LayoutEvaluatorState
     }
 
     /// <summary>
+    /// Get the value at a path that an expression or a text asks for. As in the form, "rows.0.name" is the name in
+    /// the first row, and "rows.length" is the number of rows.
+    /// </summary>
+    internal async Task<object?> LookUpModelData(ModelBinding key, ComponentContext? context)
+    {
+        string[] segments = key.Field.Split('.');
+        string field = segments[0];
+        int[]? rowIndices = context?.RowIndices;
+        for (int i = 1; i < segments.Length; i++)
+        {
+            string segment = segments[i];
+            bool isLength = segment == "length" && i == segments.Length - 1;
+            if (isLength || ListIndex().IsMatch(segment))
+            {
+                // An object can have a property with such a name too
+                var list = key with
+                {
+                    Field = field,
+                };
+                if (
+                    GetRowIndicesAround(list, context, out bool mayBeInList) is var around
+                    && !mayBeInList
+                    && await GetModelDataCount(list, context?.DataElementIdentifier, around) is { } count
+                )
+                {
+                    if (isLength)
+                    {
+                        return count;
+                    }
+                    if (!int.TryParse(segment, CultureInfo.InvariantCulture, out int index) || index >= count)
+                    {
+                        return null;
+                    }
+
+                    field = $"{field}[{index}]";
+                    rowIndices = around;
+                    continue;
+                }
+            }
+
+            field = $"{field}.{segment}";
+        }
+
+        return await GetModelData(key with { Field = field }, context?.DataElementIdentifier, rowIndices);
+    }
+
+    /// <summary>
+    /// The indices of the rows that both the context and the list are in.
+    /// </summary>
+    /// <param name="list">The list, without the numbers of its rows</param>
+    /// <param name="context">Where the list is asked for</param>
+    /// <param name="mayBeInList">
+    /// Whether the context can be in a row of the list itself. The form then reads a path in that row, not in the list.
+    /// </param>
+    internal int[] GetRowIndicesAround(ModelBinding list, ComponentContext? context, out bool mayBeInList)
+    {
+        int[] rowIndices = [];
+        bool isRowKnown = false;
+        bool isInList = false;
+        string? dataType = GetDataType(list, context);
+        for (ComponentContext? around = context; around is not null; around = around.Parent)
+        {
+            if (around.Component is not RepeatingGroupRowComponent { GroupModelBinding: var group })
+            {
+                continue;
+            }
+
+            isRowKnown = true;
+            if (GetDataType(group, around) != dataType)
+            {
+                continue;
+            }
+
+            isInList |= group.Field == list.Field;
+            if (list.Field.StartsWith(group.Field + ".", StringComparison.Ordinal))
+            {
+                rowIndices = around.RowIndices ?? [];
+                break;
+            }
+        }
+
+        // A context without its parents, as in expression validation, does not say which list its row is in
+        mayBeInList = isInList || (!isRowKnown && context?.RowIndices is { Length: > 0 });
+        return rowIndices;
+    }
+
+    private string? GetDataType(ModelBinding binding, ComponentContext? context) =>
+        binding.DataType
+        ?? (
+            context?.DataElementIdentifier is { } dataElement ? DataAccessor.GetDataElement(dataElement).DataType : null
+        );
+
+    // A list has the numbers that JavaScript writes, so "00" is not a row
+    [GeneratedRegex(@"^(0|[1-9][0-9]*)$")]
+    private static partial Regex ListIndex();
+
+    /// <summary>
     /// Get all the resolved keys (including all possible indexes) from a data model key
     /// </summary>
     public async Task<DataReference[]> GetResolvedKeys(DataReference reference)
@@ -213,9 +328,20 @@ public class LayoutEvaluatorState
             "appId" => Instance.AppId ?? throw new InvalidOperationException("AppId is null"),
             "instanceId" => Instance.Id ?? throw new InvalidOperationException("InstanceId is null"),
             "instanceOwnerPartyType" => GetInstanceOwnerPartyType(Instance.InstanceOwner),
-            _ => throw new ExpressionEvaluatorTypeErrorException($"Unknown Instance context property {key}"),
+            _ => throw new ExpressionEvaluatorTypeErrorException(
+                "Unknown Instance context property",
+                details: $"Unknown Instance context property {key}"
+            ),
         };
     }
+
+    /// <summary>
+    /// The value from the instance context, or from where the app is shown, which knows the owner's name.
+    /// </summary>
+    internal async Task<string?> FindInstanceContext(string key) =>
+        key == "instanceOwnerName" && Presentation is not null
+            ? await Presentation.GetInstanceOwnerName()
+            : GetInstanceContext(key);
 
     private static string GetInstanceOwnerPartyType(InstanceOwner? instanceOwner)
     {
@@ -294,7 +420,7 @@ public class LayoutEvaluatorState
 
     internal async Task<int?> GetModelDataCount(
         ModelBinding groupBinding,
-        DataElementIdentifier defaultDataElementIdentifier,
+        DataElementIdentifier? defaultDataElementIdentifier,
         int[]? indexes
     )
     {

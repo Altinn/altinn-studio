@@ -28,7 +28,7 @@ public class LinqExpressionHelpersTests
     public void GetJsonPath_TwoLevelsDeep()
     {
         var propertyName = LinqExpressionHelpers.GetJsonPath<MyModel, int?>(m => m.Children![0].Age);
-        propertyName.Should().Be("Children[0].age");
+        propertyName.Should().Be("children[0].age");
     }
 
     [Fact()]
@@ -37,7 +37,7 @@ public class LinqExpressionHelpersTests
         var propertyName = LinqExpressionHelpers.GetJsonPath<MyModel, IEnumerable<int?>>(m =>
             m.Children!.Select(c => c.Age)
         );
-        propertyName.Should().Be("Children.age");
+        propertyName.Should().Be("children.age");
     }
 
     [Fact]
@@ -46,7 +46,7 @@ public class LinqExpressionHelpersTests
         var propertyName = LinqExpressionHelpers.GetJsonPath<MyModel, IEnumerable<int?>>(m =>
             m.Children![0].Children![2].Children!.Select(c => c.Children![44].Age)
         );
-        propertyName.Should().Be("Children[0].Children[2].Children.Children[44].age");
+        propertyName.Should().Be("children[0].children[2].children.children[44].age");
     }
 
     [Fact]
@@ -54,7 +54,7 @@ public class LinqExpressionHelpersTests
     {
         var index = 123;
         var propertyName = LinqExpressionHelpers.GetJsonPath<MyModel, int?>(m => m.Children![index].Age);
-        propertyName.Should().Be("Children[123].age");
+        propertyName.Should().Be("children[123].age");
     }
 
     [Fact]
@@ -65,7 +65,7 @@ public class LinqExpressionHelpersTests
         foreach (var (id, j) in list.Select((id, j) => (id, j)))
         {
             var propertyName = LinqExpressionHelpers.GetJsonPath<MyModel, int?>(m => m.Children![i].Children![j].Age);
-            propertyName.Should().Be($"Children[{i}].Children[{j}].age");
+            propertyName.Should().Be($"children[{i}].children[{j}].age");
         }
     }
 
@@ -76,7 +76,7 @@ public class LinqExpressionHelpersTests
         {
             var index = i; // Needed to avoid "Access to modified closure" error
             var propertyName = LinqExpressionHelpers.GetJsonPath<MyModel, int?>(m => m.Children![index].Age);
-            propertyName.Should().Be($"Children[{index}].age");
+            propertyName.Should().Be($"children[{index}].age");
         }
     }
 
@@ -85,7 +85,7 @@ public class LinqExpressionHelpersTests
     {
         var list = new List<string> { "one", "two" };
         var propertyName = LinqExpressionHelpers.GetJsonPath<MyModel, int?>(m => m.Children![list.Count - 1].Age);
-        propertyName.Should().Be("Children[1].age");
+        propertyName.Should().Be("children[1].age");
     }
 
     [Fact]
@@ -102,6 +102,6 @@ public class LinqExpressionHelpersTests
         var propertyName = LinqExpressionHelpers.GetJsonPath<MyModel, int?>(m =>
             m.Children![model.Children.Count + 1].Age
         );
-        propertyName.Should().Be("Children[3].age");
+        propertyName.Should().Be("children[3].age");
     }
 }

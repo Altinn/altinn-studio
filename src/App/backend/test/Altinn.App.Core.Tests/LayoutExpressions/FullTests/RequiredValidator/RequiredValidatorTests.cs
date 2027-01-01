@@ -14,13 +14,25 @@ public class RequiredValidatorTests
 {
     public class Model
     {
+        [JsonPropertyName("HiddenRequired")]
         public string? HiddenRequired { get; set; }
+
+        [JsonPropertyName("HiddenNotRequired")]
         public string? HiddenNotRequired { get; set; }
+
+        [JsonPropertyName("VisibleRequired")]
         public string? VisibleRequired { get; set; }
+
+        [JsonPropertyName("VisibleNotRequired")]
         public string? VisibleNotRequired { get; set; }
+
+        [JsonPropertyName("ServerValidatedNotTest")]
         public string? ServerValidatedNotTest { get; set; }
+
+        [JsonPropertyName("ServerValidatedHidden")]
         public string? ServerValidatedHidden { get; set; }
 
+        [JsonPropertyName("Group")]
         public List<MainComponentGroupItem?>? Group { get; set; }
 
         public class MainComponentGroupItem
@@ -28,10 +40,20 @@ public class RequiredValidatorTests
             [JsonPropertyName("altinnRowId")]
             [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
             public Guid AltinnRowId { get; set; }
+
+            [JsonPropertyName("GroupNumber")]
             public int? GroupNumber { get; set; }
+
+            [JsonPropertyName("HiddenRequired")]
             public string? HiddenRequired { get; set; }
+
+            [JsonPropertyName("HiddenNotRequired")]
             public string? HiddenNotRequired { get; set; }
+
+            [JsonPropertyName("VisibleRequired")]
             public string? VisibleRequired { get; set; }
+
+            [JsonPropertyName("VisibleNotRequired")]
             public string? VisibleNotRequired { get; set; }
         }
     }

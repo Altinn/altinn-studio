@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Models.Layout.Components.Base;
 
 namespace Altinn.App.Core.Models.Layout.Components;
@@ -42,7 +43,7 @@ public sealed class TabsComponent : ReferenceComponent
             throw new JsonException($"{type} component on {layoutId}.{pageId} must have a \"tabs\" property.");
         }
 
-        return tabsElement.Deserialize<List<TabsConfig>>()
+        return tabsElement.Deserialize<List<TabsConfig>>(AppFileJson.SerializerOptions)
             ?? throw new JsonException("Failed to deserialize tabs in TabsComponent.");
     }
 

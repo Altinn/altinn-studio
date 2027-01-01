@@ -20,7 +20,8 @@ public static class SourceReaderUtils
         return (symbol, false);
     }
 
-    public static string? GetJsonName(IPropertySymbol symbol)
+    /// <summary>The name the app's API gives the property in JSON</summary>
+    public static string GetJsonName(IPropertySymbol symbol)
     {
         foreach (var attributeData in symbol.GetAttributes())
         {
@@ -37,7 +38,26 @@ public static class SourceReaderUtils
             }
         }
 
-        return null;
+        return ToCamelCase(symbol.Name);
+    }
+
+    /// <summary>
+    /// The same as <c>JsonNamingPolicy.CamelCase</c>, which the API uses but an analyzer cannot reference
+    /// </summary>
+    private static string ToCamelCase(string name)
+    {
+        var chars = name.ToCharArray();
+        for (var i = 0; i < chars.Length && char.IsUpper(chars[i]); i++)
+        {
+            // The last upper case letter in a row starts the next word, as in XMLFile -> xmlFile
+            var startsNextWord = i > 0 && i + 1 < chars.Length && !char.IsUpper(chars[i + 1]);
+            if (startsNextWord)
+            {
+                break;
+            }
+            chars[i] = char.ToLowerInvariant(chars[i]);
+        }
+        return new string(chars);
     }
 
     private static readonly SymbolDisplayFormat _format = new(
@@ -136,7 +156,20 @@ public static class SourceReaderUtils
         );
     }
 
-    public static bool HasJsonIgnoreAttribute(IPropertySymbol property)
+    public static bool HasJsonIgnoreAttribute(IPropertySymbol property) =>
+        GetJsonIgnoreCondition(property) == JsonIgnoreConditionAlways;
+
+    /// <summary>
+    /// The JSON that the API writes never has the property
+    /// </summary>
+    public static bool IsLeftOutOfWrittenJson(IPropertySymbol property) =>
+        GetJsonIgnoreCondition(property) is JsonIgnoreConditionAlways or JsonIgnoreConditionWhenWriting;
+
+    // The values of JsonIgnoreCondition, which an analyzer cannot reference
+    private const int JsonIgnoreConditionAlways = 1;
+    private const int JsonIgnoreConditionWhenWriting = 4;
+
+    private static int? GetJsonIgnoreCondition(IPropertySymbol property)
     {
         foreach (var attributeData in property.GetAttributes())
         {
@@ -145,25 +178,19 @@ public static class SourceReaderUtils
                 && attr.ContainingNamespace?.ToDisplayString() == "System.Text.Json.Serialization"
             )
             {
-                // Check for named arguments (e.g., Condition = ...)
                 foreach (var namedArg in attributeData.NamedArguments)
                 {
-                    if (namedArg.Key == "Condition")
+                    if (namedArg is { Key: "Condition", Value.Value: int condition })
                     {
-                        // If Condition is specified, only return true if it's Always (value 1)
-                        // Never = 0, WhenWritingDefault = 2, WhenWritingNull = 3
-                        if (namedArg.Value.Value is int conditionValue)
-                        {
-                            return conditionValue == 1; // JsonIgnoreCondition.Always
-                        }
+                        return condition;
                     }
                 }
 
-                return true; // No Condition specified, so ignore unconditionally
+                return JsonIgnoreConditionAlways;
             }
         }
 
-        return false;
+        return null;
     }
 
     public static bool HasJsonIncludeAttribute(IPropertySymbol property)

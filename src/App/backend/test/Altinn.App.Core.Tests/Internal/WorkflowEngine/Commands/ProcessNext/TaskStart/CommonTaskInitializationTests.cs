@@ -278,7 +278,7 @@ public class CommonTaskInitializationTests
             .Setup(x => x.GetCalculationConfig("model"))
             .Returns(
                 JsonSerializer.Deserialize<CalculationConfig>(
-                    """{ "calculations": [{ "field": "Name", "expression": ["concat", "Hello ", "world"] }] }"""
+                    """{ "calculations": [{ "field": "name", "expression": ["concat", "Hello ", "world"] }] }"""
                 )
             );
         var unitOfWork = new InstanceDataUnitOfWork(

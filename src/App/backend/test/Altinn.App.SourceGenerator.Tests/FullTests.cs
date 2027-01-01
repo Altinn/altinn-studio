@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using System.Reflection;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 using Altinn.App.Analyzers;
 using Altinn.App.Core.Helpers.DataModel;
 using Altinn.App.Core.Internal.Data;
@@ -204,6 +205,179 @@ public class FullTests(ITestOutputHelper output)
             """;
 
         await Verify(RunFormDataWrapper([syntax], applicationMetadata));
+    }
+
+    [Fact]
+    public void ModelsWithTheSameLastPartOfTheirNames_EachGetAWrapper()
+    {
+        var source = """
+            #nullable enable
+
+            namespace Altinn.App.Models.Main_M
+            {
+                public class Main_M
+                {
+                    public string? Name { get; set; }
+                }
+            }
+
+            namespace Altinn.App.Models.Sub_M
+            {
+                public class Sub_M
+                {
+                    public string? Name { get; set; }
+                }
+            }
+            """;
+        var syntax = CSharpSyntaxTree.ParseText(source, path: "models/Models.cs");
+
+        var applicationMetadata = """
+            {
+                "dataTypes": [
+                    { "id": "main", "appLogic": { "classRef": "Altinn.App.Models.Main_M.Main_M" } },
+                    { "id": "sub", "appLogic": { "classRef": "Altinn.App.Models.Sub_M.Sub_M" } }
+                ]
+            }
+            """;
+
+        var result = RunFormDataWrapper([syntax], applicationMetadata);
+
+        Assert.Equal(
+            [
+                "Altinn_App_Models_Main_M_Main_MFormDataWrapper.g.cs",
+                "Altinn_App_Models_Sub_M_Sub_MFormDataWrapper.g.cs",
+            ],
+            result.GeneratedTrees.Select(tree => Path.GetFileName(tree.FilePath)).Order()
+        );
+    }
+
+    [Fact]
+    public void ModelUsedByTwoDataTypes_GetsOneWrapper()
+    {
+        var source = """
+            #nullable enable
+
+            namespace Altinn.App.SourceGenerator.Tests;
+
+            public class Skjema
+            {
+                public string? Name { get; set; }
+            }
+            """;
+        var syntax = CSharpSyntaxTree.ParseText(source, path: "models/Models.cs");
+
+        var applicationMetadata = """
+            {
+                "dataTypes": [
+                    { "id": "draft", "appLogic": { "classRef": "Altinn.App.SourceGenerator.Tests.Skjema" } },
+                    { "id": "final", "appLogic": { "classRef": "Altinn.App.SourceGenerator.Tests.Skjema" } }
+                ]
+            }
+            """;
+
+        var result = RunFormDataWrapper([syntax], applicationMetadata);
+
+        Assert.Single(result.GeneratedTrees);
+    }
+
+    [Fact]
+    public void CalculatedProperties_OnlyValuesAreReadAndNothingElseStopsTheBuild()
+    {
+        const string calculated = """
+                public string ReadText => "";
+                public string? ReadNullableText => null;
+                public bool ReadBool => true;
+                public bool? ReadNullableBool => null;
+                public int ReadInt => 1;
+                public long ReadLong => 1;
+                public decimal? ReadNullableDecimal => null;
+                public double ReadDouble => 1;
+                public DateTime ReadDateTime => default;
+                public DateTimeOffset? ReadNullableOffset => null;
+                public Guid ReadGuid => default;
+                public State ReadEnum => default;
+                public State? ReadNullableEnum => null;
+                public string ReadPrivateSet { get; private set; } = "";
+                public string @class => "";
+
+                public DateOnly SkipDateOnly => default;
+                public TimeOnly? SkipNullableTimeOnly => null;
+                public Place SkipStruct => default;
+                public (string, int) SkipTuple => default;
+                public object SkipObject => "";
+                public Skjema? SkipParent => null;
+                public string[] SkipArray => [];
+                public List<string?> SkipTexts => [];
+                public List<State> SkipEnums => [];
+                public List<DateOnly> SkipDates => [];
+                public List<Row?>? SkipRows => null;
+                public IReadOnlyList<string> SkipReadOnlyList => [];
+                public Dictionary<string, string> SkipDictionary => [];
+                public ReadOnlySpan<char> SkipSpan => "";
+                public static string SkipStatic => "";
+                internal string SkipInternal => "";
+                public string this[int skip] => "";
+                [Obsolete("Not in use", error: true)] public string SkipObsolete => "";
+                public string SkipObsoleteGetter { [Obsolete("Not in use")] get => ""; }
+                [Experimental("APP001")] public string SkipExperimental => "";
+                [BindNever] public string SkipBindNever => "";
+                [JsonIgnore] public string SkipIgnored => "";
+                [JsonIgnore(Condition = JsonIgnoreCondition.WhenWriting)] public string SkipIgnoredWhenWriting => "";
+                [JsonPropertyName("kept")] public string SkipSameNameAsKept => "";
+                [JsonPropertyName("a\"b")] public string SkipNameWithQuote => "";
+                [JsonPropertyName("a\u2028b")] public string SkipNameWithLineSeparator => "";
+            """;
+        var source = $$"""
+            #nullable enable
+            using System;
+            using System.Collections.Generic;
+            using System.Diagnostics.CodeAnalysis;
+            using System.Text.Json.Serialization;
+            using Microsoft.AspNetCore.Mvc.ModelBinding;
+
+            namespace Altinn.App.SourceGenerator.Tests;
+
+            public class Skjema
+            {
+                public string? Kept { get; set; }
+                public Details? Details { get; set; }
+                public List<Row>? Rows { get; set; }
+            {{calculated}}
+            }
+
+            public class Details
+            {
+                public string? Kept { get; set; }
+            {{calculated}}
+            }
+
+            public class Row
+            {
+                public string? Kept { get; set; }
+            {{calculated}}
+            }
+
+            public enum State { Yes, No }
+
+            public struct Place
+            {
+                public string Name { get; set; }
+            }
+            """;
+
+        var result = RunFormDataWrapper(
+            [CSharpSyntaxTree.ParseText(source, path: "models/Models.cs")],
+            """{ "dataTypes": [{ "id": "form", "appLogic": { "classRef": "Altinn.App.SourceGenerator.Tests.Skjema" } }] }"""
+        );
+
+        var generated = Assert.Single(result.GeneratedTrees).ToString();
+        var read = Regex.Matches(generated, @"=> model\.(Read\w+|@class),").Select(match => match.Groups[1].Value);
+        var expected = Regex
+            .Matches(calculated, @" (Read[A-Z]\w+|@class) (?:=>|{)")
+            .Select(match => match.Groups[1].Value);
+        Assert.Equal(expected.Concat(expected).Concat(expected).Order(), read.Order());
+        Assert.DoesNotContain("Skip", generated);
+        Assert.Equal(6, Regex.Count(generated, @"""class"" when nextOffset|case ""class"""));
     }
 
     private GeneratorDriverRunResult RunFormDataWrapper(SyntaxTree[] sources, string applicationMetadata)

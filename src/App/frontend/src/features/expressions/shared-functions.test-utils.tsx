@@ -75,6 +75,7 @@ function ExpressionRunner(props: Props) {
   }
 
   const fieldSegments: string[] = [];
+  let dataType = 'default';
   for (let level = 0; level < parentIds.length; level++) {
     const parentId = parentIds[parentIds.length - 1 - level]; // Get outermost parent first
     const rowIndex = props.context.rowIndices[level];
@@ -85,6 +86,7 @@ function ExpressionRunner(props: Props) {
       throw new Error(`No group binding found for ${parentId}`);
     }
 
+    dataType = groupBinding.dataType;
     const currentPath = fieldSegments.join('.');
     let segmentName = groupBinding.field;
     if (currentPath) {
@@ -100,7 +102,7 @@ function ExpressionRunner(props: Props) {
   return (
     <NestedDataModelLocationProviders
       reference={{
-        dataType: 'default',
+        dataType,
         field: fieldSegments.join('.'),
       }}
     >

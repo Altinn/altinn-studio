@@ -46,6 +46,7 @@ using Altinn.App.Core.Internal.Files;
 using Altinn.App.Core.Internal.Instances;
 using Altinn.App.Core.Internal.Language;
 using Altinn.App.Core.Internal.Pdf;
+using Altinn.App.Core.Internal.Pdf.Content;
 using Altinn.App.Core.Internal.Prefill;
 using Altinn.App.Core.Internal.Process;
 using Altinn.App.Core.Internal.Process.Authorization;
@@ -264,7 +265,17 @@ public static class ServiceCollectionExtensions
     private static void AddPdfServices(IServiceCollection services)
     {
         services.AddHttpClient<IPdfGeneratorClient, PdfGeneratorClient>();
-        services.TryAddTransient<IPdfService, PdfService>();
+        services.TryAddTransient<PdfService>();
+        services.TryAddTransient<TypstPdfService>();
+        services.TryAddTransient<PdfDocumentBuilder>();
+        services.TryAddSingleton<PrintLayouts>();
+        services.TryAddTransient<PrintImages>();
+        services.TryAddTransient<IPdfService>(provider =>
+            TypstPdfService.IsChosen(provider.GetRequiredService<IConfiguration>())
+                ? provider.GetRequiredService<TypstPdfService>()
+                : provider.GetRequiredService<PdfService>()
+        );
+        services.AddHostedService<PrintSettingsStartupCheck>();
     }
 
     private static void AddPaymentServices(

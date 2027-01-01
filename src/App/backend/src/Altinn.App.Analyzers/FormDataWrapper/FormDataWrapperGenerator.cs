@@ -29,7 +29,8 @@ public class FormDataWrapperGenerator : IIncrementalGenerator
     )
     {
         var result = FormDataWrapperUtils.ParseModelClassOrDiagnostic(additionalText, cancellationToken);
-        return result.Select(t => t.classFullName);
+        // Several data types can use the same class
+        return result.Select(t => t.classFullName).Distinct();
     }
 
     private static ModelPathNode? CreateNodeTree((string, Compilation) tuple, CancellationToken cancellationToken)
@@ -46,6 +47,7 @@ public class FormDataWrapperGenerator : IIncrementalGenerator
             return;
         }
         var sourceText = SourceTextGenerator.SourceTextGenerator.GenerateSourceText(node);
-        context.AddSource(node.Name.Split('_').Last() + "FormDataWrapper.g.cs", sourceText);
+        // The generator fails for the whole app if two files get the same name, so use the name of the generated class.
+        context.AddSource($"{node.Name}FormDataWrapper.g.cs", sourceText);
     }
 }

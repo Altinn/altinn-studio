@@ -1,9 +1,13 @@
+using System.Collections.Immutable;
+using System.Text;
+using Altinn.App.Core.Implementation;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Language;
 using Altinn.App.Core.Internal.Texts;
 using Altinn.App.Core.Models;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Xunit.Abstractions;
 
@@ -23,6 +27,10 @@ public class TranslationServiceTests
                 {
                     Resources =
                     [
+                        TextWithText("in_itself", "in_itself"),
+                        TextWithText("in_each_other_a", "in_each_other_b"),
+                        TextWithText("in_each_other_b", "in_each_other_a"),
+                        TextWithText("twice", "text", "text"),
                         new TextResourceElement { Id = "text", Value = "bokmål" },
                         new TextResourceElement { Id = "text2", Value = "bokmål2" },
                         new TextResourceElement
@@ -60,9 +68,30 @@ public class TranslationServiceTests
             .ReturnsAsync((TextResource?)null);
 
         _services.AddSingleton(_appResourcesMock.Object);
+        _services.AddSingleton(new AppFilesAccessor(new AppFiles()));
         _services.AddSingleton<ITranslationService, TranslationService>();
         _services.AddSingleton(new AppIdentifier("ttd", "test"));
         _services.AddFakeLoggingWithXunit(outputHelper);
+    }
+
+    private static TextResourceElement TextWithText(string id, params string[] texts) =>
+        new()
+        {
+            Id = id,
+            Value = string.Join(" and ", texts.Select((_, index) => $"({{{index}}})")),
+            Variables = [.. texts.Select(text => new TextResourceVariable { Key = text, DataSource = "text" })],
+        };
+
+    [Theory]
+    [InlineData("in_itself", "(in_itself)")]
+    [InlineData("in_each_other_a", "((in_each_other_a))")]
+    [InlineData("twice", "(bokmål) and (bokmål)")]
+    public async Task TranslateTextKey_TextThatIsPartOfItself_HasItsKeyThere(string key, string expected)
+    {
+        await using var provider = _services.BuildServiceProvider();
+        var translationService = provider.GetRequiredService<ITranslationService>();
+
+        Assert.Equal(expected, await translationService.TranslateTextKey(key, LanguageConst.Nb));
     }
 
     [Fact]
@@ -288,4 +317,68 @@ public class TranslationServiceTests
 
         Assert.Equal("Filen skjema.pdf inneholder virus.", result);
     }
+
+    [Fact]
+    public async Task TranslateTextKey_ReadsTheTextsOfALanguageOnce()
+    {
+        await using var provider = _services.BuildServiceProvider();
+        var translationService = provider.GetRequiredService<ITranslationService>();
+
+        await translationService.TranslateTextKey("text", LanguageConst.Nb);
+        await translationService.TranslateTextKey("text2", LanguageConst.Nb);
+
+        _appResourcesMock.Verify(a => a.GetTexts("ttd", "test", LanguageConst.Nb), Times.Once);
+    }
+
+    [Fact]
+    public async Task TranslateTextKey_UsesTheNewTextsAfterTheAppFilesAreReloaded()
+    {
+        var appFiles = new AppFilesAccessor(AppFilesWithNbTexts("""{ "id": "text", "value": "before" }"""));
+        var translationService = TranslationServiceFor(appFiles);
+        Assert.Equal("before", await translationService.TranslateTextKey("text", LanguageConst.Nb));
+
+        appFiles.Update(AppFilesWithNbTexts("""{ "id": "text", "value": "after" }"""));
+
+        Assert.Equal("after", await translationService.TranslateTextKey("text", LanguageConst.Nb));
+    }
+
+    [Fact]
+    public async Task TranslateTextKey_UsesTheLastTextWhenAKeyIsRepeated_AsTheFrontendDoes()
+    {
+        var translationService = TranslationServiceFor(
+            new AppFilesAccessor(
+                AppFilesWithNbTexts("""{ "id": "text", "value": "first" }, { "id": "text", "value": "second" }""")
+            )
+        );
+
+        Assert.Equal("second", await translationService.TranslateTextKey("text", LanguageConst.Nb));
+    }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("""{ "value": "no id" }""")]
+    public async Task TranslateTextKey_FindsTheOtherTextsWhenAnEntryHasNoKey(string entry)
+    {
+        var translationService = TranslationServiceFor(
+            new AppFilesAccessor(AppFilesWithNbTexts($$"""{{entry}}, { "id": "text", "value": "found" }"""))
+        );
+
+        Assert.Equal("found", await translationService.TranslateTextKey("text", LanguageConst.Nb));
+    }
+
+    private static TranslationService TranslationServiceFor(AppFilesAccessor appFiles) =>
+        new(
+            new AppIdentifier("ttd", "test"),
+            new AppResourcesSI(appFiles, Mock.Of<IAppMetadata>()),
+            appFiles,
+            NullLogger<TranslationService>.Instance
+        );
+
+    private static AppFiles AppFilesWithNbTexts(string textsJson) =>
+        new(
+            textResources: ImmutableSortedDictionary.CreateRange<string, ReadOnlyMemory<byte>>(
+                StringComparer.Ordinal,
+                [new(LanguageConst.Nb, Encoding.UTF8.GetBytes($$"""{ "resources": [{{textsJson}}] }"""))]
+            )
+        );
 }

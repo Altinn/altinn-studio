@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Models.Layout.Components.Base;
 
 namespace Altinn.App.Core.Models.Layout.Components;
@@ -23,7 +24,7 @@ public sealed class GridComponent : ReferenceComponent
         }
 
         var rows =
-            rowsElement.Deserialize<List<GridRowConfig>>()
+            rowsElement.Deserialize<List<GridRowConfig>>(AppFileJson.SerializerOptions)
             ?? throw new JsonException("Failed to deserialize rows in GridComponent.");
 
         return new GridComponent

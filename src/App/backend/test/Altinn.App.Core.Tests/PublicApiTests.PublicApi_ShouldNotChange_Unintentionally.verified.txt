@@ -3002,6 +3002,7 @@ namespace Altinn.App.Core.Internal.Expressions
     {
         public ExpressionEvaluatorTypeErrorException(string msg) { }
         public ExpressionEvaluatorTypeErrorException(string msg, System.Exception innerException) { }
+        public string Details { get; }
     }
     [System.Diagnostics.DebuggerDisplay("{ToStringForText(),nq}")]
     [System.Text.Json.Serialization.JsonConverter(typeof(Altinn.App.Core.Internal.Expressions.ExpressionTypeUnionConverter))]
@@ -4496,6 +4497,12 @@ namespace Altinn.App.Core.Models.Expressions
         sum = 44,
         average = 45,
         count = 46,
+        optionLabel = 47,
+        displayValue = 48,
+        externalApi = 49,
+        authContext = 50,
+        linkToPage = 51,
+        linkToComponent = 52,
     }
 }
 namespace Altinn.App.Core.Models.Layout.Components.Base

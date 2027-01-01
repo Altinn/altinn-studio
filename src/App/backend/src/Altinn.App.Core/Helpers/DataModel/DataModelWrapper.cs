@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Reflection;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace Altinn.App.Core.Helpers.DataModel;
@@ -237,6 +238,11 @@ internal class DataModelWrapper
             return resolvedKeys;
         }
 
+        if (groupIndex is not null || emptyIndex)
+        {
+            return [];
+        }
+
         // Non-collection: resolve the key (even if the value is null) ...
         if (isLastPart)
         {
@@ -370,8 +376,23 @@ internal class DataModelWrapper
         return string.Join('.', ret);
     }
 
-    private static bool IsPropertyWithJsonName(PropertyInfo propertyInfo, string key)
+    internal static bool IsPropertyWithJsonName(PropertyInfo propertyInfo, string key)
     {
+        // The properties of .NET's own types, such as string.Length, are not form data
+        if (propertyInfo.DeclaringType?.Namespace?.Split('.')[0] == "System")
+        {
+            return false;
+        }
+
+        // The API leaves the property out
+        if (
+            propertyInfo.GetCustomAttribute<System.Text.Json.Serialization.JsonIgnoreAttribute>(inherit: false) is
+            { Condition: System.Text.Json.Serialization.JsonIgnoreCondition.Always }
+        )
+        {
+            return false;
+        }
+
         var ca = propertyInfo.CustomAttributes;
 
         // Read [JsonPropertyName("propName")] from System.Text.Json
@@ -400,9 +421,8 @@ internal class DataModelWrapper
             return newtonsoft_json_attribute == key;
         }
 
-        // Fallback to property name if all attributes could not be found
-        var keyName = propertyInfo.Name;
-        return keyName == key;
+        // Without an attribute, the API gives the property its name in camel case
+        return JsonNamingPolicy.CamelCase.ConvertName(propertyInfo.Name) == key;
     }
 
     /// <summary>

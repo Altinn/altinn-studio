@@ -80,6 +80,8 @@ public class TestGetResolvedKeys()
     )]
     [InlineData("eierAdresse", new[] { "eierAdresse" })]
     [InlineData("eierAdresse.gate", new[] { "eierAdresse.gate" })]
+    [InlineData("eierAdresse[0].gate", new string[] { })]
+    [InlineData("skjemanummer[0]", new string[] { })]
     [InlineData("doesnotexist", new string[] { })]
     [InlineData("skjemainnhold.doesnotexist", new string[] { })]
     // An unindexed collection as the last part of the path refers to the collection itself,

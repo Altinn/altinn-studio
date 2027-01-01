@@ -8,11 +8,15 @@ on:
       - 'src/common/expression-tests/**'
       # RuntimeContractGenerator reads the app contract.
       - 'src/common/app-contract/**'
+      # Changes when a type of component is added or removed, and ComponentTypesTests then fails until PDFs have it too.
+      # The layout schema changes too often to run everything here for it.
+      - 'src/common/ts/layout-contract/src/generated/components.generated.ts'
       - 'src/App/backend/**'
       - 'src/App/PackageVersioning.props'
       - 'src/Runtime/common/dotnet/**'
       - 'src/Runtime/localtest/**'
       - 'src/Runtime/workflow-engine-app/tests/WorkflowEngine.App.Tests/Contract/**'
+      - 'src/Runtime/pdf3/printer/tests/documents/**'
       - 'src/Designer/frontend/admin/features/apps/utils/appWorkflowLabels.json'
       - '.github/workflows/app-backend-tests.yml'
       - '!**/AGENTS.md'

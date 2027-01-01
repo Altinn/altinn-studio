@@ -95,6 +95,7 @@ public sealed class MockedServiceCollection
         Services.TryAddSingleton<IValidatorFactory, ValidatorFactory>();
 
         // Adding Translation infrastructure
+        Services.TryAddSingleton(_appFiles);
         Services.TryAddSingleton<ITranslationService, TranslationService>();
 
         // InstanceDataUnitOfWork
@@ -216,6 +217,7 @@ public sealed class MockedServiceCollection
         return dataType;
     }
 
+    private readonly AppFilesAccessor _appFiles = new(new AppFiles());
     private readonly Dictionary<string, TextResource> _textResources = new();
 
     public void AddTextResource(string language, TextResourceElement textResource)
@@ -233,8 +235,13 @@ public sealed class MockedServiceCollection
                 }
             );
             _textResources[language].Resources.Add(textResource);
+            // TranslationService keeps the texts it has read until the app files change
+            ReloadAppFiles();
         }
     }
+
+    /// <summary>Has services read again what they keep until the app files change.</summary>
+    public void ReloadAppFiles() => _appFiles.Update(new AppFiles());
 
     private readonly ConcurrentBag<UiFolderComponent> _uiFolderComponents = new();
 
@@ -253,8 +260,15 @@ public sealed class MockedServiceCollection
         var taskId = dataType.TaskIds!.Single();
         ArgumentException.ThrowIfNullOrWhiteSpace(dataType.Id);
 
+        List<PageComponent> allPages = [.. pages];
+        if (allPages.Count == 0)
+        {
+            // A task that only makes a PDF has a folder without pages
+            _uiFolderComponents.Add(new UiFolderComponent(pages: [], id: taskId, defaultDataType: dataType));
+        }
+
         // All pages will likely have the same LayoutId, but group by to be sure
-        foreach (var grouping in pages.GroupBy(p => p.LayoutId))
+        foreach (var grouping in allPages.GroupBy(p => p.LayoutId))
         {
             var layoutSet = new LayoutSet
             {
