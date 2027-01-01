@@ -35,37 +35,27 @@ public class ProcessModelingService : IProcessModelingService
 
     /// <inheritdoc/>
     public async Task SaveProcessDefinitionAsync(
-        AltinnRepoEditingContext altinnRepoEditingContext,
+        IAppFiles files,
         Stream bpmnStream,
         CancellationToken cancellationToken = default
     )
     {
         cancellationToken.ThrowIfCancellationRequested();
-        AltinnAppGitRepository altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
-            altinnRepoEditingContext.Org,
-            altinnRepoEditingContext.Repo,
-            altinnRepoEditingContext.Developer
-        );
-        await altinnAppGitRepository.SaveProcessDefinitionFileAsync(bpmnStream, cancellationToken);
+        await files.SaveProcessDefinitionFile(bpmnStream, cancellationToken);
     }
 
     /// <inheritdoc/>
     public async Task UpdateTaskId(
-        AltinnRepoEditingContext altinnRepoEditingContext,
+        IAppFiles files,
         string oldId,
         string newId,
         CancellationToken cancellationToken = default
     )
     {
         cancellationToken.ThrowIfCancellationRequested();
-        AltinnAppGitRepository altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
-            altinnRepoEditingContext.Org,
-            altinnRepoEditingContext.Repo,
-            altinnRepoEditingContext.Developer
-        );
 
         XDocument processDefinition;
-        await using (Stream processDefinitionStream = altinnAppGitRepository.GetProcessDefinitionFile())
+        await using (Stream processDefinitionStream = files.GetProcessDefinitionFile())
         {
             processDefinition = await XDocument.LoadAsync(
                 processDefinitionStream,
@@ -97,26 +87,21 @@ public class ProcessModelingService : IProcessModelingService
         await using MemoryStream outputStream = new();
         await processDefinition.SaveAsync(outputStream, SaveOptions.DisableFormatting, cancellationToken);
         outputStream.Position = 0;
-        await altinnAppGitRepository.SaveProcessDefinitionFileAsync(outputStream, cancellationToken);
+        await files.SaveProcessDefinitionFile(outputStream, cancellationToken);
     }
 
     /// <inheritdoc/>
     public async Task<bool> UpdateSubformUiFolder(
-        AltinnRepoEditingContext altinnRepoEditingContext,
+        IAppFiles files,
         string uiFolder,
         string? newUiFolder,
         CancellationToken cancellationToken = default
     )
     {
         cancellationToken.ThrowIfCancellationRequested();
-        AltinnAppGitRepository altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
-            altinnRepoEditingContext.Org,
-            altinnRepoEditingContext.Repo,
-            altinnRepoEditingContext.Developer
-        );
 
         XDocument processDefinition;
-        await using (Stream processDefinitionStream = altinnAppGitRepository.GetProcessDefinitionFile())
+        await using (Stream processDefinitionStream = files.GetProcessDefinitionFile())
         {
             processDefinition = await XDocument.LoadAsync(
                 processDefinitionStream,
@@ -153,14 +138,14 @@ public class ProcessModelingService : IProcessModelingService
         await using MemoryStream outputStream = new();
         await processDefinition.SaveAsync(outputStream, SaveOptions.DisableFormatting, cancellationToken);
         outputStream.Position = 0;
-        await altinnAppGitRepository.SaveProcessDefinitionFileAsync(outputStream, cancellationToken);
+        await files.SaveProcessDefinitionFile(outputStream, cancellationToken);
         return true;
     }
 
     /// <inheritdoc/>
     public Stream GetProcessDefinitionStream(AltinnRepoEditingContext altinnRepoEditingContext)
     {
-        AltinnAppGitRepository altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
+        IAppFilesReader altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
             altinnRepoEditingContext.Org,
             altinnRepoEditingContext.Repo,
             altinnRepoEditingContext.Developer
@@ -169,7 +154,7 @@ public class ProcessModelingService : IProcessModelingService
     }
 
     public async Task AddDataTypeToApplicationMetadataAsync(
-        AltinnRepoEditingContext altinnRepoEditingContext,
+        IAppFiles files,
         string dataTypeId,
         string taskId,
         List<string>? allowedContributors,
@@ -178,15 +163,8 @@ public class ProcessModelingService : IProcessModelingService
     )
     {
         cancellationToken.ThrowIfCancellationRequested();
-        AltinnAppGitRepository altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
-            altinnRepoEditingContext.Org,
-            altinnRepoEditingContext.Repo,
-            altinnRepoEditingContext.Developer
-        );
 
-        ApplicationMetadata applicationMetadata = await altinnAppGitRepository.GetApplicationMetadata(
-            cancellationToken
-        );
+        ApplicationMetadata applicationMetadata = await files.GetApplicationMetadata(cancellationToken);
         if (!applicationMetadata.DataTypes.Exists(dataType => dataType.Id == dataTypeId))
         {
             var dataTypeToAdd = new DataType
@@ -197,7 +175,7 @@ public class ProcessModelingService : IProcessModelingService
                 MaxCount = 1,
             };
 
-            bool isV9App = _appVersionService.IsV9App(altinnRepoEditingContext);
+            bool isV9App = _appVersionService.IsV9App(files.EditingContext);
             dataTypeToAdd.BindToTask(taskId, usesTaskIds: isV9App);
             if (!isV9App)
             {
@@ -215,26 +193,19 @@ public class ProcessModelingService : IProcessModelingService
             applicationMetadata.DataTypes.Add(dataTypeToAdd);
         }
 
-        await altinnAppGitRepository.SaveApplicationMetadata(applicationMetadata);
+        await files.SaveApplicationMetadata(applicationMetadata);
     }
 
     public async Task DeleteDataTypeFromApplicationMetadataAsync(
-        AltinnRepoEditingContext altinnRepoEditingContext,
+        IAppFiles files,
         string dataTypeId,
         CancellationToken cancellationToken = default
     )
     {
         cancellationToken.ThrowIfCancellationRequested();
-        AltinnAppGitRepository altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
-            altinnRepoEditingContext.Org,
-            altinnRepoEditingContext.Repo,
-            altinnRepoEditingContext.Developer
-        );
-        ApplicationMetadata applicationMetadata = await altinnAppGitRepository.GetApplicationMetadata(
-            cancellationToken
-        );
+        ApplicationMetadata applicationMetadata = await files.GetApplicationMetadata(cancellationToken);
         applicationMetadata.DataTypes.RemoveAll(dataType => dataType.Id == dataTypeId);
-        await altinnAppGitRepository.SaveApplicationMetadata(applicationMetadata);
+        await files.SaveApplicationMetadata(applicationMetadata);
     }
 
     public async Task<string> GetTaskTypeFromProcessDefinition(

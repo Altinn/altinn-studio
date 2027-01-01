@@ -15,12 +15,7 @@ public class LanguageTextsIdChanged(IHubContext<SyncHub, ISyncClient> syncHub, I
 {
     public async Task Handle(LanguageTextsKeyChangedEvent notification, CancellationToken cancellationToken)
     {
-        List<string> updatedFiles = await textsService.UpdateRelatedFiles(
-            notification.EditingContext.Org,
-            notification.EditingContext.Repo,
-            notification.EditingContext.Developer,
-            notification.IdMutations
-        );
+        List<string> updatedFiles = await textsService.UpdateRelatedFiles(notification.Files, notification.IdMutations);
         ISyncClient syncClient = syncHub.Clients.Group(notification.EditingContext.Developer);
         foreach (string updatedFile in updatedFiles)
         {

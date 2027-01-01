@@ -13,7 +13,7 @@ using JsonSerializer = System.Text.Json.JsonSerializer;
 
 namespace Altinn.Studio.Designer.Infrastructure.GitRepository;
 
-public partial class AltinnOrgGitRepository : AltinnGitRepository
+public partial class AltinnOrgGitRepository : AltinnGitRepository, IContentFiles
 {
     private const string CodeListFolder = "CodeLists/";
     private const string CodeListWithTextResourcesFolder = "CodeListsWithTextResources/";
@@ -46,6 +46,7 @@ public partial class AltinnOrgGitRepository : AltinnGitRepository
     )
         : base(org, repository, developer, repositoriesRootDirectory, repositoryDirectory) { }
 
+    /// <inheritdoc/>
     public List<string> GetLanguages()
     {
         if (!DirectoryExistsByRelativePath(LanguageResourceFolderName))
@@ -80,15 +81,7 @@ public partial class AltinnOrgGitRepository : AltinnGitRepository
         return [.. languageCodes];
     }
 
-    /// <summary>
-    /// Returns a specific text resource based on language code.
-    /// </summary>
-    /// <param name="languageCode">Language code</param>
-    /// <param name="cancellationToken">A <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
-    /// <returns>The text file as a <see cref="TextResource"/></returns>
-    /// <remarks>
-    /// Format of the <see cref="TextResource"/> is: &lt;textResourceElementId &lt;language, textResourceElement&gt;&gt;
-    /// </remarks>
+    /// <inheritdoc/>
     public async Task<TextResource> GetText(string languageCode, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -98,7 +91,7 @@ public partial class AltinnOrgGitRepository : AltinnGitRepository
         }
 
         string resourcePath = TextResourceFilePath(languageCode);
-        string fileContent = await ReadTextByRelativePathAsync(resourcePath, cancellationToken);
+        string fileContent = await ReadTextByRelativePath(resourcePath, cancellationToken);
         TextResource? textResource = JsonSerializer.Deserialize<TextResource>(fileContent, s_jsonOptions);
 
         if (textResource is null)
@@ -109,12 +102,7 @@ public partial class AltinnOrgGitRepository : AltinnGitRepository
         return textResource;
     }
 
-    /// <summary>
-    /// Saves the text resource based on language code.
-    /// </summary>
-    /// <param name="languageCode">Language code</param>
-    /// <param name="jsonTexts">text resource</param>
-    /// <param name="cancellationToken">A <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
+    /// <inheritdoc/>
     public async Task SaveText(
         string languageCode,
         TextResource jsonTexts,
@@ -124,24 +112,17 @@ public partial class AltinnOrgGitRepository : AltinnGitRepository
         cancellationToken.ThrowIfCancellationRequested();
         string textsFileRelativeFilePath = TextResourceFilePath(languageCode);
         string texts = JsonSerializer.Serialize(jsonTexts, s_jsonOptions);
-        await WriteTextByRelativePathAsync(textsFileRelativeFilePath, texts, true, cancellationToken);
+        await WriteTextByRelativePath(textsFileRelativeFilePath, texts, true, cancellationToken);
     }
 
-    /// <summary>
-    /// Checks if a text resource file corresponding to the specified language code exists.
-    /// </summary>
-    /// <param name="languageCode">The language code corresponding to the text resource file.</param>
+    /// <inheritdoc/>
     public bool TextResourceFileExists(string languageCode)
     {
         string path = TextResourceFilePath(languageCode);
         return FileExistsByRelativePath(path);
     }
 
-    /// <summary>
-    /// Gets all code list Ids
-    /// </summary>
-    /// <param name="cancellationToken">A <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
-    /// <returns>A list of code list Ids</returns>
+    /// <inheritdoc/>
     public List<string> GetCodeListIds(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -155,12 +136,7 @@ public partial class AltinnOrgGitRepository : AltinnGitRepository
         return [.. fileNames.Select(Path.GetFileNameWithoutExtension).OfType<string>()];
     }
 
-    /// <summary>
-    /// Gets a specific code list with the provided id.
-    /// </summary>
-    /// <param name="codeListId">The name of the code list to fetch.</param>
-    /// <param name="cancellationToken">A <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
-    /// <returns>The code list as a string.</returns>
+    /// <inheritdoc/>
     public async Task<List<Option>> GetCodeList(string codeListId, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -170,7 +146,7 @@ public partial class AltinnOrgGitRepository : AltinnGitRepository
         {
             throw new NotFoundException($"code list file {codeListId}.json was not found.");
         }
-        string fileContent = await ReadTextByRelativePathAsync(codeListFilePath, cancellationToken);
+        string fileContent = await ReadTextByRelativePath(codeListFilePath, cancellationToken);
         List<Option>? codeList = JsonSerializer.Deserialize<List<Option>>(fileContent, s_jsonOptions);
 
         if (codeList is null)
@@ -181,12 +157,7 @@ public partial class AltinnOrgGitRepository : AltinnGitRepository
         return codeList;
     }
 
-    /// <summary>
-    /// Creates a code list with the provided id.
-    /// </summary>
-    /// <param name="codeListId">The name of the code list to create.</param>
-    /// <param name="codeList">The code list contents.</param>
-    /// <param name="cancellationToken">A <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
+    /// <inheritdoc/>
     public async Task CreateCodeList(
         string codeListId,
         List<Option> codeList,
@@ -198,15 +169,10 @@ public partial class AltinnOrgGitRepository : AltinnGitRepository
         string payloadString = JsonSerializer.Serialize(codeList, s_jsonOptions);
 
         string codeListFilePath = CodeListWithTextResourcesFilePath(codeListId);
-        await WriteTextByRelativePathAsync(codeListFilePath, payloadString, true, cancellationToken);
+        await WriteTextByRelativePath(codeListFilePath, payloadString, true, cancellationToken);
     }
 
-    /// <summary>
-    /// Updates a code list with the provided id.
-    /// </summary>
-    /// <param name="codeListId">The name of the code list to update.</param>
-    /// <param name="codeList">The code list contents.</param>
-    /// <param name="cancellationToken">A <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
+    /// <inheritdoc/>
     public async Task UpdateCodeList(
         string codeListId,
         List<Option> codeList,
@@ -218,16 +184,10 @@ public partial class AltinnOrgGitRepository : AltinnGitRepository
         string codeListString = JsonSerializer.Serialize(codeList, s_jsonOptions);
 
         string codeListFilePath = CodeListWithTextResourcesFilePath(codeListId);
-        await WriteTextByRelativePathAsync(codeListFilePath, codeListString, false, cancellationToken);
+        await WriteTextByRelativePath(codeListFilePath, codeListString, false, cancellationToken);
     }
 
-    /// <summary>
-    /// Renames a code list with the provided id.
-    /// </summary>
-    /// <param name="codeListId">The name of the code list to be renamed.</param>
-    /// <param name="newCodeListId">The new name of the code list.</param>
-    /// <exception cref="NotFoundException">File not found</exception>
-    /// <exception cref="InvalidOperationException">Target code list name already exists.</exception>
+    /// <inheritdoc/>
     public void UpdateCodeListId(string codeListId, string newCodeListId)
     {
         string currentFilePath = CodeListWithTextResourcesFilePath(codeListId);
@@ -246,11 +206,7 @@ public partial class AltinnOrgGitRepository : AltinnGitRepository
         MoveFileByRelativePath(currentFilePath, newFilePath, destinationFileName);
     }
 
-    /// <summary>
-    /// Deletes a code list with the provided id.
-    /// </summary>
-    /// <param name="codeListId">The name of the code list to be deleted.</param>
-    /// <param name="cancellationToken">A <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
+    /// <inheritdoc/>
     public void DeleteCodeList(string codeListId, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();

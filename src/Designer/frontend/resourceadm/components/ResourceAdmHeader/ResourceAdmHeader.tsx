@@ -14,7 +14,8 @@ import { MEDIA_QUERY_MAX_WIDTH, SETTINGS_BASENAME } from 'app-shared/constants';
 import { userLogoutAfterPath } from 'app-shared/api/paths';
 import type { User } from 'app-shared/types/Repository';
 import { useUrlParams } from '../../hooks/useUrlParams';
-import { getAppName } from '../../utils/stringUtils';
+import { RepositoryType } from 'app-shared/types/global';
+import { getSharedRepositoryName } from 'app-shared/utils/repository';
 import { GiteaHeader } from 'app-shared/components/GiteaHeader';
 
 interface ResourceAdmHeaderProps {
@@ -64,7 +65,9 @@ const DashboardHeaderMenu = ({ organizations, user }: ResourceAdmHeaderProps) =>
   const repoPath = `/repos/${org}/${app}`;
 
   const handleSetSelectedContext = (context: string) => {
-    navigate(`/${context}/${getAppName(context)}${location.search}`);
+    navigate(
+      `/${context}/${getSharedRepositoryName(context, RepositoryType.Resources)}${location.search}`,
+    );
   };
 
   const selectableOrgMenuItems: StudioProfileMenuItem[] = selectableOrgs.map(

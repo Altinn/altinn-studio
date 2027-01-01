@@ -164,6 +164,7 @@ public class CopyAppTests(WebApplicationFactory<Program> factory)
     [Theory]
     [InlineData("2022-cloned-app")]
     [InlineData("cloned--app")]
+    [InlineData("ttd-datamodels")]
     public async Task CopyApp_InvalidTargetRepoName_BadRequest(string targetRepository)
     {
         // Arrange

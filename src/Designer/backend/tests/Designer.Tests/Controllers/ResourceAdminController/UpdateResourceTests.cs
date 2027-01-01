@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http;
 using System.Threading.Tasks;
 using Altinn.Studio.Designer.Enums;
+using Altinn.Studio.Designer.Infrastructure.GitRepository;
 using Altinn.Studio.Designer.Models;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -58,8 +59,10 @@ public class UpdateResourceTests
         };
 
         RepositoryMock
-            .Setup(r => r.UpdateServiceResource(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<ServiceResource>()))
-            .Returns(new StatusCodeResult(201));
+            .Setup(r =>
+                r.UpdateServiceResource(It.IsAny<IResourceFiles>(), It.IsAny<string>(), It.IsAny<ServiceResource>())
+            )
+            .ReturnsAsync(new StatusCodeResult(201));
         httpRequestMessage.Content = new StringContent(
             JsonConvert.SerializeObject(serviceResource),
             System.Text.Encoding.UTF8,

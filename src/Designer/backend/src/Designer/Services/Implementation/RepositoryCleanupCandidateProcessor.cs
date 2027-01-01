@@ -4,8 +4,8 @@ using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Studio.Designer.Configuration;
-using Altinn.Studio.Designer.Middleware.UserRequestSynchronization.Abstractions;
 using Altinn.Studio.Designer.Services.Interfaces;
+using Altinn.Studio.Designer.Services.Locking;
 using Microsoft.Extensions.Logging;
 
 namespace Altinn.Studio.Designer.Services.Implementation;
@@ -45,11 +45,7 @@ internal sealed class RepositoryCleanupCandidateProcessor
         try
         {
             await using (
-                await _lockService.AcquireRepoUserWideLockAsync(
-                    candidate.EditingContext,
-                    _settings.LockTimeout,
-                    cancellationToken
-                )
+                await _lockService.LockCheckout(candidate.EditingContext, _settings.LockTimeout, cancellationToken)
             )
             {
                 return await ProcessLockedAsync(candidate, cutoff, cancellationToken);

@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Studio.Designer.Exceptions.AppDevelopment;
 using Altinn.Studio.Designer.Factories;
+using Altinn.Studio.Designer.Infrastructure.GitRepository;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Services.Implementation;
 using Altinn.Studio.Designer.Services.Interfaces;
@@ -92,7 +93,7 @@ public class AppDevelopmentServiceTest : IDisposable
         var layoutSettingsUpdated = JsonNode.Parse(jsonSettingsUpdatedString);
 
         await _appDevelopmentService.SaveLayoutSettings(
-            AltinnRepoEditingContext.FromOrgRepoDeveloper(_org, targetRepository, _developer),
+            TestFiles.Open<IAppFiles>(_org, targetRepository, _developer),
             layoutSettingsUpdated,
             layoutSetName
         );
@@ -143,7 +144,11 @@ public class AppDevelopmentServiceTest : IDisposable
         }}"
         );
 
-        await _appDevelopmentService.SaveLayoutSettings(editingContext, layoutSettingsToSave, layoutSetName);
+        await _appDevelopmentService.SaveLayoutSettings(
+            TestFiles.Open<IAppFiles>(editingContext),
+            layoutSettingsToSave,
+            layoutSetName
+        );
 
         var savedLayoutSettings = await _appDevelopmentService.GetLayoutSettings(editingContext, layoutSetName);
 
@@ -251,7 +256,7 @@ public class AppDevelopmentServiceTest : IDisposable
         await Assert.ThrowsAsync<NonUniqueLayoutSetIdException>(async () =>
         {
             await _appDevelopmentService.UpdateLayoutSetName(
-                AltinnRepoEditingContext.FromOrgRepoDeveloper(_org, targetRepository, _developer),
+                TestFiles.Open<IAppFiles>(_org, targetRepository, _developer),
                 oldLayoutSetName,
                 existingLayoutSetName
             );
@@ -282,7 +287,7 @@ public class AppDevelopmentServiceTest : IDisposable
         List<string> layoutSetFileNamesBeforeUpdate = GetFileNamesInLayoutSet(oldLayoutSetName);
 
         var updatedLayoutSets = await _appDevelopmentService.UpdateLayoutSetName(
-            altinnRepoEditingContext,
+            TestFiles.Open<IAppFiles>(altinnRepoEditingContext),
             oldLayoutSetName,
             newLayoutSetName
         );
@@ -310,7 +315,7 @@ public class AppDevelopmentServiceTest : IDisposable
 
         // Act
         var updatedLayoutSets = await _appDevelopmentService.AddLayoutSet(
-            AltinnRepoEditingContext.FromOrgRepoDeveloper(_org, targetRepository, _developer),
+            TestFiles.Open<IAppFiles>(_org, targetRepository, _developer),
             newLayoutSet
         );
 
@@ -338,7 +343,7 @@ public class AppDevelopmentServiceTest : IDisposable
         await Assert.ThrowsAsync<NonUniqueLayoutSetIdException>(async () =>
         {
             await _appDevelopmentService.AddLayoutSet(
-                AltinnRepoEditingContext.FromOrgRepoDeveloper(_org, targetRepository, _developer),
+                TestFiles.Open<IAppFiles>(_org, targetRepository, _developer),
                 newLayoutSet
             );
         });
@@ -361,7 +366,7 @@ public class AppDevelopmentServiceTest : IDisposable
         // Act
         Func<Task> act = async () =>
             await _appDevelopmentService.UpdateLayoutSetName(
-                AltinnRepoEditingContext.FromOrgRepoDeveloper(_org, targetRepository, _developer),
+                TestFiles.Open<IAppFiles>(_org, targetRepository, _developer),
                 "layoutSet1",
                 "someName"
             );
@@ -387,7 +392,7 @@ public class AppDevelopmentServiceTest : IDisposable
         // Act
         Func<Task> act = async () =>
             await _appDevelopmentService.AddLayoutSet(
-                AltinnRepoEditingContext.FromOrgRepoDeveloper(_org, targetRepository, _developer),
+                TestFiles.Open<IAppFiles>(_org, targetRepository, _developer),
                 new() { Id = "layoutSet1" }
             );
 

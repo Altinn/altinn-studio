@@ -7,39 +7,29 @@ import {
   RESOURCEADM_BASENAME,
 } from 'app-shared/constants';
 import { RepositoryType } from '../types/global';
+import repositoryKinds from '../../../../../../common/domain-tests/repository-kinds.json';
 import { getRepositoryEditUrl, getRepositoryType } from './repository';
 
+// The cases that the .NET and Go domain models are tested against too.
+const typeByKind: Record<keyof typeof repositoryKinds, RepositoryType> = {
+  app: RepositoryType.App,
+  dataModels: RepositoryType.DataModels,
+  content: RepositoryType.OrgLibrary,
+  resources: RepositoryType.Resources,
+};
+
 describe('getRepositoryType', () => {
-  it('should return "App" when repository name is not one of the organization repositories', () => {
-    expect(getRepositoryType(org, 'some-app-name')).toBe(RepositoryType.App);
+  const cases = Object.entries(typeByKind).flatMap(([kind, type]) =>
+    repositoryKinds[kind as keyof typeof repositoryKinds].map((id) => ({ id, type })),
+  );
+
+  it.each(cases)('should return "$type" for $id', ({ id, type }) => {
+    const [owner, name] = id.split('/');
+    expect(getRepositoryType(owner, name)).toBe(type);
   });
 
-  it('should return "App" when repository name ends with "datamodels" but does not match "<org>-datamodels" exactly', () => {
-    expect(getRepositoryType(org, 'something-datamodels')).toBe(RepositoryType.App);
-  });
-
-  it('should return "App" when repository name contains "<org>-datamodels", but does not match exactly', () => {
-    expect(getRepositoryType(org, `test-${org}-datamodels`)).toBe(RepositoryType.App);
-  });
-
-  it('should return "DataModels" when repository name matches "<org>-datamodels" exactly', () => {
-    expect(getRepositoryType(org, `${org}-datamodels`)).toBe(RepositoryType.DataModels);
-  });
-
-  it('should return "Resources" when repository name matches "<org>-resources" exactly', () => {
-    expect(getRepositoryType(org, `${org}-resources`)).toBe(RepositoryType.Resources);
-  });
-
-  it('should return "App" when repository name ends with "-resources" but does not match "<org>-resources" exactly', () => {
-    expect(getRepositoryType(org, 'other-org-resources')).toBe(RepositoryType.App);
-  });
-
-  it('should return "OrgLibrary" when repository name matches "<org>-content" exactly', () => {
-    expect(getRepositoryType(org, `${org}-content`)).toBe(RepositoryType.OrgLibrary);
-  });
-
-  it('should return "App" when repository name ends with "-content" but does not match "<org>-content" exactly', () => {
-    expect(getRepositoryType(org, 'other-org-content')).toBe(RepositoryType.App);
+  it('should ignore case, as Gitea does', () => {
+    expect(getRepositoryType('TTD', 'ttd-content')).toBe(RepositoryType.OrgLibrary);
   });
 });
 

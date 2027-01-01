@@ -9,9 +9,11 @@ using Altinn.Studio.Designer.Events;
 using Altinn.Studio.Designer.Exceptions.AppDevelopment;
 using Altinn.Studio.Designer.Filters.AppDevelopment;
 using Altinn.Studio.Designer.Helpers;
+using Altinn.Studio.Designer.Infrastructure.GitRepository;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Models.Dto;
 using Altinn.Studio.Designer.Services.Interfaces;
+using Altinn.Studio.Designer.Services.Interfaces.Checkouts;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
@@ -32,18 +34,21 @@ public class ProcessModelingController : ControllerBase
     private readonly IUiFoldersService _uiFoldersService;
     private readonly IAppVersionService _appVersionService;
     private readonly IMediator _mediator;
+    private readonly IRepoCheckout _checkout;
 
     public ProcessModelingController(
         IProcessModelingService processModelingService,
         IUiFoldersService uiFoldersService,
         IAppVersionService appVersionService,
-        IMediator mediator
+        IMediator mediator,
+        IRepoCheckout checkout
     )
     {
         _processModelingService = processModelingService;
         _uiFoldersService = uiFoldersService;
         _appVersionService = appVersionService;
         _mediator = mediator;
+        _checkout = checkout;
     }
 
     [HttpGet("process-definition")]
@@ -82,6 +87,7 @@ public class ProcessModelingController : ControllerBase
 
         // In a v9 app a task id change renames the task's layout set folder, so the new id must follow the
         // layout set naming policy. Validate before the process definition is written.
+        await using IRepoEdit<IAppFiles> edit = await _checkout.Edit<IAppFiles>(editingContext, cancellationToken);
         if (metadataObject?.TaskIdChange is not null && _appVersionService.IsV9App(editingContext))
         {
             try
@@ -107,7 +113,7 @@ public class ProcessModelingController : ControllerBase
         await using Stream stream = content!.OpenReadStream();
         try
         {
-            await _processModelingService.SaveProcessDefinitionAsync(editingContext, stream, cancellationToken);
+            await _processModelingService.SaveProcessDefinitionAsync(edit.Files, stream, cancellationToken);
         }
         catch (ArgumentException)
         {
@@ -121,7 +127,7 @@ public class ProcessModelingController : ControllerBase
                 {
                     OldId = metadataObject.TaskIdChange.OldId,
                     NewId = metadataObject.TaskIdChange.NewId,
-                    EditingContext = editingContext,
+                    Files = edit.Files,
                 },
                 cancellationToken
             );
@@ -143,12 +149,13 @@ public class ProcessModelingController : ControllerBase
 
         if (dataTypesChange is not null)
         {
+            await using IRepoEdit<IAppFiles> edit = await _checkout.Edit<IAppFiles>(editingContext, cancellationToken);
             await _mediator.Publish(
                 new ProcessDataTypesChangedEvent
                 {
                     NewDataTypes = dataTypesChange.NewDataTypes,
                     ConnectedTaskId = dataTypesChange.ConnectedTaskId,
-                    EditingContext = editingContext,
+                    Files = edit.Files,
                 },
                 cancellationToken
             );
@@ -170,8 +177,9 @@ public class ProcessModelingController : ControllerBase
     {
         string developer = AuthenticationHelper.GetDeveloperUserName(HttpContext);
         var editingContext = AltinnRepoEditingContext.FromOrgRepoDeveloper(org, repo, developer);
+        await using IRepoEdit<IAppFiles> edit = await _checkout.Edit<IAppFiles>(editingContext, cancellationToken);
         await _processModelingService.AddDataTypeToApplicationMetadataAsync(
-            editingContext,
+            edit.Files,
             dataTypeId,
             taskId,
             allowedContributors,
@@ -191,8 +199,9 @@ public class ProcessModelingController : ControllerBase
     {
         string developer = AuthenticationHelper.GetDeveloperUserName(HttpContext);
         var editingContext = AltinnRepoEditingContext.FromOrgRepoDeveloper(org, repo, developer);
+        await using IRepoEdit<IAppFiles> edit = await _checkout.Edit<IAppFiles>(editingContext, cancellationToken);
         await _processModelingService.DeleteDataTypeFromApplicationMetadataAsync(
-            editingContext,
+            edit.Files,
             dataTypeId,
             cancellationToken
         );

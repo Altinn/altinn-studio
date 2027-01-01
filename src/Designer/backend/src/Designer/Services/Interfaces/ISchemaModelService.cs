@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Platform.Storage.Interface.Models;
 using Altinn.Studio.DataModeling.Metamodel;
+using Altinn.Studio.Designer.Infrastructure.GitRepository;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Models.Dto;
 
@@ -43,13 +44,13 @@ public interface ISchemaModelService
     /// For a datamodels repository this will only update the file itself. For a app
     /// repository this will update the generated files as well e.g. the C# class.
     /// </summary>
-    /// /// <param name="altinnRepoEditingContext">An <see cref="AltinnRepoEditingContext"/>.</param>
+    /// <param name="files">The files of the repository.</param>
     /// <param name="relativeFilePath">Relative path to the file.</param>
     /// <param name="jsonContent">The JSON contents of the file.</param>
     /// <param name="saveOnly">Optional. If this flag is set to true, only json schema model is saved, no other model files are updated.</param>
     /// <param name="cancellationToken">An <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
     Task UpdateSchema(
-        AltinnRepoEditingContext altinnRepoEditingContext,
+        IDataModelFiles files,
         string relativeFilePath,
         string jsonContent,
         bool saveOnly = false,
@@ -67,12 +68,12 @@ public interface ISchemaModelService
     /// <summary>
     /// Builds a JSON schema based on the uploaded XSD.
     /// </summary>
-    /// <param name="altinnRepoEditingContext">An <see cref="AltinnRepoEditingContext"/>.</param>
+    /// <param name="files">The files to change.</param>
     /// <param name="fileNameWithExtension">The name of the new file.</param>
     /// <param name="xsdStream">Stream representing the XSD.</param>
     /// <param name="cancellationToken">An <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
     Task<string> BuildSchemaFromXsd(
-        AltinnRepoEditingContext altinnRepoEditingContext,
+        IDataModelFiles files,
         string fileNameWithExtension,
         Stream xsdStream,
         CancellationToken cancellationToken = default
@@ -83,12 +84,12 @@ public interface ISchemaModelService
     /// The model keeps its name, so references to it, e.g. the data type in the application metadata,
     /// are kept intact.
     /// </summary>
-    /// <param name="altinnRepoEditingContext">An <see cref="AltinnRepoEditingContext"/>.</param>
+    /// <param name="files">The files to change.</param>
     /// <param name="relativeFilePath">Relative path to the JSON schema of the model to be replaced.</param>
     /// <param name="xsdStream">Stream representing the XSD.</param>
     /// <param name="cancellationToken">An <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
     Task<string> ReplaceSchemaFromXsd(
-        AltinnRepoEditingContext altinnRepoEditingContext,
+        IDataModelFiles files,
         string relativeFilePath,
         Stream xsdStream,
         CancellationToken cancellationToken = default
@@ -97,7 +98,7 @@ public interface ISchemaModelService
     /// <summary>
     /// Creates a JSON schema based on a template.
     /// </summary>
-    /// <param name="altinnRepoEditingContext">An <see cref="AltinnRepoEditingContext"/>.</param>
+    /// <param name="files">The files to change.</param>
     /// <param name="schemaAndModelName">The name of the schema/model (no extension).</param>
     /// <param name="relativeDirectory">The directory where the schema should be created. Applies only for schemas
     /// created in a data models repository. For app repositories the directory is determined by the app and the parameter is ignored.</param>
@@ -105,7 +106,7 @@ public interface ISchemaModelService
     /// <param name="cancellationToken">An <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
     /// <returns>Returns a tuple where the first string is the relative path to the file and the second is the Json Schema created.</returns>
     Task<(string RelativePath, string JsonSchema)> CreateSchemaFromTemplate(
-        AltinnRepoEditingContext altinnRepoEditingContext,
+        IDataModelFiles files,
         string schemaAndModelName,
         string relativeDirectory = "",
         bool altinn2Compatible = false,
@@ -118,14 +119,10 @@ public interface ISchemaModelService
     /// repository this will remove the datatype from the <see cref="Application"/> as well
     /// as clean up other generated files.
     /// </summary>
-    /// <param name="altinnRepoEditingContext">An <see cref="AltinnRepoEditingContext"/>.</param>
+    /// <param name="files">The files to change.</param>
     /// <param name="relativeFilePath">Relative path to the file.</param>
     /// <param name="cancellationToken">An <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
-    Task DeleteSchema(
-        AltinnRepoEditingContext altinnRepoEditingContext,
-        string relativeFilePath,
-        CancellationToken cancellationToken = default
-    );
+    Task DeleteSchema(IDataModelFiles files, string relativeFilePath, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Generates a model metadata from a JSON schema.
@@ -162,5 +159,5 @@ public interface ISchemaModelService
     /// <summary>
     /// Updates the dataType for a given model.
     /// </summary>
-    Task SetModelDataType(string org, string app, string modelId, DataType dataType);
+    Task SetModelDataType(IAppFiles files, string modelId, DataType dataType);
 }

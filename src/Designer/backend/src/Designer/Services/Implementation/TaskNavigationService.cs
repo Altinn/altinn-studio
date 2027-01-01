@@ -23,7 +23,7 @@ public class TaskNavigationService(IAltinnGitRepositoryFactory altinnGitReposito
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        AltinnAppGitRepository altinnAppGitRepository = altinnGitRepositoryFactory.GetAltinnAppGitRepository(
+        IAppFilesReader altinnAppGitRepository = altinnGitRepositoryFactory.GetAltinnAppGitRepository(
             altinnRepoEditingContext.Org,
             altinnRepoEditingContext.Repo,
             altinnRepoEditingContext.Developer
@@ -40,7 +40,7 @@ public class TaskNavigationService(IAltinnGitRepositoryFactory altinnGitReposito
     )
     {
         cancellationToken.ThrowIfCancellationRequested();
-        AltinnAppGitRepository altinnAppGitRepository = altinnGitRepositoryFactory.GetAltinnAppGitRepository(
+        IAppFilesReader altinnAppGitRepository = altinnGitRepositoryFactory.GetAltinnAppGitRepository(
             altinnRepoEditingContext.Org,
             altinnRepoEditingContext.Repo,
             altinnRepoEditingContext.Developer
@@ -51,19 +51,14 @@ public class TaskNavigationService(IAltinnGitRepositoryFactory altinnGitReposito
     }
 
     public async Task UpdateTaskNavigation(
-        AltinnRepoEditingContext altinnRepoEditingContext,
+        IAppFiles files,
         IEnumerable<TaskNavigationGroup> taskNavigationGroupList,
         CancellationToken cancellationToken
     )
     {
         cancellationToken.ThrowIfCancellationRequested();
-        AltinnAppGitRepository altinnAppGitRepository = altinnGitRepositoryFactory.GetAltinnAppGitRepository(
-            altinnRepoEditingContext.Org,
-            altinnRepoEditingContext.Repo,
-            altinnRepoEditingContext.Developer
-        );
 
-        LayoutSets layoutSets = await altinnAppGitRepository.GetLayoutSetsFile(cancellationToken);
+        LayoutSets layoutSets = await files.GetLayoutSetsFile(cancellationToken);
 
         if (taskNavigationGroupList.Any())
         {
@@ -75,6 +70,6 @@ public class TaskNavigationService(IAltinnGitRepositoryFactory altinnGitReposito
             layoutSets.UiSettings.TaskNavigation = null;
         }
 
-        await altinnAppGitRepository.SaveLayoutSets(layoutSets);
+        await files.SaveLayoutSets(layoutSets);
     }
 }

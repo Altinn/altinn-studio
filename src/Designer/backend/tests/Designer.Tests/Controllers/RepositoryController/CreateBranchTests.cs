@@ -7,7 +7,7 @@ using Altinn.Studio.Designer.Clients.Interfaces;
 using Altinn.Studio.Designer.Configuration;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.RepositoryClient.Model;
-using Altinn.Studio.Designer.Services.Interfaces;
+using Altinn.Studio.Designer.Services.Interfaces.Checkouts;
 using Designer.Tests.Controllers.ApiTests;
 using Designer.Tests.Mocks;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -21,7 +21,7 @@ public class CreateBranchTests
     : DesignerEndpointsTestsBase<CreateBranchTests>,
         IClassFixture<WebApplicationFactory<Program>>
 {
-    private readonly Mock<ISourceControl> _sourceControlMock = new Mock<ISourceControl>();
+    private readonly Mock<IGiteaClient> _giteaClientMock = new Mock<IGiteaClient>();
     private static string VersionPrefix => "/designer/api/repos";
 
     public CreateBranchTests(WebApplicationFactory<Program> factory)
@@ -30,8 +30,7 @@ public class CreateBranchTests
     protected override void ConfigureTestServices(IServiceCollection services)
     {
         services.Configure<ServiceRepositorySettings>(c => c.RepositoryLocation = TestRepositoriesLocation);
-        services.AddSingleton<IGiteaClient, IGiteaClientMock>();
-        services.AddSingleton(_sourceControlMock.Object);
+        services.AddSingleton(_giteaClientMock.Object);
     }
 
     [Theory]
@@ -43,9 +42,8 @@ public class CreateBranchTests
         // Arrange
         string uri = $"{VersionPrefix}/repo/{org}/{repo}/branches";
         var expectedBranch = new Branch { Name = branchName };
-        AltinnRepoEditingContext editingContext = AltinnRepoEditingContext.FromOrgRepoDeveloper(org, repo, "testUser");
 
-        _sourceControlMock.Setup(x => x.CreateBranch(editingContext, branchName)).ReturnsAsync(expectedBranch);
+        _giteaClientMock.Setup(x => x.CreateBranch(org, repo, branchName)).ReturnsAsync(expectedBranch);
 
         var request = new CreateBranchRequest { BranchName = branchName };
         using var content = new StringContent(
@@ -62,7 +60,7 @@ public class CreateBranchTests
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.NotNull(responseContent);
         Assert.Equal(branchName, responseContent.Name);
-        _sourceControlMock.Verify(x => x.CreateBranch(editingContext, branchName), Times.Once);
+        _giteaClientMock.Verify(x => x.CreateBranch(org, repo, branchName), Times.Once);
     }
 
     [Theory]
@@ -71,10 +69,9 @@ public class CreateBranchTests
     {
         // Arrange
         string uri = $"{VersionPrefix}/repo/{org}/{repo}/branches";
-        AltinnRepoEditingContext editingContext = AltinnRepoEditingContext.FromOrgRepoDeveloper(org, repo, "testUser");
 
-        _sourceControlMock
-            .Setup(x => x.CreateBranch(editingContext, branchName))
+        _giteaClientMock
+            .Setup(x => x.CreateBranch(org, repo, branchName))
             .ThrowsAsync(new LibGit2Sharp.NameConflictException("Branch already exists"));
 
         var request = new CreateBranchRequest { BranchName = branchName };
@@ -90,7 +87,7 @@ public class CreateBranchTests
         // Assert
         // NameConflictException is handled by global exception handler and returns InternalServerError
         Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
-        _sourceControlMock.Verify(x => x.CreateBranch(editingContext, branchName), Times.Once);
+        _giteaClientMock.Verify(x => x.CreateBranch(org, repo, branchName), Times.Once);
     }
 
     [Fact]

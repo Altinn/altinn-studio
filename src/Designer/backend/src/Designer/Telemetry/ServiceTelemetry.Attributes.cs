@@ -134,7 +134,6 @@ internal static partial class ServiceTelemetry
             public const string BehindBy = Prefix + "behind_by";
             public const string Branch = Prefix + "branch";
             public const string BranchDeleted = Prefix + "branch_deleted";
-            public const string BranchSupplied = Prefix + "branch_supplied";
             public const string CheckoutBlocked = Prefix + "checkout.blocked";
             public const string CloneCloned = Prefix + "clone.cloned";
             public const string CloneFailureHandled = Prefix + "clone.failure_handled";
@@ -146,27 +145,12 @@ internal static partial class ServiceTelemetry
             public const string CommitPushTarget = Prefix + "commit.push_target";
             public const string CommitSha = Prefix + "commit.sha";
             public const string ContentStatusCount = Prefix + "content_status_count";
-            public const string FeatureBranch = Prefix + "feature_branch";
             public const string FetchTrackingRefsRebuilt = Prefix + "fetch.tracking_refs_rebuilt";
-            public const string IsDirty = Prefix + "is_dirty";
-            public const string PullCheckoutConflict = Prefix + "pull.checkout_conflict";
             public const string PullConflictCountBefore = Prefix + "pull.conflict_count_before";
-            public const string PullHeadBranchAfter = Prefix + "pull.head_branch_after";
             public const string PullHeadBranchBefore = Prefix + "pull.head_branch_before";
             public const string PullIsDirtyBefore = Prefix + "pull.is_dirty_before";
-            public const string PullMergeConflict = Prefix + "pull.merge_conflict";
-            public const string PullMergeConflictCount = Prefix + "pull.merge_conflict_count";
             public const string PullMergeStatus = Prefix + "pull.merge_status";
-            public const string PushCompleted = Prefix + "push.completed";
-            public const string PushErrorCount = Prefix + "push.error_count";
-            public const string PushErrorMessages = Prefix + "push.error_messages";
-            public const string PushErrorReferences = Prefix + "push.error_references";
-            public const string PushRemote = Prefix + "push.remote";
-            public const string PushRemoteUrlUpdated = Prefix + "push.remote_url_updated";
-            public const string PushSuccess = Prefix + "push.success";
-            public const string RebaseConflictsAborted = Prefix + "rebase.conflicts_aborted";
             public const string RebaseStatus = Prefix + "rebase.status";
-            public const string RebaseStopAborted = Prefix + "rebase.stop_aborted";
 
             /// <summary>
             /// The Gitea repository a git operation works on, as {owner}/{repository}. It isn't always the request's

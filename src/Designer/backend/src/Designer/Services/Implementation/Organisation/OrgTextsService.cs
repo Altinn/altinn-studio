@@ -35,7 +35,7 @@ public class OrgTextsService : IOrgTextsService
     {
         cancellationToken.ThrowIfCancellationRequested();
         string repo = RepositoryNames.Content(org);
-        AltinnOrgGitRepository altinnOrgGitRepository = _altinnGitRepositoryFactory.GetAltinnOrgGitRepository(
+        IContentFilesReader altinnOrgGitRepository = _altinnGitRepositoryFactory.GetAltinnOrgGitRepository(
             org,
             repo,
             developer
@@ -48,20 +48,13 @@ public class OrgTextsService : IOrgTextsService
 
     /// <inheritdoc />
     public async Task SaveText(
-        string org,
-        string developer,
+        IContentFiles files,
         TextResource textResource,
         string languageCode,
         CancellationToken cancellationToken = default
     )
     {
         cancellationToken.ThrowIfCancellationRequested();
-        string repo = RepositoryNames.Content(org);
-        AltinnOrgGitRepository altinnOrgGitRepository = _altinnGitRepositoryFactory.GetAltinnOrgGitRepository(
-            org,
-            repo,
-            developer
-        );
 
         string[] duplicateKeys = textResource
             .Resources.GroupBy(resource => resource.Id)
@@ -75,13 +68,12 @@ public class OrgTextsService : IOrgTextsService
             );
         }
 
-        await altinnOrgGitRepository.SaveText(languageCode, textResource, cancellationToken);
+        await files.SaveText(languageCode, textResource, cancellationToken);
     }
 
     /// <inheritdoc />
     public async Task UpdateTextsForKeys(
-        string org,
-        string developer,
+        IContentFiles files,
         Dictionary<string, string> keysTexts,
         string languageCode,
         CancellationToken cancellationToken = default
@@ -89,14 +81,8 @@ public class OrgTextsService : IOrgTextsService
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        string repo = RepositoryNames.Content(org);
-        AltinnOrgGitRepository altinnOrgGitRepository = _altinnGitRepositoryFactory.GetAltinnOrgGitRepository(
-            org,
-            repo,
-            developer
-        );
-        await EnsureTextResourceExists(altinnOrgGitRepository, languageCode, cancellationToken);
-        TextResource textResourceObject = await altinnOrgGitRepository.GetText(languageCode, cancellationToken);
+        await EnsureTextResourceExists(files, languageCode, cancellationToken);
+        TextResource textResourceObject = await files.GetText(languageCode, cancellationToken);
 
         foreach (KeyValuePair<string, string> kvp in keysTexts)
         {
@@ -131,19 +117,19 @@ public class OrgTextsService : IOrgTextsService
             }
         }
 
-        await altinnOrgGitRepository.SaveText(languageCode, textResourceObject, cancellationToken);
+        await files.SaveText(languageCode, textResourceObject, cancellationToken);
     }
 
     private static async Task EnsureTextResourceExists(
-        AltinnOrgGitRepository altinnOrgGitRepository,
+        IContentFiles files,
         string languageCode,
         CancellationToken cancellationToken
     )
     {
-        if (!altinnOrgGitRepository.TextResourceFileExists(languageCode))
+        if (!files.TextResourceFileExists(languageCode))
         {
             var emptyTextResource = new TextResource { Language = languageCode, Resources = [] };
-            await altinnOrgGitRepository.SaveText(languageCode, emptyTextResource, cancellationToken);
+            await files.SaveText(languageCode, emptyTextResource, cancellationToken);
         }
     }
 
@@ -176,7 +162,7 @@ public class OrgTextsService : IOrgTextsService
         cancellationToken.ThrowIfCancellationRequested();
 
         string repo = RepositoryNames.Content(org);
-        AltinnOrgGitRepository altinnOrgGitRepository = _altinnGitRepositoryFactory.GetAltinnOrgGitRepository(
+        IContentFilesReader altinnOrgGitRepository = _altinnGitRepositoryFactory.GetAltinnOrgGitRepository(
             org,
             repo,
             developer

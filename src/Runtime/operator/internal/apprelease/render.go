@@ -119,6 +119,9 @@ func (s Deployment) validate() error {
 	if len(missing) > 0 {
 		return fmt.Errorf("%w: %s missing", errInvalidReleaseDeployment, strings.Join(missing, ", "))
 	}
+	if _, err := app.NewID(s.Org, s.App); err != nil {
+		return fmt.Errorf("%w: %w", errInvalidReleaseDeployment, err)
+	}
 	for _, name := range s.ServiceOwnerHostNames {
 		if !isHostName(name) || name == s.Org.String() {
 			return fmt.Errorf("%w: %q is not another name of the service owner", errInvalidReleaseDeployment, name)

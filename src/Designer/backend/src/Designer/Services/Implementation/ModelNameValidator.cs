@@ -5,6 +5,7 @@ using System.Text.Unicode;
 using System.Threading.Tasks;
 using System.Xml;
 using System.Xml.Schema;
+using Altinn.Studio.Common.Domain;
 using Altinn.Studio.DataModeling.Converter.Interfaces;
 using Altinn.Studio.DataModeling.Converter.Json.Strategy;
 using Altinn.Studio.DataModeling.Converter.Metadata;
@@ -47,7 +48,7 @@ public class ModelNameValidator : IModelNameValidator
         );
 
         AltinnStudioSettings altinnStudioSettings = await repository.GetAltinnStudioSettings();
-        if (altinnStudioSettings.RepoType != AltinnRepositoryType.App)
+        if (repository.Kind != RepositoryKind.App)
         {
             return;
         }

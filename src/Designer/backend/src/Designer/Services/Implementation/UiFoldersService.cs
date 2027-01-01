@@ -48,10 +48,7 @@ public class UiFoldersService : IUiFoldersService
         _logger = logger;
     }
 
-    private AltinnAppGitRepository GetRepository(
-        AltinnRepoEditingContext editingContext,
-        CancellationToken cancellationToken
-    )
+    private IAppFilesReader GetRepository(AltinnRepoEditingContext editingContext, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -134,7 +131,7 @@ public class UiFoldersService : IUiFoldersService
     /// folder in any case, because a case-insensitive file system would treat the two folders as one.
     /// </summary>
     private static async Task ValidateNewLayoutSetName(
-        AltinnAppGitRepository altinnAppGitRepository,
+        IAppFilesReader altinnAppGitRepository,
         string layoutSetName,
         string? renamedLayoutSetName,
         CancellationToken cancellationToken
@@ -172,7 +169,7 @@ public class UiFoldersService : IUiFoldersService
             return;
         }
 
-        AltinnAppGitRepository altinnAppGitRepository = GetRepository(editingContext, cancellationToken);
+        IAppFilesReader altinnAppGitRepository = GetRepository(editingContext, cancellationToken);
 
         // Only a task whose layout set folder carries its id is renamed on disk, see ProcessTaskIdChangedUiFoldersHandler.
         if (altinnAppGitRepository.LayoutSetFolderExistsByExactName(oldTaskId))
@@ -182,60 +179,56 @@ public class UiFoldersService : IUiFoldersService
     }
 
     public async Task<IEnumerable<UiFolderLayoutSetDto>> AddLayoutSet(
-        AltinnRepoEditingContext editingContext,
+        IAppFiles files,
         LayoutSetConfig newLayoutSet,
         TaskType? taskType,
         CancellationToken cancellationToken
     )
     {
-        AltinnAppGitRepository altinnAppGitRepository = GetRepository(editingContext, cancellationToken);
-
-        await ValidateNewLayoutSetName(altinnAppGitRepository, newLayoutSet.Id, null, cancellationToken);
+        await ValidateNewLayoutSetName(files, newLayoutSet.Id, null, cancellationToken);
 
         try
         {
-            await CreateLayoutSetFiles(altinnAppGitRepository, newLayoutSet, taskType);
+            await CreateLayoutSetFiles(files, newLayoutSet, taskType);
         }
         catch
         {
             // Roll back any partially written files so a failed create does not leave a half-created layout set.
-            altinnAppGitRepository.DeleteLayoutSetFolder(newLayoutSet.Id, CancellationToken.None);
+            files.DeleteLayoutSetFolder(newLayoutSet.Id, CancellationToken.None);
             throw;
         }
 
         await _publisher.Publish(
-            new LayoutSetCreatedEvent { EditingContext = editingContext, LayoutSet = newLayoutSet },
+            new LayoutSetCreatedEvent { Files = files, LayoutSet = newLayoutSet },
             cancellationToken
         );
 
-        return await GetLayoutSets(editingContext, cancellationToken);
+        return await GetLayoutSets(files.EditingContext, cancellationToken);
     }
 
     public async Task<IEnumerable<UiFolderLayoutSetDto>> UpdateLayoutSetName(
-        AltinnRepoEditingContext editingContext,
+        IAppFiles files,
         string oldLayoutSetName,
         string newLayoutSetName,
         CancellationToken cancellationToken
     )
     {
-        AltinnAppGitRepository altinnAppGitRepository = GetRepository(editingContext, cancellationToken);
-
         ValidateLayoutSetNameIsSafe(oldLayoutSetName);
-        await ValidateNewLayoutSetName(altinnAppGitRepository, newLayoutSetName, oldLayoutSetName, cancellationToken);
+        await ValidateNewLayoutSetName(files, newLayoutSetName, oldLayoutSetName, cancellationToken);
 
         // In v9 a non-subform layout set's folder name equals its process task id, so renaming such a
         // layout set must also rename the corresponding task in the process definition.
-        Definitions definitions = altinnAppGitRepository.GetProcessDefinitions();
+        Definitions definitions = files.GetProcessDefinitions();
         bool isTaskConnected = ProcessHasTask(definitions, oldLayoutSetName);
 
-        altinnAppGitRepository.ChangeLayoutSetFolderName(oldLayoutSetName, newLayoutSetName, cancellationToken);
+        files.ChangeLayoutSetFolderName(oldLayoutSetName, newLayoutSetName, cancellationToken);
 
         if (isTaskConnected)
         {
             try
             {
                 await _processModelingService.UpdateTaskId(
-                    editingContext,
+                    files,
                     oldLayoutSetName,
                     newLayoutSetName,
                     cancellationToken
@@ -244,11 +237,7 @@ public class UiFoldersService : IUiFoldersService
             catch
             {
                 // Roll back the folder rename so the repository is not left with the folder name and task id out of sync.
-                altinnAppGitRepository.ChangeLayoutSetFolderName(
-                    newLayoutSetName,
-                    oldLayoutSetName,
-                    CancellationToken.None
-                );
+                files.ChangeLayoutSetFolderName(newLayoutSetName, oldLayoutSetName, CancellationToken.None);
                 throw;
             }
         }
@@ -256,7 +245,7 @@ public class UiFoldersService : IUiFoldersService
         await _publisher.Publish(
             new LayoutSetIdChangedEvent
             {
-                EditingContext = editingContext,
+                Files = files,
                 LayoutSetName = oldLayoutSetName,
                 NewLayoutSetName = newLayoutSetName,
             },
@@ -268,7 +257,7 @@ public class UiFoldersService : IUiFoldersService
             await _publisher.Publish(
                 new ProcessTaskIdChangedEvent
                 {
-                    EditingContext = editingContext,
+                    Files = files,
                     OldId = oldLayoutSetName,
                     NewId = newLayoutSetName,
                 },
@@ -276,40 +265,36 @@ public class UiFoldersService : IUiFoldersService
             );
         }
 
-        return await GetLayoutSets(editingContext, cancellationToken);
+        return await GetLayoutSets(files.EditingContext, cancellationToken);
     }
 
     public async Task<IEnumerable<UiFolderLayoutSetDto>> DeleteLayoutSet(
-        AltinnRepoEditingContext editingContext,
+        IAppFiles files,
         string layoutSetToDeleteId,
         CancellationToken cancellationToken
     )
     {
-        AltinnAppGitRepository altinnAppGitRepository = GetRepository(editingContext, cancellationToken);
-
         ValidateLayoutSetNameIsSafe(layoutSetToDeleteId);
 
-        string? dataType = (
-            await TryGetLayoutSettings(altinnAppGitRepository, layoutSetToDeleteId, cancellationToken)
-        )?.DefaultDataType;
+        string? dataType = (await TryGetLayoutSettings(files, layoutSetToDeleteId, cancellationToken))?.DefaultDataType;
         if (!string.IsNullOrEmpty(dataType))
         {
-            await DeleteTaskRefInApplicationMetadata(altinnAppGitRepository, dataType, layoutSetToDeleteId);
+            await DeleteTaskRefInApplicationMetadata(files, dataType, layoutSetToDeleteId);
         }
 
-        altinnAppGitRepository.DeleteLayoutSetFolder(layoutSetToDeleteId, cancellationToken);
+        files.DeleteLayoutSetFolder(layoutSetToDeleteId, cancellationToken);
 
         // Only publish once every repository mutation has succeeded.
         await _publisher.Publish(
-            new LayoutSetDeletedEvent { EditingContext = editingContext, LayoutSetName = layoutSetToDeleteId },
+            new LayoutSetDeletedEvent { Files = files, LayoutSetName = layoutSetToDeleteId },
             cancellationToken
         );
 
-        return await GetLayoutSets(editingContext, cancellationToken);
+        return await GetLayoutSets(files.EditingContext, cancellationToken);
     }
 
     private async Task<LayoutSettings?> TryGetLayoutSettings(
-        AltinnAppGitRepository altinnAppGitRepository,
+        IAppFilesReader altinnAppGitRepository,
         string layoutSetName,
         CancellationToken cancellationToken
     )
@@ -335,19 +320,19 @@ public class UiFoldersService : IUiFoldersService
     }
 
     private static async Task DeleteTaskRefInApplicationMetadata(
-        AltinnAppGitRepository altinnAppGitRepository,
+        IAppFiles files,
         string dataTypeId,
         string connectedTaskId
     )
     {
-        ApplicationMetadata applicationMetadata = await altinnAppGitRepository.GetApplicationMetadata();
+        ApplicationMetadata applicationMetadata = await files.GetApplicationMetadata();
         DataType? dataType = applicationMetadata.DataTypes.Find(type => type.Id == dataTypeId);
         if (dataType == null || !dataType.UnbindFromTask(connectedTaskId, usesTaskIds: true))
         {
             return;
         }
 
-        await altinnAppGitRepository.SaveApplicationMetadata(applicationMetadata);
+        await files.SaveApplicationMetadata(applicationMetadata);
     }
 
     /// <summary>
@@ -356,48 +341,36 @@ public class UiFoldersService : IUiFoldersService
     /// directly into the set's Settings.json. Payment and PDF tasks get tailored initial content.
     /// Subform PDF tasks have no UI folder of their own.
     /// </summary>
-    private static async Task CreateLayoutSetFiles(
-        AltinnAppGitRepository altinnAppGitRepository,
-        LayoutSetConfig newLayoutSet,
-        TaskType? taskType
-    )
+    private static async Task CreateLayoutSetFiles(IAppFiles files, LayoutSetConfig newLayoutSet, TaskType? taskType)
     {
         if (taskType == TaskType.Pdf)
         {
-            await CreatePdfTaskLayoutSetFiles(altinnAppGitRepository, newLayoutSet);
+            await CreatePdfTaskLayoutSetFiles(files, newLayoutSet);
             return;
         }
 
-        JsonNode initialLayout = altinnAppGitRepository.InitialLayout;
+        JsonNode initialLayout = files.NewLayout();
         if (taskType == TaskType.Payment)
         {
             AddPaymentComponentToInitialLayout(initialLayout);
         }
 
-        await altinnAppGitRepository.SaveLayout(
-            newLayoutSet.Id,
-            AltinnAppGitRepository.InitialLayoutFileName,
-            initialLayout
-        );
-        await altinnAppGitRepository.SaveLayoutSettings(
+        await files.SaveLayout(newLayoutSet.Id, AltinnAppGitRepository.InitialLayoutFileName, initialLayout);
+        await files.SaveLayoutSettings(
             newLayoutSet.Id,
             BuildLayoutSettings(
-                altinnAppGitRepository,
+                files,
                 newLayoutSet,
                 new JsonObject { ["order"] = new JsonArray([AltinnAppGitRepository.InitialLayoutFileName]) }
             )
         );
     }
 
-    private static JsonObject BuildLayoutSettings(
-        AltinnAppGitRepository altinnAppGitRepository,
-        LayoutSetConfig layoutSet,
-        JsonObject pages
-    )
+    private static JsonObject BuildLayoutSettings(IAppFiles files, LayoutSetConfig layoutSet, JsonObject pages)
     {
         JsonObject settings = new()
         {
-            ["$schema"] = altinnAppGitRepository.InitialLayoutSettings["$schema"]!.GetValue<string>(),
+            ["$schema"] = files.NewLayoutSettings()["$schema"]!.GetValue<string>(),
             ["pages"] = pages,
         };
         ApplyLayoutSetMetadata(settings, layoutSet);
@@ -435,28 +408,22 @@ public class UiFoldersService : IUiFoldersService
     /// Creates the UI folder files for a PDF task: an empty <c>PdfLayout</c> page set as <c>pdfLayoutName</c>,
     /// and an empty <c>pages.order</c>, so the folder has no waiting page.
     /// </summary>
-    private static async Task CreatePdfTaskLayoutSetFiles(
-        AltinnAppGitRepository altinnAppGitRepository,
-        LayoutSetConfig layoutSet
-    )
+    private static async Task CreatePdfTaskLayoutSetFiles(IAppFiles files, LayoutSetConfig layoutSet)
     {
         const string PdfLayoutFilename = "PdfLayout";
 
-        await altinnAppGitRepository.SaveLayout(
+        await files.SaveLayout(
             layoutSet.Id,
             PdfLayoutFilename,
             new JsonObject
             {
-                ["$schema"] = altinnAppGitRepository.LayoutSchemaUrl,
+                ["$schema"] = files.LayoutSchemaUrl,
                 ["data"] = new JsonObject { ["layout"] = new JsonArray([]) },
             }
         );
 
         JsonObject pages = new() { ["pdfLayoutName"] = PdfLayoutFilename, ["order"] = new JsonArray([]) };
-        await altinnAppGitRepository.SaveLayoutSettings(
-            layoutSet.Id,
-            BuildLayoutSettings(altinnAppGitRepository, layoutSet, pages)
-        );
+        await files.SaveLayoutSettings(layoutSet.Id, BuildLayoutSettings(files, layoutSet, pages));
     }
 
     /// <summary>
@@ -471,7 +438,7 @@ public class UiFoldersService : IUiFoldersService
         CancellationToken cancellationToken
     )
     {
-        AltinnAppGitRepository altinnAppGitRepository = GetRepository(editingContext, cancellationToken);
+        IAppFilesReader altinnAppGitRepository = GetRepository(editingContext, cancellationToken);
 
         IEnumerable<string> uiFolders = await altinnAppGitRepository.GetUiFolders(cancellationToken);
         Definitions definitions = altinnAppGitRepository.GetProcessDefinitions();
@@ -543,7 +510,7 @@ public class UiFoldersService : IUiFoldersService
     /// Skips layouts that cannot be read, as <see cref="TryGetLayoutSettings"/> skips such settings.
     /// </summary>
     private async Task<HashSet<string>> GetUiFoldersOpenedBySubformComponents(
-        AltinnAppGitRepository altinnAppGitRepository,
+        IAppFilesReader altinnAppGitRepository,
         IEnumerable<string> layoutSetNames,
         CancellationToken cancellationToken
     )
@@ -598,25 +565,22 @@ public class UiFoldersService : IUiFoldersService
         CancellationToken cancellationToken
     )
     {
-        AltinnAppGitRepository altinnAppGitRepository = GetRepository(editingContext, cancellationToken);
+        IAppFilesReader altinnAppGitRepository = GetRepository(editingContext, cancellationToken);
 
-        UiSettings globalSettingsFile = await altinnAppGitRepository.GetGlobalSettingsFile(cancellationToken);
+        UiSettings? globalSettingsFile = await altinnAppGitRepository.GetGlobalSettingsFile(cancellationToken);
         return globalSettingsFile?.ValidationOnNavigation;
     }
 
     public async Task SaveGlobalValidationOnNavigation(
-        AltinnRepoEditingContext editingContext,
+        IAppFiles files,
         ValidationOnNavigation? config,
         CancellationToken cancellationToken
     )
     {
-        AltinnAppGitRepository altinnAppGitRepository = GetRepository(editingContext, cancellationToken);
-
-        UiSettings globalSettingsFile =
-            await altinnAppGitRepository.GetGlobalSettingsFile(cancellationToken) ?? new UiSettings();
+        UiSettings globalSettingsFile = await files.GetGlobalSettingsFile(cancellationToken) ?? new UiSettings();
 
         globalSettingsFile.ValidationOnNavigation = IsEmpty(config) ? null : config;
-        await altinnAppGitRepository.SaveGlobalSettingsFile(globalSettingsFile);
+        await files.SaveGlobalSettingsFile(globalSettingsFile);
     }
 
     private static bool IsEmpty(ValidationOnNavigation? config) =>
@@ -656,13 +620,12 @@ public class UiFoldersService : IUiFoldersService
     }
 
     public async Task SaveLayoutSetsValidationOnNavigation(
-        AltinnRepoEditingContext editingContext,
+        IAppFiles files,
         IEnumerable<ValidationOnNavigationDto> settings,
         CancellationToken cancellationToken
     )
     {
-        AltinnAppGitRepository repository = GetRepository(editingContext, cancellationToken);
-        List<LayoutSetInfo> layoutSetInfos = await GetLayoutSetInfos(editingContext, cancellationToken);
+        List<LayoutSetInfo> layoutSetInfos = await GetLayoutSetInfos(files.EditingContext, cancellationToken);
 
         // Full replace: map each targeted layout set to its config; any layout set absent from the payload
         // has its validation cleared.
@@ -688,7 +651,7 @@ public class UiFoldersService : IUiFoldersService
 
             layoutSettings.Pages ??= new Pages();
             layoutSettings.Pages.ValidationOnNavigation = config;
-            await repository.SaveLayoutSettings(layoutSetInfo.LayoutSetName, layoutSettings);
+            await files.SaveLayoutSettings(layoutSetInfo.LayoutSetName, layoutSettings);
         }
     }
 
@@ -697,7 +660,7 @@ public class UiFoldersService : IUiFoldersService
         CancellationToken cancellationToken
     )
     {
-        AltinnAppGitRepository repository = GetRepository(editingContext, cancellationToken);
+        IAppFilesReader repository = GetRepository(editingContext, cancellationToken);
         List<LayoutSetInfo> layoutSetInfos = await GetLayoutSetInfos(editingContext, cancellationToken);
 
         List<PageValidationOnNavigationDto> result = [];
@@ -755,14 +718,13 @@ public class UiFoldersService : IUiFoldersService
     }
 
     public async Task SavePagesValidationOnNavigation(
-        AltinnRepoEditingContext editingContext,
+        IAppFiles files,
         IEnumerable<PageValidationOnNavigationDto> settings,
         CancellationToken cancellationToken
     )
     {
-        AltinnAppGitRepository repository = GetRepository(editingContext, cancellationToken);
         List<PageValidationOnNavigationDto> settingsList = [.. settings];
-        List<LayoutSetInfo> layoutSetInfos = await GetLayoutSetInfos(editingContext, cancellationToken);
+        List<LayoutSetInfo> layoutSetInfos = await GetLayoutSetInfos(files.EditingContext, cancellationToken);
 
         // Full replace: within each layout set, pages present in the payload get their config and any other
         // page has its validation cleared.
@@ -773,12 +735,12 @@ public class UiFoldersService : IUiFoldersService
                 .. settingsList.Where(group => group.Task == layoutSetInfo.LayoutSetName),
             ];
 
-            foreach (string pageId in repository.GetLayoutNames(layoutSetInfo.LayoutSetName))
+            foreach (string pageId in files.GetLayoutNames(layoutSetInfo.LayoutSetName))
             {
                 JsonNode layout;
                 try
                 {
-                    layout = await repository.GetLayout(layoutSetInfo.LayoutSetName, pageId, cancellationToken);
+                    layout = await files.GetLayout(layoutSetInfo.LayoutSetName, pageId, cancellationToken);
                 }
                 catch (Exception e) when (e is FileNotFoundException or JsonException)
                 {
@@ -807,11 +769,11 @@ public class UiFoldersService : IUiFoldersService
                     data["validationOnNavigation"] = JsonSerializer.SerializeToNode(
                         new ValidationOnNavigation { Page = matchingGroup.Page, Show = matchingGroup.Show }
                     );
-                    await repository.SaveLayout(layoutSetInfo.LayoutSetName, pageId, layout, cancellationToken);
+                    await files.SaveLayout(layoutSetInfo.LayoutSetName, pageId, layout, cancellationToken);
                 }
                 else if (data.Remove("validationOnNavigation"))
                 {
-                    await repository.SaveLayout(layoutSetInfo.LayoutSetName, pageId, layout, cancellationToken);
+                    await files.SaveLayout(layoutSetInfo.LayoutSetName, pageId, layout, cancellationToken);
                 }
             }
         }
@@ -837,9 +799,9 @@ public class UiFoldersService : IUiFoldersService
         CancellationToken cancellationToken
     )
     {
-        AltinnAppGitRepository altinnAppGitRepository = GetRepository(editingContext, cancellationToken);
+        IAppFilesReader altinnAppGitRepository = GetRepository(editingContext, cancellationToken);
 
-        UiSettings globalSettingsFile = await altinnAppGitRepository.GetGlobalSettingsFile(cancellationToken);
+        UiSettings? globalSettingsFile = await altinnAppGitRepository.GetGlobalSettingsFile(cancellationToken);
         return globalSettingsFile?.TaskNavigation?.ToList() ?? [];
     }
 
@@ -848,42 +810,37 @@ public class UiFoldersService : IUiFoldersService
         CancellationToken cancellationToken
     )
     {
-        AltinnAppGitRepository altinnAppGitRepository = GetRepository(editingContext, cancellationToken);
+        IAppFilesReader altinnAppGitRepository = GetRepository(editingContext, cancellationToken);
 
         Definitions definitions = altinnAppGitRepository.GetProcessDefinitions();
         return definitions.Process.AllTasks();
     }
 
     public async Task UpdateGlobalTaskNavigation(
-        AltinnRepoEditingContext editingContext,
+        IAppFiles files,
         IEnumerable<TaskNavigationGroupDto> taskNavigationGroupDtoList,
         CancellationToken cancellationToken
     )
     {
-        AltinnAppGitRepository altinnAppGitRepository = GetRepository(editingContext, cancellationToken);
-
         IEnumerable<TaskNavigationGroup> taskNavigationGroupList = taskNavigationGroupDtoList.Select(x => x.ToDomain());
 
-        UiSettings globalSettingsFile =
-            await altinnAppGitRepository.GetGlobalSettingsFile(cancellationToken) ?? new UiSettings();
+        UiSettings globalSettingsFile = await files.GetGlobalSettingsFile(cancellationToken) ?? new UiSettings();
 
         globalSettingsFile.TaskNavigation = taskNavigationGroupList.Any() ? taskNavigationGroupList : null;
 
-        await altinnAppGitRepository.SaveGlobalSettingsFile(globalSettingsFile);
+        await files.SaveGlobalSettingsFile(globalSettingsFile);
     }
 
     public async Task<bool> UpdateLayoutReferences(
-        AltinnRepoEditingContext editingContext,
+        IAppFiles files,
         List<Reference> referencesToUpdate,
         CancellationToken cancellationToken
     )
     {
-        AltinnAppGitRepository altinnAppGitRepository = GetRepository(editingContext, cancellationToken);
-
         IEnumerable<string> folderNames;
         try
         {
-            folderNames = await altinnAppGitRepository.GetUiFolders(cancellationToken);
+            folderNames = await files.GetUiFolders(cancellationToken);
         }
         catch (LibGit2Sharp.NotFoundException)
         {
@@ -903,7 +860,7 @@ public class UiFoldersService : IUiFoldersService
         ];
 
         return await LayoutReferenceUpdateHelper.UpdateReferences(
-            altinnAppGitRepository,
+            files,
             layoutSetDtos,
             referencesIncludingTaskDeletions,
             cancellationToken

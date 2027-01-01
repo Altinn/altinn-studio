@@ -17,7 +17,7 @@ public class AppVersionService : IAppVersionService
 
     public SemanticVersion GetAppLibVersion(AltinnRepoEditingContext altinnRepoEditingContext)
     {
-        AltinnAppGitRepository repository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
+        IAppFilesReader repository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
             altinnRepoEditingContext.Org,
             altinnRepoEditingContext.Repo,
             altinnRepoEditingContext.Developer

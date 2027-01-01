@@ -1,9 +1,12 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Authorization.ABAC.Xacml;
 using Altinn.Studio.Designer.Helpers;
+using Altinn.Studio.Designer.Infrastructure.GitRepository;
+using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Services.Interfaces;
+using Altinn.Studio.Designer.Services.Interfaces.Checkouts;
 using Altinn.Studio.Designer.TypedHttpClients.AltinnAuthorization;
 using Altinn.Studio.PolicyAdmin;
 using Altinn.Studio.PolicyAdmin.Models;
@@ -20,11 +23,13 @@ public class PolicyController : ControllerBase
 {
     private readonly IRepository _repository;
     private readonly IPolicyOptions _policyOptions;
+    private readonly IRepoCheckout _checkout;
 
-    public PolicyController(IRepository repository, IPolicyOptions policyOptions)
+    public PolicyController(IRepository repository, IPolicyOptions policyOptions, IRepoCheckout checkout)
     {
         _repository = repository;
         _policyOptions = policyOptions;
+        _checkout = checkout;
     }
 
     /// <summary>
@@ -80,6 +85,7 @@ public class PolicyController : ControllerBase
     /// <param name="org">Unique identifier of the organization responsible for the app.</param>
     /// <param name="app">Application identifier which is unique within an organization.</param>
     /// <param name="applicationPolicy">The application metadata</param>
+    /// <param name="cancellationToken">A <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
     /// <returns>The updated application metadata</returns>
     [HttpPut]
     [HttpPost]
@@ -87,12 +93,14 @@ public class PolicyController : ControllerBase
     public async Task<ActionResult> UpdateApplicationPolicy(
         string org,
         string app,
-        [FromBody] ResourcePolicy applicationPolicy
+        [FromBody] ResourcePolicy applicationPolicy,
+        CancellationToken cancellationToken = default
     )
     {
         XacmlPolicy xacmlPolicy = PolicyConverter.ConvertPolicy(applicationPolicy);
 
-        await _repository.SavePolicy(org, app, null, xacmlPolicy);
+        await using IRepoEdit<IRepoFiles> edit = await Edit(org, app, cancellationToken);
+        await _repository.SavePolicy(edit.Files, null, xacmlPolicy);
 
         return Ok(applicationPolicy);
     }
@@ -104,6 +112,7 @@ public class PolicyController : ControllerBase
     /// <param name="app">Application identifier which is unique within an organization.</param>
     /// <param name="applicationPolicy">The application metadata</param>
     /// <param name="resourceid">The resource Id for the connected policy</param>
+    /// <param name="cancellationToken">A <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
     /// <returns>The updated application metadata</returns>
     [HttpPut]
     [HttpPost]
@@ -113,13 +122,15 @@ public class PolicyController : ControllerBase
         string org,
         string app,
         string resourceid,
-        [FromBody] ResourcePolicy applicationPolicy
+        [FromBody] ResourcePolicy applicationPolicy,
+        CancellationToken cancellationToken = default
     )
     {
         XacmlPolicy xacmlPolicy = PolicyConverter.ConvertPolicy(applicationPolicy);
 
         string resourceFileStructureName = ResourceAdminHelper.GetResourceFileStructureName(resourceid);
-        await _repository.SavePolicy(org, app, resourceFileStructureName, xacmlPolicy);
+        await using IRepoEdit<IRepoFiles> edit = await Edit(org, app, cancellationToken);
+        await _repository.SavePolicy(edit.Files, resourceFileStructureName, xacmlPolicy);
 
         return Ok(applicationPolicy);
     }
@@ -222,4 +233,14 @@ public class PolicyController : ControllerBase
 
         return details;
     }
+
+    private Task<IRepoEdit<IRepoFiles>> Edit(string org, string app, CancellationToken cancellationToken) =>
+        _checkout.Edit<IRepoFiles>(
+            AltinnRepoEditingContext.FromOrgRepoDeveloper(
+                org,
+                app,
+                AuthenticationHelper.GetDeveloperUserName(HttpContext)
+            ),
+            cancellationToken
+        );
 }

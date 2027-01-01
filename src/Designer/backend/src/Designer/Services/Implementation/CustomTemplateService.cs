@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -11,6 +11,7 @@ using Altinn.Studio.Designer.Configuration;
 using Altinn.Studio.Designer.Converters;
 using Altinn.Studio.Designer.Exceptions.CustomTemplate;
 using Altinn.Studio.Designer.Helpers;
+using Altinn.Studio.Designer.Infrastructure.GitRepository;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Services.Interfaces;
 using Microsoft.AspNetCore.Mvc;
@@ -70,24 +71,18 @@ public class CustomTemplateService : ICustomTemplateService
     }
 
     /// <inheritdoc />
-    public async Task ApplyTemplateToRepository(
-        string templateOwner,
-        string templateId,
-        string targetOrg,
-        string targetRepo,
-        string developer
-    )
+    public async Task ApplyTemplateToRepository(string templateOwner, string templateId, IAppFiles files)
     {
         CustomTemplate template = await GetCustomTemplate(templateOwner, templateId); // called first as it includes validation of the template
 
         foreach (string removePath in template.Remove ?? [])
         {
-            DeleteContent(targetOrg, targetRepo, developer, removePath);
+            DeleteContent(files, removePath);
         }
 
-        await CopyTemplateContentToRepository(templateOwner, templateId, targetOrg, targetRepo, developer);
+        await CopyTemplateContentToRepository(templateOwner, templateId, files);
 
-        ApplyPackageReferences(targetOrg, targetRepo, developer, template.PackageReferences ?? []);
+        ApplyPackageReferences(files, template.PackageReferences ?? []);
     }
 
     /// <inheritdoc />
@@ -289,13 +284,12 @@ public class CustomTemplateService : ICustomTemplateService
         return template;
     }
 
-    private void DeleteContent(string org, string repository, string developer, string path)
+    private void DeleteContent(IAppFiles files, string path)
     {
-        string repositoryPath = RepositoryFileAccess.Validate(
-            _serviceRepoSettings.RepositoryLocation,
-            _serviceRepoSettings.GetServicePath(org, repository, developer)
+        string targetPath = RepositoryFileAccess.Validate(
+            files.RepositoryDirectory,
+            Path.Combine(files.RepositoryDirectory, path)
         );
-        string targetPath = RepositoryFileAccess.Validate(repositoryPath, Path.Combine(repositoryPath, path));
 
         if (Directory.Exists(targetPath))
         {
@@ -310,9 +304,7 @@ public class CustomTemplateService : ICustomTemplateService
     private async Task CopyTemplateContentToRepository(
         string templateOwner,
         string templateId,
-        string targetOrg,
-        string targetRepo,
-        string developer,
+        IAppFiles files,
         CancellationToken cancellationToken = default
     )
     {
@@ -361,21 +353,10 @@ public class CustomTemplateService : ICustomTemplateService
             );
         }
 
-        await DirectoryHelper.CopyDirectoryAsync(
-            cacheTemplateContentPath,
-            RepositoryFileAccess.Validate(
-                _serviceRepoSettings.RepositoryLocation,
-                _serviceRepoSettings.GetServicePath(targetOrg, targetRepo, developer)
-            )
-        );
+        await DirectoryHelper.CopyDirectoryAsync(cacheTemplateContentPath, files.RepositoryDirectory);
     }
 
-    private void ApplyPackageReferences(
-        string targetOrg,
-        string targetRepo,
-        string developer,
-        List<PackageReference> packageReferences
-    )
+    private void ApplyPackageReferences(IAppFiles files, List<PackageReference> packageReferences)
     {
         if (packageReferences == null || !packageReferences.Any())
         {
@@ -388,13 +369,7 @@ public class CustomTemplateService : ICustomTemplateService
         foreach (IGrouping<string, PackageReference> projectGroup in groupedByProject)
         {
             string projectPattern = projectGroup.Key;
-            var projectFiles = DirectoryHelper.ResolveFilesFromPattern(
-                RepositoryFileAccess.Validate(
-                    _serviceRepoSettings.RepositoryLocation,
-                    _serviceRepoSettings.GetServicePath(targetOrg, targetRepo, developer)
-                ),
-                projectPattern
-            );
+            var projectFiles = DirectoryHelper.ResolveFilesFromPattern(files.RepositoryDirectory, projectPattern);
 
             if (!projectFiles.Any())
             {

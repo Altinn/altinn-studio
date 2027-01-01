@@ -289,7 +289,7 @@ public class WorkflowsController : ControllerBase
         CancellationToken cancellationToken
     )
     {
-        if (!AltinnRegexes.AltinnAppNameRegex().IsMatch(app))
+        if (!Guard.IsValidAppRepoName(app))
         {
             return Problem(
                 type: InvalidAppNameType,

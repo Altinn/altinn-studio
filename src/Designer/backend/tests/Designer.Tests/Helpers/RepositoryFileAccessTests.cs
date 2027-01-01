@@ -4,6 +4,7 @@ using System.IO.Compression;
 using System.Linq;
 using System.Security.Claims;
 using System.Text.Json.Nodes;
+using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Studio.Designer.Configuration;
 using Altinn.Studio.Designer.Controllers;
@@ -15,7 +16,9 @@ using Altinn.Studio.Designer.Models.Dto;
 using Altinn.Studio.Designer.Services.Implementation;
 using Altinn.Studio.Designer.Services.Implementation.Organisation;
 using Altinn.Studio.Designer.Services.Interfaces;
+using Altinn.Studio.Designer.Services.Interfaces.Checkouts;
 using Designer.Tests.TestAttributes;
+using Designer.Tests.Utils;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Moq;
@@ -54,7 +57,6 @@ public sealed class RepositoryFileAccessTests : IDisposable
             null,
             null,
             null,
-            _factory,
             null,
             null,
             null,
@@ -76,8 +78,8 @@ public sealed class RepositoryFileAccessTests : IDisposable
     public async Task WorkingTreeOperations_ReservedOrEscapingPath_RejectAccess(string path)
     {
         var repository = new GitRepository(_root, _repositoryPath);
-        await Assert.ThrowsAsync<ArgumentException>(() => repository.WriteTextByRelativePathAsync(path, "untrusted"));
-        await Assert.ThrowsAsync<ArgumentException>(() => repository.ReadTextByRelativePathAsync(path));
+        await Assert.ThrowsAsync<ArgumentException>(() => repository.WriteTextByRelativePath(path, "untrusted"));
+        await Assert.ThrowsAsync<ArgumentException>(() => repository.ReadTextByRelativePath(path));
         Assert.Throws<ArgumentException>(() => repository.OpenStreamByRelativePath(path));
         Assert.Throws<ArgumentException>(() => repository.DeleteFileByRelativePath(path));
         Assert.Null(_service.GetContents("ttd", "test-app", path));
@@ -87,8 +89,8 @@ public sealed class RepositoryFileAccessTests : IDisposable
     public async Task WorkingTreeOperations_NormalFile_RoundTrips()
     {
         var repository = new GitRepository(_root, _repositoryPath);
-        await repository.WriteTextByRelativePathAsync(".gitignore", "bin/");
-        Assert.Equal("bin/", await repository.ReadTextByRelativePathAsync(".gitignore"));
+        await repository.WriteTextByRelativePath(".gitignore", "bin/");
+        Assert.Equal("bin/", await repository.ReadTextByRelativePath(".gitignore"));
         Assert.Equal("bin/", Assert.Single(_service.GetContents("ttd", "test-app", ".gitignore")).Content);
     }
 
@@ -104,8 +106,8 @@ public sealed class RepositoryFileAccessTests : IDisposable
         var repository = new GitRepository(_root, _repositoryPath);
         foreach (string path in new[] { "link.txt", "linked-directory/marker.txt", "linked-directory/new.txt" })
         {
-            await Assert.ThrowsAsync<ArgumentException>(() => repository.ReadTextByRelativePathAsync(path));
-            await Assert.ThrowsAsync<ArgumentException>(() => repository.WriteTextByRelativePathAsync(path, "changed"));
+            await Assert.ThrowsAsync<ArgumentException>(() => repository.ReadTextByRelativePath(path));
+            await Assert.ThrowsAsync<ArgumentException>(() => repository.WriteTextByRelativePath(path, "changed"));
             Assert.Null(_service.GetContents("ttd", "test-app", path));
         }
         Assert.Empty(_service.GetContents("ttd", "test-app"));
@@ -121,7 +123,7 @@ public sealed class RepositoryFileAccessTests : IDisposable
         string widget = _settings.GetWidgetSettingsPath("ttd", "test-app", "testUser");
         Directory.CreateDirectory(Path.GetDirectoryName(widget)!);
         File.CreateSymbolicLink(widget, marker);
-        var controller = new AppDevelopmentController(null, _service, null, null, null)
+        var controller = new AppDevelopmentController(null, _service, null, null, null, null)
         {
             ControllerContext = new ControllerContext { HttpContext = _http },
         };
@@ -129,7 +131,7 @@ public sealed class RepositoryFileAccessTests : IDisposable
     }
 
     [SkipOnOsPlatformsFact("WINDOWS")]
-    public void RepositoryController_FullZip_ExcludesLinksAndGitMetadata()
+    public async Task RepositoryController_FullZip_ExcludesLinksAndGitMetadata()
     {
         File.WriteAllText(Path.Join(_root, "marker.txt"), "synthetic marker");
         File.CreateSymbolicLink(Path.Join(_repositoryPath, "link.txt"), Path.Join(_root, "marker.txt"));
@@ -137,11 +139,11 @@ public sealed class RepositoryFileAccessTests : IDisposable
         Directory.CreateDirectory(Path.Join(_repositoryPath, ".git"));
         File.WriteAllText(Path.Join(_repositoryPath, ".git/config"), "private metadata");
         File.WriteAllText(Path.Join(_repositoryPath, "app.txt"), "normal content");
-        var controller = new RepositoryController(null, null, _service, null, null, null, null)
+        var controller = new RepositoryController(null, null, _service, null, null, null)
         {
             ControllerContext = new ControllerContext { HttpContext = _http },
         };
-        var result = Assert.IsType<FileStreamResult>(controller.ContentsZip("ttd", "test-app", true));
+        var result = Assert.IsType<FileStreamResult>(await controller.ContentsZip("ttd", "test-app", true));
         using var stream = result.FileStream;
         using var archive = new ZipArchive(stream, ZipArchiveMode.Read);
         Assert.Equal("app.txt", Assert.Single(archive.Entries).FullName);
@@ -153,34 +155,37 @@ public sealed class RepositoryFileAccessTests : IDisposable
         string path = _factory.GetRepositoryPath("ttd", "ttd-content", "testUser");
         Directory.CreateDirectory(Path.Join(path, ".git"));
         File.WriteAllText(Path.Join(path, ".git/config"), "original");
-        var service = new OrgLibraryService(null, null, _factory, null, null);
-        await Assert.ThrowsAsync<ArgumentException>(() =>
-            service.UpdateFile("ttd", "testUser", new FileMetadata(".git/config", "replacement"))
+        var service = new OrgLibraryService(null, null, null);
+        IRepoFiles files = _factory.Open(
+            AltinnRepoEditingContext.FromOrgRepoDeveloper("ttd", "ttd-content", "testUser")
         );
         await Assert.ThrowsAsync<ArgumentException>(() =>
-            service.UpdateFile("ttd", "testUser", new FileMetadata(".git/config", "cmVwbGFjZW1lbnQ=", "base64"))
+            service.UpdateFile(files, new FileMetadata(".git/config", "replacement"))
         );
         await Assert.ThrowsAsync<ArgumentException>(() =>
-            service.UpdateFile("ttd", "testUser", new FileMetadata(".git/config", null))
+            service.UpdateFile(files, new FileMetadata(".git/config", "cmVwbGFjZW1lbnQ=", "base64"))
+        );
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            service.UpdateFile(files, new FileMetadata(".git/config", null))
         );
         Assert.Equal("original", File.ReadAllText(Path.Join(path, ".git/config")));
     }
 
     [SkipOnOsPlatformsFact("WINDOWS")]
-    public void RepositoryController_ChangesZip_RejectsLinkedFiles()
+    public async Task RepositoryController_ChangesZip_RejectsLinkedFiles()
     {
         string marker = Path.Join(_root, "marker.txt");
         File.WriteAllText(marker, "synthetic marker");
         File.CreateSymbolicLink(Path.Join(_repositoryPath, "link.txt"), marker);
-        var sourceControl = new Mock<ISourceControl>();
-        sourceControl
-            .Setup(service => service.Status(It.IsAny<AltinnRepoEditingContext>()))
-            .Returns([new RepositoryContent { FilePath = "link.txt" }]);
-        var controller = new RepositoryController(null, sourceControl.Object, _service, null, null, null, null)
+        var checkout = new Mock<IRepoCheckout>();
+        checkout
+            .Setup(c => c.ChangedFiles(It.IsAny<AltinnRepoEditingContext>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new RepositoryContent { FilePath = "link.txt" }]);
+        var controller = new RepositoryController(null, checkout.Object, _service, null, null, null)
         {
             ControllerContext = new ControllerContext { HttpContext = _http },
         };
-        Assert.Throws<ArgumentException>(() => controller.ContentsZip("ttd", "test-app", false));
+        await Assert.ThrowsAsync<ArgumentException>(() => controller.ContentsZip("ttd", "test-app", false));
     }
 
     [Fact]
@@ -189,7 +194,7 @@ public sealed class RepositoryFileAccessTests : IDisposable
         Directory.CreateDirectory(Path.Join(_repositoryPath, ".git"));
         string config = Path.Join(_repositoryPath, ".git/config");
         File.WriteAllText(config, "original");
-        var controller = new PrefillController(new PrefillService(_factory))
+        var controller = new PrefillController(new PrefillService(_factory), EditableCheckout())
         {
             ControllerContext = new ControllerContext { HttpContext = _http },
         };
@@ -204,13 +209,22 @@ public sealed class RepositoryFileAccessTests : IDisposable
     [InlineData(".git/model.schema.json")]
     public async Task PrefillService_InvalidModelPath_RejectsWrite(string modelPath)
     {
-        var controller = new PrefillController(new PrefillService(_factory))
+        var controller = new PrefillController(new PrefillService(_factory), EditableCheckout())
         {
             ControllerContext = new ControllerContext { HttpContext = _http },
         };
         await Assert.ThrowsAsync<ArgumentException>(() =>
             controller.Put("ttd", "test-app", new JsonObject(), modelPath)
         );
+    }
+
+    private IRepoCheckout EditableCheckout()
+    {
+        var checkout = new Mock<IRepoCheckout>();
+        checkout
+            .Setup(c => c.Edit<IAppFiles>(_context, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(TestFiles.Edit<IAppFiles>(_factory.GetAltinnAppGitRepository("ttd", "test-app", "testUser")));
+        return checkout.Object;
     }
 
     [Theory]
@@ -221,7 +235,14 @@ public sealed class RepositoryFileAccessTests : IDisposable
     {
         var service = new ImagesService(_factory);
         using var stream = new MemoryStream([1, 2, 3]);
-        await Assert.ThrowsAsync<ArgumentException>(() => service.UploadImage(_context, filename, stream, true));
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            service.UploadImage(
+                _factory.GetAltinnAppGitRepository("ttd", "test-app", "testUser"),
+                filename,
+                stream,
+                true
+            )
+        );
         Assert.Empty(Directory.EnumerateFileSystemEntries(_repositoryPath));
     }
 

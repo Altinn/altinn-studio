@@ -15,29 +15,20 @@ namespace Altinn.Studio.Designer.EventHandlers.ComponentIdChanged;
 
 public class ComponentIdChangedLayoutsHandler : INotificationHandler<ComponentIdChangedEvent>
 {
-    private readonly IAltinnGitRepositoryFactory _altinnGitRepositoryFactory;
     private readonly IFileSyncHandlerExecutor _fileSyncHandlerExecutor;
     private readonly ILayoutReferenceUpdater _layoutReferenceUpdater;
 
     public ComponentIdChangedLayoutsHandler(
-        IAltinnGitRepositoryFactory altinnGitRepositoryFactory,
         IFileSyncHandlerExecutor fileSyncHandlerExecutor,
         ILayoutReferenceUpdater layoutReferenceUpdater
     )
     {
-        _altinnGitRepositoryFactory = altinnGitRepositoryFactory;
         _fileSyncHandlerExecutor = fileSyncHandlerExecutor;
         _layoutReferenceUpdater = layoutReferenceUpdater;
     }
 
     public async Task Handle(ComponentIdChangedEvent notification, CancellationToken cancellationToken)
     {
-        var repository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
-            notification.EditingContext.Org,
-            notification.EditingContext.Repo,
-            notification.EditingContext.Developer
-        );
-
         await _fileSyncHandlerExecutor.ExecuteWithExceptionHandlingAndConditionalNotification(
             notification.EditingContext,
             SyncErrorCodes.LayoutSetComponentIdSyncError,
@@ -45,14 +36,23 @@ public class ComponentIdChangedLayoutsHandler : INotificationHandler<ComponentId
             async () =>
             {
                 bool hasChanges = false;
-                string[] layoutNames = repository.GetLayoutNames(notification.LayoutSetName);
+                string[] layoutNames = notification.Files.GetLayoutNames(notification.LayoutSetName);
                 foreach (var layoutFileName in layoutNames)
                 {
                     string layoutName = layoutFileName.Replace(".json", "");
-                    var layout = await repository.GetLayout(notification.LayoutSetName, layoutName, cancellationToken);
+                    var layout = await notification.Files.GetLayout(
+                        notification.LayoutSetName,
+                        layoutName,
+                        cancellationToken
+                    );
                     if (TryChangeComponentId(layout, notification.OldComponentId, notification.NewComponentId))
                     {
-                        await repository.SaveLayout(notification.LayoutSetName, layoutName, layout, cancellationToken);
+                        await notification.Files.SaveLayout(
+                            notification.LayoutSetName,
+                            layoutName,
+                            layout,
+                            cancellationToken
+                        );
                         hasChanges = true;
                     }
                 }
@@ -67,7 +67,7 @@ public class ComponentIdChangedLayoutsHandler : INotificationHandler<ComponentId
                     ),
                 ];
                 hasChanges |= await _layoutReferenceUpdater.UpdateLayoutReferences(
-                    notification.EditingContext,
+                    notification.Files,
                     referencesToUpdate,
                     cancellationToken
                 );

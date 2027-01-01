@@ -1,4 +1,5 @@
-﻿using System.IO;
+using System;
+using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -40,10 +41,12 @@ public class PostTests : DesignerEndpointsTestsBase<PostTests>, IClassFixture<We
         string developer
     )
     {
-        string targetRepository = TestDataHelper.GenerateTestRepoName();
+        (string targetOrg, string targetRepository) = sourceRepository.EndsWith("-datamodels", StringComparison.Ordinal)
+            ? TestDataHelper.GenerateTestDataModelsRepoName()
+            : (TestDataHelper.GenerateTestOrgName(), TestDataHelper.GenerateTestRepoName());
 
-        await CopyRepositoryForTest(org, sourceRepository, developer, targetRepository);
-        string url = $"{VersionPrefix(org, targetRepository)}/new";
+        await CopyOrgRepositoryForTest(developer, org, sourceRepository, targetOrg, targetRepository);
+        string url = $"{VersionPrefix(targetOrg, targetRepository)}/new";
 
         var createViewModel = new CreateModelViewModel()
         {

@@ -8,8 +8,10 @@ using System.Threading.Tasks;
 using Altinn.Studio.Designer.Clients.Interfaces;
 using Altinn.Studio.Designer.Configuration;
 using Altinn.Studio.Designer.Exceptions.CustomTemplate;
+using Altinn.Studio.Designer.Infrastructure.GitRepository;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Services.Implementation;
+using Designer.Tests.Utils;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
 using Moq;
@@ -132,7 +134,7 @@ public class ApplyTemplateToRepositoryTests : IDisposable
         var sut = CreateService();
 
         // Act
-        await sut.ApplyTemplateToRepository(templateOwner, templateId, targetOrg, targetRepo, developer);
+        await sut.ApplyTemplateToRepository(templateOwner, templateId, OpenTarget(targetOrg, targetRepo, developer));
 
         // Assert - Verify template files were copied
         Assert.True(File.Exists(Path.Combine(targetRepoPath, "Controllers/HomeController.cs")));
@@ -186,7 +188,7 @@ public class ApplyTemplateToRepositoryTests : IDisposable
         var sut = CreateService();
 
         // Act
-        await sut.ApplyTemplateToRepository(templateOwner, templateId, targetOrg, targetRepo, developer);
+        await sut.ApplyTemplateToRepository(templateOwner, templateId, OpenTarget(targetOrg, targetRepo, developer));
 
         // Assert
         Assert.True(File.Exists(Path.Combine(targetRepoPath, "newfile.txt")));
@@ -225,7 +227,7 @@ public class ApplyTemplateToRepositoryTests : IDisposable
         var sut = CreateService();
 
         // Act
-        await sut.ApplyTemplateToRepository(templateOwner, templateId, targetOrg, targetRepo, developer);
+        await sut.ApplyTemplateToRepository(templateOwner, templateId, OpenTarget(targetOrg, targetRepo, developer));
 
         // Assert
         string content = await File.ReadAllTextAsync(Path.Combine(targetRepoPath, "config.json"));
@@ -260,7 +262,7 @@ public class ApplyTemplateToRepositoryTests : IDisposable
         var sut = CreateService();
 
         // Act & Assert - Should not throw
-        await sut.ApplyTemplateToRepository(templateOwner, templateId, targetOrg, targetRepo, developer);
+        await sut.ApplyTemplateToRepository(templateOwner, templateId, OpenTarget(targetOrg, targetRepo, developer));
 
         Assert.True(File.Exists(Path.Combine(targetRepoPath, "file.txt")));
     }
@@ -301,7 +303,7 @@ public class ApplyTemplateToRepositoryTests : IDisposable
         var sut = CreateService();
 
         // Act
-        await sut.ApplyTemplateToRepository(templateOwner, templateId, targetOrg, targetRepo, developer);
+        await sut.ApplyTemplateToRepository(templateOwner, templateId, OpenTarget(targetOrg, targetRepo, developer));
 
         // Assert - Verify directory structure
         Assert.True(Directory.Exists(Path.Combine(targetRepoPath, "Level1/Level2/Level3")));
@@ -343,7 +345,7 @@ public class ApplyTemplateToRepositoryTests : IDisposable
 
         // Act & Assert
         await Assert.ThrowsAsync<CustomTemplateException>(() =>
-            sut.ApplyTemplateToRepository(templateOwner, templateId, targetOrg, targetRepo, developer)
+            sut.ApplyTemplateToRepository(templateOwner, templateId, OpenTarget(targetOrg, targetRepo, developer))
         );
     }
 
@@ -375,7 +377,7 @@ public class ApplyTemplateToRepositoryTests : IDisposable
 
         // Act & Assert
         var exception = await Assert.ThrowsAsync<CustomTemplateException>(() =>
-            sut.ApplyTemplateToRepository(templateOwner, templateId, targetOrg, targetRepo, developer)
+            sut.ApplyTemplateToRepository(templateOwner, templateId, OpenTarget(targetOrg, targetRepo, developer))
         );
 
         Assert.Equal(CustomTemplateErrorCode.NotFound, exception.Code);
@@ -416,7 +418,7 @@ public class ApplyTemplateToRepositoryTests : IDisposable
         var sut = CreateService();
 
         // Act
-        await sut.ApplyTemplateToRepository(templateOwner, templateId, targetOrg, targetRepo, developer);
+        await sut.ApplyTemplateToRepository(templateOwner, templateId, OpenTarget(targetOrg, targetRepo, developer));
 
         // Assert
         Assert.True(File.Exists(Path.Combine(targetRepoPath, "cached.txt")));
@@ -480,7 +482,7 @@ public class ApplyTemplateToRepositoryTests : IDisposable
         var sut = CreateService();
 
         // Act
-        await sut.ApplyTemplateToRepository(templateOwner, templateId, targetOrg, targetRepo, developer);
+        await sut.ApplyTemplateToRepository(templateOwner, templateId, OpenTarget(targetOrg, targetRepo, developer));
 
         // Assert
         Assert.True(File.Exists(Path.Combine(targetRepoPath, projectFilePath)));
@@ -539,7 +541,7 @@ public class ApplyTemplateToRepositoryTests : IDisposable
         var sut = CreateService();
 
         // Act
-        await sut.ApplyTemplateToRepository(templateOwner, templateId, targetOrg, targetRepo, developer);
+        await sut.ApplyTemplateToRepository(templateOwner, templateId, OpenTarget(targetOrg, targetRepo, developer));
 
         // Assert
         Assert.True(File.Exists(Path.Combine(targetRepoPath, projectFilePath)));
@@ -624,6 +626,12 @@ public class ApplyTemplateToRepositoryTests : IDisposable
                 )
             )
             .ReturnsAsync((new FileSystemObject { Content = base64Content }, null));
+    }
+
+    private AltinnAppGitRepository OpenTarget(string org, string repo, string developer)
+    {
+        string path = CreateTargetRepository(org, repo, developer);
+        return new AltinnAppGitRepository(org, repo, developer, _repoSettings.RepositoryLocation, path);
     }
 
     private CustomTemplateService CreateService()

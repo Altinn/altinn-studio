@@ -8,9 +8,11 @@ using Altinn.Studio.Designer.Enums;
 using Altinn.Studio.Designer.Events;
 using Altinn.Studio.Designer.Filters;
 using Altinn.Studio.Designer.Helpers;
+using Altinn.Studio.Designer.Infrastructure.GitRepository;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Models.Dto;
 using Altinn.Studio.Designer.Services.Interfaces;
+using Altinn.Studio.Designer.Services.Interfaces.Checkouts;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
@@ -31,18 +33,21 @@ public class UiFoldersController : Controller
     private readonly IAppVersionService _appVersionService;
     private readonly IAppDevelopmentService _appDevelopmentService;
     private readonly IPublisher _publisher;
+    private readonly IRepoCheckout _checkout;
 
     public UiFoldersController(
         IUiFoldersService uiFoldersService,
         IAppVersionService appVersionService,
         IAppDevelopmentService appDevelopmentService,
-        IPublisher publisher
+        IPublisher publisher,
+        IRepoCheckout checkout
     )
     {
         _uiFoldersService = uiFoldersService;
         _appVersionService = appVersionService;
         _appDevelopmentService = appDevelopmentService;
         _publisher = publisher;
+        _checkout = checkout;
     }
 
     private AltinnRepoEditingContext CreateContext(string org, string app)
@@ -78,22 +83,23 @@ public class UiFoldersController : Controller
     {
         AltinnRepoEditingContext editingContext = CreateContext(org, app);
         LayoutSetConfig layoutSetConfig = layoutSetPayload.LayoutSetConfigDto.ToLayoutSetConfig();
+        await using IRepoEdit<IAppFiles> edit = await _checkout.Edit<IAppFiles>(editingContext, cancellationToken);
         if (!_appVersionService.IsV9App(editingContext))
         {
             await _appDevelopmentService.AddLayoutSet(
-                editingContext,
+                edit.Files,
                 layoutSetConfig,
                 layoutSetPayload.TaskType,
                 cancellationToken
             );
             await _publisher.Publish(
-                new LayoutSetCreatedEvent { EditingContext = editingContext, LayoutSet = layoutSetConfig },
+                new LayoutSetCreatedEvent { Files = edit.Files, LayoutSet = layoutSetConfig },
                 cancellationToken
             );
             return Ok(await GetLegacyLayoutSetConfigs(editingContext, cancellationToken));
         }
         IEnumerable<UiFolderLayoutSetDto> layoutSets = await _uiFoldersService.AddLayoutSet(
-            editingContext,
+            edit.Files,
             layoutSetConfig,
             layoutSetPayload.TaskType,
             cancellationToken
@@ -112,10 +118,11 @@ public class UiFoldersController : Controller
     )
     {
         AltinnRepoEditingContext editingContext = CreateContext(org, app);
+        await using IRepoEdit<IAppFiles> edit = await _checkout.Edit<IAppFiles>(editingContext, cancellationToken);
         if (!_appVersionService.IsV9App(editingContext))
         {
             await _appDevelopmentService.UpdateLayoutSetName(
-                editingContext,
+                edit.Files,
                 layoutSetId,
                 newLayoutSetName,
                 cancellationToken
@@ -123,7 +130,7 @@ public class UiFoldersController : Controller
             await _publisher.Publish(
                 new LayoutSetIdChangedEvent
                 {
-                    EditingContext = editingContext,
+                    Files = edit.Files,
                     LayoutSetName = layoutSetId,
                     NewLayoutSetName = newLayoutSetName,
                 },
@@ -132,7 +139,7 @@ public class UiFoldersController : Controller
             return Ok(await GetLegacyLayoutSetConfigs(editingContext, cancellationToken));
         }
         IEnumerable<UiFolderLayoutSetDto> layoutSets = await _uiFoldersService.UpdateLayoutSetName(
-            editingContext,
+            edit.Files,
             layoutSetId,
             newLayoutSetName,
             cancellationToken
@@ -150,17 +157,18 @@ public class UiFoldersController : Controller
     )
     {
         AltinnRepoEditingContext editingContext = CreateContext(org, app);
+        await using IRepoEdit<IAppFiles> edit = await _checkout.Edit<IAppFiles>(editingContext, cancellationToken);
         if (!_appVersionService.IsV9App(editingContext))
         {
             await _publisher.Publish(
-                new LayoutSetDeletedEvent { EditingContext = editingContext, LayoutSetName = layoutSetId },
+                new LayoutSetDeletedEvent { Files = edit.Files, LayoutSetName = layoutSetId },
                 cancellationToken
             );
-            await _appDevelopmentService.DeleteLayoutSet(editingContext, layoutSetId, cancellationToken);
+            await _appDevelopmentService.DeleteLayoutSet(edit.Files, layoutSetId, cancellationToken);
             return Ok(await GetLegacyLayoutSetConfigs(editingContext, cancellationToken));
         }
         IEnumerable<UiFolderLayoutSetDto> layoutSets = await _uiFoldersService.DeleteLayoutSet(
-            editingContext,
+            edit.Files,
             layoutSetId,
             cancellationToken
         );
@@ -216,25 +224,26 @@ public class UiFoldersController : Controller
 
         try
         {
+            await using IRepoEdit<IAppFiles> edit = await _checkout.Edit<IAppFiles>(editingContext, cancellationToken);
             switch (level)
             {
                 case ValidationOnNavigationLevel.Pages:
                     await _uiFoldersService.SavePagesValidationOnNavigation(
-                        editingContext,
+                        edit.Files,
                         config.Deserialize<List<PageValidationOnNavigationDto>>() ?? [],
                         cancellationToken
                     );
                     break;
                 case ValidationOnNavigationLevel.LayoutSets:
                     await _uiFoldersService.SaveLayoutSetsValidationOnNavigation(
-                        editingContext,
+                        edit.Files,
                         config.Deserialize<List<ValidationOnNavigationDto>>() ?? [],
                         cancellationToken
                     );
                     break;
                 default:
                     await _uiFoldersService.SaveGlobalValidationOnNavigation(
-                        editingContext,
+                        edit.Files,
                         config.Deserialize<ValidationOnNavigation>(),
                         cancellationToken
                     );
@@ -277,8 +286,9 @@ public class UiFoldersController : Controller
         try
         {
             AltinnRepoEditingContext editingContext = CreateContext(org, app);
+            await using IRepoEdit<IAppFiles> edit = await _checkout.Edit<IAppFiles>(editingContext, cancellationToken);
             await _uiFoldersService.UpdateGlobalTaskNavigation(
-                editingContext,
+                edit.Files,
                 taskNavigationGroupDtoList,
                 cancellationToken
             );

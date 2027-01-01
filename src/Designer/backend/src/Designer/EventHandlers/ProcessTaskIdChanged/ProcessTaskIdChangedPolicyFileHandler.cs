@@ -47,12 +47,7 @@ public class ProcessTaskIdChangedPolicyFileHandler : INotificationHandler<Proces
                 if (TryChangeTaskIds(resourcePolicy, notification.OldId, notification.NewId))
                 {
                     xacmlPolicy = PolicyConverter.ConvertPolicy(resourcePolicy);
-                    await _repository.SavePolicy(
-                        notification.EditingContext.Org,
-                        notification.EditingContext.Repo,
-                        null,
-                        xacmlPolicy
-                    );
+                    await _repository.SavePolicy(notification.Files, null, xacmlPolicy);
                     hasChanges = true;
                 }
 

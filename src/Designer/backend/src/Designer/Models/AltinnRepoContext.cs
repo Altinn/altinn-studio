@@ -1,4 +1,4 @@
-﻿using Altinn.Studio.Designer.Helpers;
+﻿using Altinn.Studio.Common.Domain;
 
 namespace Altinn.Studio.Designer.Models;
 
@@ -13,10 +13,15 @@ public record AltinnRepoContext : AltinnOrgContext
     /// </summary>
     public string Repo { get; }
 
+    /// <summary>
+    /// The owner and the name of the repository, which decide what it holds.
+    /// </summary>
+    public RepositoryIdentifier Repository { get; }
+
     protected AltinnRepoContext(string org, string repo)
         : base(org)
     {
-        Guard.AssertValidAppRepoName(repo);
+        Repository = RepositoryIdentifier.Parse(org, repo);
         Repo = repo;
     }
 

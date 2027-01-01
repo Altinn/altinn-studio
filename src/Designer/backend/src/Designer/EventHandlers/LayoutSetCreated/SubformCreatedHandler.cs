@@ -13,19 +13,12 @@ using MediatR;
 namespace Altinn.Studio.Designer.EventHandlers.LayoutSetCreated;
 
 public class SubformCreatedHandler(
-    IAltinnGitRepositoryFactory altinnGitRepositoryFactory,
     IFileSyncHandlerExecutor fileSyncHandlerExecutor,
     IAppDevelopmentService appDevelopmentService
 ) : INotificationHandler<LayoutSetCreatedEvent>
 {
     public async Task Handle(LayoutSetCreatedEvent notification, CancellationToken cancellationToken)
     {
-        AltinnAppGitRepository altinnAppGitRepository = altinnGitRepositoryFactory.GetAltinnAppGitRepository(
-            notification.EditingContext.Org,
-            notification.EditingContext.Repo,
-            notification.EditingContext.Developer
-        );
-
         await fileSyncHandlerExecutor.ExecuteWithExceptionHandlingAndConditionalNotification(
             notification.EditingContext,
             SyncErrorCodes.LayoutSetSubFormButtonSyncError,
@@ -34,7 +27,7 @@ public class SubformCreatedHandler(
             {
                 if (notification.LayoutSet.Type == "subform")
                 {
-                    Dictionary<string, JsonNode> formLayouts = await altinnAppGitRepository.GetFormLayouts(
+                    Dictionary<string, JsonNode> formLayouts = await notification.Files.GetFormLayouts(
                         notification.LayoutSet.Id,
                         cancellationToken
                     );
@@ -49,7 +42,7 @@ public class SubformCreatedHandler(
                             actions = new[] { new { type = "ClientAction", id = "closeSubform" } },
                         };
                         await appDevelopmentService.AddComponentToLayout(
-                            notification.EditingContext,
+                            notification.Files,
                             notification.LayoutSet.Id,
                             formLayoutName,
                             buttonComponent,

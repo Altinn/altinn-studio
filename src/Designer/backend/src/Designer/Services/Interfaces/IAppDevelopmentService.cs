@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Studio.DataModeling.Metamodel;
 using Altinn.Studio.Designer.Enums;
+using Altinn.Studio.Designer.Infrastructure.GitRepository;
 using Altinn.Studio.Designer.Models;
 
 namespace Altinn.Studio.Designer.Services.Interfaces;
@@ -27,14 +28,14 @@ public interface IAppDevelopmentService
     /// Saves the form layout for a specific layoutname. If app-structure
     /// without layoutset is used, use null as layoutsetname
     /// </summary>
-    /// <param name="altinnRepoEditingContext">An <see cref="AltinnRepoEditingContext"/>.</param>
+    /// <param name="files">The files to change.</param>
     /// <param name="layoutSetName">Name of layoutset. Is null of app does not use layoutset</param>
     /// <param name="layoutName">Name of layout file</param>
     /// <param name="formLayout">Actual content of layout file</param>
     /// <param name="cancellationToken">A <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
     /// <returns></returns>
     public Task SaveFormLayout(
-        AltinnRepoEditingContext altinnRepoEditingContext,
+        IAppFiles files,
         string? layoutSetName,
         string layoutName,
         JsonNode formLayout,
@@ -45,29 +46,20 @@ public interface IAppDevelopmentService
     /// Delete the form layout for a specific layoutname. If app-structure
     /// without layoutset is used, use null as layoutsetname
     /// </summary>
-    /// <param name="altinnRepoEditingContext">An <see cref="AltinnRepoEditingContext"/>.</param>
+    /// <param name="files">The files to change.</param>
     /// <param name="layoutSetName">Name of layoutset. Is null of app does not use layoutset</param>
     /// <param name="layoutName">Name of layout file</param>
     /// <returns></returns>
-    public void DeleteFormLayout(
-        AltinnRepoEditingContext altinnRepoEditingContext,
-        string? layoutSetName,
-        string layoutName
-    );
+    public void DeleteFormLayout(IAppFiles files, string? layoutSetName, string layoutName);
 
     /// <summary>
     /// Updates the name of a layout file
     /// </summary>
-    /// <param name="altinnRepoEditingContext">An <see cref="AltinnRepoEditingContext"/>.</param>
+    /// <param name="files">The files to change.</param>
     /// <param name="layoutSetName">Name of layoutset. Is null of app does not use layoutset</param>
     /// <param name="layoutName">Name of layout file</param>
     /// <param name="newName">The new name of the layout file</param>
-    public void UpdateFormLayoutName(
-        AltinnRepoEditingContext altinnRepoEditingContext,
-        string? layoutSetName,
-        string layoutName,
-        string newName
-    );
+    public void UpdateFormLayoutName(IAppFiles files, string? layoutSetName, string layoutName, string newName);
 
     /// <summary>
     /// Gets LayoutSettings for layoutset. Use null as layoutSetName for apps that does not use layoutset.
@@ -85,12 +77,12 @@ public interface IAppDevelopmentService
     /// <summary>
     /// Save LayoutSettings for layoutset. Use null as layoutSetName for apps that does not use layoutset.
     /// </summary>
-    /// <param name="altinnRepoEditingContext">An <see cref="AltinnRepoEditingContext"/>.</param>
+    /// <param name="files">The files to change.</param>
     /// <param name="layoutSettings">The layoutSettings to be saved</param>
     /// <param name="layoutSetName">Name of layoutset. Is null of app does not use layoutset</param>
     /// <param name="cancellationToken">An <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
     public Task SaveLayoutSettings(
-        AltinnRepoEditingContext altinnRepoEditingContext,
+        IAppFiles files,
         JsonNode layoutSettings,
         string? layoutSetName,
         CancellationToken cancellationToken = default
@@ -169,12 +161,12 @@ public interface IAppDevelopmentService
     /// <summary>
     /// Adds a config for an additional layout set to the layout-sets.json
     /// </summary>
-    /// <param name="altinnRepoEditingContext">An <see cref="AltinnRepoEditingContext"/>.</param>
+    /// <param name="files">The files to change.</param>
     /// <param name="newLayoutSet">Config for the new layout set</param>
     /// <param name="taskType">Optional enum value indicating the type of the related task</param>
     /// <param name="cancellationToken">An <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
     public Task<LayoutSets> AddLayoutSet(
-        AltinnRepoEditingContext altinnRepoEditingContext,
+        IAppFiles files,
         LayoutSetConfig newLayoutSet,
         TaskType? taskType = null,
         CancellationToken cancellationToken = default
@@ -183,12 +175,12 @@ public interface IAppDevelopmentService
     /// <summary>
     /// Updates an existing layout set with a new layout set id
     /// </summary>
-    /// <param name="altinnRepoEditingContext">An <see cref="AltinnRepoEditingContext"/>.</param>
+    /// <param name="files">The files to change.</param>
     /// <param name="oldLayoutSetName">The id of the layout set to replace</param>
     /// <param name="newLayoutSetName">The new id for the layout set</param>
     /// <param name="cancellationToken">An <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
     public Task<LayoutSets> UpdateLayoutSetName(
-        AltinnRepoEditingContext altinnRepoEditingContext,
+        IAppFiles files,
         string oldLayoutSetName,
         string newLayoutSetName,
         CancellationToken cancellationToken = default
@@ -197,11 +189,11 @@ public interface IAppDevelopmentService
     /// <summary>
     /// Deletes an existing layout set in layout-sets.json based on layoutSetId and deletes connection between related dataType/task in application metadata
     /// </summary>
-    /// <param name="altinnRepoEditingContext">An <see cref="AltinnRepoEditingContext"/>.</param>
+    /// <param name="files">The files to change.</param>
     /// <param name="layoutSetToDeleteId">The id of the layout set to replace</param>
     /// <param name="cancellationToken">An <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
     public Task<LayoutSets> DeleteLayoutSet(
-        AltinnRepoEditingContext altinnRepoEditingContext,
+        IAppFiles files,
         string layoutSetToDeleteId,
         CancellationToken cancellationToken = default
     );
@@ -222,13 +214,13 @@ public interface IAppDevelopmentService
     /// <summary>
     /// Saves the rule handler for a specific organization, application, developer, rule handler, and layout set name.
     /// </summary>
-    /// <param name="altinnRepoEditingContext">An <see cref="AltinnRepoEditingContext"/>.</param>
+    /// <param name="files">The files to change.</param>
     /// <param name="ruleHandler">The rule handler to save.</param>
     /// <param name="layoutSetName">The name of the layout set.</param>
     /// <param name="cancellationToken">An <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
     /// <returns>A task that represents the asynchronous operation.</returns>
     public Task SaveRuleHandler(
-        AltinnRepoEditingContext altinnRepoEditingContext,
+        IAppFiles files,
         string ruleHandler,
         string? layoutSetName,
         CancellationToken cancellationToken = default
@@ -241,7 +233,7 @@ public interface IAppDevelopmentService
     /// <param name="layoutSetName">The name of the layout set.</param>
     /// <param name="cancellationToken">An <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
     /// <returns>A task that represents the asynchronous operation. The task result contains the rule configuration as a string.</returns>
-    public Task<string> GetRuleConfigAndAddDataToRootIfNotAlreadyPresent(
+    public Task<string> GetRuleConfig(
         AltinnRepoEditingContext altinnRepoEditingContext,
         string? layoutSetName,
         CancellationToken cancellationToken = default
@@ -250,13 +242,13 @@ public interface IAppDevelopmentService
     /// <summary>
     /// Saves the rule configuration for a specific organization, application, developer, rule configuration, and layout set name.
     /// </summary>
-    /// <param name="altinnRepoEditingContext">An <see cref="AltinnRepoEditingContext"/>.</param>
+    /// <param name="files">The files to change.</param>
     /// <param name="ruleConfig">The rule configuration to save.</param>
     /// <param name="layoutSetName">The name of the layout set.</param>
     /// <param name="cancellationToken">An <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
     /// <returns>A task that represents the asynchronous operation.</returns>
     public Task SaveRuleConfig(
-        AltinnRepoEditingContext altinnRepoEditingContext,
+        IAppFiles files,
         JsonNode ruleConfig,
         string? layoutSetName,
         CancellationToken cancellationToken = default
@@ -273,13 +265,13 @@ public interface IAppDevelopmentService
     /// <summary>
     /// Add a component to layout
     /// </summary>
-    /// <param name="altinnRepoEditingContext">An <see cref="AltinnRepoEditingContext"/>.</param>
+    /// <param name="files">The files to change.</param>
     /// <param name="layoutSetName">The name of the layout set.</param>
     /// <param name="layoutName">The name of the layout.</param>
     /// <param name="component">The component to add.</param>
     /// <param name="cancellationToken">An <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
     public Task AddComponentToLayout(
-        AltinnRepoEditingContext altinnRepoEditingContext,
+        IAppFiles files,
         string layoutSetName,
         string layoutName,
         object component,
@@ -298,7 +290,7 @@ public interface IAppDevelopmentService
     );
 
     public Task SaveValidationOnNavigationLayoutSets(
-        AltinnRepoEditingContext context,
+        IAppFiles files,
         ValidationOnNavigation? validationOnNavigation,
         CancellationToken cancellationToken
     );
@@ -306,11 +298,11 @@ public interface IAppDevelopmentService
     /// <summary>
     /// Update layout references
     /// </summary>
-    /// <param name="altinnRepoEditingContext">An <see cref="AltinnRepoEditingContext"/>.</param>
+    /// <param name="files">The files to change.</param>
     /// <param name="referencesToUpdate">The references to update.</param>
     /// <param name="cancellationToken">An <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
     public Task<bool> UpdateLayoutReferences(
-        AltinnRepoEditingContext altinnRepoEditingContext,
+        IAppFiles files,
         List<Reference> referencesToUpdate,
         CancellationToken cancellationToken
     );

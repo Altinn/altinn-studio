@@ -1,4 +1,4 @@
-﻿#nullable disable
+#nullable disable
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -36,7 +36,7 @@ public class AppDevelopmentService : IAppDevelopmentService
     /// <summary>
     /// Constructor
     /// </summary>
-    /// <param name="altinnGitRepositoryFactory">IAltinnGitRepository</param>
+    /// <param name="altinnGitRepositoryFactory">Opens the files of checkouts to read.</param>
     /// <param name="schemaModelService">ISchemaModelService</param>
     /// <param name="appVersionService">IAppVersionService</param>
     public AppDevelopmentService(
@@ -58,7 +58,7 @@ public class AppDevelopmentService : IAppDevelopmentService
     )
     {
         cancellationToken.ThrowIfCancellationRequested();
-        AltinnAppGitRepository altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
+        IAppFilesReader altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
             altinnRepoEditingContext.Org,
             altinnRepoEditingContext.Repo,
             altinnRepoEditingContext.Developer
@@ -80,7 +80,7 @@ public class AppDevelopmentService : IAppDevelopmentService
 
     /// <inheritdoc />
     public async Task SaveFormLayout(
-        AltinnRepoEditingContext altinnRepoEditingContext,
+        IAppFiles files,
         string layoutSetName,
         string layoutName,
         JsonNode formLayout,
@@ -88,12 +88,7 @@ public class AppDevelopmentService : IAppDevelopmentService
     )
     {
         cancellationToken.ThrowIfCancellationRequested();
-        AltinnAppGitRepository altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
-            altinnRepoEditingContext.Org,
-            altinnRepoEditingContext.Repo,
-            altinnRepoEditingContext.Developer
-        );
-        bool appUsesLayoutSets = altinnAppGitRepository.AppUsesLayoutSets();
+        bool appUsesLayoutSets = files.AppUsesLayoutSets();
         if (appUsesLayoutSets && string.IsNullOrEmpty(layoutSetName))
         {
             throw new BadHttpRequestException(
@@ -101,22 +96,13 @@ public class AppDevelopmentService : IAppDevelopmentService
             );
         }
 
-        await altinnAppGitRepository.SaveLayout(layoutSetName, layoutName, formLayout, cancellationToken);
+        await files.SaveLayout(layoutSetName, layoutName, formLayout, cancellationToken);
     }
 
     /// <inheritdoc />
-    public void DeleteFormLayout(
-        AltinnRepoEditingContext altinnRepoEditingContext,
-        string layoutSetName,
-        string layoutName
-    )
+    public void DeleteFormLayout(IAppFiles files, string layoutSetName, string layoutName)
     {
-        AltinnAppGitRepository altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
-            altinnRepoEditingContext.Org,
-            altinnRepoEditingContext.Repo,
-            altinnRepoEditingContext.Developer
-        );
-        bool appUsesLayoutSets = altinnAppGitRepository.AppUsesLayoutSets();
+        bool appUsesLayoutSets = files.AppUsesLayoutSets();
         if (appUsesLayoutSets && string.IsNullOrEmpty(layoutSetName))
         {
             throw new BadHttpRequestException(
@@ -124,23 +110,13 @@ public class AppDevelopmentService : IAppDevelopmentService
             );
         }
 
-        altinnAppGitRepository.DeleteLayout(layoutSetName, layoutName);
+        files.DeleteLayout(layoutSetName, layoutName);
     }
 
     /// <inheritdoc />
-    public void UpdateFormLayoutName(
-        AltinnRepoEditingContext altinnRepoEditingContext,
-        string layoutSetName,
-        string layoutName,
-        string newName
-    )
+    public void UpdateFormLayoutName(IAppFiles files, string layoutSetName, string layoutName, string newName)
     {
-        AltinnAppGitRepository altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
-            altinnRepoEditingContext.Org,
-            altinnRepoEditingContext.Repo,
-            altinnRepoEditingContext.Developer
-        );
-        bool appUsesLayoutSets = altinnAppGitRepository.AppUsesLayoutSets();
+        bool appUsesLayoutSets = files.AppUsesLayoutSets();
         if (appUsesLayoutSets && string.IsNullOrEmpty(layoutSetName))
         {
             throw new BadHttpRequestException(
@@ -148,7 +124,7 @@ public class AppDevelopmentService : IAppDevelopmentService
             );
         }
 
-        altinnAppGitRepository.UpdateFormLayoutName(layoutSetName, layoutName, newName);
+        files.UpdateFormLayoutName(layoutSetName, layoutName, newName);
     }
 
     /// <inheritdoc />
@@ -159,7 +135,7 @@ public class AppDevelopmentService : IAppDevelopmentService
     )
     {
         cancellationToken.ThrowIfCancellationRequested();
-        AltinnAppGitRepository altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
+        IAppFilesReader altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
             altinnRepoEditingContext.Org,
             altinnRepoEditingContext.Repo,
             altinnRepoEditingContext.Developer
@@ -172,7 +148,7 @@ public class AppDevelopmentService : IAppDevelopmentService
             );
         }
 
-        var layoutSettings = await altinnAppGitRepository.GetLayoutSettingsAndCreateNewIfNotFound(
+        var layoutSettings = await altinnAppGitRepository.GetLayoutSettingsJsonOrDefault(
             layoutSetName,
             cancellationToken
         );
@@ -181,27 +157,22 @@ public class AppDevelopmentService : IAppDevelopmentService
 
     /// <inheritdoc />
     public async Task SaveLayoutSettings(
-        AltinnRepoEditingContext altinnRepoEditingContext,
+        IAppFiles files,
         JsonNode layoutSettings,
         string layoutSetName,
         CancellationToken cancellationToken = default
     )
     {
         cancellationToken.ThrowIfCancellationRequested();
-        AltinnAppGitRepository altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
-            altinnRepoEditingContext.Org,
-            altinnRepoEditingContext.Repo,
-            altinnRepoEditingContext.Developer
-        );
         // Honor layoutSetName like the read path does. v9 apps use set folders without a
         // layout-sets.json, so AppUsesLayoutSets() alone would write to the wrong file.
-        if (_appVersionService.IsV9App(altinnRepoEditingContext) || altinnAppGitRepository.AppUsesLayoutSets())
+        if (_appVersionService.IsV9App(files.EditingContext) || files.AppUsesLayoutSets())
         {
-            await altinnAppGitRepository.SaveLayoutSettings(layoutSetName, layoutSettings);
+            await files.SaveLayoutSettings(layoutSetName, layoutSettings);
             return;
         }
 
-        await altinnAppGitRepository.SaveLayoutSettings(null, layoutSettings);
+        await files.SaveLayoutSettings(null, layoutSettings);
     }
 
     /// <inheritdoc />
@@ -211,7 +182,7 @@ public class AppDevelopmentService : IAppDevelopmentService
     )
     {
         cancellationToken.ThrowIfCancellationRequested();
-        AltinnAppGitRepository altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
+        IAppFilesReader altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
             altinnRepoEditingContext.Org,
             altinnRepoEditingContext.Repo,
             altinnRepoEditingContext.Developer
@@ -254,7 +225,7 @@ public class AppDevelopmentService : IAppDevelopmentService
     )
     {
         cancellationToken.ThrowIfCancellationRequested();
-        AltinnAppGitRepository altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
+        IAppFilesReader altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
             altinnRepoEditingContext.Org,
             altinnRepoEditingContext.Repo,
             altinnRepoEditingContext.Developer
@@ -311,7 +282,7 @@ public class AppDevelopmentService : IAppDevelopmentService
         CancellationToken cancellationToken = default
     )
     {
-        AltinnAppGitRepository altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
+        IAppFilesReader altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
             altinnRepoEditingContext.Org,
             altinnRepoEditingContext.Repo,
             altinnRepoEditingContext.Developer
@@ -372,7 +343,7 @@ public class AppDevelopmentService : IAppDevelopmentService
     )
     {
         cancellationToken.ThrowIfCancellationRequested();
-        AltinnAppGitRepository altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
+        IAppFilesReader altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
             altinnRepoEditingContext.Org,
             altinnRepoEditingContext.Repo,
             altinnRepoEditingContext.Developer
@@ -394,7 +365,7 @@ public class AppDevelopmentService : IAppDevelopmentService
     )
     {
         cancellationToken.ThrowIfCancellationRequested();
-        AltinnAppGitRepository altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
+        IAppFilesReader altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
             altinnRepoEditingContext.Org,
             altinnRepoEditingContext.Repo,
             altinnRepoEditingContext.Developer
@@ -429,7 +400,7 @@ public class AppDevelopmentService : IAppDevelopmentService
     )
     {
         cancellationToken.ThrowIfCancellationRequested();
-        AltinnAppGitRepository altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
+        IAppFilesReader altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
             altinnRepoEditingContext.Org,
             altinnRepoEditingContext.Repo,
             altinnRepoEditingContext.Developer
@@ -445,29 +416,23 @@ public class AppDevelopmentService : IAppDevelopmentService
     }
 
     public async Task SaveValidationOnNavigationLayoutSets(
-        AltinnRepoEditingContext altinnRepoEditingContext,
+        IAppFiles files,
         ValidationOnNavigation validationOnNavigation,
         CancellationToken cancellationToken
     )
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        AltinnAppGitRepository altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
-            altinnRepoEditingContext.Org,
-            altinnRepoEditingContext.Repo,
-            altinnRepoEditingContext.Developer
-        );
-
-        if (!altinnAppGitRepository.AppUsesLayoutSets())
+        if (!files.AppUsesLayoutSets())
         {
             throw new NoLayoutSetsFileFoundException("No layout set found for this app.");
         }
 
-        LayoutSets layoutSetsFile = await altinnAppGitRepository.GetLayoutSetsFile(cancellationToken);
+        LayoutSets layoutSetsFile = await files.GetLayoutSetsFile(cancellationToken);
         layoutSetsFile.UiSettings ??= new UiSettings();
         layoutSetsFile.UiSettings.ValidationOnNavigation = validationOnNavigation;
 
-        await altinnAppGitRepository.SaveLayoutSets(layoutSetsFile);
+        await files.SaveLayoutSets(layoutSetsFile);
     }
 
     /// <inheritdoc />
@@ -478,7 +443,7 @@ public class AppDevelopmentService : IAppDevelopmentService
     )
     {
         cancellationToken.ThrowIfCancellationRequested();
-        AltinnAppGitRepository altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
+        IAppFilesReader altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
             altinnRepoEditingContext.Org,
             altinnRepoEditingContext.Repo,
             altinnRepoEditingContext.Developer
@@ -513,19 +478,14 @@ public class AppDevelopmentService : IAppDevelopmentService
 
     /// <inheritdoc />
     public async Task<LayoutSets> AddLayoutSet(
-        AltinnRepoEditingContext altinnRepoEditingContext,
+        IAppFiles files,
         LayoutSetConfig newLayoutSet,
         TaskType? taskType,
         CancellationToken cancellationToken = default
     )
     {
         cancellationToken.ThrowIfCancellationRequested();
-        AltinnAppGitRepository altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
-            altinnRepoEditingContext.Org,
-            altinnRepoEditingContext.Repo,
-            altinnRepoEditingContext.Developer
-        );
-        if (!altinnAppGitRepository.AppUsesLayoutSets())
+        if (!files.AppUsesLayoutSets())
         {
             throw new NoLayoutSetsFileFoundException("No layout set found for this app.");
         }
@@ -533,7 +493,7 @@ public class AppDevelopmentService : IAppDevelopmentService
         {
             throw new InvalidLayoutSetIdException("New layout set name is not valid.");
         }
-        LayoutSets layoutSets = await altinnAppGitRepository.GetLayoutSetsFile(cancellationToken);
+        LayoutSets layoutSets = await files.GetLayoutSetsFile(cancellationToken);
         if (layoutSets.Sets.Exists(set => set.Id == newLayoutSet.Id))
         {
             throw new NonUniqueLayoutSetIdException($"Layout set name, {newLayoutSet.Id}, already exists.");
@@ -545,24 +505,19 @@ public class AppDevelopmentService : IAppDevelopmentService
             );
         }
 
-        return await AddNewLayoutSet(altinnAppGitRepository, layoutSets, newLayoutSet, taskType);
+        return await AddNewLayoutSet(files, layoutSets, newLayoutSet, taskType);
     }
 
     /// <inheritdoc />
     public async Task<LayoutSets> UpdateLayoutSetName(
-        AltinnRepoEditingContext altinnRepoEditingContext,
+        IAppFiles files,
         string oldLayoutSetName,
         string newLayoutSetName,
         CancellationToken cancellationToken = default
     )
     {
         cancellationToken.ThrowIfCancellationRequested();
-        AltinnAppGitRepository altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
-            altinnRepoEditingContext.Org,
-            altinnRepoEditingContext.Repo,
-            altinnRepoEditingContext.Developer
-        );
-        if (!altinnAppGitRepository.AppUsesLayoutSets())
+        if (!files.AppUsesLayoutSets())
         {
             throw new NoLayoutSetsFileFoundException("No layout set found for this app.");
         }
@@ -570,120 +525,109 @@ public class AppDevelopmentService : IAppDevelopmentService
         {
             throw new InvalidLayoutSetIdException("New layout set name is not valid.");
         }
-        LayoutSets layoutSets = await altinnAppGitRepository.GetLayoutSetsFile(cancellationToken);
+        LayoutSets layoutSets = await files.GetLayoutSetsFile(cancellationToken);
         // NewLayoutSet Id is not the same as existing layout set Id so must check if the suggested new Id already exists
         if (layoutSets.Sets.Exists(set => set.Id == newLayoutSetName))
         {
             throw new NonUniqueLayoutSetIdException($"Layout set name, {newLayoutSetName}, already exists.");
         }
         // Layout set name is updated which means layout set folder must be updated also
-        altinnAppGitRepository.ChangeLayoutSetFolderName(oldLayoutSetName, newLayoutSetName, cancellationToken);
-        return await UpdateLayoutSetName(altinnAppGitRepository, layoutSets, oldLayoutSetName, newLayoutSetName);
+        files.ChangeLayoutSetFolderName(oldLayoutSetName, newLayoutSetName, cancellationToken);
+        return await UpdateLayoutSetName(files, layoutSets, oldLayoutSetName, newLayoutSetName);
     }
 
     public async Task<LayoutSets> DeleteLayoutSet(
-        AltinnRepoEditingContext altinnRepoEditingContext,
+        IAppFiles files,
         string layoutSetToDeleteId,
         CancellationToken cancellationToken = default
     )
     {
         cancellationToken.ThrowIfCancellationRequested();
-        AltinnAppGitRepository altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
-            altinnRepoEditingContext.Org,
-            altinnRepoEditingContext.Repo,
-            altinnRepoEditingContext.Developer
-        );
-        LayoutSets layoutSets = await altinnAppGitRepository.GetLayoutSetsFile(cancellationToken);
+        LayoutSets layoutSets = await files.GetLayoutSetsFile(cancellationToken);
         var layoutSetToDelete = layoutSets.Sets.Find(set => set.Id == layoutSetToDeleteId);
         var dataTypeNameToRemoveTaskIdRef = layoutSetToDelete?.DataType;
         if (!string.IsNullOrEmpty(dataTypeNameToRemoveTaskIdRef))
         {
-            await DeleteTaskRefInApplicationMetadata(altinnAppGitRepository, dataTypeNameToRemoveTaskIdRef);
+            await DeleteTaskRefInApplicationMetadata(files, dataTypeNameToRemoveTaskIdRef);
         }
 
-        altinnAppGitRepository.DeleteLayoutSetFolder(layoutSetToDeleteId, cancellationToken);
-        return await DeleteExistingLayoutSet(altinnAppGitRepository, layoutSets, layoutSetToDeleteId);
+        files.DeleteLayoutSetFolder(layoutSetToDeleteId, cancellationToken);
+        return await DeleteExistingLayoutSet(files, layoutSets, layoutSetToDeleteId);
     }
 
-    private async Task DeleteTaskRefInApplicationMetadata(
-        AltinnAppGitRepository altinnAppGitRepository,
-        string dataTypeId
-    )
+    private async Task DeleteTaskRefInApplicationMetadata(IAppFiles files, string dataTypeId)
     {
-        var applicationMetadata = await altinnAppGitRepository.GetApplicationMetadata();
+        var applicationMetadata = await files.GetApplicationMetadata();
         var dataType = applicationMetadata.DataTypes.Find(dataType => dataType.Id == dataTypeId);
 #pragma warning disable CS0618 // Layout sets exist only in v8 apps, which bind a data type with TaskId
         dataType.TaskId = null;
 #pragma warning restore CS0618
-        await altinnAppGitRepository.SaveApplicationMetadata(applicationMetadata);
+        await files.SaveApplicationMetadata(applicationMetadata);
     }
 
     private static async Task<LayoutSets> DeleteExistingLayoutSet(
-        AltinnAppGitRepository altinnAppGitRepository,
+        IAppFiles files,
         LayoutSets layoutSets,
         string layoutSetToDeleteId
     )
     {
         LayoutSetConfig layoutSetToDelete = layoutSets.Sets.Find(set => set.Id == layoutSetToDeleteId);
         layoutSets.Sets.Remove(layoutSetToDelete);
-        await altinnAppGitRepository.SaveLayoutSets(layoutSets);
+        await files.SaveLayoutSets(layoutSets);
         return layoutSets;
     }
 
     private static async Task<LayoutSets> AddNewLayoutSet(
-        AltinnAppGitRepository altinnAppGitRepository,
+        IAppFiles files,
         LayoutSets layoutSets,
         LayoutSetConfig layoutSet,
         TaskType? taskType
     )
     {
         layoutSets.Sets.Add(layoutSet);
+        JsonNode initialLayout = files.NewLayout();
         if (taskType == TaskType.Payment)
         {
-            AddPaymentComponentToInitialLayoutForPaymentTask(altinnAppGitRepository.InitialLayout);
+            AddPaymentComponentToInitialLayoutForPaymentTask(initialLayout);
         }
 
         if (taskType == TaskType.Pdf)
         {
-            await AddInitialPdfServiceTaskLayoutSet(altinnAppGitRepository, layoutSets, layoutSet);
+            await AddInitialPdfServiceTaskLayoutSet(files, layoutSets, layoutSet);
             return layoutSets;
         }
 
-        await altinnAppGitRepository.SaveLayout(
-            layoutSet.Id,
-            AltinnAppGitRepository.InitialLayoutFileName,
-            altinnAppGitRepository.InitialLayout
-        );
-        await altinnAppGitRepository.SaveLayoutSettings(layoutSet.Id, altinnAppGitRepository.InitialLayoutSettings);
-        await altinnAppGitRepository.SaveLayoutSets(layoutSets);
+        await files.SaveLayout(layoutSet.Id, AltinnAppGitRepository.InitialLayoutFileName, initialLayout);
+        await files.SaveLayoutSettings(layoutSet.Id, files.NewLayoutSettings());
+        await files.SaveLayoutSets(layoutSets);
 
         return layoutSets;
     }
 
     private static async Task AddInitialPdfServiceTaskLayoutSet(
-        AltinnAppGitRepository altinnAppGitRepository,
+        IAppFiles files,
         LayoutSets layoutSets,
         LayoutSetConfig layoutSetConfig
     )
     {
         string pdfLayoutFilename = "PdfLayout";
         string errorLayoutFilename = "ServiceTask";
-        await altinnAppGitRepository.SaveLayout(
+        await files.SaveLayout(
             layoutSetConfig.Id,
             pdfLayoutFilename,
             new JsonObject
             {
-                ["$schema"] = altinnAppGitRepository.InitialLayout["$schema"].GetValue<string>(),
+                ["$schema"] = files.LayoutSchemaUrl,
                 ["data"] = new JsonObject { ["layout"] = new JsonArray([]) },
             }
         );
 
-        await altinnAppGitRepository.SaveLayout(
+        await files.SaveLayout(
             layoutSetConfig.Id,
             errorLayoutFilename,
             new JsonObject
             {
-                ["$schema"] = altinnAppGitRepository.InitialLayout["$schema"].GetValue<string>(),
+                ["$schema"] = files.LayoutSchemaUrl,
                 ["data"] = new JsonObject
                 {
                     ["layout"] = new JsonArray([
@@ -746,11 +690,11 @@ public class AppDevelopmentService : IAppDevelopmentService
             }
         );
 
-        await altinnAppGitRepository.SaveLayoutSettings(
+        await files.SaveLayoutSettings(
             layoutSetConfig.Id,
             new JsonObject
             {
-                ["$schema"] = altinnAppGitRepository.InitialLayoutSettings["$schema"].GetValue<string>(),
+                ["$schema"] = files.NewLayoutSettings()["$schema"].GetValue<string>(),
                 ["pages"] = new JsonObject
                 {
                     ["pdfLayoutName"] = pdfLayoutFilename,
@@ -759,7 +703,7 @@ public class AppDevelopmentService : IAppDevelopmentService
             }
         );
 
-        await altinnAppGitRepository.SaveLayoutSets(layoutSets);
+        await files.SaveLayoutSets(layoutSets);
     }
 
     private static void AddPaymentComponentToInitialLayoutForPaymentTask(JsonNode layout)
@@ -778,14 +722,14 @@ public class AppDevelopmentService : IAppDevelopmentService
     }
 
     private async Task<LayoutSets> UpdateLayoutSetName(
-        AltinnAppGitRepository altinnAppGitRepository,
+        IAppFiles files,
         LayoutSets layoutSets,
         string oldLayoutSetName,
         string newLayoutSetName
     )
     {
         layoutSets.Sets.Find(set => set.Id == oldLayoutSetName).Id = newLayoutSetName;
-        await altinnAppGitRepository.SaveLayoutSets(layoutSets);
+        await files.SaveLayoutSets(layoutSets);
         return layoutSets;
     }
 
@@ -796,7 +740,7 @@ public class AppDevelopmentService : IAppDevelopmentService
         CancellationToken cancellationToken = default
     )
     {
-        AltinnAppGitRepository altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
+        IAppFilesReader altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
             altinnRepoEditingContext.Org,
             altinnRepoEditingContext.Repo,
             altinnRepoEditingContext.Developer
@@ -815,19 +759,14 @@ public class AppDevelopmentService : IAppDevelopmentService
 
     /// <inheritdoc />
     public async Task SaveRuleHandler(
-        AltinnRepoEditingContext altinnRepoEditingContext,
+        IAppFiles files,
         string ruleHandler,
         string layoutSetName,
         CancellationToken cancellationToken = default
     )
     {
         cancellationToken.ThrowIfCancellationRequested();
-        AltinnAppGitRepository altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
-            altinnRepoEditingContext.Org,
-            altinnRepoEditingContext.Repo,
-            altinnRepoEditingContext.Developer
-        );
-        bool appUsesLayoutSets = altinnAppGitRepository.AppUsesLayoutSets();
+        bool appUsesLayoutSets = files.AppUsesLayoutSets();
         if (appUsesLayoutSets && string.IsNullOrEmpty(layoutSetName))
         {
             throw new BadHttpRequestException(
@@ -835,18 +774,18 @@ public class AppDevelopmentService : IAppDevelopmentService
             );
         }
 
-        await altinnAppGitRepository.SaveRuleHandler(layoutSetName, ruleHandler);
+        await files.SaveRuleHandler(layoutSetName, ruleHandler);
     }
 
     /// <inheritdoc />
-    public async Task<string> GetRuleConfigAndAddDataToRootIfNotAlreadyPresent(
+    public async Task<string> GetRuleConfig(
         AltinnRepoEditingContext altinnRepoEditingContext,
         string layoutSetName,
         CancellationToken cancellationToken = default
     )
     {
         cancellationToken.ThrowIfCancellationRequested();
-        AltinnAppGitRepository altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
+        IAppFilesReader altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
             altinnRepoEditingContext.Org,
             altinnRepoEditingContext.Repo,
             altinnRepoEditingContext.Developer
@@ -859,28 +798,20 @@ public class AppDevelopmentService : IAppDevelopmentService
             );
         }
 
-        string ruleConfig = await altinnAppGitRepository.GetRuleConfigAndAddDataToRootIfNotAlreadyPresent(
-            layoutSetName,
-            cancellationToken
-        );
+        string ruleConfig = await altinnAppGitRepository.GetRuleConfiguration(layoutSetName, cancellationToken);
         return ruleConfig;
     }
 
     /// <inheritdoc />
     public async Task SaveRuleConfig(
-        AltinnRepoEditingContext altinnRepoEditingContext,
+        IAppFiles files,
         JsonNode ruleConfig,
         string layoutSetName,
         CancellationToken cancellationToken = default
     )
     {
         cancellationToken.ThrowIfCancellationRequested();
-        AltinnAppGitRepository altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
-            altinnRepoEditingContext.Org,
-            altinnRepoEditingContext.Repo,
-            altinnRepoEditingContext.Developer
-        );
-        bool appUsesLayoutSets = altinnAppGitRepository.AppUsesLayoutSets();
+        bool appUsesLayoutSets = files.AppUsesLayoutSets();
         if (appUsesLayoutSets && string.IsNullOrEmpty(layoutSetName))
         {
             throw new BadHttpRequestException(
@@ -888,13 +819,13 @@ public class AppDevelopmentService : IAppDevelopmentService
             );
         }
 
-        await altinnAppGitRepository.SaveRuleConfiguration(layoutSetName, ruleConfig, cancellationToken);
+        await files.SaveRuleConfiguration(layoutSetName, ruleConfig, cancellationToken);
     }
 
     public bool TryGetFrontendVersion(AltinnRepoEditingContext altinnRepoEditingContext, out string version)
     {
         version = null;
-        AltinnAppGitRepository altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
+        IAppFilesReader altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
             altinnRepoEditingContext.Org,
             altinnRepoEditingContext.Repo,
             altinnRepoEditingContext.Developer
@@ -916,47 +847,36 @@ public class AppDevelopmentService : IAppDevelopmentService
     }
 
     public async Task AddComponentToLayout(
-        AltinnRepoEditingContext editingContext,
+        IAppFiles files,
         string layoutSetName,
         string layoutName,
         object component,
         CancellationToken cancellationToken = default
     )
     {
-        AltinnAppGitRepository altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
-            editingContext.Org,
-            editingContext.Repo,
-            editingContext.Developer
-        );
-        JsonNode formLayout = await altinnAppGitRepository.GetLayout(layoutSetName, layoutName, cancellationToken);
+        JsonNode formLayout = await files.GetLayout(layoutSetName, layoutName, cancellationToken);
         if (formLayout["data"] is not JsonObject data || data["layout"] is not JsonArray layoutArray)
         {
             throw new InvalidOperationException("Invalid form layout structure");
         }
         layoutArray.Add(component);
-        await SaveFormLayout(editingContext, layoutSetName, layoutName, formLayout, cancellationToken);
+        await SaveFormLayout(files, layoutSetName, layoutName, formLayout, cancellationToken);
     }
 
     /// <inheritdoc />
     public async Task<bool> UpdateLayoutReferences(
-        AltinnRepoEditingContext editingContext,
+        IAppFiles files,
         List<Reference> referencesToUpdate,
         CancellationToken cancellationToken
     )
     {
-        AltinnAppGitRepository altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
-            editingContext.Org,
-            editingContext.Repo,
-            editingContext.Developer
-        );
-
-        LayoutSets layoutSets = await altinnAppGitRepository.GetLayoutSetsFile(cancellationToken);
+        LayoutSets layoutSets = await files.GetLayoutSetsFile(cancellationToken);
         List<LayoutSetConfigDto> layoutSetDtos = layoutSets
             .Sets.Select((LayoutSetConfig config) => LayoutSetConfigDto.From(config))
             .ToList();
 
         return await LayoutReferenceUpdateHelper.UpdateReferences(
-            altinnAppGitRepository,
+            files,
             layoutSetDtos,
             referencesToUpdate,
             cancellationToken

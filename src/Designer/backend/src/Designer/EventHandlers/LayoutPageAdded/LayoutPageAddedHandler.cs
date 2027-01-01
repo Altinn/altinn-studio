@@ -11,12 +11,9 @@ using MediatR;
 
 namespace Altinn.Studio.Designer.EventHandlers.LayoutPageAdded;
 
-public class LayoutPageAddedHandler(
-    IAltinnGitRepositoryFactory altinnGitRepositoryFactory,
-    IFileSyncHandlerExecutor fileSyncHandlerExecutor
-) : INotificationHandler<LayoutPageAddedEvent>
+public class LayoutPageAddedHandler(IFileSyncHandlerExecutor fileSyncHandlerExecutor)
+    : INotificationHandler<LayoutPageAddedEvent>
 {
-    private readonly IAltinnGitRepositoryFactory _altinnGitRepositoryFactory = altinnGitRepositoryFactory;
     private readonly IFileSyncHandlerExecutor _fileSyncHandlerExecutor = fileSyncHandlerExecutor;
 
     public async Task Handle(LayoutPageAddedEvent notification, CancellationToken cancellationToken)
@@ -27,24 +24,19 @@ public class LayoutPageAddedHandler(
             "App/config/texts/resource.nb.json",
             async () =>
             {
-                AltinnAppGitRepository repository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
-                    notification.EditingContext.Org,
-                    notification.EditingContext.Repo,
-                    notification.EditingContext.Developer
-                );
-                if (!repository.AppUsesLayoutSets())
+                if (!notification.Files.AppUsesLayoutSets())
                 {
                     return false;
                 }
 
-                TextResource jsonTexts = await repository.GetText("nb");
+                TextResource jsonTexts = await notification.Files.GetText("nb");
                 int initialCount = jsonTexts.Resources.Count;
                 AddTextResourceIfNotExists(jsonTexts.Resources, "next", "Neste");
                 AddTextResourceIfNotExists(jsonTexts.Resources, "back", "Forrige");
 
                 if (jsonTexts.Resources.Count != initialCount)
                 {
-                    await repository.SaveText("nb", jsonTexts);
+                    await notification.Files.SaveText("nb", jsonTexts);
                     return true;
                 }
                 return false;

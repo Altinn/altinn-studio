@@ -26,11 +26,11 @@ public class UseXsdFromRepoTests
         string developer
     )
     {
-        var targetRepository = TestDataHelper.GenerateTestRepoName();
+        (string targetOrg, string targetRepository) = TestDataHelper.GenerateTestDataModelsRepoName();
 
-        await CopyRepositoryForTest(org, sourceRepository, developer, targetRepository);
+        await CopyOrgRepositoryForTest(developer, org, sourceRepository, targetOrg, targetRepository);
         string filePath = "/App/models/41111.xsd";
-        string url = $"{VersionPrefix(org, targetRepository)}/xsd-from-repo?filePath={filePath}";
+        string url = $"{VersionPrefix(targetOrg, targetRepository)}/xsd-from-repo?filePath={filePath}";
 
         using var httpRequestMessage = new HttpRequestMessage(HttpMethod.Post, url);
 

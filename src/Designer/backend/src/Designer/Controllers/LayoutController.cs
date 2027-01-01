@@ -1,11 +1,14 @@
 using System;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Studio.Designer.Filters;
 using Altinn.Studio.Designer.Helpers;
+using Altinn.Studio.Designer.Infrastructure.GitRepository;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Models.Dto;
 using Altinn.Studio.Designer.Services.Interfaces;
+using Altinn.Studio.Designer.Services.Interfaces.Checkouts;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -17,7 +20,7 @@ namespace Altinn.Studio.Designer.Controllers;
 [Authorize]
 [AutoValidateAntiforgeryToken]
 [Route("designer/api/{org}/{app}/layouts/layoutSet/{layoutSetId}/")]
-public class LayoutController(ILayoutService layoutService) : Controller
+public class LayoutController(ILayoutService layoutService, IRepoCheckout checkout) : Controller
 {
     [EndpointSummary("Retrieve pages")]
     [ProducesResponseType<PagesDto>(StatusCodes.Status200OK)]
@@ -46,12 +49,14 @@ public class LayoutController(ILayoutService layoutService) : Controller
         [FromRoute] string org,
         [FromRoute] string app,
         [FromRoute] string layoutSetId,
-        [FromBody] PageDto page
+        [FromBody] PageDto page,
+        CancellationToken cancellationToken = default
     )
     {
         string developer = AuthenticationHelper.GetDeveloperUserName(HttpContext);
         var editingContext = AltinnRepoEditingContext.FromOrgRepoDeveloper(org, app, developer);
 
+        await using IRepoEdit<IAppFiles> edit = await checkout.Edit<IAppFiles>(editingContext, cancellationToken);
         LayoutSettings layoutSettings = await layoutService.GetLayoutSettings(editingContext, layoutSetId);
         if (layoutSettings.Pages is PagesWithOrder pages)
         {
@@ -61,7 +66,7 @@ public class LayoutController(ILayoutService layoutService) : Controller
                 return Conflict("Page already exists.");
             }
         }
-        await layoutService.CreatePage(editingContext, layoutSetId, page.Id);
+        await layoutService.CreatePage(edit.Files, layoutSetId, page.Id);
         return Created();
     }
 
@@ -99,11 +104,13 @@ public class LayoutController(ILayoutService layoutService) : Controller
         [FromRoute] string app,
         [FromRoute] string layoutSetId,
         [FromRoute] string pageId,
-        [FromBody] PageDto page
+        [FromBody] PageDto page,
+        CancellationToken cancellationToken = default
     )
     {
         string developer = AuthenticationHelper.GetDeveloperUserName(HttpContext);
         var editingContext = AltinnRepoEditingContext.FromOrgRepoDeveloper(org, app, developer);
+        await using IRepoEdit<IAppFiles> edit = await checkout.Edit<IAppFiles>(editingContext, cancellationToken);
         LayoutSettings layoutSettings = await layoutService.GetLayoutSettings(editingContext, layoutSetId);
         PagesDto pagesDto = PagesDto.From(layoutSettings);
 
@@ -116,7 +123,7 @@ public class LayoutController(ILayoutService layoutService) : Controller
             return NotFound();
         }
 
-        await layoutService.RenamePage(editingContext, layoutSetId, pageId, page.Id);
+        await layoutService.RenamePage(edit.Files, layoutSetId, pageId, page.Id);
         return Ok();
     }
 
@@ -129,11 +136,13 @@ public class LayoutController(ILayoutService layoutService) : Controller
         [FromRoute] string org,
         [FromRoute] string app,
         [FromRoute] string layoutSetId,
-        [FromRoute] string pageId
+        [FromRoute] string pageId,
+        CancellationToken cancellationToken = default
     )
     {
         string developer = AuthenticationHelper.GetDeveloperUserName(HttpContext);
         var editingContext = AltinnRepoEditingContext.FromOrgRepoDeveloper(org, app, developer);
+        await using IRepoEdit<IAppFiles> edit = await checkout.Edit<IAppFiles>(editingContext, cancellationToken);
         LayoutSettings layoutSettings = await layoutService.GetLayoutSettings(editingContext, layoutSetId);
         PagesDto pagesDto = PagesDto.From(layoutSettings);
         PageDto? page = pagesDto.Pages?.Find(p => p.Id == pageId);
@@ -142,7 +151,7 @@ public class LayoutController(ILayoutService layoutService) : Controller
             return NotFound();
         }
 
-        await layoutService.DeletePage(editingContext, layoutSetId, pageId);
+        await layoutService.DeletePage(edit.Files, layoutSetId, pageId);
         return Ok();
     }
 
@@ -154,12 +163,14 @@ public class LayoutController(ILayoutService layoutService) : Controller
         [FromRoute] string org,
         [FromRoute] string app,
         [FromRoute] string layoutSetId,
-        [FromBody] PagesDto pages
+        [FromBody] PagesDto pages,
+        CancellationToken cancellationToken = default
     )
     {
         string developer = AuthenticationHelper.GetDeveloperUserName(HttpContext);
         AltinnRepoEditingContext editingContext = AltinnRepoEditingContext.FromOrgRepoDeveloper(org, app, developer);
-        await layoutService.UpdatePageOrder(editingContext, layoutSetId, pages.ToBusiness());
+        await using IRepoEdit<IAppFiles> edit = await checkout.Edit<IAppFiles>(editingContext, cancellationToken);
+        await layoutService.UpdatePageOrder(edit.Files, layoutSetId, pages.ToBusiness());
         return Ok();
     }
 
@@ -172,14 +183,16 @@ public class LayoutController(ILayoutService layoutService) : Controller
     public async Task<ActionResult> ConvertToPageGroups(
         [FromRoute] string org,
         [FromRoute] string app,
-        [FromRoute] string layoutSetId
+        [FromRoute] string layoutSetId,
+        CancellationToken cancellationToken = default
     )
     {
         string developer = AuthenticationHelper.GetDeveloperUserName(HttpContext);
         AltinnRepoEditingContext editingContext = AltinnRepoEditingContext.FromOrgRepoDeveloper(org, app, developer);
         try
         {
-            await layoutService.ConvertPagesToPageGroups(editingContext, layoutSetId);
+            await using IRepoEdit<IAppFiles> edit = await checkout.Edit<IAppFiles>(editingContext, cancellationToken);
+            await layoutService.ConvertPagesToPageGroups(edit.Files, layoutSetId);
         }
         catch (InvalidOperationException e)
         {
@@ -197,14 +210,16 @@ public class LayoutController(ILayoutService layoutService) : Controller
     public async Task<ActionResult> ConvertToPageOrder(
         [FromRoute] string org,
         [FromRoute] string app,
-        [FromRoute] string layoutSetId
+        [FromRoute] string layoutSetId,
+        CancellationToken cancellationToken = default
     )
     {
         string developer = AuthenticationHelper.GetDeveloperUserName(HttpContext);
         AltinnRepoEditingContext editingContext = AltinnRepoEditingContext.FromOrgRepoDeveloper(org, app, developer);
         try
         {
-            await layoutService.ConvertPageGroupsToPages(editingContext, layoutSetId);
+            await using IRepoEdit<IAppFiles> edit = await checkout.Edit<IAppFiles>(editingContext, cancellationToken);
+            await layoutService.ConvertPageGroupsToPages(edit.Files, layoutSetId);
         }
         catch (InvalidOperationException e)
         {
@@ -225,14 +240,16 @@ public class LayoutController(ILayoutService layoutService) : Controller
         [FromRoute] string org,
         [FromRoute] string app,
         [FromRoute] string layoutSetId,
-        [FromBody] PagesDto pages
+        [FromBody] PagesDto pages,
+        CancellationToken cancellationToken = default
     )
     {
         string developer = AuthenticationHelper.GetDeveloperUserName(HttpContext);
         var editingContext = AltinnRepoEditingContext.FromOrgRepoDeveloper(org, app, developer);
 
         PagesWithGroups? pagesWithGroups = pages.ToBusiness() as PagesWithGroups;
-        await layoutService.UpdatePageGroups(editingContext, layoutSetId, pagesWithGroups);
+        await using IRepoEdit<IAppFiles> edit = await checkout.Edit<IAppFiles>(editingContext, cancellationToken);
+        await layoutService.UpdatePageGroups(edit.Files, layoutSetId, pagesWithGroups);
         return Ok();
     }
 }

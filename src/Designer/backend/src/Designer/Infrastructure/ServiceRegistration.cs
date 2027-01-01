@@ -20,18 +20,23 @@ using Altinn.Studio.Designer.Repository.ORMImplementation;
 using Altinn.Studio.Designer.Repository.ORMImplementation.Data;
 using Altinn.Studio.Designer.Services.Implementation;
 using Altinn.Studio.Designer.Services.Implementation.Assistant;
+using Altinn.Studio.Designer.Services.Implementation.Checkouts;
 using Altinn.Studio.Designer.Services.Implementation.GitOps;
 using Altinn.Studio.Designer.Services.Implementation.Organisation;
 using Altinn.Studio.Designer.Services.Implementation.ProcessModeling;
 using Altinn.Studio.Designer.Services.Implementation.Validation;
 using Altinn.Studio.Designer.Services.Interfaces;
 using Altinn.Studio.Designer.Services.Interfaces.Assistant;
+using Altinn.Studio.Designer.Services.Interfaces.Checkouts;
 using Altinn.Studio.Designer.Services.Interfaces.GitOps;
 using Altinn.Studio.Designer.Services.Interfaces.Organisation;
 using Altinn.Studio.Designer.Services.Interfaces.Validation;
+using Altinn.Studio.Designer.Services.Locking;
 using Altinn.Studio.Designer.Services.Runtime;
 using Altinn.Studio.Designer.Telemetry;
 using Altinn.Studio.Designer.TypedHttpClients.ImageClient;
+using Medallion.Threading;
+using Medallion.Threading.Postgres;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -59,6 +64,7 @@ public static class ServiceRegistration
         services.AddTransient<IAppRepositorySearchService, AppRepositorySearchService>();
         services.AddTransient<ISchemaModelService, SchemaModelService>();
         services.AddTransient<IPrefillService, PrefillService>();
+        services.AddTransient<AltinnGitRepositoryFactory>();
         services.AddTransient<IAltinnGitRepositoryFactory, AltinnGitRepositoryFactory>();
         services.AddTransient<IBlobContainerClientFactory, AzureBlobContainerClientFactory>();
         services.AddTransient<IRepositoryCleanupService, RepositoryCleanupService>();
@@ -69,7 +75,20 @@ public static class ServiceRegistration
         services.AddTransient<IRepositoryRepackService, RepositoryRepackService>();
         services.AddSingleton<GitCommandLine>();
 
-        services.AddTransient<ISourceControl, SourceControlService>();
+        services.AddSingleton<IDistributedLockProvider>(_ =>
+        {
+            PostgreSQLSettings postgresSettings = configuration
+                .GetSection(nameof(PostgreSQLSettings))
+                .Get<PostgreSQLSettings>();
+            return new PostgresDistributedSynchronizationProvider(postgresSettings.FormattedConnectionString());
+        });
+        services.AddSingleton<ILockService, LockService>();
+        services.AddTransient<GitRemote>();
+        services.AddTransient<CheckoutGit>();
+        services.AddTransient<IRepoCheckout, RepoCheckout>();
+        services.AddTransient<IFolderHistoryReader, FolderHistoryReader>();
+        services.AddTransient<IOrgLibraryPublisher, OrgLibraryPublisher>();
+        services.AddTransient<IGitOpsClone, GitOpsClone>();
 
         services.AddSingleton(configuration);
 
@@ -132,7 +151,6 @@ public static class ServiceRegistration
         services.AddSingleton<NotificationMetrics>();
         services.AddSingleton<AppDeployMetrics>();
         services.AddTransient<IAlertsService, AlertsService>();
-        services.AddTransient<IBranchService, BranchService>();
         services.AddTransient<IMetricsService, MetricsService>();
         services.AddTransient<IReportService, ReportService>();
         services.AddTransient<IApplicationInformationService, ApplicationInformationService>();

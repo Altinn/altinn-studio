@@ -484,6 +484,17 @@ public static class TestDataHelper
         return $"test-org-{Guid.NewGuid()}"[..length];
     }
 
+    /// <summary>
+    /// Names a new organization and its data models repository. A repository's name decides what it holds, so a copy of
+    /// one with data models needs an owner of its own.
+    /// </summary>
+    public static (string Org, string Repository) GenerateTestDataModelsRepoName()
+    {
+        // The routes take a repository name of up to 30 characters.
+        string org = GenerateTestOrgName(length: 19);
+        return (org, $"{org}-datamodels");
+    }
+
     public static string GetOrgContentRepoName(string org)
     {
         return $"{org}-content";

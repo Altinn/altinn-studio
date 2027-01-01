@@ -19,6 +19,7 @@ using Altinn.Studio.Designer.Repository.Models;
 using Altinn.Studio.Designer.Repository.Models.AppScope;
 using Altinn.Studio.Designer.Services.Implementation;
 using Altinn.Studio.Designer.Services.Interfaces;
+using Altinn.Studio.Designer.Services.Locking;
 using Altinn.Studio.Designer.Services.Models;
 using Altinn.Studio.Designer.TypedHttpClients.AzureDevOps;
 using Altinn.Studio.Designer.TypedHttpClients.AzureDevOps.Enums;
@@ -51,6 +52,7 @@ public class ReleaseServiceTest
     private readonly Mock<IApiKeyService> _apiKeyService;
     private readonly GeneralSettings _generalSettings;
     private readonly FakeTimeProvider _fakeTimeProvider = new();
+    private readonly Mock<ILockService> _lockService = new();
     private readonly string _org = "udi";
     private readonly string _app = "kjaerestebesok";
     private const string ExpectedDefaultMaskinportenScopes =
@@ -122,6 +124,15 @@ public class ReleaseServiceTest
 
         await CreateReleaseService().CreateAsync(releaseEntity);
 
+        _lockService.Verify(
+            l =>
+                l.LockReleases(
+                    It.Is<AltinnRepoContext>(app => app.Org == releaseEntity.Org && app.Repo == releaseEntity.App),
+                    LockTimeouts.Request,
+                    It.IsAny<CancellationToken>()
+                ),
+            Times.Once
+        );
         _azureDevOpsBuildClient.Verify(
             b =>
                 b.QueueAsync(
@@ -492,7 +503,8 @@ public class ReleaseServiceTest
             GetAzureDevOpsSettings(),
             _generalSettings,
             _apiKeyService.Object,
-            _fakeTimeProvider
+            _fakeTimeProvider,
+            _lockService.Object
         );
     }
 

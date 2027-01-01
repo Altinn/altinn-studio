@@ -4,8 +4,10 @@ using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Studio.Designer.Filters;
 using Altinn.Studio.Designer.Helpers;
+using Altinn.Studio.Designer.Infrastructure.GitRepository;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Services.Interfaces;
+using Altinn.Studio.Designer.Services.Interfaces.Checkouts;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -23,14 +25,17 @@ namespace Altinn.Studio.Designer.Controllers;
 public class PrefillController : ControllerBase
 {
     private readonly IPrefillService _prefillService;
+    private readonly IRepoCheckout _checkout;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="PrefillController"/> class.
     /// </summary>
     /// <param name="prefillService">Interface for working with prefill configuration files.</param>
-    public PrefillController(IPrefillService prefillService)
+    /// <param name="checkout">Holds the lock on the checkout while its files change.</param>
+    public PrefillController(IPrefillService prefillService, IRepoCheckout checkout)
     {
         _prefillService = prefillService;
+        _checkout = checkout;
     }
 
     /// <summary>
@@ -95,7 +100,8 @@ public class PrefillController : ControllerBase
 
         var editingContext = AltinnRepoEditingContext.FromOrgRepoDeveloper(org, repository, developer);
 
-        await _prefillService.SavePrefill(editingContext, decodedPath, content, cancellationToken);
+        await using IRepoEdit<IAppFiles> edit = await _checkout.Edit<IAppFiles>(editingContext, cancellationToken);
+        await _prefillService.SavePrefill(edit.Files, decodedPath, content, cancellationToken);
 
         return NoContent();
     }

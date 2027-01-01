@@ -101,7 +101,7 @@ public class AddAppToGitOpsConfigurationTests
 
     private async Task EnvironmentShouldNotContainDuplicateApp(string environment, string app)
     {
-        string envManifest = await AltinnGitRepository.ReadTextByRelativePathAsync(
+        string envManifest = await AltinnGitRepository.ReadTextByRelativePath(
             ManifestsPathHelper.EnvironmentManifests.KustomizationPath(environment)
         );
 

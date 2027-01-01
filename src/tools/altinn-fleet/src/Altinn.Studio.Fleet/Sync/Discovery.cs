@@ -257,13 +257,11 @@ internal sealed class Discovery(HttpClient http, FleetOptions options, int paral
             || release.Length <= prefix.Length + 1
             || !release.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
             || release[prefix.Length] != '-'
-            || !AppName.TryParse(release[(prefix.Length + 1)..], out AppName name)
         )
         {
             return false;
         }
 
-        app = new AppIdentifier(org, name);
-        return true;
+        return AppIdentifier.TryParse(prefix, release[(prefix.Length + 1)..], out app);
     }
 }

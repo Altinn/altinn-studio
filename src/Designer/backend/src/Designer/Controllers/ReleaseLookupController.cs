@@ -129,13 +129,15 @@ public class ReleaseLookupController(IReleaseRepository releaseRepository, ILogg
 
         // The lookup is for deployed apps, which a service owner owns, so the org must be a service owner code. A
         // repository whose owner is no service owner's has no deployed version to look up.
-        bool hasOrg = ServiceOwnerCode.TryParse(item.Org, out ServiceOwnerCode org);
+        bool hasOrg = ServiceOwnerCode.TryParse(item.Org, out _);
         if (!hasOrg)
         {
             ModelState.AddModelError($"items[{index}].org", "The org is not a valid service owner code.");
         }
 
-        bool hasApp = AppName.TryParse(item.App, out AppName app);
+        // Together with the org, the app must not name a repository that apps share, such as ttd/ttd-content.
+        AppIdentifier app = default;
+        bool hasApp = hasOrg ? AppIdentifier.TryParse(item.Org, item.App, out app) : AppName.TryParse(item.App, out _);
         if (!hasApp)
         {
             ModelState.AddModelError($"items[{index}].app", "The app is not a valid app name.");
@@ -154,7 +156,7 @@ public class ReleaseLookupController(IReleaseRepository releaseRepository, ILogg
             return false;
         }
 
-        key = new ReleaseLookupKey(new AppIdentifier(org, app), version);
+        key = new ReleaseLookupKey(app, version);
         return true;
     }
 }

@@ -6,10 +6,12 @@ using System.Threading.Tasks;
 using Altinn.Studio.Designer.Filters;
 using Altinn.Studio.Designer.Helpers;
 using Altinn.Studio.Designer.Helpers.Extensions;
+using Altinn.Studio.Designer.Infrastructure.GitRepository;
 using Altinn.Studio.Designer.Mappers;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Models.Dto;
 using Altinn.Studio.Designer.Services.Interfaces;
+using Altinn.Studio.Designer.Services.Interfaces.Checkouts;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -22,7 +24,8 @@ namespace Altinn.Studio.Designer.Controllers;
 [Authorize]
 [AutoValidateAntiforgeryToken]
 [Route("designer/api/{org}/{app:regex(^(?!datamodels$)[[a-z]][[a-z0-9-]]{{1,28}}[[a-z0-9]]$)}/task-navigation")]
-public class TaskNavigationController(ITaskNavigationService taskNavigationService) : ControllerBase
+public class TaskNavigationController(ITaskNavigationService taskNavigationService, IRepoCheckout checkout)
+    : ControllerBase
 {
     /// <summary>
     /// Get task navigation
@@ -78,8 +81,9 @@ public class TaskNavigationController(ITaskNavigationService taskNavigationServi
             string developer = AuthenticationHelper.GetDeveloperUserName(HttpContext);
             var editingContext = AltinnRepoEditingContext.FromOrgRepoDeveloper(org, app, developer);
 
+            await using IRepoEdit<IAppFiles> edit = await checkout.Edit<IAppFiles>(editingContext, cancellationToken);
             await taskNavigationService.UpdateTaskNavigation(
-                editingContext,
+                edit.Files,
                 taskNavigationGroupDtoList.Select(taskNavigationGroupDto => taskNavigationGroupDto.ToDomain()),
                 cancellationToken
             );

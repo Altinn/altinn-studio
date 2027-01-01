@@ -52,12 +52,12 @@ public class PrefillService : IPrefillService
             return null;
         }
 
-        return await altinnAppGitRepository.ReadTextByRelativePathAsync(prefillFilePath, cancellationToken);
+        return await altinnAppGitRepository.ReadTextByRelativePath(prefillFilePath, cancellationToken);
     }
 
     /// <inheritdoc/>
     public async Task SavePrefill(
-        AltinnRepoEditingContext altinnRepoEditingContext,
+        IAppFiles files,
         string modelPath,
         string jsonContent,
         CancellationToken cancellationToken = default
@@ -65,19 +65,9 @@ public class PrefillService : IPrefillService
     {
         cancellationToken.ThrowIfCancellationRequested();
         ValidateModelPath(modelPath);
-        var altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
-            altinnRepoEditingContext.Org,
-            altinnRepoEditingContext.Repo,
-            altinnRepoEditingContext.Developer
-        );
         string prefillFilePath = GetPrefillFilePath(modelPath);
 
-        await altinnAppGitRepository.WriteTextByRelativePathAsync(
-            prefillFilePath,
-            jsonContent,
-            true,
-            cancellationToken
-        );
+        await files.WriteTextByRelativePath(prefillFilePath, jsonContent, true, cancellationToken);
     }
 
     private static string GetPrefillFilePath(string modelPath)

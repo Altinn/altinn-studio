@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Altinn.Studio.Designer.Infrastructure.GitRepository;
 using Altinn.Studio.Designer.Models;
 
 namespace Altinn.Studio.Designer.Services.Interfaces.Organisation;
@@ -26,14 +27,12 @@ public interface IOrgTextsService
     /// <summary>
     /// Saves text resource.
     /// </summary>
-    /// <param name="org">Organization</param>
-    /// <param name="developer">Username of developer</param>
+    /// <param name="files">The files to change.</param>
     /// <param name="textResource">The text resource to be saved</param>
     /// <param name="languageCode">LanguageCode</param>
     /// <param name="cancellationToken">A <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
     public Task SaveText(
-        string org,
-        string developer,
+        IContentFiles files,
         TextResource textResource,
         string languageCode,
         CancellationToken cancellationToken = default
@@ -42,14 +41,12 @@ public interface IOrgTextsService
     /// <summary>
     /// Updates values for specified keys in the text resource.
     /// </summary>
-    /// <param name="org">Organization</param>
-    /// <param name="developer">Username of developer</param>
+    /// <param name="files">The files to change.</param>
     /// <param name="keysTexts">KeysTexts</param>
     /// <param name="languageCode">LanguageCode</param>
     /// <param name="cancellationToken">A <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
     public Task UpdateTextsForKeys(
-        string org,
-        string developer,
+        IContentFiles files,
         Dictionary<string, string> keysTexts,
         string languageCode,
         CancellationToken cancellationToken = default

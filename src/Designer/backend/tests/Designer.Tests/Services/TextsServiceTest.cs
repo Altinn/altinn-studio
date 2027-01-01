@@ -57,7 +57,10 @@ public class TextsServiceTest : IDisposable
             new() { OldId = "some-old-id", NewId = "new-id" },
         };
 
-        await textsService.UpdateRelatedFiles(Org, targetRepository, Developer, keyMutations);
+        await textsService.UpdateRelatedFiles(
+            TestFiles.Open<IAppFiles>(Org, targetRepository, Developer),
+            keyMutations
+        );
         AltinnAppGitRepository altinnAppGitRepository = altinnGitRepositoryFactory.GetAltinnAppGitRepository(
             Org,
             targetRepository,
@@ -82,7 +85,10 @@ public class TextsServiceTest : IDisposable
             new() { OldId = "some-old-id", NewId = "new-id" },
         };
 
-        await textsService.UpdateRelatedFiles(Org, targetRepository, Developer, keyMutations);
+        await textsService.UpdateRelatedFiles(
+            TestFiles.Open<IAppFiles>(Org, targetRepository, Developer),
+            keyMutations
+        );
         AltinnAppGitRepository altinnAppGitRepository = altinnGitRepositoryFactory.GetAltinnAppGitRepository(
             Org,
             targetRepository,
@@ -112,7 +118,10 @@ public class TextsServiceTest : IDisposable
             new() { OldId = "some-old-id", NewId = "new-id" },
         };
 
-        await textsService.UpdateRelatedFiles(Org, targetRepository, Developer, keyMutations);
+        await textsService.UpdateRelatedFiles(
+            TestFiles.Open<IAppFiles>(Org, targetRepository, Developer),
+            keyMutations
+        );
         AltinnAppGitRepository altinnAppGitRepository = altinnGitRepositoryFactory.GetAltinnAppGitRepository(
             Org,
             targetRepository,
@@ -136,7 +145,10 @@ public class TextsServiceTest : IDisposable
         {
             new() { OldId = "a-key-that-does-not-exist", NewId = "new-id" },
         };
-        await textsService.UpdateRelatedFiles(Org, targetRepository, Developer, keyMutations);
+        await textsService.UpdateRelatedFiles(
+            TestFiles.Open<IAppFiles>(Org, targetRepository, Developer),
+            keyMutations
+        );
         AltinnAppGitRepository altinnAppGitRepository = altinnGitRepositoryFactory.GetAltinnAppGitRepository(
             Org,
             targetRepository,
@@ -157,7 +169,10 @@ public class TextsServiceTest : IDisposable
         (var targetRepository, var altinnGitRepositoryFactory, var textsService) = await SetupRepository();
 
         List<TextIdMutation> keyMutations = new() { new() { OldId = "some-old-id" } };
-        await textsService.UpdateRelatedFiles(Org, targetRepository, Developer, keyMutations);
+        await textsService.UpdateRelatedFiles(
+            TestFiles.Open<IAppFiles>(Org, targetRepository, Developer),
+            keyMutations
+        );
         AltinnAppGitRepository altinnAppGitRepository = altinnGitRepositoryFactory.GetAltinnAppGitRepository(
             Org,
             targetRepository,
@@ -178,7 +193,10 @@ public class TextsServiceTest : IDisposable
         {
             new() { OldId = "id-used-by-options", NewId = "new-id" },
         };
-        await textsService.UpdateRelatedFiles(Org, targetRepository, Developer, keyMutations);
+        await textsService.UpdateRelatedFiles(
+            TestFiles.Open<IAppFiles>(Org, targetRepository, Developer),
+            keyMutations
+        );
         AltinnAppGitRepository altinnAppGitRepository = altinnGitRepositoryFactory.GetAltinnAppGitRepository(
             Org,
             targetRepository,
@@ -208,7 +226,10 @@ public class TextsServiceTest : IDisposable
             new() { OldId = "help-text-used-by-options", NewId = "new-id" },
             new() { OldId = "description-used-by-options", NewId = "new-id" },
         };
-        await textsService.UpdateRelatedFiles(Org, targetRepository, Developer, keyMutations);
+        await textsService.UpdateRelatedFiles(
+            TestFiles.Open<IAppFiles>(Org, targetRepository, Developer),
+            keyMutations
+        );
         AltinnAppGitRepository altinnAppGitRepository = altinnGitRepositoryFactory.GetAltinnAppGitRepository(
             Org,
             targetRepository,
@@ -231,7 +252,10 @@ public class TextsServiceTest : IDisposable
         (var targetRepository, var altinnGitRepositoryFactory, var textsService) = await SetupRepository();
 
         List<TextIdMutation> keyMutations = new() { new() { OldId = "id-used-by-options" } };
-        await textsService.UpdateRelatedFiles(Org, targetRepository, Developer, keyMutations);
+        await textsService.UpdateRelatedFiles(
+            TestFiles.Open<IAppFiles>(Org, targetRepository, Developer),
+            keyMutations
+        );
         AltinnAppGitRepository altinnAppGitRepository = altinnGitRepositoryFactory.GetAltinnAppGitRepository(
             Org,
             targetRepository,
@@ -255,7 +279,10 @@ public class TextsServiceTest : IDisposable
         {
             new() { OldId = "label1", NewId = "label1new" },
         };
-        await textsService.UpdateRelatedFiles(Org, targetRepository, Developer, keyMutations);
+        await textsService.UpdateRelatedFiles(
+            TestFiles.Open<IAppFiles>(Org, targetRepository, Developer),
+            keyMutations
+        );
         AltinnAppGitRepository altinnAppGitRepository = altinnGitRepositoryFactory.GetAltinnAppGitRepository(
             Org,
             targetRepository,
@@ -275,7 +302,10 @@ public class TextsServiceTest : IDisposable
         (var targetRepository, var altinnGitRepositoryFactory, var textsService) = await SetupRepository();
 
         List<TextIdMutation> keyMutations = new() { new() { OldId = "label1" } };
-        await textsService.UpdateRelatedFiles(Org, targetRepository, Developer, keyMutations);
+        await textsService.UpdateRelatedFiles(
+            TestFiles.Open<IAppFiles>(Org, targetRepository, Developer),
+            keyMutations
+        );
         AltinnAppGitRepository altinnAppGitRepository = altinnGitRepositoryFactory.GetAltinnAppGitRepository(
             Org,
             targetRepository,
@@ -298,7 +328,10 @@ public class TextsServiceTest : IDisposable
         {
             new() { OldId = "source-label", NewId = "source-label-new" },
         };
-        await textsService.UpdateRelatedFiles(Org, targetRepository, Developer, keyMutations);
+        await textsService.UpdateRelatedFiles(
+            TestFiles.Open<IAppFiles>(Org, targetRepository, Developer),
+            keyMutations
+        );
         AltinnAppGitRepository altinnAppGitRepository = altinnGitRepositoryFactory.GetAltinnAppGitRepository(
             Org,
             targetRepository,
@@ -316,7 +349,10 @@ public class TextsServiceTest : IDisposable
         (var targetRepository, var altinnGitRepositoryFactory, var textsService) = await SetupRepository();
 
         List<TextIdMutation> keyMutations = new() { new() { OldId = "source-label" } };
-        await textsService.UpdateRelatedFiles(Org, targetRepository, Developer, keyMutations);
+        await textsService.UpdateRelatedFiles(
+            TestFiles.Open<IAppFiles>(Org, targetRepository, Developer),
+            keyMutations
+        );
         AltinnAppGitRepository altinnAppGitRepository = altinnGitRepositoryFactory.GetAltinnAppGitRepository(
             Org,
             targetRepository,

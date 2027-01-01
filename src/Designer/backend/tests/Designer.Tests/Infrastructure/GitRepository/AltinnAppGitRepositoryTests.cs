@@ -223,7 +223,7 @@ public class AltinnAppGitRepositoryTests : IDisposable
         AltinnAppGitRepository altinnAppGitRepository = PrepareRepositoryForTest(org, targetRepository, developer);
         string[] layoutNamesBeforeWrite = altinnAppGitRepository.GetLayoutNames(layoutSetName);
         var layout = new PausingStream(Encoding.UTF8.GetBytes("{\"data\":"), Encoding.UTF8.GetBytes("{}}"));
-        Task write = altinnAppGitRepository.WriteStreamByRelativePathAsync(
+        Task write = altinnAppGitRepository.WriteStreamByRelativePath(
             $"App/ui/{layoutSetName}/layouts/layoutFile1InSet1.json",
             layout
         );
@@ -237,7 +237,29 @@ public class AltinnAppGitRepositoryTests : IDisposable
     }
 
     [Fact]
-    public async Task GetLayoutSettingsAndCreateNewIfNotFound_SettingsMissing_ShouldCreateSettingsOnlyInRepository()
+    public async Task GetLanguages_WithoutATextsFolder_ReturnsNoneWithoutCreatingIt()
+    {
+        string targetRepository = TestDataHelper.GenerateTestRepoName();
+        TargetRepoName = await TestDataHelper.CopyRepositoryForTest("ttd", "empty-app", "testUser", targetRepository);
+        AltinnAppGitRepository repository = PrepareRepositoryForTest("ttd", targetRepository, "testUser");
+        string textsFolder = Path.Combine(TargetRepoName, "App", "config", "texts");
+        if (Directory.Exists(textsFolder))
+        {
+            Directory.Delete(textsFolder, recursive: true);
+        }
+
+        Assert.Empty(repository.GetLanguages());
+        Assert.False(Directory.Exists(textsFolder));
+
+        await repository.SaveText(
+            "nb",
+            new Altinn.Studio.Designer.Models.TextResource { Language = "nb", Resources = [] }
+        );
+        Assert.Equal(["nb"], repository.GetLanguages());
+    }
+
+    [Fact]
+    public async Task GetLayoutSettingsJsonOrDefault_SettingsMissing_ReturnsNewSettingsWithoutWritingThem()
     {
         string org = "ttd";
         string repository = "app-with-layoutsets-v9";
@@ -259,13 +281,10 @@ public class AltinnAppGitRepositoryTests : IDisposable
 
         try
         {
-            JsonNode layoutSettings = await altinnAppGitRepository.GetLayoutSettingsAndCreateNewIfNotFound(
-                layoutSetName
-            );
+            JsonNode layoutSettings = await altinnAppGitRepository.GetLayoutSettingsJsonOrDefault(layoutSetName);
 
             Assert.False(Directory.Exists(workingDirectoryLayoutSetFolder));
-            Assert.True(File.Exists(Path.Combine(layoutSetFolder, "Settings.json")));
-            Assert.False(Directory.Exists(Path.Combine(layoutSetFolder, "layouts")));
+            Assert.Empty(Directory.EnumerateFileSystemEntries(layoutSetFolder));
             Assert.Empty(layoutSettings["pages"]["order"].AsArray());
         }
         finally
@@ -287,12 +306,12 @@ public class AltinnAppGitRepositoryTests : IDisposable
 
         TargetRepoName = await TestDataHelper.CopyRepositoryForTest(org, repository, developer, targetRepository);
         AltinnAppGitRepository altinnAppGitRepository = PrepareRepositoryForTest(org, targetRepository, developer);
-        string processDefinitionBeforeSave = await altinnAppGitRepository.ReadTextByRelativePathAsync(
+        string processDefinitionBeforeSave = await altinnAppGitRepository.ReadTextByRelativePath(
             "App/config/process/process.bpmn"
         );
 
         await using Stream keptStream = altinnAppGitRepository.GetProcessDefinitionFile();
-        await altinnAppGitRepository.SaveProcessDefinitionFileAsync(
+        await altinnAppGitRepository.SaveProcessDefinitionFile(
             new MemoryStream(Encoding.UTF8.GetBytes("<definitions />"))
         );
 
@@ -300,7 +319,7 @@ public class AltinnAppGitRepositoryTests : IDisposable
         Assert.Equal(processDefinitionBeforeSave, await reader.ReadToEndAsync());
         Assert.Equal(
             "<definitions />",
-            await altinnAppGitRepository.ReadTextByRelativePathAsync("App/config/process/process.bpmn")
+            await altinnAppGitRepository.ReadTextByRelativePath("App/config/process/process.bpmn")
         );
     }
 

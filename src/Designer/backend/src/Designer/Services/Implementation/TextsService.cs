@@ -24,7 +24,7 @@ public class TextsService : ITextsService
     /// <summary>
     /// Constructor
     /// </summary>
-    /// <param name="altinnGitRepositoryFactory">IAltinnGitRepository</param>
+    /// <param name="altinnGitRepositoryFactory">Opens the files of checkouts to read.</param>
     /// <param name="applicationMetadataService">IApplicationMetadataService</param>
     /// <param name="optionsService">IOptionsService</param>
     /// <param name="appVersionService">IAppVersionService</param>
@@ -41,16 +41,11 @@ public class TextsService : ITextsService
         _appVersionService = appVersionService;
     }
 
-    public async Task CreateLanguageResources(string org, string repo, string developer)
+    public async Task CreateLanguageResources(IAppFiles files)
     {
-        if (!string.IsNullOrEmpty(repo))
+        if (!string.IsNullOrEmpty(files.EditingContext.Repo))
         {
-            AltinnAppGitRepository altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
-                org,
-                repo,
-                developer
-            );
-            TextResource textResource = await altinnAppGitRepository.GetText("nb");
+            TextResource textResource = await files.GetText("nb");
             if (textResource?.Resources == null)
             {
                 textResource = new TextResource();
@@ -58,8 +53,8 @@ public class TextsService : ITextsService
                 textResource.Resources = new List<TextResourceElement>();
             }
 
-            textResource.Resources.Add(new TextResourceElement() { Id = "appName", Value = repo });
-            await altinnAppGitRepository.SaveText("nb", textResource);
+            textResource.Resources.Add(new TextResourceElement() { Id = "appName", Value = files.EditingContext.Repo });
+            await files.SaveText("nb", textResource);
         }
     }
 
@@ -83,16 +78,8 @@ public class TextsService : ITextsService
     }
 
     /// <inheritdoc />
-    public async Task SaveText(
-        string org,
-        string repo,
-        string developer,
-        TextResource textResource,
-        string languageCode
-    )
+    public async Task SaveText(IAppFiles files, TextResource textResource, string languageCode)
     {
-        var altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(org, repo, developer);
-
         string[] duplicateKeys = textResource
             .Resources.GroupBy(resource => resource.Id)
             .Where(grp => grp.Count() > 1)
@@ -112,35 +99,23 @@ public class TextsService : ITextsService
 
         if (appTitleResourceElement != null && !string.IsNullOrEmpty(appTitleResourceElement.Value))
         {
-            await _applicationMetadataService.UpdateAppTitleInAppMetadata(
-                org,
-                repo,
-                "nb",
-                appTitleResourceElement.Value
-            );
+            await _applicationMetadataService.UpdateAppTitleInAppMetadata(files, "nb", appTitleResourceElement.Value);
         }
         else
         {
             throw new ArgumentException("The application name must be a value.");
         }
 
-        await altinnAppGitRepository.SaveText(languageCode, textResource);
+        await files.SaveText(languageCode, textResource);
     }
 
     public async Task<TextResource> UpdateTextsForKeys(
-        string org,
-        string repo,
-        string developer,
+        IAppFiles files,
         Dictionary<string, string> keysTexts,
         string languageCode
     )
     {
-        AltinnAppGitRepository altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
-            org,
-            repo,
-            developer
-        );
-        TextResource textResourceObject = await altinnAppGitRepository.GetText(languageCode);
+        TextResource textResourceObject = await files.GetText(languageCode);
 
         // handle if file not already exist
 
@@ -182,54 +157,40 @@ public class TextsService : ITextsService
             }
         }
 
-        await altinnAppGitRepository.SaveText(languageCode, textResourceObject);
+        await files.SaveText(languageCode, textResourceObject);
         return textResourceObject;
     }
 
     /// <inheritdoc />
-    public async Task<List<string>> UpdateRelatedFiles(
-        string org,
-        string app,
-        string developer,
-        List<TextIdMutation> keyMutations
-    )
+    public async Task<List<string>> UpdateRelatedFiles(IAppFiles files, List<TextIdMutation> keyMutations)
     {
         // handle if no layout exists
-        AltinnAppGitRepository altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
-            org,
-            app,
-            developer
-        );
         List<string> updatedFiles = [];
 
-        if (_appVersionService.IsV9App(AltinnRepoEditingContext.FromOrgRepoDeveloper(org, app, developer)))
+        if (_appVersionService.IsV9App(files.EditingContext))
         {
-            foreach (string uiFolderName in await GetUiFolderNames(altinnAppGitRepository))
+            foreach (string uiFolderName in await GetUiFolderNames(files))
             {
-                updatedFiles.AddRange(
-                    await UpdateKeysInLayoutsInLayoutSet(org, app, developer, uiFolderName, keyMutations)
-                );
+                updatedFiles.AddRange(await UpdateKeysInLayoutsInLayoutSet(files, uiFolderName, keyMutations));
             }
         }
-        else if (altinnAppGitRepository.AppUsesLayoutSets())
+        else if (files.AppUsesLayoutSets())
         {
-            foreach (string layoutSetName in altinnAppGitRepository.GetLayoutSetNames())
+            foreach (string layoutSetName in files.GetLayoutSetNames())
             {
-                updatedFiles.AddRange(
-                    await UpdateKeysInLayoutsInLayoutSet(org, app, developer, layoutSetName, keyMutations)
-                );
+                updatedFiles.AddRange(await UpdateKeysInLayoutsInLayoutSet(files, layoutSetName, keyMutations));
             }
         }
         else
         {
-            updatedFiles.AddRange(await UpdateKeysInLayoutsInLayoutSet(org, app, developer, null, keyMutations));
+            updatedFiles.AddRange(await UpdateKeysInLayoutsInLayoutSet(files, null, keyMutations));
         }
 
-        updatedFiles.AddRange(await UpdateKeysInOptionLists(org, app, developer, keyMutations));
+        updatedFiles.AddRange(await UpdateKeysInOptionLists(files, keyMutations));
         return updatedFiles;
     }
 
-    private static async Task<IEnumerable<string>> GetUiFolderNames(AltinnAppGitRepository altinnAppGitRepository)
+    private static async Task<IEnumerable<string>> GetUiFolderNames(IAppFilesReader altinnAppGitRepository)
     {
         try
         {
@@ -244,29 +205,20 @@ public class TextsService : ITextsService
     /// <summary>
     /// Updates text keys in layouts for a specific layoutset
     /// </summary>
-    /// <param name="org">Identifier for the organization</param>
-    /// <param name="app">Identifier for the application</param>
-    /// <param name="developer">Username of developer</param>
+    /// <param name="files">The files to change.</param>
     /// <param name="layoutSetName">Name of the layoutset</param>
     /// <param name="keyMutations">A list of the keys that are updated</param>
     private async Task<List<string>> UpdateKeysInLayoutsInLayoutSet(
-        string org,
-        string app,
-        string developer,
+        IAppFiles files,
         string layoutSetName,
         List<TextIdMutation> keyMutations
     )
     {
-        AltinnAppGitRepository altinnAppGitRepository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
-            org,
-            app,
-            developer
-        );
-        string[] layoutNames = altinnAppGitRepository.GetLayoutNames(layoutSetName);
+        string[] layoutNames = files.GetLayoutNames(layoutSetName);
         List<string> updatedFiles = [];
         foreach (string layoutName in layoutNames)
         {
-            JsonNode layout = await altinnAppGitRepository.GetLayout(layoutSetName, layoutName);
+            JsonNode layout = await files.GetLayout(layoutSetName, layoutName);
             if (layout?["data"]?["layout"] is not JsonArray layoutArray)
             {
                 continue;
@@ -284,7 +236,7 @@ public class TextsService : ITextsService
 
             if (hasMutated)
             {
-                await altinnAppGitRepository.SaveLayout(layoutSetName, layoutName, layout);
+                await files.SaveLayout(layoutSetName, layoutName, layout);
                 updatedFiles.Add($"App/ui/{layoutSetName}/{layoutName}.json");
             }
         }
@@ -333,18 +285,22 @@ public class TextsService : ITextsService
         return false;
     }
 
-    private async Task<List<string>> UpdateKeysInOptionLists(
-        string org,
-        string app,
-        string developer,
-        List<TextIdMutation> keyMutations
-    )
+    private async Task<List<string>> UpdateKeysInOptionLists(IAppFiles files, List<TextIdMutation> keyMutations)
     {
-        string[] optionListIds = _optionsService.GetOptionsListIds(org, app, developer);
+        string[] optionListIds = _optionsService.GetOptionsListIds(
+            files.EditingContext.Org,
+            files.EditingContext.Repo,
+            files.EditingContext.Developer
+        );
         List<string> updatedFiles = [];
         foreach (string optionListId in optionListIds)
         {
-            List<Option> options = await _optionsService.GetOptionsList(org, app, developer, optionListId);
+            List<Option> options = await _optionsService.GetOptionsList(
+                files.EditingContext.Org,
+                files.EditingContext.Repo,
+                files.EditingContext.Developer,
+                optionListId
+            );
             bool hasMutated = false;
             foreach (TextIdMutation mutation in keyMutations)
             {
@@ -353,7 +309,7 @@ public class TextsService : ITextsService
 
             if (hasMutated)
             {
-                await _optionsService.CreateOrOverwriteOptionsList(org, app, developer, optionListId, options);
+                await _optionsService.CreateOrOverwriteOptionsList(files, optionListId, options);
                 updatedFiles.Add($"App/options/{optionListId}.json");
             }
         }

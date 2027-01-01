@@ -1,4 +1,4 @@
-﻿using System.Net;
+using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Threading.Tasks;
@@ -80,10 +80,10 @@ public class AddXsdTests : DesignerEndpointsTestsBase<AddXsdTests>, IClassFixtur
         string developer
     )
     {
-        string targetRepository = TestDataHelper.GenerateTestRepoName();
+        (string targetOrg, string targetRepository) = TestDataHelper.GenerateTestDataModelsRepoName();
 
-        await CopyRepositoryForTest(org, sourceRepository, developer, targetRepository);
-        string url = $"{VersionPrefix(org, targetRepository)}/upload";
+        await CopyOrgRepositoryForTest(developer, org, sourceRepository, targetOrg, targetRepository);
+        string url = $"{VersionPrefix(targetOrg, targetRepository)}/upload";
 
         var fileStream = SharedResourcesHelper.LoadTestData(
             "Seres/Kursdomene_HvemErHvem_M_2021-04-08_5742_34627_SERES.xsd"

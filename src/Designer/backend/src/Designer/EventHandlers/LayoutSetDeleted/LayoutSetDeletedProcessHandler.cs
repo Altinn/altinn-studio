@@ -31,7 +31,7 @@ public class LayoutSetDeletedProcessHandler(
             "App/config/process/process.bpmn",
             () =>
                 processModelingService.UpdateSubformUiFolder(
-                    notification.EditingContext,
+                    notification.Files,
                     notification.LayoutSetName,
                     null,
                     cancellationToken

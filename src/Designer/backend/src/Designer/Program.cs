@@ -21,8 +21,6 @@ using Altinn.Studio.Designer.Infrastructure.ExceptionHandling;
 using Altinn.Studio.Designer.Infrastructure.GitRepository;
 using Altinn.Studio.Designer.Infrastructure.Maskinporten;
 using Altinn.Studio.Designer.Middleware;
-using Altinn.Studio.Designer.Middleware.UserRequestSynchronization;
-using Altinn.Studio.Designer.Middleware.UserRequestSynchronization.Extensions;
 using Altinn.Studio.Designer.Scheduling;
 using Altinn.Studio.Designer.Services.Implementation;
 using Altinn.Studio.Designer.Services.Interfaces;
@@ -225,7 +223,6 @@ void ConfigureServices(IServiceCollection services, IConfiguration configuration
     services.AddMediatR(cfg => cfg.RegisterServicesFromAssembly(typeof(Program).Assembly));
     services.AddTransient<IFileSyncHandlerExecutor, FileSyncHandlerExecutor>();
     services.AddFeatureManagement();
-    services.RegisterSynchronizationServices(configuration);
 
     var signalRBuilder = services.AddSignalR(options => options.AddFilter<HubTelemetryFilter>());
     var redisSettings = configuration.GetSection(nameof(RedisCacheSettings)).Get<RedisCacheSettings>();
@@ -325,8 +322,6 @@ void Configure(IConfiguration configuration)
     );
     app.MapHealthChecks("/health");
     app.MapHubs();
-
-    app.UseMiddleware<RequestSynchronizationMiddleware>();
 
     logger.LogInformation("// Program.cs // Configure // Configuration complete");
 }

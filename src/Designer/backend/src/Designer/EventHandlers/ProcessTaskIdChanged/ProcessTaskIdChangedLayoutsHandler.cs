@@ -38,7 +38,7 @@ public class ProcessTaskIdChangedLayoutsHandler : INotificationHandler<ProcessTa
                     new Reference(ReferenceType.Task, null, notification.OldId, notification.NewId),
                 ];
                 return await _layoutReferenceUpdater.UpdateLayoutReferences(
-                    notification.EditingContext,
+                    notification.Files,
                     referencesToUpdate,
                     cancellationToken
                 );

@@ -3,6 +3,7 @@ using System;
 using System.IO;
 using System.Threading.Tasks;
 using System.Xml;
+using Altinn.Studio.Common.Domain;
 
 namespace Altinn.Studio.Designer.Helpers;
 
@@ -37,8 +38,7 @@ public static class Guard
     /// <summary>
     /// Whether an organization name is valid, as <see cref="AssertValidateOrganization"/> asserts.
     /// </summary>
-    public static bool IsValidOrganization(string org) =>
-        !string.IsNullOrEmpty(org) && AltinnRegexes.AltinnOrganizationNameRegex().IsMatch(org);
+    public static bool IsValidOrganization(string org) => RepositoryOwner.TryParse(org, out _);
 
     /// <summary>
     /// Asserts value not null.
@@ -164,8 +164,7 @@ public static class Guard
     /// <summary>
     /// Whether a repository name is valid, as <see cref="AssertValidAppRepoName"/> asserts.
     /// </summary>
-    public static bool IsValidAppRepoName(string repoName) =>
-        !string.IsNullOrEmpty(repoName) && AltinnRegexes.AltinnAppNameRegex().IsMatch(repoName);
+    public static bool IsValidAppRepoName(string repoName) => RepositoryName.TryParse(repoName, out _);
 
     public static void AssertValidRepoBranchName(string branchName)
     {

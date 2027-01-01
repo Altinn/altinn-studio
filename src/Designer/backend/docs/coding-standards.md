@@ -4,7 +4,19 @@ What the [Designer backend](../README.md) adds to the repository's
 [coding standards](../../../../docs/coding-standards.md).
 
 - Pass an `AltinnRepoEditingContext` instead of separate organization, repository and developer parameters. The
-  three together name one clone of a repository.
+  three together name one checkout: a developer's clone of a repository.
+- Use `IRepoCheckout` for everything that changes a checkout. Each method takes the checkout's lock, which all of
+  Designer's replicas respect. To change files, hold an edit and pass its files to the services:
+
+  ```csharp
+  await using IRepoEdit<IAppFiles> edit = await _checkout.Edit<IAppFiles>(editingContext, cancellationToken);
+  await _layoutService.CreatePage(edit.Files, layoutSetId, page.Id);
+  ```
+
+  Take the edit before you read what the change depends on. The lock is not reentrant, so call nothing else on
+  `IRepoCheckout` for the same checkout before the edit is disposed.
+- A service that writes files takes an `IAppFiles`, `IDataModelFiles`, `IContentFiles`, `IResourceFiles` or
+  `IRepoFiles`. One that only reads gets a reader from `IAltinnGitRepositoryFactory`, which takes no lock.
 - CodeQL reports `cs/path-injection` on the file calls in `GitRepository` that take an absolute path the class has
   already checked. Rewriting such a call moves its alert, and the pull request then shows the alert as new.
 

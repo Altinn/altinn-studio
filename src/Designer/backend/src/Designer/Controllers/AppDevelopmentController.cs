@@ -10,10 +10,12 @@ using Altinn.Studio.DataModeling.Metamodel;
 using Altinn.Studio.Designer.Events;
 using Altinn.Studio.Designer.Filters;
 using Altinn.Studio.Designer.Helpers;
+using Altinn.Studio.Designer.Infrastructure.GitRepository;
 using Altinn.Studio.Designer.Mappers;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Models.Dto;
 using Altinn.Studio.Designer.Services.Interfaces;
+using Altinn.Studio.Designer.Services.Interfaces.Checkouts;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
@@ -37,6 +39,7 @@ public class AppDevelopmentController : Controller
     private readonly ILayoutService _layoutService;
     private readonly IMediator _mediator;
     private readonly IAppVersionService _appVersionService;
+    private readonly IRepoCheckout _checkout;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="AppDevelopmentController"/> class.
@@ -46,12 +49,14 @@ public class AppDevelopmentController : Controller
     /// <param name="layoutService">An <see cref="ILayoutService"/></param>
     /// <param name="mediator"></param>
     /// <param name="appVersionService">The app version service</param>
+    /// <param name="checkout">Holds the lock on the checkout while its files change.</param>
     public AppDevelopmentController(
         IAppDevelopmentService appDevelopmentService,
         IRepository repositoryService,
         ILayoutService layoutService,
         IMediator mediator,
-        IAppVersionService appVersionService
+        IAppVersionService appVersionService,
+        IRepoCheckout checkout
     )
     {
         _appDevelopmentService = appDevelopmentService;
@@ -59,6 +64,7 @@ public class AppDevelopmentController : Controller
         _layoutService = layoutService;
         _mediator = mediator;
         _appVersionService = appVersionService;
+        _checkout = checkout;
     }
 
     /// <summary>
@@ -126,13 +132,14 @@ public class AppDevelopmentController : Controller
         {
             string developer = AuthenticationHelper.GetDeveloperUserName(HttpContext);
             var editingContext = AltinnRepoEditingContext.FromOrgRepoDeveloper(org, app, developer);
+            await using IRepoEdit<IAppFiles> edit = await _checkout.Edit<IAppFiles>(editingContext, cancellationToken);
             Dictionary<string, JsonNode?> formLayouts = await _appDevelopmentService.GetFormLayouts(
                 editingContext,
                 layoutSetName,
                 cancellationToken
             );
             await _appDevelopmentService.SaveFormLayout(
-                editingContext,
+                edit.Files,
                 layoutSetName,
                 layoutName,
                 formLayoutPayload.Layout,
@@ -154,7 +161,7 @@ public class AppDevelopmentController : Controller
                             {
                                 ComponentId = componentIdChange.OldComponentId,
                                 LayoutSetName = layoutSetName,
-                                EditingContext = editingContext,
+                                Files = edit.Files,
                             },
                             cancellationToken
                         );
@@ -165,7 +172,7 @@ public class AppDevelopmentController : Controller
                             OldComponentId = componentIdChange.OldComponentId,
                             NewComponentId = componentIdChange.NewComponentId,
                             LayoutSetName = layoutSetName,
-                            EditingContext = editingContext,
+                            Files = edit.Files,
                         },
                         cancellationToken
                     );
@@ -183,7 +190,7 @@ public class AppDevelopmentController : Controller
                     {
                         LayoutSetConfig = layoutSetConfig,
                         LayoutName = layoutName,
-                        EditingContext = editingContext,
+                        Files = edit.Files,
                     },
                     cancellationToken
                 );
@@ -220,17 +227,18 @@ public class AppDevelopmentController : Controller
             string developer = AuthenticationHelper.GetDeveloperUserName(HttpContext);
             var editingContext = AltinnRepoEditingContext.FromOrgRepoDeveloper(org, app, developer);
 
+            await using IRepoEdit<IAppFiles> edit = await _checkout.Edit<IAppFiles>(editingContext, cancellationToken);
             await _mediator.Publish(
                 new LayoutPageDeletedEvent
                 {
-                    EditingContext = editingContext,
+                    Files = edit.Files,
                     LayoutSetName = layoutSetName,
                     LayoutName = layoutName,
                 },
                 cancellationToken
             );
 
-            _appDevelopmentService.DeleteFormLayout(editingContext, layoutSetName, layoutName);
+            _appDevelopmentService.DeleteFormLayout(edit.Files, layoutSetName, layoutName);
 
             return Ok();
         }
@@ -265,11 +273,12 @@ public class AppDevelopmentController : Controller
         {
             string developer = AuthenticationHelper.GetDeveloperUserName(HttpContext);
             var editingContext = AltinnRepoEditingContext.FromOrgRepoDeveloper(org, app, developer);
-            _appDevelopmentService.UpdateFormLayoutName(editingContext, layoutSetName, layoutName, newName);
+            await using IRepoEdit<IAppFiles> edit = await _checkout.Edit<IAppFiles>(editingContext, cancellationToken);
+            _appDevelopmentService.UpdateFormLayoutName(edit.Files, layoutSetName, layoutName, newName);
             await _mediator.Publish(
                 new LayoutPageIdChangedEvent
                 {
-                    EditingContext = editingContext,
+                    Files = edit.Files,
                     LayoutSetName = layoutSetName,
                     LayoutName = layoutName,
                     NewLayoutName = newName,
@@ -308,8 +317,9 @@ public class AppDevelopmentController : Controller
         try
         {
             var editingContext = AltinnRepoEditingContext.FromOrgRepoDeveloper(org, app, developer);
+            await using IRepoEdit<IAppFiles> edit = await _checkout.Edit<IAppFiles>(editingContext, cancellationToken);
             await _appDevelopmentService.SaveLayoutSettings(
-                editingContext,
+                edit.Files,
                 layoutSettings,
                 layoutSetName,
                 cancellationToken
@@ -381,6 +391,7 @@ public class AppDevelopmentController : Controller
         string developer = AuthenticationHelper.GetDeveloperUserName(HttpContext);
         var editingContext = AltinnRepoEditingContext.FromOrgRepoDeveloper(org, app, developer);
 
+        await using IRepoEdit<IAppFiles> edit = await _checkout.Edit<IAppFiles>(editingContext, cancellationToken);
         LayoutSetsModel layoutSetsModel = await _appDevelopmentService.GetLayoutSetsExtended(
             editingContext,
             cancellationToken
@@ -421,7 +432,7 @@ public class AppDevelopmentController : Controller
                     layoutSettings.Pages.ValidationOnNavigation = newValidationSettings;
 
                     await _appDevelopmentService.SaveLayoutSettings(
-                        editingContext,
+                        edit.Files,
                         JsonSerializer.SerializeToNode(layoutSettings)
                             ?? throw new JsonException("Failed to serialize layout settings."),
                         layoutSet.Id,
@@ -439,7 +450,7 @@ public class AppDevelopmentController : Controller
                     };
 
                     await _appDevelopmentService.SaveLayoutSettings(
-                        editingContext,
+                        edit.Files,
                         JsonSerializer.SerializeToNode(newLayoutSettings)
                             ?? throw new JsonException("Failed to serialize layout settings."),
                         layoutSet.Id,
@@ -652,6 +663,7 @@ public class AppDevelopmentController : Controller
             string developer = AuthenticationHelper.GetDeveloperUserName(HttpContext);
             var editingContext = AltinnRepoEditingContext.FromOrgRepoDeveloper(org, app, developer);
 
+            await using IRepoEdit<IAppFiles> edit = await _checkout.Edit<IAppFiles>(editingContext, cancellationToken);
             LayoutSetsModel layoutSetsModel = await _appDevelopmentService.GetLayoutSetsExtended(
                 editingContext,
                 cancellationToken
@@ -710,7 +722,7 @@ public class AppDevelopmentController : Controller
                     }
 
                     await _appDevelopmentService.SaveFormLayout(
-                        editingContext,
+                        edit.Files,
                         layoutSet.Id,
                         pageName,
                         layoutNode,
@@ -872,7 +884,8 @@ public class AppDevelopmentController : Controller
         string developer = AuthenticationHelper.GetDeveloperUserName(HttpContext);
         var editingContext = AltinnRepoEditingContext.FromOrgRepoDeveloper(org, app, developer);
 
-        await _appDevelopmentService.SaveValidationOnNavigationLayoutSets(editingContext, config, cancellationToken);
+        await using IRepoEdit<IAppFiles> edit = await _checkout.Edit<IAppFiles>(editingContext, cancellationToken);
+        await _appDevelopmentService.SaveValidationOnNavigationLayoutSets(edit.Files, config, cancellationToken);
 
         return Ok();
     }
@@ -887,7 +900,8 @@ public class AppDevelopmentController : Controller
         string developer = AuthenticationHelper.GetDeveloperUserName(HttpContext);
         var editingContext = AltinnRepoEditingContext.FromOrgRepoDeveloper(org, app, developer);
 
-        await _appDevelopmentService.SaveValidationOnNavigationLayoutSets(editingContext, null, cancellationToken);
+        await using IRepoEdit<IAppFiles> edit = await _checkout.Edit<IAppFiles>(editingContext, cancellationToken);
+        await _appDevelopmentService.SaveValidationOnNavigationLayoutSets(edit.Files, null, cancellationToken);
 
         return Ok();
     }
@@ -950,12 +964,11 @@ public class AppDevelopmentController : Controller
         try
         {
             string developer = AuthenticationHelper.GetDeveloperUserName(HttpContext);
-            using (StreamReader reader = new(Request.Body))
-            {
-                var content = await reader.ReadToEndAsync(cancellationToken);
-                var editingContext = AltinnRepoEditingContext.FromOrgRepoDeveloper(org, app, developer);
-                await _appDevelopmentService.SaveRuleHandler(editingContext, content, layoutSetName, cancellationToken);
-            }
+            var editingContext = AltinnRepoEditingContext.FromOrgRepoDeveloper(org, app, developer);
+            using StreamReader reader = new(Request.Body);
+            string content = await reader.ReadToEndAsync(cancellationToken);
+            await using IRepoEdit<IAppFiles> edit = await _checkout.Edit<IAppFiles>(editingContext, cancellationToken);
+            await _appDevelopmentService.SaveRuleHandler(edit.Files, content, layoutSetName, cancellationToken);
 
             return NoContent();
         }
@@ -985,11 +998,12 @@ public class AppDevelopmentController : Controller
         CancellationToken cancellationToken
     )
     {
+        string developer = AuthenticationHelper.GetDeveloperUserName(HttpContext);
+        var editingContext = AltinnRepoEditingContext.FromOrgRepoDeveloper(org, app, developer);
+        await using IRepoEdit<IAppFiles> edit = await _checkout.Edit<IAppFiles>(editingContext, cancellationToken);
         try
         {
-            string developer = AuthenticationHelper.GetDeveloperUserName(HttpContext);
-            var editingContext = AltinnRepoEditingContext.FromOrgRepoDeveloper(org, app, developer);
-            await _appDevelopmentService.SaveRuleConfig(editingContext, ruleConfig, layoutSetName, cancellationToken);
+            await _appDevelopmentService.SaveRuleConfig(edit.Files, ruleConfig, layoutSetName, cancellationToken);
             return Ok();
         }
         catch (Exception exception)
@@ -1019,7 +1033,7 @@ public class AppDevelopmentController : Controller
         {
             string developer = AuthenticationHelper.GetDeveloperUserName(HttpContext);
             var editingContext = AltinnRepoEditingContext.FromOrgRepoDeveloper(org, app, developer);
-            string ruleConfig = await _appDevelopmentService.GetRuleConfigAndAddDataToRootIfNotAlreadyPresent(
+            string ruleConfig = await _appDevelopmentService.GetRuleConfig(
                 editingContext,
                 layoutSetName,
                 cancellationToken

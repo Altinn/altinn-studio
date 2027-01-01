@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Altinn.Studio.Designer.Infrastructure.GitRepository;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Models.Dto;
 using Microsoft.AspNetCore.Http;
@@ -58,16 +59,12 @@ public interface IOptionsService
     /// Creates a new options list in the app repository.
     /// If the file already exists, it will be overwritten.
     /// </summary>
-    /// <param name="org">Organization</param>
-    /// <param name="repo">Repository</param>
-    /// <param name="developer">Username of developer</param>
+    /// <param name="files">The files to change.</param>
     /// <param name="optionsListId">Name of the new options list</param>
     /// <param name="payload">The options list contents</param>
     /// <param name="cancellationToken">A <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
     public Task<List<Option>> CreateOrOverwriteOptionsList(
-        string org,
-        string repo,
-        string developer,
+        IAppFiles files,
         string optionsListId,
         List<Option> payload,
         CancellationToken cancellationToken = default
@@ -77,16 +74,12 @@ public interface IOptionsService
     /// Adds a new option to the option list.
     /// If the file already exists, it will be overwritten.
     /// </summary>
-    /// <param name="org">Organization</param>
-    /// <param name="repo">Repository</param>
-    /// <param name="developer">Username of developer</param>
+    /// <param name="files">The files to change.</param>
     /// <param name="optionsListId">Name of the new options list</param>
     /// <param name="payload">The options list contents</param>
     /// <param name="cancellationToken">A <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
     public Task<List<Option>> UploadNewOption(
-        string org,
-        string repo,
-        string developer,
+        IAppFiles files,
         string optionsListId,
         IFormFile payload,
         CancellationToken cancellationToken = default
@@ -95,11 +88,9 @@ public interface IOptionsService
     /// <summary>
     /// Deletes an options list from the app repository.
     /// </summary>
-    /// <param name="org">Organization</param>
-    /// <param name="repo">Repository</param>
-    /// <param name="developer">Username of developer</param>
+    /// <param name="files">The files to change.</param>
     /// <param name="optionsListId">Name of the options list</param>
-    public void DeleteOptionsList(string org, string repo, string developer, string optionsListId);
+    public void DeleteOptionsList(IAppFiles files, string optionsListId);
 
     /// <summary>
     /// Checks if an options list exists in the app repository.
@@ -120,12 +111,12 @@ public interface IOptionsService
     /// <summary>
     /// Updates the name of the options list by changing the filename.
     /// </summary>
-    /// <param name="altinnRepoEditingContext">An <see cref="AltinnRepoEditingContext"/>.</param>
+    /// <param name="files">The files to change.</param>
     /// <param name="optionsListId">Name of the options list</param>
     /// <param name="newOptionsListId">The new name of the options list file.</param>
     /// <param name="cancellationToken">A <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
     public void UpdateOptionsListId(
-        AltinnRepoEditingContext altinnRepoEditingContext,
+        IAppFiles files,
         string optionsListId,
         string newOptionsListId,
         CancellationToken cancellationToken = default
@@ -134,17 +125,13 @@ public interface IOptionsService
     /// <summary>
     /// Imports a code list from the static content repository associated with a provided organization.
     /// </summary>
-    /// <param name="org">Organization</param>
-    /// <param name="repo">Repository</param>
-    /// <param name="developer">Username of developer</param>
+    /// <param name="files">The files to change.</param>
     /// <param name="optionListId">Name of the option list</param>
     /// <param name="overwriteTextResources">Override existing text resources</param>
     /// <param name="cancellationToken">A <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
     /// <returns>The imported option list, null if option list id already exists</returns>
     public Task<(List<OptionListData>, Dictionary<string, TextResource>)> ImportOptionListFromOrg(
-        string org,
-        string repo,
-        string developer,
+        IAppFiles files,
         string optionListId,
         bool overwriteTextResources,
         CancellationToken cancellationToken = default

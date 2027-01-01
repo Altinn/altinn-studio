@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Altinn.App.Core.Internal.Process.Elements;
+using Altinn.Studio.Designer.Infrastructure.GitRepository;
 using Altinn.Studio.Designer.Models;
 
 namespace Altinn.Studio.Designer.Services.Interfaces;
@@ -34,11 +35,11 @@ public interface ITaskNavigationService
     /// <summary>
     /// Update task navigation
     /// </summary>
-    /// <param name="altinnRepoEditingContext">An <see cref="AltinnRepoEditingContext"/>.</param>
+    /// <param name="files">The files to change.</param>
     /// <param name="taskNavigationGroupList">The list of task navigation groups.</param>
     /// <param name="cancellationToken">A <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
     public Task UpdateTaskNavigation(
-        AltinnRepoEditingContext altinnRepoEditingContext,
+        IAppFiles files,
         IEnumerable<TaskNavigationGroup> taskNavigationGroupList,
         CancellationToken cancellationToken
     );

@@ -6,6 +6,7 @@ using System.Text.Json;
 using System.Threading.Tasks;
 using Altinn.Studio.Designer.Events;
 using Altinn.Studio.Designer.Factories;
+using Altinn.Studio.Designer.Infrastructure.GitRepository;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Models.Dto;
 using Altinn.Studio.Designer.Services.Implementation;
@@ -51,7 +52,7 @@ public class LayoutServiceTests
         PagesDto pagesBeforeConvert = PagesDto.From(
             await layoutService.GetLayoutSettings(editingContext, "layoutSet1")
         );
-        await layoutService.ConvertPagesToPageGroups(editingContext, "layoutSet1");
+        await layoutService.ConvertPagesToPageGroups(TestFiles.Open<IAppFiles>(editingContext), "layoutSet1");
         Assert.True(await layoutService.IsLayoutUsingPageGroups(editingContext, "layoutSet1"));
         PagesDto pages = PagesDto.From(await layoutService.GetLayoutSettings(editingContext, "layoutSet1"));
 
@@ -76,7 +77,7 @@ public class LayoutServiceTests
         (AltinnRepoEditingContext editingContext, LayoutService layoutService, _) = await PrepareTestForRepo(Repo);
 
         PagesDto pagesBeforeConvert = PagesDto.From(await layoutService.GetLayoutSettings(editingContext, "form"));
-        await layoutService.ConvertPageGroupsToPages(editingContext, "form");
+        await layoutService.ConvertPageGroupsToPages(TestFiles.Open<IAppFiles>(editingContext), "form");
         Assert.False(await layoutService.IsLayoutUsingPageGroups(editingContext, "form"));
         PagesDto pages = PagesDto.From(await layoutService.GetLayoutSettings(editingContext, "form"));
         Assert.Equal(
@@ -104,7 +105,11 @@ public class LayoutServiceTests
         List<PageDto> deletedPages = pagesDto.Groups[0].Pages;
         List<PageDto> allPages = [.. pagesDto.Groups.SelectMany((group) => group.Pages)];
         pagesDto.Groups.RemoveAt(0);
-        await layoutService.UpdatePageGroups(editingContext, "form", (PagesWithGroups)pagesDto.ToBusiness());
+        await layoutService.UpdatePageGroups(
+            TestFiles.Open<IAppFiles>(editingContext),
+            "form",
+            (PagesWithGroups)pagesDto.ToBusiness()
+        );
         LayoutSettings updatedLayoutSettings = await layoutService.GetLayoutSettings(editingContext, "form");
 
         int newGroupCount = (updatedLayoutSettings.Pages as PagesWithGroups).Groups.Count;
@@ -154,7 +159,11 @@ public class LayoutServiceTests
         );
         pagesDto.Groups.RemoveAt(0);
 
-        await layoutService.UpdatePageGroups(editingContext, "form", (PagesWithGroups)pagesDto.ToBusiness());
+        await layoutService.UpdatePageGroups(
+            TestFiles.Open<IAppFiles>(editingContext),
+            "form",
+            (PagesWithGroups)pagesDto.ToBusiness()
+        );
 
         List<string> publishedPageIds =
         [
@@ -183,7 +192,7 @@ public class LayoutServiceTests
         string newPageName = $"{oldPageName}-newName";
         pageToRename.Id = newPageName;
 
-        await layoutService.RenamePage(editingContext, "form", oldPageName, newPageName);
+        await layoutService.RenamePage(TestFiles.Open<IAppFiles>(editingContext), "form", oldPageName, newPageName);
 
         LayoutSettings updatedLayoutSettings = await layoutService.GetLayoutSettings(editingContext, "form");
 
@@ -224,7 +233,7 @@ public class LayoutServiceTests
             $"App/ui/form/layouts/{oldPageName}.json"
         );
 
-        await layoutService.RenamePage(editingContext, "form", oldPageName, newPageName);
+        await layoutService.RenamePage(TestFiles.Open<IAppFiles>(editingContext), "form", oldPageName, newPageName);
 
         string renamedFileContent = TestDataHelper.GetFileFromRepo(
             editingContext.Org,
@@ -256,7 +265,11 @@ public class LayoutServiceTests
         pagesDto.Groups.Add(
             new GroupDto { Name = "newGroup", Pages = [new() { Id = "newPage" }, new() { Id = "newPage2" }] }
         );
-        await layoutService.UpdatePageGroups(editingContext, "form", (PagesWithGroups)pagesDto.ToBusiness());
+        await layoutService.UpdatePageGroups(
+            TestFiles.Open<IAppFiles>(editingContext),
+            "form",
+            (PagesWithGroups)pagesDto.ToBusiness()
+        );
         LayoutSettings updatedLayoutSettings = await layoutService.GetLayoutSettings(editingContext, "form");
 
         int newGroupCount = (updatedLayoutSettings.Pages as PagesWithGroups).Groups.Count;
@@ -326,7 +339,7 @@ public class LayoutServiceTests
             isV9App
         );
 
-        await layoutService.CreatePage(editingContext, layoutSetId, "newPage");
+        await layoutService.CreatePage(TestFiles.Open<IAppFiles>(editingContext), layoutSetId, "newPage");
 
         string newPageContent = TestDataHelper.GetFileFromRepo(
             editingContext.Org,
@@ -345,7 +358,7 @@ public class LayoutServiceTests
         (AltinnRepoEditingContext editingContext, LayoutService layoutService, _) = await PrepareTestForRepo(Repo);
 
         await Assert.ThrowsAsync<InvalidOperationException>(async () =>
-            await layoutService.ConvertPagesToPageGroups(editingContext, "form")
+            await layoutService.ConvertPagesToPageGroups(TestFiles.Open<IAppFiles>(editingContext), "form")
         );
     }
 
@@ -356,7 +369,7 @@ public class LayoutServiceTests
         (AltinnRepoEditingContext editingContext, LayoutService layoutService, _) = await PrepareTestForRepo(Repo);
 
         await Assert.ThrowsAsync<InvalidOperationException>(async () =>
-            await layoutService.ConvertPageGroupsToPages(editingContext, "layoutSet1")
+            await layoutService.ConvertPageGroupsToPages(TestFiles.Open<IAppFiles>(editingContext), "layoutSet1")
         );
     }
 

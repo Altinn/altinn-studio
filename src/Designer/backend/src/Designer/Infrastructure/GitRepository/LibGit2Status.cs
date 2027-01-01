@@ -48,7 +48,7 @@ internal static unsafe class LibGit2Status
     // - The function pointer types match the functions they load, and UninitializedMessage still matches the error
     //   git_error_last returns before initialization.
     // - LibGit2Sharp's Repository still has the internal Handle property, a LibGit2Sharp.Core.Handles.RepositoryHandle.
-    // Then run SourceControlServiceTest, whose parity test compares this status with LibGit2Sharp's.
+    // Then run RepoCheckoutTests, whose parity test compares this status with LibGit2Sharp's.
     private const string SupportedLibGit2 = "5853918";
 
     // What git_error_last returns, in src/util/errors.c, from a copy of libgit2 that nobody has initialized.

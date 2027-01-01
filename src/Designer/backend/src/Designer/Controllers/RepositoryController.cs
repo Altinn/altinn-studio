@@ -1,22 +1,28 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Net;
 using System.Threading.Tasks;
+using Altinn.Studio.Common.Domain;
 using Altinn.Studio.Common.Domain.App;
 using Altinn.Studio.Designer.Clients.Interfaces;
 using Altinn.Studio.Designer.Configuration;
 using Altinn.Studio.Designer.Enums;
 using Altinn.Studio.Designer.Exceptions.CustomTemplate;
+using Altinn.Studio.Designer.Filters;
+using Altinn.Studio.Designer.Filters.Git;
 using Altinn.Studio.Designer.Helpers;
 using Altinn.Studio.Designer.Hubs.Sync;
 using Altinn.Studio.Designer.Infrastructure.ApiKeyAuth;
 using Altinn.Studio.Designer.Models;
+using Altinn.Studio.Designer.Models.Checkouts;
 using Altinn.Studio.Designer.Models.Dto;
 using Altinn.Studio.Designer.RepositoryClient.Model;
 using Altinn.Studio.Designer.Services.Interfaces;
+using Altinn.Studio.Designer.Services.Interfaces.Checkouts;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -37,13 +43,10 @@ namespace Altinn.Studio.Designer.Controllers;
 [Route("designer/api/repos")]
 public class RepositoryController : ControllerBase
 {
-    private const int MaxPublishAttempts = 3;
-
     private readonly IGiteaClient _giteaClient;
-    private readonly ISourceControl _sourceControl;
+    private readonly IRepoCheckout _checkout;
     private readonly IRepository _repository;
     private readonly IHubContext<SyncHub, ISyncClient> _syncHub;
-    private readonly IBranchService _branchService;
     private readonly IAppTemplateCatalog _appTemplateCatalog;
     private readonly IAppRepositorySearchService _appRepositorySearchService;
 
@@ -54,27 +57,24 @@ public class RepositoryController : ControllerBase
     /// Initializes a new instance of the <see cref="RepositoryController"/> class.
     /// </remarks>
     /// <param name="giteaClient">the gitea client</param>
-    /// <param name="sourceControl">the source control</param>
+    /// <param name="checkout">the developer's checkouts of repositories</param>
     /// <param name="repository">the repository control</param>
     /// <param name="syncHub">websocket syncHub</param>
-    /// <param name="branchService">the branch service</param>
     /// <param name="appTemplateCatalog">the available app scaffolds</param>
     /// <param name="appRepositorySearchService">the search for the repositories that hold apps</param>
     public RepositoryController(
         IGiteaClient giteaClient,
-        ISourceControl sourceControl,
+        IRepoCheckout checkout,
         IRepository repository,
         IHubContext<SyncHub, ISyncClient> syncHub,
-        IBranchService branchService,
         IAppTemplateCatalog appTemplateCatalog,
         IAppRepositorySearchService appRepositorySearchService
     )
     {
         _giteaClient = giteaClient;
-        _sourceControl = sourceControl;
+        _checkout = checkout;
         _repository = repository;
         _syncHub = syncHub;
-        _branchService = branchService;
         _appTemplateCatalog = appTemplateCatalog;
         _appRepositorySearchService = appRepositorySearchService;
     }
@@ -190,11 +190,11 @@ public class RepositoryController : ControllerBase
         string? targetOrg
     )
     {
-        if (!string.IsNullOrWhiteSpace(targetOrg) && !AltinnRegexes.AltinnOrganizationNameRegex().IsMatch(targetOrg))
+        if (!string.IsNullOrWhiteSpace(targetOrg) && !Guard.IsValidOrganization(targetOrg))
         {
             return (false, BadRequest($"{targetOrg} is not a valid name for an organization."));
         }
-        if (!AppName.TryParse(targetRepository, out _))
+        if (!IsNameForNewApp(targetOrg ?? org, targetRepository))
         {
             return (false, BadRequest($"{targetRepository} is an invalid repository name."));
         }
@@ -221,6 +221,11 @@ public class RepositoryController : ControllerBase
         return (true, null);
     }
 
+    // The owner may be a user, whose apps have no AppIdentifier, so the name and the kind are checked instead.
+    private static bool IsNameForNewApp(string owner, string? repository) =>
+        AppName.TryParse(repository, out AppName app)
+        && RepositoryIdentifier.KindOf(owner, app.Value) == RepositoryKind.App;
+
     /// <summary>
     /// List all repos for an organization
     /// </summary>
@@ -244,7 +249,7 @@ public class RepositoryController : ControllerBase
     [Route("create-app")]
     public async Task<ActionResult<RepositoryModel>> CreateApp([FromBody] CreateAppRequest request)
     {
-        if (!AppName.TryParse(request.Repository, out _))
+        if (!IsNameForNewApp(request.Org, request.Repository))
         {
             return BadRequest($"{request.Repository} is an invalid repository name.");
         }
@@ -315,16 +320,8 @@ public class RepositoryController : ControllerBase
     /// <returns>The repository status</returns>
     [HttpGet]
     [Route("repo/{org}/{repository:regex(^(?!datamodels$)[[a-z]][[a-z0-9-]]{{1,28}}[[a-z0-9]]$)}/status")]
-    public async Task<RepoStatus> RepoStatus(string org, string repository)
-    {
-        string developer = AuthenticationHelper.GetDeveloperUserName(HttpContext);
-        string token = await HttpContext.GetDeveloperAppTokenAsync();
-        AltinnAuthenticatedRepoEditingContext authenticatedContext =
-            AltinnAuthenticatedRepoEditingContext.FromOrgRepoDeveloperToken(org, repository, developer, token);
-        _sourceControl.CloneIfNotExists(authenticatedContext);
-        _sourceControl.FetchRemoteChanges(authenticatedContext);
-        return _sourceControl.RepositoryStatus(authenticatedContext);
-    }
+    public async Task<RepoStatus> RepoStatus(string org, string repository) =>
+        await _checkout.Status(await GetAuthenticatedContext(org, repository), HttpContext.RequestAborted);
 
     /// <summary>
     /// This method returns the git diff between the working directory and the current branch's HEAD commit for a given repository
@@ -334,15 +331,8 @@ public class RepositoryController : ControllerBase
     /// <returns>A dictionary of modified or new files and the git diff</returns>
     [HttpGet]
     [Route("repo/{org}/{repository:regex(^(?!datamodels$)[[a-z]][[a-z0-9-]]{{1,28}}[[a-z0-9]]$)}/diff")]
-    public async Task<Dictionary<string, string>> RepoDiff(string org, string repository)
-    {
-        string developer = AuthenticationHelper.GetDeveloperUserName(HttpContext);
-        string token = await HttpContext.GetDeveloperAppTokenAsync();
-        AltinnAuthenticatedRepoEditingContext authenticatedContext =
-            AltinnAuthenticatedRepoEditingContext.FromOrgRepoDeveloperToken(org, repository, developer, token);
-        _sourceControl.FetchRemoteChanges(authenticatedContext);
-        return _sourceControl.GetChangedContent(authenticatedContext);
-    }
+    public async Task<Dictionary<string, string>> RepoDiff(string org, string repository) =>
+        await _checkout.Diff(await GetAuthenticatedContext(org, repository), HttpContext.RequestAborted);
 
     /// <summary>
     /// Pull remote changes for a given repo
@@ -352,50 +342,20 @@ public class RepositoryController : ControllerBase
     /// <returns>Repo status</returns>
     [HttpGet]
     [Route("repo/{org}/{repository:regex(^(?!datamodels$)[[a-z]][[a-z0-9-]]{{1,28}}[[a-z0-9]]$)}/pull")]
-    public async Task<RepoStatus> Pull(string org, string repository)
-    {
-        string developer = AuthenticationHelper.GetDeveloperUserName(HttpContext);
-        string token = await HttpContext.GetDeveloperAppTokenAsync();
-        AltinnAuthenticatedRepoEditingContext authenticatedContext =
-            AltinnAuthenticatedRepoEditingContext.FromOrgRepoDeveloperToken(org, repository, developer, token);
-        RepoStatus pullStatus = _sourceControl.PullRemoteChanges(authenticatedContext);
-
-        RepoStatus status = _sourceControl.RepositoryStatus(authenticatedContext);
-
-        if (pullStatus.RepositoryStatus != Enums.RepositoryStatus.Ok)
-        {
-            status.RepositoryStatus = pullStatus.RepositoryStatus;
-        }
-
-        return status;
-    }
+    public async Task<RepoStatus> Pull(string org, string repository) =>
+        await _checkout.Pull(await GetAuthenticatedContext(org, repository), HttpContext.RequestAborted);
 
     /// <summary>
-    /// Deletes the local repository for the user and makes a new clone of the repo
+    /// Replaces the local repository of the user with a new clone of the repo
     /// </summary>
     /// <param name="org">Unique identifier of the organization responsible for the app.</param>
     /// <param name="repository">the name of the local repository to reset</param>
-    /// <returns>True if the reset was successful, otherwise false.</returns>
     [HttpGet]
     [Route("repo/{org}/{repository:regex(^(?!datamodels$)[[a-z]][[a-z0-9-]]{{1,28}}[[a-z0-9]]$)}/reset")]
     public async Task<ActionResult> ResetLocalRepository(string org, string repository)
     {
-        string developer = AuthenticationHelper.GetDeveloperUserName(HttpContext);
-        AltinnRepoEditingContext editingContext = AltinnRepoEditingContext.FromOrgRepoDeveloper(
-            org,
-            repository,
-            developer
-        );
-
-        try
-        {
-            await _repository.ResetLocalRepository(editingContext);
-            return Ok();
-        }
-        catch (Exception)
-        {
-            return StatusCode(StatusCodes.Status500InternalServerError);
-        }
+        await _checkout.Reset(await GetAuthenticatedContext(org, repository), HttpContext.RequestAborted);
+        return Ok();
     }
 
     /// <summary>
@@ -406,62 +366,39 @@ public class RepositoryController : ControllerBase
     /// <param name="commitInfo">Info about the commit</param>
     [HttpPost]
     [Route("repo/{org}/{repository:regex(^(?!datamodels$)[[a-z]][[a-z0-9-]]{{1,28}}[[a-z0-9]]$)}/commit-and-push")]
-    public async Task CommitAndPushRepo(string org, string repository, [FromBody] CommitInfo commitInfo)
+    public async Task<ActionResult> CommitAndPushRepo(string org, string repository, [FromBody] CommitInfo commitInfo)
     {
-        string developer = AuthenticationHelper.GetDeveloperUserName(HttpContext);
-        string token = await HttpContext.GetDeveloperAppTokenAsync();
-        AltinnAuthenticatedRepoEditingContext authenticatedContext =
-            AltinnAuthenticatedRepoEditingContext.FromOrgRepoDeveloperToken(org, repository, developer, token);
-        try
+        AltinnAuthenticatedRepoEditingContext repo = await GetAuthenticatedContext(org, repository);
+        ShareResult result = await _checkout.Share(repo, commitInfo.Message, HttpContext.RequestAborted);
+        switch (result)
         {
-            _sourceControl.PushChangesForRepository(authenticatedContext, commitInfo);
-        }
-        catch (LibGit2Sharp.NonFastForwardException)
-        {
-            // Someone else pushed first. Combining puts the new commit on top of theirs and keeps the history
-            // linear, where pulling would add a merge commit.
-            string branchName = !string.IsNullOrWhiteSpace(commitInfo.BranchName)
-                ? commitInfo.BranchName
-                : _sourceControl.GetCurrentBranch(authenticatedContext).BranchName;
-            List<RepositoryContent> changedFiles = CombineAndPublish(authenticatedContext, branchName);
-            await NotifyFileSyncSuccesses(developer, changedFiles);
-        }
-    }
-
-    private List<RepositoryContent> CombineAndPublish(
-        AltinnAuthenticatedRepoEditingContext authenticatedContext,
-        string branchName
-    )
-    {
-        List<RepositoryContent> changedFiles = [];
-        for (int attempt = 1; ; attempt++)
-        {
-            CombineResult combineResult = _sourceControl.CombineWithRemoteBranch(authenticatedContext, branchName);
-            if (combineResult.HasConflicts)
-            {
-                throw new LibGit2Sharp.NonFastForwardException(
-                    $"Combining with remote branch '{branchName}' met conflicts."
+            case ShareResult.Conflict conflict:
+                return GitConflict(
+                    GitErrorCodes.NonFastForwardError,
+                    $"Others have changed the same lines in: {string.Join(", ", conflict.Files)}"
                 );
-            }
-
-            changedFiles.AddRange(combineResult.ContentStatus);
-            try
-            {
-                _sourceControl.PublishBranch(authenticatedContext, branchName);
-                return changedFiles;
-            }
-            catch (LibGit2Sharp.NonFastForwardException) when (attempt < MaxPublishAttempts)
-            {
-                // Someone pushed again while this combined.
-            }
+            case ShareResult.Rejected rejected:
+                return GitConflict(GitErrorCodes.PushRefused, rejected.Reason);
+            case ShareResult.Shared shared:
+                await NotifyFileSyncSuccesses(repo.Developer, shared.IncomingFiles);
+                return Ok();
+            default:
+                return Ok();
         }
     }
 
-    private async Task NotifyFileSyncSuccesses(string developer, IEnumerable<RepositoryContent> contentStatuses)
+    private ConflictObjectResult GitConflict(string errorCode, string detail)
     {
-        foreach (RepositoryContent repoContent in contentStatuses)
+        ProblemDetails problem = ProblemDetailsUtils.GenerateProblemDetails(errorCode, HttpStatusCode.Conflict);
+        problem.Detail = detail;
+        return Conflict(problem);
+    }
+
+    private async Task NotifyFileSyncSuccesses(string developer, IEnumerable<string> filePaths)
+    {
+        foreach (string filePath in filePaths)
         {
-            Source source = new(Path.GetFileName(repoContent.FilePath), repoContent.FilePath);
+            Source source = new(Path.GetFileName(filePath), filePath);
             SyncSuccess syncSuccess = new(source);
             await _syncHub.Clients.Group(developer).FileSyncSuccess(syncSuccess);
         }
@@ -524,23 +461,12 @@ public class RepositoryController : ControllerBase
             return BadRequest("Branch name is required");
         }
 
-        try
-        {
-            Guard.AssertValidRepoBranchName(request.BranchName);
-        }
-        catch (ArgumentException)
+        if (!IsValidBranchName(request.BranchName))
         {
             return BadRequest($"{request.BranchName} is an invalid branch name.");
         }
 
-        string developer = AuthenticationHelper.GetDeveloperUserName(HttpContext);
-        AltinnRepoEditingContext editingContext = AltinnRepoEditingContext.FromOrgRepoDeveloper(
-            org,
-            repository,
-            developer
-        );
-        var branch = await _sourceControl.CreateBranch(editingContext, request.BranchName);
-        return Ok(branch);
+        return Ok(await _giteaClient.CreateBranch(org, repository, request.BranchName));
     }
 
     /// <summary>
@@ -555,23 +481,34 @@ public class RepositoryController : ControllerBase
     )]
     public async Task<ActionResult> DeleteBranch(string org, string repository, [FromRoute] string branchName)
     {
-        string developer = AuthenticationHelper.GetDeveloperUserName(HttpContext);
-        string token = await HttpContext.GetDeveloperAppTokenAsync();
-        AltinnAuthenticatedRepoEditingContext authenticatedContext =
-            AltinnAuthenticatedRepoEditingContext.FromOrgRepoDeveloperToken(org, repository, developer, token);
+        if (!IsValidBranchName(branchName))
+        {
+            return BadRequest($"{branchName} is an invalid branch name.");
+        }
 
-        DeleteBranchResult result = _branchService.DeleteBranch(authenticatedContext, branchName);
-
+        AltinnAuthenticatedRepoEditingContext repo = await GetAuthenticatedContext(org, repository);
+        DeleteBranchResult result = await _checkout.DeleteBranch(repo, branchName, HttpContext.RequestAborted);
         return result switch
         {
-            DeleteBranchResult.Success => NoContent(),
-            DeleteBranchResult.InvalidBranchName => BadRequest($"{branchName} is an invalid branch name."),
             DeleteBranchResult.DefaultBranchProtected => BadRequest("Cannot delete the default branch."),
             DeleteBranchResult.CheckedOutBranchProtected => BadRequest(
                 "Cannot delete the currently checked out branch."
             ),
-            _ => StatusCode(500),
+            _ => NoContent(),
         };
+    }
+
+    private static bool IsValidBranchName(string branchName)
+    {
+        try
+        {
+            Guard.AssertValidRepoBranchName(branchName);
+            return true;
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
     }
 
     /// <summary>
@@ -582,17 +519,8 @@ public class RepositoryController : ControllerBase
     /// <returns>Information about the current branch</returns>
     [HttpGet]
     [Route("repo/{org}/{repository:regex(^(?!datamodels$)[[a-z]][[a-z0-9-]]{{1,28}}[[a-z0-9]]$)}/current-branch")]
-    public ActionResult<CurrentBranchInfo> GetCurrentBranch(string org, string repository)
-    {
-        string developer = AuthenticationHelper.GetDeveloperUserName(HttpContext);
-        AltinnRepoEditingContext editingContext = AltinnRepoEditingContext.FromOrgRepoDeveloper(
-            org,
-            repository,
-            developer
-        );
-        var branchInfo = _sourceControl.GetCurrentBranch(editingContext);
-        return Ok(branchInfo);
-    }
+    public ActionResult<CurrentBranchInfo> GetCurrentBranch(string org, string repository) =>
+        Ok(_checkout.CurrentBranch(GetEditingContext(org, repository)));
 
     /// <summary>
     /// Checks out a specific branch
@@ -614,21 +542,38 @@ public class RepositoryController : ControllerBase
             return BadRequest("Branch name is required");
         }
 
-        try
-        {
-            Guard.AssertValidRepoBranchName(request.BranchName);
-        }
-        catch (ArgumentException)
+        if (!IsValidBranchName(request.BranchName))
         {
             return BadRequest($"{request.BranchName} is an invalid branch name.");
         }
 
-        string developer = AuthenticationHelper.GetDeveloperUserName(HttpContext);
-        string token = await HttpContext.GetDeveloperAppTokenAsync();
-        AltinnAuthenticatedRepoEditingContext authenticatedContext =
-            AltinnAuthenticatedRepoEditingContext.FromOrgRepoDeveloperToken(org, repository, developer, token);
-        RepoStatus repoStatus = _sourceControl.CheckoutBranchWithValidation(authenticatedContext, request.BranchName);
-        return Ok(repoStatus);
+        SwitchResult result = await _checkout.SwitchBranch(
+            await GetAuthenticatedContext(org, repository),
+            request.BranchName,
+            HttpContext.RequestAborted
+        );
+        return result switch
+        {
+            SwitchResult.UncommittedChanges blocked => Conflict(
+                new UncommittedChangesError
+                {
+                    Error = "Cannot switch branches with uncommitted changes",
+                    Message =
+                        "You have uncommitted changes. Please commit and push your changes, or discard them before switching branches.",
+                    UncommittedFiles = blocked
+                        .Files.Select(file => new UncommittedFile
+                        {
+                            FilePath = file.FilePath,
+                            Status = file.FileStatus.ToString(),
+                        })
+                        .ToList(),
+                    CurrentBranch = blocked.CurrentBranch,
+                    TargetBranch = request.BranchName,
+                }
+            ),
+            SwitchResult.Switched switched => Ok(switched.Status),
+            _ => throw new UnreachableException(),
+        };
     }
 
     /// <summary>
@@ -639,17 +584,8 @@ public class RepositoryController : ControllerBase
     /// <returns>The updated repository status</returns>
     [HttpPost]
     [Route("repo/{org}/{repository:regex(^(?!datamodels$)[[a-z]][[a-z0-9-]]{{1,28}}[[a-z0-9]]$)}/discard-changes")]
-    public ActionResult<RepoStatus> DiscardLocalChanges(string org, string repository)
-    {
-        string developer = AuthenticationHelper.GetDeveloperUserName(HttpContext);
-        AltinnRepoEditingContext editingContext = AltinnRepoEditingContext.FromOrgRepoDeveloper(
-            org,
-            repository,
-            developer
-        );
-        var repoStatus = _sourceControl.DiscardLocalChanges(editingContext);
-        return Ok(repoStatus);
-    }
+    public async Task<ActionResult<RepoStatus>> DiscardLocalChanges(string org, string repository) =>
+        Ok(await _checkout.DiscardChanges(GetEditingContext(org, repository), HttpContext.RequestAborted));
 
     /// <summary>
     /// Gets the repository content
@@ -675,15 +611,9 @@ public class RepositoryController : ControllerBase
     /// </summary>
     [HttpGet]
     [Route("repo/{org}/{repository:regex(^(?!datamodels$)[[a-z]][[a-z0-9-]]{{1,28}}[[a-z0-9]]$)}/contents.zip")]
-    public ActionResult ContentsZip(string org, string repository, [FromQuery] bool full)
+    public async Task<ActionResult> ContentsZip(string org, string repository, [FromQuery] bool full)
     {
         AltinnRepoContext appContext = AltinnRepoContext.FromOrgRepo(org, repository);
-        string developer = AuthenticationHelper.GetDeveloperUserName(HttpContext);
-        AltinnRepoEditingContext editingContext = AltinnRepoEditingContext.FromOrgRepoDeveloper(
-            org,
-            repository,
-            developer
-        );
         string appRoot;
         try
         {
@@ -725,8 +655,11 @@ public class RepositoryController : ControllerBase
             }
             else
             {
-                changedFiles = _sourceControl
-                    .Status(editingContext)
+                List<RepositoryContent> uncommittedFiles = await _checkout.ChangedFiles(
+                    GetEditingContext(org, repository),
+                    HttpContext.RequestAborted
+                );
+                changedFiles = uncommittedFiles
                     .Where(f => f.FileStatus != FileStatus.DeletedFromWorkdir)
                     .Select(f => f.FilePath);
             }
@@ -747,4 +680,17 @@ public class RepositoryController : ControllerBase
 
         return File(fileStream, "application/zip", zipFileName);
     }
+
+    private AltinnRepoEditingContext GetEditingContext(string org, string repository) =>
+        AltinnRepoEditingContext.FromOrgRepoDeveloper(
+            org,
+            repository,
+            AuthenticationHelper.GetDeveloperUserName(HttpContext)
+        );
+
+    private async Task<AltinnAuthenticatedRepoEditingContext> GetAuthenticatedContext(string org, string repository) =>
+        AltinnAuthenticatedRepoEditingContext.FromEditingContext(
+            GetEditingContext(org, repository),
+            await HttpContext.GetDeveloperAppTokenAsync()
+        );
 }

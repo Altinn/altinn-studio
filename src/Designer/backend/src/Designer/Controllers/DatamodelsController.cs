@@ -11,10 +11,12 @@ using Altinn.Studio.DataModeling.Validator.Json;
 using Altinn.Studio.Designer.Filters;
 using Altinn.Studio.Designer.Helpers;
 using Altinn.Studio.Designer.Infrastructure.ApiKeyAuth;
+using Altinn.Studio.Designer.Infrastructure.GitRepository;
 using Altinn.Studio.Designer.ModelBinding.Constants;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Models.Dto;
 using Altinn.Studio.Designer.Services.Interfaces;
+using Altinn.Studio.Designer.Services.Interfaces.Checkouts;
 using Altinn.Studio.Designer.ViewModels.Request;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
@@ -36,6 +38,7 @@ public class DatamodelsController : ControllerBase
     private readonly ISchemaModelService _schemaModelService;
     private readonly IJsonSchemaValidator _jsonSchemaValidator;
     private readonly IModelNameValidator _modelNameValidator;
+    private readonly IRepoCheckout _checkout;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="DatamodelsController"/> class.
@@ -43,15 +46,18 @@ public class DatamodelsController : ControllerBase
     /// <param name="schemaModelService">Interface for working with models.</param>
     /// <param name="jsonSchemaValidator">An <see cref="IJsonSchemaValidator"/>.</param>
     /// <param name="modelNameValidator">Interface for validating that the model name does not already belong to a data type</param>
+    /// <param name="checkout">Holds the lock on the checkout while its files change.</param>
     public DatamodelsController(
         ISchemaModelService schemaModelService,
         IJsonSchemaValidator jsonSchemaValidator,
-        IModelNameValidator modelNameValidator
+        IModelNameValidator modelNameValidator,
+        IRepoCheckout checkout
     )
     {
         _schemaModelService = schemaModelService;
         _jsonSchemaValidator = jsonSchemaValidator;
         _modelNameValidator = modelNameValidator;
+        _checkout = checkout;
     }
 
     /// <summary>
@@ -140,7 +146,11 @@ public class DatamodelsController : ControllerBase
 
         var editingContext = AltinnRepoEditingContext.FromOrgRepoDeveloper(org, repository, developer);
 
-        await _schemaModelService.UpdateSchema(editingContext, modelPath, content, saveOnly, cancellationToken);
+        await using IRepoEdit<IDataModelFiles> edit = await _checkout.Edit<IDataModelFiles>(
+            editingContext,
+            cancellationToken
+        );
+        await _schemaModelService.UpdateSchema(edit.Files, modelPath, content, saveOnly, cancellationToken);
 
         return NoContent();
     }
@@ -183,7 +193,11 @@ public class DatamodelsController : ControllerBase
     {
         string developer = AuthenticationHelper.GetDeveloperUserName(HttpContext);
         var editingContext = AltinnRepoEditingContext.FromOrgRepoDeveloper(org, repository, developer);
-        await _schemaModelService.DeleteSchema(editingContext, modelPath, cancellationToken);
+        await using IRepoEdit<IDataModelFiles> edit = await _checkout.Edit<IDataModelFiles>(
+            editingContext,
+            cancellationToken
+        );
+        await _schemaModelService.DeleteSchema(edit.Files, modelPath, cancellationToken);
 
         return NoContent();
     }
@@ -254,13 +268,17 @@ public class DatamodelsController : ControllerBase
         string developer = AuthenticationHelper.GetDeveloperUserName(HttpContext);
         var editingContext = AltinnRepoEditingContext.FromOrgRepoDeveloper(org, repository, developer);
         var fileStream = theFile!.OpenReadStream();
+        await using IRepoEdit<IDataModelFiles> edit = await _checkout.Edit<IDataModelFiles>(
+            editingContext,
+            cancellationToken
+        );
         await _modelNameValidator.ValidateModelNameForNewXsdSchemaAsync(
             fileStream,
             fileNameWithExtension,
             editingContext
         );
         string jsonSchema = await _schemaModelService.BuildSchemaFromXsd(
-            editingContext,
+            edit.Files,
             fileNameWithExtension,
             theFile.OpenReadStream(),
             cancellationToken
@@ -298,8 +316,12 @@ public class DatamodelsController : ControllerBase
         string decodedPath = Uri.UnescapeDataString(modelPath!);
         string developer = AuthenticationHelper.GetDeveloperUserName(HttpContext);
         var editingContext = AltinnRepoEditingContext.FromOrgRepoDeveloper(org, repository, developer);
-        string jsonSchema = await _schemaModelService.ReplaceSchemaFromXsd(
+        await using IRepoEdit<IDataModelFiles> edit = await _checkout.Edit<IDataModelFiles>(
             editingContext,
+            cancellationToken
+        );
+        string jsonSchema = await _schemaModelService.ReplaceSchemaFromXsd(
+            edit.Files,
             decodedPath,
             theFile!.OpenReadStream(),
             cancellationToken
@@ -332,9 +354,13 @@ public class DatamodelsController : ControllerBase
 
         string developer = AuthenticationHelper.GetDeveloperUserName(HttpContext);
         var editingContext = AltinnRepoEditingContext.FromOrgRepoDeveloper(org, repository, developer);
+        await using IRepoEdit<IDataModelFiles> edit = await _checkout.Edit<IDataModelFiles>(
+            editingContext,
+            cancellationToken
+        );
         await _modelNameValidator.ValidateModelNameForNewJsonSchemaAsync(createModel.ModelName, editingContext);
         var (relativePath, model) = await _schemaModelService.CreateSchemaFromTemplate(
-            editingContext,
+            edit.Files,
             createModel.ModelName,
             createModel.RelativeDirectory,
             createModel.Altinn2Compatible,
@@ -365,9 +391,15 @@ public class DatamodelsController : ControllerBase
     /// <param name="org">The short name of the application owner.</param>
     /// <param name="repository">The name of the repository to which the file is being added.</param>
     /// <param name="filePath">The path to the XSD to use</param>
+    /// <param name="cancellationToken">A <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
     [HttpPost]
     [Route("xsd-from-repo")]
-    public async Task<IActionResult> UseXsdFromRepo(string org, string repository, string filePath)
+    public async Task<IActionResult> UseXsdFromRepo(
+        string org,
+        string repository,
+        string filePath,
+        CancellationToken cancellationToken = default
+    )
     {
         try
         {
@@ -377,11 +409,15 @@ public class DatamodelsController : ControllerBase
 
             var editingContext = AltinnRepoEditingContext.FromOrgRepoDeveloper(org, repository, developer);
 
+            await using IRepoEdit<IDataModelFiles> edit = await _checkout.Edit<IDataModelFiles>(
+                editingContext,
+                cancellationToken
+            );
             string xsd = await _schemaModelService.GetSchema(editingContext, filePath);
             using var xsdStream = new MemoryStream(Encoding.UTF8.GetBytes(xsd ?? string.Empty));
             string modelName = Path.GetFileName(filePath);
 
-            string jsonSchema = await _schemaModelService.BuildSchemaFromXsd(editingContext, modelName, xsdStream);
+            string jsonSchema = await _schemaModelService.BuildSchemaFromXsd(edit.Files, modelName, xsdStream);
 
             return Created(filePath, jsonSchema);
         }
@@ -411,7 +447,8 @@ public class DatamodelsController : ControllerBase
         string org,
         string repository,
         string modelName,
-        [FromBody] DataType dataType
+        [FromBody] DataType dataType,
+        CancellationToken cancellationToken = default
     )
     {
         if (!Equals(modelName, dataType.Id))
@@ -419,7 +456,12 @@ public class DatamodelsController : ControllerBase
             return BadRequest("Model name in path and request body does not match");
         }
 
-        await _schemaModelService.SetModelDataType(org, repository, modelName, dataType);
+        string developer = AuthenticationHelper.GetDeveloperUserName(HttpContext);
+        await using IRepoEdit<IAppFiles> edit = await _checkout.Edit<IAppFiles>(
+            AltinnRepoEditingContext.FromOrgRepoDeveloper(org, repository, developer),
+            cancellationToken
+        );
+        await _schemaModelService.SetModelDataType(edit.Files, modelName, dataType);
         DataType updatedDataType = await _schemaModelService.GetModelDataType(org, repository, modelName);
         return Ok(updatedDataType);
     }

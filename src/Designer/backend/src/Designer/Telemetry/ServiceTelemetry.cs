@@ -1,8 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.Text.Json;
-using Altinn.Studio.Designer.Enums;
-using Altinn.Studio.Designer.Helpers;
+using Altinn.Studio.Common.Domain;
 
 namespace Altinn.Studio.Designer.Telemetry;
 
@@ -55,7 +54,7 @@ internal static partial class ServiceTelemetry
         activity?.SetTag(Attributes.AppDeployBuildId, buildId);
 
     private static string RepoTypeOf(string serviceOwner, string repository) =>
-        RepositoryNames.KindOf(serviceOwner, repository) switch
+        RepositoryIdentifier.KindOf(serviceOwner, repository) switch
         {
             RepositoryKind.DataModels => "datamodels",
             RepositoryKind.Content => "content",

@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Altinn.Studio.Designer.Infrastructure.GitRepository;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Services.Interfaces;
 
@@ -13,11 +14,11 @@ public class LayoutReferenceUpdater(
 ) : ILayoutReferenceUpdater
 {
     public async Task<bool> UpdateLayoutReferences(
-        AltinnRepoEditingContext editingContext,
+        IAppFiles files,
         List<Reference> referencesToUpdate,
         CancellationToken cancellationToken
     ) =>
-        appVersionService.IsV9App(editingContext)
-            ? await uiFoldersService.UpdateLayoutReferences(editingContext, referencesToUpdate, cancellationToken)
-            : await appDevelopmentService.UpdateLayoutReferences(editingContext, referencesToUpdate, cancellationToken);
+        appVersionService.IsV9App(files.EditingContext)
+            ? await uiFoldersService.UpdateLayoutReferences(files, referencesToUpdate, cancellationToken)
+            : await appDevelopmentService.UpdateLayoutReferences(files, referencesToUpdate, cancellationToken);
 }

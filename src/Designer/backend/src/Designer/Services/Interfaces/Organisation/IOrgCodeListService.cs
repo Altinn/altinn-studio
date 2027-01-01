@@ -1,6 +1,7 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Altinn.Studio.Designer.Infrastructure.GitRepository;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Models.Dto;
 using Microsoft.AspNetCore.Http;
@@ -35,14 +36,12 @@ public interface IOrgCodeListService
     /// Creates a new code list in the org repository.
     /// If the file already exists, it will be overwritten.
     /// </summary>
-    /// <param name="org">Organization</param>
-    /// <param name="developer">Username of developer</param>
+    /// <param name="files">The files to change.</param>
     /// <param name="codeListId">Name of the new code list</param>
     /// <param name="codeList">The code list contents</param>
     /// <param name="cancellationToken">A <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
     public Task<List<OptionListData>> CreateCodeList(
-        string org,
-        string developer,
+        IContentFiles files,
         string codeListId,
         List<Option> codeList,
         CancellationToken cancellationToken = default
@@ -52,14 +51,12 @@ public interface IOrgCodeListService
     /// Updates an existing code list with new contents.
     /// If the file already exists, it will be overwritten.
     /// </summary>
-    /// <param name="org">Organization</param>
-    /// <param name="developer">Username of developer</param>
+    /// <param name="files">The files to change.</param>
     /// <param name="codeListId">Name of the new code list</param>
     /// <param name="codeList">The code list contents</param>
     /// <param name="cancellationToken">A <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
     public Task<List<OptionListData>> UpdateCodeList(
-        string org,
-        string developer,
+        IContentFiles files,
         string codeListId,
         List<Option> codeList,
         CancellationToken cancellationToken = default
@@ -69,13 +66,11 @@ public interface IOrgCodeListService
     /// Creates a new code list in the org repository.
     /// If the file already exists, it will be overwritten.
     /// </summary>
-    /// <param name="org">Organization</param>
-    /// <param name="developer">Username of developer</param>
+    /// <param name="files">The files to change.</param>
     /// <param name="payload">The code list contents</param>
     /// <param name="cancellationToken">A <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
     public Task<List<OptionListData>> UploadCodeList(
-        string org,
-        string developer,
+        IContentFiles files,
         IFormFile payload,
         CancellationToken cancellationToken = default
     );
@@ -83,13 +78,11 @@ public interface IOrgCodeListService
     /// <summary>
     /// Deletes a code list from the org repository.
     /// </summary>
-    /// <param name="org">Organization</param>
-    /// <param name="developer">Username of developer</param>
+    /// <param name="files">The files to change.</param>
     /// <param name="codeListId">Name of the code list</param>
     /// <param name="cancellationToken">A <see cref="CancellationToken"/> that observes if operation is cancelled.</param>
     public Task<List<OptionListData>> DeleteCodeList(
-        string org,
-        string developer,
+        IContentFiles files,
         string codeListId,
         CancellationToken cancellationToken = default
     );
@@ -111,11 +104,10 @@ public interface IOrgCodeListService
     /// <summary>
     /// Updates the name of a code list from the org repository by changing the filename.
     /// </summary>
-    /// <param name="org">Organization</param>
-    /// <param name="developer">Username of developer</param>
+    /// <param name="files">The files to change.</param>
     /// <param name="codeListId">Name of the code list</param>
     /// <param name="newCodeListId">The new name of the code list</param>
-    public void UpdateCodeListId(string org, string developer, string codeListId, string newCodeListId);
+    public void UpdateCodeListId(IContentFiles files, string codeListId, string newCodeListId);
 
     /// <summary>
     /// Publishes a code list to shared content storage.

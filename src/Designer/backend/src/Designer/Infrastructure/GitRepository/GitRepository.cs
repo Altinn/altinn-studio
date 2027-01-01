@@ -40,18 +40,10 @@ public class GitRepository
     /// </summary>
     public string RepositoriesRootDirectory { get; private set; }
 
-    /// <summary>
-    /// Full path to where this particular repository resides on-disk.
-    /// </summary>
+    /// <inheritdoc/>
     public string RepositoryDirectory { get; private set; }
 
-    /// <summary>
-    /// Find all files based on the specified search pattern(s). If multiple patterns are provided
-    /// a search will be done for each pattern and the result sets will be merged. The search is
-    /// case insensitive.
-    /// </summary>
-    /// <param name="searchPatterns">The pattern to search for ie. *.json.schema.</param>
-    /// <param name="recursive">True if it should search recursively through all sub-folders, false if it should only search the provided folder.</param>
+    /// <inheritdoc/>
     public IEnumerable<string> FindFiles(string[] searchPatterns, bool recursive = true)
     {
         List<string> files = new();
@@ -149,18 +141,13 @@ public class GitRepository
         Guard.AssertFilePathWithinParentDirectory(RepositoryDirectory, absoluteFilePath);
         absoluteFilePath = RepositoryFileAccess.Validate(RepositoryDirectory, absoluteFilePath);
 
-        // Commented out ref comment below in the ReadTextByRelativePathAsync method
+        // Commented out ref comment below in the ReadTextByRelativePath method
         // return await ReadTextAsync(absoluteFilePath)
         return await File.ReadAllTextAsync(absoluteFilePath, Encoding.UTF8);
     }
 
-    /// <summary>
-    /// Returns the content of a file path relative to the repository directory
-    /// </summary>
-    /// <param name="relativeFilePath">The relative path to the file.</param>
-    /// <param name="cancellationToken">A <see cref="CancellationToken"/> that observes if operation in cancelled</param>
-    /// <returns>A string containing the file content</returns>
-    public async Task<string> ReadTextByRelativePathAsync(
+    /// <inheritdoc/>
+    public async Task<string> ReadTextByRelativePath(
         string relativeFilePath,
         CancellationToken cancellationToken = default
     )
@@ -190,11 +177,7 @@ public class GitRepository
         }
     }
 
-    /// <summary>
-    /// Returns fileStream of a file path relative to the repository directory.
-    /// </summary>
-    /// <param name="relativeFilePath">The relative path to the file.</param>
-    /// <returns>A <see cref="Stream"/>.</returns>
+    /// <inheritdoc/>
     public Stream OpenStreamByRelativePath(string relativeFilePath)
     {
         string absoluteFilePath = GetAbsoluteFileOrDirectoryPathSanitized(relativeFilePath);
@@ -204,14 +187,8 @@ public class GitRepository
         return File.OpenRead(absoluteFilePath);
     }
 
-    /// <summary>
-    /// Creates a new file or overwrites an existing and writes the text to the specified file path.
-    /// </summary>
-    /// <param name="relativeFilePath">File to be created/updated.</param>
-    /// <param name="text">Text content to be written to the file.</param>
-    /// <param name="createDirectory">False (default) if you don't want missing directory to be created. True will check if the directory exist and create it if it don't exist.</param>
-    /// <param name="cancellationToken">A <see cref="CancellationToken"/> that observes if operation in cancelled</param>
-    public async Task WriteTextByRelativePathAsync(
+    /// <inheritdoc/>
+    public async Task WriteTextByRelativePath(
         string relativeFilePath,
         string text,
         bool createDirectory = false,
@@ -233,14 +210,8 @@ public class GitRepository
         await WriteTextAsync(absoluteFilePath, text, cancellationToken);
     }
 
-    /// <summary>
-    /// Creates a new file or overwrites an existing and writes the text to the specified file path.
-    /// </summary>
-    /// <param name="relativeFilePath">File to be created/updated.</param>
-    /// <param name="stream">Content to be written to the file.</param>
-    /// <param name="createDirectory">False (default) if you don't want missing directory to be created. True will check if the directory exist and create it if it don't exist.</param>
-    /// <param name="cancellationToken">A <see cref="CancellationToken"/> that observes if operation in cancelled</param>
-    public async Task WriteStreamByRelativePathAsync(
+    /// <inheritdoc/>
+    public async Task WriteStreamByRelativePath(
         string relativeFilePath,
         Stream stream,
         bool createDirectory = false,
@@ -268,11 +239,7 @@ public class GitRepository
     /// <param name="relativeFilePath">File to be created/updated.</param>
     /// <param name="obj">Object to be written to the file.</param>
     /// <param name="createDirectory">False (default) if you don't want missing directory to be created. True will check if the directory exist and create it if it don't exist.</param>
-    protected async Task WriteObjectByRelativePathAsync(
-        string relativeFilePath,
-        object obj,
-        bool createDirectory = false
-    )
+    protected async Task WriteObjectByRelativePath(string relativeFilePath, object obj, bool createDirectory = false)
     {
         string studioSettingsJson = JsonSerializer.Serialize(
             obj,
@@ -284,13 +251,10 @@ public class GitRepository
             }
         );
 
-        await WriteTextByRelativePathAsync(relativeFilePath, studioSettingsJson, createDirectory);
+        await WriteTextByRelativePath(relativeFilePath, studioSettingsJson, createDirectory);
     }
 
-    /// <summary>
-    /// Deletes the specified file
-    /// </summary>
-    /// <param name="relativeFilePath">Relative path to file to be deleted.</param>
+    /// <inheritdoc/>
     public void DeleteFileByRelativePath(string relativeFilePath)
     {
         Guard.AssertNotNullOrEmpty(relativeFilePath, nameof(relativeFilePath));
@@ -302,10 +266,7 @@ public class GitRepository
         File.Delete(absoluteFilePath);
     }
 
-    /// <summary>
-    /// Deletes the specified file
-    /// </summary>
-    /// <param name="absoluteFilePath">Absolute path to file to be deleted.</param>
+    /// <inheritdoc/>
     public void DeleteFileByAbsolutePath(string absoluteFilePath)
     {
         Guard.AssertNotNullOrEmpty(absoluteFilePath, nameof(absoluteFilePath));
@@ -379,10 +340,7 @@ public class GitRepository
         Directory.Move(sourceAbsoluteDirectoryPath, destAbsoluteDirectoryPath);
     }
 
-    /// <summary>
-    /// Checks if a file exists within the repository.
-    /// </summary>
-    /// <param name="relativeFilePath">Relative path to file to check for existence.</param>
+    /// <inheritdoc/>
     public bool FileExistsByRelativePath(string relativeFilePath)
     {
         string absoluteFilePath;
@@ -399,10 +357,7 @@ public class GitRepository
         return File.Exists(absoluteFilePath);
     }
 
-    /// <summary>
-    /// Checks if a directory exists within the repository.
-    /// </summary>
-    /// <param name="relativeDirectoryPath">Relative path to directory to check for existence.</param>
+    /// <inheritdoc/>
     public bool DirectoryExistsByRelativePath(string relativeDirectoryPath)
     {
         string absoluteDirectoryPath;
@@ -428,20 +383,6 @@ public class GitRepository
 
         Directory.CreateDirectory(targetDirectory);
         CopyAll(RepositoryDirectory, targetDirectory, RepositoryDirectory, targetDirectory);
-    }
-
-    /// <summary>
-    /// Replaces all instances of search string with replace string in file in the provided path.
-    /// </summary>
-    /// <param name="relativePath">The relative path to the file.</param>
-    /// <param name="searchString">The search string.</param>
-    /// <param name="replaceString">The replace string.</param>
-    public async Task SearchAndReplaceInFile(string relativePath, string searchString, string replaceString)
-    {
-        string text = await ReadTextByRelativePathAsync(relativePath);
-        text = text.Replace(searchString, replaceString);
-
-        await WriteTextByRelativePathAsync(relativePath, text);
     }
 
     private static void CopyAll(string sourceRoot, string targetRoot, string sourceDirectory, string targetDirectory)

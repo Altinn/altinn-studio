@@ -4,7 +4,6 @@ import { renderHook } from '@testing-library/react';
 import { useOrgRepoName } from './useOrgRepoName';
 import { useSelectedContext } from '../useSelectedContext';
 import { SelectedContextType } from '../../enums/SelectedContextType';
-import { ORG_LIBRARY_REPO_IDENTIFIER } from '../../constants';
 
 vi.mock('../useSelectedContext');
 
@@ -25,12 +24,12 @@ describe('useOrgRepoName', () => {
     const mockContext = 'OrgContext';
     (useSelectedContext as Mock).mockReturnValue(mockContext);
     const { result } = renderHook(() => useOrgRepoName());
-    expect(result.current).toBe(`${mockContext}${ORG_LIBRARY_REPO_IDENTIFIER}`);
+    expect(result.current).toBe('OrgContext-content');
   });
 
   it('should handle empty string context', () => {
     (useSelectedContext as Mock).mockReturnValue('');
     const { result } = renderHook(() => useOrgRepoName());
-    expect(result.current).toBe(`${ORG_LIBRARY_REPO_IDENTIFIER}`);
+    expect(result.current).toBe('-content');
   });
 });

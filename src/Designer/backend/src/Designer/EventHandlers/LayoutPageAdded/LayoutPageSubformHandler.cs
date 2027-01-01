@@ -32,7 +32,7 @@ public class SubformCreatedHandler(
                         actions = new[] { new { type = "ClientAction", id = "closeSubform" } },
                     };
                     await appDevelopmentService.AddComponentToLayout(
-                        notification.EditingContext,
+                        notification.Files,
                         notification.LayoutSetConfig.Id,
                         notification.LayoutName,
                         buttonComponent,

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net;
@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using Altinn.Studio.Designer.Enums;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Services.Interfaces;
+using Altinn.Studio.Designer.Services.Interfaces.Checkouts;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
@@ -20,17 +21,14 @@ public class GetRepositoryResourceListTests
     : ResourceAdminControllerTestsBaseClass<GetRepositoryResourceListTests>,
         IClassFixture<WebApplicationFactory<Program>>
 {
-    private readonly Mock<ISourceControl> _sourceControlMock = new();
+    private readonly Mock<IFolderHistoryReader> _folderHistoryReaderMock = new();
 
     public GetRepositoryResourceListTests(WebApplicationFactory<Program> factory)
         : base(factory)
     {
-        _sourceControlMock
-            .Setup(sourceControl =>
-                sourceControl.GetTopLevelFolderHistory(
-                    It.IsAny<AltinnRepoEditingContext>(),
-                    It.IsAny<CancellationToken>()
-                )
+        _folderHistoryReaderMock
+            .Setup(reader =>
+                reader.ReadTopLevelFolders(It.IsAny<AltinnRepoEditingContext>(), It.IsAny<CancellationToken>())
             )
             .Returns([]);
     }
@@ -38,7 +36,7 @@ public class GetRepositoryResourceListTests
     protected override void ConfigureTestServices(IServiceCollection services)
     {
         base.ConfigureTestServices(services);
-        services.AddTransient(_ => _sourceControlMock.Object);
+        services.AddTransient(_ => _folderHistoryReaderMock.Object);
     }
 
     [Fact]
@@ -114,12 +112,9 @@ public class GetRepositoryResourceListTests
                 new ServiceResource { Identifier = "not-shared", Title = new Dictionary<string, string>() },
             ]);
         DateTimeOffset lastCommitTime = new(2026, 1, 1, 12, 0, 0, TimeSpan.FromHours(1));
-        _sourceControlMock
-            .Setup(sourceControl =>
-                sourceControl.GetTopLevelFolderHistory(
-                    It.IsAny<AltinnRepoEditingContext>(),
-                    It.IsAny<CancellationToken>()
-                )
+        _folderHistoryReaderMock
+            .Setup(reader =>
+                reader.ReadTopLevelFolders(It.IsAny<AltinnRepoEditingContext>(), It.IsAny<CancellationToken>())
             )
             .Returns(new Dictionary<string, FolderHistory> { ["shared"] = new("alice", lastCommitTime) });
 

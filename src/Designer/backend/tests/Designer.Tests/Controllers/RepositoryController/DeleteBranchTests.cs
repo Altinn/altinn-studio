@@ -1,121 +1,70 @@
 using System.Net;
 using System.Net.Http;
+using System.Threading;
 using System.Threading.Tasks;
-using Altinn.Studio.Designer.Constants;
+using Altinn.Studio.Designer.Enums;
 using Altinn.Studio.Designer.Models;
-using Altinn.Studio.Designer.Services.Interfaces;
+using Altinn.Studio.Designer.Services.Interfaces.Checkouts;
 using Designer.Tests.Controllers.ApiTests;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using Xunit;
 
-namespace Designer.Tests.Controllers.RepositoryController
+namespace Designer.Tests.Controllers.RepositoryController;
+
+public class DeleteBranchTests
+    : DesignerEndpointsTestsBase<DeleteBranchTests>,
+        IClassFixture<WebApplicationFactory<Program>>
 {
-    public class DeleteBranchTests
-        : DesignerEndpointsTestsBase<DeleteBranchTests>,
-            IClassFixture<WebApplicationFactory<Program>>
+    private readonly Mock<IRepoCheckout> _checkoutMock = new();
+    private readonly AltinnAuthenticatedRepoEditingContext _context =
+        AltinnAuthenticatedRepoEditingContext.FromOrgRepoDeveloperToken(
+            "ttd",
+            "apps-test",
+            "testUser",
+            "test-access-token-for-git-operations"
+        );
+
+    public DeleteBranchTests(WebApplicationFactory<Program> factory)
+        : base(factory) { }
+
+    protected override void ConfigureTestServices(IServiceCollection services)
     {
-        private readonly Mock<ISourceControl> _sourceControlMock = new Mock<ISourceControl>();
-        private static string VersionPrefix => "/designer/api/repos";
-        private const string TestUser = "testUser";
-        private const string TestAuthHandlerTokenValue = "test-access-token-for-git-operations";
+        base.ConfigureTestServices(services);
+        services.AddSingleton(_checkoutMock.Object);
+    }
 
-        public DeleteBranchTests(WebApplicationFactory<Program> factory)
-            : base(factory) { }
+    [Theory]
+    [InlineData("feature/new-branch", DeleteBranchResult.Success, HttpStatusCode.NoContent)]
+    [InlineData("master", DeleteBranchResult.DefaultBranchProtected, HttpStatusCode.BadRequest)]
+    [InlineData("current-branch", DeleteBranchResult.CheckedOutBranchProtected, HttpStatusCode.BadRequest)]
+    public async Task DeleteBranch_RespondsWithWhatCameOfIt(
+        string branchName,
+        DeleteBranchResult result,
+        HttpStatusCode expectedStatusCode
+    )
+    {
+        _checkoutMock
+            .Setup(x => x.DeleteBranch(_context, branchName, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(result);
 
-        protected override void ConfigureTestServices(IServiceCollection services)
-        {
-            base.ConfigureTestServices(services);
-            services.AddSingleton(_sourceControlMock.Object);
-        }
+        using HttpResponseMessage response = await HttpClient.DeleteAsync(
+            $"/designer/api/repos/repo/ttd/apps-test/branches/{branchName}"
+        );
 
-        [Theory]
-        [InlineData("ttd", "apps-test", "feature/new-branch")]
-        [InlineData("ttd", "apps-test", "bugfix/issue-123")]
-        public async Task DeleteBranch_ValidBranchName_ReturnsNoContent(string org, string repo, string branchName)
-        {
-            // Arrange
-            string uri = $"{VersionPrefix}/repo/{org}/{repo}/branches/{branchName}";
-            AltinnRepoEditingContext editingContext = AltinnRepoEditingContext.FromOrgRepoDeveloper(
-                org,
-                repo,
-                TestUser
-            );
-            AltinnAuthenticatedRepoEditingContext authenticatedContext =
-                AltinnAuthenticatedRepoEditingContext.FromOrgRepoDeveloperToken(
-                    org,
-                    repo,
-                    TestUser,
-                    TestAuthHandlerTokenValue
-                );
+        Assert.Equal(expectedStatusCode, response.StatusCode);
+        _checkoutMock.Verify(x => x.DeleteBranch(_context, branchName, It.IsAny<CancellationToken>()), Times.Once);
+    }
 
-            _sourceControlMock
-                .Setup(x => x.GetCurrentBranch(editingContext))
-                .Returns(new CurrentBranchInfo { BranchName = General.DefaultBranch });
+    [Fact]
+    public async Task DeleteBranch_InvalidBranchName_ReturnsBadRequest()
+    {
+        using HttpResponseMessage response = await HttpClient.DeleteAsync(
+            "/designer/api/repos/repo/ttd/apps-test/branches/not%20valid"
+        );
 
-            // Act
-            using HttpResponseMessage response = await HttpClient.DeleteAsync(uri);
-
-            // Assert
-            Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
-            _sourceControlMock.Verify(x => x.DeleteRemoteBranchIfExists(authenticatedContext, branchName), Times.Once);
-            _sourceControlMock.Verify(x => x.DeleteLocalBranchIfExists(editingContext, branchName), Times.Once);
-        }
-
-        [Theory]
-        [InlineData("ttd", "apps-test")]
-        public async Task DeleteBranch_DefaultBranch_ReturnsBadRequest(string org, string repo)
-        {
-            // Arrange
-            string uri = $"{VersionPrefix}/repo/{org}/{repo}/branches/{General.DefaultBranch}";
-
-            // Act
-            using HttpResponseMessage response = await HttpClient.DeleteAsync(uri);
-
-            // Assert
-            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-            _sourceControlMock.Verify(
-                x =>
-                    x.DeleteRemoteBranchIfExists(It.IsAny<AltinnAuthenticatedRepoEditingContext>(), It.IsAny<string>()),
-                Times.Never
-            );
-            _sourceControlMock.Verify(
-                x => x.DeleteLocalBranchIfExists(It.IsAny<AltinnRepoEditingContext>(), It.IsAny<string>()),
-                Times.Never
-            );
-        }
-
-        [Theory]
-        [InlineData("ttd", "apps-test", "current-branch")]
-        public async Task DeleteBranch_CurrentBranch_ReturnsBadRequest(string org, string repo, string branchName)
-        {
-            // Arrange
-            string uri = $"{VersionPrefix}/repo/{org}/{repo}/branches/{branchName}";
-            AltinnRepoEditingContext editingContext = AltinnRepoEditingContext.FromOrgRepoDeveloper(
-                org,
-                repo,
-                TestUser
-            );
-
-            _sourceControlMock
-                .Setup(x => x.GetCurrentBranch(editingContext))
-                .Returns(new CurrentBranchInfo { BranchName = branchName });
-
-            // Act
-            using HttpResponseMessage response = await HttpClient.DeleteAsync(uri);
-
-            // Assert
-            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-            _sourceControlMock.Verify(
-                x =>
-                    x.DeleteRemoteBranchIfExists(It.IsAny<AltinnAuthenticatedRepoEditingContext>(), It.IsAny<string>()),
-                Times.Never
-            );
-            _sourceControlMock.Verify(
-                x => x.DeleteLocalBranchIfExists(It.IsAny<AltinnRepoEditingContext>(), It.IsAny<string>()),
-                Times.Never
-            );
-        }
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        _checkoutMock.VerifyNoOtherCalls();
     }
 }

@@ -2,6 +2,8 @@ import type { ReactElement } from 'react';
 import { useMemo } from 'react';
 import { type FeedbackFormConfig, FeedbackFormImpl } from '@designer/feedback-form';
 import { submitFeedbackPath } from 'app-shared/api/paths';
+import { RepositoryType } from 'app-shared/types/global';
+import { getSharedRepositoryName } from 'app-shared/utils/repository';
 import { useSelectedContext } from '../../../hooks/useSelectedContext';
 
 export function FeedbackForm(): ReactElement {
@@ -13,7 +15,7 @@ function useFeedbackForm(): FeedbackFormImpl {
   const orgName = useSelectedContext();
 
   const config: FeedbackFormConfig = useMemo(() => {
-    const repository = `${orgName}-content`;
+    const repository = getSharedRepositoryName(orgName, RepositoryType.OrgLibrary);
     const submitPath = submitFeedbackPath(orgName, repository);
 
     return {

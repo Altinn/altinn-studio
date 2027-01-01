@@ -94,7 +94,7 @@ public class CreateTests
     protected override void ConfigureTestServices(IServiceCollection services)
     {
         base.ConfigureTestServices(services);
-        services.AddTransient<ISourceControl, ISourceControlMock>();
+        services.AddTransient<IGitOpsClone, IGitOpsCloneMock>();
         services.RemoveAll<IGitOpsConfigurationManager>();
         services.AddSingleton(_gitOpsConfigurationManagerMock.Object);
     }

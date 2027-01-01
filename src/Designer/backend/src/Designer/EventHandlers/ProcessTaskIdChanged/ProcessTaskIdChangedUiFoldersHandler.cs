@@ -18,17 +18,14 @@ namespace Altinn.Studio.Designer.EventHandlers.ProcessTaskIdChanged;
 public class ProcessTaskIdChangedUiFoldersHandler : INotificationHandler<ProcessTaskIdChangedEvent>
 {
     private readonly IAppVersionService _appVersionService;
-    private readonly IAltinnGitRepositoryFactory _altinnGitRepositoryFactory;
     private readonly IFileSyncHandlerExecutor _fileSyncHandlerExecutor;
 
     public ProcessTaskIdChangedUiFoldersHandler(
         IAppVersionService appVersionService,
-        IAltinnGitRepositoryFactory altinnGitRepositoryFactory,
         IFileSyncHandlerExecutor fileSyncHandlerExecutor
     )
     {
         _appVersionService = appVersionService;
-        _altinnGitRepositoryFactory = altinnGitRepositoryFactory;
         _fileSyncHandlerExecutor = fileSyncHandlerExecutor;
     }
 
@@ -46,22 +43,16 @@ public class ProcessTaskIdChangedUiFoldersHandler : INotificationHandler<Process
             $"App/ui/{notification.NewId}",
             () =>
             {
-                var repository = _altinnGitRepositoryFactory.GetAltinnAppGitRepository(
-                    notification.EditingContext.Org,
-                    notification.EditingContext.Repo,
-                    notification.EditingContext.Developer
-                );
-
                 // Only rename when a folder still carries the old task id and the new name is free. This keeps
                 // the handler idempotent: when the change originates from a layout set folder rename, the folder
                 // is already renamed before this event is published, so there is nothing left to do here.
-                string[] folderNames = repository.GetLayoutSetNames();
+                string[] folderNames = notification.Files.GetLayoutSetNames();
                 if (!folderNames.Contains(notification.OldId) || folderNames.Contains(notification.NewId))
                 {
                     return Task.FromResult(false);
                 }
 
-                repository.ChangeLayoutSetFolderName(notification.OldId, notification.NewId, cancellationToken);
+                notification.Files.ChangeLayoutSetFolderName(notification.OldId, notification.NewId, cancellationToken);
                 return Task.FromResult(true);
             }
         );
