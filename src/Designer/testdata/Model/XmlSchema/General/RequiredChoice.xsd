@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<xsd:schema attributeFormDefault="unqualified" elementFormDefault="qualified" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+  <xsd:element name="Root">
+    <xsd:complexType>
+      <xsd:sequence>
+        <xsd:element name="before" type="xsd:string" />
+        <xsd:choice>
+          <xsd:element name="choiceString" type="xsd:string" />
+          <xsd:element name="choiceInt" type="xsd:int" />
+          <xsd:element name="choicePerson" type="Person" />
+          <xsd:element name="choiceCompany" type="Person" />
+        </xsd:choice>
+        <xsd:choice minOccurs="0">
+          <xsd:element name="optionalChoiceString" type="xsd:string" />
+          <xsd:element name="optionalChoicePerson" type="Person" />
+        </xsd:choice>
+      </xsd:sequence>
+    </xsd:complexType>
+  </xsd:element>
+  <xsd:complexType name="Person">
+    <xsd:sequence>
+      <xsd:element name="name" type="xsd:string" />
+    </xsd:sequence>
+  </xsd:complexType>
+</xsd:schema>

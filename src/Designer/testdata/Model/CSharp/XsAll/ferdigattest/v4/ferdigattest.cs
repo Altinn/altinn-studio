@@ -436,11 +436,10 @@ namespace Altinn.App.Models
     [JsonPropertyName("vedleggstype")]
     public KodeType vedleggstype { get; set; }
 
-    [RegularExpression(@"^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[1-2][0-9]|3[0-1])$")]
-    [XmlElement("versjonsdato", IsNullable = true)]
+    [XmlElement("versjonsdato")]
     [JsonProperty("versjonsdato")]
     [JsonPropertyName("versjonsdato")]
-    public string versjonsdato { get; set; }
+    public DateOnly? versjonsdato { get; set; }
 
     [XmlElement("filnavn", IsNullable = true)]
     [JsonProperty("filnavn")]
@@ -456,22 +455,20 @@ namespace Altinn.App.Models
     [JsonPropertyName("tilfredsstillerTiltaketKraveneFerdigattest")]
     public bool? tilfredsstillerTiltaketKraveneFerdigattest { get; set; }
 
-    [RegularExpression(@"^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[1-2][0-9]|3[0-1])$")]
-    [XmlElement("utfoertInnen", IsNullable = true)]
+    [XmlElement("utfoertInnen")]
     [JsonProperty("utfoertInnen")]
     [JsonPropertyName("utfoertInnen")]
-    public string utfoertInnen { get; set; }
+    public DateOnly? utfoertInnen { get; set; }
 
     [XmlElement("typeArbeider", IsNullable = true)]
     [JsonProperty("typeArbeider")]
     [JsonPropertyName("typeArbeider")]
     public string typeArbeider { get; set; }
 
-    [RegularExpression(@"^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[1-2][0-9]|3[0-1])$")]
-    [XmlElement("bekreftelseInnen", IsNullable = true)]
+    [XmlElement("bekreftelseInnen")]
     [JsonProperty("bekreftelseInnen")]
     [JsonPropertyName("bekreftelseInnen")]
-    public string bekreftelseInnen { get; set; }
+    public DateOnly? bekreftelseInnen { get; set; }
 
   }
 

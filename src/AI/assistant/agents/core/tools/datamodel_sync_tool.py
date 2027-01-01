@@ -26,6 +26,8 @@ from .utils.repo_files import PathError, mark_changed, mark_unread, resolve_repo
 SCHEMA_FILE_SUFFIX = ".schema.json"
 APPLICATION_METADATA_PATH = "App/config/applicationmetadata.json"
 STUDIO_SETTINGS_PATH = ".altinnstudio/settings.json"
+GENERATOR_VERSION_SETTING = "dataModelGeneratorVersion"
+# Settings from before generator versions have this instead. Designer replaces it with the version that matches it.
 NULLABLE_REFERENCE_TYPES_SETTING = "useNullableReferenceTypes"
 
 
@@ -81,22 +83,24 @@ def _read_generation_request(ctx: LoopContext, schema_path: str) -> DatamodelGen
         model_name=Path(schema_path).name.removesuffix(SCHEMA_FILE_SUFFIX),
         schema=schema,
         application_metadata=application_metadata,
-        use_nullable_reference_types=_uses_nullable_reference_types(settings),
+        data_model_generator_version=_get_generator_version(settings),
         is_v9_or_newer=ctx.app_version_profile.major_version >= V9_PROFILE.major_version,
     )
 
 
-def _uses_nullable_reference_types(settings: Any) -> bool:
-    """Reads the setting as Designer does.
+def _get_generator_version(settings: Any) -> int:
+    """Reads the app's data model generator version as Designer does.
 
-    Designer finds the key in any case. If the app has no Studio settings file, Designer uses no nullable
-    reference types.
+    Designer finds the keys in any case. Settings without a version get 1 if `useNullableReferenceTypes` is true,
+    and otherwise 0, as does an app without a Studio settings file.
     """
     if not isinstance(settings, dict):
-        return False
-    return any(
-        key.lower() == NULLABLE_REFERENCE_TYPES_SETTING.lower() and value is True for key, value in settings.items()
-    )
+        return 0
+    values = {key.lower(): value for key, value in settings.items()}
+    version = values.get(GENERATOR_VERSION_SETTING.lower())
+    if isinstance(version, int) and not isinstance(version, bool):
+        return version
+    return 1 if values.get(NULLABLE_REFERENCE_TYPES_SETTING.lower()) is True else 0
 
 
 def _read_json_file(ctx: LoopContext, rel_path: str, *, missing_ok: bool = False) -> Any:

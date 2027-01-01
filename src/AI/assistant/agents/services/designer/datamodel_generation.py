@@ -30,7 +30,8 @@ class DatamodelGenerationRequest:
     model_name: str
     schema: Any
     application_metadata: dict[str, Any]
-    use_nullable_reference_types: bool
+    # The `dataModelGeneratorVersion` of the app's Studio settings.
+    data_model_generator_version: int
     is_v9_or_newer: bool
 
 
@@ -77,7 +78,9 @@ def _get_request_body(request: DatamodelGenerationRequest) -> dict[str, Any]:
         "modelName": request.model_name,
         "schema": request.schema,
         "applicationMetadata": request.application_metadata,
-        "useNullableReferenceTypes": request.use_nullable_reference_types,
+        "dataModelGeneratorVersion": request.data_model_generator_version,
+        # A Designer from before generator versions reads only this.
+        "useNullableReferenceTypes": request.data_model_generator_version >= 1,
         "isV9OrNewer": request.is_v9_or_newer,
     }
 

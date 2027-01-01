@@ -19,97 +19,116 @@ namespace Altinn.App.Models
     [XmlElement("VurderingsType", Order = 1)]
     [JsonProperty("VurderingsType")]
     [JsonPropertyName("VurderingsType")]
+    [Required(AllowEmptyStrings = true)]
     public string VurderingsType { get; set; }
 
     [XmlElement("brukerID", Order = 2)]
     [JsonProperty("brukerID")]
     [JsonPropertyName("brukerID")]
+    [Required(AllowEmptyStrings = true)]
     public string brukerID { get; set; }
 
     [XmlElement("Læremiddel", Order = 3)]
     [JsonProperty("Læremiddel")]
     [JsonPropertyName("Læremiddel")]
+    [Required(AllowEmptyStrings = true)]
     public string Læremiddel { get; set; }
 
     [XmlElement("LæremiddelLeverandør", Order = 4)]
     [JsonProperty("LæremiddelLeverandør")]
     [JsonPropertyName("LæremiddelLeverandør")]
+    [Required(AllowEmptyStrings = true)]
     public string LæremiddelLeverandør { get; set; }
 
     [XmlElement("Læreplan", Order = 5)]
     [JsonProperty("Læreplan")]
     [JsonPropertyName("Læreplan")]
+    [Required(AllowEmptyStrings = true)]
     public string Læreplan { get; set; }
 
     [XmlElement("LæreplanKode", Order = 6)]
     [JsonProperty("LæreplanKode")]
     [JsonPropertyName("LæreplanKode")]
+    [Required(AllowEmptyStrings = true)]
     public string LæreplanKode { get; set; }
 
     [XmlElement("Skolenivå", Order = 7)]
     [JsonProperty("Skolenivå")]
     [JsonPropertyName("Skolenivå")]
+    [Required(AllowEmptyStrings = true)]
     public string Skolenivå { get; set; }
 
     [XmlElement("Utdanningsprogram", Order = 8)]
     [JsonProperty("Utdanningsprogram")]
     [JsonPropertyName("Utdanningsprogram")]
+    [Required(AllowEmptyStrings = true)]
     public string Utdanningsprogram { get; set; }
 
     [XmlElement("Programområde", Order = 9)]
     [JsonProperty("Programområde")]
     [JsonPropertyName("Programområde")]
+    [Required(AllowEmptyStrings = true)]
     public string Programområde { get; set; }
 
     [XmlElement("VurderingsID", Order = 10)]
     [JsonProperty("VurderingsID")]
     [JsonPropertyName("VurderingsID")]
+    [Required(AllowEmptyStrings = true)]
     public string VurderingsID { get; set; }
 
     [XmlElement("VurderingsFrist", Order = 11)]
     [JsonProperty("VurderingsFrist")]
     [JsonPropertyName("VurderingsFrist")]
+    [Required(AllowEmptyStrings = true)]
     public string VurderingsFrist { get; set; }
 
     [XmlElement("GruppeVurderingsID", Order = 12)]
     [JsonProperty("GruppeVurderingsID")]
     [JsonPropertyName("GruppeVurderingsID")]
+    [Required(AllowEmptyStrings = true)]
     public string GruppeVurderingsID { get; set; }
 
     [XmlElement("Navn", Order = 13)]
     [JsonProperty("Navn")]
     [JsonPropertyName("Navn")]
+    [Required(AllowEmptyStrings = true)]
     public string Navn { get; set; }
 
     [XmlElement("AlleFag", Order = 14)]
     [JsonProperty("AlleFag")]
     [JsonPropertyName("AlleFag")]
-    public AlleFag AlleFag { get; set; }
+    [Required]
+    public AlleFag AlleFag { get; set; } = new();
 
     [XmlElement("Engelsk", Order = 15)]
     [JsonProperty("Engelsk")]
     [JsonPropertyName("Engelsk")]
-    public Engelsk Engelsk { get; set; }
+    [Required]
+    public Engelsk Engelsk { get; set; } = new();
 
     [XmlElement("Matte", Order = 16)]
     [JsonProperty("Matte")]
     [JsonPropertyName("Matte")]
-    public Matte Matte { get; set; }
+    [Required]
+    public Matte Matte { get; set; } = new();
 
     [XmlElement("Norsk", Order = 17)]
     [JsonProperty("Norsk")]
     [JsonPropertyName("Norsk")]
-    public Norsk Norsk { get; set; }
+    [Required]
+    public Norsk Norsk { get; set; } = new();
 
     [XmlElement("OppsummeringsKommentar", Order = 18)]
     [JsonProperty("OppsummeringsKommentar")]
     [JsonPropertyName("OppsummeringsKommentar")]
+    [Required(AllowEmptyStrings = true)]
     public string OppsummeringsKommentar { get; set; }
 
     [XmlElement("AppLogikk", Order = 19)]
     [JsonProperty("AppLogikk")]
     [JsonPropertyName("AppLogikk")]
-    public AppLogikk AppLogikk { get; set; }
+    [Required]
+    public AppLogikk AppLogikk { get; set; } = new();
 
   }
 
@@ -118,17 +137,20 @@ namespace Altinn.App.Models
     [XmlElement("del1", Order = 1)]
     [JsonProperty("del1")]
     [JsonPropertyName("del1")]
-    public Del1_AF del1 { get; set; }
+    [Required]
+    public Del1_AF del1 { get; set; } = new();
 
     [XmlElement("del2", Order = 2)]
     [JsonProperty("del2")]
     [JsonPropertyName("del2")]
-    public Del2_AF del2 { get; set; }
+    [Required]
+    public Del2_AF del2 { get; set; } = new();
 
     [XmlElement("del3", Order = 3)]
     [JsonProperty("del3")]
     [JsonPropertyName("del3")]
-    public Del3_AF del3 { get; set; }
+    [Required]
+    public Del3_AF del3 { get; set; } = new();
 
   }
 
@@ -137,27 +159,32 @@ namespace Altinn.App.Models
     [XmlElement("onskerIkkeSvare", Order = 1)]
     [JsonProperty("onskerIkkeSvare")]
     [JsonPropertyName("onskerIkkeSvare")]
+    [Required(AllowEmptyStrings = true)]
     public string onskerIkkeSvare { get; set; }
 
     [XmlElement("paastand1", Order = 2)]
     [JsonProperty("paastand1")]
     [JsonPropertyName("paastand1")]
-    public Paastand paastand1 { get; set; }
+    [Required]
+    public Paastand paastand1 { get; set; } = new();
 
     [XmlElement("paastand2", Order = 3)]
     [JsonProperty("paastand2")]
     [JsonPropertyName("paastand2")]
-    public Paastand paastand2 { get; set; }
+    [Required]
+    public Paastand paastand2 { get; set; } = new();
 
     [XmlElement("paastand3", Order = 4)]
     [JsonProperty("paastand3")]
     [JsonPropertyName("paastand3")]
-    public Paastand paastand3 { get; set; }
+    [Required]
+    public Paastand paastand3 { get; set; } = new();
 
     [XmlElement("paastand4", Order = 5)]
     [JsonProperty("paastand4")]
     [JsonPropertyName("paastand4")]
-    public Paastand paastand4 { get; set; }
+    [Required]
+    public Paastand paastand4 { get; set; } = new();
 
   }
 
@@ -174,11 +201,13 @@ namespace Altinn.App.Models
     [XmlElement("kommentar", Order = 2)]
     [JsonProperty("kommentar")]
     [JsonPropertyName("kommentar")]
+    [Required(AllowEmptyStrings = true)]
     public string kommentar { get; set; }
 
     [XmlElement("valgtBortForGruppe", Order = 3)]
     [JsonProperty("valgtBortForGruppe")]
     [JsonPropertyName("valgtBortForGruppe")]
+    [Required(AllowEmptyStrings = true)]
     public string valgtBortForGruppe { get; set; }
 
   }
@@ -188,37 +217,44 @@ namespace Altinn.App.Models
     [XmlElement("onskerIkkeSvare", Order = 1)]
     [JsonProperty("onskerIkkeSvare")]
     [JsonPropertyName("onskerIkkeSvare")]
+    [Required(AllowEmptyStrings = true)]
     public string onskerIkkeSvare { get; set; }
 
     [XmlElement("paastand1", Order = 2)]
     [JsonProperty("paastand1")]
     [JsonPropertyName("paastand1")]
-    public Paastand paastand1 { get; set; }
+    [Required]
+    public Paastand paastand1 { get; set; } = new();
 
     [XmlElement("paastand2", Order = 3)]
     [JsonProperty("paastand2")]
     [JsonPropertyName("paastand2")]
-    public Paastand paastand2 { get; set; }
+    [Required]
+    public Paastand paastand2 { get; set; } = new();
 
     [XmlElement("paastand3", Order = 4)]
     [JsonProperty("paastand3")]
     [JsonPropertyName("paastand3")]
-    public Paastand paastand3 { get; set; }
+    [Required]
+    public Paastand paastand3 { get; set; } = new();
 
     [XmlElement("paastand4", Order = 5)]
     [JsonProperty("paastand4")]
     [JsonPropertyName("paastand4")]
-    public Paastand paastand4 { get; set; }
+    [Required]
+    public Paastand paastand4 { get; set; } = new();
 
     [XmlElement("paastand5", Order = 6)]
     [JsonProperty("paastand5")]
     [JsonPropertyName("paastand5")]
-    public Paastand paastand5 { get; set; }
+    [Required]
+    public Paastand paastand5 { get; set; } = new();
 
     [XmlElement("paastand6", Order = 7)]
     [JsonProperty("paastand6")]
     [JsonPropertyName("paastand6")]
-    public Paastand paastand6 { get; set; }
+    [Required]
+    public Paastand paastand6 { get; set; } = new();
 
   }
 
@@ -227,47 +263,56 @@ namespace Altinn.App.Models
     [XmlElement("onskerIkkeSvare", Order = 1)]
     [JsonProperty("onskerIkkeSvare")]
     [JsonPropertyName("onskerIkkeSvare")]
+    [Required(AllowEmptyStrings = true)]
     public string onskerIkkeSvare { get; set; }
 
     [XmlElement("paastand1", Order = 2)]
     [JsonProperty("paastand1")]
     [JsonPropertyName("paastand1")]
-    public Paastand paastand1 { get; set; }
+    [Required]
+    public Paastand paastand1 { get; set; } = new();
 
     [XmlElement("paastand2", Order = 3)]
     [JsonProperty("paastand2")]
     [JsonPropertyName("paastand2")]
-    public Paastand paastand2 { get; set; }
+    [Required]
+    public Paastand paastand2 { get; set; } = new();
 
     [XmlElement("paastand3", Order = 4)]
     [JsonProperty("paastand3")]
     [JsonPropertyName("paastand3")]
-    public Paastand paastand3 { get; set; }
+    [Required]
+    public Paastand paastand3 { get; set; } = new();
 
     [XmlElement("paastand4", Order = 5)]
     [JsonProperty("paastand4")]
     [JsonPropertyName("paastand4")]
-    public Paastand paastand4 { get; set; }
+    [Required]
+    public Paastand paastand4 { get; set; } = new();
 
     [XmlElement("paastand5", Order = 6)]
     [JsonProperty("paastand5")]
     [JsonPropertyName("paastand5")]
-    public Paastand paastand5 { get; set; }
+    [Required]
+    public Paastand paastand5 { get; set; } = new();
 
     [XmlElement("paastand6", Order = 7)]
     [JsonProperty("paastand6")]
     [JsonPropertyName("paastand6")]
-    public Paastand paastand6 { get; set; }
+    [Required]
+    public Paastand paastand6 { get; set; } = new();
 
     [XmlElement("paastand7", Order = 8)]
     [JsonProperty("paastand7")]
     [JsonPropertyName("paastand7")]
-    public Paastand paastand7 { get; set; }
+    [Required]
+    public Paastand paastand7 { get; set; } = new();
 
     [XmlElement("paastand8", Order = 9)]
     [JsonProperty("paastand8")]
     [JsonPropertyName("paastand8")]
-    public Paastand paastand8 { get; set; }
+    [Required]
+    public Paastand paastand8 { get; set; } = new();
 
   }
 
@@ -276,17 +321,20 @@ namespace Altinn.App.Models
     [XmlElement("del1", Order = 1)]
     [JsonProperty("del1")]
     [JsonPropertyName("del1")]
-    public Del1_En del1 { get; set; }
+    [Required]
+    public Del1_En del1 { get; set; } = new();
 
     [XmlElement("del2", Order = 2)]
     [JsonProperty("del2")]
     [JsonPropertyName("del2")]
-    public Del2_En del2 { get; set; }
+    [Required]
+    public Del2_En del2 { get; set; } = new();
 
     [XmlElement("del3", Order = 3)]
     [JsonProperty("del3")]
     [JsonPropertyName("del3")]
-    public Del3_En del3 { get; set; }
+    [Required]
+    public Del3_En del3 { get; set; } = new();
 
   }
 
@@ -295,62 +343,74 @@ namespace Altinn.App.Models
     [XmlElement("paastand1", Order = 1)]
     [JsonProperty("paastand1")]
     [JsonPropertyName("paastand1")]
-    public Paastand paastand1 { get; set; }
+    [Required]
+    public Paastand paastand1 { get; set; } = new();
 
     [XmlElement("paastand2", Order = 2)]
     [JsonProperty("paastand2")]
     [JsonPropertyName("paastand2")]
-    public Paastand paastand2 { get; set; }
+    [Required]
+    public Paastand paastand2 { get; set; } = new();
 
     [XmlElement("paastand3", Order = 3)]
     [JsonProperty("paastand3")]
     [JsonPropertyName("paastand3")]
-    public Paastand paastand3 { get; set; }
+    [Required]
+    public Paastand paastand3 { get; set; } = new();
 
     [XmlElement("paastand4", Order = 4)]
     [JsonProperty("paastand4")]
     [JsonPropertyName("paastand4")]
-    public Paastand paastand4 { get; set; }
+    [Required]
+    public Paastand paastand4 { get; set; } = new();
 
     [XmlElement("paastand5", Order = 5)]
     [JsonProperty("paastand5")]
     [JsonPropertyName("paastand5")]
-    public Paastand paastand5 { get; set; }
+    [Required]
+    public Paastand paastand5 { get; set; } = new();
 
     [XmlElement("paastand6", Order = 6)]
     [JsonProperty("paastand6")]
     [JsonPropertyName("paastand6")]
-    public Paastand paastand6 { get; set; }
+    [Required]
+    public Paastand paastand6 { get; set; } = new();
 
     [XmlElement("paastand7", Order = 7)]
     [JsonProperty("paastand7")]
     [JsonPropertyName("paastand7")]
-    public Paastand paastand7 { get; set; }
+    [Required]
+    public Paastand paastand7 { get; set; } = new();
 
     [XmlElement("paastand8", Order = 8)]
     [JsonProperty("paastand8")]
     [JsonPropertyName("paastand8")]
-    public Paastand paastand8 { get; set; }
+    [Required]
+    public Paastand paastand8 { get; set; } = new();
 
     [XmlElement("paastand9", Order = 9)]
     [JsonProperty("paastand9")]
     [JsonPropertyName("paastand9")]
-    public Paastand paastand9 { get; set; }
+    [Required]
+    public Paastand paastand9 { get; set; } = new();
 
     [XmlElement("paastand10", Order = 10)]
     [JsonProperty("paastand10")]
     [JsonPropertyName("paastand10")]
-    public Paastand paastand10 { get; set; }
+    [Required]
+    public Paastand paastand10 { get; set; } = new();
 
     [XmlElement("paastand11", Order = 11)]
     [JsonProperty("paastand11")]
     [JsonPropertyName("paastand11")]
-    public Paastand paastand11 { get; set; }
+    [Required]
+    public Paastand paastand11 { get; set; } = new();
 
     [XmlElement("paastand12", Order = 12)]
     [JsonProperty("paastand12")]
     [JsonPropertyName("paastand12")]
-    public Paastand paastand12 { get; set; }
+    [Required]
+    public Paastand paastand12 { get; set; } = new();
 
   }
 
@@ -359,72 +419,86 @@ namespace Altinn.App.Models
     [XmlElement("paastand1", Order = 1)]
     [JsonProperty("paastand1")]
     [JsonPropertyName("paastand1")]
-    public Paastand paastand1 { get; set; }
+    [Required]
+    public Paastand paastand1 { get; set; } = new();
 
     [XmlElement("paastand2", Order = 2)]
     [JsonProperty("paastand2")]
     [JsonPropertyName("paastand2")]
-    public Paastand paastand2 { get; set; }
+    [Required]
+    public Paastand paastand2 { get; set; } = new();
 
     [XmlElement("paastand3", Order = 3)]
     [JsonProperty("paastand3")]
     [JsonPropertyName("paastand3")]
-    public Paastand paastand3 { get; set; }
+    [Required]
+    public Paastand paastand3 { get; set; } = new();
 
     [XmlElement("paastand4", Order = 4)]
     [JsonProperty("paastand4")]
     [JsonPropertyName("paastand4")]
-    public Paastand paastand4 { get; set; }
+    [Required]
+    public Paastand paastand4 { get; set; } = new();
 
     [XmlElement("paastand5", Order = 5)]
     [JsonProperty("paastand5")]
     [JsonPropertyName("paastand5")]
-    public Paastand paastand5 { get; set; }
+    [Required]
+    public Paastand paastand5 { get; set; } = new();
 
     [XmlElement("paastand6", Order = 6)]
     [JsonProperty("paastand6")]
     [JsonPropertyName("paastand6")]
-    public Paastand paastand6 { get; set; }
+    [Required]
+    public Paastand paastand6 { get; set; } = new();
 
     [XmlElement("paastand7", Order = 7)]
     [JsonProperty("paastand7")]
     [JsonPropertyName("paastand7")]
-    public Paastand paastand7 { get; set; }
+    [Required]
+    public Paastand paastand7 { get; set; } = new();
 
     [XmlElement("paastand8", Order = 8)]
     [JsonProperty("paastand8")]
     [JsonPropertyName("paastand8")]
-    public Paastand paastand8 { get; set; }
+    [Required]
+    public Paastand paastand8 { get; set; } = new();
 
     [XmlElement("paastand9", Order = 9)]
     [JsonProperty("paastand9")]
     [JsonPropertyName("paastand9")]
-    public Paastand paastand9 { get; set; }
+    [Required]
+    public Paastand paastand9 { get; set; } = new();
 
     [XmlElement("paastand10", Order = 10)]
     [JsonProperty("paastand10")]
     [JsonPropertyName("paastand10")]
-    public Paastand paastand10 { get; set; }
+    [Required]
+    public Paastand paastand10 { get; set; } = new();
 
     [XmlElement("paastand11", Order = 11)]
     [JsonProperty("paastand11")]
     [JsonPropertyName("paastand11")]
-    public Paastand paastand11 { get; set; }
+    [Required]
+    public Paastand paastand11 { get; set; } = new();
 
     [XmlElement("paastand12", Order = 12)]
     [JsonProperty("paastand12")]
     [JsonPropertyName("paastand12")]
-    public Paastand paastand12 { get; set; }
+    [Required]
+    public Paastand paastand12 { get; set; } = new();
 
     [XmlElement("paastand13", Order = 13)]
     [JsonProperty("paastand13")]
     [JsonPropertyName("paastand13")]
-    public Paastand paastand13 { get; set; }
+    [Required]
+    public Paastand paastand13 { get; set; } = new();
 
     [XmlElement("paastand14", Order = 14)]
     [JsonProperty("paastand14")]
     [JsonPropertyName("paastand14")]
-    public Paastand paastand14 { get; set; }
+    [Required]
+    public Paastand paastand14 { get; set; } = new();
 
   }
 
@@ -433,22 +507,26 @@ namespace Altinn.App.Models
     [XmlElement("paastand1", Order = 1)]
     [JsonProperty("paastand1")]
     [JsonPropertyName("paastand1")]
-    public Paastand paastand1 { get; set; }
+    [Required]
+    public Paastand paastand1 { get; set; } = new();
 
     [XmlElement("paastand2", Order = 2)]
     [JsonProperty("paastand2")]
     [JsonPropertyName("paastand2")]
-    public Paastand paastand2 { get; set; }
+    [Required]
+    public Paastand paastand2 { get; set; } = new();
 
     [XmlElement("paastand3", Order = 3)]
     [JsonProperty("paastand3")]
     [JsonPropertyName("paastand3")]
-    public Paastand paastand3 { get; set; }
+    [Required]
+    public Paastand paastand3 { get; set; } = new();
 
     [XmlElement("paastand4", Order = 4)]
     [JsonProperty("paastand4")]
     [JsonPropertyName("paastand4")]
-    public Paastand paastand4 { get; set; }
+    [Required]
+    public Paastand paastand4 { get; set; } = new();
 
   }
 
@@ -457,17 +535,20 @@ namespace Altinn.App.Models
     [XmlElement("del1", Order = 1)]
     [JsonProperty("del1")]
     [JsonPropertyName("del1")]
-    public Del1_Ma del1 { get; set; }
+    [Required]
+    public Del1_Ma del1 { get; set; } = new();
 
     [XmlElement("del2", Order = 2)]
     [JsonProperty("del2")]
     [JsonPropertyName("del2")]
-    public Del2_Ma del2 { get; set; }
+    [Required]
+    public Del2_Ma del2 { get; set; } = new();
 
     [XmlElement("del3", Order = 3)]
     [JsonProperty("del3")]
     [JsonPropertyName("del3")]
-    public Del3_Ma del3 { get; set; }
+    [Required]
+    public Del3_Ma del3 { get; set; } = new();
 
   }
 
@@ -476,37 +557,44 @@ namespace Altinn.App.Models
     [XmlElement("paastand1", Order = 1)]
     [JsonProperty("paastand1")]
     [JsonPropertyName("paastand1")]
-    public Paastand paastand1 { get; set; }
+    [Required]
+    public Paastand paastand1 { get; set; } = new();
 
     [XmlElement("paastand2", Order = 2)]
     [JsonProperty("paastand2")]
     [JsonPropertyName("paastand2")]
-    public Paastand paastand2 { get; set; }
+    [Required]
+    public Paastand paastand2 { get; set; } = new();
 
     [XmlElement("paastand3", Order = 3)]
     [JsonProperty("paastand3")]
     [JsonPropertyName("paastand3")]
-    public Paastand paastand3 { get; set; }
+    [Required]
+    public Paastand paastand3 { get; set; } = new();
 
     [XmlElement("paastand4", Order = 4)]
     [JsonProperty("paastand4")]
     [JsonPropertyName("paastand4")]
-    public Paastand paastand4 { get; set; }
+    [Required]
+    public Paastand paastand4 { get; set; } = new();
 
     [XmlElement("paastand5", Order = 5)]
     [JsonProperty("paastand5")]
     [JsonPropertyName("paastand5")]
-    public Paastand paastand5 { get; set; }
+    [Required]
+    public Paastand paastand5 { get; set; } = new();
 
     [XmlElement("paastand6", Order = 6)]
     [JsonProperty("paastand6")]
     [JsonPropertyName("paastand6")]
-    public Paastand paastand6 { get; set; }
+    [Required]
+    public Paastand paastand6 { get; set; } = new();
 
     [XmlElement("paastand7", Order = 7)]
     [JsonProperty("paastand7")]
     [JsonPropertyName("paastand7")]
-    public Paastand paastand7 { get; set; }
+    [Required]
+    public Paastand paastand7 { get; set; } = new();
 
   }
 
@@ -515,32 +603,38 @@ namespace Altinn.App.Models
     [XmlElement("paastand1", Order = 1)]
     [JsonProperty("paastand1")]
     [JsonPropertyName("paastand1")]
-    public Paastand paastand1 { get; set; }
+    [Required]
+    public Paastand paastand1 { get; set; } = new();
 
     [XmlElement("paastand2", Order = 2)]
     [JsonProperty("paastand2")]
     [JsonPropertyName("paastand2")]
-    public Paastand paastand2 { get; set; }
+    [Required]
+    public Paastand paastand2 { get; set; } = new();
 
     [XmlElement("paastand3", Order = 3)]
     [JsonProperty("paastand3")]
     [JsonPropertyName("paastand3")]
-    public Paastand paastand3 { get; set; }
+    [Required]
+    public Paastand paastand3 { get; set; } = new();
 
     [XmlElement("paastand4", Order = 4)]
     [JsonProperty("paastand4")]
     [JsonPropertyName("paastand4")]
-    public Paastand paastand4 { get; set; }
+    [Required]
+    public Paastand paastand4 { get; set; } = new();
 
     [XmlElement("paastand5", Order = 5)]
     [JsonProperty("paastand5")]
     [JsonPropertyName("paastand5")]
-    public Paastand paastand5 { get; set; }
+    [Required]
+    public Paastand paastand5 { get; set; } = new();
 
     [XmlElement("paastand6", Order = 6)]
     [JsonProperty("paastand6")]
     [JsonPropertyName("paastand6")]
-    public Paastand paastand6 { get; set; }
+    [Required]
+    public Paastand paastand6 { get; set; } = new();
 
   }
 
@@ -549,57 +643,68 @@ namespace Altinn.App.Models
     [XmlElement("paastand1", Order = 1)]
     [JsonProperty("paastand1")]
     [JsonPropertyName("paastand1")]
-    public Paastand paastand1 { get; set; }
+    [Required]
+    public Paastand paastand1 { get; set; } = new();
 
     [XmlElement("paastand2", Order = 2)]
     [JsonProperty("paastand2")]
     [JsonPropertyName("paastand2")]
-    public Paastand paastand2 { get; set; }
+    [Required]
+    public Paastand paastand2 { get; set; } = new();
 
     [XmlElement("paastand3", Order = 3)]
     [JsonProperty("paastand3")]
     [JsonPropertyName("paastand3")]
-    public Paastand paastand3 { get; set; }
+    [Required]
+    public Paastand paastand3 { get; set; } = new();
 
     [XmlElement("paastand4", Order = 4)]
     [JsonProperty("paastand4")]
     [JsonPropertyName("paastand4")]
-    public Paastand paastand4 { get; set; }
+    [Required]
+    public Paastand paastand4 { get; set; } = new();
 
     [XmlElement("paastand5", Order = 5)]
     [JsonProperty("paastand5")]
     [JsonPropertyName("paastand5")]
-    public Paastand paastand5 { get; set; }
+    [Required]
+    public Paastand paastand5 { get; set; } = new();
 
     [XmlElement("paastand6", Order = 6)]
     [JsonProperty("paastand6")]
     [JsonPropertyName("paastand6")]
-    public Paastand paastand6 { get; set; }
+    [Required]
+    public Paastand paastand6 { get; set; } = new();
 
     [XmlElement("paastand7", Order = 7)]
     [JsonProperty("paastand7")]
     [JsonPropertyName("paastand7")]
-    public Paastand paastand7 { get; set; }
+    [Required]
+    public Paastand paastand7 { get; set; } = new();
 
     [XmlElement("paastand8", Order = 8)]
     [JsonProperty("paastand8")]
     [JsonPropertyName("paastand8")]
-    public Paastand paastand8 { get; set; }
+    [Required]
+    public Paastand paastand8 { get; set; } = new();
 
     [XmlElement("paastand9", Order = 9)]
     [JsonProperty("paastand9")]
     [JsonPropertyName("paastand9")]
-    public Paastand paastand9 { get; set; }
+    [Required]
+    public Paastand paastand9 { get; set; } = new();
 
     [XmlElement("paastand10", Order = 10)]
     [JsonProperty("paastand10")]
     [JsonPropertyName("paastand10")]
-    public Paastand paastand10 { get; set; }
+    [Required]
+    public Paastand paastand10 { get; set; } = new();
 
     [XmlElement("paastand11", Order = 11)]
     [JsonProperty("paastand11")]
     [JsonPropertyName("paastand11")]
-    public Paastand paastand11 { get; set; }
+    [Required]
+    public Paastand paastand11 { get; set; } = new();
 
   }
 
@@ -608,17 +713,20 @@ namespace Altinn.App.Models
     [XmlElement("del1", Order = 1)]
     [JsonProperty("del1")]
     [JsonPropertyName("del1")]
-    public Del1_No del1 { get; set; }
+    [Required]
+    public Del1_No del1 { get; set; } = new();
 
     [XmlElement("del2", Order = 2)]
     [JsonProperty("del2")]
     [JsonPropertyName("del2")]
-    public Del2_No del2 { get; set; }
+    [Required]
+    public Del2_No del2 { get; set; } = new();
 
     [XmlElement("del3", Order = 3)]
     [JsonProperty("del3")]
     [JsonPropertyName("del3")]
-    public Del3_No del3 { get; set; }
+    [Required]
+    public Del3_No del3 { get; set; } = new();
 
   }
 
@@ -627,72 +735,86 @@ namespace Altinn.App.Models
     [XmlElement("paastand1", Order = 1)]
     [JsonProperty("paastand1")]
     [JsonPropertyName("paastand1")]
-    public Paastand paastand1 { get; set; }
+    [Required]
+    public Paastand paastand1 { get; set; } = new();
 
     [XmlElement("paastand2", Order = 2)]
     [JsonProperty("paastand2")]
     [JsonPropertyName("paastand2")]
-    public Paastand paastand2 { get; set; }
+    [Required]
+    public Paastand paastand2 { get; set; } = new();
 
     [XmlElement("paastand3", Order = 3)]
     [JsonProperty("paastand3")]
     [JsonPropertyName("paastand3")]
-    public Paastand paastand3 { get; set; }
+    [Required]
+    public Paastand paastand3 { get; set; } = new();
 
     [XmlElement("paastand4", Order = 4)]
     [JsonProperty("paastand4")]
     [JsonPropertyName("paastand4")]
-    public Paastand paastand4 { get; set; }
+    [Required]
+    public Paastand paastand4 { get; set; } = new();
 
     [XmlElement("paastand5", Order = 5)]
     [JsonProperty("paastand5")]
     [JsonPropertyName("paastand5")]
-    public Paastand paastand5 { get; set; }
+    [Required]
+    public Paastand paastand5 { get; set; } = new();
 
     [XmlElement("paastand6", Order = 6)]
     [JsonProperty("paastand6")]
     [JsonPropertyName("paastand6")]
-    public Paastand paastand6 { get; set; }
+    [Required]
+    public Paastand paastand6 { get; set; } = new();
 
     [XmlElement("paastand7", Order = 7)]
     [JsonProperty("paastand7")]
     [JsonPropertyName("paastand7")]
-    public Paastand paastand7 { get; set; }
+    [Required]
+    public Paastand paastand7 { get; set; } = new();
 
     [XmlElement("paastand8", Order = 8)]
     [JsonProperty("paastand8")]
     [JsonPropertyName("paastand8")]
-    public Paastand paastand8 { get; set; }
+    [Required]
+    public Paastand paastand8 { get; set; } = new();
 
     [XmlElement("paastand9", Order = 9)]
     [JsonProperty("paastand9")]
     [JsonPropertyName("paastand9")]
-    public Paastand paastand9 { get; set; }
+    [Required]
+    public Paastand paastand9 { get; set; } = new();
 
     [XmlElement("paastand10", Order = 10)]
     [JsonProperty("paastand10")]
     [JsonPropertyName("paastand10")]
-    public Paastand paastand10 { get; set; }
+    [Required]
+    public Paastand paastand10 { get; set; } = new();
 
     [XmlElement("paastand11", Order = 11)]
     [JsonProperty("paastand11")]
     [JsonPropertyName("paastand11")]
-    public Paastand paastand11 { get; set; }
+    [Required]
+    public Paastand paastand11 { get; set; } = new();
 
     [XmlElement("paastand12", Order = 12)]
     [JsonProperty("paastand12")]
     [JsonPropertyName("paastand12")]
-    public Paastand paastand12 { get; set; }
+    [Required]
+    public Paastand paastand12 { get; set; } = new();
 
     [XmlElement("paastand13", Order = 13)]
     [JsonProperty("paastand13")]
     [JsonPropertyName("paastand13")]
-    public Paastand paastand13 { get; set; }
+    [Required]
+    public Paastand paastand13 { get; set; } = new();
 
     [XmlElement("paastand14", Order = 14)]
     [JsonProperty("paastand14")]
     [JsonPropertyName("paastand14")]
-    public Paastand paastand14 { get; set; }
+    [Required]
+    public Paastand paastand14 { get; set; } = new();
 
   }
 
@@ -701,22 +823,26 @@ namespace Altinn.App.Models
     [XmlElement("paastand1", Order = 1)]
     [JsonProperty("paastand1")]
     [JsonPropertyName("paastand1")]
-    public Paastand paastand1 { get; set; }
+    [Required]
+    public Paastand paastand1 { get; set; } = new();
 
     [XmlElement("paastand2", Order = 2)]
     [JsonProperty("paastand2")]
     [JsonPropertyName("paastand2")]
-    public Paastand paastand2 { get; set; }
+    [Required]
+    public Paastand paastand2 { get; set; } = new();
 
     [XmlElement("paastand3", Order = 3)]
     [JsonProperty("paastand3")]
     [JsonPropertyName("paastand3")]
-    public Paastand paastand3 { get; set; }
+    [Required]
+    public Paastand paastand3 { get; set; } = new();
 
     [XmlElement("paastand4", Order = 4)]
     [JsonProperty("paastand4")]
     [JsonPropertyName("paastand4")]
-    public Paastand paastand4 { get; set; }
+    [Required]
+    public Paastand paastand4 { get; set; } = new();
 
   }
 
@@ -725,27 +851,32 @@ namespace Altinn.App.Models
     [XmlElement("paastand1", Order = 1)]
     [JsonProperty("paastand1")]
     [JsonPropertyName("paastand1")]
-    public Paastand paastand1 { get; set; }
+    [Required]
+    public Paastand paastand1 { get; set; } = new();
 
     [XmlElement("paastand2", Order = 2)]
     [JsonProperty("paastand2")]
     [JsonPropertyName("paastand2")]
-    public Paastand paastand2 { get; set; }
+    [Required]
+    public Paastand paastand2 { get; set; } = new();
 
     [XmlElement("paastand3", Order = 3)]
     [JsonProperty("paastand3")]
     [JsonPropertyName("paastand3")]
-    public Paastand paastand3 { get; set; }
+    [Required]
+    public Paastand paastand3 { get; set; } = new();
 
     [XmlElement("paastand4", Order = 4)]
     [JsonProperty("paastand4")]
     [JsonPropertyName("paastand4")]
-    public Paastand paastand4 { get; set; }
+    [Required]
+    public Paastand paastand4 { get; set; } = new();
 
     [XmlElement("paastand5", Order = 5)]
     [JsonProperty("paastand5")]
     [JsonPropertyName("paastand5")]
-    public Paastand paastand5 { get; set; }
+    [Required]
+    public Paastand paastand5 { get; set; } = new();
 
   }
 
@@ -754,11 +885,13 @@ namespace Altinn.App.Models
     [XmlElement("godtarVilkaar", Order = 1)]
     [JsonProperty("godtarVilkaar")]
     [JsonPropertyName("godtarVilkaar")]
+    [Required(AllowEmptyStrings = true)]
     public string godtarVilkaar { get; set; }
 
     [XmlElement("valgtBortPaastandFlagg", Order = 2)]
     [JsonProperty("valgtBortPaastandFlagg")]
     [JsonPropertyName("valgtBortPaastandFlagg")]
+    [Required(AllowEmptyStrings = true)]
     public string valgtBortPaastandFlagg { get; set; }
 
   }

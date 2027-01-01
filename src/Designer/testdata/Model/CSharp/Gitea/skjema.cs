@@ -19,17 +19,20 @@ namespace Altinn.App.Models
     [XmlElement("Avsender", Order = 1)]
     [JsonProperty("Avsender")]
     [JsonPropertyName("Avsender")]
-    public AvsenderAvSøknad Avsender { get; set; }
+    [Required]
+    public AvsenderAvSøknad Avsender { get; set; } = new();
 
     [XmlElement("Virksomhet", Order = 2)]
     [JsonProperty("Virksomhet")]
     [JsonPropertyName("Virksomhet")]
-    public Virksomhet Virksomhet { get; set; }
+    [Required]
+    public Virksomhet Virksomhet { get; set; } = new();
 
     [XmlElement("Innhold", Order = 3)]
     [JsonProperty("Innhold")]
     [JsonPropertyName("Innhold")]
-    public InnholdSkjema Innhold { get; set; }
+    [Required]
+    public InnholdSkjema Innhold { get; set; } = new();
 
   }
 
@@ -40,6 +43,7 @@ namespace Altinn.App.Models
     [XmlElement("Organisasjonsnummer", Order = 1)]
     [JsonProperty("Organisasjonsnummer")]
     [JsonPropertyName("Organisasjonsnummer")]
+    [Required(AllowEmptyStrings = true)]
     public string Organisasjonsnummer { get; set; }
 
     [MinLength(0)]
@@ -47,6 +51,7 @@ namespace Altinn.App.Models
     [XmlElement("Navn", Order = 2)]
     [JsonProperty("Navn")]
     [JsonPropertyName("Navn")]
+    [Required(AllowEmptyStrings = true)]
     public string Navn { get; set; }
 
     [XmlElement("Oppdragsfullmakt", Order = 3)]
@@ -58,13 +63,15 @@ namespace Altinn.App.Models
     [XmlElement("Adresse", Order = 4)]
     [JsonProperty("Adresse")]
     [JsonPropertyName("Adresse")]
-    public Adresse Adresse { get; set; }
+    [Required]
+    public Adresse Adresse { get; set; } = new();
 
     [MinLength(0)]
     [MaxLength(255)]
     [XmlElement("InnloggetBruker", Order = 5)]
     [JsonProperty("InnloggetBruker")]
     [JsonPropertyName("InnloggetBruker")]
+    [Required(AllowEmptyStrings = true)]
     public string InnloggetBruker { get; set; }
 
   }
@@ -76,6 +83,7 @@ namespace Altinn.App.Models
     [XmlElement("Gateadresse", Order = 1)]
     [JsonProperty("Gateadresse")]
     [JsonPropertyName("Gateadresse")]
+    [Required(AllowEmptyStrings = true)]
     public string Gateadresse { get; set; }
 
     [MinLength(0)]
@@ -83,6 +91,7 @@ namespace Altinn.App.Models
     [XmlElement("Postnr", Order = 2)]
     [JsonProperty("Postnr")]
     [JsonPropertyName("Postnr")]
+    [Required(AllowEmptyStrings = true)]
     public string Postnr { get; set; }
 
     [MinLength(0)]
@@ -90,6 +99,7 @@ namespace Altinn.App.Models
     [XmlElement("Poststed", Order = 3)]
     [JsonProperty("Poststed")]
     [JsonPropertyName("Poststed")]
+    [Required(AllowEmptyStrings = true)]
     public string Poststed { get; set; }
 
     [MinLength(0)]
@@ -336,11 +346,10 @@ namespace Altinn.App.Models
     [JsonPropertyName("SamfunnskritiskBransje")]
     public string SamfunnskritiskBransje { get; set; }
 
-    [RegularExpression(@"^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[1-2][0-9]|3[0-1])$")]
-    [XmlElement("BenyttesFraDato", Order = 15, IsNullable = true)]
+    [XmlElement("BenyttesFraDato", Order = 15)]
     [JsonProperty("BenyttesFraDato")]
     [JsonPropertyName("BenyttesFraDato")]
-    public string BenyttesFraDato { get; set; }
+    public DateOnly? BenyttesFraDato { get; set; }
 
     [XmlElement("BekreftetRiktig", Order = 16)]
     [JsonProperty("BekreftetRiktig")]

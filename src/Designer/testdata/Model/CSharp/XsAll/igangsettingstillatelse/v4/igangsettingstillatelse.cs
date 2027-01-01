@@ -346,11 +346,10 @@ namespace Altinn.App.Models
     [JsonPropertyName("delAvTiltaket")]
     public string delAvTiltaket { get; set; }
 
-    [RegularExpression(@"^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[1-2][0-9]|3[0-1])$")]
-    [XmlElement("tillatelsedato", IsNullable = true)]
+    [XmlElement("tillatelsedato")]
     [JsonProperty("tillatelsedato")]
     [JsonPropertyName("tillatelsedato")]
-    public string tillatelsedato { get; set; }
+    public DateOnly? tillatelsedato { get; set; }
 
     [XmlElement("kommentar", IsNullable = true)]
     [JsonProperty("kommentar")]
@@ -483,11 +482,10 @@ namespace Altinn.App.Models
     [JsonPropertyName("vedleggstype")]
     public KodeType vedleggstype { get; set; }
 
-    [RegularExpression(@"^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[1-2][0-9]|3[0-1])$")]
-    [XmlElement("versjonsdato", IsNullable = true)]
+    [XmlElement("versjonsdato")]
     [JsonProperty("versjonsdato")]
     [JsonPropertyName("versjonsdato")]
-    public string versjonsdato { get; set; }
+    public DateOnly? versjonsdato { get; set; }
 
     [XmlElement("filnavn", IsNullable = true)]
     [JsonProperty("filnavn")]

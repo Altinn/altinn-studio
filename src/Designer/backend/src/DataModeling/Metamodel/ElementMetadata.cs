@@ -164,6 +164,16 @@ public class ElementMetadata
     public string DisplayString { get; set; }
 
     /// <summary>
+    /// Whether the element is required inside the branch of a choice (a oneOf or anyOf) it belongs to. MinOccurs
+    /// ignores that, since the data has only one of the alternatives. Models generated with a version
+    /// before <see cref="Converter.Csharp.DataModelGeneratorOptions.EnforceRequiredReferenceTypes"/> still count it as
+    /// required, as they did before.
+    /// </summary>
+    [Newtonsoft.Json.JsonIgnore]
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool RequiredInChoiceAlternative { get; set; }
+
+    /// <summary>
     /// Used for xsd context. Indicates if nillable is set in xsd schema.
     /// </summary>
     [JsonProperty(PropertyName = "nillable")]

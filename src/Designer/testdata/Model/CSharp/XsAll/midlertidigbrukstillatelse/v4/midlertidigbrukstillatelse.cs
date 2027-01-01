@@ -73,11 +73,10 @@ namespace Altinn.App.Models
     [JsonPropertyName("ansvarligSoeker")]
     public PartType ansvarligSoeker { get; set; }
 
-    [RegularExpression(@"^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[1-2][0-9]|3[0-1])$")]
-    [XmlElement("datoFerdigattest", IsNullable = true)]
+    [XmlElement("datoFerdigattest")]
     [JsonProperty("datoFerdigattest")]
     [JsonPropertyName("datoFerdigattest")]
-    public string datoFerdigattest { get; set; }
+    public DateOnly? datoFerdigattest { get; set; }
 
     [XmlElement("gjenstaaendeArbeider", IsNullable = true)]
     [JsonProperty("gjenstaaendeArbeider")]
@@ -362,11 +361,10 @@ namespace Altinn.App.Models
     [JsonPropertyName("delAvTiltaket")]
     public string delAvTiltaket { get; set; }
 
-    [RegularExpression(@"^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[1-2][0-9]|3[0-1])$")]
-    [XmlElement("tillatelsedato", IsNullable = true)]
+    [XmlElement("tillatelsedato")]
     [JsonProperty("tillatelsedato")]
     [JsonPropertyName("tillatelsedato")]
-    public string tillatelsedato { get; set; }
+    public DateOnly? tillatelsedato { get; set; }
 
     [XmlElement("kommentar", IsNullable = true)]
     [JsonProperty("kommentar")]
@@ -499,11 +497,10 @@ namespace Altinn.App.Models
     [JsonPropertyName("vedleggstype")]
     public KodeType vedleggstype { get; set; }
 
-    [RegularExpression(@"^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[1-2][0-9]|3[0-1])$")]
-    [XmlElement("versjonsdato", IsNullable = true)]
+    [XmlElement("versjonsdato")]
     [JsonProperty("versjonsdato")]
     [JsonPropertyName("versjonsdato")]
-    public string versjonsdato { get; set; }
+    public DateOnly? versjonsdato { get; set; }
 
     [XmlElement("filnavn", IsNullable = true)]
     [JsonProperty("filnavn")]
@@ -645,17 +642,15 @@ namespace Altinn.App.Models
     [JsonPropertyName("typeArbeider")]
     public string typeArbeider { get; set; }
 
-    [RegularExpression(@"^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[1-2][0-9]|3[0-1])$")]
-    [XmlElement("utfoertInnen", IsNullable = true)]
+    [XmlElement("utfoertInnen")]
     [JsonProperty("utfoertInnen")]
     [JsonPropertyName("utfoertInnen")]
-    public string utfoertInnen { get; set; }
+    public DateOnly? utfoertInnen { get; set; }
 
-    [RegularExpression(@"^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[1-2][0-9]|3[0-1])$")]
-    [XmlElement("bekreftelseInnen", IsNullable = true)]
+    [XmlElement("bekreftelseInnen")]
     [JsonProperty("bekreftelseInnen")]
     [JsonPropertyName("bekreftelseInnen")]
-    public string bekreftelseInnen { get; set; }
+    public DateOnly? bekreftelseInnen { get; set; }
 
   }
 }
