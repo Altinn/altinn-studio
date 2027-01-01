@@ -6,13 +6,15 @@ use typst::{
     text::{LinebreakElem, TextElem},
 };
 
+use crate::context::Context;
+
 /// Text without formatting, whatever it looks like.
-pub fn text(text: &str) -> Content {
-    TextElem::packed(text)
+pub fn text(text: &str, at: Context) -> Content {
+    TextElem::packed(at.printable(text))
 }
 
 /// Plain text that can have several lines, as answers can.
-pub fn lines(content: &str) -> Content {
+pub fn lines(content: &str, at: Context) -> Content {
     /// The time that Typst needs for a paragraph grows with the square of its lines.
     const MOST_IN_PARAGRAPH: usize = 100;
 
@@ -25,7 +27,7 @@ pub fn lines(content: &str) -> Content {
                 lines.push(ParbreakElem::shared().clone());
             }
         }
-        lines.push(text(line));
+        lines.push(text(line, at));
     }
 
     Content::sequence(lines)

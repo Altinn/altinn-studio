@@ -136,7 +136,7 @@ fn a_document_that_cannot_be_printed_is_refused_and_the_next_one_is_printed() {
 #[test]
 fn a_pdf_is_the_same_whatever_was_printed_before_it() {
     let names = document_with_fields(20);
-    let other = document_with_names("Ærfugl $", 1);
+    let other = document_with_names("Ærfugl 中 $", 1);
     let mut printer = Printer::start("same", 1536, 30, 192);
 
     let first = printer.pdf(&names);

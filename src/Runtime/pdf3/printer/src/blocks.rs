@@ -4,15 +4,16 @@ use typst::foundations::Content;
 
 use crate::{
     answers::field,
+    context::Context,
     document::{Block, BlockKind},
 };
 
-pub fn blocks(blocks: &[Block]) -> Content {
-    Content::sequence(blocks.iter().map(block_content).collect::<Vec<_>>())
+pub fn blocks(blocks: &[Block], at: Context) -> Content {
+    Content::sequence(blocks.iter().map(|block| block_content(block, at)).collect::<Vec<_>>())
 }
 
-fn block_content(block: &Block) -> Content {
+fn block_content(block: &Block, at: Context) -> Content {
     match &block.kind {
-        BlockKind::Field(content) => field(content),
+        BlockKind::Field(content) => field(content, at),
     }
 }

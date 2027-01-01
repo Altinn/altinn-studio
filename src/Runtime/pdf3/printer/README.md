@@ -9,7 +9,8 @@ the next one. [pdf3](../README.md) starts it and has all that a service needs.
 - The content is made of Typst's elements in Rust. To run a template in Typst's own language takes a third of the time that
   a PDF takes.
 
-Every PDF is PDF/A-2a and PDF/UA-1.
+Every PDF is PDF/A-2a and PDF/UA-1. What users and apps write should not stop a PDF: a character that no font has is
+replaced.
 
 ## Protocol
 
@@ -46,6 +47,6 @@ cargo test
 
 The script fetches 27 MB of fonts, all with the SIL Open Font License: Inter, which the app's own pages have, and Noto for
 signs, emoji and the scripts that Inter lacks. [`fonts.sha256`](fonts.sha256) lists them in the order that they are tried
-in, and the program does not start without all of them.
+in, and the program does not start without all of them. A character that none of them has is printed as �.
 
 `make check` formats, lints and tests the program.

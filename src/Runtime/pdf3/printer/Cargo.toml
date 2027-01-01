@@ -17,6 +17,8 @@ time = "0.3.55"
 typst = "0.15.1"
 typst-layout = "0.15.1"
 typst-pdf = "0.15.1"
+unicode-normalization = "0.1.26"
+unicode-segmentation = "1.14.0"
 
 [profile.release]
 lto = "thin"

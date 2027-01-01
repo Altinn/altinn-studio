@@ -2,6 +2,8 @@
 
 mod answers;
 mod blocks;
+mod characters;
+mod context;
 mod document;
 mod elements;
 mod fonts;

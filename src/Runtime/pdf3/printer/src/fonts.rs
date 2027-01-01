@@ -12,10 +12,13 @@ use typst::{
     utils::LazyHash,
 };
 
+use crate::characters::Characters;
+
 pub struct Fonts {
     fonts: Vec<Font>,
     book: LazyHash<FontBook>,
     library: LazyHash<Library>,
+    pub characters: Characters,
 }
 
 /// The names of the files with fonts come after their checksums, in the order that the fonts are tried in.
@@ -42,6 +45,7 @@ impl Fonts {
         Self {
             book: LazyHash::new(FontBook::from_fonts(&fonts)),
             library: LazyHash::new(Library::default()),
+            characters: Characters::of(&fonts),
             fonts,
         }
     }

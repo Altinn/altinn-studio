@@ -7,14 +7,28 @@ use typst::{
     text::{FontFeatures, Tag, TextElem, TextSize},
 };
 
-use crate::{Unprintable, blocks::blocks, document::Document, elements::spacing, fonts::Fonts, look::*};
+use crate::{
+    Unprintable,
+    blocks::blocks,
+    context::{Context, Shared},
+    document::Document,
+    elements::spacing,
+    fonts::Fonts,
+    look::*,
+};
 
 /// The whole document, with the page and the text set up.
 pub fn document(document: &Document, fonts: &Fonts) -> Result<Content, Unprintable> {
-    let content = blocks(&document.blocks);
+    let shared = Shared { fonts };
+    let at = Context::new(&shared);
+
+    let content = blocks(&document.blocks, at);
 
     let mut styles = page_styles();
-    styles.set(DocumentElem::title, Some(TextElem::packed(document.name.as_str())));
+    styles.set(
+        DocumentElem::title,
+        Some(TextElem::packed(at.printable(&document.name))),
+    );
     styles.set(TextElem::font, fonts.families());
     styles.set(TextElem::lang, document.language.parse()?);
     styles.set(TextElem::region, Some("NO".parse()?));

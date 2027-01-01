@@ -1542,6 +1542,8 @@ dependencies = [
  "typst-assets",
  "typst-layout",
  "typst-pdf",
+ "unicode-normalization",
+ "unicode-segmentation",
 ]
 
 [[package]]
