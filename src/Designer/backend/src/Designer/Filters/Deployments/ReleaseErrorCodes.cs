@@ -9,4 +9,5 @@ public static class ReleaseErrorCodes
     public const string AppSpecInvalid = nameof(AppSpecInvalid);
     public const string DockerfileMissing = nameof(DockerfileMissing);
     public const string AppStatusInvalid = nameof(AppStatusInvalid);
+    public const string AppStatusMissing = nameof(AppStatusMissing);
 }

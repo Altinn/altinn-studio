@@ -17,12 +17,11 @@ public interface IReleaseService
     /// Creates a document in document db
     /// </summary>
     /// <param name="release">Release containing data from client</param>
-    /// <param name="appStatus">
-    /// App status to commit to applicationmetadata.json before building. The release is then built from that commit.
-    /// When null, the status already in the repository is kept.
-    /// </param>
     /// <returns>The created document in db</returns>
-    Task<ReleaseEntity> CreateAsync(ReleaseEntity release, AppStatus? appStatus = null);
+    /// <exception cref="Models.ReleaseRefusedException">
+    /// The commit has no app status in applicationmetadata.json, or one a release cannot carry.
+    /// </exception>
+    Task<ReleaseEntity> CreateAsync(ReleaseEntity release);
 
     /// <summary>
     /// Gets releases based on a query
