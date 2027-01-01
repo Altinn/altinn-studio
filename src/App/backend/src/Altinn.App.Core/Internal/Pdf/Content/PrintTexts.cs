@@ -41,6 +41,11 @@ internal sealed class PrintTexts(
         return null;
     }
 
+    /// <summary>Whether the component binds an empty text to the name, and not just none.</summary>
+    public async Task<bool> IsEmpty(ComponentContext context, string name) =>
+        context.Component?.TextResourceBindings.TryGetValue(name, out Expression expression) is true
+        && (await expressions.Evaluate(expression, context)).ToStringForText() is "";
+
     /// <summary>
     /// The text with the key. A key without a text is a text itself, as in the app, and a text can be the key of
     /// another one.

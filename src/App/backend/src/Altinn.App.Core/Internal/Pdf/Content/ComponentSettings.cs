@@ -48,6 +48,8 @@ internal sealed record CommonSettings
     public PageBreakSettings? PageBreak { get; init; }
 
     public bool RenderAsSummary { get; init; }
+
+    public Expression? ForceShowInSummary { get; init; }
 }
 
 internal sealed record GridWidths
@@ -157,4 +159,54 @@ internal sealed record InstanceInformationElements
     public bool Receiver { get; init; } = true;
 
     public bool ReferenceNumber { get; init; } = true;
+}
+
+internal sealed record LegacySummarySettings
+{
+    public required string ComponentRef { get; init; }
+
+    public bool LargeGroup { get; init; }
+
+    public IReadOnlyList<string> ExcludedChildren { get; init; } = [];
+
+    public LegacySummaryDisplay? Display { get; init; }
+}
+
+internal sealed record LegacySummaryDisplay(bool HideBottomBorder);
+
+internal sealed record SummarySettings
+{
+    public SummaryTarget? Target { get; init; }
+
+    public bool ShowPageInAccordion { get; init; }
+
+    public bool? IsCompact { get; init; }
+
+    public bool HideEmptyFields { get; init; }
+
+    public IReadOnlyList<SummaryOverride> Overrides { get; init; } = [];
+}
+
+internal sealed record SummaryTarget(string? Type, string? Id, string? TaskId);
+
+/// <summary>How a summary shows one component, every component of a type, or a page.</summary>
+internal sealed record SummaryOverride
+{
+    public string? ComponentId { get; init; }
+
+    public string? ComponentType { get; init; }
+
+    public string? PageId { get; init; }
+
+    public bool? Hidden { get; init; }
+
+    public string? EmptyFieldText { get; init; }
+
+    /// <summary>For a RepeatingGroup: "table", or the rows below each other.</summary>
+    public string? Display { get; init; }
+
+    /// <summary>For Checkboxes and MultipleSelect: "list" or "string".</summary>
+    public string? DisplayType { get; init; }
+
+    public bool? HideEmptyRows { get; init; }
 }

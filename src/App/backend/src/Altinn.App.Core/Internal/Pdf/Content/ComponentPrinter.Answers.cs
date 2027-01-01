@@ -14,7 +14,11 @@ internal sealed partial class ComponentPrinter
         AnswerData data = await answers.Read(request);
         Block? block = data switch
         {
-            AnswerInParts parts => await ShowParts(request, parts),
+            // The older Summary has an address in one text
+            AnswerInParts parts when request is not { Options.IsLegacy: true, Type.Name: "Address" } => await ShowParts(
+                request,
+                parts
+            ),
             _ => await ShowField(request, ShowAnswer(data)),
         };
         return new Printed(block, await GetContent(request, data.IsEmpty));
@@ -37,7 +41,7 @@ internal sealed partial class ComponentPrinter
 
     /// <summary>
     /// In the form, a value that the layout gives is beside its label. In a summary, it is only on the same line when the
-    /// layout says so.
+    /// layout says so for the component, and nothing about the summary.
     /// </summary>
     private static LabelPlacement? GetLabelPlacement(PrintRequest request)
     {
@@ -47,7 +51,7 @@ internal sealed partial class ComponentPrinter
             return direction is null or "horizontal" ? LabelPlacement.Beside : null;
         }
 
-        return direction == "horizontal" ? LabelPlacement.SameLine : null;
+        return direction == "horizontal" && request.Options.IsCompact is null ? LabelPlacement.SameLine : null;
     }
 
     private async Task<Answer> ShowNoAnswer(PrintRequest request)
@@ -58,7 +62,10 @@ internal sealed partial class ComponentPrinter
             return new Value("");
         }
 
-        return new NoAnswer(await sources.Texts.Get(PdfTexts.NoAnswer));
+        return new NoAnswer(
+            await sources.Texts.Translate(request.Overrides.EmptyFieldText, request.Context)
+                ?? await sources.Texts.Get(PdfTexts.NoAnswer)
+        );
     }
 
     /// <summary>The answer without its label, or null when there is none.</summary>

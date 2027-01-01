@@ -11,6 +11,10 @@ public class PdfLayoutTests
         {"id":"navn","type":"Input","textResourceBindings":{"title":"Navn"},"dataModelBindings":{"simpleBinding":"navn"}}
         """;
 
+    private const string EmptyInput = """
+        {"id":"tom","type":"Input","textResourceBindings":{"title":"Tom"},"dataModelBindings":{"simpleBinding":"tom"}}
+        """;
+
     private static Skjema Data => new() { Navn = "Kari" };
 
     [Fact]
@@ -101,6 +105,27 @@ public class PdfLayoutTests
     }
 
     [Fact]
+    public async Task SummariesOfSingleFields_AreAsWideAsTheFields()
+    {
+        string pdf = await new PrintTestApp()
+            .WithPage("Side1", NameInput.Replace("\"type\"", "\"grid\":{\"xs\":6},\"type\""))
+            .WithPdfLayout(
+                """
+                {"id":"s1","type":"Summary2","target":{"type":"component","id":"navn"}},
+                {"id":"s2","type":"Summary2","target":{"type":"component","id":"navn"},"grid":{"xs":3}},
+                {"id":"s3","type":"Summary","componentRef":"navn"},
+                {"id":"s4","type":"Summary2","isCompact":true,"target":{"type":"component","id":"navn"}}
+                """
+            )
+            .Print(Data);
+
+        AssertPrinted(
+            "Navn: Kari (6/12)\nNavn: Kari (3/12)\n[] OldSummary\n  Navn: Kari\n[] CompactSummary (6/12)\n  Navn = Kari",
+            pdf
+        );
+    }
+
+    [Fact]
     public async Task InstanceInformation_HasItsTexts()
     {
         string pdf = await new PrintTestApp()
@@ -111,6 +136,27 @@ public class PdfLayoutTests
             .Print(Data);
 
         AssertPrinted("[Om innsendingen] AboutTheInstance\n  Facts", pdf);
+    }
+
+    [Theory]
+    [InlineData("Paragraph", "6", " (6/12)\nNavn: Kari (6/12)")]
+    [InlineData("Paragraph", "12", "Navn: Kari (6/12)")]
+    [InlineData("Paragraph", "null", "Navn: Kari (6/12)")]
+    [InlineData("IFrame", "6", "Navn: Kari (6/12)")]
+    public async Task ParagraphWithoutAText_TakesRoomBesideOtherComponents(string type, string width, string expected)
+    {
+        string components = $$"""
+            {"id":"p","type":"{{type}}","textResourceBindings":{"title":" "},"grid":{"xs":{{width}} } },
+            {{NameInput.Replace("\"type\"", "\"grid\":{\"xs\":6},\"type\"")}}
+            """;
+        string form = await new PrintTestApp().WithPage("Side1", EmptyInput).WithPdfLayout(components).Print(Data);
+        string summary = await new PrintTestApp()
+            .WithPage("Side1", components)
+            .WithPdfLayout("""{"id":"s","type":"Summary2","target":{"type":"page","id":"Side1"}}""")
+            .Print(Data);
+
+        AssertPrinted(expected, form);
+        AssertPrinted(expected, summary);
     }
 
     [Fact]
@@ -124,6 +170,184 @@ public class PdfLayoutTests
 
         Assert.Empty(document.Blocks);
         Assert.Equal("egen", Assert.Single(app.CustomComponents));
+    }
+
+    [Fact]
+    public async Task SummaryOfAPage_PrintsItsAnswers()
+    {
+        string pdf = await new PrintTestApp()
+            .WithPage("Side1", NameInput)
+            .WithPage("Side2", EmptyInput)
+            .WithPdfLayout("""{"id":"s","type":"Summary2","target":{"type":"page","id":"Side1"}}""")
+            .Print(Data);
+
+        AssertPrinted("Navn: Kari", pdf);
+    }
+
+    [Theory]
+    [InlineData("""{"type":"layoutSet"}""")]
+    [InlineData("null")]
+    public async Task SummaryOfTheTask_PrintsEveryPage(string target)
+    {
+        string pdf = await new PrintTestApp()
+            .WithPage("Side1", NameInput)
+            .WithPage("Side2", EmptyInput)
+            .WithPdfLayout($$"""{"id":"s","type":"Summary2","target":{{target}} }""")
+            .Print(Data);
+
+        AssertPrinted(
+            """
+            Navn: Kari
+            Tom: (Du har ikke lagt inn informasjon her)
+            """,
+            pdf
+        );
+    }
+
+    [Fact]
+    public async Task SummaryOfTheTask_WithPagesInAccordions_NamesThePages()
+    {
+        string pdf = await new PrintTestApp()
+            .WithPage("Side1", NameInput)
+            .WithPdfLayout("""{"id":"s","type":"Summary2","target":{"type":"layoutSet"},"showPageInAccordion":true}""")
+            .Print(Data);
+
+        AssertPrinted(
+            """
+            [Side1] Page
+              Navn: Kari
+            """,
+            pdf
+        );
+    }
+
+    [Fact]
+    public async Task SummaryOfAnotherTask_PrintsThatTasksLayout()
+    {
+        string pdf = await new PrintTestApp()
+            .WithPage("Side1", EmptyInput)
+            .WithPage("Side1", NameInput, folder: "Task_0")
+            .WithPdfLayout("""{"id":"s","type":"Summary2","target":{"type":"page","id":"Side1","taskId":"Task_0"}}""")
+            .Print(Data);
+
+        AssertPrinted("Navn: Kari", pdf);
+    }
+
+    [Fact]
+    public async Task SummaryTitleReplacesTheTitle_ButOnlyInSummaries()
+    {
+        const string input = """
+            "type":"Input","textResourceBindings":{"title":"Hva heter du?","summaryTitle":"Navn"},"dataModelBindings":{"simpleBinding":"navn"}
+            """;
+        string pdf = await new PrintTestApp()
+            .WithPage("Side1", $$"""{"id":"navn",{{input}} }""")
+            .WithPdfLayout(
+                $$"""
+                {"id":"direkte",{{input}} },
+                {"id":"s","type":"Summary2","target":{"type":"component","id":"navn"} }
+                """
+            )
+            .Print(Data);
+
+        AssertPrinted(
+            """
+            Hva heter du?: Kari
+            Navn: Kari
+            """,
+            pdf
+        );
+    }
+
+    [Fact]
+    public async Task OverrideForAComponent_WinsOverTheOneForItsType()
+    {
+        string pdf = await new PrintTestApp()
+            .WithPage("Side1", $"{NameInput},{EmptyInput}")
+            .WithPdfLayout(
+                """
+                {"id":"s","type":"Summary2","target":{"type":"page","id":"Side1"},"overrides":[
+                    {"componentType":"Input","hidden":true,"emptyFieldText":"Ikke svart"},
+                    {"componentId":"tom","hidden":false}]}
+                """
+            )
+            .Print(Data);
+
+        AssertPrinted("Tom: (Ikke svart)", pdf);
+    }
+
+    [Fact]
+    public async Task OverrideForAPage_HidesIt()
+    {
+        string pdf = await new PrintTestApp()
+            .WithPage("Side1", NameInput)
+            .WithPage("Side2", EmptyInput)
+            .WithPdfLayout(
+                """{"id":"s","type":"Summary2","target":{"type":"layoutSet"},"overrides":[{"pageId":"Side2","hidden":true}]}"""
+            )
+            .Print(Data);
+
+        AssertPrinted("Navn: Kari", pdf);
+    }
+
+    [Fact]
+    public async Task HiddenAndExcludedComponents_AreNotInSummariesEither()
+    {
+        string pdf = await new PrintTestApp()
+            .WithPage(
+                "Side1",
+                $$"""
+                {{NameInput}},{{EmptyInput}},
+                {"id":"skjult","type":"Paragraph","textResourceBindings":{"title":"Skjult"},"hidden":["equals",["dataModel","navn"],"Kari"]}
+                """
+            )
+            .WithSettings(settings => settings.Components!.ExcludeFromPdf = ["tom"])
+            .WithPdfLayout("""{"id":"s","type":"Summary2","target":{"type":"page","id":"Side1"}}""")
+            .Print(Data);
+
+        AssertPrinted("Navn: Kari", pdf);
+    }
+
+    [Fact]
+    public async Task HideEmptyFields_KeepsRequiredAndForcedFields_AndHidesPagesWithoutAnswers()
+    {
+        const string heading = """{"id":"tittel","type":"Heading","textResourceBindings":{"title":"Tom side"}}""";
+        string pdf = await new PrintTestApp()
+            .WithPage(
+                "Side1",
+                $$"""
+                {{NameInput}},{{EmptyInput}},
+                {"id":"krav","type":"Input","textResourceBindings":{"title":"Påkrevd"},"dataModelBindings":{"simpleBinding":"tom"},"required":true},
+                {"id":"tvang","type":"Input","textResourceBindings":{"title":"Alltid"},"dataModelBindings":{"simpleBinding":"tom"},"forceShowInSummary":true}
+                """
+            )
+            .WithPage("Side2", $"{heading},{EmptyInput.Replace("\"tom\",\"type\"", "\"tom2\",\"type\"")}")
+            .WithPage(
+                "Side3",
+                """{"id":"krav2","type":"Input","textResourceBindings":{"title":"Alene"},"dataModelBindings":{"simpleBinding":"tom"},"required":true}"""
+            )
+            .WithPdfLayout("""{"id":"s","type":"Summary2","target":{"type":"layoutSet"},"hideEmptyFields":true}""")
+            .Print(Data);
+
+        AssertPrinted(
+            """
+            Navn: Kari
+            Påkrevd: (Du har ikke lagt inn informasjon her)
+            Alltid: (Du har ikke lagt inn informasjon her)
+            Alene: (Du har ikke lagt inn informasjon her)
+            """,
+            pdf
+        );
+    }
+
+    [Fact]
+    public async Task SummaryOfAComponent_KeepsTheComponentsPageBreak()
+    {
+        string pdf = await new PrintTestApp()
+            .WithPage("Side1", NameInput.Replace("\"type\"", "\"pageBreak\":{\"breakBefore\":\"always\"},\"type\""))
+            .WithPdfLayout("""{"id":"s","type":"Summary2","target":{"type":"component","id":"navn"}}""")
+            .Print(Data);
+
+        AssertPrinted("Navn: Kari <- new page", pdf);
     }
 
     [Theory]

@@ -46,7 +46,7 @@ internal sealed class PdfDocumentBuilder(
             services.GetRequiredService<PrintLayouts>(),
             services.GetRequiredService<IFormDataReader>()
         );
-        var printer = new ComponentPrinter(sources, answers);
+        var printer = new ComponentPrinter(scopes, sources, answers);
 
         PrintScope? scope = subformEntry is null
             ? await scopes.Get(taskId)

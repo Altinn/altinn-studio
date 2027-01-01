@@ -1,12 +1,14 @@
 using Altinn.App.Core.Models.Expressions;
+using Altinn.App.Core.Models.Layout.Components;
+using Altinn.App.Core.Models.Layout.Components.Base;
 
 namespace Altinn.App.Core.Internal.Pdf.Content;
 
 /// <summary>
-/// Turns components into the blocks that show them. The automatic PDF and a PDF layout print components the same way,
-/// apart from their <see cref="SummaryOptions"/>.
+/// Turns components into the blocks that show them. The automatic PDF, a PDF layout and the summaries in it all print
+/// components the same way, apart from their <see cref="SummaryOptions"/>.
 /// </summary>
-internal sealed partial class ComponentPrinter(PrintSources sources, AnswerReader answers)
+internal sealed partial class ComponentPrinter(PrintScopes scopes, PrintSources sources, AnswerReader answers)
 {
     private readonly HashSet<string> _customComponents = [];
 
@@ -43,17 +45,26 @@ internal sealed partial class ComponentPrinter(PrintSources sources, AnswerReade
             }
 
             CommonSettings settings = request.GetSettings<CommonSettings>();
+            if (settings.RenderAsSummary && !request.Options.IsSummary)
+            {
+                var summary = SummaryOptions.From(new LegacySummarySettings { ComponentRef = request.Component.Id });
+                Printed inSummary = await Print(request with { Options = summary });
+                return AsSummary(inSummary, summary);
+            }
+
             Printed printed = await PrintVisible(request);
-            if (printed.Block is not { } block)
+            if (printed.Block is not { } block || await IsHiddenBecauseEmpty(printed, request, settings))
             {
                 return printed with { Block = null };
             }
 
+            // The block of a summary comes from its target, whose width and page breaks still apply. The older Summary
+            // does not have its fields beside each other.
             return printed with
             {
                 Block = block with
                 {
-                    Width = GetWidth(settings.Grid) ?? block.Width,
+                    Width = request.Options.IsLegacy ? null : GetWidth(settings.Grid) ?? block.Width,
                     BreakBefore = block.BreakBefore || await IsAlways(settings.PageBreak?.BreakBefore, request.Context),
                     BreakAfter = block.BreakAfter || await IsAlways(settings.PageBreak?.BreakAfter, request.Context),
                 },
@@ -74,14 +85,29 @@ internal sealed partial class ComponentPrinter(PrintSources sources, AnswerReade
         request.Type.Kind switch
         {
             ComponentKind.Control => false,
-            ComponentKind.LayoutOnly => !request.Options.IsSummary,
+            ComponentKind.Asked => true,
+            // A box in the older Summary has only what the user has answered
+            _ when request.Options is { IsLegacy: true, IsCompact: true } => false,
+            ComponentKind.LayoutOnly => !request.Options.IsSummary || IsOfAnotherTask(request),
             _ => true,
         };
+
+    /// <summary>
+    /// Whether the component is a summary of another task in the automatic PDF, which has those since the answers are not
+    /// on this task's pages.
+    /// </summary>
+    private static bool IsOfAnotherTask(PrintRequest request) =>
+        request.Options.IsAutomatic
+        && request.Type.Name == "Summary2"
+        && request.GetSettings<SummarySettings>().Target?.TaskId is { Length: > 0 } taskId
+        && taskId != request.Scope.Folder;
 
     /// <summary>Whether the user has not seen the component, or the PDF is not to have it.</summary>
     private async Task<bool> IsHidden(PrintRequest request)
     {
-        return request.Scope.IsExcluded(request.Component) || await sources.Expressions.IsHidden(request.Context);
+        return request.Overrides.Hidden is true
+            || request.Scope.IsExcluded(request.Component)
+            || await sources.Expressions.IsHidden(request.Context);
     }
 
     private async Task<Printed> PrintVisible(PrintRequest request)
@@ -127,6 +153,8 @@ internal sealed partial class ComponentPrinter(PrintSources sources, AnswerReade
             ),
             // Apps use one without a text to move the components beside it to the right
             "Paragraph" => PrintText(title ?? (TakesRoomBesideOthers(request) ? "" : null)),
+            "Summary" => await PrintLegacySummary(request),
+            "Summary2" => await PrintSummary(request),
             _ => throw Refuse(request, "There is no such type."),
         };
     }
@@ -135,7 +163,123 @@ internal sealed partial class ComponentPrinter(PrintSources sources, AnswerReade
         text is null ? Printed.Nothing : Printed.Presentational(new Text(text));
 
     private static bool TakesRoomBesideOthers(PrintRequest request) =>
-        GetWidth(request.GetSettings<CommonSettings>().Grid) is < GridWidth.Full;
+        !request.Options.IsLegacy && GetWidth(request.GetSettings<CommonSettings>().Grid) is < GridWidth.Full;
+
+    private async Task<Printed> PrintSummary(PrintRequest request)
+    {
+        SummarySettings settings = request.GetSettings<SummarySettings>();
+        SummaryTarget? target = settings.Target;
+        PrintScope scope = target?.TaskId is { Length: > 0 } taskId
+            ? await scopes.Get(taskId) ?? request.Scope
+            : request.Scope;
+        var options = SummaryOptions.From(settings);
+        bool isFramed = settings.ShowPageInAccordion;
+        Printed summary = target switch
+        {
+            null or { Type: "layoutSet" } => await PrintPages(scope.PageOrder, scope, options, isFramed),
+            { Type: "page" } => await PrintPages(
+                scope.PageOrder.Where(page => page == target.Id),
+                scope,
+                options,
+                isFramed
+            ),
+            _ => await PrintTarget(target.Id ?? "", request, scope, options),
+        };
+        return AsSummary(summary, options);
+    }
+
+    private async Task<Printed> PrintLegacySummary(PrintRequest request)
+    {
+        LegacySummarySettings settings = request.GetSettings<LegacySummarySettings>();
+        var options = SummaryOptions.From(settings);
+        return AsSummary(await PrintTarget(settings.ComponentRef, request, request.Scope, options), options);
+    }
+
+    /// <summary>The summary in a group that says which kind it is, with the width and page breaks of what is in it.</summary>
+    private static Printed AsSummary(Printed summary, SummaryOptions options) =>
+        summary.Block is { } block && options.Kind is not GroupKind.Plain
+            ? summary with
+            {
+                Block = new Group([block with { Width = null, BreakBefore = false, BreakAfter = false }])
+                {
+                    Kind = options.Kind,
+                    Width = block.Width,
+                    BreakBefore = block.BreakBefore,
+                    BreakAfter = block.BreakAfter,
+                },
+            }
+            : summary;
+
+    /// <summary>Prints the component that a summary is of.</summary>
+    private async Task<Printed> PrintTarget(string id, PrintRequest summary, PrintScope scope, SummaryOptions options)
+    {
+        if (scope.FindComponent(id, summary.Context) is not { } target)
+        {
+            // Nothing in a task without form data is found
+            return scope.HasComponent(id)
+                ? Printed.Nothing
+                : throw Refuse(summary, $"There is no component '{id}' to summarize.");
+        }
+
+        return await IsHiddenAround(target, scope)
+            ? Printed.Hidden
+            : await Print(new PrintRequest(target, scope, options));
+    }
+
+    /// <summary>
+    /// Whether something that the component is in is left out of PDFs. A component that is seen from outside the rows of a
+    /// repeating group is also hidden with them, since it has no row to be hidden in.
+    /// </summary>
+    private async Task<bool> IsHiddenAround(ComponentContext target, PrintScope scope)
+    {
+        for (ComponentContext child = target; child.Parent is { } parent; child = parent)
+        {
+            BaseComponent component = new PlacedComponent(child, scope).Component;
+            bool hasRow = parent.Component is RepeatingGroupRowComponent;
+            if (
+                scope.IsExcluded(component)
+                || (hasRow ? parent.Parent : parent) is { Component: RepeatingGroupComponent group } around
+                    && group.RepeatingChildReferences.Contains(component.Id)
+                    && (!hasRow && await sources.Expressions.IsTrue(group.HiddenRow, around))
+            )
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private async Task<Printed> PrintPages(
+        IEnumerable<string> pageIds,
+        PrintScope scope,
+        SummaryOptions options,
+        bool isFramed
+    )
+    {
+        List<Printed> pages = [];
+        foreach (string pageId in pageIds)
+        {
+            if (
+                scope.FindPage(pageId) is not { } page
+                || options.HidesPage(pageId)
+                || await sources.Expressions.IsHidden(page)
+            )
+            {
+                continue;
+            }
+
+            string? title = isFramed ? await sources.Texts.Translate(pageId, page) : null;
+            Printed printed = Printed.Container(
+                await Print(page.ChildContexts, scope, options),
+                blocks => new Group(blocks) { Title = title, Kind = isFramed ? GroupKind.Page : GroupKind.OpenPage }
+            );
+            bool isHidden = options.HidesEmptyFields && printed.Content is PrintedContent.Empty;
+            pages.Add(isHidden ? printed with { Block = null } : printed);
+        }
+
+        return Printed.Container(pages, blocks => new Group(blocks));
+    }
 
     /// <summary>The failure of a component that no PDF can be made with until the app has corrected it.</summary>
     private static PdfGenerationException Refuse(PrintRequest request, string reason) =>
@@ -151,14 +295,23 @@ internal sealed partial class ComponentPrinter(PrintSources sources, AnswerReade
             return await sources.Texts.GetBinding(request.Context, "title");
         }
 
-        return await sources.Texts.GetBinding(request.Context, "summaryTitle", "title");
+        // An empty summaryTitle leaves out the title here, and is no title of its own elsewhere
+        bool canBeEmpty = request.Options.IsLegacy || request.Type.Name is "Group" or "Subform";
+        return canBeEmpty && await sources.Texts.IsEmpty(request.Context, "summaryTitle")
+            ? null
+            : await sources.Texts.GetBinding(request.Context, "summaryTitle", "title");
     }
 
     /// <summary>
-    /// The help text of the component.
+    /// The help text of the component. The older Summary does not show it.
     /// </summary>
     private async Task<string?> GetDescription(PrintRequest request) =>
-        await sources.Texts.GetBinding(request.Context, "description");
+        request.Options.IsLegacy ? null : await sources.Texts.GetBinding(request.Context, "description");
+
+    private async Task<bool> IsHiddenBecauseEmpty(Printed printed, PrintRequest request, CommonSettings settings) =>
+        request.Options.HidesEmptyFields
+        && printed.Content is PrintedContent.Empty
+        && !await sources.Expressions.IsTrue(settings.ForceShowInSummary, request.Context);
 
     private async Task<bool> IsAlways(Expression? pageBreak, ComponentContext context) =>
         pageBreak is { } expression && await sources.Expressions.GetText(expression, context) == "always";

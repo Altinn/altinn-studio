@@ -125,6 +125,35 @@ public class ComponentTests
     }
 
     [Theory]
+    [InlineData("""{"suffix":" timer "}""", "", "12", "12_timer")]
+    [InlineData("""{"prefix":"kr"}""", "", "12", "kr_12")]
+    [InlineData("""{"prefix":" + "}""", "", "47", "+47")]
+    [InlineData("""{"suffix":["if",["equals",["dataModel","tom"],"to"],"uker"]}""", "", "12", "12_uker")]
+    [InlineData("""{"suffix":"kr"}""", """{"number":{"thousandSeparator":" "}}""", "1200", "1 200_kr")]
+    [InlineData("""{"suffix":"kr"}""", """{"currency":"NOK"}""", "1200", "kr 1_200")]
+    [InlineData("""{"suffix":"kr"}""", """{"unit":"kilogram","position":"suffix"}""", "12", "12 kg")]
+    [InlineData("""{"suffix":"kr"}""", """{"number":{"suffix":" euro"}}""", "12", "12 euro")]
+    [InlineData("""{"suffix":"kr"}""", "", null, "(Du har ikke lagt inn informasjon her)")]
+    public async Task UnitBesideAField_IsPrintedWithTheAnswer_UnlessTheNumberFormatHasOne(
+        string texts,
+        string formatting,
+        string? value,
+        string expected
+    )
+    {
+        string format = formatting.Length > 0 ? $",\"formatting\":{formatting}" : "";
+        string input =
+            $$"""{"id":"tall","type":"Input","textResourceBindings":{{texts}},"dataModelBindings":{"simpleBinding":"navn"}{{format}}}""";
+        PrintTestApp app = new PrintTestApp()
+            .WithPage("Side1", input)
+            .WithPdfLayout("""{"id":"s","type":"Summary2","target":{"type":"component","id":"tall"}}""");
+
+        string pdf = await app.Print(new Skjema { Navn = value, Tom = "to" });
+
+        AssertPrinted($": {expected.Replace('_', '\u00a0')}", pdf);
+    }
+
+    [Theory]
     [InlineData("0184", "Postnr: 0184 (2/12)")]
     [InlineData(null, "Postnr: (Du har ikke lagt inn informasjon her) (5/12)")]
     public async Task PostcodeOfAnAddress_HasRoomForTheTextThatSaysItIsEmpty(string? postcode, string expected)

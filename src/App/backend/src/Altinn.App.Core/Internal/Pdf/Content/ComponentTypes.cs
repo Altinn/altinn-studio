@@ -61,6 +61,8 @@ internal static class ComponentTypes
         new("PersonLookup", Asked),
         new("PrintButton", Control),
         new("SigningActions", Control),
+        new("Summary", LayoutOnly, typeof(LegacySummarySettings)),
+        new("Summary2", LayoutOnly, typeof(SummarySettings)),
         new("Text", Given, typeof(ValueSettings)),
         new("TextArea", Asked),
         new("TimePicker", Asked),

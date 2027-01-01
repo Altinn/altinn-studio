@@ -47,6 +47,42 @@ public class AutomaticPdfTests
     }
 
     [Fact]
+    public async Task LeavesOutSummariesAndComponentsShownAsOne()
+    {
+        string pdf = await new PrintTestApp()
+            .WithPage(
+                "Side1",
+                $$"""
+                {{NameInput}},
+                {"id":"s","type":"Summary2","target":{"type":"component","id":"navn"} },
+                {"id":"igjen","type":"Input","textResourceBindings":{"title":"Igjen"},"dataModelBindings":{"simpleBinding":"navn"},"renderAsSummary":true}
+                """
+            )
+            .Print(_data);
+
+        Assert.Equal("Facts\nNavn: Kari\n", pdf.ReplaceLineEndings("\n"));
+    }
+
+    [Fact]
+    public async Task HasTheSummariesOfOtherTasks()
+    {
+        string pdf = await new PrintTestApp()
+            .WithPage(
+                "Side1",
+                $$"""
+                {{NameInput}},
+                {"id":"s1","type":"Summary2","target":{"type":"page","id":"Side1","taskId":"Task_A"} },
+                {"id":"s2","type":"Summary2","target":{"type":"page","id":"Side1","taskId":"Task_1"} },
+                {"id":"s3","type":"Summary2","target":{"type":"page","id":"Side1","taskId":""} }
+                """
+            )
+            .WithPage("Side1", Text("fra oppgave A"), folder: "Task_A")
+            .Print(_data);
+
+        PrintTestApp.AssertPrinted("Facts\nNavn: Kari\nfra oppgave A", pdf);
+    }
+
+    [Fact]
     public async Task CoversTheChosenTasks_EachFromANewPage()
     {
         string pdf = await new PrintTestApp()
@@ -106,6 +142,21 @@ public class AutomaticPdfTests
         PrintTestApp app = WithValuesSetWhenAFormIsOpened();
 
         PrintTestApp.AssertPrinted("Facts\nNavn: Kari Nordmann", await app.Print(_data));
+    }
+
+    [Fact]
+    public async Task ValuesThatTheAppSetsWhenAFormIsOpened_AreInTheSummariesOfEveryTask()
+    {
+        PrintTestApp app = WithValuesSetWhenAFormIsOpened()
+            .WithPage("Side1", NameInput, folder: "Task_0")
+            .WithPdfLayout(
+                """
+                {"id":"s1","type":"Summary2","target":{"type":"page","id":"Side1"} },
+                {"id":"s2","type":"Summary2","target":{"type":"page","id":"Side1","taskId":"Task_0"} }
+                """
+            );
+
+        PrintTestApp.AssertPrinted("Navn: Kari Nordmann\nNavn: Kari Nordmann", await app.Print(_data));
     }
 
     private static PrintTestApp WithValuesSetWhenAFormIsOpened()

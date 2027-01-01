@@ -12,6 +12,19 @@ internal readonly record struct Printed(Block? Block, PrintedContent Content)
 
     public static Printed Presentational(Block block) => new(block, PrintedContent.Presentational);
 
+    /// <summary>A block made of others. It is empty when it has places for answers and none of them has one.</summary>
+    public static Printed Container(IReadOnlyCollection<Printed> children, Func<List<Block>, Block> create)
+    {
+        bool isEmpty =
+            children.Any(child => child.Content is PrintedContent.Empty)
+            && !children.Any(child => child.Content is PrintedContent.Answered);
+        Block block = create(Blocks(children));
+        return new Printed(
+            block is Group { Title: null, Description: null, Blocks: [] } ? null : block,
+            isEmpty ? PrintedContent.Empty : PrintedContent.Answered
+        );
+    }
+
     /// <summary>The blocks to show, which there are none of when all of them are empty texts.</summary>
     public static List<Block> Blocks(IEnumerable<Printed> printed)
     {

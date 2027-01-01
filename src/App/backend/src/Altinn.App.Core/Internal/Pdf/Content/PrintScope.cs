@@ -14,6 +14,10 @@ internal sealed class PrintScope
 {
     private readonly FolderLayouts _layouts;
     private readonly Dictionary<string, ComponentContext> _pages;
+    private readonly ILookup<string, ComponentContext> _components;
+    private readonly Dictionary<string, (BaseComponent Component, string ParentId)> _children = new(
+        StringComparer.Ordinal
+    );
 
     private PrintScope(
         string folder,
@@ -31,6 +35,22 @@ internal sealed class PrintScope
         PageOrder = settings.Pages?.Order ?? [.. settings.Pages?.Groups?.SelectMany(group => group.Order) ?? []];
         _layouts = layouts;
         _pages = pages.ToDictionary(page => page.Component?.PageId ?? "", StringComparer.Ordinal);
+        _components = pages
+            .SelectMany(page => page.Descendants)
+            .ToLookup(context => context.Component?.Id ?? "", StringComparer.Ordinal);
+        foreach (BaseComponent page in pages.Select(page => page.Component).OfType<BaseComponent>())
+        {
+            AddChildren(page);
+        }
+
+        void AddChildren(BaseComponent parent)
+        {
+            foreach (BaseComponent child in GetChildren(parent))
+            {
+                _children.TryAdd(child.Id, (child, parent.Id));
+                AddChildren(child);
+            }
+        }
     }
 
     /// <summary>The UI folder, which has the task's ID unless it is a subform's.</summary>
@@ -111,7 +131,59 @@ internal sealed class PrintScope
     public bool IsExcluded(BaseComponent component) =>
         Settings.Components?.ExcludeFromPdf?.Contains(component.Id) is true;
 
+    public bool HasComponent(string componentId) => _layouts.HasComponent(componentId);
+
     public ComponentContext? FindPage(string pageId) => _pages.GetValueOrDefault(pageId);
+
+    /// <summary>
+    /// The component as seen from another one: a component in a repeating group is found from its own row, or from a
+    /// row inside it. From outside the repeating group it is as in the layout, with its texts but no answer.
+    /// </summary>
+    public ComponentContext? FindComponent(string componentId, ComponentContext from)
+    {
+        ReadOnlySpan<int> row = from.RowIndices;
+        foreach (ComponentContext candidate in _components[componentId])
+        {
+            if (row.StartsWith(candidate.RowIndices))
+            {
+                return candidate;
+            }
+        }
+
+        if (
+            !_children.TryGetValue(componentId, out (BaseComponent Component, string ParentId) child)
+            || FindComponent(child.ParentId, from) is not { } parent
+        )
+        {
+            return null;
+        }
+
+        ComponentContext? inParent = parent.ChildContexts.Find(context => context.Component?.Id == componentId);
+        if (inParent is null)
+        {
+            inParent = CreateWithoutRow(child.Component, parent);
+            inParent.Parent = parent;
+        }
+
+        return inParent;
+    }
+
+    private ComponentContext CreateWithoutRow(BaseComponent component, ComponentContext around) =>
+        new(
+            Data,
+            component,
+            around.RowIndices,
+            around.DataElementIdentifier,
+            [.. GetChildren(component).Select(child => CreateWithoutRow(child, around))]
+        );
+
+    private static IEnumerable<BaseComponent> GetChildren(BaseComponent component) =>
+        component switch
+        {
+            PageComponent page => page.ChildComponents,
+            ReferenceComponent { AllChildren: { } children } => children,
+            _ => [],
+        };
 
     /// <summary>The component's settings, read from its layout.</summary>
     public T GetSettings<T>(BaseComponent component)

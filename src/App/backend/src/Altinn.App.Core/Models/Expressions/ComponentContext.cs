@@ -203,7 +203,7 @@ public sealed class ComponentContext
     /// <summary>
     /// Parent context or null, if this is a root context, or a context created without setting parent
     /// </summary>
-    public ComponentContext? Parent { get; private set; }
+    public ComponentContext? Parent { get; internal set; }
 
     /// <summary>
     /// The LayoutEvaluatorState that this context is part of.

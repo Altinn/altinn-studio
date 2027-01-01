@@ -25,6 +25,9 @@ public class MistakeTests
 
     private static Skjema Data => new() { Navn = "Kari", Personer = [new Person { Navn = "Ola" }] };
 
+    private static string Summary(string id) =>
+        $$"""{"id":"s-{{id}}","type":"Summary2","target":{"type":"component","id":"{{id}}"} }""";
+
     [Theory]
     [InlineData("""["not",["dataModel","navn"]]""")]
     [InlineData("""["equals",["component",null],false]""")]
@@ -43,6 +46,25 @@ public class MistakeTests
         AssertPrinted("Facts\nNavn: Kari\n", pdf);
     }
 
+    [Theory]
+    [InlineData("[\"component\",null]", "true")]
+    [InlineData("true", "[\"component\",null]")]
+    public async Task ConditionThatCannotBeEvaluated_LeavesTheOtherOnesAroundAndInsideIt(string outer, string inner)
+    {
+        string pdf = await new PrintTestApp()
+            .WithPage(
+                "Side1",
+                $$"""
+                {"id":"gruppe","type":"Group","children":["skjult"],"hidden":{{outer}} },
+                {"id":"skjult","type":"Paragraph","textResourceBindings":{"title":"Skjult"},"hidden":{{inner}} }
+                """
+            )
+            .WithPdfLayout(Summary("skjult"))
+            .Print(Data);
+
+        Assert.Equal("", pdf);
+    }
+
     [Fact]
     public async Task ValueThatCannotBeEvaluated_IsNoValue()
     {
@@ -54,6 +76,19 @@ public class MistakeTests
             .Print(Data);
 
         AssertPrinted("Sum | ", pdf);
+    }
+
+    [Fact]
+    public async Task PageOutsideThePageOrder_CanBeSummarisedAndLookedUp()
+    {
+        string pdf = await new PrintTestApp()
+            .WithPage("Side1", """{"id":"tekst","type":"Paragraph","textResourceBindings":{"title":"Tekst"}}""")
+            .WithPage("BareForPdf", NameInput)
+            .WithPdfLayout($$"""{{Summary("navn")}},{"id":"svar","type":"Text","value":["component","navn"]}""")
+            .WithSettings(settings => settings.Pages!.Order = ["Side1"])
+            .Print(Data);
+
+        AssertPrinted("Navn: Kari\n | Kari\n", pdf);
     }
 
     [Fact]
@@ -69,6 +104,14 @@ public class MistakeTests
 
     [Theory]
     [InlineData("\"type\":\"Header\"", "There is no such type.")]
+    [InlineData(
+        "\"type\":\"Summary2\",\"target\":{\"type\":\"component\",\"id\":\"finnes-ikke\"}",
+        "There is no component 'finnes-ikke' to summarize."
+    )]
+    [InlineData(
+        "\"type\":\"Summary\",\"componentRef\":\"finnes-ikke\"",
+        "There is no component 'finnes-ikke' to summarize."
+    )]
     public async Task ComponentThatTheAppHasToCorrect_StopsThePdfForGood_AndIsNamed(string component, string reason)
     {
         PrintTestApp app = new PrintTestApp()

@@ -21,4 +21,8 @@ internal record PlacedComponent(ComponentContext Context, PrintScope Scope)
 
 /// <summary>A component to print, and how.</summary>
 internal sealed record PrintRequest(ComponentContext Context, PrintScope Scope, SummaryOptions Options)
-    : PlacedComponent(Context, Scope);
+    : PlacedComponent(Context, Scope)
+{
+    /// <summary>What the summary that it is in says about it.</summary>
+    public SummaryOverride Overrides => Options.For(Component);
+}
