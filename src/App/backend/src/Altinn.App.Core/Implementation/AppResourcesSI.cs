@@ -3,13 +3,10 @@ using System.Text.Json;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Calculation;
-using Altinn.App.Core.Models.Immutable.Utils;
 using Altinn.App.Core.Models.Layout;
-using Altinn.App.Core.Models.Layout.Components;
 using Altinn.Platform.Storage.Interface.Models;
 using Newtonsoft.Json;
 using static System.Text.Json.JsonSerializer;
-using Immutable = Altinn.App.Core.Models.Immutable;
 
 namespace Altinn.App.Core.Implementation;
 
@@ -128,21 +125,14 @@ internal sealed class AppResourcesSI : IAppResources
     /// <inheritdoc />
     public LayoutModel? GetLayoutModelForFolder(string folder)
     {
-        // One snapshot for every layout file, so that a reload in Development cannot mix two versions of the app
-        AppFiles files = _appFiles.Current;
-        var ui = GetUiConfiguration(files);
-        if (ui is null)
-        {
-            return null;
-        }
-        if (!ui.Folders.ContainsKey(folder))
+        // Parsed once per snapshot, and shared by every request
+        var folders = _appFiles.Parsed.UiFolders;
+        if (!folders.Any(f => f.Name == folder))
         {
             return null;
         }
 
-        var dataTypes = _appFiles.Parsed.ApplicationMetadata.DataTypes;
-        var layouts = ui.Folders.Select(f => LoadLayout(files, f.Key, f.Value, dataTypes)).ToList();
-        return new LayoutModel(layouts, folder);
+        return new LayoutModel(folders, folder);
     }
 
     /// <inheritdoc />
@@ -167,59 +157,6 @@ internal sealed class AppResourcesSI : IAppResources
 
         var globalSettings = GetGlobalUiSettings(files);
         return new UiConfiguration { Folders = folders, Settings = globalSettings };
-    }
-
-    private static UiFolderComponent LoadLayout(
-        AppFiles files,
-        string folderId,
-        LayoutSettings settings,
-        ImmutableKeyedList<string, Immutable.DataType> dataTypes
-    )
-    {
-        var simplePageOrder = settings?.Pages?.Order;
-        var groupPageOrder = settings?.Pages?.Groups?.SelectMany(g => g.Order).ToList();
-        if (simplePageOrder is not null && groupPageOrder is not null)
-        {
-            throw new InvalidDataException(
-                $"Both $Pages.Order and $Pages.Groups fields are set for layout folder {folderId}"
-            );
-        }
-        var order = simplePageOrder ?? groupPageOrder;
-        if (order is null)
-        {
-            throw new InvalidDataException(
-                $"No $Pages.Order or $Pages.Groups field found for layout folder {folderId}"
-            );
-        }
-
-        var folder = files.Ui.GetFolder(folderId);
-        var pages = new List<PageComponent>();
-        foreach (var page in order)
-        {
-            if (folder?.GetLayout(page) is not { } pageBytes)
-            {
-                throw new FileNotFoundException(
-                    $"Layout page '{page}' is listed in the settings for layout folder '{folderId}' but does not exist"
-                );
-            }
-
-            using var document = JsonDocument.Parse(pageBytes, AppFileJson.DocumentOptions);
-            pages.Add(PageComponent.Parse(document.RootElement, page, folderId));
-        }
-
-        var dataType =
-            (
-                settings?.DefaultDataType is { } defaultDataType
-                && dataTypes.TryGetValue(defaultDataType, out var named)
-                    ? named
-                    : null
-            )
-            ?? dataTypes.FirstOrDefault(d => d.AppLogic?.ClassRef is not null)
-            ?? throw new InvalidOperationException(
-                $"Layout folder {folderId} default data type missing, or does not exist in applicationmetadata.json"
-            );
-
-        return new UiFolderComponent(pages, folderId, dataType.ToLegacy());
     }
 
     /// <inheritdoc />

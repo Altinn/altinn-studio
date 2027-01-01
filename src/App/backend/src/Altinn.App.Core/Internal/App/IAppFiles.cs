@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+using Altinn.App.Core.Models.Layout;
 using Immutable = Altinn.App.Core.Models.Immutable;
 
 namespace Altinn.App.Core.Internal.App;
@@ -32,4 +34,10 @@ public interface IAppFiles
     /// </summary>
     /// <exception cref="ApplicationConfigException">When the app has no process file.</exception>
     string ProcessDefinitionAsString { get; }
+
+    /// <summary>
+    /// The folders in <c>ui/</c> that have a <c>Settings.json</c> with a <c>defaultDataType</c>, with their parsed
+    /// layouts, in folder order.
+    /// </summary>
+    ImmutableArray<UiFolderComponent> UiFolders { get; }
 }

@@ -33,6 +33,9 @@ internal sealed class TaskFolders : IMigration
     private const string SubformType = "subform";
     private const string ReceiptType = "receipt";
 
+    // The task a custom receipt is bound to, and the folder v9 finds it in
+    private const string CustomReceiptTask = "CustomReceipt";
+
     /// <summary>The ID of the move, which the migrations that work in task folders follow.</summary>
     public const string MigrationId = "layouts.tasks";
 
@@ -110,6 +113,7 @@ internal sealed class TaskFolders : IMigration
             Names = Files.Keys.Concat(Settings.Keys).ToHashSet(StringComparer.Ordinal);
             foreach (var page in pages)
             {
+                WithPages.Add(UiPaths.Split(page.Path).Folder);
                 foreach (var (_, component) in LayoutPages.Parsed(page.Document))
                 {
                     if (component is V8Subform { LayoutSet: { } set })
@@ -132,6 +136,9 @@ internal sealed class TaskFolders : IMigration
 
         // The layout sets a subform list fills in its items with.
         public HashSet<string> Subforms { get; } = new(StringComparer.Ordinal);
+
+        // The folders that have pages.
+        public HashSet<string> WithPages { get; } = new(StringComparer.Ordinal);
 
         public bool HasNameIgnoringCase(string name) => Names.Contains(name, StringComparer.OrdinalIgnoreCase);
 
@@ -180,13 +187,17 @@ internal sealed class TaskFolders : IMigration
         public AppPath Metadata => metadata ?? AppPath.Parse(AppPaths.Metadata);
 
         // Why the pages of a folder cannot be bound to the data type of their layout set in v9, or null when they can.
-        public string? Problem(Set set, string folder, string? dataType)
+        // v9 shows a folder that has settings and pages as a form, whatever the type of its task, and a form needs a
+        // data type.
+        public string? Problem(Set set, string folder, string? dataType, bool shownAsForm)
         {
             var task = set.TaskOf(folder);
             var type = task is null ? null : taskTypes.GetValueOrDefault(task);
             bool? required = type is null ? null : V9BuiltInTaskTypes.RequiresDefaultDataType(type);
             if (dataType is null)
             {
+                if (shownAsForm)
+                    return "layouts.missingDataType";
                 if (!set.IsSubform && (task is null || required is false))
                     return null;
                 return type is not null && required is null ? "layouts.unknownTaskType" : "layouts.missingDataType";
@@ -257,7 +268,15 @@ internal sealed class TaskFolders : IMigration
                         && new V9UiSettingsParser(file.Document).TryParse(out var existing, out _)
                     )
                         dataType = existing.DefaultDataType;
-                    if (bindings.Problem(set, folder, dataType) is { } code)
+                    // v9 shows the built-in receipt instead of a custom receipt without a data type
+                    var receipt =
+                        folder == CustomReceiptTask || (set.Read.Tasks.Count == 0 && set.Read.Type == ReceiptType);
+                    if (receipt && dataType is null)
+                        continue;
+                    var shownAsForm =
+                        folders.WithPages.Contains(set.Id)
+                        && (folders.Settings.ContainsKey(set.Id) || set.Read.Type is { Length: > 0 });
+                    if (bindings.Problem(set, folder, dataType, shownAsForm) is { } code)
                         _left.Add(Binding(code, set, folder, dataType));
                 }
                 if (SettingsConflict(set) is { } conflict)

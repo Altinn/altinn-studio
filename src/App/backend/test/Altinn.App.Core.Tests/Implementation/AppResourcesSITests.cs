@@ -24,6 +24,8 @@ public class AppResourcesSITests
         }
         """;
 
+    private const string EmptyPage = """{ "data": { "layout": [] } }""";
+
     /// <summary>
     /// An app with <see cref="ApplicationMetadataJson"/> and the given files.
     /// </summary>
@@ -41,8 +43,10 @@ public class AppResourcesSITests
         AppResourcesSI appResources = CreateAppResources(
             App(
                 ("ui/Task_1/Settings.json", """{ "defaultDataType": "main", "pages": { "order": ["page1"] } }"""),
-                ("ui/subform/Settings.json", """{ "pages": { "order": ["sub1"] } }"""),
-                ("ui/Settings.json", """{ "showProgress": true }""")
+                ("ui/subform/Settings.json", """{ "defaultDataType": "main", "pages": { "order": ["sub1"] } }"""),
+                ("ui/Settings.json", """{ "showProgress": true }"""),
+                ("ui/Task_1/layouts/page1.json", EmptyPage),
+                ("ui/subform/layouts/sub1.json", EmptyPage)
             )
         );
 
@@ -64,10 +68,15 @@ public class AppResourcesSITests
                     App(
                         (
                             "ui/Task_1/Settings.json",
-                            """{ "pages": { "order": ["page1"], "requiredIndicatorStyle": "tag" } }"""
+                            """{ "defaultDataType": "main", "pages": { "order": ["page1"], "requiredIndicatorStyle": "tag" } }"""
                         ),
-                        ("ui/Task_2/Settings.json", """{ "pages": { "order": ["page1"] } }"""),
-                        ("ui/Settings.json", """{ "requiredIndicatorStyle": "asterisk" }""")
+                        (
+                            "ui/Task_2/Settings.json",
+                            """{ "defaultDataType": "main", "pages": { "order": ["page1"] } }"""
+                        ),
+                        ("ui/Settings.json", """{ "requiredIndicatorStyle": "asterisk" }"""),
+                        ("ui/Task_1/layouts/page1.json", EmptyPage),
+                        ("ui/Task_2/layouts/page1.json", EmptyPage)
                     )
                 )
                 .GetUiConfiguration()
@@ -85,7 +94,7 @@ public class AppResourcesSITests
         AppResourcesSI appResources = CreateAppResources(
             App(
                 ("ui/Task_1/Settings.json", """{ "defaultDataType": "main", "pages": { "order": ["page1"] } }"""),
-                ("ui/Task_1/layouts/page1.json", """{ "data": [] }""")
+                ("ui/Task_1/layouts/page1.json", EmptyPage)
             )
         );
 
@@ -107,26 +116,77 @@ public class AppResourcesSITests
         var model = appResources.GetLayoutModelForFolder("Task_1");
 
         model.Should().NotBeNull();
-        model!.DefaultDataType.Id.Should().Be("main");
+        model!.DefaultDataTypeId.Should().Be("main");
         appResources.GetClassRefForLogicDataType("main").Should().Be("Model.Main");
         appResources.GetClassRefForLogicDataType("missing").Should().BeEmpty();
     }
 
-    [Fact]
-    public void GetLayoutModelForFolder_uses_the_data_type_with_app_logic_when_the_default_data_type_is_unknown()
+    [Theory]
+    [InlineData(
+        """{ "defaultDataType": "added", "pages": { "order": ["page1"] } }""",
+        "The defaultDataType 'added' is not a data type in config/applicationmetadata.json."
+    )]
+    [InlineData(
+        """{ "defaultDataType": "Attachment", "pages": { "order": ["page1"] } }""",
+        "The defaultDataType 'Attachment' is not a data type in config/applicationmetadata.json. Did you mean 'attachment'?"
+    )]
+    [InlineData(
+        """{ "pages": { "order": ["page1"] } }""",
+        "No defaultDataType is set. The pages need it for the bindings that name no dataType."
+    )]
+    public void App_files_are_rejected_when_the_default_data_type_is_missing_or_unknown(string settings, string error)
     {
-        // A data type an app's own IAppMetadata adds does not count: the app reads only config/applicationmetadata.json
-        AppResourcesSI appResources = CreateAppResources(
+        // Only config/applicationmetadata.json counts, not data types an app's own IAppMetadata adds: the file is what
+        // Storage has registered
+        var app = TestApp.Files(
+            (
+                "config/applicationmetadata.json",
+                """{ "id": "ttd/app", "org": "ttd", "dataTypes": [{ "id": "attachment" }] }"""
+            ),
+            ("ui/Task_1/Settings.json", settings),
+            ("ui/Task_1/layouts/page1.json", EmptyPage)
+        );
+
+        var exception = Assert.Throws<ApplicationConfigException>(() => app.Accessor());
+
+        exception.Message.Should().Contain($"ui/Task_1/Settings.json: {error}");
+    }
+
+    [Fact]
+    public void App_files_are_rejected_when_the_default_data_type_is_unknown_even_if_a_data_type_has_app_logic()
+    {
+        // A data type an app's own IAppMetadata adds does not count: the file is what Storage has registered. Falling
+        // back to the data type with app logic would evaluate another data model than the frontend shows.
+        var app = App(
+            ("ui/Task_1/Settings.json", """{ "defaultDataType": "added", "pages": { "order": ["page1"] } }"""),
+            ("ui/Task_1/layouts/page1.json", EmptyPage)
+        );
+
+        var exception = Assert.Throws<ApplicationConfigException>(() => app.Accessor());
+
+        exception
+            .Message.Should()
+            .Contain(
+                "ui/Task_1/Settings.json: The defaultDataType 'added' is not a data type in config/applicationmetadata.json."
+            );
+    }
+
+    [Theory]
+    [InlineData("Task_1", "[]")]
+    [InlineData("CustomReceipt", """["page1"]""")]
+    public void A_folder_without_pages_or_the_custom_receipt_needs_no_default_data_type(string folder, string order)
+    {
+        // The frontend shows nothing of the folder as a form: it shows the built-in receipt instead of a custom
+        // receipt without a data type
+        var appResources = CreateAppResources(
             App(
-                ("ui/Task_1/Settings.json", """{ "defaultDataType": "added", "pages": { "order": ["page1"] } }"""),
-                ("ui/Task_1/layouts/page1.json", """{ "data": { "layout": [] } }""")
+                ($"ui/{folder}/Settings.json", $$"""{ "pages": { "order": {{order}} } }"""),
+                ($"ui/{folder}/layouts/page1.json", EmptyPage)
             )
         );
 
-        var model = appResources.GetLayoutModelForFolder("Task_1");
-
-        model.Should().NotBeNull();
-        model!.DefaultDataType.Id.Should().Be("main");
+        appResources.GetLayoutModelForFolder(folder).Should().BeNull();
+        appResources.GetUiConfiguration()!.Folders.Keys.Should().Equal(folder);
     }
 
     [Fact]
@@ -138,7 +198,7 @@ public class AppResourcesSITests
                     "ui/Task_1/Settings.json",
                     WithBom("""{ "defaultDataType": "main", "pages": { "order": ["page1"] } }""")
                 )
-                .With("ui/Task_1/layouts/page1.json", WithBom("""{ "data": { "layout": [] } }"""))
+                .With("ui/Task_1/layouts/page1.json", WithBom(EmptyPage))
         );
 
         var model = appResources.GetLayoutModelForFolder("Task_1");

@@ -5,7 +5,7 @@ The main classes are:
 
 - `LayoutModel`: This is the full class that stores all layouts for an application. You get it from `IAppResources`.
   - `GenerateComponentContexts` method generates a list of `ComponentContext` objects for all components in the layout. (note that these contexts are recursive)
-- `LayoutSetComponent`: Has a collection of `PageComponent` and represents a layout set.
+- `UiFolderComponent`: Has a collection of `PageComponent` and represents a layout folder, `ui/{folder}/`.
 - `PageComponent`: Represents a page in the application and contains a collection of `BaseComponent`.
 - `BaseComponent`: This is the base class for all layout components. It contains common properties such as `Id`, `Type`, `DataModelBindings`, and `TextResourceBindings`.
 
@@ -41,8 +41,9 @@ paths, and what defaults apply when a binding is omitted).
   instead of reading the `DataModelBindings` dictionary at evaluation time. Group related bindings in a record
   (`MapGeometriesBinding`) and resolve the same defaults the frontend uses, so consumers never have to know the
   fallback rules.
-- Validate the bindings in `Parse` and throw `JsonException` with the `layoutId.pageId.id` of the component and the
-  binding name. Reject binding names the component does not define.
+- Validate the bindings in `Parse` and throw `JsonException` naming the binding. `PageComponent.WithLocation` adds
+  where the component is, as `$.data.layout[i]` with its id, page and folder, so the message does not repeat them.
+  Reject binding names the component does not define.
 - Presentation-only properties (map layers, zoom, toolbars, ...) are not parsed. List them in the class remarks so
   the omission is visible as a decision.
 
@@ -59,8 +60,10 @@ paths, and what defaults apply when a binding is omitted).
 
 ### Checklist
 
-1. Register the type in the `switch` in `PageComponent.Parse` (lower-case type name).
+1. Register the lower-case type name in the `switch` in `PageComponent.ReadNode`.
 2. Make the class `public sealed` and extend `NoReferenceComponent` (no children) or `ReferenceComponent` (children).
+   A container parses the settings that name its children in `ReadNode`, and gets them with the finished children
+   in `Parse`.
 3. Add tests under `test/Altinn.App.Core.Tests/LayoutExpressions/RemoveHiddenData/` using `MockedServiceCollection`
    and `LayoutEvaluator.GetHiddenFieldsForRemoval`, covering the component alone and together with a repeating group
    bound to the same list, plus the parse validation.

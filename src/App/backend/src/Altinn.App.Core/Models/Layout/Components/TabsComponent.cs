@@ -1,5 +1,7 @@
+using System.Collections.Immutable;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Altinn.App.Core.Models.Immutable.Utils;
 using Altinn.App.Core.Models.Layout.Components.Base;
 
 namespace Altinn.App.Core.Models.Layout.Components;
@@ -12,9 +14,19 @@ public sealed class TabsComponent : ReferenceComponent
     /// <summary>
     /// Parser for TabsComponent
     /// </summary>
-    public static TabsComponent Parse(JsonElement componentElement, string pageId, string layoutId)
+    /// <param name="componentElement">The component in the layout</param>
+    /// <param name="pageId">The page the component is on</param>
+    /// <param name="layoutId">The layout folder of the page</param>
+    /// <param name="tabs">The tabs from <see cref="ParseTabs"/></param>
+    /// <param name="children">The components named in <paramref name="tabs"/>, in order</param>
+    internal static TabsComponent Parse(
+        JsonElement componentElement,
+        string pageId,
+        string layoutId,
+        ImmutableArray<TabsConfig> tabs,
+        ImmutableArray<BaseLayoutComponent> children
+    )
     {
-        var tabs = ParseTabs(componentElement, pageId, layoutId);
         return new TabsComponent()
         {
             // BaseComponent properties
@@ -30,26 +42,36 @@ public sealed class TabsComponent : ReferenceComponent
             TextResourceBindings = ParseTextResourceBindings(componentElement),
             // TabsComponent properties
             Tabs = tabs,
-            ChildReferences = tabs.SelectMany(t => t.Children ?? []).ToList(),
+            Children = children,
         };
     }
 
-    private static List<TabsConfig> ParseTabs(JsonElement componentElement, string pageId, string layoutId)
+    /// <summary>
+    /// Parse the "tabs" property, which names the children of the component.
+    /// </summary>
+    internal static ImmutableArray<TabsConfig> ParseTabs(JsonElement componentElement)
     {
-        if (!componentElement.TryGetProperty("tabs", out JsonElement tabsElement))
+        if (
+            !componentElement.TryGetProperty("tabs", out JsonElement tabsElement)
+            || tabsElement.ValueKind != JsonValueKind.Array
+        )
         {
-            var type = ParseType(componentElement);
-            throw new JsonException($"{type} component on {layoutId}.{pageId} must have a \"tabs\" property.");
+            throw new JsonException(
+                $"{ParseType(componentElement)} component must have a \"tabs\" property of type array."
+            );
         }
 
-        return tabsElement.Deserialize<List<TabsConfig>>()
-            ?? throw new JsonException("Failed to deserialize tabs in TabsComponent.");
+        return tabsElement.Deserialize<ImmutableArray<TabsConfig>>();
     }
 
     /// <summary>
     /// Configuration for the tabs in the TabsComponent.
     /// </summary>
-    public required IReadOnlyCollection<TabsConfig> Tabs { get; init; }
+    public required ImmutableArray<TabsConfig> Tabs
+    {
+        get;
+        init => field = ImmutableCollectionGuard.NotDefault(value);
+    }
 }
 
 /// <summary>
@@ -60,6 +82,19 @@ public sealed class TabsConfig
     /// <summary>
     /// List of child component IDs that belong to this tab.
     /// </summary>
+    [JsonIgnore]
+    public ImmutableArray<string> Children
+    {
+        get;
+        init => field = ImmutableCollectionGuard.NotDefault(value);
+    } = [];
+
+    // "children" in JSON. Nullable, so that null, which an ImmutableArray can't be, reads as empty.
+    [JsonInclude]
     [JsonPropertyName("children")]
-    public List<string>? Children { get; init; }
+    internal ImmutableArray<string>? JsonChildren
+    {
+        get => Children;
+        init => Children = value is { IsDefault: false } items ? items : [];
+    }
 }

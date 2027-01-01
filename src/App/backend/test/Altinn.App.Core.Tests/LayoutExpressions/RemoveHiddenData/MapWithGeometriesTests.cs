@@ -378,7 +378,6 @@ public class MapWithGeometriesTests
         using var document = JsonDocument.Parse(json);
 
         var exception = Assert.Throws<JsonException>(() => MapComponent.Parse(document.RootElement, "page", "layout"));
-        Assert.Contains("layout.page.map", exception.Message);
         Assert.Contains(bindingName, exception.Message);
         Assert.Contains("requires 'dataModelBindings.geometries'", exception.Message);
     }

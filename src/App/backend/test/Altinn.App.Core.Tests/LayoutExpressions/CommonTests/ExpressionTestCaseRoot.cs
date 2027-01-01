@@ -4,6 +4,8 @@ using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Internal.Expressions;
 using Altinn.App.Core.Models.Expressions;
+using Altinn.App.Core.Models.Immutable;
+using Altinn.App.Core.Models.Immutable.Utils;
 using Altinn.App.Core.Models.Layout;
 using Altinn.App.Core.Models.Layout.Components;
 using Altinn.Platform.Storage.Interface.Models;
@@ -182,8 +184,8 @@ public class ComponentContextForTestSpec
                 RemoveWhenHidden = default,
                 Required = default,
                 ReadOnly = default,
-                DataModelBindings = new Dictionary<string, ModelBinding>(),
-                TextResourceBindings = new Dictionary<string, Expression>(),
+                DataModelBindings = ImmutableOrderedDictionary<string, ModelBinding>.Empty,
+                TextResourceBindings = ImmutableOrderedDictionary<string, Expression>.Empty,
             },
             RowIndices ?? Array.Empty<int>(),
             null

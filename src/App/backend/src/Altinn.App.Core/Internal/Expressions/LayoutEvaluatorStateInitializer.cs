@@ -174,7 +174,7 @@ internal sealed class LayoutEvaluatorStateInitializer : ILayoutEvaluatorStateIni
     {
         var layouts = _appResources.GetLayoutModelForFolder(uiFolder);
         Debug.Assert(layouts is not null);
-        var dataElement = instance.Data.Find(d => d.DataType == layouts.DefaultDataType.Id);
+        var dataElement = instance.Data.Find(d => d.DataType == layouts.DefaultDataTypeId);
         Debug.Assert(dataElement is not null);
         // IInstanceDataAccessor.DataTypes and the form data wrappers take the legacy types
         var appMetadata = _appFiles.ApplicationMetadata.ToLegacy();

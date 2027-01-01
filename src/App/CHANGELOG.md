@@ -15,6 +15,8 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - Immutable types for the application metadata in `Altinn.App.Core.Models.Immutable`, such as `ApplicationMetadata` and `DataType`, with data types and fields by id. `ToLegacy()` returns the old mutable type for code that still needs it. ([#22794](https://github.com/Altinn/altinn-studio/pull/22794))
 - `ImmutableKeyedList<TKey, TValue>` and `ImmutableOrderedDictionary<TKey, TValue>` in `Altinn.App.Core.Models.Immutable.Utils`: a list whose items are also found by a key read from each item, and a dictionary that keeps insertion order. The immutable application metadata uses them, such as for its data types by id. ([#22794](https://github.com/Altinn/altinn-studio/pull/22794))
 - `IAppFiles` gives your app's own files as the app reads them: the immutable `ApplicationMetadata`, the policy and the process definition. ([#22806](https://github.com/Altinn/altinn-studio/pull/22806))
+- `Expression` takes a `List<Expression>` of arguments again, as in v8, so code that builds the arguments in a list compiles unchanged. ([#22789](https://github.com/Altinn/altinn-studio/pull/22789))
+- `IAppFiles.UiFolders` gives the parsed layouts of the layout folders. ([#22789](https://github.com/Altinn/altinn-studio/pull/22789))
 
 ### Changed
 
@@ -28,12 +30,24 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - Breaking: `IAppMetadata.ApplicationMetadata` returns a new copy on every read, so changing it no longer changes what the rest of the app reads. ([#22806](https://github.com/Altinn/altinn-studio/pull/22806))
 - Breaking: The app no longer reads an `IAppMetadata` your app registers itself, so the application metadata comes only from `config/applicationmetadata.json` and the values the app adds at runtime. Move what your implementation changed into that file. ([#22806](https://github.com/Altinn/altinn-studio/pull/22806))
 - Breaking: The `UniqueSignatureAuthorizer` constructor takes `IAppFiles` instead of `IAppMetadata`. ([#22806](https://github.com/Altinn/altinn-studio/pull/22806))
+- Breaking: The app doesn't start if a layout can't be read, such as a page that `Settings.json` lists but that doesn't exist, or a component with invalid settings. In Development, the app keeps the previous layouts until you fix the files. ([#22789](https://github.com/Altinn/altinn-studio/pull/22789))
+- Breaking: A layout folder with pages or a `pdfLayoutName` needs a `defaultDataType` that names a data type in `config/applicationmetadata.json`, case-sensitive, or the app doesn't start. There is no fallback to the first data type with `appLogic`. A custom receipt without one logs a warning, and the built-in receipt is shown. `studioctl app upgrade v9` checks this. ([#22789](https://github.com/Altinn/altinn-studio/pull/22789))
+- Breaking: Layout classes, such as `GridComponent` and `LayoutModel`, are read-only, and your app can't subclass them: ([#22789](https://github.com/Altinn/altinn-studio/pull/22789))
+  - use `Children` instead of `ChildReferences`, and `RepeatingChildren` instead of `RepeatingChildReferences`
+  - lists such as `GridComponent.Rows` and `Expression.Args` are `ImmutableArray`, and `DataModelBindings` and `TextResourceBindings` are `ImmutableOrderedDictionary`; check `IsLiteralValue` instead of `Args == null`
+  - use `DefaultDataTypeId` instead of `DefaultDataType`, and `GetDefaultDataTypeId()` instead of `GetDefaultDataType()`
+- Breaking: A layout where a component contains itself, directly or through other containers, fails to load. Remove the loop from the layout. ([#22789](https://github.com/Altinn/altinn-studio/pull/22789))
 
 ### Fixed
 
+- A form whose layout has a Grid row with `"cells": null` no longer fails to load. ([#22789](https://github.com/Altinn/altinn-studio/pull/22789))
 - When the app saves data as XML, it keeps what reading the XML back gives. A property left out of the XML, because it is empty, equals its `[DefaultValue]`, or `ShouldSerialize{Name}()` or `{Name}Specified` says so, keeps its initial value. Empty rows in `[XmlElement]` lists and arrays are removed, and a `DataType = "date"` value loses its time. ([#22722](https://github.com/Altinn/altinn-studio/issues/22722))
 - Saving a list or array of texts that contains characters XML cannot hold no longer fails. The characters are replaced with �, as they already were in single texts. ([#22722](https://github.com/Altinn/altinn-studio/issues/22722))
 - After going from one instance to another without reloading the page, the app shows the owner and the latest changes of the instance that is open, not of the first one. Only what the page showed was wrong, not what was saved. ([#22766](https://github.com/Altinn/altinn-studio/pull/22766))
+
+### Removed
+
+- Breaking: Remove the parsers of layout components other than `PageComponent.Parse`, such as `GridComponent.Parse` and `ClaimChildren`, `RepeatingGroupRowComponent.FromGroup`, and the `Expression` constructor taking `Expression[]`. Use `PageComponent.Parse`, `RepeatingGroupComponent.RowComponent` and arguments such as `[arg1, arg2]`. ([#22789](https://github.com/Altinn/altinn-studio/pull/22789))
 
 ### Deprecated
 

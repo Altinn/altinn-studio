@@ -3,5 +3,5 @@
   "pages": {
     "order": ["Side1"]
   },
-  "defaultDataType": "model"
+  "defaultDataType": "Model"
 }

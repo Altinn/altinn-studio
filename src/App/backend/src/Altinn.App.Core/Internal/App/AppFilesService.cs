@@ -1,4 +1,6 @@
+using System.Collections.Immutable;
 using System.Text;
+using Altinn.App.Core.Models.Layout;
 using Immutable = Altinn.App.Core.Models.Immutable;
 
 namespace Altinn.App.Core.Internal.App;
@@ -24,4 +26,7 @@ internal sealed class AppFilesService : IAppFiles
 
     /// <inheritdoc />
     public string ProcessDefinitionAsString => Encoding.UTF8.GetString(_appFiles.Current.ProcessDefinition.Span);
+
+    /// <inheritdoc />
+    public ImmutableArray<UiFolderComponent> UiFolders => _appFiles.Parsed.UiFolders;
 }
