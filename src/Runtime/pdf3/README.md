@@ -10,6 +10,38 @@ that forwards PDF requests to DIS Core. Apps keep using the address in
 [Local environments](../../cli/README.md#which-images-the-environment-runs) run the worker directly, without the proxy.
 studioctl supplies its settings and selects the image.
 
+## Pages and documents
+
+`POST /pdf` makes the PDF of the page at `url`, or of a `document`, which says as JSON what is in the PDF. The
+[printer](printer) lays it out, without the browser. The PDF is valid PDF/A-2a and PDF/UA-1. `appUrl` is the address of
+the app that the document is from.
+
+```json
+{ "appUrl": "https://ttd.apps.altinn.no/ttd/my-app/", "document": { "language": "nb", "name": "My app", "blocks": [] } }
+```
+
+The worker keeps four [printers](internal/printer) running for ordinary documents, and one for those that are 1 MB or
+more or that end an ordinary printer:
+
+|          | At a time | Memory | Processor time |
+| -------- | --------- | ------ | -------------- |
+| Ordinary | 4         | 256 MB | 3 s            |
+| Large    | 1         | 1.5 GB | 30 s           |
+
+A document that ends its printer takes nothing else with it, and another printer takes its place. A large document always
+gets a new one, since what the last one leaves behind takes room from the next. Documents wait in the
+worker, which has room for 128 MB of them, and for 90 seconds at most.
+
+Neither the proxy nor the relay changes these answers or tries the document again:
+
+| Status | Meaning                                                              |
+| ------ | -------------------------------------------------------------------- |
+| 413    | The request is larger than 32 MB, or 64 kB when it is for a page     |
+| 422    | The document can never be printed                                    |
+| 424    | A picture is damaged, and may be whole when the app fetches it again |
+
+The `detail` in the answer says why, with nothing of what the document says.
+
 ## DIS Core
 
 The proxy and workers run as a shared service in every [DIS Core](../../../docs/infrastructure/environments.md#dis-core)

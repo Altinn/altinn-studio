@@ -70,6 +70,20 @@ python3 -c 'import struct, sys; d = open(sys.argv[1], "rb").read(); sys.stdout.b
   training/every-block.json | cargo run --release -- <fonts folder> 1536 30 0 | tail -c +6 >every-block.pdf
 ```
 
+## From here to the worker
+
+[`runtime-pdf3-printer-image.yaml`](../../../../.github/workflows/runtime-pdf3-printer-image.yaml) pushes the printer's
+image from `main`. The worker has the one whose digest is in [`Dockerfile.worker`](../Dockerfile.worker), so a change here
+reaches apps with a second pull request, which Renovate opens. When the worker's Go code has to change with it, such as
+for another protocol, merge the printer first, and then move the digest and change the Go code in one pull request.
+
+To try both before that, from `src`:
+
+```sh
+docker build -t printer Runtime/pdf3/printer
+docker build --build-arg PRINTER_IMAGE=printer -f Runtime/pdf3/Dockerfile.worker .
+```
+
 ## Changes to what apps send
 
 Apps are upgraded one at a time, but all of them use the same version of this program. It must therefore go on printing

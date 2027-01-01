@@ -258,7 +258,9 @@ spec:
               # can easily saturate a core (1000m). But it won't do that
               # all the time, so settling on 500m for reserving capacity
               cpu: 500m
-              memory: 1Gi
+              # 1 GB for the browser and as much for the printers. Four that print ordinary documents have up to 256 MB
+              # each. One that prints a large document can have 1.5 GB, but gives it back afterwards.
+              memory: 2Gi
           volumeMounts:
           - mountPath: /tmp
             name: tmpdisk

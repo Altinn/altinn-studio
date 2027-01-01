@@ -1,3 +1,6 @@
+# Built from printer/Dockerfile, which takes minutes. Name a local image here to try a printer that is not merged.
+ARG PRINTER_IMAGE=ghcr.io/altinn/altinn-studio/runtime-pdf3-printer:latest
+
 FROM --platform=$BUILDPLATFORM golang:1.27.3-trixie@sha256:fbb7ae40b62ff8afe31662df570d39b4f5052ac32b90dae8e60d7657a20a74f4 AS builder
 ARG TARGETOS
 ARG TARGETARCH
@@ -21,6 +24,8 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build \
     -ldflags "-X altinn.studio/pdf3/internal/telemetry.serviceVersion=${SERVICE_VERSION}" \
     -o /app/main ./cmd/worker
 
+FROM ${PRINTER_IMAGE} AS printer
+
 FROM docker.io/chromedp/headless-shell:stable@sha256:3da74b0945e4f80f00f0310bcda9f76cee283539ebd200a053a7bebf3de89423
 
 USER root
@@ -41,6 +46,7 @@ RUN apt-get update && \
 
 WORKDIR /app
 
+COPY --from=printer / ./
 COPY --from=builder /app/main .
 COPY Runtime/pdf3/docker-entrypoint.sh .
 

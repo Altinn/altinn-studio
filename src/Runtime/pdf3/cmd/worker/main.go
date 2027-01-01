@@ -27,6 +27,7 @@ import (
 	"altinn.studio/pdf3/internal/generator"
 	ihttp "altinn.studio/pdf3/internal/http"
 	"altinn.studio/pdf3/internal/log"
+	"altinn.studio/pdf3/internal/printer"
 	iruntime "altinn.studio/pdf3/internal/runtime"
 	"altinn.studio/pdf3/internal/serviceowner"
 	"altinn.studio/pdf3/internal/telemetry"
@@ -87,8 +88,12 @@ func main() {
 	// Create logger with worker context
 	logger := baseLogger.With(attr.WorkerID, workerId, attr.WorkerIP, workerIP)
 
-	gen, err := generator.New()
+	printers, err := printer.New(host.ServerContext(), logger, "./printer", "./fonts")
+	assert.That(err == nil, "Failed to start the printers", attr.Error, err)
+
+	browser, err := generator.New()
 	assert.That(err == nil, "Failed to create PDF generator", attr.Error, err)
+	gen := pdfGenerator{PdfGenerator: browser, printers: printers}
 	defer func() {
 		// Closing PDF generator during shutdown
 		if closeErr := gen.Close(); closeErr != nil {
@@ -163,6 +168,25 @@ func main() {
 	}
 
 	logger.Info("Server shut down gracefully")
+}
+
+// pdfGenerator prints pages with the browser and documents with the printers.
+type pdfGenerator struct {
+	types.PdfGenerator
+
+	printers *printer.Printers
+}
+
+func (g pdfGenerator) Generate(ctx context.Context, req types.PdfRequest) (*types.PdfResult, *types.PDFError) {
+	if req.Document == nil {
+		return g.PdfGenerator.Generate(ctx, req)
+	}
+	pdf, pdfErr := g.printers.Print(ctx, *req.Document)
+	if pdfErr != nil {
+		return nil, pdfErr
+	}
+	telemetry.RequestAttributesFromContext(ctx).SetResponseSize(len(pdf))
+	return &types.PdfResult{Data: pdf}, nil
 }
 
 //nolint:funlen // Localtest request normalization and response mapping are still easier to follow in one place.

@@ -93,6 +93,13 @@ func TestGeneratePdfHandlerLogsURLWithoutQueryOrFragment(t *testing.T) {
 	}
 }
 
+func TestPdfGenerator_PrintsPagesWithoutThePrinters(t *testing.T) {
+	gen := pdfGenerator{PdfGenerator: stubGenerator{}, printers: nil}
+	if _, err := gen.Generate(t.Context(), types.PdfRequest{URL: "http://example.com"}); err != nil {
+		t.Errorf("Generate() error = %v", err)
+	}
+}
+
 func TestHandlers_AnswerWithTheStatusOfTheError(t *testing.T) {
 	iruntime.IsTestInternalsMode = false
 	t.Cleanup(func() { iruntime.IsTestInternalsMode = true })
