@@ -176,6 +176,24 @@ public class ServiceFailureTests
     }
 
     [Theory]
+    [InlineData("https://eksempel.no/{z}/{x}/{y}.png")]
+    [InlineData("kart/{z}/{x}/{y}.png")]
+    public async Task MapThatCannotBeFetched_StopsThePdf_WithoutSayingWhereTheUserIs(string address)
+    {
+        PrintTestApp app = new PrintTestApp().WithPage(
+            "Side1",
+            $$"""{"id":"kart","type":"Map","layers":[{"url":"{{address}}"}],"dataModelBindings":{"simpleBinding":"navn"} }"""
+        );
+
+        var failure = await Assert.ThrowsAsync<PdfGenerationException>(() =>
+            app.Build(new Skjema { Navn = "59.9139,10.7522" })
+        );
+
+        Assert.Contains(address, failure.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("34725", failure.ToString(), StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData("https://eksempel.no/Kari.svg")]
     [InlineData("Kari.svg")]
     public async Task LogoWithAnAnswerInItsAddress_StopsThePdf_WithoutSayingTheAnswer(string address)

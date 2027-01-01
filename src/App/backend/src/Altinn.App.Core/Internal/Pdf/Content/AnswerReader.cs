@@ -40,6 +40,7 @@ internal sealed class AnswerReader(PrintSources sources)
             "FileUpload" or "ImageUpload" => new FilesAnswer(await ReadFiles(component)),
             "Input" or "Number" => await ReadNumberOrText(component, await ReadValue(component)),
             "List" => await ReadList(component, component.GetSettings<ListSettings>()),
+            "Map" => await ReadPlace(component),
             "OrganizationLookup" => await ReadOrganization(component),
             "PersonLookup" => await ReadPerson(component),
             "Subform" => new EntriesAnswer(await ReadEntries(component)),
@@ -349,5 +350,41 @@ internal sealed class AnswerReader(PrintSources sources)
                     )
                 ),
         ];
+    }
+
+    private static async Task<PlaceAnswer> ReadPlace(PlacedComponent component)
+    {
+        string? stored = await component.GetBound();
+        // A map that the user chooses a place on is not shown until they have
+        bool isShown = stored is not null || !component.Component.DataModelBindings.ContainsKey("simpleBinding");
+        return new PlaceAnswer(stored, isShown ? await ReadDrawings(component) : []);
+    }
+
+    private static async Task<List<MapDrawing>> ReadDrawings(PlacedComponent component)
+    {
+        IReadOnlyDictionary<string, ModelBinding> bindings = component.Component.DataModelBindings;
+        if (!bindings.TryGetValue("geometries", out ModelBinding list))
+        {
+            return [];
+        }
+
+        bool isWkt = component.GetSettings<MapSettings>().GeometryType == "WKT";
+        List<MapDrawing> drawings = [];
+        foreach (ComponentContext row in await ComponentValues.GetRows(list, component.Context))
+        {
+            bool isHidden = await Get("geometryIsHidden", "isHidden", row) == "true";
+            if (!isHidden && await Get("geometryData", "data", row) is { } data)
+            {
+                drawings.Add(new MapDrawing(MapGeometry.Parse(data, isWkt), await Get("geometryLabel", "label", row)));
+            }
+        }
+
+        return drawings;
+
+        // A binding of its own, or a property that each row usually has
+        Task<string?> Get(string binding, string property, ComponentContext row) =>
+            bindings.ContainsKey(binding)
+                ? ComponentValues.GetBound(row, binding)
+                : ComponentValues.Get(list with { Field = $"{list.Field}.{property}" }, row);
     }
 }

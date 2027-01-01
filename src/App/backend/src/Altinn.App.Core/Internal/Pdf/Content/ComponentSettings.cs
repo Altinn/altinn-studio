@@ -291,6 +291,47 @@ internal sealed record SubformColumnSettings(string HeaderContent, SubformCellSe
 /// <summary>The value in a cell: a path in the entry's data or an expression, and a text to show when it is empty.</summary>
 internal sealed record SubformCellSettings(string? Query, Expression? Value, string? Default);
 
+internal sealed record MapSettings
+{
+    public IReadOnlyList<MapLayer>? Layers { get; init; }
+
+    public MapCenter? CenterLocation { get; init; }
+
+    public int? Zoom { get; init; }
+
+    /// <summary>The format that shapes are stored in: "WKT", or GeoJSON.</summary>
+    public string? GeometryType { get; init; }
+}
+
+internal sealed record MapCenter(Expression? Latitude, Expression? Longitude);
+
+/// <summary>
+/// Where a map's tiles are, with {z}, {x} and {y} in the address, and {s} when it has subdomains. With the type "WMS", it is
+/// a web map service, which draws the tiles on request.
+/// </summary>
+internal sealed record MapLayer(string Url, string? Attribution, string? Type)
+{
+    public IReadOnlyList<string>? Subdomains { get; init; }
+
+    /// <summary>The map is without the layer when it is zoomed further out than this.</summary>
+    public int MinZoom { get; init; }
+
+    /// <summary>The map is without the layer when it is zoomed further in than this.</summary>
+    public int MaxZoom { get; init; } = 18;
+
+    /// <summary>The names of what a web map service draws, separated by commas.</summary>
+    public string Layers { get; init; } = "";
+
+    public string Format { get; init; } = "image/jpeg";
+
+    public string Version { get; init; } = "1.1.1";
+
+    public bool Transparent { get; init; }
+
+    /// <summary>Whether a web map service wants the names of its parameters in capital letters.</summary>
+    public bool Uppercase { get; init; }
+}
+
 internal sealed record ImageSettings(ImageSource? Image);
 
 /// <summary>An image, with an address for each language it differs in.</summary>

@@ -96,6 +96,15 @@ internal static class PdfTexts
         "Organisation name"
     );
 
+    public static readonly BackendTextResource SelectedLocation = Add(
+        "map_component.selectedLocation",
+        "Valgt lokasjon: {0}° nord, {1}° øst",
+        "Valt lokasjon: {0}° nord, {1}° øst",
+        "Selected location: {0}° north, {1}° east",
+        BackendTextVariable.CustomTextParameter("0", "The latitude."),
+        BackendTextVariable.CustomTextParameter("1", "The longitude.")
+    );
+
     public static readonly BackendTextResource NoImage = Add(
         "image_upload_component.summary_empty",
         "Du har ikke lastet opp noe bilde",

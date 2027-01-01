@@ -33,6 +33,7 @@ internal sealed class PrintSources
         Expressions = Create<PrintExpressions>();
         Texts = Create<PrintTexts>(Expressions, App.AppIdentifier, language);
         Images = services.GetRequiredService<PrintImages>();
+        Maps = new MapPrinter(Images);
         Options = Create<OptionLabels>(Expressions, Texts);
         Lists = services.GetRequiredService<IDataListsService>();
         Owner = Create<AppOwner>(Texts, Images);
@@ -59,6 +60,8 @@ internal sealed class PrintSources
     public PrintTexts Texts { get; }
 
     public PrintImages Images { get; }
+
+    public MapPrinter Maps { get; }
 
     public OptionLabels Options { get; }
 

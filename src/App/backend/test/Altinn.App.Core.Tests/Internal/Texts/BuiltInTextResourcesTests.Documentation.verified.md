@@ -311,6 +311,19 @@ An app changes one of these texts by adding a text resource with the same key.
 | nn | Organisasjonsnamn |
 | en | Organisation name |
 
+## `map_component.selectedLocation`
+
+| Language | Default text |
+|---|---|
+| nb | Valgt lokasjon: {0}° nord, {1}° øst |
+| nn | Valt lokasjon: {0}° nord, {1}° øst |
+| en | Selected location: {0}° north, {1}° east |
+
+| Variable | Source | Description |
+|---|---|---|
+| `0` | `customTextParameters` | The latitude. |
+| `1` | `customTextParameters` | The longitude. |
+
 ## `image_upload_component.summary_empty`
 
 | Language | Default text |

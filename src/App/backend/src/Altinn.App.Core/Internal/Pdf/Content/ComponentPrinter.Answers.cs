@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Text.Json;
 using Altinn.App.Core.Internal.Texts;
 using Altinn.App.Core.Models;
@@ -100,6 +101,7 @@ internal sealed partial class ComponentPrinter
             ChosenAnswer chosen => await ShowChoices(request, chosen),
             AnswerInParts { IsEmpty: false } parts => new Value(parts.Shown),
             FilesAnswer { IsEmpty: false } files => await ShowFiles(request, files),
+            PlaceAnswer place => await ShowPlace(request, place),
             TransferAnswer { Id: { } id } transfer => await ShowTransfer(transfer, id),
             _ => null,
         };
@@ -217,6 +219,52 @@ internal sealed partial class ComponentPrinter
             await sources.Texts.Get(status),
             severity
         );
+    }
+
+    private async Task<Answer?> ShowPlace(PrintRequest request, PlaceAnswer place)
+    {
+        MapLocation? marker = place.Location;
+        if (request.IsInCell || (marker is null && request.Component.DataModelBindings.ContainsKey("simpleBinding")))
+        {
+            return place.Stored is null ? null : new Value(request.IsInCell ? place.Text : place.Stored);
+        }
+
+        MapSettings settings = request.GetSettings<MapSettings>();
+        Map map = await sources.Maps.Print(
+            marker,
+            place.Drawings,
+            await GetStart(settings, request.Context),
+            settings.Layers,
+            sources.App.Id
+        );
+        return marker is not { } chosen
+            ? map
+            : map with
+            {
+                Location = await sources.Texts.Get(
+                    PdfTexts.SelectedLocation,
+                    chosen.Latitude.ToString(CultureInfo.InvariantCulture),
+                    chosen.Longitude.ToString(CultureInfo.InvariantCulture)
+                ),
+            };
+    }
+
+    private async Task<MapStart> GetStart(MapSettings settings, ComponentContext context)
+    {
+        MapStart standard = MapPrinter.Norway;
+        MapLocation? center =
+            await GetNumber(settings.CenterLocation?.Latitude) is { } latitude
+            && await GetNumber(settings.CenterLocation?.Longitude) is { } longitude
+                ? new MapLocation(latitude, longitude)
+                : null;
+        return new MapStart(center ?? standard.Center, settings.Zoom ?? standard.Zoom);
+
+        async Task<double?> GetNumber(Expression? setting) =>
+            setting is { } expression
+            && await sources.Expressions.Evaluate(expression, context)
+                is { ValueKind: JsonValueKind.Number, Number: { } number }
+                ? number
+                : null;
     }
 
     /// <summary>A field for each part, below the component's title. An address has it as the label of its first part.</summary>

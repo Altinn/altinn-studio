@@ -610,7 +610,7 @@ internal sealed class PrintTestApp
     }
 
     /// <summary>
-    /// The same files at web addresses, and two servers that are down.
+    /// The same files at web addresses, two map servers whose tiles contain their own address, and two servers that are down.
     /// </summary>
     private sealed class WebAddresses(IReadOnlyDictionary<string, byte[]> files) : HttpMessageHandler
     {
@@ -636,7 +636,8 @@ internal sealed class PrintTestApp
                     return Task.FromResult(elsewhere);
             }
 
-            byte[]? content = files.GetValueOrDefault(address);
+            bool isMap = IsTile(address) || request.RequestUri.Host == "wms.eksempel.no";
+            byte[]? content = isMap ? Encoding.UTF8.GetBytes(address) : files.GetValueOrDefault(address);
             return Task.FromResult(
                 new HttpResponseMessage(content is null ? HttpStatusCode.NotFound : HttpStatusCode.OK)
                 {
@@ -644,5 +645,14 @@ internal sealed class PrintTestApp
                 }
             );
         }
+
+        /// <summary>Whether there is such a place in the world.</summary>
+        private static bool IsTile(string address) =>
+            Regex.Match(address, @"^https://(\w\.)?kart\.eksempel\.no/(\d+)/(\d+)/(\d+)\.png$")
+                is { Success: true } tile
+            && Math.Max(Number(tile.Groups[3]), Number(tile.Groups[4])) < 1 << Number(tile.Groups[2]);
+
+        private static int Number(System.Text.RegularExpressions.Group text) =>
+            int.Parse(text.Value, CultureInfo.InvariantCulture);
     }
 }

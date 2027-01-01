@@ -75,6 +75,18 @@ internal sealed record FilesAnswer(IReadOnlyList<DataElement> Files) : AnswerDat
     public IEnumerable<string?> Names => Files.Select(file => DisplayFormats.FileName(file.Filename));
 }
 
+/// <param name="Stored">What is stored of the place that the user has chosen.</param>
+/// <param name="Drawings">What is drawn on the map.</param>
+internal sealed record PlaceAnswer(string? Stored, IReadOnlyList<MapDrawing> Drawings) : AnswerData
+{
+    public override bool IsEmpty => Stored is null && Drawings.Count == 0;
+
+    public override string Text => Stored?.Replace(",", ", ", StringComparison.Ordinal) ?? "";
+
+    /// <summary>The place, or null when there is none or it cannot be read.</summary>
+    public MapLocation? Location => Stored is null ? null : MapLocation.Parse(Stored);
+}
+
 /// <summary>A file that is sent through Altinn Broker, with how far it had come when the form was saved.</summary>
 internal sealed record TransferAnswer(string? Id, string? Name, string? Status) : AnswerData
 {

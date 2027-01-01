@@ -23,8 +23,24 @@ public sealed class Skjema
     [JsonPropertyName("filer")]
     public List<string>? Filer { get; set; }
 
+    [JsonPropertyName("tegninger")]
+    public List<Tegning>? Tegninger { get; set; }
+
     [JsonPropertyName("grupper")]
     public List<Gruppe>? Grupper { get; set; }
+}
+
+/// <summary>Something that is drawn on a map.</summary>
+public sealed class Tegning
+{
+    [JsonPropertyName("data")]
+    public string? Data { get; set; }
+
+    [JsonPropertyName("label")]
+    public string? Label { get; set; }
+
+    [JsonPropertyName("isHidden")]
+    public bool? IsHidden { get; set; }
 }
 
 public sealed class Gruppe

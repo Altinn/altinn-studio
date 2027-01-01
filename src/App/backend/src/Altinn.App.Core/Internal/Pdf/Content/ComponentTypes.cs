@@ -68,6 +68,7 @@ internal static class ComponentTypes
         new("LikertItem", Asked, typeof(OptionsSettings)),
         new("Link", LayoutOnly),
         new("List", Asked, typeof(ListSettings)),
+        new("Map", Asked, typeof(MapSettings)),
         new("MultipleSelect", Asked, typeof(OptionsSettings)),
         new("NavigationBar", Control),
         new("NavigationButtons", Control),

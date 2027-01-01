@@ -509,6 +509,14 @@ public class ComponentTests
     }
 
     [Fact]
+    public async Task MapWithALocation_IsPrintedWithItsTilesAndCoordinates()
+    {
+        string pdf = await PrintMap("""{"simpleBinding":"navn"}""", "59.9139,10.7522");
+
+        AssertPrinted("Sted: Valgt lokasjon: 59.9139° nord, 10.7522° øst (6 tiles, © Kartet)", pdf);
+    }
+
+    [Fact]
     public async Task SoundVideoAndFrames_ArePrintedAsTheirTexts()
     {
         string pdf = await new PrintTestApp()
@@ -778,6 +786,30 @@ public class ComponentTests
             .WithFile("fisk.svg", "<svg/>")
             .WithFile("https://eksempel.no/fisk.svg", "<svg/>")
             .Print(_data);
+
+    private static Task<string> PrintMap(string bindings, string location) =>
+        new PrintTestApp()
+            .WithPdfLayout(
+                $$"""
+                {"id":"k","type":"Map","textResourceBindings":{"title":"Sted"},"dataModelBindings":{{bindings}},
+                 "layers":[{"url":"https://kart.eksempel.no/{z}/{x}/{y}.png","attribution":"© Kartet"}] }
+                """
+            )
+            .WithPage("Side1", FishInput.Replace("fisk", "navn"))
+            .Print(new Skjema { Navn = location });
+
+    [Theory]
+    [InlineData("""{"id":"g","type":"Grid","rows":[{"cells":[{"component":"k"}]}]},""", "[] table\n  | Oslo, sentrum")]
+    [InlineData("", ": Oslo,sentrum")]
+    public async Task PlaceThatCannotBeRead_IsPrintedAsItIsStored(string grid, string expected)
+    {
+        string pdf = await new PrintTestApp()
+            .WithPage("Side1", FishInput.Replace("fisk", "navn"))
+            .WithPdfLayout(grid + """{"id":"k","type":"Map","dataModelBindings":{"simpleBinding":"navn"} }""")
+            .Print(new Skjema { Navn = "Oslo,sentrum" });
+
+        AssertPrinted(expected, pdf);
+    }
 
     [Fact]
     public async Task WhatAFileIs_IsLeftOutWhenTheAppFiltersOutTheOption()
