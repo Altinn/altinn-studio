@@ -1,11 +1,14 @@
 //! Shorter ways to create the elements of Typst that the blocks consist of.
 
 use typst::{
-    foundations::{Content, NativeElement, Smart, Smart::Custom},
-    layout::{BlockBody, BlockElem, Fr, Length, Ratio, Rel, Sides, Sizing, Spacing, TrackSizings},
+    foundations::{Content, NativeElement, Packed, Smart, Smart::Custom},
+    layout::{
+        BlockBody, BlockElem, Fr, GridCell, GridChild, GridElem, GridItem, Length, Ratio, Rel, Sides, Sizing, Spacing,
+        TrackSizings,
+    },
     model::ParbreakElem,
     text::{FontWeight, TextElem, TextSize},
-    visualize::LineElem,
+    visualize::{LineElem, Stroke},
 };
 
 use crate::look::{Color, Line, parts_of_the_size, points};
@@ -70,6 +73,11 @@ pub fn inset(x: f64, y: f64) -> Sides<Option<Rel<Length>>> {
     Sides::new(x, y, x, y)
 }
 
+/// A line around a block.
+pub fn border(line: Line) -> Sides<Option<Option<Stroke>>> {
+    Sides::splat(Some(Some(line.stroke())))
+}
+
 /// A line of its own across the page.
 pub fn divider(line: Line) -> Content {
     horizontal(line).pack()
@@ -77,6 +85,21 @@ pub fn divider(line: Line) -> Content {
 
 fn horizontal(line: Line) -> LineElem {
     LineElem::new().with_length(full_width()).with_stroke(line.stroke())
+}
+
+/// Blocks beside each other, in columns that are as wide as their content or share what is left.
+pub fn columns(
+    widths: impl IntoIterator<Item = Sizing>,
+    gap: f64,
+    cells: impl IntoIterator<Item = Content>,
+) -> GridElem {
+    let cells = cells
+        .into_iter()
+        .map(|cell| GridChild::Item(GridItem::Cell(Packed::new(GridCell::new(paragraphs(cell))))));
+
+    GridElem::new(cells.collect())
+        .with_columns(TrackSizings(widths.into_iter().collect()))
+        .with_column_gutter(TrackSizings([points(gap).into()].into_iter().collect()))
 }
 
 /// Columns that are as wide as their content.

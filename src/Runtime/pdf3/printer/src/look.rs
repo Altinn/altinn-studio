@@ -10,12 +10,18 @@ use typst::{
 pub const TEXT: Color = Color(0x292c30);
 pub const SUBTLE_TEXT: Color = Color(0x5b5d60);
 pub const LINK: Color = Color(0x005db1);
+pub const NOTICE: Color = Color(0xe02e49);
+pub const REFERENCE: Color = Color(0xc01b1b);
 
 pub const LINE: Color = Color(0xbbbcbd);
 
 pub const PAGE_MARGIN: f64 = 54.0;
 /// What an A4 page has room for between its margins.
 pub const LINE_WIDTH: f64 = 595.276 - 2.0 * PAGE_MARGIN;
+/// From the text on a page to the footer.
+pub const FOOTER_GAP: f64 = PAGE_MARGIN / 2.0;
+/// The least that there is from the footer to the edge of the paper. A footer of two lines has a little more.
+pub const FOOTER_EDGE: f64 = 8.0;
 pub const TEXT_SIZE: f64 = 8.2;
 pub const SMALL_SIZE: f64 = 7.4;
 /// About 70 characters, since longer lines are hard to read. In parts of the size of the text.
@@ -40,6 +46,7 @@ pub fn heading_size(level: usize) -> f64 {
 }
 
 pub const MEDIUM: FontWeight = FontWeight::MEDIUM;
+pub const BOLD: FontWeight = FontWeight::BOLD;
 
 /// A color as red, green and blue.
 #[derive(Clone, Copy)]

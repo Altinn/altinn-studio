@@ -62,6 +62,7 @@ struct Printed {
     top: f64,
     bottom: f64,
     size: f64,
+    color: String,
 }
 
 fn printed(blocks: Value) -> Vec<Printed> {
@@ -79,6 +80,13 @@ fn items_in(frame: &Frame) -> Vec<Printed> {
     collect(frame, (0.0, 0.0), &mut items);
 
     items
+}
+
+fn printed_with_footer(footer: Value) -> Vec<Printed> {
+    let document = json!({ "language": "nb", "name": "Test", "footer": footer, "blocks": [text("Tekst")] });
+    let printed = laid_out(document.to_string().as_bytes());
+
+    items_in(&printed.pages()[0].frame)
 }
 
 /// What a PDF says that the glyphs are, which is what readers search and copy.
@@ -103,6 +111,7 @@ fn collect(frame: &Frame, offset: (f64, f64), items: &mut Vec<Printed>) {
                 top: y - text.size.to_pt(),
                 bottom: y,
                 size: text.size.to_pt(),
+                color: format!("{:?}", text.fill),
             }),
             FrameItem::Image(_, size, _) => items.push(Printed {
                 content: "image".into(),
@@ -111,6 +120,7 @@ fn collect(frame: &Frame, offset: (f64, f64), items: &mut Vec<Printed>) {
                 top: y,
                 bottom: y + size.y.to_pt(),
                 size: 0.0,
+                color: String::new(),
             }),
             _ => {}
         }
@@ -975,6 +985,121 @@ fn a_web_address_longer_than_a_line_is_divided() {
 
     assert!(right_edge(json!([link])) < column_edge(12));
     assert!(right_edge(json!([in_column(2, field(&address))])) < column_edge(2));
+}
+
+#[test]
+fn the_footer_looks_like_the_rest_of_the_document() {
+    let items = printed_with_footer(json!({ "title": "Bunntekst" }));
+
+    assert_eq!(find(&items, "Bunntekst").size, look::TEXT_SIZE);
+}
+
+#[test]
+fn a_long_name_in_the_footer_is_whole_and_apart_from_the_text_and_the_edge_of_the_paper() {
+    // More than nine pages, since the number of the last one is wider
+    let mut blocks = vec![text(&["Fyll"; 80].join("<br>"))];
+    for _ in 0..9 {
+        let mut next_page = text("Fyll");
+        next_page["breakBefore"] = true.into();
+        blocks.push(next_page);
+    }
+    let pages_with_name = |words: usize| {
+        let name = "virksomhet ".repeat(words);
+        let document = json!({
+            "language": "nb",
+            "name": "Test",
+            "footer": { "title": name, "generated": "25.12.2026 22:10", "reference": "b7c7346c19af" },
+            "blocks": blocks,
+        });
+        let printed = laid_out(document.to_string().as_bytes());
+
+        printed
+            .pages()
+            .iter()
+            .map(|page| items_in(&page.frame))
+            .collect::<Vec<_>>()
+    };
+    let lines_of_name = |page: &[Printed]| -> Vec<f64> {
+        let lines = page.iter().filter(|item| item.content.starts_with("virksomhet"));
+
+        lines.map(|item| item.bottom).collect()
+    };
+    let last_text = |page: &[Printed]| {
+        let texts = page.iter().filter(|item| item.content == "Fyll");
+
+        texts.map(|item| item.bottom).fold(0.0, f64::max)
+    };
+
+    let short = pages_with_name(1);
+    let (text_above_short, lines) = (last_text(&short[0]), lines_of_name(&short[0]));
+    assert_eq!(lines.len(), 1);
+    let mut numbers_of_lines = Vec::new();
+    for words in 6..36 {
+        let pages = pages_with_name(words);
+        for page in &pages {
+            let lines = lines_of_name(page);
+            assert!(lines.last().unwrap() + 5.0 < 841.9, "{words}: {lines:?}");
+            assert!(lines[0] - last_text(page) > 27.0, "{words}: {lines:?}");
+        }
+        let lines = lines_of_name(&pages[0]);
+        if lines.len() <= 2 {
+            assert_eq!(last_text(&pages[0]), text_above_short, "{words}");
+        }
+        numbers_of_lines.push(lines.len());
+    }
+    numbers_of_lines.dedup();
+    assert!(numbers_of_lines.starts_with(&[1, 2, 3, 4]), "{numbers_of_lines:?}");
+}
+
+#[test]
+fn the_colors_in_the_footer_have_enough_contrast() {
+    /// The least that WCAG AA allows for text of this size.
+    const LEAST: f64 = 4.5;
+
+    // As WCAG defines it
+    let contrast_to_white = |color: &str| {
+        let parts = color.trim_start_matches("Rgb(").split(", ").take(3).map(|part| {
+            let part: f64 = part.parse().unwrap();
+
+            if part <= 0.04045 {
+                part / 12.92
+            } else {
+                ((part + 0.055) / 1.055).powf(2.4)
+            }
+        });
+        let light: f64 = parts
+            .zip([0.2126, 0.7152, 0.0722])
+            .map(|(part, share)| part * share)
+            .sum();
+
+        1.05 / (light + 0.05)
+    };
+    let items = printed_with_footer(json!({ "notice": "Obs", "reference": "b7c7346c19af" }));
+
+    for text in ["Obs", "ID:"] {
+        let item = items.iter().find(|item| item.content.contains(text)).unwrap();
+
+        assert!(contrast_to_white(&item.color) >= LEAST, "{item:?}");
+    }
+}
+
+#[test]
+fn a_document_has_page_numbers_unless_it_is_a_preview() {
+    let numbers = |footer: Value| {
+        let mut second = text("Tekst");
+        second["breakBefore"] = true.into();
+        let document = json!({ "language": "nb", "name": "Test", "footer": footer, "blocks": [text("Tekst"), second] });
+        let last_text = |page: &typst_layout::Page| items_in(&page.frame).pop().unwrap().content;
+
+        laid_out(document.to_string().as_bytes())
+            .pages()
+            .iter()
+            .map(last_text)
+            .collect::<Vec<_>>()
+    };
+
+    assert_eq!(numbers(json!({ "title": "Bunntekst" })), ["1 / 2", "2 / 2"]);
+    assert_eq!(numbers(json!({ "notice": "Forhåndsvisning" })), ["Forhåndsvisning"; 2]);
 }
 
 #[test]

@@ -1,9 +1,17 @@
 //! What is around the content of a PDF: the page, the heading and the footer.
 
 use typst::{
-    foundations::{Content, NativeElement, Smart::Custom, Styles},
-    layout::{BlockElem, Margin, PageElem, Sides},
-    model::{DocumentElem, ListElem, ListMarker, ParElem},
+    comemo::Tracked,
+    diag::SourceResult,
+    engine::Engine,
+    foundations::{
+        Args, Content, Context as Place, ContextElem, Dict, IntoValue, NativeElement, NativeFunc, Smart, Smart::Custom,
+        Styles, Value, func,
+    },
+    introspection::{Counter, CounterKey},
+    layout::{Alignment, BlockElem, BoxElem, Celled, HElem, Length, Margin, PageElem, Sides, Sizing, measure},
+    model::{DocumentElem, ListElem, ListMarker, NumberingPattern, ParElem},
+    syntax::Span,
     text::{FontFeatures, Tag, TextElem, TextSize},
 };
 
@@ -11,8 +19,8 @@ use crate::{
     Unprintable,
     blocks::{HeadingLook, blocks, heading},
     context::{Context, Outline, Shared},
-    document::Document,
-    elements::{block, join, spacing},
+    document::{Document, Footer},
+    elements::{Styled, block, border, columns, inset, join, share, spacing},
     fonts::Fonts,
     look::*,
     words::text,
@@ -27,7 +35,7 @@ pub fn document(document: &Document, fonts: &Fonts) -> Result<Content, Unprintab
     let outline = Outline::default();
     let at = Context::new(&shared, &outline);
 
-    let content = join([
+    let mut content = join([
         document
             .owner
             .as_ref()
@@ -46,6 +54,14 @@ pub fn document(document: &Document, fonts: &Fonts) -> Result<Content, Unprintab
     ]);
 
     let mut styles = page_styles();
+    if let Some(about) = &document.footer {
+        /// As wide as the number of any page in the document.
+        const WIDEST_NUMBER: &str = "0000 / 0000";
+
+        content = with_room_for_footer(content, footer(about, TextElem::packed(WIDEST_NUMBER), at));
+        let number = ContextElem::new(page_number::func()).pack();
+        styles.set(PageElem::footer, Custom(Some(footer(about, number, at))));
+    }
     styles.set(
         DocumentElem::title,
         Some(TextElem::packed(at.printable(&document.name))),
@@ -54,7 +70,8 @@ pub fn document(document: &Document, fonts: &Fonts) -> Result<Content, Unprintab
     styles.set(TextElem::lang, document.language.parse()?);
     styles.set(TextElem::region, Some("NO".parse()?));
 
-    Ok(content.styled_with_map(styles))
+    // The footers only have the styles that count as set for the whole document
+    Ok(content.styled_with_map(styles.liftable()))
 }
 
 fn page_styles() -> Styles {
@@ -67,6 +84,8 @@ fn page_styles() -> Styles {
             two_sided: None,
         }),
     );
+    styles.set(PageElem::footer_descent, points(FOOTER_GAP).into());
+    styles.set(PageElem::footer, Custom(None));
     styles.set(TextElem::size, TextSize(points(TEXT_SIZE)));
     styles.set(TextElem::fill, TEXT.paint());
     styles.set(BlockElem::above, spacing(GAP_BETWEEN));
@@ -84,4 +103,79 @@ fn page_styles() -> Styles {
     styles.set(TextElem::features, FontFeatures(features.into_iter().collect()));
 
     styles
+}
+
+fn footer(footer: &Footer, page_number: Content, at: Context) -> Content {
+    // The reference and the page number take less than half of the line
+    let at = at.with_width(at.line_width / 2.0);
+    let notice = footer
+        .notice
+        .as_ref()
+        .map(|notice| text(notice, at).emph().colored(NOTICE));
+    let title = footer.title.as_ref().map(|title| text(title, at));
+    let reference = footer.reference.as_ref().map(|reference| {
+        let generated = footer.generated.as_deref().unwrap_or_default();
+        let reference = text(&format!("{generated} ID:{reference}"), at)
+            .colored(REFERENCE)
+            .weighted(BOLD);
+        let framed = BoxElem::new()
+            .with_inset(inset(6.0, 4.0))
+            .with_stroke(border(Line::solid(0.75, REFERENCE)))
+            .with_body(Some(reference));
+
+        Content::sequence([framed.pack(), HElem::new(points(9.0).into()).pack()])
+    });
+    // A preview says that it is one, and has no page numbers
+    let page_number = footer.notice.is_none().then_some(page_number);
+
+    columns(
+        [share(1.0), Sizing::Auto],
+        0.0,
+        [join([notice, title]), join([reference, page_number])],
+    )
+    .with_align(Celled::Value(Custom(Alignment::HORIZON)))
+    .pack()
+}
+
+/// The number of the page and how many there are.
+#[func(contextual)]
+fn page_number(engine: &mut Engine, context: Tracked<Place>, span: Span) -> SourceResult<Value> {
+    let pattern: NumberingPattern = "1 / 1".parse().expect("it is a pattern");
+
+    Counter::new(CounterKey::Page).display(engine, context, span, Custom(pattern.into()), Smart::Auto, true)
+}
+
+/// The pages of the document, where the margin at the bottom is larger when the footer needs that.
+fn with_room_for_footer(body: Content, footer: Content) -> Content {
+    let values = [body, footer].map(IntoValue::into_value);
+    let func = in_margin_for_footer::func().with(&mut Args::new(Span::detached(), values));
+
+    ContextElem::new(func).pack()
+}
+
+#[func(contextual)]
+fn in_margin_for_footer(
+    engine: &mut Engine,
+    context: Tracked<Place>,
+    span: Span,
+    body: Content,
+    footer: Content,
+) -> SourceResult<Content> {
+    let size = measure(engine, context, span, Custom(points(LINE_WIDTH)), Smart::Auto, footer)?;
+    let margin = FOOTER_GAP + height(&size) + FOOTER_EDGE;
+    let sides = Sides {
+        bottom: Some(Custom(points(margin.max(PAGE_MARGIN)).into())),
+        ..Sides::default()
+    };
+
+    Ok(body.set(PageElem::margin, Custom(Margin { sides, two_sided: None })))
+}
+
+fn height(size: &Dict) -> f64 {
+    let height = size
+        .get("height")
+        .ok()
+        .and_then(|height| height.clone().cast::<Length>().ok());
+
+    height.expect("Typst says how large it is").abs.to_pt()
 }

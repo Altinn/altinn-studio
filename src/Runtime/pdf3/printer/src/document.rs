@@ -14,7 +14,17 @@ pub struct Document {
     pub name: String,
     pub heading: Option<String>,
     pub owner: Option<String>,
+    pub footer: Option<Footer>,
     pub blocks: Vec<Block>,
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, serde(deny_unknown_fields))]
+pub struct Footer {
+    pub notice: Option<String>,
+    pub title: Option<String>,
+    pub generated: Option<String>,
+    pub reference: Option<String>,
 }
 
 #[derive(Deserialize)]
