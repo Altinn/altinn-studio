@@ -403,6 +403,11 @@ fn assert_is_pdf(result: Result<Vec<u8>, Unprintable>) {
 }
 
 #[test]
+fn a_document_with_every_kind_of_block_can_be_printed() {
+    assert_is_pdf(print(&fonts(), include_bytes!("../training/every-block.json")));
+}
+
+#[test]
 fn headings_that_skip_levels_or_are_empty_do_not_stop_the_pdf() {
     assert_is_pdf(print_blocks(json!([
         json!({ "type": "text", "content": "#### Dypt\n\n# Grunt\n\n### Midt i" }),
@@ -565,6 +570,39 @@ fn an_image_with_an_empty_text_about_it_does_not_stop_the_pdf() {
 }
 
 #[test]
+fn a_picture_that_cannot_be_printed_stops_the_pdf_wherever_it_is() {
+    let print_all = |logo: &str, image: &str, tile: &str| {
+        let image = json!({ "type": "image", "data": image });
+        let tile = json!({ "data": tile, "x": 0, "y": 0 });
+        let map = answered(json!({ "type": "map", "width": 650, "height": 300, "tiles": [tile], "attribution": "" }));
+        let mut document: Value = serde_json::from_slice(&document_with(json!([image, map]))).unwrap();
+        document["logo"] = json!({ "data": logo, "size": "small" });
+
+        print(&fonts(), document.to_string().as_bytes())
+    };
+    let good = &image_of_width(9);
+    let damaged = &BASE64_STANDARD.encode("ikke et bilde");
+    let unsupported = &BASE64_STANDARD.encode("BM bilde");
+    let for_now = |name: &str| Err(Unprintable::ForNow(format!("{name} is damaged")));
+    let for_good = |name: &str| {
+        let reason = format!("{name} cannot be in a PDF, since it is image/bmp");
+
+        Err(Unprintable::ForGood(reason))
+    };
+
+    assert_is_pdf(print_all(good, good, good));
+    assert_eq!(print_all(damaged, good, good), for_now("The logo"));
+    assert_eq!(print_all(good, damaged, good), for_now("An image"));
+    assert_eq!(print_all(good, good, damaged), for_now("A piece of a map"));
+    assert_eq!(print_all(unsupported, good, good), for_good("The logo"));
+    assert_eq!(print_all(good, unsupported, good), for_good("An image"));
+    assert_eq!(print_all(good, good, unsupported), for_good("A piece of a map"));
+    // The document can never be printed, also when the damaged picture is whole
+    assert_eq!(print_all(damaged, unsupported, good), for_good("An image"));
+    assert_eq!(print_all(unsupported, damaged, good), for_good("The logo"));
+}
+
+#[test]
 fn an_image_is_sized_from_its_own_width() {
     assert_eq!(
         printed_image_width(json!({ "data": image_of_width(120), "scale": 0.5 })),
@@ -608,6 +646,32 @@ fn a_picture_that_the_user_has_uploaded_is_at_most_150_pixels_wide() {
     };
 
     assert_eq!([300, 120].map(width), [150.0, 120.0]);
+}
+
+#[test]
+fn a_label_is_closest_to_what_it_is_for() {
+    let tile = json!({ "data": image_of_width(256) });
+    let labeled = [
+        (list(&["Svar"]), "Svar"),
+        (
+            answered(json!({ "type": "picture", "data": image_of_width(90) })),
+            "image",
+        ),
+        (
+            answered(json!({ "type": "map", "width": 650, "height": 300, "tiles": [tile], "attribution": "" })),
+            "image",
+        ),
+    ];
+
+    for (mut labeled, content) in labeled {
+        labeled["label"] = "Navn".into();
+        let items = printed(json!([text("Over"), labeled]));
+
+        assert!(
+            space_between(&items, "Navn", content) < space_between(&items, "Over", "Navn"),
+            "{items:?}"
+        );
+    }
 }
 
 #[test]
@@ -762,6 +826,27 @@ fn an_answer_in_a_table_in_the_older_summary_has_no_line_of_its_own() {
     let table = table_of("standard", vec![row(false, json!([cell(json!([field("Svar")]))]))]);
 
     assert!(dashed_lines(&compiled(json!([group("oldSummary", "", json!([table]))])).pages()[0].frame).is_empty());
+}
+
+#[test]
+fn the_label_of_a_map_stands_out_and_those_of_other_pictures_and_lists_do_not() {
+    let label_weight = |answer: Value| {
+        let mut field = answered(answer);
+        field["label"] = "Navn".into();
+
+        find(&printed(json!([field])), "Navn").weight.unwrap()
+    };
+    let map = json!({ "type": "map", "width": 2, "height": 1, "tiles": [], "attribution": "" });
+
+    assert_eq!(label_weight(map), FontWeight::SEMIBOLD);
+    for other in [
+        json!({ "type": "picture", "data": image_of_width(9) }),
+        json!({ "type": "list", "items": ["Svar"] }),
+        json!({ "type": "choices", "items": [] }),
+        json!({ "type": "transfer", "name": "a.pdf", "id": "1", "status": "Sendt", "severity": "success" }),
+    ] {
+        assert_eq!(label_weight(other), FontWeight::REGULAR);
+    }
 }
 
 #[test]
@@ -1271,6 +1356,46 @@ fn a_text_alone_in_a_cell_is_in_the_cell_and_others_are_paragraphs() {
     heading["description"] = "Hjelp".into();
     let table = table_of("standard", vec![row(true, json!([heading]))]);
     assert_eq!(structure(json!([table])), ["P Tittel", "P Hjelp"]);
+}
+
+#[test]
+fn a_pin_on_a_map_points_at_its_place() {
+    let tile = json!({ "data": image_of_width(256), "x": 0, "y": 0 });
+    let items = printed(json!([answered(json!({
+        "type": "map", "width": 256, "height": 256, "tiles": [tile], "attribution": "",
+        "markers": [{ "x": 64, "y": 192 }], "labels": [{ "content": "Her", "place": { "x": 64, "y": 192 } }],
+    }))]));
+    let [map, pin] = &items.iter().filter(|item| item.content == "image").collect::<Vec<_>>()[..] else {
+        panic!("{items:?}");
+    };
+
+    // The map is a square, and the icon has some space below the point
+    let size = map.right - map.left;
+    assert!((pin.bottom - (map.top + size * 0.75)).abs() < 5.0, "{pin:?} {map:?}");
+    let middle = f64::midpoint(pin.left, pin.right);
+    assert_eq!(middle.round(), (map.left + size * 0.25).round());
+    let label = find(&items, "Her");
+    assert!(
+        (f64::midpoint(label.left, label.right) - middle).abs() < 1.0,
+        "{label:?}"
+    );
+    assert!(label.top > pin.bottom - 5.0);
+}
+
+#[test]
+fn an_area_on_a_map_is_filled_and_a_line_is_not() {
+    let line = json!([{ "x": 1, "y": 1 }, { "x": 200, "y": 1 }, { "x": 1, "y": 200 }]);
+    let fills_of = |is_area: bool| {
+        let map = json!({
+            "type": "map", "width": 256, "height": 256, "tiles": [], "attribution": "",
+            "shapes": [{ "lines": [line], "isArea": is_area }],
+        });
+
+        fills(json!([answered(map)])).len()
+    };
+
+    // The map itself has one color where there is no picture of it
+    assert_eq!((fills_of(true), fills_of(false)), (2, 1));
 }
 
 #[test]
@@ -1935,6 +2060,20 @@ fn a_line_with_only_headings_goes_with_what_is_below_it() {
 }
 
 #[test]
+fn a_map_is_on_the_same_page_as_who_made_it() {
+    let tile = json!({ "data": image_of_width(256) });
+    let map =
+        answered(json!({ "type": "map", "width": 650, "height": 100, "tiles": [tile], "attribution": "Kartverket" }));
+
+    for lines in 45..65 {
+        let above = text(&vec!["Fyll"; lines].join("<br>"));
+        let pages = printed_pages(json!([above, map]));
+
+        assert_eq!(pages_with(&pages, "image"), pages_with(&pages, "Kartverket"), "{lines}");
+    }
+}
+
+#[test]
 fn a_signature_is_on_one_page() {
     let signature = json!({ "type": "signature", "signer": "Kari", "time": "Signert" });
     for lines in 45..65 {
@@ -2394,6 +2533,21 @@ fn a_word_in_the_smaller_text_of_a_table_of_files_is_not_divided_when_it_fits() 
     let items = printed(json!([table]));
 
     assert!(items.iter().any(|item| item.content == sentence), "{items:?}");
+}
+
+#[test]
+fn a_long_label_on_a_map_stays_in_its_box() {
+    let label = json!({ "content": LETTER.repeat(60), "place": { "x": 325, "y": 150 } });
+    let map = answered(
+        json!({ "type": "map", "width": 650, "height": 300, "tiles": [], "labels": [label], "attribution": "" }),
+    );
+    let items = printed(json!([map]));
+    let lines: Vec<_> = items.iter().filter(|item| item.content.contains(LETTER)).collect();
+
+    assert!(
+        lines.len() > 1 && lines.iter().all(|line| line.right - line.left < 154.1),
+        "{items:?}"
+    );
 }
 
 #[test]

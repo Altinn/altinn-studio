@@ -54,3 +54,10 @@ signs, emoji and the scripts that Inter lacks. [`fonts.sha256`](fonts.sha256) li
 in, and the program does not start without all of them. A character that none of them has is printed as �.
 
 `make check` formats, lints and tests the program.
+
+To print one document by hand:
+
+```sh
+python3 -c 'import struct, sys; d = open(sys.argv[1], "rb").read(); sys.stdout.buffer.write(struct.pack("<I", len(d)) + d)' \
+  training/every-block.json | cargo run --release -- <fonts folder> 1536 30 0 | tail -c +6 >every-block.pdf
+```

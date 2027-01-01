@@ -9,6 +9,7 @@ mod elements;
 mod fonts;
 mod images;
 mod look;
+mod map;
 mod page;
 mod pdf;
 mod rich_text;

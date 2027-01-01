@@ -16,6 +16,7 @@ use crate::{
         spacing, whole, wide_block,
     },
     look::{self, *},
+    map::map,
     rich_text::{Flow, rich_text},
     words::{lines, text},
 };
@@ -34,6 +35,8 @@ pub fn field(field: &Field, at: Context) -> Content {
 
             wide_block(join([Some(label(REGULAR)), picture.map(labeled)]))
         }
+        // The attribution has to be where the map is
+        Answer::Map(answer) => block(Content::sequence([label(SEMIBOLD), map(answer, at)])).with_breakable(false),
         _ => return field_of_text(field, &look, at),
     }
     .pack()

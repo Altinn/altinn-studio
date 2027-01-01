@@ -28,6 +28,12 @@ pub const SUMMARY_LINE: Color = Color(0x008fd6);
 pub const INDENT_LINE: Color = Color(0x949494);
 pub const BOX_LINE: Color = Color(0xefefef);
 
+pub const PIN: Color = Color(0x2a81cb);
+pub const SHAPE: Color = Color(0x3388ff);
+/// Where the map has no picture, such as abroad.
+pub const NO_MAP: Color = Color(0xdddddd);
+pub const PAPER: Color = Color(0xffffff);
+
 pub const GRAY_FILL: Color = Color(0xf3f3f4);
 pub const PAGE_FILL: Color = Color(0xddeaf6);
 
@@ -152,6 +158,13 @@ pub struct Color(u32);
 impl Color {
     pub fn paint(self) -> Paint {
         Paint::Solid(self.color())
+    }
+
+    /// The color as seen through, where 1 is not at all.
+    pub fn thin_paint(self, opacity: f64) -> Paint {
+        let [_, red, green, blue] = self.0.to_be_bytes();
+
+        Paint::Solid(visualize::Color::from_u8(red, green, blue, (opacity * 255.0) as u8))
     }
 
     pub fn hex(self) -> String {
@@ -284,6 +297,7 @@ pub fn choice_box(is_single: bool, is_chosen: bool) -> (&'static str, &'static s
     }
 }
 
+pub const PIN_ICON: &str = include_str!("../icons/LocationPin.svg");
 pub const FILE_ICON: &str = include_str!("../icons/File.svg");
 
 pub fn file_icon(name: &str) -> &'static str {

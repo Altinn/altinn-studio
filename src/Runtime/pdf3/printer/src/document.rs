@@ -179,6 +179,7 @@ pub enum Answer {
     Choices(Choices),
     Transfer(FileTransfer),
     Picture { data: File, alt: Option<String> },
+    Map(Map),
 }
 
 #[derive(Deserialize)]
@@ -210,6 +211,57 @@ pub struct FileTransfer {
     pub id: String,
     pub status: String,
     pub severity: String,
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, serde(deny_unknown_fields))]
+pub struct Map {
+    pub width: f64,
+    pub height: f64,
+    pub tiles: Vec<Tile>,
+    #[serde(default)]
+    pub shapes: Vec<Shape>,
+    #[serde(default)]
+    pub markers: Vec<Point>,
+    #[serde(default)]
+    pub labels: Vec<MapLabel>,
+    pub location: Option<String>,
+    pub attribution: String,
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, serde(deny_unknown_fields))]
+pub struct Tile {
+    pub data: File,
+    #[serde(default)]
+    pub x: f64,
+    #[serde(default)]
+    pub y: f64,
+}
+
+#[derive(Clone, Copy, Default, Deserialize)]
+#[serde(default)]
+#[cfg_attr(test, serde(deny_unknown_fields))]
+pub struct Point {
+    pub x: f64,
+    pub y: f64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, serde(deny_unknown_fields))]
+pub struct Shape {
+    pub lines: Vec<Vec<Point>>,
+    #[serde(default)]
+    pub is_area: bool,
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, serde(deny_unknown_fields))]
+pub struct MapLabel {
+    pub content: String,
+    #[serde(default)]
+    pub place: Point,
 }
 
 #[derive(Deserialize)]
