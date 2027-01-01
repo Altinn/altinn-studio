@@ -28,7 +28,8 @@ internal sealed class PrintSources
         App = metadata.ApplicationMetadata;
         Expressions = Create<PrintExpressions>();
         Texts = Create<PrintTexts>(Expressions, App.AppIdentifier, language);
-        Owner = Create<AppOwner>(Texts);
+        Images = services.GetRequiredService<PrintImages>();
+        Owner = Create<AppOwner>(Texts, Images);
         Instance = new InstanceFacts(
             instance,
             Owner,
@@ -43,6 +44,8 @@ internal sealed class PrintSources
     public PrintExpressions Expressions { get; }
 
     public PrintTexts Texts { get; }
+
+    public PrintImages Images { get; }
 
     public AppOwner Owner { get; }
 

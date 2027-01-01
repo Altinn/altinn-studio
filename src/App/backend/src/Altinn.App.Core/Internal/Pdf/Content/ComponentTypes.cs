@@ -48,6 +48,7 @@ internal static class ComponentTypes
         new("Divider", Other),
         new("Heading", Other, typeof(HeadingSettings)),
         new("IFrame", Other),
+        new("Image", Other, typeof(ImageSettings)),
         new("Input", Asked, typeof(NumberSettings)),
         new("InstanceInformation", Other, typeof(InstanceInformationSettings)),
         new("InstantiationButton", Control),

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
+using System.Net;
 using System.Text;
 using System.Text.Json;
 using Altinn.App.Core.Features;
@@ -17,7 +18,10 @@ using Altinn.App.Tests.Common.Auth;
 using Altinn.App.Tests.Common.Fixtures;
 using Altinn.Platform.Register.Models;
 using Altinn.Platform.Storage.Interface.Models;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Primitives;
 using Moq;
 using Group = Altinn.App.Core.Internal.Pdf.Content.Group;
 
@@ -33,6 +37,7 @@ internal sealed class PrintTestApp
     private readonly MockedServiceCollection _services = new();
     private readonly Dictionary<string, Dictionary<string, JsonElement>> _folders = [];
     private readonly Dictionary<string, LayoutSettings> _settings = [];
+    private readonly Dictionary<string, byte[]> _files = [];
     private readonly List<Underskjema> _entries = [];
     private AltinnCdnOrgDetails? _owner;
     private string[] _languages = ["nb"];
@@ -60,6 +65,13 @@ internal sealed class PrintTestApp
     public PrintTestApp WithEntries(params Underskjema[] entries)
     {
         _entries.AddRange(entries);
+        return this;
+    }
+
+    /// <summary>Adds a file in the app's wwwroot folder.</summary>
+    public PrintTestApp WithFile(string path, string content)
+    {
+        _files[path] = Encoding.UTF8.GetBytes(content);
         return this;
     }
 
@@ -193,6 +205,7 @@ internal sealed class PrintTestApp
                 coveredTaskIds,
                 subformEntry is { } index ? new SubformPdfContext(SubformFolder, EntryIds[index]) : null,
                 language,
+                isPreview: false,
                 isServiceOwner ? StorageAuthenticationMethod.ServiceOwner() : null
             );
         return document;
@@ -262,8 +275,15 @@ internal sealed class PrintTestApp
             .ReturnsAsync([
                 .. _languages.Select(language => new Core.Models.ApplicationLanguage { Language = language }),
             ]);
+        _services.Mock<IWebHostEnvironment>().Setup(app => app.WebRootFileProvider).Returns(new Files(_files));
+        _services.Services.AddHybridCache();
+        _services.Services.Configure<PdfGeneratorSettings>(settings => settings.DisplayFooter = true);
+        _services
+            .Services.AddHttpClient(nameof(PrintImages))
+            .ConfigurePrimaryHttpMessageHandler(() => new WebAddresses(_files));
         _services.Services.AddTransient<IFormDataReader, FormDataReader>();
         _services.Services.AddSingleton<PrintLayouts>();
+        _services.Services.AddTransient<PrintImages>();
         _services.Services.AddTransient<PdfDocumentBuilder>();
     }
 
@@ -406,5 +426,67 @@ internal sealed class PrintTestApp
         );
         string start = (row.IsHeader ? "=" : "|") + (row.IsTotal ? "!" : "") + (row.IsReadOnly ? "~" : "");
         return $"{start} {string.Join(" | ", cells)}";
+    }
+
+    /// <summary>The app's own files.</summary>
+    private sealed class Files(IReadOnlyDictionary<string, byte[]> files) : IFileProvider
+    {
+        public IFileInfo GetFileInfo(string subpath) =>
+            files.TryGetValue(subpath, out byte[]? content)
+                ? new File(subpath, content)
+                : new NotFoundFileInfo(subpath);
+
+        public IDirectoryContents GetDirectoryContents(string subpath) => NotFoundDirectoryContents.Singleton;
+
+        public IChangeToken Watch(string filter) => NullChangeToken.Singleton;
+    }
+
+    private sealed class File(string name, byte[] content) : IFileInfo
+    {
+        public bool Exists => true;
+        public long Length => content.Length;
+        public string? PhysicalPath => null;
+        public string Name => name;
+        public DateTimeOffset LastModified => default;
+        public bool IsDirectory => false;
+
+        public Stream CreateReadStream() => new MemoryStream(content);
+    }
+
+    /// <summary>
+    /// The same files at web addresses, and two servers that are down.
+    /// </summary>
+    private sealed class WebAddresses(IReadOnlyDictionary<string, byte[]> files) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken
+        )
+        {
+            string address = request.RequestUri!.ToString();
+            switch (request.RequestUri.Host)
+            {
+                case "avslag.eksempel.no":
+                    throw new HttpRequestException("Connection refused");
+                case "stille.eksempel.no":
+                    throw new TaskCanceledException("Timeout");
+                case "omvei.eksempel.no" when !files.ContainsKey(address):
+                    // An address that ends with a status is answered with it
+                    bool hasStatus = int.TryParse(request.RequestUri.Segments[^1], out int status);
+                    var elsewhere = new HttpResponseMessage(
+                        hasStatus ? (HttpStatusCode)status : HttpStatusCode.Redirect
+                    );
+                    elsewhere.Headers.Location = new Uri("http://omvei.eksempel.no/ny.svg");
+                    return Task.FromResult(elsewhere);
+            }
+
+            byte[]? content = files.GetValueOrDefault(address);
+            return Task.FromResult(
+                new HttpResponseMessage(content is null ? HttpStatusCode.NotFound : HttpStatusCode.OK)
+                {
+                    Content = new ByteArrayContent(content ?? []),
+                }
+            );
+        }
     }
 }

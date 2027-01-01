@@ -1,0 +1,118 @@
+using System.Net;
+using System.Text;
+using Altinn.App.Core.Features.Payment.Models;
+using Altinn.App.Core.Internal.Pdf;
+using Altinn.App.Core.Internal.Pdf.Content;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Testing;
+
+namespace Altinn.App.Core.Tests.Internal.Pdf.Content;
+
+/// <summary>
+/// No PDF is made when a service fails, since it would be stored without what the service has. It is made again until it
+/// works, whatever the service answered, since nobody can tell whether a refusal will last.
+/// </summary>
+public class ServiceFailureTests
+{
+    private const string Input = """
+        {"id":"navn","type":"Input","dataModelBindings":{"simpleBinding":"navn"}}
+        """;
+
+    private static readonly Skjema _data = new() { Navn = "Kari" };
+
+    [Theory]
+    [InlineData("https://eksempel.no/borte.svg")]
+    [InlineData("https://eksempel.no/stor.svg")]
+    [InlineData("https://avslag.eksempel.no/fisk.svg")]
+    [InlineData("https://stille.eksempel.no/fisk.svg")]
+    [InlineData("https://omvei.eksempel.no/fisk.svg")]
+    public async Task PictureOnTheWebThatCannotBeFetched_StopsThePdfUntilItCan(string address)
+    {
+        foreach (PrintTestApp app in new[] { WithImage(address), WithLogo(address) })
+        {
+            app.WithFile("https://eksempel.no/stor.svg", new string(' ', 10 * 1024 * 1024 + 1));
+
+            await GetFailure(app);
+        }
+
+        Assert.Contains(address, (await GetFailure(WithImage(address))).Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound)]
+    [InlineData(HttpStatusCode.NotModified)]
+    [InlineData(HttpStatusCode.UseProxy)]
+    public async Task PictureWhoseServerDoesNotRedirect_StopsThePdf_AlsoWhenTheAnswerNamesAnotherAddress(
+        HttpStatusCode status
+    )
+    {
+        PrintTestApp app = WithImage($"https://omvei.eksempel.no/{(int)status}")
+            .WithFile("https://omvei.eksempel.no/ny.svg", "another picture");
+
+        await GetFailure(app);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.MovedPermanently)]
+    [InlineData(HttpStatusCode.Found)]
+    [InlineData(HttpStatusCode.SeeOther)]
+    [InlineData(HttpStatusCode.TemporaryRedirect)]
+    [InlineData(HttpStatusCode.PermanentRedirect)]
+    public async Task PictureWhoseServerRedirectsToHttp_IsFetchedWithHttps(HttpStatusCode status)
+    {
+        PrintTestApp app = WithImage($"https://omvei.eksempel.no/{(int)status}")
+            .WithFile("https://omvei.eksempel.no/ny.svg", "fisk");
+
+        PdfDocument document = await app.Build(_data);
+
+        var page = Assert.IsType<Group>(document.Blocks[^1]);
+        var image = Assert.IsType<Image>(Assert.Single(page.Blocks));
+        Assert.Equal("fisk", Encoding.UTF8.GetString(image.Data ?? []));
+    }
+
+    [Theory]
+    [InlineData("borte.svg")]
+    [InlineData("data:image/svg+xml;base64,Kari!")]
+    public async Task PictureThatTheAppItselfLacks_StopsThePdfForGood(string address)
+    {
+        foreach (PrintTestApp app in new[] { WithImage(address), WithLogo(address) })
+        {
+            var failure = await Assert.ThrowsAsync<PdfGenerationException>(() => app.Build(_data));
+
+            Assert.True(failure.IsPermanent);
+        }
+    }
+
+    [Theory]
+    [InlineData("https://eksempel.no/Kari.svg")]
+    [InlineData("Kari.svg")]
+    public async Task LogoWithAnAnswerInItsAddress_StopsThePdf_WithoutSayingTheAnswer(string address)
+    {
+        PrintTestApp app = WithLogo("{0}", variable: "navn");
+
+        var failure = await Assert.ThrowsAsync<PdfGenerationException>(() => app.Build(new Skjema { Navn = address }));
+
+        Assert.Contains("appLogo.url", failure.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("Kari", failure.ToString(), StringComparison.Ordinal);
+    }
+
+    private static PrintTestApp WithImage(string address) =>
+        new PrintTestApp().WithPage(
+            "Side1",
+            $$$"""{"id":"b","type":"Image","image":{"src":{"nb":"{{{address}}}"} } }"""
+        );
+
+    private static PrintTestApp WithLogo(string address, string? variable = null)
+    {
+        PrintTestApp app = new PrintTestApp().WithPage("Side1", Input).WithText("appLogo.url", address, variable);
+        app.Metadata.Logo = new Core.Models.Logo { Source = "resource" };
+        return app;
+    }
+
+    private static async Task<PdfGenerationException> GetFailure(PrintTestApp app)
+    {
+        var failure = await Assert.ThrowsAsync<PdfGenerationException>(() => app.Build(_data));
+        Assert.False(failure.IsPermanent);
+        return failure;
+    }
+}

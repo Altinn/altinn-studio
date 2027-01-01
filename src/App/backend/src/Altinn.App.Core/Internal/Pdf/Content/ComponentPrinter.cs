@@ -135,6 +135,7 @@ internal sealed partial class ComponentPrinter(PrintScopes scopes, PrintSources 
                 )
             ),
             "IFrame" => title is null ? Printed.Nothing : Printed.Presentational(new Html(title)),
+            "Image" => await PrintImage(request),
             "InstanceInformation" => Printed.Presentational(
                 new Group([
                     await sources.Instance.Print(
@@ -279,6 +280,21 @@ internal sealed partial class ComponentPrinter(PrintScopes scopes, PrintSources 
         }
 
         return Printed.Container(pages, blocks => new Group(blocks));
+    }
+
+    private async Task<Printed> PrintImage(PrintRequest request)
+    {
+        ImageSource? image = request.GetSettings<ImageSettings>().Image;
+        string? address = image?.Src?.GetValueOrDefault(sources.Texts.Language) ?? image?.Src?.GetValueOrDefault("nb");
+        byte[]? data = string.IsNullOrEmpty(address) ? null : await sources.Images.Fetch(address, sources.App.Id);
+        return Printed.Presentational(
+            new Image(data, await sources.Texts.GetBinding(request.Context, "altTextImg"))
+            {
+                Scale = Widths.GetPercentage(image?.Width),
+                MaxWidth = Widths.GetPixels(image?.Width),
+                Align = Widths.GetAlignment(image?.Align),
+            }
+        );
     }
 
     /// <summary>The failure of a component that no PDF can be made with until the app has corrected it.</summary>

@@ -2,9 +2,11 @@ using Altinn.App.Core.Features;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Language;
+using Altinn.App.Core.Internal.Texts;
 using Altinn.App.Core.Models.Expressions;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace Altinn.App.Core.Internal.Pdf.Content;
 
@@ -14,6 +16,7 @@ namespace Altinn.App.Core.Internal.Pdf.Content;
 internal sealed class PdfDocumentBuilder(
     IAppResources resources,
     InstanceDataUnitOfWorkInitializer unitOfWork,
+    IOptions<PdfGeneratorSettings> settings,
     IApplicationLanguage languages,
     IServiceProvider services
 )
@@ -23,6 +26,7 @@ internal sealed class PdfDocumentBuilder(
     /// <param name="coveredTaskIds">The tasks an automatic PDF covers, or null for the task itself.</param>
     /// <param name="subformEntry">The subform entry to print instead of the task, or null.</param>
     /// <param name="requestedLanguage">The language to print in, if the app has texts in it.</param>
+    /// <param name="isPreview">Whether the PDF says that it is a preview.</param>
     /// <param name="authenticationMethod">How to read the data, or null for the current user's rights.</param>
     /// <returns>The PDF, and the Custom components that it leaves out.</returns>
     public async Task<(PdfDocument Document, IReadOnlyCollection<string> CustomComponents)> Build(
@@ -31,6 +35,7 @@ internal sealed class PdfDocumentBuilder(
         IReadOnlyList<string>? coveredTaskIds,
         SubformPdfContext? subformEntry,
         string requestedLanguage,
+        bool isPreview,
         StorageAuthenticationMethod? authenticationMethod
     )
     {
@@ -74,10 +79,15 @@ internal sealed class PdfDocumentBuilder(
         // The name can be the key of another text, which can be blank
         string? appName = await sources.Texts.Find("appName", form);
         string name = string.IsNullOrWhiteSpace(appName) ? instance.AppId : appName;
+        bool hidesName = scope is not null && await HidesAppName(scope, sources.Expressions);
         var document = new PdfDocument
         {
             Language = language,
             Name = name,
+            Heading = hidesName ? null : name,
+            Owner = await sources.Owner.GetName(form),
+            Logo = await sources.Owner.GetLogo(form),
+            Footer = await GetFooter(instance, hidesName ? null : name, isPreview, sources.Texts),
             Blocks = blocks,
         };
         return (document, printer.CustomComponents);
@@ -178,5 +188,29 @@ internal sealed class PdfDocumentBuilder(
         }
 
         return blocks;
+    }
+
+    private async Task<bool> HidesAppName(PrintScope scope, PrintExpressions expressions)
+    {
+        Expression? expression =
+            scope.Settings.Pages?.HideAppNameInPdf ?? resources.GetGlobalUiSettings()?.HideAppNameInPdf;
+        return scope.Form is { } form && await expressions.IsTrue(expression, form);
+    }
+
+    private async Task<Footer?> GetFooter(Instance instance, string? title, bool isPreview, PrintTexts texts)
+    {
+        if (isPreview)
+        {
+            return new Footer(await texts.Get(BuiltInTextResources.PdfPreviewText));
+        }
+
+        return settings.Value.DisplayFooter
+            ? new Footer(
+                Notice: null,
+                title,
+                DisplayFormats.Moment(DateTimeOffset.UtcNow, " ", texts.Language),
+                InstanceFacts.GetReference(instance)
+            )
+            : null;
     }
 }

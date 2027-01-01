@@ -1,4 +1,5 @@
 using Altinn.App.Core.Internal.Pdf.Content;
+using Altinn.App.Core.Models;
 using static Altinn.App.Core.Tests.Internal.Pdf.Content.PrintTestApp;
 
 namespace Altinn.App.Core.Tests.Internal.Pdf.Content;
@@ -94,6 +95,56 @@ public class ComponentTests
         AssertPrinted("[Søker]\n  Fødselsnummer: Kari" + (expected is null ? "" : $"\n  Navn: {expected}"), pdf);
     }
 
+    [Theory]
+    [InlineData("wwwroot/fisk.svg")]
+    [InlineData("/ttd/mocked-app/fisk.svg")]
+    [InlineData("fisk.svg")]
+    [InlineData("fisk.svg?v=2#a")]
+    [InlineData("%66isk.svg")]
+    [InlineData("https://eksempel.no/fisk.svg")]
+    [InlineData("data:image/svg+xml;base64,PHN2Zy8+")]
+    [InlineData("data:image/svg+xml,%3Csvg/%3E")]
+    public async Task Image_ComesFromTheAppTheWebOrItsAddress(string address)
+    {
+        string pdf = await PrintImage(address);
+
+        AssertPrinted("image <svg/> of En fisk", pdf);
+    }
+
+    [Fact]
+    public async Task ImageInAnotherOfTheOwnersApps_IsOnTheSameHost()
+    {
+        string address = TestRuntimeConfiguration
+            .GeneralSettings()
+            .FormattedExternalAppBaseUrl(new AppIdentifier("ttd", "annen-app"));
+
+        string pdf = await new PrintTestApp()
+            .WithFile($"{address}fisk.svg", "<svg/>")
+            .WithPage("Side1", FishInput.Replace("fisk", "navn"))
+            .WithPdfLayout("""{"id":"b","type":"Image","image":{"src":{"nb":"/ttd/annen-app/fisk.svg"}} }""")
+            .Print(_data);
+
+        AssertPrinted("image <svg/> of ", pdf);
+    }
+
+    [Theory]
+    [InlineData("50%", 0.5, null)]
+    [InlineData("400%", 4.0, null)]
+    [InlineData("200px", null, 200.0)]
+    public async Task ImageWidth_IsAPartOfTheImagesOwnSizeOrAMaximum(string width, double? scale, double? maxWidth)
+    {
+        PdfDocument document = await new PrintTestApp()
+            .WithPdfLayout(
+                $$$"""{"id":"b","type":"Image","image":{"src":{"nb":"fisk.svg"},"width":"{{{width}}}","align":"flex-end"} }"""
+            )
+            .WithPage("Side1", FishInput.Replace("fisk", "navn"))
+            .WithFile("fisk.svg", "<svg/>")
+            .Build(_data);
+
+        var image = Assert.IsType<Image>(Assert.Single(document.Blocks));
+        Assert.Equal((scale, maxWidth, Alignment.End), (image.Scale, image.MaxWidth, image.Align));
+    }
+
     [Fact]
     public async Task SoundVideoAndFrames_ArePrintedAsTheirTexts()
     {
@@ -167,4 +218,16 @@ public class ComponentTests
 
         Assert.Contains(expected, pdf, StringComparison.Ordinal);
     }
+
+    private static Task<string> PrintImage(string address) =>
+        new PrintTestApp()
+            .WithPdfLayout(
+                $$$"""
+                {"id":"b","type":"Image","textResourceBindings":{"altTextImg":"En fisk"},"image":{"src":{"nb":"{{{address}}}"},"width":"50%"} }
+                """
+            )
+            .WithPage("Side1", FishInput.Replace("fisk", "navn"))
+            .WithFile("fisk.svg", "<svg/>")
+            .WithFile("https://eksempel.no/fisk.svg", "<svg/>")
+            .Print(_data);
 }

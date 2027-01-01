@@ -148,6 +148,11 @@ internal sealed record AddressSettings
     public bool Simplified { get; init; } = true;
 }
 
+internal sealed record ImageSettings(ImageSource? Image);
+
+/// <summary>An image, with an address for each language it differs in.</summary>
+internal sealed record ImageSource(IReadOnlyDictionary<string, string>? Src, string? Width, string? Align);
+
 internal sealed record InstanceInformationSettings(InstanceInformationElements? Elements);
 
 internal sealed record InstanceInformationElements
