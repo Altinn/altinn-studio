@@ -1,5 +1,7 @@
 using System.Security.Claims;
 using Altinn.App.Core.Constants;
+using Altinn.App.Core.Features;
+using Altinn.App.Core.Features.Maskinporten.Exceptions;
 using Altinn.App.Core.Internal.Auth;
 using Altinn.App.Core.Internal.Pdf;
 using Altinn.App.Core.Internal.Pdf.Content;
@@ -28,7 +30,44 @@ public class ReaderRightsTests
          "tableColumns":[{"headerContent":"Art","cellContent":{"query":"fisk"}}]}
         """;
 
+    private const string HiddenWithoutRight = """
+        {"id":"t","type":"Paragraph","textResourceBindings":{"title":"Hemmelig"},"hidden":["not",["authContext","read"]]}
+        """;
+
     private static readonly Skjema _data = new() { Navn = "Kari" };
+
+    private static string Text(string expression) =>
+        $$"""{"id":"t","type":"Paragraph","textResourceBindings":{"title":{{expression}}} }""";
+
+    [Theory]
+    [InlineData(false, false, "user")]
+    [InlineData(false, true, "service owner")]
+    [InlineData(true, false, "service owner")]
+    [InlineData(true, true, "service owner")]
+    public async Task AuthContext_IsAboutTheOneTheDataIsReadAs(
+        bool isWorkflowCallback,
+        bool isServiceOwner,
+        string expectedReader
+    )
+    {
+        ClaimsPrincipal? reader = null;
+        PrintTestApp app = AppWith(Text("""["authContext","read"]"""));
+        app.Mock<IAuthorizationService>()
+            .Setup(authorization =>
+                authorization.AuthorizeActions(
+                    It.IsAny<Instance>(),
+                    It.IsAny<ClaimsPrincipal>(),
+                    It.IsAny<List<AltinnAction>>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .Callback((Instance _, ClaimsPrincipal user, List<AltinnAction> _, CancellationToken _) => reader = user)
+            .ReturnsAsync([]);
+
+        await (isWorkflowCallback ? app.InWorkflowCallback() : app).Build(_data, isServiceOwner: isServiceOwner);
+
+        AssertIsReader(expectedReader, reader);
+    }
 
     [Theory]
     [InlineData("""{"id":"v","type":"AttachmentList"}""", "", "hemmelig.png")]
@@ -43,6 +82,11 @@ public class ReaderRightsTests
         "Bilde: image hemmelig.png of hemmelig.png"
     )]
     [InlineData(Subform, "Fangst: (Du har ikke lagt inn informasjon her)", "[Fangst] table\n  = Art\n  | Torsk")]
+    [InlineData(
+        """{"id":"t","type":"Paragraph","textResourceBindings":{"title":["concat","Antall: ",["countDataElements","filer"]]}}""",
+        "Antall: 0",
+        "Antall: 1"
+    )]
     public async Task DataThatTheReaderMayNotRead_IsLeftOut_AlsoInTheWorkflowEnginesCallback(
         string pdfLayout,
         string withoutRight,
@@ -101,6 +145,7 @@ public class ReaderRightsTests
 
     /// <summary>What <see cref="IAuthorizationService"/> does when Altinn Authorization does not answer.</summary>
     [Theory]
+    [InlineData(HiddenWithoutRight)]
     [InlineData("""{"id":"v","type":"AttachmentList"}""")]
     public async Task AuthorizationThatDoesNotAnswer_StopsThePdf(string pdfLayout)
     {
@@ -112,6 +157,24 @@ public class ReaderRightsTests
         var exception = await Assert.ThrowsAsync<PdfGenerationException>(() => app.Print(_data));
 
         Assert.Same(failure, exception.InnerException);
+    }
+
+    [Fact]
+    public async Task ReaderWhoCannotBeFound_StopsThePdf_InsteadOfShowingWhatIsHiddenWithoutARight()
+    {
+        PrintTestApp app = AppWith(HiddenWithoutRight).InWorkflowCallback();
+        var failure = new MaskinportenAuthenticationException("503");
+        // The data of the form is read with the token that has expired when the expression is evaluated
+        app.Mock<IDataProcessor>()
+            .Setup(processor =>
+                processor.ProcessDataRead(It.IsAny<Instance>(), It.IsAny<Guid?>(), It.IsAny<object>(), "nb")
+            )
+            .Callback(() => app.GetServiceOwnerToken = () => throw failure)
+            .Returns(Task.CompletedTask);
+
+        Exception? exception = await Record.ExceptionAsync(() => app.Print(_data));
+
+        Assert.Contains(failure, new[] { exception, exception?.InnerException });
     }
 
     /// <summary>An app with a file and a subform entry that take a right to read.</summary>

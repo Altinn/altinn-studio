@@ -104,6 +104,26 @@ public class OptionTests
     }
 
     [Theory]
+    [InlineData("\"optionsId\":\"svar\"")]
+    [InlineData("\"options\":[{\"value\":\"ja\",\"label\":\"Ja\"},{\"value\":null,\"label\":\"Vet ikke\"}]")]
+    public async Task OptionWithoutAValue_IsStoredAsTheTextNull(string options)
+    {
+        string pdf = await new PrintTestApp()
+            .WithOptions("svar", ("ja", "Ja"), (null, "Vet ikke"))
+            .WithPage("Side1", """{"id":"tekst","type":"Paragraph"}""")
+            .WithPdfLayout(
+                $$"""
+                {"id":"valg","type":"RadioButtons","textResourceBindings":{"title":"Valg"},"dataModelBindings":{"simpleBinding":"tom"},{{options}} },
+                {"id":"s","type":"Summary2","target":{"type":"component","id":"valg"} },
+                {"id":"t","type":"Text","value":["optionLabel","svar",["dataModel","tom"]]}
+                """
+            )
+            .Print(new Skjema { Tom = "null" });
+
+        AssertPrinted("Valg: [ ] Ja [x] Vet ikke (one) (row)\nValg: Vet ikke\n | Vet ikke", pdf);
+    }
+
+    [Theory]
     [InlineData("true", "", true, "Valg: [x]  (row)")]
     [InlineData("true", " ", true, "Valg: [x]  (row)")]
     [InlineData("true", "", false, "Valg: (Du har ikke lagt inn informasjon her)")]
@@ -171,6 +191,38 @@ public class OptionTests
             .Print(new Skjema { Tom = stored });
 
         AssertPrinted($"Valg: {expectedInTheLayout}\nValg: {expectedInASummary}", pdf);
+    }
+
+    /// <summary>Conditions that ask for it are to give the same answer as in the form.</summary>
+    [Theory]
+    [InlineData("Checkboxes", "a,x_1", "[Første]")]
+    [InlineData("Checkboxes", "a,10,01,2", "[To, Ti, Første, En]")]
+    [InlineData("MultipleSelect", "a,x_1", "[Første]")]
+    [InlineData("RadioButtons", "a", "[Første]")]
+    [InlineData("RadioButtons", "x_1", "[x_1]")]
+    [InlineData("RadioButtons", null, "[]")]
+    [InlineData("Dropdown", "x_1", "[x_1]")]
+    [InlineData("Option", "x_1", "[x_1]")]
+    public async Task DisplayValueOfAChoice_IsTheOneInTheForm_AndIsNotLogged(
+        string type,
+        string? stored,
+        string expected
+    )
+    {
+        PrintTestApp app = new PrintTestApp()
+            .WithPage(
+                "Side1",
+                $$"""
+                {"id":"valg","type":"{{type}}","dataModelBindings":{"simpleBinding":"tom"},"value":["dataModel","tom"],
+                 "options":[{"value":"01","label":"En"},{"value":"a","label":"Første"},{"value":"2","label":"To"},{"value":"10","label":"Ti"}]}
+                """
+            )
+            .WithPdfLayout("""{"id":"svar","type":"Text","value":["concat","[",["displayValue","valg"],"]"]}""");
+
+        string pdf = await app.Print(new Skjema { Tom = stored });
+
+        AssertPrinted($" | {expected}", pdf);
+        Assert.Empty(app.Warnings);
     }
 
     [Theory]

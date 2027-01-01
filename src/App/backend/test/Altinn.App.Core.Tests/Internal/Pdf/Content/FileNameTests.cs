@@ -14,14 +14,19 @@ public class FileNameTests
         {"id":"fil","type":"BrokerFileTransfer","dataModelBindings":{"fileTransferId":"tom","fileTransferStatus":"tom","fileName":"navn"} }
         """;
 
+    private static string DisplayValueOf(string id) =>
+        $$"""{"id":"svar","type":"Text","value":["displayValue","{{id}}"]}""";
+
     [Theory]
     [InlineData(Upload, """{"id":"s","type":"Summary2","target":{"type":"component","id":"filer"} }""")]
     [InlineData(Upload, """{"id":"s","type":"Summary","componentRef":"filer"}""")]
+    [InlineData(Upload, "displayValue")]
     [InlineData(Upload, """{"id":"v","type":"AttachmentList"}""")]
     [InlineData(Upload, """{"id":"d","type":"SigningDocumentList"}""")]
     [InlineData(Image, """{"id":"s","type":"Summary2","target":{"type":"component","id":"filer"} }""")]
     [InlineData(Image, """{"id":"s","type":"Summary","componentRef":"gruppe"}""")]
     [InlineData(Transfer, """{"id":"s","type":"Summary2","target":{"type":"component","id":"fil"} }""")]
+    [InlineData(Transfer, "displayValue")]
     public async Task NameThatTurnsItsEnding_IsShownWithTheEndingItHas(string component, string pdfLayout)
     {
         string id = component == Transfer ? "fil" : "filer";
@@ -35,7 +40,7 @@ public class FileNameTests
                 }
             )
             .WithPage("Side1", $$"""{"id":"gruppe","type":"Group","children":["{{id}}"]},{{component}}""")
-            .WithPdfLayout(pdfLayout)
+            .WithPdfLayout(pdfLayout == "displayValue" ? DisplayValueOf(id) : pdfLayout)
             .WithUpload("filer", Name)
             .Print(new Skjema { Navn = Name, Tom = "Published" });
 

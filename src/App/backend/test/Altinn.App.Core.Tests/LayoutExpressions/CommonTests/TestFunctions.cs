@@ -7,6 +7,7 @@ using Altinn.App.Core.Internal.Texts;
 using Altinn.App.Core.Models.Expressions;
 using Altinn.App.Core.Models.Layout;
 using Altinn.App.Core.Models.Layout.Components;
+using Altinn.App.Core.Tests.Internal.Pdf.Content;
 using Altinn.App.Core.Tests.LayoutExpressions.TestUtilities;
 using Altinn.App.Core.Tests.TestUtils;
 using Altinn.Platform.Storage.Interface.Models;
@@ -18,7 +19,7 @@ namespace Altinn.App.Core.Tests.LayoutExpressions.CommonTests;
 
 public class TestFunctions
 {
-    private static readonly string[] _functionFoldersNotYetImplemented = ["displayValue", "value"];
+    private static readonly string[] _functionFoldersNotYetImplemented = ["value"];
 
     private static readonly string[] _frontendOnlyFunctionFolders = ["_experimentalSelectAndMap"];
 
@@ -277,6 +278,10 @@ public class TestFunctions
     [SharedTest("linkToComponent")]
     public async Task LinkToComponent_Theory(string testName, string folder) => await RunTestCase(testName, folder);
 
+    [Theory]
+    [SharedTest("displayValue")]
+    public async Task DisplayValue_Theory(string testName, string folder) => await RunTestCase(testName, folder);
+
     private static async Task<ExpressionTestCaseRoot> LoadTestCase(string file, string folder)
     {
         ExpressionTestCaseRoot testCase = new();
@@ -432,7 +437,7 @@ public class TestFunctions
         ((InstanceDataAccessorFake)dataAccessor).Presentation = new PresentationForTest(
             test,
             dataAccessor.Instance,
-            getDisplayValue: _ => Task.FromResult<string?>(null)
+            component => PrintedDisplayValue.Get(component, test.Layouts!, language)
         );
 
         var state = dataAccessor.GetLayoutEvaluatorState();

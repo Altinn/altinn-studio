@@ -60,6 +60,9 @@ internal sealed class InstanceFacts(
         }
     }
 
+    /// <summary>The name of the person or organization the form belongs to.</summary>
+    public async Task<string?> GetInstanceOwnerName() => (await GetInstanceOwner())?.Name;
+
     private async Task<string?> GetSender()
     {
         RegisterParty? party = await GetInstanceOwner();

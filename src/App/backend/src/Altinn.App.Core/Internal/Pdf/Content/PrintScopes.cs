@@ -1,6 +1,7 @@
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Data;
+using Altinn.App.Core.Internal.Expressions;
 using Altinn.App.Core.Internal.Storage;
 using Altinn.App.Core.Models;
 using Altinn.Platform.Storage.Interface.Models;
@@ -15,7 +16,8 @@ internal sealed class PrintScopes(
     InstanceDataUnitOfWorkInitializer unitOfWork,
     IAppResources resources,
     PrintLayouts layouts,
-    IFormDataReader formData
+    IFormDataReader formData,
+    PrintLookups lookups
 )
 {
     private readonly Dictionary<string, PrintScope?> _scopes = new(StringComparer.Ordinal);
@@ -57,7 +59,13 @@ internal sealed class PrintScopes(
     private async Task<PrintScope?> Open(string uiFolder, DataElementIdentifier? entry, IInstanceDataAccessor data)
     {
         await ProcessData(uiFolder, entry, data);
-        return await PrintScope.Create(uiFolder, entry, data, resources, layouts);
+        PrintScope? scope = await PrintScope.Create(uiFolder, entry, data, resources, layouts);
+        if (scope is not null)
+        {
+            lookups.Add(scope);
+        }
+
+        return scope;
     }
 
     /// <summary>
@@ -94,7 +102,9 @@ internal sealed class PrintScopes(
             language,
             authenticationMethod
         );
-        data.GetLayoutEvaluatorState().UseTimeZone(DisplayFormats.NorwegianTime);
+        LayoutEvaluatorState state = data.GetLayoutEvaluatorState();
+        state.UseTimeZone(DisplayFormats.NorwegianTime);
+        state.Presentation = lookups;
         return data;
     }
 }

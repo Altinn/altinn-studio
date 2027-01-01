@@ -3,6 +3,7 @@ using System.Security.Claims;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Auth;
+using Altinn.App.Core.Internal.Process;
 using Altinn.App.Core.Internal.Process.Elements;
 using Altinn.App.Core.Internal.Process.Elements.AltinnExtensionProperties;
 using Altinn.App.Core.Models;
@@ -17,6 +18,7 @@ namespace Altinn.App.Core.Internal.Pdf.Content;
 internal sealed class ReaderRights(
     Instance instance,
     IAppMetadata metadata,
+    IProcessReader process,
     IAuthorizationService authorization,
     IAuthenticationTokenResolver tokens,
     StorageAuthenticationMethod? authenticationMethod
@@ -24,12 +26,57 @@ internal sealed class ReaderRights(
 {
     private const string Rights = "What the reader may see and do";
 
+    /// <summary>The actions that expressions may ask about in any task.</summary>
+    private static readonly string[] _knownActions =
+    [
+        "read",
+        "write",
+        "instantiate",
+        "confirm",
+        "sign",
+        "reject",
+        "complete",
+    ];
+
     private ClaimsPrincipal? _reader;
+    private IReadOnlyDictionary<string, bool>? _permissions;
     private IReadOnlyList<DataElement>? _elements;
+
+    /// <summary>Whether the reader may do each of the actions in the instance's current task.</summary>
+    public async Task<IReadOnlyDictionary<string, bool>> GetPermissions() =>
+        _permissions ??= await ServiceFailures.OrStopPdf(FindPermissions(), Rights);
 
     /// <summary>The instance's data elements without the ones that take a right the reader does not have.</summary>
     public async Task<IReadOnlyList<DataElement>> GetReadableElements() =>
         _elements ??= await ServiceFailures.OrStopPdf(FindReadableElements(), Rights);
+
+    private async Task<IReadOnlyDictionary<string, bool>> FindPermissions()
+    {
+        Dictionary<string, bool> permissions = _knownActions.ToDictionary(action => action, _ => false);
+        if (instance.Process?.CurrentTask?.ElementId is not { } taskId)
+        {
+            return permissions;
+        }
+
+        // The app asks only about the actions of the task, so the others are not allowed whatever the policy says
+        IEnumerable<AltinnAction> actions = process.GetAltinnTaskExtension(taskId)?.AltinnActions ?? [];
+        List<UserAction> decisions = await authorization.AuthorizeActions(
+            instance,
+            await GetReader(),
+            [
+                .. new AltinnAction[] { new("read"), new("write") }
+                    .Concat(actions)
+                    .DistinctBy(action => action.Value),
+            ]
+        );
+        // As in the app, expressions do not know about server actions
+        foreach (UserAction decision in decisions.Where(decision => decision.ActionType == ActionType.ProcessAction))
+        {
+            permissions[decision.Id] = decision.Authorized;
+        }
+
+        return permissions;
+    }
 
     private async Task<IReadOnlyList<DataElement>> FindReadableElements()
     {

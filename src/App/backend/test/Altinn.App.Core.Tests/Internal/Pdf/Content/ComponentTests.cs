@@ -775,6 +775,20 @@ public class ComponentTests
         Assert.Contains(expected, pdf, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task UnitBesideAField_IsNotInItsDisplayValue()
+    {
+        string pdf = await new PrintTestApp()
+            .WithPage(
+                "Side1",
+                """{"id":"tall","type":"Input","textResourceBindings":{"suffix":"timer"},"dataModelBindings":{"simpleBinding":"navn"}}"""
+            )
+            .WithPdfLayout("""{"id":"p","type":"Paragraph","textResourceBindings":{"title":["displayValue","tall"]}}""")
+            .Print(new Skjema { Navn = "12" });
+
+        AssertPrinted("12", pdf);
+    }
+
     private static Task<string> PrintImage(string address) =>
         new PrintTestApp()
             .WithPdfLayout(

@@ -1,13 +1,16 @@
 using System.Net;
+using System.Security.Claims;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.DataLists;
 using Altinn.App.Core.Features.Options;
 using Altinn.App.Core.Internal.App;
+using Altinn.App.Core.Internal.Auth;
 using Altinn.App.Core.Internal.Pdf;
 using Altinn.App.Core.Internal.Pdf.Content;
 using Altinn.App.Core.Internal.Process.Elements;
 using Altinn.App.Core.Internal.Process.Elements.AltinnExtensionProperties;
 using Altinn.App.Core.Models;
+using Altinn.Platform.Storage.Interface.Models;
 using Moq;
 using static Altinn.App.Core.Tests.Internal.Pdf.Content.PrintTestApp;
 
@@ -50,6 +53,34 @@ public class MistakeTests
 
         Assert.Equal(expected, exception.Message);
         Assert.Equal(answer, exception.Data["responseContent"]);
+    }
+
+    [Theory]
+    [InlineData("optionLabel", "\"valg\"")]
+    [InlineData("displayValue", "")]
+    [InlineData("authContext", "")]
+    public async Task LookupWithAnAnswerAsItsName_KeepsItOutOfTheLog(string function, string second)
+    {
+        string arguments = "[\"dataModel\",\"navn\"]" + (second == "" ? "" : "," + second);
+        PrintTestApp app = new PrintTestApp()
+            .WithPage("Side1", NameInput)
+            .WithPdfLayout(
+                $$"""{"id":"oppslag","type":"Paragraph","textResourceBindings":{"title":["{{function}}",{{arguments}}]} }"""
+            );
+        app.Mock<IAuthorizationService>()
+            .Setup(authorization =>
+                authorization.AuthorizeActions(
+                    It.IsAny<Instance>(),
+                    It.IsAny<ClaimsPrincipal>(),
+                    It.IsAny<List<AltinnAction>>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync([]);
+
+        await app.Print(Data);
+
+        Assert.DoesNotContain("Kari", Assert.Single(app.ExpressionExceptions), StringComparison.Ordinal);
     }
 
     [Theory]
@@ -214,6 +245,7 @@ public class MistakeTests
     /// <summary>The PDF is made again later, and then has the texts.</summary>
     [Theory]
     [InlineData(Dropdown)]
+    [InlineData("""{"id":"tekst","type":"Text","value":["optionLabel","skoler","1"]}""")]
     public async Task OptionsFromAServiceThatFails_StopThePdf(string component)
     {
         PrintTestApp app = WithFailingOptions(new HttpRequestException(), component);
@@ -293,6 +325,19 @@ public class MistakeTests
     }
 
     [Fact]
+    public async Task AnswerOfAComponentThatTheAppHasToCorrect_IsNoValue()
+    {
+        string pdf = await new PrintTestApp()
+            .WithPage("Side1", """{"id":"feil","type":"Header"}""")
+            .WithPdfLayout(
+                """{"id":"svar","type":"Text","textResourceBindings":{"title":"Svar"},"value":["displayValue","feil"]}"""
+            )
+            .Print(Data);
+
+        AssertPrinted("Svar | ", pdf);
+    }
+
+    [Fact]
     public async Task FieldWithoutABinding_IsEmpty()
     {
         string pdf = await new PrintTestApp()
@@ -335,6 +380,19 @@ public class MistakeTests
 
         Assert.DoesNotContain("Kari", failure.Message, StringComparison.Ordinal);
         Assert.Same(cause, failure.InnerException);
+    }
+
+    [Fact]
+    public async Task ExpressionThatAsksForAComponentThatCannotBePrinted_HasNoValue()
+    {
+        PrintTestApp app = new PrintTestApp()
+            .WithPage("Side1", $$"""{"id":"gruppe","type":"Group","children":["feil"]},{{Broken}}""")
+            .WithPdfLayout(
+                """{"id":"svar","type":"Text","textResourceBindings":{"title":"Svar"},"value":["displayValue","gruppe"]}"""
+            );
+
+        AssertPrinted("Svar | ", await app.Print(Data));
+        Assert.Single(app.ExpressionWarnings);
     }
 
     [Fact]

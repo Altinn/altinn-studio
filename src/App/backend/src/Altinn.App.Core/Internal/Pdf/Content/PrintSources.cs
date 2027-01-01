@@ -2,6 +2,7 @@ using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.DataLists;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Auth;
+using Altinn.App.Core.Internal.Process;
 using Altinn.App.Core.Internal.Registers;
 using Altinn.App.Core.Models;
 using Altinn.Platform.Storage.Interface.Models;
@@ -46,9 +47,11 @@ internal sealed class PrintSources
         );
         Payments = Create<PaymentPrinter>(instance, Texts);
         Signing = Create<SigningPrinter>(Texts);
+        ExternalApis = Create<ExternalApiAnswers>(instance);
         Rights = new ReaderRights(
             instance,
             metadata,
+            services.GetRequiredService<IProcessReader>(),
             services.GetRequiredService<IAuthorizationService>(),
             services.GetRequiredService<IAuthenticationTokenResolver>(),
             authenticationMethod
@@ -76,6 +79,8 @@ internal sealed class PrintSources
     public PaymentPrinter Payments { get; }
 
     public SigningPrinter Signing { get; }
+
+    public ExternalApiAnswers ExternalApis { get; }
 
     public ReaderRights Rights { get; }
 

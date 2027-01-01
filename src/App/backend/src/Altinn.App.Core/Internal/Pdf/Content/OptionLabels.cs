@@ -76,6 +76,12 @@ internal sealed partial class OptionLabels(
         };
     }
 
+    /// <summary>The label of each value in the code list, or null when the app has no such code list.</summary>
+    public async Task<IReadOnlyDictionary<string, string>?> GetCodeList(string optionsId, ComponentContext context) =>
+        (await GetCodeList(optionsId, await GetParameters(queryParameters: null, context), context))
+            ?.DistinctBy(option => option.Value ?? NullValue)
+            .ToDictionary(option => option.Value ?? NullValue, option => option.Label, StringComparer.Ordinal);
+
     /// <summary>What to ask a code list or a data list with, which is the same as the app's own requests have.</summary>
     public async Task<Dictionary<string, string>> GetParameters(
         IReadOnlyDictionary<string, Expression>? queryParameters,

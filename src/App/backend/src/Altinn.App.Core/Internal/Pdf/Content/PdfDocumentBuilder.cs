@@ -52,7 +52,8 @@ internal sealed class PdfDocumentBuilder(
             unitOfWork,
             resources,
             services.GetRequiredService<PrintLayouts>(),
-            services.GetRequiredService<IFormDataReader>()
+            services.GetRequiredService<IFormDataReader>(),
+            new PrintLookups(sources, answers)
         );
         var printer = new ComponentPrinter(scopes, sources, answers);
 

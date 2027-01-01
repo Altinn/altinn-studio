@@ -8,6 +8,7 @@ using System.Text.RegularExpressions;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Auth;
 using Altinn.App.Core.Features.DataLists;
+using Altinn.App.Core.Features.ExternalApi;
 using Altinn.App.Core.Features.Maskinporten;
 using Altinn.App.Core.Features.Options;
 using Altinn.App.Core.Features.Payment.Services;
@@ -17,6 +18,7 @@ using Altinn.App.Core.Internal.AltinnCdn;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Auth;
 using Altinn.App.Core.Internal.Data;
+using Altinn.App.Core.Internal.Expressions;
 using Altinn.App.Core.Internal.Language;
 using Altinn.App.Core.Internal.Pdf;
 using Altinn.App.Core.Internal.Pdf.Content;
@@ -94,6 +96,12 @@ internal sealed class PrintTestApp
         _services
             .Logs.Where(log => log.CategoryName == typeof(PrintExpressions).FullName)
             .Select(log => log.FormattedMessage ?? log.Body);
+
+    /// <summary>The exceptions in the app's log from expressions that cannot be evaluated.</summary>
+    public IEnumerable<string> ExpressionExceptions =>
+        _services
+            .Logs.Where(log => log.CategoryName == typeof(PrintExpressions).FullName)
+            .Select(log => log.Exception?.ToString() ?? "");
 
     public Mock<T> Mock<T>()
         where T : class => _services.Mock<T>();
@@ -382,6 +390,18 @@ internal sealed class PrintTestApp
         }
     }
 
+    /// <summary>What expressions can look up in a scope that a test has made itself.</summary>
+    public static IPresentationDataSources CreateLookups(PrintScope scope, string language)
+    {
+        var app = new PrintTestApp();
+        app.AddServices();
+        IServiceProvider services = app._services.BuildServiceProvider();
+        var sources = new PrintSources(services, scope.Data.Instance, language, authenticationMethod: null);
+        var lookups = new PrintLookups(sources, new AnswerReader(sources));
+        lookups.Add(scope);
+        return lookups;
+    }
+
     private void AddLayouts()
     {
         foreach ((string folder, Dictionary<string, JsonElement> layouts) in _folders)
@@ -441,6 +461,7 @@ internal sealed class PrintTestApp
         _services.Mock<IDataListsService>();
         _services.Mock<IPaymentService>();
         _services.Mock<ISigningService>();
+        _services.Mock<IExternalApiService>();
         _services.Mock<IAuthorizationService>();
         _services.Mock<IAuthenticationContext>().Setup(context => context.Current).Returns(() => _caller);
         _services

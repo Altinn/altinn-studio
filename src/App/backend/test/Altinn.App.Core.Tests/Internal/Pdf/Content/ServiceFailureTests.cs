@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.DataLists;
+using Altinn.App.Core.Features.ExternalApi;
 using Altinn.App.Core.Features.Maskinporten.Exceptions;
 using Altinn.App.Core.Features.Options;
 using Altinn.App.Core.Features.Payment;
@@ -17,10 +18,12 @@ using Altinn.App.Core.Internal.Auth;
 using Altinn.App.Core.Internal.Pdf;
 using Altinn.App.Core.Internal.Pdf.Content;
 using Altinn.App.Core.Internal.Process.Elements.AltinnExtensionProperties;
+using Altinn.App.Core.Models;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Testing;
 using Moq;
+using Moq.Language.Flow;
 
 namespace Altinn.App.Core.Tests.Internal.Pdf.Content;
 
@@ -134,6 +137,46 @@ public class ServiceFailureTests
         {
             Assert.True((await Assert.ThrowsAsync<PdfGenerationException>(() => app.Build(_data))).IsPermanent);
         }
+    }
+
+    public static TheoryData<Exception> ClientFailures =>
+        [
+            new InvalidOperationException("Kari has no role"),
+            new HttpRequestException("Kari has no role", null, HttpStatusCode.NotFound),
+            new TaskCanceledException("Kari has no role"),
+        ];
+
+    [Theory]
+    [MemberData(nameof(ClientFailures))]
+    public async Task ExternalApiThatFails_StopsThePdfUntilItWorks_AndIsNamedWithoutWhatItsClientSays(Exception cause)
+    {
+        PrintTestApp app = WithExternalApi(api => api.ThrowsAsync(cause));
+
+        PdfGenerationException failure = await GetFailure(app);
+
+        Assert.Equal("The external API rolle could not be read.", failure.Message);
+        Assert.Same(cause, failure.InnerException);
+    }
+
+    [Fact]
+    public async Task ExternalApiWhoseAnswerIsNotJson_StopsThePdfUntilItWorks()
+    {
+        PrintTestApp app = WithExternalApi(api =>
+            api.ReturnsAsync(new ExternalApiDataResult(new { Navn = typeof(string) }, true))
+        );
+
+        Assert.IsType<NotSupportedException>((await GetFailure(app)).InnerException);
+    }
+
+    [Fact]
+    public async Task ExternalApiThatTheAppDoesNotHave_StopsThePdfForGood_AndIsNamed()
+    {
+        PrintTestApp app = WithExternalApi(api => api.ReturnsAsync(new ExternalApiDataResult(null, false)));
+
+        var failure = await Assert.ThrowsAsync<PdfGenerationException>(() => app.Build(_data));
+
+        Assert.True(failure.IsPermanent);
+        Assert.Equal("The app does not have the external API rolle.", failure.Message);
     }
 
     [Theory]
@@ -385,6 +428,25 @@ public class ServiceFailureTests
         app.Mock<IAppOptionsService>()
             .Setup(options => options.GetOptions("skoler", It.IsAny<string>(), It.IsAny<Dictionary<string, string>>()))
             .ThrowsAsync(exception);
+        return app;
+    }
+
+    private static PrintTestApp WithExternalApi(Action<ISetup<IExternalApiService, Task<ExternalApiDataResult>>> setUp)
+    {
+        PrintTestApp app = new PrintTestApp().WithPage(
+            "Side1",
+            """{"id":"tekst","type":"Paragraph","textResourceBindings":{"title":["externalApi","rolle","navn"]} }"""
+        );
+        setUp(
+            app.Mock<IExternalApiService>()
+                .Setup(api =>
+                    api.GetExternalApiData(
+                        "rolle",
+                        It.IsAny<InstanceIdentifier>(),
+                        It.IsAny<Dictionary<string, string>>()
+                    )
+                )
+        );
         return app;
     }
 
