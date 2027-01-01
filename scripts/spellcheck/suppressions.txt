@@ -365,3 +365,7 @@ litres
 # login page; no Nordic letter or signal word on the line for the classifier
 @paths src/Designer/development/fake-ansattporten/main.go
 selv
+
+# The Norwegian word for foot, a unit in number formats
+@paths src/App/backend/src/Altinn.App.Core/Internal/Pdf/Content/NumberFormat.cs
+fot

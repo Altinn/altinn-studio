@@ -28,6 +28,9 @@ partial class Telemetry
         /// <summary>The class of the app's validator that rejected an instantiation.</summary>
         internal const string InstantiationValidator = "altinn.instantiation.validator";
 
+        /// <summary>The ID of a component in the app's layouts.</summary>
+        internal const string LayoutComponentId = "altinn.layout.component.id";
+
         /// <summary>The URL of an outbound request, without its query string.</summary>
         internal const string UrlFull = "url.full";
 
