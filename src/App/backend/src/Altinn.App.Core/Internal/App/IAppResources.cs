@@ -67,6 +67,9 @@ public interface IAppResources
     /// <summary>
     /// Gets the layouts in a given subfolder in ui/
     /// </summary>
+    /// <remarks>
+    /// Return the same layouts every time: PDFs read each folder only once, until the app files change.
+    /// </remarks>
     /// <param name="folderId">The folder name</param>
     /// <returns>A dictionary of Layout objects serialized to JSON</returns>
     string GetLayoutsInFolder(string folderId);

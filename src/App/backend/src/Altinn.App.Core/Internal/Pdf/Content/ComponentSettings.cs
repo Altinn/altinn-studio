@@ -1,8 +1,100 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Models.Expressions;
 
 namespace Altinn.App.Core.Internal.Pdf.Content;
 
+/// <summary>
+/// Reads the settings of components. Only those in <see cref="ComponentTypes"/> can be read, so that the check at startup
+/// knows about them all.
+/// </summary>
+internal static class ComponentSettings
+{
+    private static readonly JsonSerializerOptions _jsonOptions = AppFileJson.CreateSerializerOptions(
+        new JsonSerializerOptions(JsonSerializerDefaults.Web) { RespectNullableAnnotations = true }
+    );
+
+    /// <param name="component">The component in its layout.</param>
+    /// <param name="componentType">The component's type.</param>
+    /// <param name="settings">Which kind of its settings to read.</param>
+    /// <exception cref="JsonException">When one of them cannot be read.</exception>
+    public static object Read(JsonElement component, string componentType, Type settings) =>
+        Of(componentType).Contains(settings)
+            ? Read(component, settings)
+            : throw new UnreachableException($"{settings.Name} is not among the settings of {componentType}.");
+
+    /// <summary>What is wrong with the setting that could not be read, after the path to it.</summary>
+    public static string Describe(JsonException mistake) =>
+        // The rest of .NET's own messages is the path again, and a place in a text that is not the app's file
+        $"{mistake.Path}: {mistake.Message.Split(" Path: ")[0]}";
+
+    private static IEnumerable<Type> Of(string componentType) =>
+        ComponentTypes.Get(componentType).Settings.Prepend(typeof(CommonSettings));
+
+    private static object Read(JsonElement component, Type settings) =>
+        component.Deserialize(settings, _jsonOptions) ?? throw new JsonException("The component is null.");
+}
+
 // The component settings that decide what a PDF shows, for the ones the backend's layout model does not have.
+
+/// <summary>Settings any component can have.</summary>
+internal sealed record CommonSettings
+{
+    public GridWidths? Grid { get; init; }
+
+    public PageBreakSettings? PageBreak { get; init; }
+}
+
+internal sealed record GridWidths
+{
+    public GridWidth? Xs { get; init; }
+
+    public GridWidth? Sm { get; init; }
+}
+
+/// <summary>How many of the columns of a line something covers, or null when the layout says "auto".</summary>
+[JsonConverter(typeof(GridWidthConverter))]
+internal readonly record struct GridWidth(int? Columns)
+{
+    /// <summary>The number of columns that a line has.</summary>
+    public const int Full = 12;
+}
+
+internal sealed class GridWidthConverter : JsonConverter<GridWidth>
+{
+    public override GridWidth Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        string? text = reader.TokenType is JsonTokenType.String ? reader.GetString() : null;
+        if (text == "auto")
+        {
+            return new GridWidth(null);
+        }
+
+        // The frontend makes the name of a CSS class from the width, so that "6" is as good as 6
+        bool isWhole =
+            reader.TokenType is JsonTokenType.Number
+                ? reader.TryGetInt32(out int columns)
+                : int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out columns);
+        return isWhole && columns is >= 1 and <= GridWidth.Full
+            ? new GridWidth(columns)
+            : throw new JsonException($"The width is neither a whole number from 1 to {GridWidth.Full} nor \"auto\".");
+    }
+
+    public override void Write(Utf8JsonWriter writer, GridWidth value, JsonSerializerOptions options) =>
+        throw new NotSupportedException("Settings are only read.");
+}
+
+internal sealed record PageBreakSettings
+{
+    public Expression? BreakBefore { get; init; }
+
+    public Expression? BreakAfter { get; init; }
+}
+
+internal sealed record HeadingSettings(string? Size);
 
 internal sealed record NumberFormatting
 {

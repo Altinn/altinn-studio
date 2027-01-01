@@ -15,6 +15,10 @@ internal sealed class PrintExpressions(ILogger<PrintExpressions> logger)
     public Task<ExpressionValue> Evaluate(Expression expression, ComponentContext context) =>
         OrElse(ExpressionValue.Null, context.EvaluateExpression(expression), context);
 
+    /// <summary>The value as a text, or null when it is empty.</summary>
+    public async Task<string?> GetText(Expression expression, ComponentContext context) =>
+        (await Evaluate(expression, context)).ToStringForText() is { Length: > 0 } text ? text : null;
+
     private async Task<T> OrElse<T>(T standard, Task<T> evaluation, ComponentContext context)
     {
         try

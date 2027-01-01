@@ -23,7 +23,7 @@ public partial class LayoutEvaluatorState
     private readonly FrontEndSettings _frontEndSettings;
     private readonly string? _gatewayAction;
     private readonly string? _language;
-    private readonly TimeZoneInfo? _timeZone;
+    private TimeZoneInfo? _timeZone;
     private List<ComponentContext>? _rootContext;
 
     /// <summary>
@@ -94,6 +94,11 @@ public partial class LayoutEvaluatorState
     }
 
     /// <summary>
+    /// Uses these contexts instead of generating them, when only a part of the layout is shown.
+    /// </summary>
+    internal void UseComponentContexts(List<ComponentContext> contexts) => _rootContext = contexts;
+
+    /// <summary>
     /// Get frontend setting with specified key
     /// </summary>
     public string? GetFrontendSetting(string key)
@@ -110,6 +115,11 @@ public partial class LayoutEvaluatorState
     /// Gets the current timezone
     /// </summary>
     public TimeZoneInfo? GetTimeZone() => _timeZone;
+
+    /// <summary>
+    /// Shows and compares dates in this time zone, for what has no viewer of its own, such as a PDF.
+    /// </summary>
+    internal void UseTimeZone(TimeZoneInfo timeZone) => _timeZone = timeZone;
 
     /// <summary>
     /// Get a specific component context from the state relative to another contexts subform data element and row indexes.

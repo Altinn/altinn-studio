@@ -46,6 +46,7 @@ using Altinn.App.Core.Internal.Files;
 using Altinn.App.Core.Internal.Instances;
 using Altinn.App.Core.Internal.Language;
 using Altinn.App.Core.Internal.Pdf;
+using Altinn.App.Core.Internal.Pdf.Content;
 using Altinn.App.Core.Internal.Prefill;
 using Altinn.App.Core.Internal.Process;
 using Altinn.App.Core.Internal.Process.Authorization;
@@ -265,6 +266,7 @@ public static class ServiceCollectionExtensions
     {
         services.AddHttpClient<IPdfGeneratorClient, PdfGeneratorClient>();
         services.TryAddTransient<IPdfService, PdfService>();
+        services.TryAddSingleton<PrintLayouts>();
     }
 
     private static void AddPaymentServices(
