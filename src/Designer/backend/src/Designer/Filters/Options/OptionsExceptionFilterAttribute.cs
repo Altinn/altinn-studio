@@ -29,5 +29,19 @@ public class OptionsExceptionFilterAttribute : HandledExceptionFilterAttribute
                 StatusCode = (int)HttpStatusCode.BadRequest,
             };
         }
+
+        if (context.Exception is OptionListUsageUnknownException)
+        {
+            context.Result = new ObjectResult(
+                ProblemDetailsUtils.GenerateProblemDetails(
+                    context.Exception,
+                    OptionsErrorCodes.OptionListUsageUnknown,
+                    HttpStatusCode.Conflict
+                )
+            )
+            {
+                StatusCode = (int)HttpStatusCode.Conflict,
+            };
+        }
     }
 }

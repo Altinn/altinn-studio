@@ -7,15 +7,18 @@ import { createQueryClientMock } from 'app-shared/mocks/queryClientMock';
 import { QueryKey } from 'app-shared/types/QueryKey';
 import { queriesMock } from 'app-shared/mocks/queriesMock';
 import type { ServicesContextProps } from 'app-shared/contexts/ServicesContext';
+import { onlineManager } from '@tanstack/react-query';
 import type { QueryClient } from '@tanstack/react-query';
 import type {
   CodeListDataWithTextResources,
+  CodeListIdSource,
   CodeListWithMetadata,
   ContentLibraryConfig,
   PagesConfig,
   TextResourceWithLanguage,
 } from '@designer/content-library';
-import { PageName } from '@designer/content-library';
+import { CodeListUsageTaskType, PageName } from '@designer/content-library';
+import type { OptionListReferences } from 'app-shared/types/OptionListReferences';
 import { optionList1Data, optionListDataList } from './test-data/optionListDataList';
 import { label1ResourceNb, textResources } from './test-data/textResources';
 import type { ITextResourcesObjectFormat } from 'app-shared/types/global';
@@ -36,6 +39,12 @@ const resourceLibraryTestId = 'resource-library';
 // Test data:
 const org = 'test-org';
 const app = 'test-app';
+const codeListUsageSource: CodeListIdSource = {
+  taskId: 'Task_1',
+  taskType: CodeListUsageTaskType.Data,
+  layoutName: 'Side1',
+  componentIds: ['componentId'],
+};
 
 describe('AppContentLibrary', () => {
   it('Renders the content library', async () => {
@@ -77,6 +86,84 @@ describe('AppContentLibrary', () => {
     );
     const errorMessage = screen.getByText(textMock('app_content_library.fetch_error'));
     expect(errorMessage).toBeInTheDocument();
+  });
+
+  it('Passes the code list usages to the library when the usage lookup succeeds', () => {
+    const optionListUsages: OptionListReferences = [
+      { optionListId: optionList1Data.title, optionListIdSources: [codeListUsageSource] },
+    ];
+    const queryClient = createQueryClientWithData();
+    queryClient.setQueryData([QueryKey.OptionListsUsage, org, app], optionListUsages);
+    renderAppContentLibrary({ queryClient });
+
+    const { codeListsUsages, codeListsUsagesUnknown, codeListsUsagesLoading } =
+      retrievePagesConfig().codeListsWithTextResources;
+    expect(codeListsUsages).toEqual([
+      { codeListId: optionList1Data.title, codeListIdSources: [codeListUsageSource] },
+    ]);
+    expect(codeListsUsagesUnknown).toBe(false);
+    expect(codeListsUsagesLoading).toBe(false);
+  });
+
+  it('Tells the library that the code list usages are loading while the usage lookup runs again', async () => {
+    const getOptionListsReferences = () => new Promise<OptionListReferences>(() => {});
+    const queryClient = createQueryClientWithData();
+    await queryClient.invalidateQueries({ queryKey: [QueryKey.OptionListsUsage, org, app] });
+    renderAppContentLibrary({ queries: { getOptionListsReferences }, queryClient });
+
+    await waitFor(() =>
+      expect(retrieveLatestPagesConfig().codeListsWithTextResources.codeListsUsagesLoading).toBe(
+        true,
+      ),
+    );
+    const { codeListsUsages, codeListsUsagesUnknown } =
+      retrieveLatestPagesConfig().codeListsWithTextResources;
+    expect(codeListsUsages).toEqual([]);
+    expect(codeListsUsagesUnknown).toBe(false);
+  });
+
+  it('Tells the library that the code list usages are loading while the usage lookup waits to go online', async () => {
+    onlineManager.setOnline(false);
+    try {
+      const queryClient = createQueryClientWithData();
+      await queryClient.invalidateQueries({ queryKey: [QueryKey.OptionListsUsage, org, app] });
+      renderAppContentLibrary({ queryClient });
+
+      await waitFor(() =>
+        expect(queryClient.getQueryState([QueryKey.OptionListsUsage, org, app])?.fetchStatus).toBe(
+          'paused',
+        ),
+      );
+      expect(retrieveLatestPagesConfig().codeListsWithTextResources.codeListsUsagesLoading).toBe(
+        true,
+      );
+    } finally {
+      onlineManager.setOnline(true);
+    }
+  });
+
+  it('Renders the library with unknown code list usages when the usage lookup fails', async () => {
+    const getOptionListsReferences = () => Promise.reject(new Error('Test error'));
+    const queryClient = createQueryClientWithData();
+    queryClient.removeQueries({ queryKey: [QueryKey.OptionListsUsage, org, app] });
+    renderAppContentLibrary({ queries: { getOptionListsReferences }, queryClient });
+
+    await screen.findByTestId(resourceLibraryTestId);
+    const { codeListsUsages, codeListsUsagesUnknown } =
+      retrievePagesConfig().codeListsWithTextResources;
+    expect(codeListsUsages).toBeUndefined();
+    expect(codeListsUsagesUnknown).toBe(true);
+  });
+
+  it('Renders the library with unknown code list usages when the usage lookup returns nothing', () => {
+    const queryClient = createQueryClientWithData();
+    queryClient.setQueryData([QueryKey.OptionListsUsage, org, app], null);
+    renderAppContentLibrary({ queryClient });
+
+    const { codeListsUsages, codeListsUsagesUnknown } =
+      retrievePagesConfig().codeListsWithTextResources;
+    expect(codeListsUsages).toBeUndefined();
+    expect(codeListsUsagesUnknown).toBe(true);
   });
 
   it('Renders with the given code lists', () => {
@@ -257,4 +344,8 @@ function retrievePagesConfig(): PagesConfig {
 
 function retrieveConfig(): ContentLibraryConfig {
   return MockContentLibrary.mock.calls[0][0];
+}
+
+function retrieveLatestPagesConfig(): PagesConfig {
+  return MockContentLibrary.mock.lastCall[0].pages;
 }

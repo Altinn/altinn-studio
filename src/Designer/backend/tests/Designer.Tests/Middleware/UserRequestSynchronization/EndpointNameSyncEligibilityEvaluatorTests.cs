@@ -21,6 +21,20 @@ public class EndpointNameSyncEligibilityEvaluatorTests
         Assert.True(isEligible);
     }
 
+    // Serialize these actions with layout saves for the same repository. Each checks that no layout uses the code
+    // list before it changes it, so a save in between could add a use that the check missed.
+    [Theory]
+    [InlineData(nameof(OptionsController.UpdateOptionsListId))]
+    [InlineData(nameof(OptionsController.DeleteOptionsList))]
+    public void IsEligibleForSynchronization_OptionsActionThatChecksUsages_ReturnsTrue(string actionName)
+    {
+        var evaluator = new EndpointNameSyncEligibilityEvaluator();
+
+        bool isEligible = evaluator.IsEligibleForSynchronization(CreateHttpContext("Options", actionName));
+
+        Assert.True(isEligible);
+    }
+
     // Reading the repository status writes the index, so every action that writes the index must hold the lock too.
     [Theory]
     [InlineData(nameof(RepositoryController.RepoStatus))]

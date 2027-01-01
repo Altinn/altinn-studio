@@ -29,7 +29,6 @@ import {
 } from 'app-shared/hooks/mutations';
 import { mapToCodeListUsages } from './utils/mapToCodeListUsages';
 import type { OptionListData } from 'app-shared/types/OptionList';
-import type { OptionListReferences } from 'app-shared/types/OptionListReferences';
 import { mergeQueryStatuses } from 'app-shared/utils/tanstackQueryUtils';
 import type { ITextResources } from 'app-shared/types/global';
 import { convertTextResourceToMutationArgs } from './utils/convertTextResourceToMutationArgs';
@@ -46,20 +45,24 @@ export default function AppContentLibrary(): React.ReactElement {
     org,
     app,
   );
-  const { data: optionListUsages, status: optionListUsagesStatus } = useOptionListsReferencesQuery(
-    org,
-    app,
-  );
+  const {
+    data: optionListUsages,
+    status: optionListUsagesStatus,
+    fetchStatus: optionListUsagesFetchStatus,
+  } = useOptionListsReferencesQuery(org, app);
   const { data: textResources, status: textResourcesStatus } = useTextResourcesQuery(org, app);
   const { data: availableOrgResources, status: availableOrgResourcesStatus } =
     useGetAvailableOrgResourcesQuery(org);
 
+  // A failed usage lookup does not stop the library from loading. It locks deleting and renaming code lists instead.
   const status = mergeQueryStatuses(
     optionListDataListStatus,
-    optionListUsagesStatus,
+    optionListUsagesStatus === 'pending' ? 'pending' : 'success',
     textResourcesStatus,
     availableOrgResourcesStatus,
   );
+  const codeListsUsages: CodeListReference[] | undefined =
+    optionListUsagesStatus === 'success' ? mapToCodeListUsages(optionListUsages) : undefined;
 
   switch (status) {
     case 'pending':
@@ -70,7 +73,8 @@ export default function AppContentLibrary(): React.ReactElement {
       return (
         <AppContentLibraryWithData
           optionListDataList={optionListDataList}
-          optionListUsages={optionListUsages}
+          codeListsUsages={codeListsUsages}
+          codeListsUsagesLoading={optionListUsagesFetchStatus !== 'idle'}
           textResources={textResources}
           availableOrgResources={availableOrgResources}
         />
@@ -80,14 +84,20 @@ export default function AppContentLibrary(): React.ReactElement {
 
 type AppContentLibraryWithDataProps = {
   optionListDataList: OptionListData[];
-  optionListUsages: OptionListReferences;
+  codeListsUsages: CodeListReference[] | undefined;
+  /**
+   * A lookup that runs again, or waits to run while offline, keeps its earlier answer until it is done, and that
+   * answer may miss a use added since.
+   */
+  codeListsUsagesLoading: boolean;
   textResources: ITextResources;
   availableOrgResources?: ExternalResource[];
 };
 
 function AppContentLibraryWithData({
   optionListDataList,
-  optionListUsages,
+  codeListsUsages,
+  codeListsUsagesLoading,
   textResources,
   availableOrgResources = [],
 }: AppContentLibraryWithDataProps): ReactElement {
@@ -104,8 +114,6 @@ function AppContentLibraryWithData({
 
   const codeListDataList: CodeListDataWithTextResources[] =
     mapToCodeListDataList(optionListDataList);
-
-  const codeListsUsages: CodeListReference[] = mapToCodeListUsages(optionListUsages);
 
   const handleUpdateCodeListId = (optionListId: string, newOptionListId: string): void => {
     updateOptionListId({ optionListId, newOptionListId });
@@ -148,6 +156,8 @@ function AppContentLibraryWithData({
             onUpdateTextResource: handleUpdateTextResource,
             onUploadCodeList: handleUpload,
             codeListsUsages,
+            codeListsUsagesUnknown: !codeListsUsages,
+            codeListsUsagesLoading,
             textResources,
             externalResources: availableOrgResources,
             onImportCodeListFromOrg: handleImportCodeListFromOrg,
