@@ -5,7 +5,7 @@ use typst::{
     foundations::{Bytes, Content, NativeElement, StyleChain},
     introspection::{Introspector, Location, Tag},
     layout::{Frame, FrameItem},
-    model::{HeadingElem, ParElem, TableCell},
+    model::{Destination, HeadingElem, ParElem, TableCell},
     pdf::ArtifactElem,
     text::{Font, TextItem},
     visualize::ImageElem,
@@ -38,6 +38,10 @@ fn document_with(blocks: Value) -> Vec<u8> {
         .into_bytes()
 }
 
+fn print_blocks(blocks: Value) -> Result<Vec<u8>, Unprintable> {
+    print(&fonts(), &document_with(blocks))
+}
+
 fn compiled(blocks: Value) -> PagedDocument {
     laid_out(&document_with(blocks))
 }
@@ -57,6 +61,7 @@ struct Printed {
     right: f64,
     top: f64,
     bottom: f64,
+    size: f64,
 }
 
 fn printed(blocks: Value) -> Vec<Printed> {
@@ -97,6 +102,7 @@ fn collect(frame: &Frame, offset: (f64, f64), items: &mut Vec<Printed>) {
                 right: x + text.width().to_pt(),
                 top: y - text.size.to_pt(),
                 bottom: y,
+                size: text.size.to_pt(),
             }),
             FrameItem::Image(_, size, _) => items.push(Printed {
                 content: "image".into(),
@@ -104,10 +110,29 @@ fn collect(frame: &Frame, offset: (f64, f64), items: &mut Vec<Printed>) {
                 right: x + size.x.to_pt(),
                 top: y,
                 bottom: y + size.y.to_pt(),
+                size: 0.0,
             }),
             _ => {}
         }
     }
+}
+
+fn count_links(blocks: Value) -> usize {
+    link_addresses(blocks).len()
+}
+
+fn link_addresses(blocks: Value) -> Vec<String> {
+    fn find_in(frame: &Frame) -> Vec<String> {
+        let find = |item: &FrameItem| match item {
+            FrameItem::Group(group) => find_in(&group.frame),
+            FrameItem::Link(Destination::Url(address), _) => vec![address.as_str().to_owned()],
+            _ => Vec::new(),
+        };
+
+        frame.items().flat_map(|(_, item)| find(item)).collect()
+    }
+
+    find_in(&compiled(blocks).pages()[0].frame)
 }
 
 /// The headings, paragraphs, table cells and images that have a text in the document, as the tags of Typst's elements say. The
@@ -182,6 +207,17 @@ fn find<'a>(items: &'a [Printed], content: &str) -> &'a Printed {
     items.iter().find(|item| item.content.starts_with(content)).unwrap()
 }
 
+fn space_between(items: &[Printed], upper: &str, lower: &str) -> f64 {
+    find(items, lower).top - find(items, upper).bottom
+}
+
+fn widest_line(blocks: Value) -> f64 {
+    printed(blocks)
+        .iter()
+        .map(|item| item.right - item.left)
+        .fold(0.0, f64::max)
+}
+
 /// How far to the right anything on any of the pages is.
 fn right_edge(blocks: Value) -> f64 {
     let pages = printed_pages(blocks);
@@ -199,6 +235,10 @@ fn in_column(width: usize, mut block: Value) -> Value {
     block
 }
 
+fn text(content: &str) -> Value {
+    json!({ "type": "text", "content": content })
+}
+
 /// A field with only an answer.
 fn answered(answer: Value) -> Value {
     json!({ "type": "field", "answer": answer })
@@ -208,9 +248,140 @@ fn field(value: &str) -> Value {
     answered(json!({ "type": "value", "content": value }))
 }
 
+/// The numbers of the pages that a text is on.
+fn pages_with(pages: &[Vec<Printed>], content: &str) -> Vec<usize> {
+    let is_on = |page: &Vec<Printed>| page.iter().any(|item| item.content.starts_with(content));
+
+    (1..)
+        .zip(pages)
+        .filter(|(_, page)| is_on(page))
+        .map(|(number, _)| number)
+        .collect()
+}
+
 fn assert_is_pdf(result: Result<Vec<u8>, Unprintable>) {
     let pdf = result.unwrap();
     assert!(pdf.starts_with(b"%PDF"));
+}
+
+#[test]
+fn a_heading_in_a_heading_is_a_part_of_it() {
+    for source in [
+        "Over\n\n<h4><div>Vedlegg<h2>Tegninger</h2></div></h4>",
+        "<h1>Over<div><h4>Vedlegg</h4></div></h1><h3>Tegninger</h3>",
+    ] {
+        assert_is_pdf(print_blocks(json!([text(source)])));
+    }
+
+    let items = printed(json!([text("Over\n\n<h4><div>Vedlegg<h2>Tegninger</h2></div></h4>")]));
+    assert_eq!(items.last().unwrap().content, "Vedlegg Tegninger");
+}
+
+#[test]
+fn a_text_with_a_line_through_it_and_one_below_it_has_only_the_first() {
+    for source in [
+        "~~[Lenke](https://altinn.no)~~",
+        "[~~Lenke~~](https://altinn.no)",
+        "<u>a <s>b</s></u>",
+        "<del><b><ins>a</ins></b></del>",
+    ] {
+        assert_is_pdf(print_blocks(json!([text(source)])));
+    }
+
+    let lines = |source: &str| heights_of_lines(&compiled(json!([text(source)])).pages()[0].frame, 0.0);
+    // How far below the line that the text stands on
+    let line = |source: &str| {
+        let bottom = printed(json!([text(source)])).last().unwrap().bottom;
+        let lines = lines(source);
+
+        assert_eq!(lines.len(), 1, "{source}");
+        lines[0] - bottom
+    };
+    assert!(line("<u>a</u>") > 0.0);
+    assert!(line("<s>a</s>") < 0.0);
+    assert!(line("<u><s>a</s></u>") < 0.0 && line("<s><u>a</u></s>") < 0.0);
+    assert_eq!(lines("<s>a</s> <u>b</u>").len(), 2);
+}
+
+fn heights_of_lines(frame: &Frame, top: f64) -> Vec<f64> {
+    let lines = frame.items().flat_map(|(position, item)| {
+        let y = top + position.y.to_pt();
+        match item {
+            FrameItem::Group(group) => heights_of_lines(&group.frame, y),
+            FrameItem::Shape(..) => vec![y],
+            _ => Vec::new(),
+        }
+    });
+
+    lines.collect()
+}
+
+#[test]
+fn characters_without_a_font_do_not_stop_the_pdf() {
+    assert_is_pdf(print_blocks(json!([
+        json!({ "type": "text", "content": "\u{f0b7} \u{10ffff} \u{feff}\u{0} \u{4e2d}\u{301}" }),
+    ])));
+}
+
+#[test]
+fn an_accent_that_only_a_later_font_has_does_not_stop_the_pdf() {
+    let accents = ('\u{300}'..='\u{36f}').chain('\u{20d0}'..='\u{20f0}');
+    let text: Vec<String> = accents.map(|accent| format!("]{accent}")).collect();
+
+    assert_is_pdf(print_blocks(json!([
+        json!({ "type": "text", "content": text.join(" ") }),
+    ])));
+}
+
+#[test]
+fn lines_of_text_are_not_as_long_as_the_page_is_wide_but_answers_may_be() {
+    let long = "ord ".repeat(60);
+
+    assert!(widest_line(json!([text(&long)])) < 350.0);
+    assert!(widest_line(json!([field(&long)])) > 450.0);
+}
+
+#[test]
+fn a_link_is_as_large_as_answers_and_works_unless_it_is_to_the_app_itself() {
+    let link = |address: &str| json!({ "type": "link", "content": "Lenke", "address": address });
+    let items = printed(json!([link("https://altinn.no"), field("Svar")]));
+
+    assert_eq!(find(&items, "Lenke").size, find(&items, "Svar").size);
+    assert_eq!(count_links(json!([link("https://altinn.no")])), 1);
+    assert_eq!(count_links(json!([link("/side")])), 0);
+}
+
+#[test]
+fn an_address_has_only_the_characters_that_one_can_have_in_a_pdf() {
+    let addresses = link_addresses(json!([
+        json!({ "type": "link", "content": "Lenke", "address": "https://lovdata.no/lov/1998-07-17-56/§3-7" }),
+        text("<a href='https://altinn.no/a b?c=%20&d=å'>Lenke</a>"),
+        text("[Lenke](https://altinn.no/ø)"),
+        json!({ "type": "link", "content": "Lenke", "address": " https://altinn.no/ " }),
+        text("<a href='\n https://altinn.no/a '>Lenke</a>"),
+    ]));
+
+    assert_eq!(
+        addresses,
+        [
+            "https://lovdata.no/lov/1998-07-17-56/%C2%A73-7",
+            "https://altinn.no/a%20b?c=%20&d=%C3%A5",
+            "https://altinn.no/%C3%B8",
+            "https://altinn.no/",
+            "https://altinn.no/a",
+        ]
+    );
+}
+
+#[test]
+fn paragraphs_are_no_further_apart_than_lines() {
+    let distance = |content: &str| {
+        let items = printed(json!([text(content)]));
+
+        space_between(&items, "Over", "Under")
+    };
+
+    assert_eq!(distance("Over\n\nUnder"), distance("Over<br>Under"));
 }
 
 #[test]
@@ -260,6 +431,16 @@ fn a_long_answer_is_divided_into_paragraphs() {
 }
 
 #[test]
+fn a_text_of_one_paragraph_is_one_with_its_formatting_in_it() {
+    let sentence = "Du må sende **alle** vedlegg *innen* [fristen](https://altinn.no).";
+
+    assert_eq!(
+        structure(json!([text(sentence), text("Neste tekst.")])),
+        ["P Du må sende alle vedlegg innen fristen.", "P Neste tekst."]
+    );
+}
+
+#[test]
 fn a_divided_word_is_in_the_paragraph_that_it_is_a_part_of() {
     let sentence = "Se Reguleringsplanbestemmelser her";
 
@@ -270,6 +451,151 @@ fn a_divided_word_is_in_the_paragraph_that_it_is_a_part_of() {
             .collect::<Vec<_>>(),
         [format!("P {sentence}")]
     );
+}
+
+#[test]
+fn parts_and_terms_are_on_lines_of_their_own() {
+    for (html, is_indented) in [
+        ("<div>Over</div><div></div><div>Under</div>", false),
+        ("<dl><dt>Over</dt><dt>Under</dt></dl>", false),
+        ("<dl><dt>Over</dt><dd>Under</dd></dl>", true),
+    ] {
+        let items = printed(json!([text(html)]));
+        let lines = printed(json!([text("Over<br>Under")]));
+
+        let distance = space_between(&items, "Over", "Under") - space_between(&lines, "Over", "Under");
+        assert!(distance.abs() < 0.01, "{html}: {distance}");
+        assert_eq!(
+            find(&items, "Under").left > find(&items, "Over").left,
+            is_indented,
+            "{html}"
+        );
+    }
+}
+
+#[test]
+fn an_empty_text_with_a_width_keeps_its_place_in_a_line_but_is_no_line_of_its_own() {
+    let half = |mut block: Value| {
+        block["width"] = 6.into();
+        block
+    };
+    let without = printed(json!([field("Over"), half(field("Under")), half(field("Ved siden"))]));
+    let with = printed(json!([
+        field("Over"),
+        half(text("")),
+        half(field("Ved siden")),
+        half(text("")),
+        field("Under"),
+    ]));
+
+    assert_eq!(find(&with, "Ved siden").left, find(&without, "Ved siden").left);
+    assert_eq!(
+        space_between(&with, "Ved siden", "Under"),
+        space_between(&without, "Over", "Under"),
+    );
+}
+
+#[test]
+fn text_in_quotation_tags_has_the_quotation_marks_of_the_language() {
+    let quoted = |language: &str| {
+        let mut document: Value = serde_json::from_slice(&document_with(json!([text("<q>Ord</q>")]))).unwrap();
+        document["language"] = language.into();
+        let printed = laid_out(document.to_string().as_bytes());
+
+        find(
+            &items_in(&printed.pages()[0].frame),
+            if language == "en" { "“" } else { "«" },
+        )
+        .content
+        .clone()
+    };
+
+    assert_eq!((quoted("nb"), quoted("en")), ("«Ord»".into(), "“Ord”".into()));
+}
+
+#[test]
+fn a_web_page_is_not_read_as_markdown() {
+    let page = "<html><head><style>\n  p { margin: 0 }\n\n    b { color: red }\n</style></head>\n<body>\n\n    <p>Svar</p>\n5 * 3 * 2</body></html>";
+    let items = printed(json!([json!({ "type": "html", "content": page })]));
+
+    assert_eq!(
+        items
+            .iter()
+            .skip(1)
+            .map(|item| item.content.as_str())
+            .collect::<Vec<_>>(),
+        ["Svar", "5 * 3 * 2"]
+    );
+}
+
+#[test]
+fn the_title_of_a_web_page_in_a_text_is_not_shown() {
+    let items = printed(json!([text(
+        "<html><head><title>Fane</title></head><body>Tekst</body></html>"
+    )]));
+
+    assert!(items.iter().all(|item| item.content != "Fane"), "{items:?}");
+    find(&items, "Tekst");
+}
+
+#[test]
+fn a_heading_in_a_text_is_right_above_the_text_below_it() {
+    let items = printed(json!([text("Først<h3>Over</h3>Under")]));
+    let alone = printed(json!([text("### Over"), text("Under")]));
+
+    assert!(space_between(&items, "Over", "Under") < 8.0);
+    assert!(space_between(&alone, "Over", "Under") > 12.0);
+}
+
+#[test]
+fn small_print_can_be_read() {
+    let items = printed(json!([text("Tekst <sub>liten</sub>")]));
+
+    assert!(find(&items, "liten").size / find(&items, "Tekst").size > 0.8);
+}
+
+#[test]
+fn text_can_be_in_the_middle() {
+    let items = printed(json!([text("Til venstre<center>Midt</center>")]));
+
+    assert!(find(&items, "Midt").left > find(&items, "Til venstre").left + 100.0);
+}
+
+#[test]
+fn headings_below_the_sixth_level_are_at_the_sixth() {
+    let headings = (2..10).map(|level| json!({ "type": "heading", "level": level, "content": "Tittel" }));
+    let levels = structure(headings.collect());
+
+    assert_eq!(
+        levels.iter().map(|part| &part[..2]).collect::<Vec<_>>(),
+        ["H2", "H3", "H4", "H5", "H6", "H6", "H6", "H6"]
+    );
+}
+
+#[test]
+fn a_line_with_only_headings_goes_with_what_is_below_it() {
+    let heading = || json!({ "type": "heading", "level": 2, "content": "Overskrift" });
+    let is_left_alone = |line: &[Value]| {
+        (45..65).any(|lines| {
+            let above = text(&vec!["Fyll"; lines].join("<br>"));
+            let blocks = [&[above], line, &[field("Innhold")]].concat();
+            let pages = printed_pages(blocks.into());
+
+            pages_with(&pages, "Overskrift") != pages_with(&pages, "Innhold")
+        })
+    };
+
+    for line in [
+        vec![in_column(12, heading())],
+        vec![in_column(6, heading())],
+        vec![in_column(6, text("### Overskrift"))],
+        vec![in_column(6, text("")), in_column(6, heading())],
+        vec![in_column(6, heading()), in_column(6, heading())],
+    ] {
+        assert!(!is_left_alone(&line), "{line:?}");
+    }
+    // What is beside the heading is what it is for
+    assert!(is_left_alone(&[in_column(6, heading()), in_column(6, field("Svar"))]));
 }
 
 #[test]
@@ -412,6 +738,31 @@ fn what_is_beside_words_that_are_read_from_right_to_left_stays_in_its_column() {
         assert!(right_edge(blocks) < column_edge(width), "{items:?}");
         assert_eq!(printed, digits, "{items:?}");
     }
+}
+
+#[test]
+fn a_web_address_is_not_divided_when_it_fits_on_the_next_line() {
+    let address = "www.altinn.no/hjelp";
+    for words in 10..30 {
+        let before = "ord ".repeat(words);
+        let link = format!("{before}[{address}](https://{address})");
+        let items = printed(json!([text(&link), field(&format!("{before}{before}{address}"))]));
+
+        assert_eq!(
+            items.iter().filter(|item| item.content == address).count(),
+            2,
+            "{items:?}"
+        );
+    }
+}
+
+#[test]
+fn a_web_address_longer_than_a_line_is_divided() {
+    let address = format!("https://altinn.no{}", "/produsentnummerregisteret".repeat(6));
+    let link = text(&format!("Se [{address}]({address})"));
+
+    assert!(right_edge(json!([link])) < column_edge(12));
+    assert!(right_edge(json!([in_column(2, field(&address))])) < column_edge(2));
 }
 
 #[test]

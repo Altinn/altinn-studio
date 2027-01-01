@@ -10,7 +10,7 @@ the next one. [pdf3](../README.md) starts it and has all that a service needs.
   a PDF takes.
 
 Every PDF is PDF/A-2a and PDF/UA-1. What users and apps write should not stop a PDF: a character that no font has is
-replaced.
+replaced. Pictures in the app's texts are not fetched. The PDF says what they are of.
 
 ## Protocol
 

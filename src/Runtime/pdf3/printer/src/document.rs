@@ -34,6 +34,10 @@ pub struct Block {
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
 #[cfg_attr(test, serde(deny_unknown_fields))]
 pub enum BlockKind {
+    Heading { level: usize, content: String },
+    Text { content: String },
+    Html { content: String },
+    Link { content: String, address: String },
     Field(Field),
 }
 

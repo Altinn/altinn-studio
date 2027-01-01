@@ -4,12 +4,13 @@ use std::{cell::RefCell, num::NonZeroUsize};
 
 use crate::{
     fonts::Fonts,
-    look::{LINE_WIDTH, TEXT_SIZE},
+    look::{Color, LINE_WIDTH, LINK, TEXT_SIZE},
 };
 
 /// What all places in a document have in common.
 pub struct Shared<'a> {
     pub fonts: &'a Fonts,
+    pub is_english: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -21,6 +22,7 @@ pub struct Context<'a> {
     /// The size of the text, in points.
     pub text_size: f64,
     pub is_in_heading: bool,
+    pub link_color: Color,
 }
 
 impl<'a> Context<'a> {
@@ -31,11 +33,16 @@ impl<'a> Context<'a> {
             line_width: LINE_WIDTH,
             text_size: TEXT_SIZE,
             is_in_heading: false,
+            link_color: LINK,
         }
     }
 
     pub fn with_width(self, line_width: f64) -> Self {
         Self { line_width, ..self }
+    }
+
+    pub fn narrower(self, by: f64) -> Self {
+        self.with_width(self.line_width - by)
     }
 
     pub fn with_size(self, text_size: f64) -> Self {

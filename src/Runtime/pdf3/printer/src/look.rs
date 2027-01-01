@@ -1,18 +1,25 @@
 //! How everything looks, in one place. The values are those that the app itself prints with. Sizes are in points.
 
 use typst::{
+    foundations::Smart::Custom,
     layout::{Abs, Em, Length},
     text::FontWeight,
-    visualize::{self, Paint},
+    visualize::{self, Paint, Stroke},
 };
 
 pub const TEXT: Color = Color(0x292c30);
 pub const SUBTLE_TEXT: Color = Color(0x5b5d60);
+pub const LINK: Color = Color(0x005db1);
+
+pub const LINE: Color = Color(0xbbbcbd);
 
 pub const PAGE_MARGIN: f64 = 54.0;
 /// What an A4 page has room for between its margins.
 pub const LINE_WIDTH: f64 = 595.276 - 2.0 * PAGE_MARGIN;
 pub const TEXT_SIZE: f64 = 8.2;
+pub const SMALL_SIZE: f64 = 7.4;
+/// About 70 characters, since longer lines are hard to read. In parts of the size of the text.
+pub const LINE_LENGTH: f64 = 44.0;
 /// The space between the capitals of one line and the line above, in parts of the size of the text. With the height of the
 /// capitals, there is 1.5 times the size from line to line, and 1.3 times in headings.
 pub const LEADING: f64 = 0.77;
@@ -44,6 +51,27 @@ impl Color {
         let [_, red, green, blue] = self.0.to_be_bytes();
 
         visualize::Color::from_u8(red, green, blue, u8::MAX)
+    }
+}
+
+/// A line of some width.
+#[derive(Clone, Copy)]
+pub struct Line {
+    pub width: f64,
+    pub color: Color,
+}
+
+impl Line {
+    pub const fn solid(width: f64, color: Color) -> Self {
+        Self { width, color }
+    }
+
+    pub fn stroke(self) -> Stroke {
+        Stroke {
+            paint: Custom(self.color.paint()),
+            thickness: Custom(points(self.width)),
+            ..Stroke::default()
+        }
     }
 }
 

@@ -1,13 +1,14 @@
 //! Shorter ways to create the elements of Typst that the blocks consist of.
 
 use typst::{
-    foundations::{Content, Smart, Smart::Custom},
-    layout::{BlockBody, BlockElem, Fr, Sizing, Spacing},
+    foundations::{Content, NativeElement, Smart, Smart::Custom},
+    layout::{BlockBody, BlockElem, Fr, Length, Ratio, Rel, Sizing, Spacing},
     model::ParbreakElem,
     text::{FontWeight, TextElem, TextSize},
+    visualize::LineElem,
 };
 
-use crate::look::{Color, points};
+use crate::look::{Color, Line, parts_of_the_size, points};
 
 /// What a set rule does in a template: a style for everything in the content that has none of its own.
 pub trait Styled: Sized {
@@ -39,6 +40,11 @@ pub fn spacing(gap: f64) -> Smart<Spacing> {
     Custom(points(gap).into())
 }
 
+/// A gap that is a part of the size of the text.
+pub fn parts_spacing(gap: f64) -> Smart<Spacing> {
+    Custom(parts_of_the_size(gap).into())
+}
+
 pub fn block(body: Content) -> BlockElem {
     BlockElem::new().with_body(Some(BlockBody::Content(paragraphs(body))))
 }
@@ -47,6 +53,24 @@ pub fn block(body: Content) -> BlockElem {
 /// text. Other text has no element of its own in the PDF, where a screen reader joins it with the text after it.
 pub fn paragraphs(body: Content) -> Content {
     Content::sequence([body, ParbreakElem::shared().clone()])
+}
+
+/// A block that is as wide as there is room for.
+pub fn wide_block(body: Content) -> BlockElem {
+    block(body).with_width(Custom(full_width()))
+}
+
+pub fn full_width() -> Rel<Length> {
+    Ratio::one().into()
+}
+
+/// A line of its own across the page.
+pub fn divider(line: Line) -> Content {
+    horizontal(line).pack()
+}
+
+fn horizontal(line: Line) -> LineElem {
+    LineElem::new().with_length(full_width()).with_stroke(line.stroke())
 }
 
 pub fn share(parts: f64) -> Sizing {

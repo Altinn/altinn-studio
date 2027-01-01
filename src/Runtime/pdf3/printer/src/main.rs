@@ -10,6 +10,7 @@ mod fonts;
 mod look;
 mod page;
 mod pdf;
+mod rich_text;
 #[cfg(test)]
 mod tests;
 mod words;

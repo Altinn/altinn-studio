@@ -7,12 +7,15 @@ license = "MIT"
 publish = false
 
 [dependencies]
+comrak = { version = "1.4.0", default-features = false }
+ego-tree = "0.11.1"
 hypher = "0.1.8"
 icu_segmenter = "2.4.0"
 memmap2 = "0.9.12"
 mimalloc = { version = "0.1.52", default-features = false }
 rayon = "1.12.0"
 rustix = { version = "1.1.7", features = ["param", "process", "time"] }
+scraper = { version = "0.29.0", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 time = "0.3.55"

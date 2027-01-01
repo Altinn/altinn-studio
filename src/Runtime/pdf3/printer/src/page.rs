@@ -20,7 +20,10 @@ use crate::{
 
 /// The whole document, with the page and the text set up.
 pub fn document(document: &Document, fonts: &Fonts) -> Result<Content, Unprintable> {
-    let shared = Shared { fonts };
+    let shared = Shared {
+        fonts,
+        is_english: document.language == "en",
+    };
     let outline = Outline::default();
     let at = Context::new(&shared, &outline);
 
