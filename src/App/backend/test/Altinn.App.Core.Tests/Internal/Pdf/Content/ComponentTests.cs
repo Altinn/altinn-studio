@@ -6,11 +6,93 @@ namespace Altinn.App.Core.Tests.Internal.Pdf.Content;
 /// <summary>How the components that show more than an answer are printed.</summary>
 public class ComponentTests
 {
+    private const string Subform = """
+        {"id":"fangst","type":"Subform","layoutSet":"Fangst","textResourceBindings":{"title":"Fangst"},
+         "entryDisplayName":["concat","Nr. ",["dataModel","fisk"]],
+         "tableColumns":[{"headerContent":"Art","cellContent":{"query":"fisk","default":"Ukjent"}},
+                         {"headerContent":"Stor","cellContent":{"value":["upperCase",["dataModel","fisk"]]}}]}
+        """;
+
     private const string FishInput = """
         {"id":"fisk","type":"Input","textResourceBindings":{"title":"Fisk"},"dataModelBindings":{"simpleBinding":"fisk"}}
         """;
 
     private static readonly Skjema _data = new() { Navn = "Kari" };
+
+    private static PrintTestApp WithCatch(params Underskjema[] entries) =>
+        new PrintTestApp().WithPage("Side1", FishInput, PrintTestApp.SubformFolder).WithEntries(entries);
+
+    [Theory]
+    [InlineData(null, "Facts\nFisk: Sei\n")]
+    [InlineData("Pdf", "Bare Sei\n")]
+    public async Task SubformEntryWithAPdfOfItsOwn_PrintsThatEntry(string? pdfLayout, string expected)
+    {
+        string pdf = await WithCatch(new Underskjema { Fisk = "Torsk" }, new Underskjema { Fisk = "Sei" })
+            .WithPage(
+                "Pdf",
+                """{"id":"p","type":"Paragraph","textResourceBindings":{"title":["concat","Bare ",["component","fisk"]]}}""",
+                PrintTestApp.SubformFolder
+            )
+            .WithPage("Side1", Subform)
+            .WithSettings(
+                settings =>
+                {
+                    settings.Pages!.PdfLayoutName = pdfLayout;
+                    settings.Pages.Order = ["Side1"];
+                },
+                PrintTestApp.SubformFolder
+            )
+            .Print(_data, subformEntry: 1);
+
+        Assert.Equal(expected, pdf.ReplaceLineEndings("\n"));
+    }
+
+    [Fact]
+    public async Task Lookups_HaveAFieldForEachPart_AndHideTheLastDigitsOfAPersonNumber()
+    {
+        string pdf = await new PrintTestApp()
+            .WithPdfLayout(
+                """
+                {"id":"p","type":"PersonLookup","textResourceBindings":{"title":"Søker"},"dataModelBindings":{"ssn":"navn","fullName":"tom"}},
+                {"id":"o","type":"OrganizationLookup","textResourceBindings":{"title":"Firma"},"dataModelBindings":{"orgnr":"navn"}}
+                """
+            )
+            .WithPage("Side1", FishInput.Replace("fisk", "navn"))
+            .Print(new Skjema { Navn = "01039012345", Tom = "Sophie Salt" });
+
+        AssertPrinted(
+            """
+            [Søker]
+              Fødselsnummer: 010390 *****
+              Navn: Sophie Salt
+            [Firma]
+              Organisasjonsnummer: 01039012345
+            """,
+            pdf
+        );
+    }
+
+    [Theory]
+    [InlineData("", null)]
+    [InlineData(""","fullName":"tom","firstName":"navn","lastName":"navn" """, "Salt")]
+    [InlineData(""","firstName":"navn","middleName":"tom","lastName":"navn" """, "Kari Salt Kari")]
+    [InlineData(""","fullName":"dato","firstName":"navn","middleName":"dato","lastName":"tom" """, "Kari Salt")]
+    [InlineData(""","fullName":"dato" """, "(Du har ikke lagt inn informasjon her)")]
+    public async Task NameOfAPerson_IsTheFullNameOrElseItsParts_AndLeftOutWhenTheAppDoesNotStoreIt(
+        string bindings,
+        string? expected
+    )
+    {
+        string person = $$"""
+            {"id":"p","type":"PersonLookup","textResourceBindings":{"title":"Søker"},"dataModelBindings":{"ssn":"navn"{{bindings}} } }
+            """;
+        string pdf = await new PrintTestApp()
+            .WithPage("Side1", FishInput.Replace("fisk", "navn"))
+            .WithPdfLayout(person)
+            .Print(new Skjema { Navn = "Kari", Tom = "Salt" });
+
+        AssertPrinted("[Søker]\n  Fødselsnummer: Kari" + (expected is null ? "" : $"\n  Navn: {expected}"), pdf);
+    }
 
     [Fact]
     public async Task SoundVideoAndFrames_ArePrintedAsTheirTexts()
@@ -40,5 +122,20 @@ public class ComponentTests
             .Print(_data);
 
         AssertPrinted("Les mer -> https://altinn.no", pdf);
+    }
+
+    [Theory]
+    [InlineData("0184", "Postnr: 0184 (2/12)")]
+    [InlineData(null, "Postnr: (Du har ikke lagt inn informasjon her) (5/12)")]
+    public async Task PostcodeOfAnAddress_HasRoomForTheTextThatSaysItIsEmpty(string? postcode, string expected)
+    {
+        string pdf = await new PrintTestApp()
+            .WithPdfLayout(
+                """{"id":"a","type":"Address","dataModelBindings":{"address":"navn","zipCode":"tom","postPlace":"navn"}}"""
+            )
+            .WithPage("Side1", FishInput.Replace("fisk", "navn"))
+            .Print(new Skjema { Navn = "Oslo", Tom = postcode });
+
+        Assert.Contains(expected, pdf, StringComparison.Ordinal);
     }
 }

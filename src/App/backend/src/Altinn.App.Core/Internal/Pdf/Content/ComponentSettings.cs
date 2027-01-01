@@ -98,6 +98,13 @@ internal sealed record PageBreakSettings
 
 internal sealed record HeadingSettings(string? Size);
 
+/// <summary>Settings of the components that show a value the layout gives them: Text, Number, Date and Option.</summary>
+internal sealed record ValueSettings(Expression? Value, string? Direction);
+
+internal sealed record DateSettings(string? Format);
+
+internal sealed record NumberSettings(NumberFormatting? Formatting);
+
 internal sealed record NumberFormatting
 {
     public string? Currency { get; init; }
@@ -132,6 +139,11 @@ internal sealed record NumberPattern
 
     /// <summary>What a # is when there are no more digits.</summary>
     public string? Mask { get; init; }
+}
+
+internal sealed record AddressSettings
+{
+    public bool Simplified { get; init; } = true;
 }
 
 internal sealed record InstanceInformationSettings(InstanceInformationElements? Elements);

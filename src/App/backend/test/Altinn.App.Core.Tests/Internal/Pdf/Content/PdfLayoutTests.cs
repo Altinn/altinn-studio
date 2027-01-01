@@ -113,6 +113,19 @@ public class PdfLayoutTests
         AssertPrinted("[Om innsendingen] AboutTheInstance\n  Facts", pdf);
     }
 
+    [Fact]
+    public async Task CustomComponent_IsLeftOutAndReported()
+    {
+        PrintTestApp app = new PrintTestApp()
+            .WithPage("Side1", NameInput)
+            .WithPdfLayout("""{"id":"egen","type":"Custom","textResourceBindings":{"title":"Egen"}}""");
+
+        PdfDocument document = await app.Build(Data);
+
+        Assert.Empty(document.Blocks);
+        Assert.Equal("egen", Assert.Single(app.CustomComponents));
+    }
+
     [Theory]
     [InlineData("navn.tittel", "Fullt navn")]
     [InlineData("navn.kort", "Fullt navn")]
@@ -132,5 +145,34 @@ public class PdfLayoutTests
             .Print(new Skjema { Navn = "navn.felles" });
 
         AssertPrinted(expected, pdf);
+    }
+
+    [Fact]
+    public async Task DateFromTheDataModel_IsPrintedInTheDefaultFormat()
+    {
+        string pdf = await new PrintTestApp()
+            .WithPage("Side1", NameInput)
+            .WithPdfLayout(
+                """{"id":"dato","type":"Datepicker","textResourceBindings":{"title":"Dato"},"dataModelBindings":{"simpleBinding":"dato"}}"""
+            )
+            .Print(new Skjema { Dato = new DateTime(2026, 12, 24) });
+
+        AssertPrinted("Dato: 24.12.2026", pdf);
+    }
+
+    [Fact]
+    public async Task PartOfAnAddress_HasTheAppsLabel_AndTheFirstOneTheTitle()
+    {
+        string pdf = await new PrintTestApp()
+            .WithPage("Side1", NameInput)
+            .WithPdfLayout(
+                """
+                {"id":"a","type":"Address","textResourceBindings":{"title":"Bosted","zipCodeTitle":"Nummer"},
+                 "dataModelBindings":{"address":"navn","zipCode":"navn","postPlace":"navn"} }
+                """
+            )
+            .Print(Data);
+
+        AssertPrinted("Bosted: Kari\nNummer: Kari (2/12)\nPoststed: Kari (5/12)", pdf);
     }
 }

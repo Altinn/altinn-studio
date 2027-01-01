@@ -48,6 +48,9 @@ internal sealed class PrintTestApp
     /// <summary>The ID that the subform's entries have, in the order they are in the instance.</summary>
     public List<string> EntryIds { get; } = [];
 
+    /// <summary>The Custom components that the last PDF leaves out.</summary>
+    public IReadOnlyCollection<string> CustomComponents { get; private set; } = [];
+
     public ApplicationMetadata Metadata => _services.AppMetadata;
 
     public Mock<T> Mock<T>()
@@ -182,7 +185,7 @@ internal sealed class PrintTestApp
     )
     {
         Instance instance = await CreateInstance(provider, data);
-        return await provider
+        (PdfDocument document, CustomComponents) = await provider
             .GetRequiredService<PdfDocumentBuilder>()
             .Build(
                 instance,
@@ -192,6 +195,7 @@ internal sealed class PrintTestApp
                 language,
                 isServiceOwner ? StorageAuthenticationMethod.ServiceOwner() : null
             );
+        return document;
     }
 
     private WrappedServiceProvider BuildProvider()

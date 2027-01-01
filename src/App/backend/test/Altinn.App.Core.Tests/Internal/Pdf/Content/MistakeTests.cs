@@ -3,6 +3,7 @@ using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Pdf;
 using Altinn.App.Core.Internal.Pdf.Content;
 using Altinn.App.Core.Internal.Process.Elements;
+using static Altinn.App.Core.Tests.Internal.Pdf.Content.PrintTestApp;
 
 namespace Altinn.App.Core.Tests.Internal.Pdf.Content;
 
@@ -16,7 +17,55 @@ public class MistakeTests
         {"id":"navn","type":"Input","textResourceBindings":{"title":"Navn"},"dataModelBindings":{"simpleBinding":"navn"}}
         """;
 
+    private const string People = """
+        {"id":"personer","type":"RepeatingGroup","textResourceBindings":{"title":"Personer"},
+         "dataModelBindings":{"group":"personer"},"children":["person-navn"],"maxCount":9},
+        {"id":"person-navn","type":"Input","textResourceBindings":{"title":"Navn"},"dataModelBindings":{"simpleBinding":"personer.navn"}}
+        """;
+
     private static Skjema Data => new() { Navn = "Kari", Personer = [new Person { Navn = "Ola" }] };
+
+    [Theory]
+    [InlineData("""["not",["dataModel","navn"]]""")]
+    [InlineData("""["equals",["component",null],false]""")]
+    [InlineData("""["equals",["component","personer"],null]""")]
+    [InlineData("""["equals",["component","finnes-ikke"],null]""")]
+    public async Task ConditionThatCannotBeEvaluated_HidesNothing(string condition)
+    {
+        string shown = NameInput.Replace("\"type\"", $"\"hidden\":{condition},\"type\"", StringComparison.Ordinal);
+
+        string pdf = await new PrintTestApp()
+            .WithPage("Side1", People)
+            .WithPage("Side2", shown, hidden: condition)
+            .WithSettings(settings => settings.Pages!.ExcludeFromPdf = ["Side1"])
+            .Print(Data);
+
+        AssertPrinted("Facts\nNavn: Kari\n", pdf);
+    }
+
+    [Fact]
+    public async Task ValueThatCannotBeEvaluated_IsNoValue()
+    {
+        string pdf = await new PrintTestApp()
+            .WithPage("Side1", NameInput)
+            .WithPdfLayout(
+                """{"id":"ukjent","type":"Text","textResourceBindings":{"title":"Sum"},"value":["formatNumber",1]}"""
+            )
+            .Print(Data);
+
+        AssertPrinted("Sum | ", pdf);
+    }
+
+    [Fact]
+    public async Task ExpressionInThePdfLayout_CanAskForAnAnswerThere()
+    {
+        string pdf = await new PrintTestApp()
+            .WithPage("Side1", """{"id":"tekst","type":"Paragraph","textResourceBindings":{"title":"Tekst"}}""")
+            .WithPdfLayout($$"""{{NameInput}},{"id":"svar","type":"Text","value":["component","navn"]}""")
+            .Print(Data);
+
+        AssertPrinted("Navn: Kari\n | Kari\n", pdf);
+    }
 
     [Theory]
     [InlineData("\"type\":\"Header\"", "There is no such type.")]
@@ -31,6 +80,35 @@ public class MistakeTests
         Assert.StartsWith("Component 'feil' of type ", failure.Message, StringComparison.Ordinal);
         Assert.EndsWith(" cannot be printed. " + reason, failure.Message, StringComparison.Ordinal);
         Assert.True(failure.IsPermanent);
+    }
+
+    [Fact]
+    public async Task FieldWithoutABinding_IsEmpty()
+    {
+        string pdf = await new PrintTestApp()
+            .WithPage(
+                "Side1",
+                $$"""{"id":"felt","type":"Input","textResourceBindings":{"title":"Felt"} },{{NameInput}}"""
+            )
+            .Print(Data);
+
+        AssertPrinted("Facts\nFelt: (Du har ikke lagt inn informasjon her)\nNavn: Kari\n", pdf);
+    }
+
+    private const string Broken = """
+        {"id":"feil","type":"Input","dataModelBindings":{"simpleBinding":{"field":"navn","dataType":"finnes-ikke"} } }
+        """;
+
+    [Theory]
+    [InlineData(Broken)]
+    public async Task ComponentThatCannotBePrinted_StopsThePdfUntilItCan_AndIsNamed(string components)
+    {
+        PrintTestApp app = new PrintTestApp().WithPage("Side1", $"{components},{NameInput}");
+
+        var failure = await Assert.ThrowsAsync<PdfGenerationException>(() => app.Print(Data));
+
+        Assert.Equal("Component 'feil' of type Input could not be printed.", failure.Message);
+        Assert.False(failure.IsPermanent);
     }
 
     [Fact]

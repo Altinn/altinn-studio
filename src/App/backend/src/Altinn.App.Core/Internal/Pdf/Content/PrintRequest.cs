@@ -14,6 +14,9 @@ internal record PlacedComponent(ComponentContext Context, PrintScope Scope)
 
     public T GetSettings<T>()
         where T : class => Scope.GetSettings<T>(Component);
+
+    /// <summary>The value the component binds to the name, or null when it is empty or not bound.</summary>
+    public Task<string?> GetBound(string name = "simpleBinding") => ComponentValues.GetBound(Context, name);
 }
 
 /// <summary>A component to print, and how.</summary>

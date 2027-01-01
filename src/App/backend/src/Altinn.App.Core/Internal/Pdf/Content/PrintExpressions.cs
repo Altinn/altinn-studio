@@ -41,6 +41,8 @@ internal sealed class PrintExpressions(ILogger<PrintExpressions> logger)
     public async Task<bool> IsHiddenItself(ComponentContext context) =>
         context.Component is not null && await OrElse(false, context.GetMemoizedIsHidden(), context);
 
+    public Task<bool> IsRequired(ComponentContext context) => OrElse(false, context.IsRequired(), context);
+
     private async Task<T> OrElse<T>(T standard, Task<T> evaluation, ComponentContext context)
     {
         try

@@ -24,7 +24,8 @@ internal sealed class PdfDocumentBuilder(
     /// <param name="subformEntry">The subform entry to print instead of the task, or null.</param>
     /// <param name="requestedLanguage">The language to print in, if the app has texts in it.</param>
     /// <param name="authenticationMethod">How to read the data, or null for the current user's rights.</param>
-    public async Task<PdfDocument> Build(
+    /// <returns>The PDF, and the Custom components that it leaves out.</returns>
+    public async Task<(PdfDocument Document, IReadOnlyCollection<string> CustomComponents)> Build(
         Instance instance,
         string taskId,
         IReadOnlyList<string>? coveredTaskIds,
@@ -35,6 +36,7 @@ internal sealed class PdfDocumentBuilder(
     {
         string language = await ChooseLanguage(requestedLanguage);
         var sources = new PrintSources(services, instance, language, authenticationMethod);
+        var answers = new AnswerReader(sources);
         var scopes = new PrintScopes(
             instance,
             language,
@@ -44,7 +46,7 @@ internal sealed class PdfDocumentBuilder(
             services.GetRequiredService<PrintLayouts>(),
             services.GetRequiredService<IFormDataReader>()
         );
-        var printer = new ComponentPrinter(sources);
+        var printer = new ComponentPrinter(sources, answers);
 
         PrintScope? scope = subformEntry is null
             ? await scopes.Get(taskId)
@@ -72,12 +74,13 @@ internal sealed class PdfDocumentBuilder(
         // The name can be the key of another text, which can be blank
         string? appName = await sources.Texts.Find("appName", form);
         string name = string.IsNullOrWhiteSpace(appName) ? instance.AppId : appName;
-        return new PdfDocument
+        var document = new PdfDocument
         {
             Language = language,
             Name = name,
             Blocks = blocks,
         };
+        return (document, printer.CustomComponents);
     }
 
     /// <summary>

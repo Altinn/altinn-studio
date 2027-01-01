@@ -25,7 +25,11 @@ internal enum ComponentKind
 /// <param name="Name">The type, written as in the layouts' schema.</param>
 /// <param name="Kind">What its components are.</param>
 /// <param name="Settings">What a PDF reads from them, besides what every component can have.</param>
-internal sealed record ComponentType(string Name, ComponentKind Kind, params IReadOnlyList<Type> Settings);
+internal sealed record ComponentType(string Name, ComponentKind Kind, params IReadOnlyList<Type> Settings)
+{
+    /// <summary>Whether it has something to put in a field or a table cell.</summary>
+    public bool HasAnswer => Kind is Asked or Given;
+}
 
 /// <summary>The types of component that PDFs can have.</summary>
 internal static class ComponentTypes
@@ -33,22 +37,33 @@ internal static class ComponentTypes
     private static readonly FrozenDictionary<string, ComponentType> _all = new ComponentType[]
     {
         new("ActionButton", Control),
+        new("Address", Asked, typeof(AddressSettings)),
         new("Audio", Other),
         new("Button", Control),
         new("ButtonGroup", Control),
+        new("Custom", Asked),
         new("CustomButton", Control),
+        new("Date", Given, typeof(ValueSettings), typeof(DateSettings)),
+        new("Datepicker", Asked, typeof(DateSettings)),
         new("Divider", Other),
         new("Heading", Other, typeof(HeadingSettings)),
         new("IFrame", Other),
+        new("Input", Asked, typeof(NumberSettings)),
         new("InstanceInformation", Other, typeof(InstanceInformationSettings)),
         new("InstantiationButton", Control),
         new("Link", LayoutOnly),
         new("NavigationBar", Control),
         new("NavigationButtons", Control),
+        new("Number", Given, typeof(ValueSettings), typeof(NumberSettings)),
+        new("OrganizationLookup", Asked),
         new("Paragraph", Other),
         new("PDFPreviewButton", Control),
+        new("PersonLookup", Asked),
         new("PrintButton", Control),
         new("SigningActions", Control),
+        new("Text", Given, typeof(ValueSettings)),
+        new("TextArea", Asked),
+        new("TimePicker", Asked),
         new("Video", Other),
     }.ToFrozenDictionary(type => type.Name, StringComparer.OrdinalIgnoreCase);
 

@@ -13,6 +13,13 @@ internal static class PdfTexts
 
     public static IReadOnlyList<BackendTextResource> All => _all;
 
+    public static readonly BackendTextResource NoAnswer = Add(
+        "general.empty_summary",
+        "Du har ikke lagt inn informasjon her",
+        "Du har ikkje lagt inn informasjon her",
+        "You have not entered any information here"
+    );
+
     public static readonly BackendTextResource DateSent = Add(
         "receipt.date_sent",
         "Dato sendt",
@@ -29,6 +36,64 @@ internal static class PdfTexts
         "Referansenummer",
         "Referansenummer",
         "Reference number"
+    );
+
+    public static readonly BackendTextResource Address = Add(
+        "address_component.address",
+        "Gateadresse",
+        "Gateadresse",
+        "Street Address"
+    );
+
+    public static readonly BackendTextResource ZipCode = Add(
+        "address_component.zip_code",
+        "Postnr",
+        "Postnr",
+        "Zip Code"
+    );
+
+    public static readonly BackendTextResource PostPlace = Add(
+        "address_component.post_place",
+        "Poststed",
+        "Poststad",
+        "Post Place"
+    );
+
+    public static readonly BackendTextResource CareOf = Add(
+        "address_component.care_of",
+        "C/O eller annen tilleggsadresse",
+        "C/O eller annan tilleggsadresse",
+        "C/O or other additional address"
+    );
+
+    public static readonly BackendTextResource HouseNumber = Add(
+        "address_component.house_number",
+        "Bolignummer",
+        "Bustadnummer",
+        "House Number"
+    );
+
+    public static readonly BackendTextResource PersonNumber = Add(
+        "person_lookup.ssn_label",
+        "Fødselsnummer",
+        "Fødselsnummer",
+        "National ID number/D-number"
+    );
+
+    public static readonly BackendTextResource PersonName = Add("person_lookup.name_label", "Navn", "Namn", "Name");
+
+    public static readonly BackendTextResource OrganizationNumber = Add(
+        "organization_lookup.orgnr_label",
+        "Organisasjonsnummer",
+        "Organisasjonsnummer",
+        "Organisation number"
+    );
+
+    public static readonly BackendTextResource OrganizationName = Add(
+        "organization_lookup.org_name",
+        "Organisasjonsnavn",
+        "Organisasjonsnamn",
+        "Organisation name"
     );
 
     private static BackendTextResource Add(

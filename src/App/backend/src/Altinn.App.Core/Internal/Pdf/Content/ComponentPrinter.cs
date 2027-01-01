@@ -6,8 +6,13 @@ namespace Altinn.App.Core.Internal.Pdf.Content;
 /// Turns components into the blocks that show them. The automatic PDF and a PDF layout print components the same way,
 /// apart from their <see cref="SummaryOptions"/>.
 /// </summary>
-internal sealed class ComponentPrinter(PrintSources sources)
+internal sealed partial class ComponentPrinter(PrintSources sources, AnswerReader answers)
 {
+    private readonly HashSet<string> _customComponents = [];
+
+    /// <summary>The Custom components, which only the app's own frontend code can show.</summary>
+    public IReadOnlyCollection<string> CustomComponents => _customComponents;
+
     public async Task<List<Printed>> Print(
         IEnumerable<ComponentContext> components,
         PrintScope scope,
@@ -81,6 +86,11 @@ internal sealed class ComponentPrinter(PrintSources sources)
 
     private async Task<Printed> PrintVisible(PrintRequest request)
     {
+        if (request.Type.HasAnswer)
+        {
+            return await PrintAnswer(request);
+        }
+
         string? title = await GetTitle(request);
         string? description = await GetDescription(request);
         return request.Type.Name switch

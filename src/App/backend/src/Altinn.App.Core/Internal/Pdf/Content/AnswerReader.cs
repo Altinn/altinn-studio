@@ -1,0 +1,154 @@
+using System.Diagnostics;
+using Altinn.App.Core.Internal.Texts;
+using Altinn.App.Core.Models.Expressions;
+
+namespace Altinn.App.Core.Internal.Pdf.Content;
+
+/// <summary>
+/// Reads what components hold. It reads no titles, since a title can ask for the answer in the component that it belongs to.
+/// </summary>
+internal sealed class AnswerReader(PrintSources sources)
+{
+    /// <summary>What a component of a type that has answers holds.</summary>
+    public async Task<AnswerData> Read(PlacedComponent component) =>
+        component.Type.Name switch
+        {
+            "Address" => await ReadAddress(component),
+            "Custom" => new WrittenAnswer(await JoinBound(component, ", ")),
+            "Date" or "Datepicker" => ReadDate(component, await ReadValue(component)),
+            "Input" or "Number" => await ReadNumberOrText(component, await ReadValue(component)),
+            "OrganizationLookup" => await ReadOrganization(component),
+            "PersonLookup" => await ReadPerson(component),
+            "Text" or "TextArea" or "TimePicker" => new WrittenAnswer(await ReadValue(component)),
+            _ => throw new UnreachableException($"Nothing reads the answers in {component.Type.Name}."),
+        };
+
+    /// <summary>The value that the layout gives, or else the one in the form data.</summary>
+    private async Task<string?> ReadValue(PlacedComponent component)
+    {
+        if (component.Type.Kind is not ComponentKind.Given)
+        {
+            return await component.GetBound();
+        }
+
+        return component.GetSettings<ValueSettings>().Value is { } value
+            ? await sources.Expressions.GetText(value, component.Context)
+            : null;
+    }
+
+    private WrittenAnswer ReadDate(PlacedComponent component, string? value)
+    {
+        string? format = component.GetSettings<DateSettings>().Format;
+        string language = sources.Texts.Language;
+        return value is null
+            ? new WrittenAnswer(null)
+            : new WrittenAnswer(
+                DisplayFormats.Date(value, format, language),
+                DisplayFormats.DateInForm(value, format, language)
+            );
+    }
+
+    private async Task<WrittenAnswer> ReadNumberOrText(PlacedComponent component, string? value)
+    {
+        if (value is null)
+        {
+            return new WrittenAnswer(null);
+        }
+
+        NumberFormatting? formatting = component.GetSettings<NumberSettings>().Formatting;
+        if (formatting is not null)
+        {
+            value = (
+                await NumberFormat.Create(formatting, sources.Texts.Language, sources.Expressions, component.Context)
+            ).Format(value);
+        }
+
+        bool hasUnit =
+            formatting
+            is { Currency: not null }
+                or { Unit: not null }
+                or { Number: { Prefix: not null } or { Suffix: not null } };
+        // Conditions compare the number alone
+        return new WrittenAnswer(hasUnit ? value : await AddUnit(component.Context, value), value);
+    }
+
+    /// <summary>The value with the texts that the form has in boxes before and after the field, such as "kr".</summary>
+    private async Task<string> AddUnit(ComponentContext context, string value)
+    {
+        const char space = '\u00a0';
+        string before = (await sources.Texts.GetBinding(context, "prefix"))?.Trim() ?? "";
+        string after = (await sources.Texts.GetBinding(context, "suffix"))?.Trim() ?? "";
+        // The + of a country code belongs to the number
+        before += before.Length > 0 && char.IsLetterOrDigit(before[^1]) ? space : "";
+        return before + value + (after.Length > 0 ? space + after : "");
+    }
+
+    private static async Task<AnswerInParts> ReadAddress(PlacedComponent component)
+    {
+        bool isSimplified = component.GetSettings<AddressSettings>().Simplified;
+        List<AnswerPart> parts = [await ReadPart(component, "address", PdfTexts.Address)];
+        if (!isSimplified)
+        {
+            parts.Add(await ReadPart(component, "careOf", PdfTexts.CareOf));
+        }
+
+        parts.Add(await ReadPart(component, "zipCode", PdfTexts.ZipCode));
+        parts.Add(await ReadPart(component, "postPlace", PdfTexts.PostPlace));
+        if (!isSimplified)
+        {
+            parts.Add(await ReadPart(component, "houseNumber", PdfTexts.HouseNumber));
+        }
+
+        return new AnswerInParts(parts, await JoinBound(component, " ") ?? "");
+    }
+
+    private static async Task<AnswerInParts> ReadOrganization(PlacedComponent component)
+    {
+        AnswerPart number = await ReadPart(component, "orgnr", PdfTexts.OrganizationNumber);
+        AnswerPart name = await ReadPart(component, "name", PdfTexts.OrganizationName);
+        return new AnswerInParts(
+            name.Value is null ? [number] : [number, name],
+            await JoinBound(component, ", ") ?? ""
+        );
+    }
+
+    private static async Task<AnswerInParts> ReadPerson(PlacedComponent component)
+    {
+        string? number = await component.GetBound("ssn");
+        string? hiddenNumber = number is { Length: > 5 } ? $"{number[..^5]} *****" : number;
+        string? name =
+            await component.GetBound("fullName")
+            ?? await JoinBound(component, " ", "firstName", "middleName", "lastName");
+        List<AnswerPart> parts = [new("ssn", PdfTexts.PersonNumber, hiddenNumber)];
+        // An app that does not store the name has not asked for it either
+        if (component.Component.DataModelBindings.Keys.Any(binding => binding != "ssn"))
+        {
+            parts.Add(new AnswerPart("fullName", PdfTexts.PersonName, name));
+        }
+
+        return new AnswerInParts(parts, Join(number, name)) { Shown = Join(hiddenNumber, name) };
+
+        static string Join(params string?[] values) => string.Join(", ", values.OfType<string>());
+    }
+
+    private static async Task<AnswerPart> ReadPart(
+        PlacedComponent component,
+        string binding,
+        BackendTextResource label
+    ) => new(binding, label, await component.GetBound(binding));
+
+    /// <summary>The values of the bindings, or of all that the component has, or null when they are all empty.</summary>
+    private static async Task<string?> JoinBound(PlacedComponent component, string separator, params string[] bindings)
+    {
+        List<string> values = [];
+        foreach (string binding in bindings.Length > 0 ? bindings : component.Component.DataModelBindings.Keys)
+        {
+            if (await component.GetBound(binding) is { } value)
+            {
+                values.Add(value);
+            }
+        }
+
+        return values.Count > 0 ? string.Join(separator, values) : null;
+    }
+}

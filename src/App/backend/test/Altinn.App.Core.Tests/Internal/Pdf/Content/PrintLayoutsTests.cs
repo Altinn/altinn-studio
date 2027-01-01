@@ -1,10 +1,12 @@
 using System.Diagnostics;
+using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Pdf.Content;
 using Altinn.App.Core.Models.Layout.Components;
 using Altinn.App.Core.Models.Layout.Components.Base;
 using Altinn.App.Tests.Common;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
+using Moq;
 using static Altinn.App.Core.Tests.Internal.Pdf.Content.PrintTestApp;
 
 namespace Altinn.App.Core.Tests.Internal.Pdf.Content;
@@ -17,6 +19,18 @@ public class PrintLayoutsTests
         """;
 
     private static readonly Skjema _data = new() { Navn = "Kari" };
+
+    [Fact]
+    public async Task LayoutsOfAFolder_AreReadOnce_ForSeveralPdfs()
+    {
+        PrintTestApp app = new PrintTestApp().WithPage("Side1", NameInput);
+        await using RunningApp running = app.Start();
+
+        await running.Print(_data);
+        await running.Print(_data);
+
+        app.Mock<IAppResources>().Verify(resources => resources.GetLayoutsInFolder(TaskId), Times.Once);
+    }
 
     [Fact]
     public void WhatIsWorkedOutFromTheLayouts_IsKept()

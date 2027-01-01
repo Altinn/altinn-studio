@@ -183,6 +183,14 @@ An app changes one of these texts by adding a text resource with the same key.
 |---|---|---|
 | `appName` | `text`: `appName`, or "Altinn PDF" when it has no value | The app's name, from the appName text. |
 
+## `general.empty_summary`
+
+| Language | Default text |
+|---|---|
+| nb | Du har ikke lagt inn informasjon her |
+| nn | Du har ikkje lagt inn informasjon her |
+| en | You have not entered any information here |
+
 ## `receipt.date_sent`
 
 | Language | Default text |
@@ -214,3 +222,75 @@ An app changes one of these texts by adding a text resource with the same key.
 | nb | Referansenummer |
 | nn | Referansenummer |
 | en | Reference number |
+
+## `address_component.address`
+
+| Language | Default text |
+|---|---|
+| nb | Gateadresse |
+| nn | Gateadresse |
+| en | Street Address |
+
+## `address_component.zip_code`
+
+| Language | Default text |
+|---|---|
+| nb | Postnr |
+| nn | Postnr |
+| en | Zip Code |
+
+## `address_component.post_place`
+
+| Language | Default text |
+|---|---|
+| nb | Poststed |
+| nn | Poststad |
+| en | Post Place |
+
+## `address_component.care_of`
+
+| Language | Default text |
+|---|---|
+| nb | C/O eller annen tilleggsadresse |
+| nn | C/O eller annan tilleggsadresse |
+| en | C/O or other additional address |
+
+## `address_component.house_number`
+
+| Language | Default text |
+|---|---|
+| nb | Bolignummer |
+| nn | Bustadnummer |
+| en | House Number |
+
+## `person_lookup.ssn_label`
+
+| Language | Default text |
+|---|---|
+| nb | Fødselsnummer |
+| nn | Fødselsnummer |
+| en | National ID number/D-number |
+
+## `person_lookup.name_label`
+
+| Language | Default text |
+|---|---|
+| nb | Navn |
+| nn | Namn |
+| en | Name |
+
+## `organization_lookup.orgnr_label`
+
+| Language | Default text |
+|---|---|
+| nb | Organisasjonsnummer |
+| nn | Organisasjonsnummer |
+| en | Organisation number |
+
+## `organization_lookup.org_name`
+
+| Language | Default text |
+|---|---|
+| nb | Organisasjonsnavn |
+| nn | Organisasjonsnamn |
+| en | Organisation name |
