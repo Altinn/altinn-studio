@@ -2,7 +2,7 @@ import { useState } from 'react';
 import classes from './TextRow.module.css';
 import type { TextResourceIdMutation, TextResourceVariable, TextTableRowEntry } from './types';
 import type { UpsertTextResourceMutation } from 'app-shared/hooks/mutations/useUpsertTextResourceMutation';
-import { TrashIcon, PencilIcon } from '@designer/icons';
+import { CheckmarkIcon, PencilIcon, TrashIcon, XMarkIcon } from '@designer/icons';
 import { useTranslation } from 'react-i18next';
 import { validateTextId } from './utils';
 import { TextEntry } from './TextEntry';
@@ -54,8 +54,16 @@ export const TextRow = ({
       ? t('text_editor.key.error_duplicate')
       : validateTextId(newTextId) && t(validateTextId(newTextId));
 
-  const handleTextIdBlur = () => {
+  const handleTextIdConfirm = () => {
+    if (keyError) return;
     updateEntryId({ oldId: textId, newId: textIdValue });
+    setTextIdEditOpen(false);
+  };
+
+  const handleTextIdCancel = () => {
+    setTextIdValue(textId);
+    setKeyError('');
+    setTextIdEditOpen(false);
   };
 
   const handleDeleteClick = () => {
@@ -114,7 +122,6 @@ export const TextRow = ({
               value={textIdValue}
               aria-label={t('text_editor.key.edit', { textKey: textIdValue })}
               error={keyError}
-              onBlur={keyError ? undefined : handleTextIdBlur}
               onChange={(e) => handleTextIdChange(e.target.value)}
               data-size='sm'
             />
@@ -123,14 +130,31 @@ export const TextRow = ({
               <span>{textIdValue}</span>
             </div>
           )}
-          {showEditButton && (
-            <StudioButton
-              aria-label={t('text_editor.toggle_edit_mode', { textKey: textIdValue })}
-              icon={<PencilIcon />}
-              variant='tertiary'
-              onClick={() => setTextIdEditOpen(!textIdEditOpen)}
-            />
-          )}
+          {showEditButton &&
+            (textIdEditOpen ? (
+              <>
+                <StudioButton
+                  aria-label={t('general.save')}
+                  icon={<CheckmarkIcon />}
+                  variant='tertiary'
+                  onClick={handleTextIdConfirm}
+                  disabled={!!keyError}
+                />
+                <StudioButton
+                  aria-label={t('general.cancel')}
+                  icon={<XMarkIcon />}
+                  variant='tertiary'
+                  onClick={handleTextIdCancel}
+                />
+              </>
+            ) : (
+              <StudioButton
+                aria-label={t('text_editor.toggle_edit_mode', { textKey: textIdValue })}
+                icon={<PencilIcon />}
+                variant='tertiary'
+                onClick={() => setTextIdEditOpen(true)}
+              />
+            ))}
         </div>
       </StudioTable.Cell>
       <StudioTable.Cell>
