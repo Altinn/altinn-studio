@@ -72,11 +72,12 @@ internal static class PdfProcessPlanner
     public static PdfProcessRewriteResult InsertPdfServiceTasks(
         OpenFile<FormsProcessDocument> processFile,
         V9ProcessGraph graph,
-        IReadOnlyList<(string TaskId, string DataTypeId)> tasks,
-        IReadOnlySet<string> tasksWithOwnUiFolder
+        IReadOnlyList<string> taskIds,
+        IReadOnlySet<string> tasksWithOwnUiFolder,
+        Func<string, TaskUiModel> modelForTask
     )
     {
-        if (tasks.Count == 0)
+        if (taskIds.Count == 0)
             return new([], [], []);
 
         var doc = processFile.Document;
@@ -87,10 +88,10 @@ internal static class PdfProcessPlanner
         var skippedTasks = new List<string>();
         var findings = new List<Finding>();
         var insertedIds = new HashSet<string>(StringComparer.Ordinal);
-        var pinnedGateways = new HashSet<string>(StringComparer.Ordinal);
+        var handledGateways = new HashSet<string>(StringComparer.Ordinal);
         var addedShapes = false;
 
-        foreach (var (taskId, dataTypeId) in tasks)
+        foreach (var taskId in taskIds)
         {
             var hasOwnUiFolder = tasksWithOwnUiFolder.Contains(taskId);
             var matching = graph.ElementsWithId(taskId);
@@ -256,22 +257,12 @@ internal static class PdfProcessPlanner
                     graph,
                     writer,
                     originalTarget,
-                    dataTypeId,
-                    pinnedGateways
+                    modelForTask,
+                    handledGateways
                 )
             )
             {
-                findings.Add(
-                    Finding.Warning(
-                        "pdf.pinnedGatewayModel",
-                        $"Gateway '{pin.GatewayId}' evaluates expressions and previously inferred its data model "
-                            + $"from task '{taskId}', which the inserted PDF service task now precedes. Set "
-                            + $"<altinn:connectedDataTypeId>{dataTypeId}</altinn:connectedDataTypeId> on the "
-                            + "gateway to preserve that behavior - adjust it if the gateway expressions target "
-                            + "a different data model.",
-                        [new Evidence(processFile.Path, pin.Line, pin.GatewayId)]
-                    )
-                );
+                findings.Add(pin.Warning(processFile.Path, "pdf"));
             }
 
             if (doc.HasDiagram)

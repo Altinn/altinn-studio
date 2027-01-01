@@ -45,6 +45,7 @@ internal sealed class EFormidlingServiceTasks : IMigration
     {
         var metadata = migration.Edits(FormsAppFiles.Metadata);
         var process = migration.Edits(FormsAppFiles.Process);
+        var sourceProcess = migration.ReadsSource(FormsAppFiles.Process);
         var settings = migration.Edits(FormsAppFiles.AppSettings);
         var uiSettings = migration.Reads(FormsAppFiles.UiFolderSettings);
         var layoutSets = migration.Reads(FormsAppFiles.LayoutSets);
@@ -150,18 +151,17 @@ internal sealed class EFormidlingServiceTasks : IMigration
             var settingsFiles = run.Open(settings);
             var settingsFindings = new List<Finding>();
             var gate = ReadGate(settingsFiles, settingsFindings);
-            var gatewayDataTypeId = FindDataTypeForTask(
-                config.SendAfterTaskId,
-                run.Read(uiSettings),
-                run.Read(layoutSets),
-                run
-            );
-
+            var uiFiles = run.Read(uiSettings);
+            var layoutSetsFile = run.Read(layoutSets);
             var outcome = InsertServiceTask(
                 processFile,
                 metadataFile.Path,
                 config.SendAfterTaskId,
-                gatewayDataTypeId,
+                run.Read(sourceProcess)?.Document,
+                ServiceTaskGatewayPinning.ReportUnreadableSettingsOnce(
+                    run,
+                    id => FindModelForTask(id, uiFiles, layoutSetsFile)
+                ),
                 config,
                 gate,
                 run
@@ -381,57 +381,51 @@ internal sealed class EFormidlingServiceTasks : IMigration
         return name[prefix.Length..^suffix.Length];
     }
 
-    private static string? FindDataTypeForTask(
+    private static TaskUiModel FindModelForTask(
         string taskId,
         ValueList<ReadFile<FormsUiSettingsDocument>> uiSettings,
-        ReadFile<FormsLayoutSetsDocument>? layoutSets,
-        MigrationRun run
+        ReadFile<FormsLayoutSetsDocument>? layoutSets
     )
     {
-        if (IsPlainFolderName(taskId))
+        if (layoutSets is not null)
+            return TaskUiModel.FromLayoutSets(layoutSets, taskId);
+
+        var file = uiSettings.FirstOrDefault(file => UiPaths.Split(file.Path).Folder == taskId);
+        return file is null ? default : TaskUiModel.FromFolder(file.Path, file.Document);
+    }
+
+    // The PDF migration already checked these gateways against the original paths. A new PDF's folder may
+    // name a fallback that was never the model of the task it follows.
+    private static HashSet<string> GatewaysCheckedByPdf(V9ProcessGraph graph, FormsProcessDocument? sourceProcess)
+    {
+        var handled = new HashSet<string>(StringComparer.Ordinal);
+        if (sourceProcess is null)
+            return handled;
+
+        foreach (var task in graph.Tasks)
         {
-            var expectedPath = $"{AppPaths.Ui}/{taskId}/{AppPaths.TaskSettingsFileName}";
-            var settingsFile = uiSettings.FirstOrDefault(file =>
-                file.Path.Value.Equals(expectedPath, StringComparison.Ordinal)
-            );
-            if (settingsFile is not null)
+            if (
+                task.Value is not { Element: ProcessTaskElement.ServiceTask, TaskType: "pdf" } pdf
+                || sourceProcess.Elements.Any(e => e.Id == pdf.Id)
+            )
+                continue;
+
+            foreach (var flow in graph.OutgoingFlows(pdf.Id))
             {
-                if (!new V9UiSettingsParser(settingsFile.Document).TryParse(out var parsed, out var problem))
-                {
-                    run.Report(
-                        Finding.Warning(
-                            "process.unreadableModelSettings",
-                            $"{settingsFile.Path} is not valid JSON for task settings or has ambiguous declarations, "
-                                + $"so the data model of task '{taskId}' was not read from it.",
-                            [new Evidence(settingsFile.Path, problem.Range.Start.Line, "defaultDataType")]
-                        )
-                    );
-                }
-                else if (!string.IsNullOrWhiteSpace(parsed.DefaultDataType))
-                {
-                    return parsed.DefaultDataType;
-                }
+                foreach (var gateway in graph.ReachableExclusiveGateways(flow.Value.Target))
+                    handled.Add(gateway.Value.Id);
             }
         }
 
-        if (layoutSets is null)
-            return null;
-
-        var parser = new V8LayoutSetsParser(layoutSets.Document);
-        foreach (var entry in layoutSets.Document.Sets)
-        {
-            if (parser.TryParse(entry, out var set, out _) && set.Tasks.Contains(taskId))
-                return string.IsNullOrWhiteSpace(set.DataType) ? null : set.DataType;
-        }
-
-        return null;
+        return handled;
     }
 
     private static InsertOutcome InsertServiceTask(
         OpenFile<FormsProcessDocument> processFile,
         AppPath metadataPath,
         string sendAfterTaskId,
-        string? gatewayDataTypeId,
+        FormsProcessDocument? sourceProcess,
+        Func<string, TaskUiModel> modelForTask,
         V8EFormidling config,
         EFormidlingGate gate,
         MigrationRun run
@@ -560,30 +554,16 @@ internal sealed class EFormidlingServiceTasks : IMigration
         writer.InsertServiceTask(flow.Entry, anchor, eFormidlingTaskId, ServiceTaskName, newFlowId, serviceTaskConfig);
 
         foreach (
-            var pin in ServiceTaskGatewayPinning.PinDownstreamGateways(graph, writer, originalTarget, gatewayDataTypeId)
+            var pin in ServiceTaskGatewayPinning.PinDownstreamGateways(
+                graph,
+                writer,
+                originalTarget,
+                modelForTask,
+                GatewaysCheckedByPdf(graph, sourceProcess)
+            )
         )
         {
-            run.Report(
-                pin.Pinned
-                    ? Finding.Warning(
-                        "eformidling.pinnedGatewayModel",
-                        $"Gateway '{pin.GatewayId}' evaluates expressions and previously inferred its data model "
-                            + $"from task '{sendAfterTaskId}', which the inserted eFormidling service task now "
-                            + $"precedes. Set <altinn:connectedDataTypeId>{gatewayDataTypeId}</altinn:connectedDataTypeId> "
-                            + "on the gateway, the data model of the task's UI settings (its layout set in v8), to "
-                            + "preserve that behavior.",
-                        [new Evidence(processFile.Path, pin.Line, pin.GatewayId)]
-                    )
-                    : Finding.Warning(
-                        "eformidling.unknownGatewayModel",
-                        $"Gateway '{pin.GatewayId}' evaluates expressions and previously inferred its data model "
-                            + $"from task '{sendAfterTaskId}', which the inserted eFormidling service task now "
-                            + "precedes. The task's UI settings name no data model, so nothing was pinned - set "
-                            + "<altinn:connectedDataTypeId> on the gateway if its expressions read the data model "
-                            + "without naming a data type.",
-                        [new Evidence(processFile.Path, pin.Line, pin.GatewayId)]
-                    )
-            );
+            run.Report(pin.Warning(processFile.Path, "eformidling"));
         }
 
         if (doc.HasDiagram)
@@ -701,9 +681,6 @@ internal sealed class EFormidlingServiceTasks : IMigration
         return value.StartsWith($"{AppPaths.App}/bin/", StringComparison.OrdinalIgnoreCase)
             || value.StartsWith($"{AppPaths.App}/obj/", StringComparison.OrdinalIgnoreCase);
     }
-
-    private static bool IsPlainFolderName(string name) =>
-        name.Length > 0 && name is not ("." or "..") && name.IndexOfAny(['/', '\\']) < 0;
 
     private static Evidence MetadataEvidence(AppPath path, string? property = null) =>
         new(path, 0, property is null ? "eFormidling" : $"eFormidling.{property}");

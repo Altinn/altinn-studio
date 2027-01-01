@@ -59,9 +59,12 @@ internal sealed class PdfUiIndex
     public V8LayoutSet? FirstLayoutSetForTask(string taskId) =>
         _parsedSets.FirstOrDefault(set => set.Tasks.Contains(taskId));
 
-    public string? FindDataTypeForTask(string taskId) => FindDataType(taskId, isTask: true);
+    // While the v8 mapping exists, a folder named after the task can block the move and belong to another layout set.
+    public TaskUiModel FindModelForTask(string taskId) =>
+        LayoutSetsFile is null ? FolderModel(taskId) : TaskUiModel.FromLayoutSets(LayoutSetsFile, taskId);
 
-    public string? FindDataTypeForLayoutSet(string layoutSetId) => FindDataType(layoutSetId, isTask: false);
+    public string? FindDataTypeForLayoutSet(string layoutSetId) =>
+        FolderModel(layoutSetId).DataTypeId ?? LayoutSetDataType(_parsedSets.FirstOrDefault(s => s.Id == layoutSetId));
 
     public bool TryGetLayout(
         string folderName,
@@ -167,21 +170,11 @@ internal sealed class PdfUiIndex
     public static bool IsPlainFolderName(string name) =>
         name.Length > 0 && name is not ("." or "..") && name.IndexOfAny(['/', '\\']) < 0;
 
-    private string? FindDataType(string name, bool isTask)
-    {
-        if (IsPlainFolderName(name) && SettingsByFolder.TryGetValue(name, out var settingsFile))
-        {
-            var parser = new V9UiSettingsParser(settingsFile.Document);
-            if (parser.TryParse(out var settings, out _) && !string.IsNullOrWhiteSpace(settings.DefaultDataType))
-                return settings.DefaultDataType;
-        }
+    private TaskUiModel FolderModel(string name) =>
+        IsPlainFolderName(name) && SettingsByFolder.TryGetValue(name, out var settingsFile)
+            ? TaskUiModel.FromFolder(settingsFile.Path, settingsFile.Document)
+            : default;
 
-        if (LayoutSetsFile is null)
-            return null;
-
-        var set = isTask
-            ? _parsedSets.FirstOrDefault(s => s.Tasks.Contains(name))
-            : _parsedSets.FirstOrDefault(s => s.Id == name);
-        return string.IsNullOrWhiteSpace(set?.DataType) ? null : set.DataType;
-    }
+    private static string? LayoutSetDataType(V8LayoutSet? set) =>
+        string.IsNullOrWhiteSpace(set?.DataType) ? null : set.DataType;
 }
