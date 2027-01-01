@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Threading.Channels;
+using Altinn.App.Core.Configuration;
 using Altinn.App.Core.Features.ExternalApi;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -22,6 +23,7 @@ internal sealed class AppFilesHostedService : BackgroundService
     private readonly TimeProvider _timeProvider;
     private readonly IFrontendFeatures? _frontendFeatures;
     private readonly IExternalApiFactory? _externalApiFactory;
+    private readonly AppSettings? _appSettings;
     private readonly Channel<ReloadOutcome> _outcomes = Channel.CreateBounded<ReloadOutcome>(
         new BoundedChannelOptions(10) { FullMode = BoundedChannelFullMode.DropOldest }
     );
@@ -39,7 +41,8 @@ internal sealed class AppFilesHostedService : BackgroundService
         ILogger<AppFilesHostedService> logger,
         TimeProvider? timeProvider = null,
         IFrontendFeatures? frontendFeatures = null,
-        IExternalApiFactory? externalApiFactory = null
+        IExternalApiFactory? externalApiFactory = null,
+        Microsoft.Extensions.Options.IOptions<AppSettings>? appSettings = null
     )
     {
         _accessor = accessor;
@@ -48,6 +51,7 @@ internal sealed class AppFilesHostedService : BackgroundService
         _timeProvider = timeProvider ?? TimeProvider.System;
         _frontendFeatures = frontendFeatures;
         _externalApiFactory = externalApiFactory;
+        _appSettings = appSettings?.Value;
     }
 
     /// <summary>
@@ -59,7 +63,8 @@ internal sealed class AppFilesHostedService : BackgroundService
         _accessor.SetRuntimeValues(
             new AppRuntimeValues(
                 _frontendFeatures?.GetDictionary() ?? AppRuntimeValues.None.Features,
-                [.. _externalApiFactory?.GetAllExternalApiIds() ?? []]
+                [.. _externalApiFactory?.GetAllExternalApiIds() ?? []],
+                _appSettings?.RequiredValidation ?? false
             )
         );
         return base.StartAsync(cancellationToken);

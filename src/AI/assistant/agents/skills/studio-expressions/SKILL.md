@@ -48,8 +48,12 @@ cast to. The ones you meet most:
 - The backend never evaluates `readOnly`, texts or option properties. `readOnly` does not stop an API client from
   writing the field. Check it in C# when it matters.
 - The backend lacks these frontend functions: `displayValue`, `formatNumber`, `optionLabel`, `linkToPage`,
-  `linkToComponent`, `value`, `authContext` and `externalApi`. Never use them in `hidden`, `required`, validation
-  files, calculation files or gateway conditions. `gatewayAction` exists only in the backend, for gateway conditions.
+  `linkToComponent`, `value`, `authContext`, `externalApi` and `_experimentalSelectAndMap`. Never use them in
+  `hidden`, `required`, validation files, calculation files or gateway conditions. A v9 app doesn't start when one is
+  in a component's `hidden` or `removeWhenHidden`, a repeating group's `hiddenRow`, a page's `hidden`, the expression
+  validations, or `required` when `RequiredValidation` is on, whatever the other settings are. Neither does it start
+  when an expression in the layouts or the expression validations uses a function that neither side has, such as a
+  misspelled name. `gatewayAction` exists only in the backend, for gateway conditions.
 - When an expression fails, the frontend logs the error in the browser console and uses the property's default. A
   failing `hidden` therefore shows the component. The backend has no fallback. The request fails, which can stop the
   user from submitting.

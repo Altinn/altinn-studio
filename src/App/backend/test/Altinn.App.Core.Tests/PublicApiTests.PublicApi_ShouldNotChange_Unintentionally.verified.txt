@@ -4505,6 +4505,15 @@ namespace Altinn.App.Core.Models.Expressions
         sum = 44,
         average = 45,
         count = 46,
+        value = 47,
+        displayValue = 48,
+        optionLabel = 49,
+        formatNumber = 50,
+        linkToComponent = 51,
+        linkToPage = 52,
+        authContext = 53,
+        externalApi = 54,
+        _experimentalSelectAndMap = 55,
     }
 }
 namespace Altinn.App.Core.Models.Immutable

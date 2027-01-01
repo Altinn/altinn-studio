@@ -32,31 +32,54 @@ internal static class LayoutParser
     /// </remarks>
     /// <param name="files">The snapshot</param>
     /// <param name="applicationMetadata">The application metadata of <paramref name="files"/></param>
+    /// <param name="runtimeValues">What the backend evaluates of the layouts, for the checks</param>
     /// <param name="problems">Where a file that cannot be parsed is reported</param>
     /// <returns>The folders that could be parsed</returns>
     public static ImmutableArray<UiFolderComponent> Parse(
         AppFiles files,
         Immutable.ApplicationMetadata applicationMetadata,
+        AppRuntimeValues runtimeValues,
         AppFileProblems problems
     )
     {
+        var dataTypeIds = applicationMetadata.DataTypes.Keys.ToHashSet(StringComparer.Ordinal);
+        var foldersWithSettings = new HashSet<string>(StringComparer.Ordinal);
         var folders = ImmutableArray.CreateBuilder<UiFolderComponent>();
         foreach (var folderId in files.Ui.GetFolderIds())
         {
-            if (files.Ui.GetFolder(folderId) is not { Settings: { } settingsBytes } folderFiles)
+            if (files.Ui.GetFolder(folderId) is not { } folderFiles)
             {
                 continue;
             }
+            if (folderFiles.Settings is not { } settingsBytes)
+            {
+                problems.Diagnostic(
+                    Microsoft.Extensions.Logging.LogLevel.Warning,
+                    $"ui/{folderId}/Settings.json",
+                    "The folder has layouts but no Settings.json, so the app ignores it."
+                );
+                continue;
+            }
 
-            if (
-                ParseFolder(folderId, folderFiles, settingsBytes, applicationMetadata.DataTypes, problems) is { } folder
-            )
+            foldersWithSettings.Add(folderId);
+            var folder = ParseFolder(
+                folderId,
+                folderFiles,
+                settingsBytes,
+                applicationMetadata.DataTypes,
+                dataTypeIds,
+                runtimeValues,
+                problems
+            );
+            if (folder is not null)
             {
                 folders.Add(folder);
             }
         }
 
-        return folders.ToImmutable();
+        var parsed = folders.ToImmutable();
+        LayoutChecks.CheckSubforms(parsed, foldersWithSettings, problems);
+        return parsed;
     }
 
     private static UiFolderComponent? ParseFolder(
@@ -64,6 +87,8 @@ internal static class LayoutParser
         UiFolderFiles folderFiles,
         ReadOnlyMemory<byte> settingsBytes,
         ImmutableKeyedList<string, Immutable.DataType> dataTypes,
+        IReadOnlySet<string> dataTypeIds,
+        AppRuntimeValues runtimeValues,
         AppFileProblems problems
     )
     {
@@ -201,15 +226,19 @@ internal static class LayoutParser
             return null;
         }
 
+        UiFolderComponent folder;
         try
         {
-            return new UiFolderComponent(pages.ToImmutable(), folderId, defaultDataType.Id);
+            folder = new UiFolderComponent(pages.ToImmutable(), folderId, defaultDataType.Id);
         }
         catch (Exception e) when (IsReportable(e))
         {
             problems.Error(settingsPath, Describe(e));
             return null;
         }
+
+        LayoutChecks.CheckFolder(folder, folderFiles, pdfLayout, dataTypeIds, runtimeValues, problems);
+        return folder;
     }
 
     // Any problem in the files is reported with the file it is in, also one the parsers don't expect, so that one load

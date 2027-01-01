@@ -81,7 +81,10 @@ internal sealed class ParsedAppFiles
         }
 
         // The layouts need the data types of the application metadata
-        var uiFolders = applicationMetadata is null ? [] : LayoutParser.Parse(files, applicationMetadata, problems);
+        var uiFolders = applicationMetadata is null
+            ? []
+            : LayoutParser.Parse(files, applicationMetadata, runtimeValues, problems);
+        LayoutChecks.CheckValidationFiles(files, problems);
 
         if (problems.HasErrors || applicationMetadata is null)
         {
@@ -113,9 +116,12 @@ internal sealed class ParsedAppFiles
 /// </summary>
 /// <param name="Features">The feature flags the frontend reads, from the FeatureManagement configuration</param>
 /// <param name="ExternalApiIds">The ids of the external APIs the app registers</param>
+/// <param name="RequiredValidation">Whether <c>AppSettings.RequiredValidation</c> is on, which makes the backend
+/// evaluate <c>required</c> in the layouts</param>
 internal sealed record AppRuntimeValues(
     IReadOnlyDictionary<string, bool> Features,
-    ImmutableArray<string> ExternalApiIds
+    ImmutableArray<string> ExternalApiIds,
+    bool RequiredValidation = false
 )
 {
     /// <summary>

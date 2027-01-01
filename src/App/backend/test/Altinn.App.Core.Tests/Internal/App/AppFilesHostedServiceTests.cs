@@ -105,6 +105,30 @@ public sealed class AppFilesHostedServiceTests : IDisposable
         Assert.False(accessor.Parsed.ApplicationMetadata.Features["footer"]);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Starting_sets_RequiredValidation_from_the_app_settings(bool requiredValidation)
+    {
+        var accessor = TestApp.Files().Accessor();
+        var env = new Mock<IHostEnvironment>();
+        env.SetupGet(e => e.EnvironmentName).Returns("Production");
+        var service = new AppFilesHostedService(
+            accessor,
+            env.Object,
+            NullLogger<AppFilesHostedService>.Instance,
+            _timeProvider,
+            appSettings: Microsoft.Extensions.Options.Options.Create(
+                new Altinn.App.Core.Configuration.AppSettings { RequiredValidation = requiredValidation }
+            )
+        );
+
+        await service.StartAsync(CancellationToken.None);
+        await service.StopAsync(CancellationToken.None);
+
+        Assert.Equal(requiredValidation, accessor.RuntimeValues.RequiredValidation);
+    }
+
     [Fact]
     public async Task Feature_flags_that_cannot_be_read_keep_the_snapshot_and_the_polling_goes_on()
     {

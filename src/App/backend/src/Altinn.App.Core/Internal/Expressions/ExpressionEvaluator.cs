@@ -126,6 +126,17 @@ public static partial class ExpressionEvaluator
             ExpressionFunction.sum => Sum(args),
             ExpressionFunction.average => Average(args),
             ExpressionFunction.count => Count(args),
+            ExpressionFunction.value
+            or ExpressionFunction.displayValue
+            or ExpressionFunction.optionLabel
+            or ExpressionFunction.formatNumber
+            or ExpressionFunction.linkToComponent
+            or ExpressionFunction.linkToPage
+            or ExpressionFunction.authContext
+            or ExpressionFunction.externalApi
+            or ExpressionFunction._experimentalSelectAndMap => throw new ExpressionEvaluatorTypeErrorException(
+                $"The function {expr.Function} is only available in the frontend {expr}"
+            ),
             ExpressionFunction.INVALID => throw new ExpressionEvaluatorTypeErrorException(
                 $"Function {expr.Args.FirstOrDefault()} not implemented in backend {expr}"
             ),
