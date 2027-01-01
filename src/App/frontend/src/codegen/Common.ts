@@ -539,9 +539,14 @@ const common = {
           .optional({ default: false })
           .setTitle('Secure options (when using optionsId)', 'Sikre alternativer med optionsId')
           .setDescription(
-            'Whether to call the secure API endpoint when fetching options from the ' +
-              'server (allows for user/instance-specific options)',
-            'Angir om det sikre API-endepunktet skal brukes når alternativer hentes fra serveren.',
+            'Fetch the code list from the endpoint that requires read access to the instance. Use it with a code ' +
+              'list that implements IInstanceAppOptionsProvider. Without it, the component fetches the list from the ' +
+              'open endpoint, which anyone can call without logging in. Options that the app sends along when the ' +
+              'form loads are not fetched from an endpoint, so this setting does not apply to them.',
+            'Henter kodelisten fra endepunktet som krever lesetilgang til instansen. Bruk det med en kodeliste som ' +
+              'implementerer IInstanceAppOptionsProvider. Uten dette henter komponenten listen fra det åpne ' +
+              'endepunktet, som hvem som helst kan kalle uten å logge inn. Alternativer som appen sender med når den ' +
+              'laster skjemaet, kommer ikke fra et endepunkt, og da gjelder ikke denne innstillingen.',
           ),
       ),
       new CG.prop(
