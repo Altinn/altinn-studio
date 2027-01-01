@@ -1,0 +1,47 @@
+[package]
+name = "printer"
+description = "Prints the PDFs of Altinn apps with Typst"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+base64 = "0.22.1"
+comrak = { version = "1.4.0", default-features = false }
+ego-tree = "0.11.1"
+hypher = "0.1.8"
+icu_segmenter = "2.4.0"
+image = { version = "0.25.10", default-features = false }
+memmap2 = "0.9.12"
+mimalloc = { version = "0.1.52", default-features = false }
+rayon = "1.12.0"
+rustix = { version = "1.1.7", features = ["param", "process", "time"] }
+scraper = { version = "0.29.0", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+time = "0.3.55"
+ttf-parser = "0.25.1"
+typst = "0.15.1"
+typst-layout = "0.15.1"
+typst-library = "0.15.1"
+typst-pdf = "0.15.1"
+# Typst's macros need it
+typst-utils = "0.15.1"
+unicode-normalization = "0.1.26"
+unicode-segmentation = "1.14.0"
+usvg = { version = "0.47.0", default-features = false }
+zune-jpeg = "0.5.17"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+
+[dev-dependencies]
+typst-assets = { version = "0.15.1", features = ["fonts"] }
+
+[patch.crates-io]
+citationberg = { git = "https://github.com/typst/citationberg", rev = "072ae9f46b503f6151481ecd02560ac34de5fb78" }
+
+# The repository's own workspace cannot hold this package: a patch applies to a whole workspace.
+[workspace]

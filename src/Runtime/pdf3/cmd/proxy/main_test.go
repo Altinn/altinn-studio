@@ -29,6 +29,7 @@ import (
 	"altinn.studio/pdf3/internal/serviceowner"
 	"altinn.studio/pdf3/internal/telemetry"
 	"altinn.studio/pdf3/internal/telemetry/attr"
+	"altinn.studio/pdf3/internal/types"
 
 	sharedserviceowner "altinn.studio/common/domain/serviceowner"
 )
@@ -257,8 +258,8 @@ func TestGeneratePdf_ServiceOwnerAndApp(t *testing.T) {
 	}
 }
 
-// TestGeneratePdf_OversizedBody pins how the proxy answers a body over its limit, which the relay
-// must answer the same way (TestRelayAnswersOversizedBodiesAsTheProxy in cmd/relay).
+// TestGeneratePdf_OversizedBody pins how the proxy answers a request for a page that is over the limit. The relay passes
+// such a request on, since it does not know what the request is for.
 func TestGeneratePdf_OversizedBody(t *testing.T) {
 	t.Parallel()
 
@@ -285,10 +286,10 @@ func TestGeneratePdf_OversizedBody(t *testing.T) {
 			contentType:   "application/json",
 			contentLength: -1,
 			want: ihttp.ProblemDetails{
-				Type:   "https://tools.ietf.org/html/rfc7231#section-6.5.1",
-				Title:  "Bad Request",
-				Status: http.StatusBadRequest,
-				Detail: "Invalid JSON payload: http: request body too large",
+				Type:   "https://tools.ietf.org/html/rfc7231#section-6.5.11",
+				Title:  "Request Entity Too Large",
+				Status: http.StatusRequestEntityTooLarge,
+				Detail: "Request body too large (max 65536 bytes)",
 			},
 		},
 		{
@@ -328,6 +329,66 @@ func TestGeneratePdf_OversizedBody(t *testing.T) {
 				t.Fatalf("response = %d %+v, want %+v", w.Code, got, tt.want)
 			}
 		})
+	}
+}
+
+func postDocument(
+	t *testing.T,
+	logger *slog.Logger,
+	client *http.Client,
+	workerAddr string,
+) *httptest.ResponseRecorder {
+	t.Helper()
+	body := strings.NewReader(`{"appUrl":"https://ttd.apps.tt02.altinn.no/ttd/my-app/","document":{"blocks":[]}}`)
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/pdf", body)
+	r.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	generatePdf(logger, client, workerAddr, "tt02.altinn.no", sharedserviceowner.Code{})(w, r)
+	return w
+}
+
+func TestGeneratePdf_PassesOnWhyADocumentIsNotPrintedWithoutTryingAgain(t *testing.T) {
+	const reason = "a picture is damaged"
+	for status, title := range map[int]string{
+		http.StatusUnprocessableEntity: "Unprocessable Entity",
+		http.StatusFailedDependency:    "Failed Dependency",
+	} {
+		var logs bytes.Buffer
+		calls := 0
+		worker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			calls++
+			ihttp.WriteText(t.Context(), slog.New(slog.DiscardHandler), w, status, reason)
+		}))
+		w := postDocument(t, slog.New(slog.NewTextHandler(&logs, nil)), worker.Client(), worker.URL)
+		worker.Close()
+
+		var got ihttp.ProblemDetails
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+			t.Fatalf("Unmarshal(%q) error = %v", w.Body.String(), err)
+		}
+		if w.Code != status || got.Status != status || got.Title != title || got.Detail != reason || calls != 1 {
+			t.Errorf("answer after %d calls = %d %+v, want %d with the reason after 1", calls, w.Code, got, status)
+		}
+		if strings.Contains(logs.String(), "level=ERROR") {
+			t.Errorf("logs = %s, want no error", logs.String())
+		}
+	}
+}
+
+// deadlineRecorder answers with a PDF, and records how long the proxy would have waited for it.
+type deadlineRecorder struct{ got *time.Duration }
+
+func (d deadlineRecorder) RoundTrip(r *http.Request) (*http.Response, error) {
+	deadline, _ := r.Context().Deadline()
+	*d.got = time.Until(deadline)
+	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: http.NoBody}, nil
+}
+
+func TestGeneratePdf_WaitsLongerForADocumentThanTheWorkerDoes(t *testing.T) {
+	var waits time.Duration
+	client := &http.Client{Timeout: types.RequestTimeout(), Transport: deadlineRecorder{&waits}}
+	if postDocument(t, slog.New(slog.DiscardHandler), client, "http://worker"); waits <= types.DocumentTimeout {
+		t.Errorf("the proxy waits for %v, want more than %v", waits, types.DocumentTimeout)
 	}
 }
 

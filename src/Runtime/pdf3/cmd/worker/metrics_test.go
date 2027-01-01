@@ -32,12 +32,25 @@ func TestGeneratePdfHandler_ErrorType(t *testing.T) {
 		err           *types.PDFError
 		name          string
 		wantErrorType string
+		wantRefusal   string
 		invalidJSON   bool
 		wantStatus    int
 	}{
 		{name: "success", wantStatus: http.StatusOK},
 		{name: "invalid request", invalidJSON: true, wantStatus: http.StatusBadRequest},
 		{name: "queue full", err: pdfError(types.ErrQueueFull), wantStatus: http.StatusTooManyRequests},
+		{
+			name:        "refused document",
+			err:         pdfError(types.ErrDocumentRefused),
+			wantStatus:  http.StatusUnprocessableEntity,
+			wantRefusal: "document_refused",
+		},
+		{
+			name:        "damaged picture",
+			err:         pdfError(types.ErrPictureFailed),
+			wantStatus:  http.StatusFailedDependency,
+			wantRefusal: "picture_failed",
+		},
 		{name: "timeout", err: pdfError(types.ErrTimeout), wantStatus: failed, wantErrorType: "timeout"},
 		{name: "dropped", err: pdfError(types.ErrClientDropped), wantStatus: failed, wantErrorType: "client_dropped"},
 		{name: "cookie", err: pdfError(types.ErrSetCookieFail), wantStatus: failed, wantErrorType: "set_cookie_failed"},
@@ -104,6 +117,9 @@ func TestGeneratePdfHandler_ErrorType(t *testing.T) {
 				assertEntrySpanAttribute(t, spans, attr.ResponseRejectionReason, "invalid_json")
 			} else {
 				assertEntrySpanAttribute(t, spans, attr.RequestWaitForType, "load_event")
+			}
+			if tt.wantRefusal != "" {
+				assertEntrySpanAttribute(t, spans, attr.ResponseRejectionReason, tt.wantRefusal)
 			}
 			failedLogged := strings.Contains(logs.String(), `level=ERROR msg="PDF generation failed"`) &&
 				strings.Contains(logs.String(), " error.type="+tt.wantErrorType+" ")

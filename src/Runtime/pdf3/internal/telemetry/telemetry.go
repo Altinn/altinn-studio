@@ -45,7 +45,7 @@ func ConfigureOTel(ctx context.Context, environment string) (func(context.Contex
 	return shutdown, nil
 }
 
-// Buckets tailored for PDF generation latencies (0.25s to 35s).
+// Buckets tailored for the latencies of documents (from 0.025s) and pages (0.25s to 35s).
 var httpDurationView = metric.NewView(
 	metric.Instrument{
 		Name: "http.server.request.duration",
@@ -54,7 +54,7 @@ var httpDurationView = metric.NewView(
 	metric.Stream{
 		Aggregation: metric.AggregationExplicitBucketHistogram{
 			Boundaries: []float64{
-				0.25, 0.5, 0.75, 1, 1.5, 2, 2.5, 3, 5, 7.5,
+				0.025, 0.05, 0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 2.5, 3, 5, 7.5,
 				10, 12.5, 15, 17.5, 20, 22.5, 25, 27.5, 30, 32.5, 35,
 			},
 		},

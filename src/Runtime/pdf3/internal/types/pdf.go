@@ -14,7 +14,13 @@ import (
 // https://github.com/browserless/browserless/blob/270aca39704908da227c9cc5b6acd50cd6ee5f9f/src/schemas.ts#L194
 
 type PdfRequest struct {
-	WaitFor              *WaitFor   `json:"waitFor,omitempty"`
+	WaitFor *WaitFor `json:"waitFor,omitempty"`
+	// Document is what the PDF says, for the printer instead of the browser. Only it and AppURL are used then. Without it,
+	// the PDF is of the page at URL. It is a pointer so that null is the same as leaving it out.
+	Document *json.RawMessage `json:"document,omitempty"`
+	// AppURL is the address of the app that a document is from. It is not URL, so that a pdf3 that does not know documents
+	// refuses the request instead of printing the page there.
+	AppURL               string     `json:"appUrl,omitempty"`
 	Options              PdfOptions `json:"options"`
 	URL                  string     `json:"url"`
 	Cookies              []Cookie   `json:"cookies"`
@@ -156,6 +162,8 @@ var (
 	ErrClientDropped         = errors.New("client dropped the connection")
 	ErrSetCookieFail         = errors.New("setting cookie failed")
 	ErrElementNotReady       = errors.New("waitFor element not ready within timeout")
+	ErrDocumentRefused       = errors.New("document cannot be printed")
+	ErrPictureFailed         = errors.New("picture in the document is damaged")
 	ErrGenerationFail        = errors.New("PDF generation failed")
 	ErrUnhandledBrowserError = errors.New("browser operation unhandled failure")
 )
@@ -193,6 +201,10 @@ func (e *PDFError) ErrorType() string {
 		return "set_cookie_failed"
 	case e.Is(ErrElementNotReady):
 		return "element_not_ready"
+	case e.Is(ErrDocumentRefused):
+		return "document_refused"
+	case e.Is(ErrPictureFailed):
+		return "picture_failed"
 	case e.Is(ErrGenerationFail):
 		return "generation_failed"
 	case e.Is(ErrUnhandledBrowserError):
@@ -231,6 +243,13 @@ var ValidFormats = []string{
 	"a6",
 }
 
+const (
+	// MaxRequestSize is the largest request with a document.
+	MaxRequestSize = 32 * 1024 * 1024
+	// MaxPageRequestSize is the largest request without one, which has little more than an address.
+	MaxPageRequestSize = 64 * 1024
+)
+
 // Timeout constants for PDF generation operations.
 // - PDF generation max wait timeout is 30s
 // - The total request timeouts becomes 30s + 5s
@@ -250,16 +269,40 @@ func RequestTimeout() time.Duration {
 	return time.Duration(RequestTimeoutMs) * time.Millisecond
 }
 
+// DocumentTimeout is how long a document can wait and be printed. An app waits for 100 seconds.
+const DocumentTimeout = 90 * time.Second
+
+// Timeout returns how long the proxy waits for a worker's answer to the request.
+func (r *PdfRequest) Timeout() time.Duration {
+	if r.Document != nil {
+		// Longer than the worker takes to say that the time is up, since the proxy tries again without an answer
+		return DocumentTimeout + 5*time.Second
+	}
+	return RequestTimeout()
+}
+
 // MaxWaitForTimeout returns the maximum WaitFor timeout as a time.Duration.
 // This is the maximum time users can configure for waiting for page elements.
 func MaxWaitForTimeout() time.Duration {
 	return time.Duration(MaxTimeoutMs) * time.Millisecond
 }
 
+// Address returns the address of the page or of the app that the document is from.
+func (r *PdfRequest) Address() string {
+	if r.Document != nil {
+		return r.AppURL
+	}
+	return r.URL
+}
+
 // Validate validates the PdfRequest according to browserless schema rules.
 //
 //nolint:gocognit,gocyclo,err113 // Validation is intentionally kept as a single rule set for the request contract.
 func (r *PdfRequest) Validate() error {
+	if r.Document != nil {
+		return nil
+	}
+
 	// Validate URL (required and well-formed)
 	if _, err := url.ParseRequestURI(r.URL); err != nil {
 		if r.URL == "" {

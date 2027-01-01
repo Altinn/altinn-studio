@@ -84,6 +84,7 @@ extend-exclude = [
     "**/[Tt]est[Dd]ata/**", "**/test-data/**", "**/__mocks__/**",
     "*.test.*", "*.spec.*", "*_test.go", "*.stories.tsx", "*.pretest",
     "**/*SourceGenerator*/**", "src/AI/assistant/benchmarks/assets/**",
+    "src/Runtime/pdf3/printer/src/tests.rs", "src/Runtime/pdf3/printer/training/**",
 
     # Data embedded in source: an Altinn 2 code list.
     "**/Options/Altinn2Provider/Altinn2CodeListProvider.cs",

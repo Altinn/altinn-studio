@@ -153,11 +153,10 @@ spec:
       serviceAccountName: pdf3-worker-sa
       automountServiceAccountToken: false
       # Rendering PDF can take some time.
-      # The client (the apps) timeout after roughly 30 seconds
-      # so setting this to 60s should give plenty of time to close down/drain active requests
+      # A document takes up to 90 seconds, so 110s gives time to close down/drain active requests
       # before finally terminating.
       # Changing this should also lead to changes in the `runtime.Host` configuration of the process
-      terminationGracePeriodSeconds: 60
+      terminationGracePeriodSeconds: 110
       volumes:
       - emptyDir:
           medium: Memory
@@ -259,7 +258,9 @@ spec:
               # can easily saturate a core (1000m). But it won't do that
               # all the time, so settling on 500m for reserving capacity
               cpu: 500m
-              memory: 1Gi
+              # 1 GB for the browser and as much for the printers. Four that print ordinary documents have up to 256 MB
+              # each. One that prints a large document can have 1.5 GB, but gives it back afterwards.
+              memory: 2Gi
           volumeMounts:
           - mountPath: /tmp
             name: tmpdisk

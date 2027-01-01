@@ -68,6 +68,7 @@ const (
 	RequestURLHost                    = prefix + "request.url.host"
 	RequestURLPath                    = prefix + "request.url.path"
 	RequestURLInvalid                 = prefix + "request.url.invalid"
+	RequestDocumentSizeBytes          = prefix + "request.document.size_bytes"
 	RequestCookiesCount               = prefix + "request.cookies.count"
 	RequestCookiesNames               = prefix + "request.cookies.names"
 	RequestCookiesValueLengths        = prefix + "request.cookies.value_lengths"
@@ -91,6 +92,10 @@ const (
 	RequestWaitForTimeoutMs       = prefix + "request.wait_for.timeout_ms"
 	RequestWaitForVisible         = prefix + "request.wait_for.visible"
 	RequestWaitForHidden          = prefix + "request.wait_for.hidden"
+
+	// RequestKind is what the PDF is of: a page, which the browser opens, or a document that came with the request. It is
+	// on the entry spans and request metrics of the proxy and the worker.
+	RequestKind = prefix + "request.kind"
 
 	// URLKind and URLRejection classify the request's URL as an app URL, on the proxy's spans
 	// and request metrics.
@@ -134,6 +139,15 @@ const (
 const (
 	QueueDepth    = prefix + "queue.depth"
 	QueueCapacity = prefix + "queue.capacity"
+)
+
+// The printer that a document waited for and was printed by. If it was tried with an ordinary printer first, these are
+// about the large one.
+const (
+	// PrinterSize is ordinary or large.
+	PrinterSize       = prefix + "printer.size"
+	PrinterWaitMs     = prefix + "printer.wait_ms"
+	PrinterDurationMs = prefix + "printer.duration_ms"
 )
 
 // SessionID is the browser session a request ran in.

@@ -32,11 +32,12 @@
     },
     {
       "customType": "regex",
-      "description": "Track the Rust toolchain copies that cannot read rust-toolchain.toml: image build ARGs, the workspace rust-version and the cargo-deny container",
+      "description": "Track the Rust toolchain copies that cannot read rust-toolchain.toml: image build ARGs, the workspace rust-version and the cargo-deny containers",
       "managerFilePatterns": [
         "/^Cargo\\.toml$/",
         "/(^|/)Dockerfile$/",
-        "/^\\.github/workflows/rust-dependency-checks\\.yaml$/"
+        "/^\\.github/workflows/rust-dependency-checks\\.yaml$/",
+        "/^\\.github/workflows/runtime-pdf3-printer-build\\.yaml$/"
       ],
       "matchStrings": [
         "ARG RUST_VERSION=(?<currentValue>\\d+\\.\\d+\\.\\d+)",
@@ -201,6 +202,13 @@
       "matchFileNames": ["src/Runtime/devenv/pkg/runtimecluster/runtime-cluster.json"],
       "matchUpdateTypes": ["minor", "major"],
       "enabled": false
+    },
+    {
+      "description": "A new PDF printer can need changes to pdf3's Go code, so it is not updated together with other images",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["ghcr.io/altinn/altinn-studio/runtime-pdf3-printer"],
+      "groupName": "PDF printer",
+      "groupSlug": "pdf-printer"
     },
     {
       "groupName": "LibGit2Sharp dependency",

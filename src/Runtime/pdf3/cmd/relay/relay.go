@@ -36,8 +36,6 @@ import (
 )
 
 const (
-	// maxBodySize matches the proxy's limit for the JSON request.
-	maxBodySize = 64 * 1024
 	// maxErrorBodySize bounds the upstream error body the relay reads to tell whether pdf3 sent it.
 	maxErrorBodySize = 1024 * 1024
 	// upstreamTimeout is only a safety net, above the time apps wait today. The local proxy has no
@@ -143,8 +141,6 @@ func (rl *relay) handler() http.Handler {
 
 // handlePdf forwards an app's request to the PDF service and answers with its response. It returns
 // whether the response must be aborted, because it failed after its status was sent.
-//
-//nolint:funlen // Request validation and response mapping are easier to follow in one flow.
 func (rl *relay) handlePdf(w http.ResponseWriter, r *http.Request) bool {
 	start := time.Now()
 	if r.Method != http.MethodPost {
@@ -169,15 +165,6 @@ func (rl *relay) handlePdf(w http.ResponseWriter, r *http.Request) bool {
 		})
 		return false
 	}
-	if r.ContentLength > maxBodySize {
-		ihttp.WriteProblemDetails(rl.logger, w, r, http.StatusRequestEntityTooLarge, ihttp.ProblemDetails{
-			Type:   "https://tools.ietf.org/html/rfc7231#section-6.5.11",
-			Title:  "Request Entity Too Large",
-			Status: http.StatusRequestEntityTooLarge,
-			Detail: fmt.Sprintf("Request body too large (max %d bytes)", maxBodySize),
-		})
-		return false
-	}
 	if !iruntime.IsTestInternalsMode && r.Header.Get(testing.TestInputHeaderName) != "" {
 		ihttp.WriteProblemDetails(rl.logger, w, r, http.StatusBadRequest, ihttp.ProblemDetails{
 			Type:   "https://tools.ietf.org/html/rfc7231#section-6.5.1",
@@ -188,17 +175,10 @@ func (rl *relay) handlePdf(w http.ResponseWriter, r *http.Request) bool {
 		return false
 	}
 
-	// The body is buffered so a request that never reached the upstream can be sent again. The
-	// proxy fails to decode a body without a Content-Length that goes past the limit, so it is a
-	// 400 here too.
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodySize))
-	if err != nil {
-		ihttp.WriteProblemDetails(rl.logger, w, r, http.StatusBadRequest, ihttp.ProblemDetails{
-			Type:   "https://tools.ietf.org/html/rfc7231#section-6.5.1",
-			Title:  "Bad Request",
-			Status: http.StatusBadRequest,
-			Detail: fmt.Sprintf("Invalid JSON payload: %v", err),
-		})
+	// The body is buffered so a request that never reached the upstream can be sent again.
+	body, problem := ihttp.ReadBody(w, r)
+	if problem != nil {
+		ihttp.WriteProblemDetails(rl.logger, w, r, problem.Status, *problem)
 		return false
 	}
 
@@ -417,6 +397,7 @@ func (rl *relay) send(ctx context.Context, body []byte, contentType string) (*ht
 		req.Header.Set(serviceowner.Header, rl.serviceOwner.String())
 		req.Header.Set(idempotencyKeyHeader, idempotencyKey)
 
+		//nolint:gosec // The upstream comes from trusted runtime configuration, not from the request.
 		resp, err := rl.client.Do(req)
 		if err == nil {
 			return resp, nil

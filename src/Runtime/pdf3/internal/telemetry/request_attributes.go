@@ -5,7 +5,9 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"time"
 
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
@@ -53,7 +55,11 @@ func (d *RequestAttributes) SetPdfRequest(req types.PdfRequest) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 
-	d.setURLLocked(req.URL)
+	d.setURLLocked(req.Address())
+	if req.Document != nil {
+		d.setKVLocked(attribute.Int(attr.RequestDocumentSizeBytes, len(*req.Document)))
+		return
+	}
 	d.setWaitForLocked(req.WaitFor)
 
 	d.setKVLocked(attribute.Int(attr.RequestCookiesCount, len(req.Cookies)))
@@ -99,6 +105,17 @@ func (d *RequestAttributes) SetPdfRequest(req types.PdfRequest) {
 	}
 }
 
+// RecordRequestKind records what req asks for a PDF of, on the entry span and metrics of the HTTP request in ctx.
+func RecordRequestKind(ctx context.Context, req types.PdfRequest) {
+	kind := attribute.String(attr.RequestKind, "page")
+	if req.Document != nil {
+		kind = attribute.String(attr.RequestKind, "document")
+	}
+	labeler, _ := otelhttp.LabelerFromContext(ctx)
+	labeler.Add(kind)
+	trace.SpanFromContext(ctx).SetAttributes(kind)
+}
+
 // SetServiceOwner records the service owner the request is for. It records nothing for "", an
 // unknown service owner.
 func (d *RequestAttributes) SetServiceOwner(serviceOwner string) {
@@ -132,6 +149,19 @@ func (d *RequestAttributes) SetQueueStats(depth, capacity int) {
 
 	d.setKVLocked(attribute.Int(attr.QueueDepth, depth))
 	d.setKVLocked(attribute.Int(attr.QueueCapacity, capacity))
+}
+
+// SetPrinter records which printer printed the request's document, and how long that took.
+func (d *RequestAttributes) SetPrinter(size string, waited, printing time.Duration) {
+	if d == nil {
+		return
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	d.setKVLocked(attribute.String(attr.PrinterSize, size))
+	d.setKVLocked(attribute.Int64(attr.PrinterWaitMs, waited.Milliseconds()))
+	d.setKVLocked(attribute.Int64(attr.PrinterDurationMs, printing.Milliseconds()))
 }
 
 func (d *RequestAttributes) SetSessionID(id int) {
@@ -172,6 +202,17 @@ func (d *RequestAttributes) SetJSExceptions(count int) {
 	defer d.mu.Unlock()
 
 	d.setKVLocked(attribute.Int(attr.PageJSExceptions, count))
+}
+
+// SetResponseSize records the size of the PDF.
+func (d *RequestAttributes) SetResponseSize(size int) {
+	if d == nil {
+		return
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	d.setKVLocked(attribute.Int(attr.ResponseSizeBytes, size))
 }
 
 func (d *RequestAttributes) SetRejection(reason string) {

@@ -1,0 +1,73 @@
+name: pdf3 printer - Build and test
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review, converted_to_draft, closed]
+    paths:
+      - 'src/Runtime/pdf3/printer/**'
+      - 'clippy.toml'
+      - 'rust-toolchain.toml'
+      - 'rustfmt.toml'
+      - '.github/workflows/runtime-pdf3-printer-build.yaml'
+      - '!**/*.md'
+      # Only runtime-pdf3-printer-image.yaml uses these.
+      - '!src/Runtime/pdf3/printer/Dockerfile'
+      - '!src/Runtime/pdf3/printer/.dockerignore'
+      - '!src/Runtime/pdf3/printer/fetch-fonts.sh'
+      - '!src/Runtime/pdf3/printer/train.sh'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref || github.run_id }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: ${{ github.event_name != 'pull_request' || (github.event.action != 'closed' && !github.event.pull_request.draft) }}
+    name: Build and test
+    runs-on: self-hosted-ubuntu
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: src/Runtime/pdf3/printer
+    steps:
+      # Without setup-rust-cached, whose cache only has the root Cargo workspace. rustup installs the toolchain in
+      # rust-toolchain.toml when the runner image does not have it.
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check formatting
+        run: |
+          make fmt
+          git diff --exit-code -- .
+
+      - name: Lint
+        run: make lint
+
+      - name: Run tests
+        run: make test
+
+  dependencies:
+    if: ${{ github.event_name != 'pull_request' || (github.event.action != 'closed' && !github.event.pull_request.draft) }}
+    name: Advisories and sources
+    runs-on: self-hosted-ubuntu
+    timeout-minutes: 10
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check dependency advisories and sources
+        uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2.1.1
+        with:
+          rust-version: '1.99.1'
+          manifest-path: src/Runtime/pdf3/printer/Cargo.toml
+          arguments: '--locked'
+          command: check
+          command-arguments: 'advisories sources'

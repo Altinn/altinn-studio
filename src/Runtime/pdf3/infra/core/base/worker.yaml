@@ -117,8 +117,9 @@ spec:
               app: pdf3-worker
       serviceAccountName: pdf3-worker
       automountServiceAccountToken: false
-      # 60s to finish the renders in progress. Keep in line with runtime.Host.
-      terminationGracePeriodSeconds: 60
+      # 110s to finish the renders in progress and the documents that wait, which take up to 90s. Keep in line with
+      # runtime.Host.
+      terminationGracePeriodSeconds: 110
       volumes:
       - emptyDir:
           medium: Memory
@@ -212,7 +213,9 @@ spec:
             requests:
               # The browser can saturate a core, but not all the time.
               cpu: 500m
-              memory: 1Gi
+              # 1 GB for the browser and as much for the printers. Four that print ordinary documents have up to 256 MB
+              # each. One that prints a large document can have 1.5 GB, but gives it back afterwards.
+              memory: 2Gi
           volumeMounts:
           - mountPath: /tmp
             name: tmpdisk

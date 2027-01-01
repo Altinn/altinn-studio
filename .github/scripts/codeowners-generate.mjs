@@ -140,6 +140,8 @@ const GROUPS = [
       '.github/workflows/runtime-localtest-build.yml',
       '.github/workflows/runtime-operator-build.yml',
       '.github/workflows/runtime-pdf3-build.yml',
+      '.github/workflows/runtime-pdf3-printer-build.yaml',
+      '.github/workflows/runtime-pdf3-printer-image.yaml',
       '.github/workflows/runtime-platform-proxy-build.yaml',
       '.github/workflows/template-runtime-construct-environments.yaml',
       '.github/workflows/template-studio-construct-environments.yaml',

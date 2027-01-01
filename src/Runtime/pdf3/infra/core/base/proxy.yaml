@@ -111,9 +111,9 @@ spec:
               app: pdf3-proxy
       serviceAccountName: pdf3-proxy
       automountServiceAccountToken: false
-      # 60s to drain requests, which take up to about 50s with the proxy's retries, plus 5s for
+      # 110s to drain requests, of which one with a document takes up to about 95s, plus 5s for
       # the Linkerd proxy's drain after it has exited. Keep in line with runtime.Host.
-      terminationGracePeriodSeconds: 65
+      terminationGracePeriodSeconds: 115
       securityContext:
         runAsUser: 65534
         runAsGroup: 65534

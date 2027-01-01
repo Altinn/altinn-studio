@@ -7,6 +7,8 @@ on:
       - 'Cargo.toml'
       - 'Cargo.lock'
       - '**/Cargo.toml'
+      # Not in the root workspace. runtime-pdf3-printer-build.yaml checks it.
+      - '!src/Runtime/pdf3/printer/**'
       - 'deny.toml'
       - '.github/workflows/rust-dependency-checks.yaml'
   workflow_dispatch:
