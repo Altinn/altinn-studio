@@ -32,13 +32,15 @@ export function createExternalApiQueries(
 
       for (const externalApiId of externalApiIds) {
         const queryDef = getExternalApiQueryDef({ externalApiId, instanceId, api });
-        if (queryClient.getQueryState(queryDef.queryKey)?.fetchStatus === 'fetching') {
+        const queryState = queryClient.getQueryState(queryDef.queryKey);
+        // A failure makes the expressions that use the API run again, so asking again here would never end.
+        if (queryState?.fetchStatus === 'fetching' || queryState?.status === 'error') {
           continue;
         }
         if (queryClient.getQueryData(queryDef.queryKey) !== undefined) {
           continue;
         }
-        void queryClient.ensureQueryData(queryDef);
+        void queryClient.prefetchQuery(queryDef);
       }
     },
     getCached: (instanceId, externalApiIds) => {
