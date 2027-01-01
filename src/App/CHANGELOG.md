@@ -15,6 +15,8 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - When the app saves data as XML, it keeps what reading the XML back gives. A property left out of the XML, because it is empty, equals its `[DefaultValue]`, or `ShouldSerialize{Name}()` or `{Name}Specified` says so, keeps its initial value. Empty rows in `[XmlElement]` lists and arrays are removed, and a `DataType = "date"` value loses its time. ([#22722](https://github.com/Altinn/altinn-studio/issues/22722))
 - Saving a list or array of texts that contains characters XML cannot hold no longer fails. The characters are replaced with �, as they already were in single texts. ([#22722](https://github.com/Altinn/altinn-studio/issues/22722))
 - After going from one instance to another without reloading the page, the app shows the owner and the latest changes of the instance that is open, not of the first one. Only what the page showed was wrong, not what was saved. ([#22766](https://github.com/Altinn/altinn-studio/pull/22766))
+- An app with a small mistake in a layout works in the backend too, as it already did in the form: an extra comma inside a component, an ID used twice, a child that does not exist or is in two groups, a page in the order that has no file, or choices without a list. ([#22810](https://github.com/Altinn/altinn-studio/pull/22810))
+- An `Accordion` in a hidden `AccordionGroup` counts as hidden when the backend validates and removes hidden data, as it does in the form. ([#22810](https://github.com/Altinn/altinn-studio/pull/22810))
 
 ## [9.0.0-preview.20] - 2026-12-22
 

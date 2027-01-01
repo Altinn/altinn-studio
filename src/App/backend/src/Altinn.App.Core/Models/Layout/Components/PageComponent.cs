@@ -35,6 +35,7 @@ public sealed class PageComponent : Base.BaseComponent
         var hidden = ParseHiddenExpression(dataElement);
 
         List<Base.BaseLayoutComponent> componentList = [];
+        var pageComponentLookup = new Dictionary<string, Base.BaseLayoutComponent>(StringComparer.Ordinal);
 
         foreach (var componentElement in componentsElement.EnumerateArray())
         {
@@ -64,7 +65,7 @@ public sealed class PageComponent : Base.BaseComponent
                 "group" when maxCount == 1 => NonRepeatingGroupComponent.Parse(componentElement, pageId, layoutId),
                 "group" => RepeatingGroupComponent.Parse(componentElement, pageId, layoutId, maxCount),
                 "repeatinggroup" => RepeatingGroupComponent.Parse(componentElement, pageId, layoutId, maxCount),
-                "accordion" => NonRepeatingGroupComponent.Parse(componentElement, pageId, layoutId),
+                "accordion" or "accordiongroup" => NonRepeatingGroupComponent.Parse(componentElement, pageId, layoutId),
                 "grid" => GridComponent.Parse(componentElement, pageId, layoutId),
                 "subform" => SubFormComponent.Parse(componentElement, pageId, layoutId),
                 "tabs" => TabsComponent.Parse(componentElement, pageId, layoutId),
@@ -79,15 +80,10 @@ public sealed class PageComponent : Base.BaseComponent
                 _ => UnknownComponent.Parse(componentElement, pageId, layoutId),
             };
 
-            componentList.Add(component);
-        }
-
-        var pageComponentLookup = new Dictionary<string, Base.BaseLayoutComponent>(StringComparer.Ordinal);
-        foreach (var c in componentList)
-        {
-            if (!pageComponentLookup.TryAdd(c.Id, c))
+            // Users see only the first of two components with the same id
+            if (pageComponentLookup.TryAdd(component.Id, component))
             {
-                throw new JsonException($"Duplicate component id '{c.Id}' on page '{pageId}' in layout '{layoutId}'.");
+                componentList.Add(component);
             }
         }
 
