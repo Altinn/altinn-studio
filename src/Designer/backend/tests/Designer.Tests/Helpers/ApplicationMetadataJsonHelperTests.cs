@@ -25,4 +25,46 @@ public class ApplicationMetadataJsonHelperTests
     {
         Assert.Null(ApplicationMetadataJsonHelper.GetStatus(json));
     }
+
+    [Theory]
+    [InlineData(
+        """{ "id": "ttd/app", "status": "UnderDevelopment" }""",
+        """{ "id": "ttd/app", "status": "Completed" }"""
+    )]
+    [InlineData("""{ "id": "ttd/app" }""", """{ "id": "ttd/app", "status": "Completed" }""")]
+    [InlineData("""{ "Id": "ttd/app" }""", """{ "Id": "ttd/app", "Status": "Completed" }""")]
+    [InlineData(
+        """{ "id": "ttd/app", "status": "Completed" }""",
+        "{\n  \"id\": \"ttd/app\",\n  \"status\": \"Completed\"\n}"
+    )]
+    public void EqualExceptStatus_WhenOnlyTheStatusOrFormattingDiffers_ReturnsTrue(string json, string otherJson)
+    {
+        Assert.True(ApplicationMetadataJsonHelper.EqualExceptStatus(json, otherJson));
+    }
+
+    [Fact]
+    public void EqualExceptStatus_WhenAnotherPropertyDiffers_ReturnsFalse()
+    {
+        Assert.False(
+            ApplicationMetadataJsonHelper.EqualExceptStatus(
+                """{ "id": "ttd/app", "status": "Completed" }""",
+                """{ "id": "ttd/app", "status": "Completed", "copyInstanceSettings": { "enabled": true } }"""
+            )
+        );
+    }
+
+    [Fact]
+    public void SetStatusInRepositoryFile_KeepsTheIndentationAndTheFinalNewline()
+    {
+        string json = "{\n  \"id\": \"ttd/app\",\n  \"title\": { \"nb\": \"Søknad\" }\n}\n";
+
+        string updated = ApplicationMetadataJsonHelper
+            .SetStatusInRepositoryFile(json, AppStatus.Completed)
+            .ReplaceLineEndings("\n");
+
+        Assert.Equal(
+            "{\n  \"id\": \"ttd/app\",\n  \"title\": {\n    \"nb\": \"Søknad\"\n  },\n  \"status\": \"Completed\"\n}\n",
+            updated
+        );
+    }
 }

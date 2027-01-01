@@ -1,4 +1,5 @@
 using System;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Altinn.Platform.Storage.Interface.Enums;
@@ -7,6 +8,13 @@ namespace Altinn.Studio.Designer.Helpers;
 
 public static class ApplicationMetadataJsonHelper
 {
+    // Matches how Designer writes applicationmetadata.json, so setting the status keeps the file's formatting
+    private static readonly JsonSerializerOptions s_repositoryJsonOptions = new()
+    {
+        WriteIndented = true,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
+
     public static string SetCopyInstanceEnabled(
         string json,
         bool enabled,
@@ -60,6 +68,28 @@ public static class ApplicationMetadataJsonHelper
         jsonObj[key] = status.ToString();
 
         return jsonObj.ToJsonString(serializationOptions);
+    }
+
+    /// <summary>
+    /// Sets the status in the content of applicationmetadata.json as it is kept in an app repository.
+    /// </summary>
+    public static string SetStatusInRepositoryFile(string json, AppStatus status)
+    {
+        string updatedJson = SetStatus(json, status, s_repositoryJsonOptions);
+        return json.EndsWith('\n') ? updatedJson + s_repositoryJsonOptions.NewLine : updatedJson;
+    }
+
+    /// <summary>
+    /// Whether two versions of applicationmetadata.json hold the same metadata, apart from the status.
+    /// </summary>
+    public static bool EqualExceptStatus(string json, string otherJson) =>
+        JsonNode.DeepEquals(WithoutStatus(json), WithoutStatus(otherJson));
+
+    private static JsonObject WithoutStatus(string json)
+    {
+        var jsonObj = ParseAndEnsureJsonObject(json);
+        jsonObj.Remove(UsesPascalCaseProps(jsonObj) ? "Status" : "status");
+        return jsonObj;
     }
 
     // Ignores the case of the value, as the typed ApplicationMetadata model does

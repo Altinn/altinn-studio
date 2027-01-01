@@ -61,6 +61,28 @@ public interface ISourceControl
     );
 
     /// <summary>
+    /// Commits the changes to one file and pushes the branch, leaving the changes to other files uncommitted.
+    /// </summary>
+    /// <param name="authenticatedContext">The authenticated altinn repo editing context</param>
+    /// <param name="branchName">The checked-out branch to push</param>
+    /// <param name="filePath">The path of the file, relative to the root of the repository</param>
+    /// <param name="message">Commit message</param>
+    void CommitAndPushFile(
+        AltinnAuthenticatedRepoEditingContext authenticatedContext,
+        string branchName,
+        string filePath,
+        string message
+    );
+
+    /// <summary>
+    /// Returns the content of a file in the latest commit on the checked-out branch, or null when that commit has no
+    /// such file.
+    /// </summary>
+    /// <param name="editingContext">The altinn repo editing context</param>
+    /// <param name="filePath">The path of the file, relative to the root of the repository</param>
+    string GetCommittedFileContent(AltinnRepoEditingContext editingContext, string filePath);
+
+    /// <summary>
     /// Pull remote changes
     /// </summary>
     /// <param name="authenticatedContext">The authenticated altinn repo editing context</param>

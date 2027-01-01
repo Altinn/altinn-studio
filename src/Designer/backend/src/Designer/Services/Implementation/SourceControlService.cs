@@ -321,6 +321,49 @@ public class SourceControlService(
     }
 
     /// <inheritdoc/>
+    public void CommitAndPushFile(
+        AltinnAuthenticatedRepoEditingContext authenticatedContext,
+        string branchName,
+        string filePath,
+        string message
+    )
+    {
+        using var activity = StartActivity(authenticatedContext);
+        activity?.SetTag(ServiceTelemetry.Attributes.Git.Branch, branchName);
+        activity?.SetTag(ServiceTelemetry.Attributes.Git.FilePath, filePath);
+        ExecuteWithTelemetry(
+            activity,
+            (authenticatedContext, branchName, filePath, message),
+            static (self, ctx) =>
+                self.CommitAndPushToBranch(
+                    ctx.authenticatedContext,
+                    ctx.branchName,
+                    self.FindLocalRepoLocation(ctx.authenticatedContext),
+                    ctx.message,
+                    ctx.filePath
+                )
+        );
+    }
+
+    /// <inheritdoc/>
+    public string? GetCommittedFileContent(AltinnRepoEditingContext editingContext, string filePath)
+    {
+        using var activity = StartActivity(editingContext);
+        activity?.SetTag(ServiceTelemetry.Attributes.Git.FilePath, filePath);
+        return ExecuteWithTelemetry(
+            activity,
+            (editingContext, filePath),
+            static (self, ctx) =>
+            {
+                using LibGit2Sharp.Repository repo = self.CreateLocalRepo(ctx.editingContext);
+                return repo.Head.Tip?[ctx.filePath]?.Target is Blob blob
+                    ? blob.GetContentText(new FilteringOptions(ctx.filePath))
+                    : null;
+            }
+        );
+    }
+
+    /// <inheritdoc/>
     public void PushChangesForRepository(
         AltinnAuthenticatedRepoEditingContext authenticatedContext,
         CommitInfo commitInfo
@@ -769,26 +812,32 @@ public class SourceControlService(
         AltinnAuthenticatedRepoEditingContext authenticatedContext,
         string branchName,
         string localPath,
-        string message
+        string message,
+        string? filePath = null
     )
     {
         var activity = Activity.Current;
         using LibGit2Sharp.Repository repo = new(localPath);
         // Restrict users from empty commit
-        var status = repo.RetrieveStatus();
+        bool isDirty = filePath is null
+            ? repo.RetrieveStatus().IsDirty
+            : repo.RetrieveStatus(filePath)
+                is not (FileStatus.Unaltered or FileStatus.Ignored or FileStatus.Nonexistent);
         string pushedBranchName = string.Empty;
         bool commitCreated = false;
-        bool isDirty = status.IsDirty;
         string createdCommitSha = string.Empty;
         try
         {
             if (isDirty)
             {
                 EnsureUnbornHeadPointsToBranch(repo, branchName);
-                Commands.Stage(repo, "*");
+                Commands.Stage(repo, filePath ?? "*");
 
                 LibGit2Sharp.Signature signature = GetDeveloperSignature(authenticatedContext.Developer);
-                LibGit2Sharp.Commit commit = CommitWithAttribution(repo, message, signature);
+                // The assistant's changes stay uncommitted when one file is, so the next commit of them names it
+                LibGit2Sharp.Commit commit = filePath is null
+                    ? CommitWithAttribution(repo, message, signature)
+                    : repo.Commit(message, signature, signature);
                 commitCreated = true;
                 createdCommitSha = commit.Sha;
             }

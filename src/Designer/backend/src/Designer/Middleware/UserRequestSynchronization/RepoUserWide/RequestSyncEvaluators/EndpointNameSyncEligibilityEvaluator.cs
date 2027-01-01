@@ -62,6 +62,10 @@ public class EndpointNameSyncEligibilityEvaluator : IRepoUserSyncEligibilityEval
             )
         },
         {
+            TrimmedControllerName(nameof(AppStatusController)),
+            GenerateFrozenSet(nameof(AppStatusController.SetAppStatus))
+        },
+        {
             TrimmedControllerName(nameof(ApplicationMetadataController)),
             GenerateFrozenSet(nameof(ApplicationMetadataController.DeleteMetadataForAttachment))
         },
