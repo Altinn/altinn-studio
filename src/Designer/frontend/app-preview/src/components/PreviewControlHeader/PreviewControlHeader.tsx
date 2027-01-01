@@ -4,6 +4,8 @@ import { useTranslation } from 'react-i18next';
 import { useLayoutSetsQuery } from 'app-shared/hooks/queries/useLayoutSetsQuery';
 import { useStudioEnvironmentParams } from 'app-shared/hooks/useStudioEnvironmentParams';
 import { StudioSpinner, StudioSelect, StudioToggleGroup } from '@designer/components';
+import { previewParties, usePreviewParty } from 'app-shared/hooks/usePreviewParty';
+import type { PreviewPartyChoice } from 'app-shared/types/api/PreviewSession';
 
 export type PreviewControlHeaderProps = {
   viewSize: 'desktop' | 'mobile';
@@ -21,6 +23,7 @@ export const PreviewControlHeader = ({
   const { t } = useTranslation();
   const { org, app } = useStudioEnvironmentParams();
   const { data: layoutSets, isPending: loadingLayoutSets } = useLayoutSetsQuery(org, app);
+  const { choice, automaticParty, setChoice } = usePreviewParty(org, app);
 
   const handleLayoutSetChange = (event: ChangeEvent<HTMLSelectElement>) => {
     handleChangeLayoutSet(event.target.value);
@@ -62,6 +65,24 @@ export const PreviewControlHeader = ({
           </StudioSelect>
         </div>
       )}
+      <div className={`${classes.layoutSetSelector} ${classes.partySelector}`}>
+        <StudioSelect
+          label={t('preview.test_as')}
+          onChange={(event: ChangeEvent<HTMLSelectElement>) =>
+            setChoice(event.target.value as PreviewPartyChoice)
+          }
+          value={choice}
+        >
+          <StudioSelect.Option value='automatic'>
+            {t('preview.test_as_automatic', { party: t(`preview.test_as_${automaticParty}`) })}
+          </StudioSelect.Option>
+          {previewParties.map((party) => (
+            <StudioSelect.Option key={party} value={party}>
+              {t(`preview.test_as_${party}`)}
+            </StudioSelect.Option>
+          ))}
+        </StudioSelect>
+      </div>
     </div>
   );
 };

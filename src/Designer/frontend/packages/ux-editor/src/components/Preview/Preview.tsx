@@ -18,7 +18,9 @@ import { usePreviewSessionInstanceQuery } from 'app-shared/hooks/queries/usePrev
 import { useLayoutSetsQuery } from 'app-shared/hooks/queries/useLayoutSetsQuery';
 import { useStartPreviewOver } from 'app-shared/hooks/useStartPreviewOver';
 import { PreviewActions } from './PreviewActions/PreviewActions';
+import { usePreviewContext } from 'app-shared/contexts/PreviewContext';
 import useUxEditorParams from '@altinn/ux-editor/hooks/useUxEditorParams';
+import { usePreviewShowsForm } from 'app-shared/hooks/usePreviewParty';
 
 export type PreviewProps = {
   collapsed: boolean;
@@ -30,6 +32,8 @@ export const Preview = ({ collapsed, onCollapseToggle }: PreviewProps) => {
   const { org, app } = useStudioEnvironmentParams();
   const { selectedFormLayoutName } = useAppContext();
   const startPreviewOver = useStartPreviewOver(org, app);
+  const { doReloadPreview } = usePreviewContext();
+  const showsForm = usePreviewShowsForm(org, app);
   const noPageSelected =
     selectedFormLayoutName === 'default' || selectedFormLayoutName === undefined;
   const showsPreview = !noPageSelected;
@@ -46,7 +50,8 @@ export const Preview = ({ collapsed, onCollapseToggle }: PreviewProps) => {
         toggleTitle={t('ux_editor.close_preview')}
         className={classes.toolbar}
         onCollapseToggle={onCollapseToggle}
-        onStartOver={showsPreview ? startPreviewOver : undefined}
+        // Without a form, preview starts over at the app's start page, where the user may have chosen another party.
+        onStartOver={showsPreview ? (showsForm ? startPreviewOver : doReloadPreview) : undefined}
       />
       <PreviewContent noPageSelected={noPageSelected} />
     </div>
@@ -84,6 +89,7 @@ const PreviewFrame = () => {
   const { isPending: isLayoutSetsPending } = useLayoutSetsQuery(org, app);
   const currentLayoutSet = useGetLayoutSetByName({ name: layoutSet, org, app });
   const { data: session, isError: isSessionError } = usePreviewSessionQuery(org, app);
+  const showsForm = usePreviewShowsForm(org, app);
   const { data: instance, isError: isInstanceError } = usePreviewSessionInstanceQuery(
     org,
     app,
@@ -105,7 +111,7 @@ const PreviewFrame = () => {
     );
   }
 
-  if (isLayoutSetsPending || !session || !instance) {
+  if (isLayoutSetsPending || !session || showsForm === undefined || (showsForm && !instance)) {
     return (
       <StudioCenter>
         <StudioSpinner aria-hidden spinnerTitle={t('preview.loading_preview_controller')} />
@@ -114,12 +120,11 @@ const PreviewFrame = () => {
   }
 
   const isSubform = currentLayoutSet?.type === 'subform';
-  const previewURL = previewSessionPage(
-    session.url,
-    instance.instanceId,
-    layoutSet,
-    selectedFormLayoutName,
-  );
+  // A party the app doesn't let start it gets the app's start page, which says so, as in a running app.
+  const previewURL =
+    showsForm && instance
+      ? previewSessionPage(session.url, instance.instanceId, layoutSet, selectedFormLayoutName)
+      : session.url;
 
   return (
     <div className={classes.root}>
