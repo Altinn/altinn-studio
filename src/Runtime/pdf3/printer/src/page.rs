@@ -3,7 +3,7 @@
 use typst::{
     foundations::{Content, NativeElement, Smart::Custom, Styles},
     layout::{BlockElem, Margin, PageElem, Sides},
-    model::{DocumentElem, ParElem},
+    model::{DocumentElem, ListElem, ListMarker, ParElem},
     text::{FontFeatures, Tag, TextElem, TextSize},
 };
 
@@ -74,6 +74,11 @@ fn page_styles() -> Styles {
     styles.set(TextElem::tracking, parts_of_the_size(TRACKING));
     styles.set(ParElem::leading, parts_of_the_size(LEADING));
     styles.set(ParElem::spacing, parts_of_the_size(LEADING));
+    styles.set(ListElem::body_indent, points(7.0));
+    styles.set(
+        ListElem::marker,
+        ListMarker::Content(["•", "◦", "▪"].map(TextElem::packed).into()),
+    );
     // The font would otherwise draw "12x34" and "->" as "12×34" and "→", and "l" and "I" as the same line
     let features = [(Tag::from_bytes(b"calt"), 0), (Tag::from_bytes(b"cv05"), 1)];
     styles.set(TextElem::features, FontFeatures(features.into_iter().collect()));

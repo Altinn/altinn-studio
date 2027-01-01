@@ -2,7 +2,7 @@
 
 use typst::{
     foundations::{Content, NativeElement, Smart, Smart::Custom},
-    layout::{BlockBody, BlockElem, Fr, Length, Ratio, Rel, Sizing, Spacing},
+    layout::{BlockBody, BlockElem, Fr, Length, Ratio, Rel, Sides, Sizing, Spacing, TrackSizings},
     model::ParbreakElem,
     text::{FontWeight, TextElem, TextSize},
     visualize::LineElem,
@@ -64,6 +64,12 @@ pub fn full_width() -> Rel<Length> {
     Ratio::one().into()
 }
 
+pub fn inset(x: f64, y: f64) -> Sides<Option<Rel<Length>>> {
+    let [x, y] = [x, y].map(|value| Some(points(value).into()));
+
+    Sides::new(x, y, x, y)
+}
+
 /// A line of its own across the page.
 pub fn divider(line: Line) -> Content {
     horizontal(line).pack()
@@ -71,6 +77,11 @@ pub fn divider(line: Line) -> Content {
 
 fn horizontal(line: Line) -> LineElem {
     LineElem::new().with_length(full_width()).with_stroke(line.stroke())
+}
+
+/// Columns that are as wide as their content.
+pub fn auto_columns(count: usize) -> TrackSizings {
+    TrackSizings(vec![Sizing::Auto; count].into())
 }
 
 pub fn share(parts: f64) -> Sizing {

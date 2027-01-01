@@ -1,22 +1,25 @@
 //! The app's texts, which are Markdown with HTML in it.
 
-use std::ops::ControlFlow;
+use std::{num::NonZeroUsize, ops::ControlFlow};
 
 use comrak::Options;
 use ego_tree::{NodeRef, iter::Edge};
 use scraper::{ElementRef, Html, Node};
 use typst::{
-    foundations::{Content, NativeElement, Smart::Custom},
-    layout::{Alignment, Sides},
-    model::{Destination, LinkElem, LinkTarget, ParElem, QuoteElem, Url},
+    foundations::{Content, NativeElement, Packed, Smart, Smart::Custom},
+    layout::{Alignment, BlockElem, Celled, Sides},
+    model::{
+        Destination, EnumElem, EnumItem, LinkElem, LinkTarget, ListElem, ListItem, Numbering, ParElem, QuoteElem,
+        TableCell, TableChild, TableElem, TableItem, Url,
+    },
     text::{LinebreakElem, SpaceElem, StrikeElem, SubElem, SuperElem, TextSize},
 };
 
 use crate::{
     blocks::{HeadingLook, heading},
     context::Context,
-    elements::{Styled, block, divider, paragraphs, parts_spacing, wide_block},
-    look::{LEADING, LINE, Line, TEXT_SIZE, heading_size, parts_of_the_size, points},
+    elements::{Styled, auto_columns, block, divider, inset, join, paragraphs, parts_spacing, wide_block},
+    look::{LEADING, LINE, LIST_INDENT, Line, TEXT_SIZE, heading_size, parts_of_the_size, points},
     words,
 };
 
@@ -88,6 +91,10 @@ pub fn rich_text(source: &str, flow: Flow, at: Context) -> Content {
     RichText::parse(source).show(flow, at)
 }
 
+fn elements<'a>(parent: ElementRef<'a>) -> impl Iterator<Item = ElementRef<'a>> {
+    parent.children().filter_map(ElementRef::wrap)
+}
+
 fn name(element: ElementRef<'_>) -> &str {
     element.value().name()
 }
@@ -106,6 +113,25 @@ fn is_empty(node: NodeRef<Node>) -> bool {
     })
 }
 
+/// Whether it is an item of a list with something in it.
+fn is_item(node: NodeRef<Node>) -> bool {
+    ElementRef::wrap(node).is_some_and(|element| name(element) == "li") && !is_empty(node)
+}
+
+/// What a list has before its first item, and its items with what is between them. Line breaks around the former are left
+/// out.
+fn parts_of_list<'a>(list: ElementRef<'a>) -> (Vec<NodeRef<'a, Node>>, Vec<NodeRef<'a, Node>>) {
+    let is_break = |node: NodeRef<Node>| node.value().as_element().is_some_and(|element| element.name() == "br");
+    let is_shown = |node: &NodeRef<Node>| !is_empty(*node) && !is_break(*node);
+    let mut before: Vec<_> = list.children().collect();
+    let first = before.iter().position(|node| is_item(*node)).unwrap_or(before.len());
+    let items = before.split_off(first);
+    before.truncate(before.iter().rposition(is_shown).map_or(0, |last| last + 1));
+    before.drain(..before.iter().position(is_shown).unwrap_or(0));
+
+    (before, items)
+}
+
 fn is_paragraph(element: ElementRef<'_>) -> bool {
     name(element) == "p"
 }
@@ -115,6 +141,26 @@ fn heading_level(element: ElementRef<'_>) -> Option<usize> {
     let index = HEADINGS.iter().position(|tag| *tag == name(element))?;
 
     Some(index + 1)
+}
+
+/// The number that a list starts at, and how its numbers look.
+fn numbers(list: ElementRef) -> (Option<u64>, Numbering) {
+    /// Browsers write larger ones, and 0, with ordinary digits. Typst writes one letter for each million.
+    const MOST_ROMAN: u64 = 3999;
+
+    let start = list.attr("start").and_then(whole_number);
+    let numbers = elements(list).filter_map(|item| whole_number(item.attr("value")?));
+    let (first, last) = numbers
+        .chain(start)
+        .fold((1, 1), |(first, last), number| (first.min(number), last.max(number)));
+    let last = last + elements(list).count() as u64 - 1;
+    let pattern = match list.attr("type") {
+        Some(kind @ ("A" | "a")) if first > 0 => format!("{kind}."),
+        Some(kind @ ("I" | "i")) if first > 0 && last <= MOST_ROMAN => format!("{kind}."),
+        _ => "1.".into(),
+    };
+
+    (start, Numbering::Pattern(pattern.parse().expect("it is a pattern")))
 }
 
 /// The address with only the characters that one can have in a PDF. The others are written as browsers send them.
@@ -129,6 +175,34 @@ fn encoded(address: &str) -> String {
     }
 
     encoded
+}
+
+/// Reads a number as HTML does: what is after the digits does not count, and neither does a number of more than 32 bits.
+fn whole_number(text: &str) -> Option<u64> {
+    let text = text.trim_start_matches(is_space);
+    let text = text.strip_prefix('+').unwrap_or(text);
+    let digits = text.split(|character: char| !character.is_ascii_digit()).next()?;
+
+    digits.parse::<i32>().ok()?.try_into().ok()
+}
+
+/// The cells of each row, also when the rows are in a head or a body.
+fn table_rows(table: ElementRef) -> Vec<Vec<ElementRef>> {
+    let rows = elements(table).flat_map(|child| match name(child) {
+        "tr" => vec![elements(child).collect()],
+        "thead" | "tbody" | "tfoot" => table_rows(child),
+        _ => Vec::new(),
+    });
+
+    rows.collect()
+}
+
+fn column_span(cell: ElementRef) -> NonZeroUsize {
+    /// The limit in HTML.
+    const MOST: NonZeroUsize = NonZeroUsize::new(1000).unwrap();
+
+    let span = cell.attr("colspan").and_then(|span| span.parse().ok());
+    span.unwrap_or(NonZeroUsize::MIN).min(MOST)
 }
 
 /// The words in the element, with a space where elements meet. Users can write more elements in each other than there is
@@ -215,7 +289,23 @@ impl Place<'_> {
     }
 
     fn children(self, parent: ElementRef) -> Content {
-        Content::sequence(parent.children().map(|node| self.node(node)).collect::<Vec<_>>())
+        self.nodes(&parent.children().collect::<Vec<_>>())
+    }
+
+    /// Items beside each other are a list, also when the app has not written one around them.
+    fn nodes(self, nodes: &[NodeRef<Node>]) -> Content {
+        let can_be_in_list = |node: NodeRef<Node>| is_item(node) || is_empty(node);
+        let parts = nodes.chunk_by(|before, after| can_be_in_list(*before) && can_be_in_list(*after));
+        let parts = parts.map(|part| {
+            if self.flow == Flow::Block && part.iter().any(|node| is_item(*node)) {
+                // Only a real list has room below it
+                self.bullets(part).set(BlockElem::below, parts_spacing(LEADING))
+            } else {
+                Content::sequence(part.iter().map(|node| self.node(*node)).collect::<Vec<_>>())
+            }
+        });
+
+        Content::sequence(parts.collect::<Vec<_>>())
     }
 
     fn node(self, node: NodeRef<Node>) -> Content {
@@ -244,9 +334,35 @@ impl Place<'_> {
     fn formatted(self, element: ElementRef) -> Content {
         /// How far the explanations in a list of terms are indented.
         const INDENT: f64 = 30.0;
+        /// How far a text in a list that is no item is indented, which is as far as the text after a bullet.
+        const TEXT_INDENT: f64 = 11.0;
 
         let tag = name(element);
         match tag {
+            "ul" | "ol" if self.flow == Flow::Inline => return self.list_in_line(element),
+            "ul" | "ol" => {
+                let (before, items) = parts_of_list(element);
+                let before = (!before.is_empty()).then(|| {
+                    let text = self.narrower(TEXT_INDENT).nodes(&before);
+
+                    indented(text, TEXT_INDENT)
+                });
+                let items = (!items.is_empty()).then(|| match tag {
+                    "ul" => self.bullets(&items),
+                    _ => self.numbered(element, &items),
+                });
+
+                return match (before, items) {
+                    // The items are as close to the text as to each other
+                    (Some(before), Some(items)) => {
+                        Content::sequence([before, block(items).with_above(parts_spacing(LEADING)).pack()])
+                    }
+                    (Some(part), None) | (None, Some(part)) => part,
+                    // Browsers show an empty list as a gap, and apps use it for that
+                    (None, None) => line(Content::empty()),
+                };
+            }
+            "table" if self.flow == Flow::Block => return self.table_in_text(element),
             // The service has no access to images, so it shows what they are of
             "img" => return self.text(element.attr("alt").unwrap_or_default()).emph(),
             "br" => return LinebreakElem::shared().clone(),
@@ -319,6 +435,116 @@ impl Place<'_> {
             "th" => body.strong(),
             _ => body,
         }
+    }
+
+    fn bullets(self, items: &[NodeRef<Node>]) -> Content {
+        let items = self.items(items).into_iter();
+
+        ListElem::new(items.map(|(_, body)| Packed::new(ListItem::new(body))).collect()).pack()
+    }
+
+    fn numbered(self, list: ElementRef, items: &[NodeRef<Node>]) -> Content {
+        let (start, numbering) = numbers(list);
+        let items = self
+            .items(items)
+            .into_iter()
+            .map(|(number, body)| Packed::new(EnumItem::new(body).with_number(number.map_or(Smart::Auto, Custom))));
+
+        EnumElem::new(items.collect())
+            .with_start(start.map_or(Smart::Auto, Custom))
+            .with_numbering(numbering)
+            .with_reversed(list.attr("reversed").is_some())
+            .pack()
+    }
+
+    /// The items of a list, with the numbers that some of them have. What the app has written between the items belongs to
+    /// the one above, which is where browsers show it.
+    fn items(self, nodes: &[NodeRef<Node>]) -> Vec<(Option<u64>, Content)> {
+        let mut items: Vec<(Option<u64>, Content)> = Vec::new();
+        let mut is_between = false;
+        let place = self.narrower(LIST_INDENT);
+        for node in nodes.iter().copied().filter(|node| !is_empty(*node)) {
+            let item = ElementRef::wrap(node).filter(|element| name(*element) == "li");
+            let body = match item {
+                Some(item) => place.children(item),
+                None => place.node(node),
+            };
+            match items.last_mut() {
+                Some((_, above)) if item.is_none() => {
+                    let line_break = (!is_between).then(|| LinebreakElem::shared().clone());
+
+                    *above = join([Some(above.clone()), line_break, Some(body)]);
+                }
+                _ => {
+                    let number = item.and_then(|item| whole_number(item.attr("value")?));
+
+                    items.push((number, body));
+                }
+            }
+            is_between = item.is_none();
+        }
+
+        items
+    }
+
+    /// A list where there is no room for one, such as in a title that starts with a number, which is a list in Markdown.
+    fn list_in_line(self, list: ElementRef) -> Content {
+        let (start, numbering) = numbers(list);
+        let is_numbered = name(list) == "ol";
+        let (before, items) = parts_of_list(list);
+        let mut number = start.unwrap_or(1);
+        let mut is_between = false;
+        let mut lines = Vec::new();
+        if !before.is_empty() {
+            lines.push(self.nodes(&before));
+        }
+        for node in items.into_iter().filter(|node| !is_empty(*node)) {
+            let starts_line = is_item(node) || !is_between;
+            if starts_line && !lines.is_empty() {
+                lines.push(LinebreakElem::shared().clone());
+            }
+            if is_item(node) {
+                let marker = match &numbering {
+                    Numbering::Pattern(pattern) if is_numbered => pattern.apply(None, &[number]).unwrap_or_default(),
+                    _ => "•".into(),
+                };
+                lines.extend([self.text(&marker), SpaceElem::shared().clone()]);
+                number += 1;
+            }
+            lines.push(self.node(node));
+            is_between = !is_item(node);
+        }
+
+        Content::sequence(lines)
+    }
+
+    fn table_in_text(self, table: ElementRef) -> Content {
+        const INSET: f64 = 2.0;
+
+        let rows = table_rows(table);
+        let widths = rows
+            .iter()
+            .map(|row| row.iter().map(|cell| column_span(*cell).get()).sum::<usize>());
+        let columns = widths.max().unwrap_or_default().max(1);
+        // Each column has at least its part of the line when it needs it
+        let at = self.at.with_width(self.at.line_width / columns as f64 - 2.0 * INSET);
+        let place = Self { at, ..self };
+        let mut cells = Vec::new();
+        for (y, row) in rows.into_iter().enumerate() {
+            for cell in row {
+                let body = place.element(cell);
+                // Typst would otherwise fill a row that has fewer cells with those of the next one
+                let cell = TableCell::new(body).with_y(Custom(y)).with_colspan(column_span(cell));
+
+                cells.push(TableChild::Item(TableItem::Cell(Packed::new(cell))));
+            }
+        }
+
+        TableElem::new(cells)
+            .with_columns(auto_columns(columns))
+            .with_stroke(Celled::Value(Sides::splat(Some(None))))
+            .with_inset(Celled::Value(inset(INSET, 2.5)))
+            .pack()
     }
 
     /// Any whitespace is a space, as in HTML.
@@ -427,6 +653,16 @@ mod tests {
     #[test]
     fn html_that_is_not_closed_still_has_its_content() {
         assert_eq!(parsed("<div><b>a"), "<div><b>a</b></div>");
+    }
+
+    #[test]
+    fn numbers_are_read_as_in_html() {
+        let numbers = [" 7", "+7", "7. ", "7,5", "2147483647", "2147483648", "x7", ""];
+
+        assert_eq!(
+            numbers.map(whole_number),
+            [Some(7), Some(7), Some(7), Some(7), Some(2147483647), None, None, None]
+        );
     }
 
     #[test]

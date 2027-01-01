@@ -27,6 +27,9 @@ pub const HEADING_LEADING: f64 = 0.57;
 /// The extra space between letters, which headings do not have. In parts of the size of the text.
 pub const TRACKING: f64 = 0.006;
 
+/// What a list takes of the line, with its marks or with numbers of up to two digits.
+pub const LIST_INDENT: f64 = 20.0;
+
 pub const GAP_TIGHT: f64 = 6.0;
 pub const GAP_BETWEEN: f64 = 17.0;
 

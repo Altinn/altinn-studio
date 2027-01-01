@@ -278,6 +278,25 @@ fn a_heading_in_a_heading_is_a_part_of_it() {
 }
 
 #[test]
+fn what_is_too_deep_in_a_text_keeps_its_words() {
+    let inner = "En<span> </span>to <ul><li>tre</li><li>fire</li></ul>\
+        <style>p {}</style><template><p>nei</p></template><title>nei</title><p>fem<i>seks</i>sju</p>";
+    let words = |levels: usize| {
+        let items = printed(json!([text(&format!("{}{inner}", "<div>".repeat(levels)))]));
+
+        items[1..]
+            .iter()
+            .map(|item| item.content.clone())
+            .collect::<Vec<_>>()
+            .join("|")
+    };
+
+    // The elements in the last one that is formatted are separate from each other too
+    assert_eq!(words(8), "En to tre fire fem seks sju");
+    assert_eq!(words(9), "En to tre fire fem seks sju");
+}
+
+#[test]
 fn a_text_with_a_line_through_it_and_one_below_it_has_only_the_first() {
     for source in [
         "~~[Lenke](https://altinn.no)~~",
@@ -454,6 +473,155 @@ fn a_divided_word_is_in_the_paragraph_that_it_is_a_part_of() {
 }
 
 #[test]
+fn a_list_has_the_numbers_that_the_app_gives_it() {
+    let numbers = |list: &str| {
+        let items = printed(json!([text(list)]));
+        let numbers = items.iter().filter(|item| item.content.ends_with('.'));
+
+        numbers.map(|item| item.content.clone()).collect::<Vec<_>>()
+    };
+
+    assert_eq!(
+        numbers(r#"<ol type="A" start="2"><li>x</li><li>x</li></ol>"#),
+        ["B.", "C."]
+    );
+    assert_eq!(
+        numbers(r#"<ol type="i"><li>x</li><li value="4">x</li></ol>"#),
+        ["i.", "iv."]
+    );
+    assert_eq!(numbers("<ol reversed><li>x</li><li>x</li></ol>"), ["2.", "1."]);
+    // HTML has no such number, so it does not count
+    assert_eq!(numbers(r#"<ol><li value="2147483648">x</li></ol>"#), ["1."]);
+}
+
+#[test]
+fn numbers_that_have_no_letters_are_digits() {
+    let first = |kind: &str, start: &str| {
+        let list = format!(r#"<ol type="{kind}" start="{start}"><li>x</li></ol>"#);
+        let title = json!({ "type": "heading", "level": 2, "content": list });
+        let [in_text, in_title] = [text(&list), title].map(|block| {
+            let items = printed(json!([block]));
+
+            find(&items[1..], "").content.trim_end_matches(" x").to_owned()
+        });
+
+        assert_eq!(in_text, in_title);
+        in_text
+    };
+
+    assert_eq!(first("I", "3999"), "MMMCMXCIX.");
+    assert_eq!(first("I", "4000"), "4000.");
+    assert_eq!(first("i", "2147483647"), "2147483647.");
+    assert_eq!([first("I", "0"), first("a", "0")], ["0.", "0."]);
+    assert_eq!(first("a", "4000"), "ewv.");
+    assert_eq!(first("I", "99999999999"), "I.");
+}
+
+#[test]
+fn a_title_has_what_is_between_the_items_of_a_list() {
+    let title = "<ol><li>Over</li>Mellom <b>fet</b><li></li><li>Under</li>Etter</ol>";
+    let items = printed(json!([json!({ "type": "heading", "level": 2, "content": title })]));
+    let lines = items[1..].chunk_by(|before, after| before.bottom == after.bottom);
+    let line = |line: &[Printed]| {
+        line.iter()
+            .map(|item| item.content.replace(' ', ""))
+            .collect::<String>()
+    };
+
+    assert_eq!(
+        lines.map(line).collect::<Vec<_>>(),
+        ["1.Over", "Mellomfet", "2.Under", "Etter"]
+    );
+}
+
+#[test]
+fn an_empty_list_is_a_gap() {
+    let distance = |content: &str| space_between(&printed(json!([text(content)])), "Over", "Under");
+
+    assert!(distance("Over<br><ul></ul>Under") > distance("Over<br>Under"));
+}
+
+#[test]
+fn what_is_between_the_items_of_a_list_is_below_the_item_above_it() {
+    let items = printed(json!([text(
+        "<ul><li>Over</li>Mellom <b>fet</b><ul><li>Indre</li></ul><br><li>Under</li></ul>"
+    )]));
+    let [over, between, bold, inner, under] =
+        ["Over", "Mellom", "fet", "Indre", "Under"].map(|content| find(&items, content));
+
+    assert_eq!(over.left, between.left);
+    assert_eq!(between.bottom, bold.bottom);
+    assert!(over.bottom < between.top && between.bottom < inner.top && inner.bottom < under.top);
+    assert!(inner.left > over.left);
+    // The line break leaves an empty line
+    assert!(
+        under.top - inner.bottom > 1.5 * (inner.top - between.bottom),
+        "{items:?}"
+    );
+}
+
+#[test]
+fn items_without_a_list_around_them_have_no_room_below() {
+    let distance = |content: &str| space_between(&printed(json!([text(content)])), "Over", "Under");
+    let to_next_line = distance("Over<br>Under");
+
+    assert!((distance("<li>Over</li>Under") - to_next_line).abs() < 0.01);
+    assert!(distance("<ul><li>Over</li></ul>Under") > to_next_line + 1.0);
+}
+
+#[test]
+fn a_list_without_items_is_only_an_indented_text() {
+    for tag in ["ul", "ol"] {
+        let items = printed(json!([text(&format!(
+            "Over<{tag}><br>Inne <b>fet</b><br>i<br></{tag}>Under"
+        ))]));
+        let contents: Vec<_> = items[1..].iter().map(|item| item.content.trim()).collect();
+
+        assert_eq!(contents, ["Over", "Inne", "fet", "i", "Under"], "{tag}");
+        assert_eq!(find(&items, "Inne").left, find(&items, "i").left, "{tag}");
+        assert!(find(&items, "Inne").left > find(&items, "Over").left, "{tag}");
+        let lines = printed(json!([text("Over<br>Inne")]));
+        let distance = space_between(&items, "Over", "Inne") - space_between(&lines, "Over", "Inne");
+        assert!(distance.abs() < 0.01, "{tag}: {distance}");
+    }
+}
+
+#[test]
+fn what_is_before_the_first_item_of_a_list_is_above_the_items() {
+    let contents = |html: &str| {
+        let items = printed(json!([text(html)]));
+
+        items[1..]
+            .iter()
+            .map(|item| item.content.trim().to_owned())
+            .collect::<Vec<_>>()
+    };
+
+    let items = printed(json!([text("Over<ul>Inne<br><br><li>En</li></ul>")]));
+    assert_eq!(
+        space_between(&items, "Inne", "En"),
+        space_between(&items, "Over", "Inne")
+    );
+    assert_eq!(contents("<ul><br><br><li>En</li></ul>"), ["•", "En"]);
+    assert_eq!(contents("<ul>Inne<li>En</li></ul>"), ["Inne", "•", "En"]);
+    assert_eq!(contents("<ol><li></li>Inne<br><li>En</li></ol>"), ["Inne", "1.", "En"]);
+}
+
+#[test]
+fn a_title_has_all_the_text_of_a_list() {
+    for (list, expected) in [
+        ("<ul>Bare <b>tekst</b></ul>", vec!["Bare", "tekst"]),
+        ("<ol><br>Inne<li>En</li></ol>", vec!["Inne", "1. En"]),
+    ] {
+        let title = json!({ "type": "heading", "level": 2, "content": list });
+        let items = printed(json!([title]));
+        let contents: Vec<_> = items[1..].iter().map(|item| item.content.trim()).collect();
+
+        assert_eq!(contents, expected);
+    }
+}
+
+#[test]
 fn parts_and_terms_are_on_lines_of_their_own() {
     for (html, is_indented) in [
         ("<div>Over</div><div></div><div>Under</div>", false),
@@ -471,6 +639,20 @@ fn parts_and_terms_are_on_lines_of_their_own() {
             "{html}"
         );
     }
+}
+
+#[test]
+fn an_empty_paragraph_takes_no_room() {
+    let distance = |upper: &str| {
+        let items = printed(json!([text(upper), text("Under")]));
+
+        space_between(&items, "Over", "Under")
+    };
+
+    assert_eq!(
+        distance("<p>Til<ul><li>Over</li></ul></p>"),
+        distance("<p>Til</p><ul><li>Over</li></ul>")
+    );
 }
 
 #[test]
@@ -610,6 +792,36 @@ fn columns_are_in_the_same_places_in_every_line() {
     assert!(find(&items, "lø").top > find(&items, "ma").bottom);
     assert_eq!(find(&items, "lø").left, find(&items, "ma").left);
     assert_eq!(find(&items, "sø").left, find(&items, "ti").left);
+}
+
+#[test]
+fn a_row_of_a_table_in_a_text_starts_in_the_first_column_also_after_a_shorter_one() {
+    let items = printed(json!([text(
+        "<table><tr><td>Oslo</td></tr><tr><td>Bergen</td><td>Bodø</td></tr></table>"
+    )]));
+
+    assert!(find(&items, "Bergen").top > find(&items, "Oslo").bottom);
+    assert_eq!(find(&items, "Bergen").left, find(&items, "Oslo").left);
+    assert_eq!(find(&items, "Bodø").top, find(&items, "Bergen").top);
+}
+
+#[test]
+fn a_cell_of_a_table_in_a_text_spans_the_columns_that_it_says() {
+    let second_column = |span: &str| {
+        let items = printed(json!([text(&format!(
+            "<table><tr><td colspan='{span}'>Opplysninger om søkeren</td></tr>\
+             <tr><td>Navn</td><td>Kari</td></tr></table>"
+        ))]));
+
+        find(&items, "K").left - find(&items, "Opplysninger").right
+    };
+
+    for several_columns in ["2", "18446744073709551615"] {
+        assert!(second_column(several_columns) < 0.0, "{several_columns}");
+    }
+    for one_column in ["1", "0", "to"] {
+        assert!(second_column(one_column) > 0.0, "{one_column}");
+    }
 }
 
 #[test]
