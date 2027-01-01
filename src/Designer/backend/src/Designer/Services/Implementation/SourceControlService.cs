@@ -448,43 +448,6 @@ public class SourceControlService(
         );
     }
 
-    /// <inheritdoc/>
-    public void Commit(CommitInfo commitInfo, AltinnRepoEditingContext editingContext)
-    {
-        using var activity = StartActivity(editingContext);
-        ExecuteWithTelemetry(
-            activity,
-            (editingContext, commitInfo),
-            static (self, ctx) =>
-                self.CommitAllChanges(
-                    ctx.editingContext.Org,
-                    ctx.editingContext.Repo,
-                    ctx.editingContext.Developer,
-                    ctx.commitInfo.Message
-                )
-        );
-    }
-
-    private void CommitAllChanges(string org, string repository, string developer, string message)
-    {
-        string localServiceRepoFolder = _repositorySettings.GetServicePath(org, repository, developer);
-        using LibGit2Sharp.Repository repo = new(localServiceRepoFolder);
-        string remoteUrl = FindRemoteRepoLocation(org, repository);
-        Remote remote = repo.Network.Remotes["origin"];
-
-        if (!remote.PushUrl.Equals(remoteUrl))
-        {
-            // This is relevant when we switch between running designer in local or in docker. The remote URL changes.
-            // Requires administrator access to update files.
-            repo.Network.Remotes.Update("origin", r => r.Url = remoteUrl);
-        }
-
-        Commands.Stage(repo, "*");
-
-        LibGit2Sharp.Signature signature = GetDeveloperSignature(developer);
-        CommitWithAttribution(repo, message, signature);
-    }
-
     /// <summary>
     /// Commits what is staged. If the working copy has changes from the assistant, the message names the assistant
     /// as co-author.
@@ -646,72 +609,6 @@ public class SourceControlService(
                 }
 
                 return fileDiffs;
-            }
-        );
-    }
-
-    /// <inheritdoc/>
-    public Designer.Models.Commit? GetLatestCommitForCurrentUser(AltinnRepoEditingContext editingContext)
-    {
-        using var activity = StartActivity(editingContext);
-        return ExecuteWithTelemetry(
-            activity,
-            editingContext,
-            static (self, editingContext) =>
-            {
-                List<Designer.Models.Commit> commits = self.Log(editingContext);
-                Designer.Models.Commit? latestCommit = commits.FirstOrDefault(commit =>
-                    commit.Author.Name == editingContext.Developer
-                );
-                return latestCommit;
-            }
-        );
-    }
-
-    /// <inheritdoc/>
-    public List<Designer.Models.Commit> Log(AltinnRepoEditingContext editingContext)
-    {
-        using var activity = StartActivity(editingContext);
-        return ExecuteWithTelemetry(
-            activity,
-            editingContext,
-            static (self, editingContext) =>
-            {
-                List<Designer.Models.Commit> commits = [];
-                string localServiceRepoFolder = self._repositorySettings.GetServicePath(
-                    editingContext.Org,
-                    editingContext.Repo,
-                    editingContext.Developer
-                );
-                using var repo = new LibGit2Sharp.Repository(localServiceRepoFolder);
-                foreach (LibGit2Sharp.Commit c in repo.Commits.Take(50))
-                {
-                    Designer.Models.Commit commit = new()
-                    {
-                        Message = c.Message,
-                        MessageShort = c.MessageShort,
-                        Encoding = c.Encoding,
-                        Sha = c.Sha,
-
-                        Author = new Designer.Models.Signature
-                        {
-                            Name = c.Author.Name,
-                            Email = c.Author.Email,
-                            When = c.Author.When,
-                        },
-
-                        Committer = new Designer.Models.Signature
-                        {
-                            Name = c.Committer.Name,
-                            Email = c.Committer.Email,
-                            When = c.Committer.When,
-                        },
-                    };
-
-                    commits.Add(commit);
-                }
-
-                return commits;
             }
         );
     }
@@ -1055,9 +952,9 @@ public class SourceControlService(
             (activity, authenticatedContext, branchName),
             static (self, ctx) =>
             {
-                self.FetchRemoteChanges(ctx.authenticatedContext);
-
                 using LibGit2Sharp.Repository repo = self.CreateLocalRepo(ctx.authenticatedContext);
+                // Without pruning, a branch someone else deleted is still found, and the remote refuses to delete it.
+                self.FetchRemoteChanges(repo, ctx.authenticatedContext, prune: true);
                 if (RemoteBranchExists(ctx.branchName, repo) is false)
                 {
                     ctx.activity?.SetTag(ServiceTelemetry.Attributes.Git.BranchDeleted, false);
@@ -1065,13 +962,11 @@ public class SourceControlService(
                 }
 
                 Remote remote = repo.Network.Remotes["origin"];
-                PushOptions options = new()
-                {
-                    CredentialsProvider = self.GetCredentialsHandler(ctx.authenticatedContext),
-                    CustomHeaders = self.GetAuthCustomHeaders(ctx.authenticatedContext),
-                };
-                string pushRefSpec = $":refs/heads/{ctx.branchName}";
-                repo.Network.Push(remote, pushRefSpec, options);
+                self.PushAndRequireAcceptance(
+                    ctx.authenticatedContext,
+                    ctx.branchName,
+                    options => repo.Network.Push(remote, $":refs/heads/{ctx.branchName}", options)
+                );
                 ctx.activity?.SetTag(ServiceTelemetry.Attributes.Git.BranchDeleted, true);
             }
         );
@@ -1124,13 +1019,7 @@ public class SourceControlService(
                 Branch? branch = repo.Branches.FirstOrDefault(b => b.FriendlyName == ctx.branchName);
                 if (branch == null)
                 {
-                    Branch? remoteBranch = repo.Branches.FirstOrDefault(b =>
-                        b.IsRemote
-                        && (
-                            b.FriendlyName == $"origin/{ctx.branchName}"
-                            || b.FriendlyName.EndsWith($"/{ctx.branchName}")
-                        )
-                    );
+                    Branch? remoteBranch = repo.Branches[$"refs/remotes/origin/{ctx.branchName}"];
 
                     if (remoteBranch != null)
                     {
@@ -1391,23 +1280,25 @@ public class SourceControlService(
                 SetRepositoryStatusTag(ctx.activity, repoStatus.RepositoryStatus);
                 AltinnRepoEditingContext editingContext = ctx.authenticatedContext.RepoEditingContext;
 
-                bool hasUncommittedChanges = repoStatus.ContentStatus.Any(c =>
-                    c.FileStatus != Enums.FileStatus.Unaltered
-                );
+                // The status lists ignored files too. They are no changes, and discarding keeps them.
+                List<RepositoryContent> uncommittedFiles = repoStatus
+                    .ContentStatus.Where(content =>
+                        content.FileStatus is not (Enums.FileStatus.Unaltered or Enums.FileStatus.Ignored)
+                    )
+                    .ToList();
 
-                if (hasUncommittedChanges)
+                if (uncommittedFiles.Count > 0)
                 {
                     var error = new UncommittedChangesError
                     {
                         Error = "Cannot switch branches with uncommitted changes",
                         Message =
                             "You have uncommitted changes. Please commit and push your changes, or discard them before switching branches.",
-                        UncommittedFiles = repoStatus
-                            .ContentStatus.Where(c => c.FileStatus != Enums.FileStatus.Unaltered)
-                            .Select(c => new UncommittedFile
+                        UncommittedFiles = uncommittedFiles
+                            .Select(content => new UncommittedFile
                             {
-                                FilePath = c.FilePath,
-                                Status = c.FileStatus.ToString(),
+                                FilePath = content.FilePath,
+                                Status = content.FileStatus.ToString(),
                             })
                             .ToList(),
                         CurrentBranch = repoStatus.CurrentBranch,
@@ -1469,46 +1360,6 @@ public class SourceControlService(
     }
 
     /// <inheritdoc/>
-    public void StageChange(AltinnRepoEditingContext editingContext, string fileName)
-    {
-        using var activity = StartActivity(editingContext);
-        activity?.SetTag(ServiceTelemetry.Attributes.Git.FilePath, fileName);
-        ExecuteWithTelemetry(
-            activity,
-            (activity, editingContext, fileName),
-            static (self, ctx) =>
-            {
-                string localServiceRepoFolder = self._repositorySettings.GetServicePath(
-                    ctx.editingContext.Org,
-                    ctx.editingContext.Repo,
-                    ctx.editingContext.Developer
-                );
-                using LibGit2Sharp.Repository repo = new(localServiceRepoFolder);
-                var matchingFile = repo.RetrieveStatus().SingleOrDefault(file => file.FilePath == ctx.fileName);
-                if (matchingFile is null)
-                {
-                    ctx.activity?.SetTag(ServiceTelemetry.Attributes.Git.FileStaged, false);
-                    return;
-                }
-
-                FileStatus fileStatus = matchingFile.State;
-                if (
-                    fileStatus == FileStatus.ModifiedInWorkdir
-                    || fileStatus == FileStatus.NewInWorkdir
-                    || fileStatus == FileStatus.Conflicted
-                )
-                {
-                    Commands.Stage(repo, ctx.fileName);
-                    ctx.activity?.SetTag(ServiceTelemetry.Attributes.Git.FileStaged, true);
-                    return;
-                }
-
-                ctx.activity?.SetTag(ServiceTelemetry.Attributes.Git.FileStaged, false);
-            }
-        );
-    }
-
-    /// <inheritdoc/>
     public async Task<RepositoryClient.Model.Branch> CreateBranch(
         AltinnRepoEditingContext editingContext,
         string branchName
@@ -1521,39 +1372,6 @@ public class SourceControlService(
             (editingContext, branchName),
             static (self, ctx) =>
                 self._giteaClient.CreateBranch(ctx.editingContext.Org, ctx.editingContext.Repo, ctx.branchName)
-        );
-    }
-
-    /// <inheritdoc/>
-    public async Task<bool> CreatePullRequest(
-        AltinnRepoEditingContext editingContext,
-        string target,
-        string source,
-        string title
-    )
-    {
-        using var activity = StartActivity(editingContext);
-        activity?.SetTag(ServiceTelemetry.Attributes.Git.TargetBranch, target);
-        activity?.SetTag(ServiceTelemetry.Attributes.Git.SourceBranch, source);
-
-        return await ExecuteWithTelemetryAsync(
-            activity,
-            (editingContext, target, source, title),
-            static async (self, ctx) =>
-            {
-                CreatePullRequestOption option = new()
-                {
-                    Base = ctx.target,
-                    Head = ctx.source,
-                    Title = ctx.title,
-                };
-
-                return await self._giteaClient.CreatePullRequest(
-                    ctx.editingContext.Org,
-                    ctx.editingContext.Repo,
-                    option
-                );
-            }
         );
     }
 
@@ -1734,12 +1552,34 @@ public class SourceControlService(
                 $"Branch '{branchName}' not found in local repository. Cannot push non-existing branch."
             );
         branch = EnsureLocalBranchTracksOrigin(repo, branch);
+        PushAndRequireAcceptance(authenticatedContext, branchName, options => repo.Network.Push(branch, options));
+    }
+
+    /// <summary>
+    /// Runs a push and throws when the remote refuses it. LibGit2Sharp only throws when the push does not complete,
+    /// and otherwise gives a refusal, such as of a protected branch, to a handler.
+    /// </summary>
+    /// <exception cref="PushRefusedException">The remote refused to change the branch.</exception>
+    private void PushAndRequireAcceptance(
+        AltinnAuthenticatedRepoEditingContext authenticatedContext,
+        string branchName,
+        Action<PushOptions> push
+    )
+    {
+        List<string> refusals = [];
         PushOptions options = new()
         {
             CredentialsProvider = GetCredentialsHandler(authenticatedContext),
             CustomHeaders = GetAuthCustomHeaders(authenticatedContext),
+            OnPushStatusError = error => refusals.Add(error.Message ?? string.Empty),
         };
-        repo.Network.Push(branch, options);
+        push(options);
+        if (refusals.Count > 0)
+        {
+            throw new PushRefusedException(
+                $"The remote refused to change branch '{branchName}': {string.Join("; ", refusals)}"
+            );
+        }
     }
 
     private static bool HasCommitsNotOnOrigin(LibGit2Sharp.Repository repo, string branchName)

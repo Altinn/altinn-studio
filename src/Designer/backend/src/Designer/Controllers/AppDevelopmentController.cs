@@ -34,7 +34,6 @@ public class AppDevelopmentController : Controller
 {
     private readonly IAppDevelopmentService _appDevelopmentService;
     private readonly IRepository _repository;
-    private readonly ISourceControl _sourceControl;
     private readonly ILayoutService _layoutService;
     private readonly IMediator _mediator;
     private readonly IAppVersionService _appVersionService;
@@ -44,14 +43,12 @@ public class AppDevelopmentController : Controller
     /// </summary>
     /// <param name="appDevelopmentService">The app development service</param>
     /// <param name="repositoryService">The application repository service</param>
-    /// <param name="sourceControl">The source control service.</param>
     /// <param name="layoutService">An <see cref="ILayoutService"/></param>
     /// <param name="mediator"></param>
     /// <param name="appVersionService">The app version service</param>
     public AppDevelopmentController(
         IAppDevelopmentService appDevelopmentService,
         IRepository repositoryService,
-        ISourceControl sourceControl,
         ILayoutService layoutService,
         IMediator mediator,
         IAppVersionService appVersionService
@@ -59,7 +56,6 @@ public class AppDevelopmentController : Controller
     {
         _appDevelopmentService = appDevelopmentService;
         _repository = repositoryService;
-        _sourceControl = sourceControl;
         _layoutService = layoutService;
         _mediator = mediator;
         _appVersionService = appVersionService;

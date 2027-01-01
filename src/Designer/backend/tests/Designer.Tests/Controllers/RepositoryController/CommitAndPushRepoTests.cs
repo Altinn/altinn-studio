@@ -6,6 +6,8 @@ using System.Text;
 using System.Threading.Tasks;
 using Altinn.Studio.Designer.Clients.Interfaces;
 using Altinn.Studio.Designer.Configuration;
+using Altinn.Studio.Designer.Exceptions.SourceControl;
+using Altinn.Studio.Designer.Filters.Git;
 using Altinn.Studio.Designer.Hubs.Sync;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Services.Interfaces;
@@ -44,6 +46,29 @@ public class CommitAndPushRepoTests
 
         services.AddSingleton(_sourceControlMock.Object);
         services.AddSingleton(_syncHubContextMock.Object);
+    }
+
+    [Fact]
+    public async Task CommitAndPushRepo_WhenGiteaRefusesThePush_RespondsConflictWithItsErrorCode()
+    {
+        _sourceControlMock
+            .Setup(x =>
+                x.PushChangesForRepository(It.IsAny<AltinnAuthenticatedRepoEditingContext>(), It.IsAny<CommitInfo>())
+            )
+            .Throws(new PushRefusedException("protected branch"));
+        using StringContent requestContent = new(
+            """{ "message": "test commit" }""",
+            Encoding.UTF8,
+            MediaTypeNames.Application.Json
+        );
+
+        using HttpResponseMessage response = await HttpClient.PostAsync(
+            $"{VersionPrefix}/repo/ttd/apps-test/commit-and-push",
+            requestContent
+        );
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Contains(GitErrorCodes.PushRefused, await response.Content.ReadAsStringAsync());
     }
 
     [Fact]

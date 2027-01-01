@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using Altinn.Studio.Designer.Clients.Interfaces;
 using Altinn.Studio.Designer.Configuration;
 using Altinn.Studio.Designer.Constants;
+using Altinn.Studio.Designer.Exceptions;
 using Altinn.Studio.Designer.Exceptions.SourceControl;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Services.Implementation;
@@ -182,24 +183,6 @@ public class SourceControlServiceTest : IDisposable
     }
 
     [Fact]
-    public void Commit_AfterAssistantChanges_NamesTheAssistantAsCoAuthorOnce()
-    {
-        string repoName = TestDataHelper.GenerateTestRepoName();
-        CreateTrackedRepositoryForPull(repoName, out string localRepoPath, out _);
-        AltinnRepoEditingContext context = AltinnRepoEditingContext.FromOrgRepoDeveloper(_org, repoName, _developer);
-        WriteFile(localRepoPath, "App/config/texts/resource.en.json", "{}");
-        AssistantAttribution.Mark(Path.Join(localRepoPath, ".git"));
-
-        _sourceControlService.Commit(new CommitInfo { Message = "Tekster" }, context);
-        WriteFile(localRepoPath, "App/config/texts/resource.nn.json", "{}");
-        _sourceControlService.Commit(new CommitInfo { Message = "Neste endring" }, context);
-
-        using Repository repo = new(localRepoPath);
-        Assert.Equal("Neste endring", repo.Head.Tip.Message.TrimEnd());
-        Assert.Equal($"Tekster\n\n{AssistantAttribution.Trailer}", repo.Head.Tip.Parents.Single().Message.TrimEnd());
-    }
-
-    [Fact]
     public void PushChangesForRepository_AfterAssistantChanges_NamesTheAssistantAsCoAuthorOnce()
     {
         AltinnAuthenticatedRepoEditingContext authenticatedContext = CreateTrackedRepositoryForPull(
@@ -340,38 +323,6 @@ public class SourceControlServiceTest : IDisposable
         // Assert
         mock.VerifyAll();
         Assert.False(Directory.Exists(expectedPath));
-    }
-
-    [Fact]
-    public async Task CreatePullRequest_InputMappedCorectlyToCreatePullRequestOption()
-    {
-        // Arrange
-        string target = "master";
-        string source = "branch";
-        string user = "testUser";
-
-        Mock<IGiteaClient> mock = new();
-        mock.Setup(m =>
-                m.CreatePullRequest(
-                    "ttd",
-                    "apps-test",
-                    It.Is<CreatePullRequestOption>(o => o.Base == target && o.Head == source)
-                )
-            )
-            .ReturnsAsync(true);
-        AltinnRepoEditingContext editingContext = AltinnRepoEditingContext.FromOrgRepoDeveloper(
-            "ttd",
-            "apps-test",
-            user
-        );
-
-        SourceControlService sut = GetServiceForTest(user, mock);
-
-        // Act
-        await sut.CreatePullRequest(editingContext, target, source, "title");
-
-        // Assert
-        mock.VerifyAll();
     }
 
     [Fact]
@@ -933,6 +884,122 @@ public class SourceControlServiceTest : IDisposable
         using Repository collaboratorRepo = new(collaboratorRepoPath);
         Commands.Fetch(collaboratorRepo, "origin", [], new FetchOptions(), null);
         Assert.Equal(localCommitSha, collaboratorRepo.Branches[$"origin/{General.DefaultBranch}"].Tip.Sha);
+    }
+
+    [Fact]
+    public void PushChangesForRepository_WhenTheRemoteRefusesThePush_Throws()
+    {
+        AltinnAuthenticatedRepoEditingContext authenticatedContext = CreateTrackedRepositoryForPull(
+            TestDataHelper.GenerateTestRepoName(),
+            out string localRepoPath,
+            out _
+        );
+        string remotePath = LockRemoteBranch(localRepoPath, General.DefaultBranch);
+        File.WriteAllText(Path.Join(localRepoPath, "local.txt"), "local change");
+
+        Assert.Throws<PushRefusedException>(() =>
+            _sourceControlService.PushChangesForRepository(authenticatedContext, new CommitInfo { Message = "change" })
+        );
+
+        // The commit stays, and the next share pushes it.
+        File.Delete(Path.Join(remotePath, "refs", "heads", $"{General.DefaultBranch}.lock"));
+        _sourceControlService.PushChangesForRepository(authenticatedContext, new CommitInfo { Message = "retry" });
+        using Repository remoteRepo = new(remotePath);
+        Assert.Equal("change", remoteRepo.Branches[General.DefaultBranch].Tip.MessageShort);
+    }
+
+    [Fact]
+    public void DeleteRemoteBranchIfExists_WhenTheRemoteRefuses_Throws()
+    {
+        AltinnAuthenticatedRepoEditingContext authenticatedContext = CreateTrackedRepositoryForPull(
+            TestDataHelper.GenerateTestRepoName(),
+            out string localRepoPath,
+            out string collaboratorRepoPath
+        );
+        PushNewBranch(collaboratorRepoPath, "feature", "feature.txt");
+        LockRemoteBranch(localRepoPath, "feature");
+
+        Assert.Throws<PushRefusedException>(() =>
+            _sourceControlService.DeleteRemoteBranchIfExists(authenticatedContext, "feature")
+        );
+    }
+
+    [Fact]
+    public void DeleteRemoteBranchIfExists_WhenTheBranchIsAlreadyDeletedOnTheRemote_DoesNothing()
+    {
+        AltinnAuthenticatedRepoEditingContext authenticatedContext = CreateTrackedRepositoryForPull(
+            TestDataHelper.GenerateTestRepoName(),
+            out string localRepoPath,
+            out string collaboratorRepoPath
+        );
+        PushNewBranch(collaboratorRepoPath, "feature", "feature.txt");
+        _sourceControlService.FetchRemoteChanges(authenticatedContext);
+        using (Repository remoteRepo = new(GetRemotePath(localRepoPath)))
+        {
+            remoteRepo.Branches.Remove("feature");
+        }
+
+        _sourceControlService.DeleteRemoteBranchIfExists(authenticatedContext, "feature");
+
+        using Repository localRepo = new(localRepoPath);
+        Assert.Null(localRepo.Branches["origin/feature"]);
+    }
+
+    [Fact]
+    public void CheckoutBranchWithValidation_WhenAnotherRemoteBranchEndsInTheSameName_ChecksOutTheRightOne()
+    {
+        AltinnAuthenticatedRepoEditingContext authenticatedContext = CreateTrackedRepositoryForPull(
+            TestDataHelper.GenerateTestRepoName(),
+            out string localRepoPath,
+            out string collaboratorRepoPath
+        );
+        PushNewBranch(collaboratorRepoPath, "develop/test", "develop-test.txt");
+        PushNewBranch(collaboratorRepoPath, "test", "test-branch.txt");
+
+        RepoStatus status = _sourceControlService.CheckoutBranchWithValidation(authenticatedContext, "test");
+
+        Assert.Equal("test", status.CurrentBranch);
+        Assert.True(File.Exists(Path.Join(localRepoPath, "test-branch.txt")));
+        Assert.False(File.Exists(Path.Join(localRepoPath, "develop-test.txt")));
+        using Repository localRepo = new(localRepoPath);
+        Assert.Equal("refs/remotes/origin/test", localRepo.Head.TrackedBranch.CanonicalName);
+    }
+
+    [Fact]
+    public void CheckoutBranchWithValidation_WithAnIgnoredFile_ChecksOutTheBranch()
+    {
+        AltinnAuthenticatedRepoEditingContext authenticatedContext = CreateTrackedRepositoryForPull(
+            TestDataHelper.GenerateTestRepoName(),
+            out string localRepoPath,
+            out string collaboratorRepoPath
+        );
+        CommitAndPushChange(collaboratorRepoPath, ".gitignore", "*.log\n", "ignore logs");
+        PushNewBranch(collaboratorRepoPath, "feature", "feature.txt");
+        _sourceControlService.PullRemoteChanges(authenticatedContext);
+        File.WriteAllText(Path.Join(localRepoPath, "app.log"), "ignored");
+
+        RepoStatus status = _sourceControlService.CheckoutBranchWithValidation(authenticatedContext, "feature");
+
+        Assert.Equal("feature", status.CurrentBranch);
+        Assert.True(File.Exists(Path.Join(localRepoPath, "app.log")));
+    }
+
+    [Fact]
+    public void CheckoutBranchWithValidation_WithUncommittedChanges_Throws()
+    {
+        AltinnAuthenticatedRepoEditingContext authenticatedContext = CreateTrackedRepositoryForPull(
+            TestDataHelper.GenerateTestRepoName(),
+            out string localRepoPath,
+            out string collaboratorRepoPath
+        );
+        PushNewBranch(collaboratorRepoPath, "feature", "feature.txt");
+        File.WriteAllText(Path.Join(localRepoPath, "local.txt"), "local change");
+
+        UncommittedChangesException exception = Assert.Throws<UncommittedChangesException>(() =>
+            _sourceControlService.CheckoutBranchWithValidation(authenticatedContext, "feature")
+        );
+
+        Assert.Equal("local.txt", Assert.Single(exception.ErrorDetails.UncommittedFiles).FilePath);
     }
 
     [Fact]
@@ -1834,6 +1901,33 @@ public class SourceControlServiceTest : IDisposable
         Commands.Stage(repo, filePath);
         var signature = new LibGit2Sharp.Signature(_developer, $"{_developer}@{emailDomain}", DateTimeOffset.Now);
         return repo.Commit(commitMessage, signature, signature).Sha;
+    }
+
+    private static string GetRemotePath(string repoPath)
+    {
+        using Repository repo = new(repoPath);
+        return new Uri(repo.Network.Remotes["origin"].Url).LocalPath;
+    }
+
+    /// <summary>
+    /// Makes the remote refuse to change the branch, as Gitea does for a protected branch: the push itself completes
+    /// and the refusal is in its report.
+    /// </summary>
+    private static string LockRemoteBranch(string repoPath, string branchName)
+    {
+        string remotePath = GetRemotePath(repoPath);
+        File.WriteAllText(Path.Join(remotePath, "refs", "heads", $"{branchName}.lock"), string.Empty);
+        return remotePath;
+    }
+
+    private void PushNewBranch(string repoPath, string branchName, string filePath)
+    {
+        using Repository repo = new(repoPath);
+        Branch branch = repo.CreateBranch(branchName, repo.Branches[General.DefaultBranch].Tip);
+        Commands.Checkout(repo, branch);
+        CommitLocalChange(repoPath, filePath, "content", $"add {filePath}");
+        repo.Network.Push(repo.Network.Remotes["origin"], $"refs/heads/{branchName}", new PushOptions());
+        Commands.Checkout(repo, General.DefaultBranch);
     }
 
     private static void WriteFile(string repoPath, string filePath, string content)

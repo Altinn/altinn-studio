@@ -1,5 +1,6 @@
 ﻿#nullable disable
 using System.Net;
+using Altinn.Studio.Designer.Exceptions.SourceControl;
 using Altinn.Studio.Designer.TypedHttpClients.Exceptions;
 using LibGit2Sharp;
 using Microsoft.AspNetCore.Mvc;
@@ -23,6 +24,20 @@ public class GitExceptionFilterAttribute : HandledExceptionFilterAttribute
                 ProblemDetailsUtils.GenerateProblemDetails(
                     context.Exception,
                     GitErrorCodes.NonFastForwardError,
+                    HttpStatusCode.Conflict
+                )
+            )
+            {
+                StatusCode = (int)HttpStatusCode.Conflict,
+            };
+        }
+
+        if (context.Exception is PushRefusedException)
+        {
+            context.Result = new ObjectResult(
+                ProblemDetailsUtils.GenerateProblemDetails(
+                    context.Exception,
+                    GitErrorCodes.PushRefused,
                     HttpStatusCode.Conflict
                 )
             )

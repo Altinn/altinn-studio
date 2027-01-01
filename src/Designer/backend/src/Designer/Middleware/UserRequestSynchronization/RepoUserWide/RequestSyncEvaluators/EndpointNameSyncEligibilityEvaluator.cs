@@ -31,12 +31,9 @@ public class EndpointNameSyncEligibilityEvaluator : IRepoUserSyncEligibilityEval
                 nameof(RepositoryController.Pull),
                 nameof(RepositoryController.ResetLocalRepository),
                 nameof(RepositoryController.CommitAndPushRepo),
-                nameof(RepositoryController.Commit),
-                nameof(RepositoryController.Push),
                 nameof(RepositoryController.DeleteBranch),
                 nameof(RepositoryController.CheckoutBranch),
-                nameof(RepositoryController.DiscardLocalChanges),
-                nameof(RepositoryController.StageChange)
+                nameof(RepositoryController.DiscardLocalChanges)
             )
         },
         {

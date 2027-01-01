@@ -154,19 +154,15 @@ export const copyAppPath = (org, sourceRepository, targetRepository, targetOrg) 
     targetOrg,
   })}`; // Post
 export const createRepoPath = () => `${apiBasePath}/repos/create-app`; // Post
-export const repoCommitPath = (org, app) => `${apiBasePath}/repos/repo/${org}/${app}/commit`; // Post
 export const repoCommitPushPath = (org, app) => `${apiBasePath}/repos/repo/${org}/${app}/commit-and-push`; // Post
 export const repoDownloadPath = (org, app, full) => `${apiBasePath}/repos/repo/${org}/${app}/contents.zip?${s({ full })}`;
-export const repoLatestCommitPath = (org, app) => `${apiBasePath}/repos/repo/${org}/${app}/latest-commit`; // Get
 export const repoMetaPath = (org, app) => `${apiBasePath}/repos/repo/${org}/${app}/metadata`; // Get
 export const repoPullPath = (org, app) => `${apiBasePath}/repos/repo/${org}/${app}/pull`; // Get
-export const repoPushPath = (org, app) => `${apiBasePath}/repos/repo/${org}/${app}/push`; // Post
 export const repoResetPath = (org, app) => `${apiBasePath}/repos/repo/${org}/${app}/reset`; // Get
 export const repoSearchPath = () => `${apiBasePath}/repos/search`; // Get
 export const repoStatusPath = (org, app) => `${apiBasePath}/repos/repo/${org}/${app}/status`; // Get
 export const repoDiffPath = (org, app) => `${apiBasePath}/repos/repo/${org}/${app}/diff`; // Get
 export const reposListPath = (org) => `${apiBasePath}/repos/org/${org}`; // Get
-export const stageFilePath = (org, app, filename) => `${apiBasePath}/repos/repo/${org}/${app}/stage/${filename}`; // Get
 
 // Text - old
 export const textLanguagesPath = (org, app) => `${apiBasePath}/${org}/${app}/text/languages`; // Get

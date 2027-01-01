@@ -788,22 +788,6 @@ public class GiteaClient(
     }
 
     /// <inheritdoc/>
-    public async Task<bool> CreatePullRequest(
-        string org,
-        string repository,
-        CreatePullRequestOption createPullRequestOption
-    )
-    {
-        string content = JsonSerializer.Serialize(createPullRequestOption);
-        using HttpResponseMessage response = await httpClient.PostAsync(
-            $"repos/{org}/{repository}/pulls",
-            new StringContent(content, Encoding.UTF8, "application/json")
-        );
-
-        return response.IsSuccessStatusCode;
-    }
-
-    /// <inheritdoc/>
     public async Task<bool> DeleteRepository(string org, string repository)
     {
         HttpResponseMessage response = await httpClient.DeleteAsync($"repos/{org}/{repository}");
