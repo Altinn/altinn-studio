@@ -1,0 +1,53 @@
+{
+  "name": "A field without an answer has no option label",
+  "dataModels": [
+    {
+      "dataElement": {
+        "id": "00dd7417-5b4e-402a-bb73-007537071f1d",
+        "dataType": "default"
+      },
+      "data": {
+        "answered": "y"
+      }
+    }
+  ],
+  "testCases": [
+    {
+      "name": "Also when an option has an empty value",
+      "expression": ["optionLabel", "withEmpty", ["dataModel", "unanswered"]],
+      "expects": null
+    },
+    {
+      "name": "Also when an option has null as its value",
+      "expression": ["optionLabel", "withNull", ["dataModel", "unanswered"]],
+      "expects": null
+    },
+    {
+      "name": "The other options have theirs",
+      "expression": ["optionLabel", "withEmpty", ["dataModel", "answered"]],
+      "expects": "Yes"
+    }
+  ],
+  "codeLists": {
+    "withEmpty": [
+      {
+        "label": "Choose one",
+        "value": ""
+      },
+      {
+        "label": "Yes",
+        "value": "y"
+      }
+    ],
+    "withNull": [
+      {
+        "label": "Do not know",
+        "value": null
+      },
+      {
+        "label": "Yes",
+        "value": "y"
+      }
+    ]
+  }
+}

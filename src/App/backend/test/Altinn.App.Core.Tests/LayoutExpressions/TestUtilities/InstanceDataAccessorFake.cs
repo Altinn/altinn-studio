@@ -150,8 +150,12 @@ public class InstanceDataAccessorFake : IInstanceDataAccessor, IEnumerable<KeyVa
             Language,
             TimeZoneInfo.Utc
         );
+        _layoutEvaluatorState.Presentation = Presentation;
         return _layoutEvaluatorState;
     }
+
+    /// <summary>What expressions can look up when the app is shown to someone, or null when it is not.</summary>
+    internal IPresentationDataSources? Presentation { get; set; }
 
     public Task<ReadOnlyMemory<byte>> GetBinaryData(DataElementIdentifier dataElementIdentifier)
     {

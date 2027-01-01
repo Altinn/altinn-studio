@@ -68,6 +68,11 @@ public partial class LayoutEvaluatorState
     public IInstanceDataAccessor DataAccessor { get; }
 
     /// <summary>
+    /// What only a presentation of the app can look up, or null when expressions are evaluated for something else.
+    /// </summary>
+    internal IPresentationDataSources? Presentation { get; set; }
+
+    /// <summary>
     /// Whether a component model was loaded, which it is not for a task without layouts
     /// </summary>
     internal bool HasComponentModel => _componentModel is not null;
@@ -319,6 +324,14 @@ public partial class LayoutEvaluatorState
             ),
         };
     }
+
+    /// <summary>
+    /// The value from the instance context, or from where the app is shown, which knows the owner's name.
+    /// </summary>
+    internal async Task<string?> FindInstanceContext(string key) =>
+        key == "instanceOwnerName" && Presentation is not null
+            ? await Presentation.GetInstanceOwnerName()
+            : GetInstanceContext(key);
 
     private static string GetInstanceOwnerPartyType(InstanceOwner? instanceOwner)
     {

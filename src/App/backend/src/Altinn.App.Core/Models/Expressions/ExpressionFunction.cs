@@ -256,4 +256,34 @@ public enum ExpressionFunction
     /// Counts the number of elements in a list
     /// </summary>
     count,
+
+    /// <summary>
+    /// The label of an option in a code list. Only in PDFs.
+    /// </summary>
+    optionLabel,
+
+    /// <summary>
+    /// The answer in a component as the user sees it. Only in PDFs.
+    /// </summary>
+    displayValue,
+
+    /// <summary>
+    /// A value from an external API. Only in PDFs.
+    /// </summary>
+    externalApi,
+
+    /// <summary>
+    /// Whether the user may do an action in the current task. Only in PDFs.
+    /// </summary>
+    authContext,
+
+    /// <summary>
+    /// A link to a page in the app
+    /// </summary>
+    linkToPage,
+
+    /// <summary>
+    /// A link to a component in the app
+    /// </summary>
+    linkToComponent,
 }

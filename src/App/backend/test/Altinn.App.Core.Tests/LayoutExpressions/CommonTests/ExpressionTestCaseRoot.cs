@@ -91,6 +91,21 @@ public class ExpressionTestCaseRoot
     [JsonPropertyName("instance")]
     public Instance Instance { get; set; } = new Instance();
 
+    [JsonPropertyName("process")]
+    public ProcessState? Process { get; set; }
+
+    [JsonPropertyName("instanceDataElements")]
+    public List<DataElement> InstanceDataElements { get; set; } = [];
+
+    [JsonPropertyName("codeLists")]
+    public Dictionary<string, List<CodeListItem>> CodeLists { get; set; } = [];
+
+    [JsonPropertyName("externalApis")]
+    public ExternalApiAnswersForTest ExternalApis { get; set; } = new([]);
+
+    [JsonPropertyName("permissions")]
+    public PermissionsForTest? Permissions { get; set; }
+
     [JsonPropertyName("gatewayAction")]
     public string? GatewayAction { get; set; }
 
@@ -111,7 +126,9 @@ public class ExpressionTestCaseRoot
         if (Context is not null)
         {
             //! Some tests do not need context, but it is not nullable in expression evaluator
-            context = await state.GetComponentContext(Context.ComponentId, Context.ToContext())!;
+            context = Context.ComponentId is { } componentId
+                ? await state.GetComponentContext(componentId, Context.ToContext())!
+                : new ComponentContext(state.DataAccessor, Context.ToContext().Component, null, null);
         }
 
         //! Some tests do not need context, but it is not nullable in expression evaluator
@@ -128,6 +145,12 @@ public class DataModelAndElement
     public required JsonElement Data { get; set; }
 }
 
+public record CodeListItem(string Label, JsonElement Value);
+
+public record ExternalApiAnswersForTest(Dictionary<string, JsonElement> Data);
+
+public record PermissionsForTest(bool Read, bool Write, Dictionary<string, bool> Actions);
+
 public class ProfileSettings
 {
     [JsonPropertyName("language")]
@@ -137,7 +160,7 @@ public class ProfileSettings
 public class ComponentContextForTestSpec
 {
     [JsonPropertyName("component")]
-    public required string ComponentId { get; init; }
+    public string? ComponentId { get; init; }
 
     [JsonPropertyName("rowIndices")]
     public int[]? RowIndices { get; init; }
@@ -174,7 +197,7 @@ public class ComponentContextForTestSpec
             (IInstanceDataAccessor)null!,
             new UnknownComponent
             {
-                Id = ComponentId,
+                Id = ComponentId ?? "unknown",
                 PageId = CurrentPageName,
                 LayoutId = "layout",
                 Type = "unknown",

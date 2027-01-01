@@ -212,7 +212,7 @@ internal sealed class TranslationService : ITranslationService
                 state,
                 context
             ),
-            TextVariableSource.InstanceContext instanceContext => EvaluateInstanceContext(
+            TextVariableSource.InstanceContext instanceContext => await EvaluateInstanceContext(
                 textResourceId,
                 InstanceContextKeyName(instanceContext.Key),
                 state
@@ -312,7 +312,7 @@ internal sealed class TranslationService : ITranslationService
 
         return dataSource switch
         {
-            "instanceContext" => EvaluateInstanceContext(textResourceId, variableKey, state),
+            "instanceContext" => await EvaluateInstanceContext(textResourceId, variableKey, state),
             "applicationSettings" => EvaluateApplicationSetting(textResourceId, variableKey, state),
             "customTextParameters" => customTextParameters?.GetValueOrDefault(variableKey),
             "text" => await EvaluateText(
@@ -392,8 +392,14 @@ internal sealed class TranslationService : ITranslationService
         }
     }
 
-    private string? EvaluateInstanceContext(string textResourceId, string key, LayoutEvaluatorState? state) =>
-        state == null ? LogNotSupportedInContext(textResourceId, "instanceContext") : state.GetInstanceContext(key);
+    private async Task<string?> EvaluateInstanceContext(
+        string textResourceId,
+        string key,
+        LayoutEvaluatorState? state
+    ) =>
+        state == null
+            ? LogNotSupportedInContext(textResourceId, "instanceContext")
+            : await state.FindInstanceContext(key);
 
     private string? EvaluateApplicationSetting(string textResourceId, string key, LayoutEvaluatorState? state) =>
         state == null ? LogNotSupportedInContext(textResourceId, "applicationSettings") : state.GetFrontendSetting(key);

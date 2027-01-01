@@ -81,10 +81,10 @@ public static partial class ExpressionEvaluator
             //ExpressionFunction.LITERAL_VALUE => expr.ValueUnion, // Handled above
             ExpressionFunction.dataModel => await DataModel(args, context, state),
             ExpressionFunction.component => await Component(args, context, state),
-            ExpressionFunction.countDataElements => CountDataElements(args, state),
+            ExpressionFunction.countDataElements => await CountDataElements(args, state),
             ExpressionFunction.@if => IfImpl(args),
             ExpressionFunction.formatDate => FormatDate(args, state),
-            ExpressionFunction.instanceContext => InstanceContext(state, args),
+            ExpressionFunction.instanceContext => await InstanceContext(state, args),
             ExpressionFunction.frontendSettings => FrontendSetting(state, args),
             ExpressionFunction.concat => Concat(args),
             ExpressionFunction.equals => EqualsImplementation(args),
@@ -96,7 +96,7 @@ public static partial class ExpressionEvaluator
             ExpressionFunction.and => And(args),
             ExpressionFunction.or => Or(args),
             ExpressionFunction.not => Not(args),
-            ExpressionFunction.compare => Compare(args),
+            ExpressionFunction.compare => Compare(args, state),
             ExpressionFunction.contains => Contains(args),
             ExpressionFunction.notContains => !Contains(args),
             ExpressionFunction.commaContains => CommaContains(args),
@@ -125,6 +125,12 @@ public static partial class ExpressionEvaluator
             ExpressionFunction.sum => Sum(args),
             ExpressionFunction.average => Average(args),
             ExpressionFunction.count => Count(args),
+            ExpressionFunction.optionLabel => await OptionLabel(args, context, state),
+            ExpressionFunction.displayValue => await DisplayValue(args, context, state),
+            ExpressionFunction.externalApi => await ExternalApi(args, state),
+            ExpressionFunction.authContext => await AuthContext(args, state),
+            ExpressionFunction.linkToPage => LinkToPage(args, context, state),
+            ExpressionFunction.linkToComponent => await LinkToComponent(args, context, state),
             ExpressionFunction.INVALID => throw new ExpressionEvaluatorTypeErrorException(
                 $"Function {expr.Args.FirstOrDefault()} not implemented in backend",
                 details: $"Function {expr.Args.FirstOrDefault()} not implemented in backend {expr}"
@@ -157,11 +163,11 @@ public static partial class ExpressionEvaluator
         }
     }
 
-    private static string InstanceContext(LayoutEvaluatorState state, ExpressionValue[] args)
+    private static async Task<string?> InstanceContext(LayoutEvaluatorState state, ExpressionValue[] args)
     {
         if (args is [{ ValueKind: JsonValueKind.String } arg])
         {
-            return state.GetInstanceContext(arg.String);
+            return await state.FindInstanceContext(arg.String);
         }
         throw new ExpressionEvaluatorTypeErrorException(
             "Unknown Instance context property type",
@@ -227,7 +233,6 @@ public static partial class ExpressionEvaluator
             );
         }
     }
-    }
 
     private static async Task<ExpressionValue> Component(
         ExpressionValue[] args,
@@ -288,7 +293,7 @@ public static partial class ExpressionEvaluator
         );
     }
 
-    private static int CountDataElements(ExpressionValue[] args, LayoutEvaluatorState state)
+    private static async Task<int> CountDataElements(ExpressionValue[] args, LayoutEvaluatorState state)
     {
         if (args.Length != 1)
         {
@@ -299,7 +304,9 @@ public static partial class ExpressionEvaluator
             throw new ExpressionEvaluatorTypeErrorException("Expected dataType argument to be a string");
         }
 
-        return state.CountDataElements(dataType.String);
+        return state.Presentation is { } presentation
+            ? await presentation.CountDataElements(dataType.String)
+            : state.CountDataElements(dataType.String);
     }
 
     private static string Concat(ExpressionValue[] args)
@@ -337,30 +344,27 @@ public static partial class ExpressionEvaluator
             return null;
         }
 
-        var timezone = state.GetTimeZone();
-        if (hasTimezone && timezone is not null)
-        {
-            // If the date has a timezone, we need to convert it to the user's timezone before displaying it
-            date = TimeZoneInfo.ConvertTime(date.Value, timezone);
-        }
-
         string language = state.GetLanguage();
         return UnicodeDateTimeTokenConverter.Format(
-            date,
+            ToViewerTime(date.Value, hasTimezone, state),
             args.Length == 2 ? args[1].ToStringForEquals() : null,
             language
         );
     }
 
-    private static bool Compare(ExpressionValue[] args)
+    /// <summary>A date without a timezone is already in the viewer's time.</summary>
+    private static DateTimeOffset ToViewerTime(DateTimeOffset date, bool hasTimezone, LayoutEvaluatorState state) =>
+        hasTimezone && state.GetTimeZone() is { } timeZone ? TimeZoneInfo.ConvertTime(date, timeZone) : date;
+
+    private static bool Compare(ExpressionValue[] args, LayoutEvaluatorState state)
     {
         return args switch
         {
-            [var a, { ValueKind: JsonValueKind.String } op, var b] => Compare(a, op.String, b),
+            [var a, { ValueKind: JsonValueKind.String } op, var b] => Compare(a, op.String, b, state),
 
             [var a, { ValueKind: JsonValueKind.String } not, { ValueKind: JsonValueKind.String } op, var b] =>
                 not.String == "not"
-                    ? !Compare(a, op.String, b)
+                    ? !Compare(a, op.String, b, state)
                     : throw new ExpressionEvaluatorTypeErrorException(
                         $"Second argument must be \"not\" when providing 4 arguments in total"
                     ),
@@ -372,7 +376,7 @@ public static partial class ExpressionEvaluator
         };
     }
 
-    private static bool Compare(ExpressionValue a, string opString, ExpressionValue b)
+    private static bool Compare(ExpressionValue a, string opString, ExpressionValue b, LayoutEvaluatorState state)
     {
         // For all operators except for 'equals', every call with any null argument should return false
         if (opString != "equals" && (a.ValueKind == JsonValueKind.Null || b.ValueKind == JsonValueKind.Null))
@@ -393,7 +397,7 @@ public static partial class ExpressionEvaluator
             "isAfter" => DateIsAfter(passOnArgs),
             "isBeforeEq" => DateIsBeforeEq(passOnArgs),
             "isAfterEq" => DateIsAfterEq(passOnArgs),
-            "isSameDay" => DateIsSameDay(a, b),
+            "isSameDay" => DateIsSameDay(a, b, state),
             _ => throw new ExpressionEvaluatorTypeErrorException($"Invalid operator \"{opString}\""),
         };
     }
@@ -473,7 +477,7 @@ public static partial class ExpressionEvaluator
         return a >= b;
     }
 
-    private static bool DateIsSameDay(ExpressionValue aExpr, ExpressionValue bExpr)
+    private static bool DateIsSameDay(ExpressionValue aExpr, ExpressionValue bExpr, LayoutEvaluatorState state)
     {
         var a = PrepareDateArg(aExpr, out bool aHasTimezone);
         var b = PrepareDateArg(bExpr, out bool bHasTimezone);
@@ -500,7 +504,7 @@ public static partial class ExpressionEvaluator
             );
         }
 
-        return a.Value.Date == b.Value.Date;
+        return ToViewerTime(a.Value, aHasTimezone, state).Date == ToViewerTime(b.Value, bHasTimezone, state).Date;
     }
 
     private static bool EndsWith(ExpressionValue[] args)

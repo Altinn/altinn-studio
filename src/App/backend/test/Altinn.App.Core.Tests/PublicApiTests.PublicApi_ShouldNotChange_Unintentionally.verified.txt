@@ -4497,6 +4497,12 @@ namespace Altinn.App.Core.Models.Expressions
         sum = 44,
         average = 45,
         count = 46,
+        optionLabel = 47,
+        displayValue = 48,
+        externalApi = 49,
+        authContext = 50,
+        linkToPage = 51,
+        linkToComponent = 52,
     }
 }
 namespace Altinn.App.Core.Models.Layout.Components.Base

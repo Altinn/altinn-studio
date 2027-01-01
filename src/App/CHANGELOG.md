@@ -33,6 +33,8 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 - An `Accordion` in a hidden `AccordionGroup` counts as hidden when the backend validates and removes hidden data, as it does in the form. ([#22810](https://github.com/Altinn/altinn-studio/pull/22810))
 - When an app has the same text ID twice, texts from the backend, such as validation messages, use the last one, as the form does. Before, they used the first. ([#22811](https://github.com/Altinn/altinn-studio/pull/22811))
 - Code that asks `IAppOptionsService` for options can use a code list from the Altinn library by its reference, such as `lib**digdir**municipalities**latest`. Before, only the form could. ([#22811](https://github.com/Altinn/altinn-studio/pull/22811))
+- `isSameDay` in the backend compares two moments by the days they have in the user's time zone, as the form does and as `formatDate` already shows them. ([#22814](https://github.com/Altinn/altinn-studio/pull/22814))
+- The expression functions `linkToPage` and `linkToComponent` also work in the backend. ([#22814](https://github.com/Altinn/altinn-studio/pull/22814))
 
 ## [9.0.0-preview.20] - 2026-12-22
 
