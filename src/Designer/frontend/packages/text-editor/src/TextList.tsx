@@ -11,6 +11,7 @@ import { useStudioEnvironmentParams } from 'app-shared/hooks/useStudioEnvironmen
 import { StudioPagination, StudioTable } from '@designer/components';
 import { StringUtils } from '@designer/pure-functions';
 import { textRowsPerPage } from './constants';
+import classes from './TextRow.module.css';
 
 export type TextListProps = {
   resourceRows: TextTableRow[];
@@ -49,7 +50,7 @@ export const TextList = ({
       <StudioTable>
         <StudioTable.Head>
           <StudioTable.Row>
-            <StudioTable.HeaderCell />
+            <StudioTable.HeaderCell className={classes.deleteCell} />
             {selectedLanguages.map((language) => (
               <StudioTable.HeaderCell
                 id={getTableHeaderCellId(language)}

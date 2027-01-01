@@ -77,6 +77,7 @@ describe('TextRow', () => {
       name: textMock('schema_editor.delete'),
     });
     expect(deleteButton).not.toBeInTheDocument();
+    expect(screen.getByTestId('text-row-delete-button-placeholder')).toBeInTheDocument();
   });
 
   test('does not show button to edit text key when showEditButton is false', () => {
