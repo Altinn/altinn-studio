@@ -204,6 +204,13 @@
       "enabled": false
     },
     {
+      "description": "A new PDF printer can need changes to pdf3's Go code, so it is not updated together with other images",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["ghcr.io/altinn/altinn-studio/runtime-pdf3-printer"],
+      "groupName": "PDF printer",
+      "groupSlug": "pdf-printer"
+    },
+    {
       "groupName": "LibGit2Sharp dependency",
       "groupSlug": "LibGit2Sharp",
       "matchPackageNames": ["LibGit2Sharp"]

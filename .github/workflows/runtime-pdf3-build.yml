@@ -17,6 +17,8 @@ on:
       - '!**/docs/**'
       - '!src/Runtime/pdf3/infra/core/**'
       - '!src/Runtime/pdf3/infra/edge/**'
+      # Reaches the worker when Dockerfile.worker takes the new image.
+      - '!src/Runtime/pdf3/printer/**'
   workflow_dispatch:
 
 concurrency:

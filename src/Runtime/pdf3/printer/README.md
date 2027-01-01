@@ -55,6 +55,14 @@ in, and the program does not start without all of them. A character that none of
 
 `make check` formats, lints and tests the program, as CI does.
 
+[`train.sh`](train.sh) finds out which code the documents in [`training`](training) use. The program is faster when the
+compiler favors that:
+
+```sh
+./train.sh <fonts folder> <profile file>
+RUSTFLAGS=-Cprofile-use=<profile file> cargo build --release
+```
+
 To print one document by hand:
 
 ```sh

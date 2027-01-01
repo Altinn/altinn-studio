@@ -1,0 +1,91 @@
+name: pdf3 printer - Build image
+
+# Compiling the printer takes minutes, so this is the only workflow that does it for an image, and only for changes to
+# what the image is made of. Both lists of paths follow the printer's .dockerignore. Nothing is deployed from here:
+# Dockerfile.worker takes the image by its digest.
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review, converted_to_draft, closed]
+    paths:
+      - 'src/Runtime/pdf3/printer/**'
+      - '.github/workflows/runtime-pdf3-printer-image.yaml'
+      - '!**/*.md'
+      - '!src/Runtime/pdf3/printer/tests/**'
+      - '!src/Runtime/pdf3/printer/src/tests.rs'
+      - '!src/Runtime/pdf3/printer/Makefile'
+      - '!src/Runtime/pdf3/printer/deny.toml'
+  push:
+    branches:
+      - main
+    paths:
+      - 'src/Runtime/pdf3/printer/**'
+      - '.github/workflows/runtime-pdf3-printer-image.yaml'
+      - '!**/*.md'
+      - '!src/Runtime/pdf3/printer/tests/**'
+      - '!src/Runtime/pdf3/printer/src/tests.rs'
+      - '!src/Runtime/pdf3/printer/Makefile'
+      - '!src/Runtime/pdf3/printer/deny.toml'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: ${{ github.event_name == 'pull_request' && github.event.action != 'closed' && !github.event.pull_request.draft }}
+    name: Build image
+    runs-on: self-hosted-ubuntu
+    timeout-minutes: 30
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build image
+        run: docker build src/Runtime/pdf3/printer
+
+  push:
+    if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    name: Push image to GHCR
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: dev
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Docker
+        uses: docker/setup-docker-action@e43656e248c0bd0647d3f5c195d116aacf6fcaf4 # v4.7.0
+        with:
+          daemon-config: |
+            {
+              "features": {
+                "containerd-snapshotter": true
+              }
+            }
+
+      - name: Login to GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+
+      - name: Build and push image
+        env:
+          IMAGE: ghcr.io/altinn/altinn-studio/runtime-pdf3-printer
+        run: |
+          docker build --platform linux/amd64,linux/arm64 \
+            --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
+            -t "${IMAGE}:${GITHUB_SHA::10}" -t "${IMAGE}:latest" \
+            src/Runtime/pdf3/printer
+          docker push "${IMAGE}:${GITHUB_SHA::10}"
+          docker push "${IMAGE}:latest"

@@ -1,0 +1,11 @@
+# Only what the image is made of, since a change to anything here compiles the printer again
+**
+!Cargo.lock
+!Cargo.toml
+!fetch-fonts.sh
+!fonts.sha256
+!icons/**
+!src/**
+src/tests.rs
+!train.sh
+!training/**

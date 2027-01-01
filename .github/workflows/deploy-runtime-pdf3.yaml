@@ -11,6 +11,8 @@ on:
       - "!**/AGENTS.md"
       # DIS Edge's routing, published by deploy-runtime-pdf3-edge.yaml.
       - "!src/Runtime/pdf3/infra/edge/**"
+      # Reaches the worker when Dockerfile.worker takes the new image.
+      - "!src/Runtime/pdf3/printer/**"
   workflow_dispatch:
     inputs:
       environments:
