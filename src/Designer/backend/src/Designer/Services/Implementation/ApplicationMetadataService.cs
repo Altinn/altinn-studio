@@ -33,7 +33,7 @@ namespace Altinn.Studio.Designer.Services.Implementation;
 public class ApplicationMetadataService : IApplicationMetadataService
 {
     private const string EnableFileScanPropertyName = "enableFileScan";
-    private const string ApplicationMetadataFilePath = "App/config/applicationmetadata.json";
+    public const string ApplicationMetadataFilePath = "App/config/applicationmetadata.json";
 
     // Matches how Designer writes applicationmetadata.json, so committing a status keeps the file's formatting
     private static readonly System.Text.Json.JsonSerializerOptions s_repositoryJsonOptions = new()

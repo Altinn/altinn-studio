@@ -1,10 +1,11 @@
 import type { AppRelease } from 'app-shared/types/AppRelease';
 import { BuildResult, BuildStatus } from 'app-shared/types/Build';
-import type { BuildAppStatus } from 'app-shared/types/AppStatus';
+import type { ReleaseAppStatus } from 'app-shared/types/AppStatus';
 
-export const appStatusTextKeys: Record<BuildAppStatus, string> = {
+export const appStatusTextKeys: Record<ReleaseAppStatus, string> = {
   UnderDevelopment: 'app_create_release.app_status_under_development',
   Completed: 'app_create_release.app_status_completed',
+  Deprecated: 'app_create_release.app_status_deprecated',
 };
 
 export function versionNameValid(releases: AppRelease[], tagName: string): boolean {
