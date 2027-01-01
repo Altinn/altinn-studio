@@ -6662,6 +6662,7 @@ __metadata:
     "@posthog/react": "npm:1.10.3"
     "@typescript/native": "npm:typescript@7.0.2"
     classnames: "npm:2.5.1"
+    compare-versions: "npm:6.1.1"
     i18next: "npm:26.3.4"
     posthog-js: "npm:1.414.0"
     react: "npm:19.2.8"
@@ -8016,7 +8017,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"compare-versions@npm:^6.1.1":
+"compare-versions@npm:6.1.1, compare-versions@npm:^6.1.1":
   version: 6.1.1
   resolution: "compare-versions@npm:6.1.1"
   checksum: 10/9325c0fadfba81afa0ec17e6fc2ef823ba785c693089698b8d9374e5460509f1916a88591644d4cb4045c9a58e47fafbcc0724fe8bf446d2a875a3d6eeddf165

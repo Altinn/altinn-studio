@@ -18,6 +18,7 @@
     "@designer/pure-functions": "workspace:^",
     "@posthog/react": "1.10.3",
     "classnames": "2.5.1",
+    "compare-versions": "6.1.1",
     "i18next": "26.3.4",
     "posthog-js": "1.414.0",
     "react": "19.2.8",

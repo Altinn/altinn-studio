@@ -50,6 +50,8 @@
   "app_settings.run_tab_info": "This setting is used for cost reduction. The app can be undeployed automatically in test environments when it is inactive.",
   "app_settings.run_tab_switch_undeploy_on_inactivity": "Undeploy on inactivity in test environments",
   "app_settings.run_tab_switch_undeploy_on_inactivity_description": "When enabled, the app can be undeployed automatically from test environments when it has not been used.",
+  "app_settings.setup_tab_switch_showFullNationalIdentityNumber": "Show the full national identity number",
+  "app_settings.setup_tab_switch_showFullNationalIdentityNumber_description": "The full national identity number of the instance owner is shown in the app, on the receipt and in the PDF. The setting is off by default, and then only the first six digits are shown.",
   "consent.banner.analytics.label": "Altinn Studio can track what I do in Studio and analyse it.",
   "consent.banner.declineAll": "Decline all",
   "consent.banner.description": "By allowing us to analyse how you use Altinn Studio, you help us improve the tool. You can choose to allow basic analytics, or accept all tracking, which also includes video recordings of actions you take in Studio. We save your choice for one year, but you can change it whenever you want.",

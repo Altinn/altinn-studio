@@ -17,6 +17,7 @@ export interface ApplicationMetadata {
   partyTypesAllowed?: PartyTypesAllowed;
   presentationFields?: DataFieldElement[];
   processId?: string;
+  showFullNationalIdentityNumber?: boolean;
   title?: SupportedLanguage;
   validFrom?: string;
   validTo?: string;

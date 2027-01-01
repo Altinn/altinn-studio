@@ -1,3 +1,5 @@
+import { compare } from 'compare-versions';
+
 export const isVersionAtLeast = (
   version: string | undefined,
   major: number,
@@ -26,3 +28,14 @@ export const isMaskinportenScopesSupportedVersion = (version: string | undefined
 export const isMaskinportenDefaultScopesOptInVersion = (version: string | undefined): boolean =>
   isMaskinportenScopesSupportedVersion(version) &&
   !isVersionAtLeast(version, ...maskinportenDefaultScopesOptInCutoffVersion);
+
+// The first Altinn.App release that supports each feature. The comparison includes the preview number, so an earlier
+// preview of the same version does not count.
+const minimumAppVersions = {
+  showFullNationalIdentityNumber: '9.0.0-rc.1',
+} as const;
+
+type AppFeature = keyof typeof minimumAppVersions;
+
+export const appSupports = (feature: AppFeature, backendVersion: string | undefined): boolean =>
+  !!backendVersion && compare(backendVersion, minimumAppVersions[feature], '>=');
