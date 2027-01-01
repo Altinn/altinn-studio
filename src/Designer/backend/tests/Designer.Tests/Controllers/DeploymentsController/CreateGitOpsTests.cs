@@ -5,12 +5,14 @@ using System.Net;
 using System.Net.Http;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Repository.Models;
 using Altinn.Studio.Designer.Services.Interfaces;
 using Altinn.Studio.Designer.Services.Interfaces.GitOps;
 using Altinn.Studio.Designer.TypedHttpClients.AzureDevOps.Enums;
+using Altinn.Studio.Designer.TypedHttpClients.RuntimeGateway;
 using Altinn.Studio.Designer.ViewModels.Request;
 using Designer.Tests.Controllers.ApiTests;
 using Designer.Tests.Controllers.DeploymentsController.Utils;
@@ -79,6 +81,19 @@ public class CreateGitOpsTests
         services.AddTransient<ISourceControl, ISourceControlMock>();
         services.RemoveAll<IGitOpsConfigurationManager>();
         services.AddSingleton(_gitOpsConfigurationManagerMock.Object);
+        var gateway = new Mock<IRuntimeGatewayClient>(MockBehavior.Strict);
+        gateway
+            .Setup(client =>
+                client.AppHelmReleaseExists(
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.IsAny<AltinnEnvironment>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(true);
+        services.RemoveAll<IRuntimeGatewayClient>();
+        services.AddSingleton(gateway.Object);
     }
 
     [Theory]

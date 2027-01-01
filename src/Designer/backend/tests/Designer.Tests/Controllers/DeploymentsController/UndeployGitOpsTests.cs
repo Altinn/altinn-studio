@@ -5,6 +5,7 @@ using System.Net.Http;
 using System.Net.Mime;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Models.Dto;
@@ -48,6 +49,16 @@ public class UndeployGitOpsTests
         _mockServerFixture = mockServerFixture;
         _gitOpsConfigurationManagerMock = new Mock<IGitOpsConfigurationManager>();
         _runtimeGatewayClientMock = new Mock<IRuntimeGatewayClient>(MockBehavior.Strict);
+        _runtimeGatewayClientMock
+            .Setup(client =>
+                client.AppHelmReleaseExists(
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.IsAny<AltinnEnvironment>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(true);
 
         JsonConfigOverrides.Add(
             $$"""
