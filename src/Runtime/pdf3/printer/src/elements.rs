@@ -3,7 +3,7 @@
 use typst::{
     diag::SourceResult,
     engine::Engine,
-    foundations::{Bytes, Content, Derived, NativeElement, Packed, Smart, Smart::Custom, StyleChain},
+    foundations::{Bytes, Content, Derived, NativeElement, Packed, SequenceElem, Smart, Smart::Custom, StyleChain},
     introspection::Locator,
     layout::{
         Alignment, BlockBody, BlockElem, Celled, Corners, Fr, Fragment, Frame, GridCell, GridChild, GridElem, GridItem,
@@ -18,13 +18,15 @@ use typst::{
 };
 use typst_layout::layout_fragment;
 
-use crate::look::{Color, Line, RADIUS, parts_of_the_size, points};
+use crate::look::{Color, GAP_WITHIN, Line, RADIUS, STRONG_LINE, parts_of_the_size, points};
 
 /// What a set rule does in a template: a style for everything in the content that has none of its own.
 pub trait Styled: Sized {
     fn sized(self, size: f64) -> Self;
     fn weighted(self, weight: FontWeight) -> Self;
     fn colored(self, color: Color) -> Self;
+    /// The space between the blocks in the content.
+    fn spaced(self, gap: f64) -> Self;
 }
 
 impl Styled for Content {
@@ -38,6 +40,11 @@ impl Styled for Content {
 
     fn colored(self, color: Color) -> Self {
         self.set(TextElem::fill, color.paint())
+    }
+
+    fn spaced(self, gap: f64) -> Self {
+        self.set(BlockElem::above, spacing(gap))
+            .set(BlockElem::below, spacing(gap))
     }
 }
 
@@ -85,8 +92,24 @@ pub fn border(line: Line) -> Sides<Option<Option<Stroke>>> {
     Sides::splat(Some(Some(line.stroke())))
 }
 
+/// A line under a block.
+pub fn line_below(line: Line) -> Sides<Option<Option<Stroke>>> {
+    Sides {
+        bottom: Some(Some(line.stroke())),
+        ..Sides::default()
+    }
+}
+
 pub fn corners() -> Corners<Option<Rel<Length>>> {
     Corners::splat(Some(points(RADIUS).into()))
+}
+
+/// What a label is for, when it is more than text.
+pub fn labeled(body: Content) -> Content {
+    wide_block(body)
+        .with_above(spacing(GAP_WITHIN))
+        .with_below(spacing(GAP_WITHIN))
+        .pack()
 }
 
 /// A line of its own across the page.
@@ -132,6 +155,28 @@ fn below_something(
     }
 
     layout_fragment(engine, &line.clone().pack(), locator, styles, regions)
+}
+
+/// One of several parts, with a line above it. The space around the line goes with it, and is not at the top of a page
+/// either.
+pub fn below_line(part: Content) -> Content {
+    BlockElem::multi_layouter(Packed::new(SequenceElem::new(vec![part])), with_line_above).pack()
+}
+
+fn with_line_above(
+    part: &Packed<SequenceElem>,
+    engine: &mut Engine,
+    locator: Locator,
+    styles: StyleChain,
+    regions: Regions,
+) -> SourceResult<Fragment> {
+    let mut content = part.clone().pack();
+    if !is_at_top_of_page(regions) {
+        let line = horizontal(Line::solid(0.75, STRONG_LINE)).pack();
+        content = Content::sequence([block(line).with_sticky(true).pack(), content]);
+    }
+
+    layout_fragment(engine, &content, locator, styles, regions)
 }
 
 fn is_at_top_of_page(regions: Regions) -> bool {

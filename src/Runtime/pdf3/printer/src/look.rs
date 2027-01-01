@@ -7,15 +7,23 @@ use typst::{
     visualize::{self, DashLength, Paint, Stroke},
 };
 
-use crate::document::NoticeKind;
+use crate::document::{GroupKind, NoticeKind};
 
 pub const TEXT: Color = Color(0x292c30);
 pub const SUBTLE_TEXT: Color = Color(0x5b5d60);
+pub const TABLE_TEXT: Color = Color(0x002c54);
 pub const LINK: Color = Color(0x005db1);
 pub const NOTICE: Color = Color(0xe02e49);
 pub const REFERENCE: Color = Color(0xc01b1b);
 
 pub const LINE: Color = Color(0xbbbcbd);
+pub const STRONG_LINE: Color = Color(0x5b5d60);
+pub const TABLE_LINE: Color = Color(0x99c0e3);
+pub const INDENT_LINE: Color = Color(0x949494);
+pub const BOX_LINE: Color = Color(0xefefef);
+
+pub const GRAY_FILL: Color = Color(0xf3f3f4);
+pub const PAGE_FILL: Color = Color(0xddeaf6);
 
 pub const PAGE_MARGIN: f64 = 54.0;
 /// What an A4 page has room for between its margins.
@@ -43,6 +51,9 @@ pub const GAP_TIGHT: f64 = 6.0;
 pub const GAP_WITHIN: f64 = 9.7;
 pub const GAP_BETWEEN: f64 = 17.0;
 
+/// The level that a title looks like when the app does not say.
+pub const STANDARD_LEVEL: usize = 4;
+
 const HEADING_SIZES: [f64; 6] = [13.0, 11.1, 9.3, 8.3, 8.3, 8.3];
 
 pub fn heading_size(level: usize) -> f64 {
@@ -53,6 +64,26 @@ pub const REGULAR: FontWeight = FontWeight::REGULAR;
 pub const MEDIUM: FontWeight = FontWeight::MEDIUM;
 pub const SEMIBOLD: FontWeight = FontWeight::SEMIBOLD;
 pub const BOLD: FontWeight = FontWeight::BOLD;
+
+pub fn group_title_weight(kind: GroupKind) -> FontWeight {
+    match kind {
+        GroupKind::Accordion => BOLD,
+        GroupKind::Page => REGULAR,
+        GroupKind::AboutTheInstance => SEMIBOLD,
+        _ => MEDIUM,
+    }
+}
+
+/// How far the content of a group is from each of the sides where the group has a line or a fill.
+pub fn group_inset(kind: GroupKind) -> f64 {
+    match kind {
+        GroupKind::Outlined => 8.0,
+        GroupKind::Panel => 11.0,
+        GroupKind::Indented | GroupKind::Box | GroupKind::Accordion => 9.0,
+        GroupKind::Page => 6.0,
+        _ => 0.0,
+    }
+}
 
 /// A color as red, green and blue.
 #[derive(Clone, Copy)]

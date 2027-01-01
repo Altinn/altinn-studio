@@ -76,6 +76,8 @@ pub enum BlockKind {
         #[serde(default)]
         has_strong_values: bool,
     },
+    Group(Group),
+    Rows(Rows),
 }
 
 #[derive(Deserialize)]
@@ -119,4 +121,43 @@ pub enum Answer {
 pub struct Fact {
     pub name: String,
     pub value: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, serde(deny_unknown_fields))]
+pub struct Group {
+    pub blocks: Vec<Block>,
+    #[serde(default)]
+    pub kind: GroupKind,
+    pub title: Option<String>,
+    pub title_level: Option<usize>,
+    pub description: Option<String>,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum GroupKind {
+    #[default]
+    Plain,
+    Outlined,
+    Panel,
+    Indented,
+    Accordion,
+    Accordions,
+    Page,
+    OpenPage,
+    AboutTheInstance,
+    Box,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, serde(deny_unknown_fields))]
+pub struct Rows {
+    pub items: Vec<Vec<Block>>,
+    pub title: Option<String>,
+    pub description: Option<String>,
+    #[serde(default)]
+    pub is_nested: bool,
 }

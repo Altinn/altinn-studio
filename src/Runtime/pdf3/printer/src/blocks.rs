@@ -4,7 +4,7 @@ use std::num::NonZeroUsize;
 
 use typst::{
     foundations::{Content, NativeElement, Packed, Recipe, Selector, Smart::Custom, Styles, Transformation},
-    layout::{BlockElem, ColbreakElem, GridCell, GridChild, GridElem, GridItem, Length, Sizing, TrackSizings},
+    layout::{BlockElem, ColbreakElem, GridCell, GridChild, GridElem, GridItem, Length, Sides, Sizing, TrackSizings},
     model::{HeadingElem, ParElem},
     syntax::Span,
     text::{FontWeight, TextElem},
@@ -13,7 +13,7 @@ use typst::{
 use crate::{
     answers::field,
     context::Context,
-    document::{Block, BlockKind, Fact, Notice},
+    document::{Block, BlockKind, Fact, Group, GroupKind, Notice, Rows},
     elements::{self, *},
     look::{self, *},
     rich_text::{Flow, RichText, rich_text, text_with_link},
@@ -24,9 +24,16 @@ const COLUMNS: usize = 12;
 const COLUMN_GAP: f64 = 12.0;
 
 pub fn blocks(blocks: &[Block], at: Context) -> Content {
+    let page_break = first_line_breaks(blocks).then(page_break);
+
+    join([page_break, Some(blocks_in_group(blocks, at))])
+}
+
+/// The blocks of a group, where a page break before the first one is before the group's title instead.
+fn blocks_in_group(blocks: &[Block], at: Context) -> Content {
     let mut content = Vec::new();
-    for line in into_lines(blocks) {
-        if line.iter().any(|block| block.break_before) {
+    for (index, line) in into_lines(blocks).enumerate() {
+        if index > 0 && line.iter().any(starts_with_break) {
             content.push(page_break());
         }
         content.push(match line {
@@ -103,6 +110,22 @@ fn page_break() -> Content {
     ColbreakElem::new().with_weak(true).pack()
 }
 
+/// Whether the block, or the first one in it, is to start on a new page. A title goes with what is below it.
+fn starts_with_break(block: &Block) -> bool {
+    let is_first_in_group = || match &block.kind {
+        BlockKind::Group(group) => first_line_breaks(&group.blocks),
+        _ => false,
+    };
+
+    block.break_before || is_first_in_group()
+}
+
+fn first_line_breaks(blocks: &[Block]) -> bool {
+    into_lines(blocks)
+        .next()
+        .is_some_and(|line| line.iter().any(starts_with_break))
+}
+
 fn block_content(block: &Block, at: Context) -> Content {
     match &block.kind {
         BlockKind::Heading { level, content } => title(content, *level, HeadingLook::default(), at),
@@ -122,6 +145,8 @@ fn block_content(block: &Block, at: Context) -> Content {
             items,
             has_strong_values,
         } => facts(items, *has_strong_values, at),
+        BlockKind::Group(content) => group(content, at),
+        BlockKind::Rows(content) => rows(content, at),
     }
 }
 
@@ -190,6 +215,32 @@ fn title(source: &str, level: usize, look: HeadingLook, at: Context) -> Content 
         look,
         at,
     )
+}
+
+/// The title and the help text of what is below them.
+fn title_with_description(
+    source: Option<&str>,
+    help: Option<&str>,
+    level: usize,
+    look: HeadingLook,
+    at: Context,
+) -> Content {
+    let below = look.below;
+    let title = source.map(|source| {
+        let below = if help.is_some() { GAP_WITHIN } else { below };
+
+        title(source, level, HeadingLook { below, ..look }, at)
+    });
+
+    join([title, help.map(|help| description(help, below, at))])
+}
+
+fn description(source: &str, below: f64, at: Context) -> Content {
+    in_short_lines(&RichText::parse(source), SMALL_SIZE, at)
+        .with_sticky(true)
+        .with_above(spacing(GAP_WITHIN))
+        .with_below(spacing(below))
+        .pack()
 }
 
 /// Text in lines that are at most as long as is easy to read.
@@ -382,6 +433,139 @@ fn notice_title(title: Content) -> Content {
         .set(ParElem::leading, parts_of_the_size(HEADING_LEADING));
 
     block(title).with_sticky(true).with_below(spacing(GAP_WITHIN)).pack()
+}
+
+fn group(group: &Group, at: Context) -> Content {
+    let inset = group_inset(group.kind);
+    let title_insets = match group.kind {
+        // The title is outside
+        GroupKind::Indented | GroupKind::Box => 0.0,
+        _ => 2.0 * inset,
+    };
+    let look = HeadingLook {
+        weight: group_title_weight(group.kind),
+        ..HeadingLook::default()
+    };
+    let title = title_with_description(
+        group.title.as_deref(),
+        group.description.as_deref(),
+        group.title_level.unwrap_or(STANDARD_LEVEL),
+        look,
+        at.narrower(title_insets),
+    );
+
+    let insets = match group.kind {
+        // There is only a line on the left
+        GroupKind::Indented => inset,
+        _ => 2.0 * inset,
+    };
+    let inside = at.narrower(insets).in_group(group.kind);
+    let body = blocks_in_group(&group.blocks, inside);
+
+    framed(group.kind, title, body)
+}
+
+fn rows(rows: &Rows, at: Context) -> Content {
+    let title = title_with_description(
+        rows.title.as_deref(),
+        rows.description.as_deref(),
+        STANDARD_LEVEL,
+        HeadingLook::default(),
+        at,
+    );
+    let kind = if rows.is_nested {
+        GroupKind::Outlined
+    } else {
+        GroupKind::Plain
+    };
+    let inside = at.narrower(2.0 * group_inset(kind)).in_group(kind);
+    let items = rows.items.iter().enumerate().map(|(index, row)| {
+        let row = blocks(row, inside);
+
+        if index == 0 { row } else { below_line(row) }
+    });
+    let body = Content::sequence(items.collect::<Vec<_>>());
+
+    Content::sequence([title, framed(kind, Content::empty(), body)])
+}
+
+/// Says where the title and the content of a group go.
+fn framed(kind: GroupKind, title: Content, body: Content) -> Content {
+    let both = |title, body| Content::sequence([title, body]);
+    let inset_x = group_inset(kind);
+
+    match kind {
+        GroupKind::Outlined => wide_block(both(title, body))
+            .with_inset(inset(inset_x, 11.0))
+            .with_stroke(border(Line::dashed(STRONG_LINE)))
+            .with_radius(corners())
+            .pack(),
+        GroupKind::Panel => wide_block(both(title, body))
+            .with_inset(inset(inset_x, 13.0))
+            .with_fill(Some(severity("info").fill.paint()))
+            .pack(),
+        GroupKind::Indented => {
+            let line = Some(Some(Line::solid(1.5, INDENT_LINE).stroke()));
+            let body = wide_block(body)
+                .with_inset(Sides {
+                    right: None,
+                    ..inset(inset_x, 13.0)
+                })
+                .with_stroke(Sides {
+                    left: line,
+                    ..Sides::default()
+                });
+
+            both(title, body.pack())
+        }
+        GroupKind::Box => {
+            let body = wide_block(body)
+                .with_inset(inset(inset_x, 9.0))
+                .with_stroke(border(Line::solid(1.5, BOX_LINE)));
+
+            both(title, labeled(whole(body).pack()).spaced(GAP_TIGHT))
+        }
+        GroupKind::Accordion => {
+            let line = Line::solid(0.75, LINE);
+            let title = part(title)
+                .with_inset(inset(inset_x, 13.5))
+                .with_sticky(true)
+                .with_stroke(line_below(line));
+            let body = part(body.spaced(GAP_BETWEEN)).with_inset(inset(inset_x, 12.0));
+
+            let frame = wide_block(both(title.pack(), body.pack()))
+                .with_fill(Some(GRAY_FILL.paint()))
+                .with_stroke(border(line))
+                .with_radius(corners());
+
+            whole(frame).pack()
+        }
+        GroupKind::Accordions => both(title, block(body.spaced(0.0)).pack()),
+        GroupKind::Page => {
+            let title = part(title.colored(TABLE_TEXT))
+                .with_inset(inset(inset_x, 10.0))
+                .with_sticky(true)
+                .with_fill(Some(PAGE_FILL.paint()));
+            let [side, top, bottom] = [inset_x, 11.0, GAP_BETWEEN].map(|value| Some(points(value).into()));
+            let body = part(body).with_inset(Sides::new(side, top, side, bottom));
+
+            let line = Some(Some(Line::solid(0.75, TABLE_LINE).stroke()));
+            let frame = wide_block(both(title.pack(), body.pack())).with_stroke(Sides {
+                top: line.clone(),
+                bottom: line,
+                ..Sides::default()
+            });
+
+            // There is no gap between one page and the next, only between them and other content
+            whole(frame).with_above(spacing(0.0)).with_below(spacing(0.0)).pack()
+        }
+        _ => both(title, body),
+    }
+}
+
+/// A part of a frame, right next to the other parts.
+fn part(body: Content) -> BlockElem {
+    wide_block(body).with_above(spacing(0.0)).with_below(spacing(0.0))
 }
 
 fn count(value: usize) -> NonZeroUsize {

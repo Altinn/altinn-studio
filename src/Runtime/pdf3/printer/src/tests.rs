@@ -281,6 +281,12 @@ fn notice(kind: &str) -> Value {
     json!({ "type": "notice", "kind": kind, "severity": "info", "content": "Obs" })
 }
 
+fn group(frame: &str, title: &str, blocks: Value) -> Value {
+    json!({
+        "type": "group", "kind": frame, "title": title, "titleLevel": 2, "blocks": blocks,
+    })
+}
+
 /// Text that takes about so many parts of a page.
 fn text_of_height(part: f64) -> Value {
     text(&vec!["Fyll"; (part * 60.0) as usize].join("<br>"))
@@ -303,6 +309,16 @@ fn assert_is_pdf(result: Result<Vec<u8>, Unprintable>) {
 }
 
 #[test]
+fn headings_that_skip_levels_or_are_empty_do_not_stop_the_pdf() {
+    assert_is_pdf(print_blocks(json!([
+        json!({ "type": "text", "content": "#### Dypt\n\n# Grunt\n\n### Midt i" }),
+        json!({ "type": "heading", "level": 4, "content": "" }),
+        json!({ "type": "group", "kind": "plain", "title": "+", "titleLevel": 2, "blocks": [] }),
+        json!({ "type": "group", "kind": "plain", "title": "### Tittel", "titleLevel": 4, "blocks": [] }),
+    ])));
+}
+
+#[test]
 fn a_heading_in_a_heading_is_a_part_of_it() {
     for source in [
         "Over\n\n<h4><div>Vedlegg<h2>Tegninger</h2></div></h4>",
@@ -313,6 +329,30 @@ fn a_heading_in_a_heading_is_a_part_of_it() {
 
     let items = printed(json!([text("Over\n\n<h4><div>Vedlegg<h2>Tegninger</h2></div></h4>")]));
     assert_eq!(items.last().unwrap().content, "Vedlegg Tegninger");
+}
+
+#[test]
+fn elements_in_each_other_do_not_stop_the_pdf_however_many_they_are() {
+    for start in [
+        ">",
+        "<ul><li>",
+        "<ul>Inne",
+        "<ul>Inne<li>",
+        "<blockquote><li>",
+        "<div>",
+        "<b>",
+        "<table><tr><td>",
+        "<table><caption><div>",
+    ] {
+        for count in [30, 1000] {
+            let source = format!("Over\n\n{} Innerst", start.repeat(count));
+
+            assert_is_pdf(print_blocks(json!([
+                text(&source),
+                group("accordion", "Tittel", json!([text(&source)]))
+            ])));
+        }
+    }
 }
 
 #[test]
@@ -391,6 +431,66 @@ fn an_accent_that_only_a_later_font_has_does_not_stop_the_pdf() {
 }
 
 #[test]
+fn a_title_in_any_frame_is_above_the_content() {
+    let frames = [
+        "plain",
+        "outlined",
+        "panel",
+        "indented",
+        "box",
+        "accordion",
+        "accordions",
+        "page",
+        "aboutTheInstance",
+    ];
+
+    for frame in frames {
+        let group = json!({
+            "type": "group", "kind": frame, "title": "Tittel", "titleLevel": 2, "blocks": [text("Innhold")],
+        });
+        let items = printed(json!([group]));
+
+        assert!(space_between(&items, "Tittel", "Innhold") > 0.0, "{frame}: {items:?}");
+    }
+}
+
+#[test]
+fn the_pages_of_a_form_follow_each_other_without_a_gap() {
+    let page = |title: &str| group("page", title, json!([text("Innhold")]));
+    let pages = printed(json!([page("Side"), page("Neste")]));
+    let nested = printed(json!([page("Side"), text("Neste")]));
+
+    assert!(space_between(&pages, "Innhold", "Neste") < space_between(&nested, "Innhold", "Neste"));
+}
+
+#[test]
+fn the_title_of_what_is_known_about_the_instance_stands_out_more_than_other_titles() {
+    let weight = |kind: &str| {
+        let items = printed(json!([group(kind, "Tittel", json!([text("Innhold")]))]));
+
+        find(&items, "Tittel").weight
+    };
+
+    assert!(weight("aboutTheInstance") > weight("plain"));
+}
+
+#[test]
+fn a_title_is_as_large_as_the_headings_of_its_level_and_smaller_than_those_above() {
+    let sizes = [2, 3, 4].map(|level| {
+        let heading = json!({ "type": "heading", "level": level, "content": "Overskrift" });
+        let group = json!({
+            "type": "group", "kind": "plain", "title": "Tittel", "titleLevel": level, "blocks": [text("Innhold")],
+        });
+        let items = printed(json!([heading, group]));
+
+        assert_eq!(find(&items, "Tittel").size, find(&items, "Overskrift").size);
+        find(&items, "Tittel").size
+    });
+
+    assert!(sizes.is_sorted_by(|above, below| above > below), "{sizes:?}");
+}
+
+#[test]
 fn lines_of_text_are_not_as_long_as_the_page_is_wide_but_answers_may_be() {
     let long = "ord ".repeat(60);
 
@@ -434,6 +534,16 @@ fn the_text_of_an_alert_has_a_color_of_its_own_and_that_of_a_panel_does_not() {
     assert_ne!(alert, other);
     let (panel, other) = color(notice("panel"));
     assert_eq!(panel, other);
+}
+
+#[test]
+fn a_title_that_is_a_heading_in_markdown_has_no_spaces_around_it() {
+    // Browsers read the wrong end tag as another heading, with nothing in it
+    let group = group("plain", "<h3>Tittel<h3/>", json!([text("Innhold")]));
+
+    let pdf = print_blocks(json!([group])).unwrap();
+    // Where a reader sees them is in the bookmark
+    assert!(String::from_utf8_lossy(&pdf).contains("/Title(Tittel)"));
 }
 
 #[test]
@@ -881,6 +991,33 @@ fn panel(title: &str, text: &str) -> Value {
 }
 
 #[test]
+fn the_title_of_a_panel_is_a_heading_below_the_one_it_is_under() {
+    for title in ["Viktig", "**Viktig**", "# Viktig", "#### Viktig"] {
+        let group = group("plain", "Gruppe", json!([panel(title, "Obs")]));
+
+        assert_eq!(
+            structure(json!([panel(title, "Obs"), group])),
+            ["H2 Viktig", "P Obs", "H2 Gruppe", "H3 Viktig", "P Obs"],
+            "{title}"
+        );
+    }
+}
+
+#[test]
+fn headings_in_a_panel_are_below_its_title_and_what_is_after_it_is_not() {
+    let blocks = json!([panel("Viktig", "# Over\n\n### Under\n\nObs"), text("### Etter")]);
+
+    assert_eq!(
+        structure(group("panel", "Gruppe", blocks.clone())["blocks"].clone()),
+        ["H2 Viktig", "H3 Over", "H4 Under", "P Obs", "H2 Etter"]
+    );
+    assert_eq!(
+        structure(json!([group("panel", "Gruppe", blocks)])),
+        ["H2 Gruppe", "H3 Viktig", "H4 Over", "H5 Under", "P Obs", "H3 Etter"]
+    );
+}
+
+#[test]
 fn headings_in_a_notice_do_not_stop_the_pdf() {
     let mut alert = panel("Viktig", "# Inni");
     alert["kind"] = "alert".into();
@@ -1081,6 +1218,26 @@ fn a_line_between_parts_goes_with_the_part_below_it_and_is_not_at_the_top_of_a_p
 }
 
 #[test]
+fn a_row_at_the_top_of_a_page_has_neither_a_line_nor_a_space_above_it() {
+    let rows = |is_nested: bool, rows: Value| json!({ "type": "rows", "isNested": is_nested, "items": rows });
+    let tall = field(&["Rad"; 20].join("\n"));
+
+    for is_nested in [true, false] {
+        let new_row = printed_pages(json!([rows(is_nested, json!([[text_of_height(0.8)], [tall]]))]));
+        let same_row = printed_pages(json!([rows(is_nested, json!([[text_of_height(0.8), tall]]))]));
+
+        assert_eq!(new_row[1][0].top, same_row[1][0].top, "{is_nested}");
+    }
+    let lines = |first: Value, second: Value| -> Vec<usize> {
+        let document = compiled(json!([rows(false, json!([[first], [second]]))]));
+
+        document.pages().iter().map(|page| count_lines(&page.frame)).collect()
+    };
+    assert_eq!(lines(text("En"), text("To")), [1]);
+    assert_eq!(lines(text_of_height(0.8), tall), [0, 0]);
+}
+
+#[test]
 fn a_text_that_is_nothing_but_a_heading_goes_with_what_is_below_it() {
     let tall = field(&["Rad"; 30].join("\n"));
     let pages = printed_pages(json!([text_of_height(0.8), text("### Overskrift"), tall]));
@@ -1096,6 +1253,40 @@ fn count_lines(frame: &Frame) -> usize {
     };
 
     frame.items().map(|(_, item)| count(item)).sum()
+}
+
+#[test]
+fn a_page_break_before_the_first_thing_in_a_frame_is_before_the_title() {
+    for frame in ["plain", "page", "panel"] {
+        let mut first = text("Innhold");
+        first["breakBefore"] = true.into();
+        let pages = printed_pages(json!([text("Før"), group(frame, "Tittel", json!([first]))]));
+
+        assert_eq!(pages.len(), 2, "{frame}");
+        assert_eq!(
+            (pages_with(&pages, "Tittel"), pages_with(&pages, "Innhold")),
+            (vec![2], vec![2]),
+            "{frame}"
+        );
+    }
+}
+
+#[test]
+fn a_page_break_is_also_before_the_title_when_the_first_line_starts_with_room() {
+    for width in [6, 12] {
+        let mut room = text("");
+        room["width"] = 6.into();
+        let mut first = text("Innhold");
+        first["width"] = width.into();
+        first["breakBefore"] = true.into();
+        let pages = printed_pages(json!([text("Før"), group("plain", "Tittel", json!([room, first]))]));
+
+        assert_eq!(
+            (pages_with(&pages, "Tittel"), pages_with(&pages, "Innhold")),
+            (vec![2], vec![2]),
+            "{width}"
+        );
+    }
 }
 
 #[test]

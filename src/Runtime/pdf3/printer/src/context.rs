@@ -3,6 +3,7 @@
 use std::{cell::RefCell, num::NonZeroUsize};
 
 use crate::{
+    document::GroupKind,
     fonts::Fonts,
     look::{Color, LINE_WIDTH, LINK, TEXT_SIZE},
 };
@@ -56,6 +57,20 @@ impl<'a> Context<'a> {
         Self {
             is_in_heading: true,
             ..self.with_size(size)
+        }
+    }
+
+    /// What is in a group. Pages are around what the form has, and are no groups in it.
+    pub fn in_group(self, kind: GroupKind) -> Self {
+        match kind {
+            GroupKind::Page | GroupKind::OpenPage => Self {
+                is_in_group: false,
+                ..self
+            },
+            _ => Self {
+                is_in_group: true,
+                ..self
+            },
         }
     }
 
