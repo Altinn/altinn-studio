@@ -46,7 +46,7 @@ class AppResourcesService : IAppResourcesService
         CancellationToken ct
     )
     {
-        var appClusterUri = await _environmentsService.GetAppClusterUri(org, env);
+        var appClusterUri = await _environmentsService.GetAppClusterUri(org, env, ct);
         using var response = await _httpClient.GetAsync($"{appClusterUri}/{org}/{app}/api/v1/applicationmetadata", ct);
 
         response.EnsureSuccessStatusCode();

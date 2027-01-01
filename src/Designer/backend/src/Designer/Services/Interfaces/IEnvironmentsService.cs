@@ -15,6 +15,13 @@ public interface IEnvironmentsService
     /// <returns>List of environments</returns>
     Task<List<EnvironmentModel>> GetEnvironments();
 
+    /// <summary>
+    /// Gets list of environments
+    /// </summary>
+    /// <param name="cancellationToken">Stops reading the list when it is not cached</param>
+    /// <returns>List of environments</returns>
+    Task<List<EnvironmentModel>> GetEnvironments(CancellationToken cancellationToken);
+
     Task<IEnumerable<EnvironmentModel>> GetOrganizationEnvironments(
         string org,
         CancellationToken cancellationToken = default
