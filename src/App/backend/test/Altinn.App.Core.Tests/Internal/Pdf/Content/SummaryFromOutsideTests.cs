@@ -47,6 +47,7 @@ public class SummaryFromOutsideTests
     [Theory]
     [InlineData($",\"hidden\":{Never}", "false")]
     [InlineData($",\"hiddenRow\":{Never}", "false")]
+    [InlineData(""","tableColumns":{"boks":{"showInExpandedEdit":false}}""", "false")]
     [InlineData("", Never)]
     public async Task Component_IsHiddenWithItsGroupItsRowsOrItsPage(string settings, string hiddenPage)
     {
@@ -72,6 +73,34 @@ public class SummaryFromOutsideTests
 
         AssertPrinted("", await App().Print(_data));
         AssertPrinted("", await App().Print(new Skjema()));
+    }
+
+    /// <summary>The PDF layout's own group has the same rows as the outer one in the form.</summary>
+    [Theory]
+    [InlineData("Ola", $"Medlem i Ola: {Empty}")]
+    [InlineData("Kari", "")]
+    public async Task ComponentInAnInnerRow_IsSeenFromTheOuterRow(string leader, string expected)
+    {
+        string pdf = await new PrintTestApp()
+            .WithPage(
+                "Side1",
+                """
+                {"id":"grupper","type":"RepeatingGroup","dataModelBindings":{"group":"grupper"},"children":["medlemmer"],
+                 "hiddenRow":["equals",["dataModel","grupper.leder"],"Kari"]},
+                {"id":"medlemmer","type":"RepeatingGroup","dataModelBindings":{"group":"grupper.medlemmer"},"children":["medlem"]},
+                {"id":"medlem","type":"Input","textResourceBindings":{"title":["concat","Medlem i ",["dataModel","grupper.leder"]]},
+                 "dataModelBindings":{"simpleBinding":"grupper.medlemmer.navn"}}
+                """
+            )
+            .WithPdfLayout(
+                $$"""
+                {"id":"i-pdf","type":"RepeatingGroup","dataModelBindings":{"group":"grupper"},"children":["s"],"edit":{"mode":"showAll"} },
+                {{SummaryOf("medlem")}}
+                """
+            )
+            .Print(new Skjema { Grupper = [new Gruppe { Leder = leader, Medlemmer = [new Person { Navn = "Per" }] }] });
+
+        AssertPrinted($"[] rows{(expected.Length > 0 ? $"\n  {expected}" : "")}", pdf);
     }
 
     [Fact]

@@ -14,6 +14,11 @@ public class LookTests
         {"id":"indre","type":"Group","textResourceBindings":{"title":"Indre"},"children":[]}
         """;
 
+    private const string Table = """
+        {"id":"tabell","type":"RepeatingGroup","dataModelBindings":{"group":"personer"},"children":["person"]},
+        {"id":"person","type":"Input","dataModelBindings":{"simpleBinding":"personer.navn"}}
+        """;
+
     private const string Grid = """
         {"id":"rutenett","type":"Grid","rows":[{"cells":[{"component":"i-rutenett"}]}]},
         {"id":"i-rutenett","type":"Input","dataModelBindings":{"simpleBinding":"navn"}}
@@ -95,6 +100,7 @@ public class LookTests
     }
 
     [Theory]
+    [InlineData(Table, "RepeatingGroup")]
     [InlineData(Grid, "Grid")]
     public async Task Table_SaysWhatKindItIs(string pdfLayout, string expected)
     {
@@ -218,6 +224,41 @@ public class LookTests
             .Build(_data);
 
         Assert.Equal(expected, Assert.IsType<Group>(Assert.Single(document.Blocks)).Kind.ToString());
+    }
+
+    [Theory]
+    [InlineData("ytre", "Ytre Plain, Midten Outlined, Trekkspill Accordion, I trekkspill Plain, Rader rows nested")]
+    [InlineData("midten", "Midten Plain, Trekkspill Accordion, I trekkspill Plain, Rader rows nested")]
+    [InlineData("alene", "Alene rows")]
+    public async Task Frames_AreAroundGroupsInGroups_AndRowsInAnything(string target, string expected)
+    {
+        PdfDocument document = await new PrintTestApp()
+            .WithPage(
+                "Side1",
+                """
+                {"id":"ytre","type":"Group","textResourceBindings":{"title":"Ytre"},"children":["midten"]},
+                {"id":"midten","type":"Group","textResourceBindings":{"title":"Midten"},"children":["trekkspill"]},
+                {"id":"trekkspill","type":"Accordion","textResourceBindings":{"title":"Trekkspill"},"children":["gruppe","rader"]},
+                {"id":"gruppe","type":"Group","textResourceBindings":{"title":"I trekkspill"},"children":["tekst"]},
+                {"id":"tekst","type":"Paragraph","textResourceBindings":{"title":"Tekst"}},
+                {"id":"rader","type":"RepeatingGroup","textResourceBindings":{"title":"Rader"},"dataModelBindings":{"group":"personer"},"children":[]},
+                {"id":"alene","type":"RepeatingGroup","textResourceBindings":{"title":"Alene"},"dataModelBindings":{"group":"personer"},"children":[]}
+                """
+            )
+            .WithPdfLayout($$"""{"id":"s","type":"Summary2","target":{"type":"component","id":"{{target}}"} }""")
+            .Build(_data);
+
+        Assert.Equal(expected, string.Join(", ", DescribeFrames(document.Blocks)));
+
+        static IEnumerable<string> DescribeFrames(IEnumerable<Block> blocks) =>
+            blocks.SelectMany(block =>
+                block switch
+                {
+                    Group group => DescribeFrames(group.Blocks).Prepend($"{group.Title} {group.Kind}"),
+                    Rows rows => [$"{rows.Title} rows{(rows.IsNested ? " nested" : "")}"],
+                    _ => Enumerable.Empty<string>(),
+                }
+            );
     }
 
     [Fact]

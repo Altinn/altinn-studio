@@ -82,6 +82,27 @@ public class OptionTests
         Assert.Equal(("Valgt", "Ikke valgt"), (choices.ChosenAlt, choices.NotChosenAlt));
     }
 
+    [Fact]
+    public async Task ChoiceThatIsNotAnOption_IsLoggedOnce_WithoutTheAnswer()
+    {
+        PrintTestApp app = new PrintTestApp()
+            .WithPage("Side1", """{"id":"tekst","type":"Paragraph"}""")
+            .WithPdfLayout(
+                """
+                {"id":"personer","type":"RepeatingGroup","dataModelBindings":{"group":"personer"},"children":["valg"]},
+                {"id":"valg","type":"Checkboxes","dataModelBindings":{"simpleBinding":"personer.navn"},"options":[{"value":"a","label":"Første"}]}
+                """
+            );
+
+        await app.Print(
+            new Skjema { Personer = [new Person { Navn = "a,hemmelig" }, new Person { Navn = "hemmelig" }] }
+        );
+
+        string? warning = Assert.Single(app.Warnings);
+        Assert.Contains("component valg", warning, StringComparison.Ordinal);
+        Assert.DoesNotContain("hemmelig", warning, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData("true", "", true, "Valg: [x]  (row)")]
     [InlineData("true", " ", true, "Valg: [x]  (row)")]
@@ -104,6 +125,28 @@ public class OptionTests
         );
 
         AssertPrinted(expected, pdf);
+    }
+
+    [Theory]
+    [InlineData(false, "| Kari | [ ]  (row)\n  | Ola | [x]  (row)")]
+    [InlineData(true, "| Kari | \n  | Ola | [x]  (row)")]
+    public async Task BoxWithoutAText_ShowsWhichRowsOfATableAreTicked(bool isSummary, string expected)
+    {
+        const string people = """
+            {"id":"personer","type":"RepeatingGroup","dataModelBindings":{"group":"personer"},"children":["navn","valgt"]},
+            {"id":"navn","type":"Input","textResourceBindings":{"title":"Navn"},"dataModelBindings":{"simpleBinding":"personer.navn"}},
+            {"id":"valgt","type":"Checkboxes","textResourceBindings":{"title":"Valgt"},"dataModelBindings":{"simpleBinding":"personer.valgt"},
+             "options":[{"value":true,"label":""}]}
+            """;
+        const string summary = """
+            {"id":"s","type":"Summary2","target":{"type":"component","id":"personer"},"overrides":[{"componentId":"personer","display":"table"}]}
+            """;
+        string pdf = await new PrintTestApp()
+            .WithPage("Side1", isSummary ? people : """{"id":"tekst","type":"Paragraph"}""")
+            .WithPdfLayout(isSummary ? summary : people)
+            .Print(new Skjema { Personer = [new Person { Navn = "Kari" }, new Person { Navn = "Ola", Valgt = true }] });
+
+        AssertPrinted($"[] table\n  = Navn | Valgt\n  {expected}", pdf);
     }
 
     [Theory]
@@ -192,6 +235,47 @@ public class OptionTests
         );
 
         AssertPrinted("Valg: Første, Andre", pdf);
+    }
+
+    [Fact]
+    public async Task ChoiceInARow_CanBeAmongTheRowsOfAnotherList()
+    {
+        string pdf = await Print(
+            """
+            {"id":"grupper","type":"RepeatingGroup","textResourceBindings":{"title":"Grupper"},"dataModelBindings":{"group":"grupper"},"children":["leder"]},
+            {"id":"leder","type":"Dropdown","textResourceBindings":{"title":"Leder"},"dataModelBindings":{"simpleBinding":"grupper.leder"},
+             "source":{"group":"personer","value":"personer[{0}].alder","label":["dataModel","personer.navn"]}}
+            """,
+            new Skjema
+            {
+                Grupper = [new Gruppe { Leder = "30" }, new Gruppe { Leder = "40" }],
+                Personer = [new Person { Navn = "Kari", Alder = 40 }, new Person { Navn = "Ola", Alder = 30 }],
+            }
+        );
+
+        AssertPrinted("[Grupper] rows\n  Leder: Ola\n  --\n  Leder: Kari", pdf);
+    }
+
+    [Fact]
+    public async Task ChoiceInARow_CanBeAmongTheRowsInsideIt()
+    {
+        string pdf = await Print(
+            """
+            {"id":"grupper","type":"RepeatingGroup","textResourceBindings":{"title":"Grupper"},"dataModelBindings":{"group":"grupper"},"children":["leder"]},
+            {"id":"leder","type":"Dropdown","textResourceBindings":{"title":"Leder"},"dataModelBindings":{"simpleBinding":"grupper.leder"},
+             "source":{"group":"grupper[{0}].medlemmer","value":"grupper[{0}].medlemmer[{1}].alder","label":["dataModel","grupper.medlemmer.navn"]}}
+            """,
+            new Skjema
+            {
+                Grupper =
+                [
+                    new Gruppe { Leder = "40", Medlemmer = [new Person { Navn = "Kari", Alder = 40 }] },
+                    new Gruppe { Leder = "40", Medlemmer = [new Person { Navn = "Ola", Alder = 40 }] },
+                ],
+            }
+        );
+
+        AssertPrinted("[Grupper] rows\n  Leder: Kari\n  --\n  Leder: Ola", pdf);
     }
 
     [Theory]

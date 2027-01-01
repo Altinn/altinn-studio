@@ -65,6 +65,9 @@ internal sealed record SummaryOptions
     /// <summary>The options for what is in one of the boxes of the older Summary.</summary>
     public SummaryOptions InBox() => this with { IsCompact = true };
 
+    /// <summary>The options for what is in a row of a large group in the older Summary, where only that group is large.</summary>
+    public SummaryOptions InRow() => this with { IsLargeGroup = false };
+
     /// <summary>The options for what is in a card or a tab, where the older Summary has every group large.</summary>
     public SummaryOptions InPart() => this with { IsLargeGroup = true };
 

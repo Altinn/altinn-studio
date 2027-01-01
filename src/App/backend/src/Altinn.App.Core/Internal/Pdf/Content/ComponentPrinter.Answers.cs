@@ -254,6 +254,8 @@ internal sealed partial class ComponentPrinter
             return PrintedContent.Answered;
         }
 
-        return await sources.Expressions.IsRequired(component.Context) ? PrintedContent.Answered : PrintedContent.Empty;
+        CommonSettings settings = component.GetSettings<CommonSettings>();
+        bool isRequired = settings.MinCount > 0 || await sources.Expressions.IsRequired(component.Context);
+        return isRequired ? PrintedContent.Answered : PrintedContent.Empty;
     }
 }

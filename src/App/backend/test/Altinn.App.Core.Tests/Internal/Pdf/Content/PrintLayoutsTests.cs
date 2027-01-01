@@ -71,6 +71,60 @@ public class PrintLayoutsTests
         AssertPrinted("Etter", await running.Print(_data));
     }
 
+    [Fact]
+    public async Task PdfsThatAreMadeAtTheSameTime_HaveTheirOwnAnswersAndLanguages()
+    {
+        PrintTestApp app = new PrintTestApp()
+            .WithLanguages("nb", "en")
+            .WithText("hilsen", "Hei")
+            .WithText("hilsen", "Hello", language: "en")
+            .WithPage(
+                "Side1",
+                """
+                {"id":"personer","type":"RepeatingGroup","dataModelBindings":{"group":"personer"},"children":["person"]},
+                {"id":"person","type":"Input","dataModelBindings":{"simpleBinding":"personer.navn"} }
+                """
+            )
+            .WithPdfLayout(
+                $$"""
+                {{NameInput}},
+                {"id":"hei","type":"Paragraph","textResourceBindings":{"title":"hilsen"} },
+                {"id":"rader","type":"RepeatingGroup","textResourceBindings":{"title":"Rader"},
+                 "dataModelBindings":{"group":"personer"},"children":["rad"]},
+                {"id":"rad","type":"Input","textResourceBindings":{"title":"Rad"},"dataModelBindings":{"simpleBinding":"personer.navn"} }
+                """
+            );
+        await using RunningApp running = app.Start();
+
+        await Task.WhenAll(
+            Enumerable
+                .Range(1, 40)
+                .Select(number =>
+                    Task.Run(async () =>
+                    {
+                        bool isEnglish = number % 2 == 0;
+                        List<Person> people =
+                        [
+                            .. Enumerable
+                                .Range(0, 1 + number % 3)
+                                .Select(row => new Person { Navn = $"{number}-{row}" }),
+                        ];
+
+                        string pdf = await running.Print(
+                            new Skjema { Navn = $"Kari {number}", Personer = people },
+                            isEnglish ? "en" : "nb"
+                        );
+
+                        AssertPrinted(
+                            $"Navn: Kari {number}\n{(isEnglish ? "Hello" : "Hei")}\n[Rader] table\n  = Rad\n"
+                                + string.Concat(people.Select(person => $"  | {person.Navn}\n")),
+                            pdf
+                        );
+                    })
+                )
+        );
+    }
+
     [Theory]
     [InlineData(
         """{"id":"feil","type":"Paragraph","grid":true}""",

@@ -50,6 +50,9 @@ internal sealed record CommonSettings
     public bool RenderAsSummary { get; init; }
 
     public Expression? ForceShowInSummary { get; init; }
+
+    /// <summary>How a RepeatingGroup is required, instead of with "required".</summary>
+    public int MinCount { get; init; }
 }
 
 internal sealed record GridWidths
@@ -213,6 +216,33 @@ internal sealed record GridCellSettings
 }
 
 internal sealed record CellStyle(Expression? ColSpan);
+
+internal sealed record RepeatingGroupSettings
+{
+    public IReadOnlyList<string>? TableHeaders { get; init; }
+
+    public IReadOnlyDictionary<string, ColumnSettings>? TableColumns { get; init; }
+
+    public EditSettings? Edit { get; init; }
+
+    public IReadOnlyList<GridRowSettings> RowsBefore { get; init; } = [];
+
+    public IReadOnlyList<GridRowSettings> RowsAfter { get; init; } = [];
+
+    /// <summary>
+    /// Whether the user never sees the component in an open row, nor can fill it in the table. The app then hides it
+    /// although the component itself is not hidden.
+    /// </summary>
+    public bool HidesInRows(string componentId) =>
+        TableColumns?.GetValueOrDefault(componentId) is { ShowInExpandedEdit: false, EditInTable: not true }
+        && Edit?.Mode is not ("onlyTable" or "showAll");
+
+    /// <summary>Whether the user fills in the component in the table, and does not only read it there.</summary>
+    public bool IsEditedInTable(string componentId) =>
+        TableColumns?.GetValueOrDefault(componentId)?.EditInTable ?? Edit?.Mode == "onlyTable";
+}
+
+internal sealed record EditSettings(string? Mode);
 
 internal sealed record ColumnSettings(
     Expression? Hidden,

@@ -28,4 +28,7 @@ internal sealed record PrintRequest(ComponentContext Context, PrintScope Scope, 
 
     /// <summary>Whether it is alone in a table cell, where the table has its label.</summary>
     public bool IsInCell { get; init; }
+
+    /// <summary>Whether its own "hidden" only keeps it out of the open rows, and not out of the table.</summary>
+    public bool IsHiddenOnlyInRows { get; init; }
 }

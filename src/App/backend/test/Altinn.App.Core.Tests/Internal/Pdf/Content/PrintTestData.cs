@@ -19,6 +19,18 @@ public sealed class Skjema
 
     [JsonPropertyName("personer")]
     public List<Person>? Personer { get; set; }
+
+    [JsonPropertyName("grupper")]
+    public List<Gruppe>? Grupper { get; set; }
+}
+
+public sealed class Gruppe
+{
+    [JsonPropertyName("leder")]
+    public string? Leder { get; set; }
+
+    [JsonPropertyName("medlemmer")]
+    public List<Person>? Medlemmer { get; set; }
 }
 
 public sealed class Person
@@ -28,6 +40,9 @@ public sealed class Person
 
     [JsonPropertyName("alder")]
     public int? Alder { get; set; }
+
+    [JsonPropertyName("valgt")]
+    public bool? Valgt { get; set; }
 }
 
 /// <summary>An entry in a subform.</summary>

@@ -75,6 +75,7 @@ internal static class ComponentTypes
         new("PersonLookup", Asked),
         new("PrintButton", Control),
         new("RadioButtons", Asked, typeof(OptionsSettings)),
+        new("RepeatingGroup", Other, typeof(RepeatingGroupSettings)),
         new("SigningActions", Control),
         new("Summary", LayoutOnly, typeof(LegacySummarySettings)),
         new("Summary2", LayoutOnly, typeof(SummarySettings)),

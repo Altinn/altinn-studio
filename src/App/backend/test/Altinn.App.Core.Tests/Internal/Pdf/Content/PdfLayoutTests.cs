@@ -16,6 +16,13 @@ public class PdfLayoutTests
         {"id":"tom","type":"Input","textResourceBindings":{"title":"Tom"},"dataModelBindings":{"simpleBinding":"tom"}}
         """;
 
+    private const string People = """
+        {"id":"personer","type":"RepeatingGroup","textResourceBindings":{"title":"Personer"},
+         "dataModelBindings":{"group":"personer"},"children":["person-navn","person-alder"],"maxCount":9},
+        {"id":"person-navn","type":"Input","textResourceBindings":{"title":"Navn"},"dataModelBindings":{"simpleBinding":"personer.navn"}},
+        {"id":"person-alder","type":"Input","textResourceBindings":{"title":"Alder"},"dataModelBindings":{"simpleBinding":"personer.alder"}}
+        """;
+
     private const string LongChoices = """
         {"id":"flere","type":"MultipleSelect","textResourceBindings":{"title":"Flere"},"dataModelBindings":{"simpleBinding":"navn"},"optionsId":"lange"}
         """;
@@ -383,6 +390,137 @@ public class PdfLayoutTests
         );
     }
 
+    [Theory]
+    [InlineData(
+        "full",
+        "[Personer] rows\n  Navn: Kari\n  Alder: 40\n  --\n  Navn: Ola\n  Alder: (Du har ikke lagt inn informasjon her)"
+    )]
+    [InlineData("table", "[Personer] table\n  = Navn | Alder\n  | Kari | 40\n  | Ola | ")]
+    public async Task SummaryOfARepeatingGroup_FollowsItsDisplay(string display, string expected)
+    {
+        string pdf = await new PrintTestApp()
+            .WithPage("Side1", People)
+            .WithPdfLayout(
+                $$"""
+                {"id":"s","type":"Summary2","target":{"type":"component","id":"personer"},
+                 "overrides":[{"componentId":"personer","display":"{{display}}"}]}
+                """
+            )
+            .Print(TwoPeople);
+
+        AssertPrinted(expected, pdf);
+    }
+
+    [Theory]
+    [InlineData("""{"showInExpandedEdit":false}""", "popup", false)]
+    [InlineData("""{"showInExpandedEdit":false,"editInTable":true}""", "popup", true)]
+    [InlineData("""{"showInExpandedEdit":false}""", "onlyTable", true)]
+    [InlineData("""{"showInExpandedEdit":true}""", "popup", true)]
+    public async Task SummaryOfARepeatingGroup_LeavesOutWhatTheUserNeverSees(string column, string mode, bool isShown)
+    {
+        string group = People.Replace(
+            "\"maxCount\":9",
+            $$"""
+            "maxCount":9,"tableColumns":{"person-alder":{{column}}},"edit":{"mode":"{{mode}}"}
+            """
+        );
+        string pdf = await new PrintTestApp()
+            .WithPage("Side1", group)
+            .WithPdfLayout("""{"id":"s","type":"Summary2","target":{"type":"component","id":"personer"}}""")
+            .Print(TwoPeople);
+
+        Assert.Equal(isShown, pdf.Contains("Alder: 40"));
+        Assert.Contains("Navn: Kari", pdf);
+    }
+
+    [Theory]
+    [InlineData("""{"id":"s","type":"Summary2","target":{"type":"component","id":"person-alder"}}""", "false", "")]
+    [InlineData("""{"id":"s","type":"Summary","componentRef":"person-alder"}""", "false", "")]
+    [InlineData("""{"id":"s","type":"Summary2","target":{"type":"component","id":"i-gruppe"}}""", "false", "")]
+    [InlineData(
+        """{"id":"s","type":"Summary2","target":{"type":"component","id":"person-alder"}}""",
+        "true",
+        "Alder: 40"
+    )]
+    public async Task SummaryOfAFieldInARow_IsLeftOutWhenTheUserNeverSeesTheField(
+        string summary,
+        string showInExpandedEdit,
+        string expected
+    )
+    {
+        string group = $$$"""
+            {"id":"i-skjema","type":"RepeatingGroup","dataModelBindings":{"group":"personer"},"children":["person-alder","gruppe"],
+             "tableColumns":{"person-alder":{"showInExpandedEdit":{{{showInExpandedEdit}}} },"gruppe":{"showInExpandedEdit":false} } },
+            {"id":"person-alder","type":"Input","textResourceBindings":{"title":"Alder"},"dataModelBindings":{"simpleBinding":"personer.alder"}},
+            {"id":"gruppe","type":"Group","children":["i-gruppe"]},
+            {"id":"i-gruppe","type":"Input","textResourceBindings":{"title":"I gruppen"},"dataModelBindings":{"simpleBinding":"personer.navn"}}
+            """;
+        string pdf = await new PrintTestApp()
+            .WithPage("Side1", group)
+            .WithPdfLayout(
+                $$"""
+                {"id":"i-pdf","type":"RepeatingGroup","dataModelBindings":{"group":"personer"},"children":["s"],"edit":{"mode":"showAll"} },
+                {{summary}}
+                """
+            )
+            .Print(new Skjema { Personer = [new Person { Navn = "Kari", Alder = 40 }] });
+
+        Assert.Equal(expected.Length > 0, pdf.Contains("Alder"));
+        Assert.Contains(expected, pdf);
+        Assert.DoesNotContain("I gruppen", pdf);
+    }
+
+    [Fact]
+    public async Task RepeatingGroupInThePdfLayout_IsATableWithTheChosenColumnsAndExtraRows()
+    {
+        string pdf = await new PrintTestApp()
+            .WithPage("Side1", NameInput)
+            .WithPdfLayout(
+                People.Replace(
+                    "\"maxCount\":9",
+                    """
+                    "maxCount":9,"tableHeaders":["person-alder","person-navn"],
+                    "rowsBefore":[{"header":true,"cells":[{"text":"Begge","cellStyle":{"colSpan":2}}]}],
+                    "rowsAfter":[{"cells":[null,{"text":"Slutt"}]}]
+                    """
+                )
+            )
+            .Print(TwoPeople);
+
+        AssertPrinted(
+            """
+            [Personer] table
+              =! Begge <2 columns>
+              = Alder | Navn
+              | 40 | Kari
+              |  | Ola
+              |!  | Slutt
+            """,
+            pdf
+        );
+    }
+
+    [Theory]
+    [InlineData("\"largeGroup\":true", "[] OldSummary\n  [Personer]\n    Navn: Kari\n  [Personer]\n    Navn: Ola")]
+    [InlineData(
+        "\"largeGroup\":false",
+        "[] OldSummary\n  [Personer]\n    [] Box\n      Navn = Kari\n    [] Box\n      Navn = Ola"
+    )]
+    public async Task OldSummaryOfARepeatingGroup_IsCompactUnlessLarge_AndLeavesOutExcludedChildren(
+        string size,
+        string expected
+    )
+    {
+        string pdf = await new PrintTestApp()
+            .WithPage("Side1", People)
+            .WithPdfLayout(
+                $$"""{"id":"s","type":"Summary","componentRef":"personer",{{size}},"excludedChildren":["person-alder"]}"""
+            )
+            .Print(TwoPeople);
+
+        AssertPrinted(expected, pdf);
+    }
+
     [Fact]
     public async Task Choices_ShowTheirLabels_AndUnknownValuesAsTheyAre()
     {
@@ -431,6 +569,29 @@ public class PdfLayoutTests
             .Print(Data);
 
         AssertPrinted("Navn: Kari <- new page", pdf);
+    }
+
+    [Fact]
+    public async Task HiddenAndExcludedColumns_AreNotInTables()
+    {
+        string people = People
+            .Replace("\"maxCount\":9", "\"maxCount\":9,\"tableColumns\":{\"person-alder\":{\"hidden\":true}}")
+            .Replace("""person-alder"]""", """person-alder","person-ekstra"]""");
+        const string extra = """
+            {"id":"person-ekstra","type":"Input","textResourceBindings":{"title":"Ekstra"},"dataModelBindings":{"simpleBinding":"personer.navn"}}
+            """;
+        string pdf = await new PrintTestApp()
+            .WithPage("Side1", $"{people},{extra}")
+            .WithSettings(settings => settings.Components!.ExcludeFromPdf = ["person-ekstra"])
+            .WithPdfLayout(
+                """
+                {"id":"s","type":"Summary2","target":{"type":"component","id":"personer"},
+                 "overrides":[{"componentId":"personer","display":"table"}]}
+                """
+            )
+            .Print(TwoPeople);
+
+        AssertPrinted("[Personer] table\n  = Navn\n  | Kari\n  | Ola", pdf);
     }
 
     [Theory]
@@ -643,6 +804,26 @@ public class PdfLayoutTests
     }
 
     [Fact]
+    public async Task ColumnsOfARepeatingGroup_AreAsWideAsInTheFrontend()
+    {
+        PdfDocument document = await new PrintTestApp()
+            .WithPage("Side1", NameInput)
+            .WithPdfLayout(
+                People.Replace(
+                    """
+                    "maxCount":9
+                    """,
+                    """
+                    "maxCount":9,"tableColumns":{"person-navn":{"width":"40%"},"person-alder":{"width":"65px"}}
+                    """
+                )
+            )
+            .Build(TwoPeople);
+
+        Assert.Equal([0.4163, 0.1815], GetWidths(document));
+    }
+
+    [Fact]
     public async Task ColumnOfAGrid_IsAsWideAsItsHeaderOrWidestCellAsks()
     {
         PdfDocument document = await new PrintTestApp()
@@ -681,6 +862,36 @@ public class PdfLayoutTests
         Assert
             .IsType<Table>(Assert.Single(document.Blocks))
             .Widths!.Select(width => width is { } share ? Math.Round(share, 4) : (double?)null);
+
+    [Theory]
+    [InlineData("""{"alignText":"right"}""", "", "end")]
+    [InlineData("""{"alignText":"center"}""", "", "center")]
+    [InlineData("""{"width":"10%"}""", ""","formatting":{"number":{}}""", "end")]
+    [InlineData("""{"width":"10%"}""", ""","formatting":{"number":{},"align":"center"}""", "center")]
+    [InlineData("""{"alignText":"left"}""", ""","formatting":{"number":{}}""", "start")]
+    [InlineData("null", ""","formatting":{"number":{}}""", "start")]
+    public async Task ColumnOfARepeatingGroup_IsAlignedByItsSettingsOrNumberFormat(
+        string column,
+        string formatting,
+        string expected
+    )
+    {
+        PdfDocument document = await new PrintTestApp()
+            .WithPage("Side1", NameInput)
+            .WithPdfLayout(
+                People
+                    .Replace(
+                        "\"maxCount\":9",
+                        $$"""
+                        "maxCount":9,"tableColumns":{"person-alder":{{column}} }
+                        """
+                    )
+                    .Replace("\"personer.alder\"}", "\"personer.alder\"}" + formatting)
+            )
+            .Build(TwoPeople);
+
+        Assert.Equal([$"start {expected}", $"start {expected}", $"start {expected}"], GetAlignments(document));
+    }
 
     [Fact]
     public async Task ColumnOfAGrid_IsAlignedByItsHeader_AndACellByItself()

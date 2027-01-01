@@ -27,4 +27,20 @@ public class LookupTests
 
         Assert.Equal(expected, (await app.Print(_data)).Trim());
     }
+
+    [Fact]
+    public async Task RowsHiddenByAnAnswerInThem_AreNotPrinted()
+    {
+        const string people = """
+            {"id":"personer","type":"RepeatingGroup","hiddenRow":["equals",["component","person-navn"],"Eva"],
+             "dataModelBindings":{"group":"personer"},"children":["person-navn"],"maxCount":9},
+            {"id":"person-navn","type":"Input","textResourceBindings":{"title":"Navn"},"dataModelBindings":{"simpleBinding":"personer.navn"}}
+            """;
+        string pdf = await new PrintTestApp()
+            .WithPage("Side1", people)
+            .Print(new Skjema { Personer = [new Person { Navn = "Ola" }, new Person { Navn = "Eva" }] });
+
+        Assert.Contains("Ola", pdf, StringComparison.Ordinal);
+        Assert.DoesNotContain("Eva", pdf, StringComparison.Ordinal);
+    }
 }

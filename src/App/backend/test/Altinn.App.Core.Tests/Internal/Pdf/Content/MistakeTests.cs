@@ -159,6 +159,38 @@ public class MistakeTests
         Assert.Single(app.Warnings, warning => warning!.Contains("skoler", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ListWithoutOptions_LeavesTheValues_AndIsLoggedOnceForEachComponent(bool isMissing)
+    {
+        PrintTestApp app = new PrintTestApp().WithPage(
+            "Side1",
+            """
+            {"id":"personer","type":"RepeatingGroup","textResourceBindings":{"title":"Personer"},"dataModelBindings":{"group":"personer"},"children":["valg","annet"]},
+            {"id":"valg","type":"Checkboxes","textResourceBindings":{"title":"Valg"},"dataModelBindings":{"simpleBinding":"personer.navn"},"optionsId":"skoler",
+             "queryParameters":{"navn":["dataModel","personer.navn"]}},
+            {"id":"annet","type":"MultipleSelect","textResourceBindings":{"title":"Annet"},"dataModelBindings":{"simpleBinding":"personer.navn"},"optionsId":"skoler"}
+            """
+        );
+        app.Mock<IAppOptionsService>()
+            .Setup(options => options.GetOptions("skoler", It.IsAny<string>(), It.IsAny<Dictionary<string, string>>()))
+            .ReturnsAsync(new AppOptions { Options = isMissing ? null : [] });
+
+        string pdf = await app.Print(
+            new Skjema { Personer = [new Person { Navn = "a,b" }, new Person { Navn = "c" }] }
+        );
+
+        AssertPrinted("Facts\n[Personer] rows\n  Valg: a, b\n  Annet: a, b\n  --\n  Valg: c\n  Annet: c\n", pdf);
+        Assert.Equal(
+            [
+                "The PDF found no options in skoler for component valg",
+                "The PDF found no options in skoler for component annet",
+            ],
+            app.Warnings.Where(warning => warning!.Contains("skoler", StringComparison.Ordinal))
+        );
+    }
+
     /// <summary>The PDF is made again later, and then has the texts.</summary>
     [Theory]
     [InlineData(Dropdown)]

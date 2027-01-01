@@ -58,6 +58,98 @@ public class OldSummaryTests
     }
 
     [Fact]
+    public async Task LargeGroup_HasEverythingInTheForm_ButItsRowsHaveBoxes() =>
+        AssertPrinted(
+            """
+            [] OldSummary
+              [Gruppe]
+                #### Om deg
+                Navn: Kari
+                [Personer]
+                  Person: Ola
+                  [Indre] Box
+                    Alder = 40
+                [I gruppe]
+                  Tekst: 1
+            """,
+            await WithSummary("gruppe", "\"largeGroup\":true").Print(_data)
+        );
+
+    [Theory]
+    [InlineData("Tabs", "tabs")]
+    [InlineData("Cards", "cards")]
+    public async Task GroupInTabsOrCards_HasEverythingInTheForm(string type, string parts)
+    {
+        string pdf = await new PrintTestApp()
+            .WithPage(
+                "Side1",
+                $$"""
+                {"id":"deler","type":"{{type}}","{{parts}}":[{"id":"del","children":["gruppe"]}]},
+                {{Fields}}
+                """
+            )
+            .WithPdfLayout("""{"id":"s","type":"Summary","componentRef":"deler"}""")
+            .Print(_data);
+
+        AssertPrinted(
+            """
+            [] OldSummary
+              [Gruppe]
+                #### Om deg
+                Navn: Kari
+                [Personer]
+                  Person: Ola
+                  [Indre] Box
+                    Alder = 40
+                [I gruppe]
+                  Tekst: 1
+            """,
+            pdf
+        );
+    }
+
+    [Theory]
+    [InlineData("", "", "[] OldSummary\n  [] rows\n    Navn: Kari\n    --\n    Navn: Ola")]
+    [InlineData("Person", "", "[] OldSummary\n  [Person]\n    Navn: Kari\n  [Person]\n    Navn: Ola")]
+    [InlineData(
+        "Person",
+        ",\"pageBreak\":{\"breakBefore\":\"always\"}",
+        "[] OldSummary <- new page\n  [Person] <- new page\n    Navn: Kari\n  [Person] <- new page\n    Navn: Ola"
+    )]
+    [InlineData(
+        "",
+        ",\"pageBreak\":{\"breakBefore\":\"always\"}",
+        "[] OldSummary <- new page\n  [] <- new page\n    Navn: Kari\n  [] <- new page\n    Navn: Ola"
+    )]
+    public async Task RowsOfALargeGroup_AreApart_WithItsTitleOrPageBreakOrElseALine(
+        string title,
+        string pageBreak,
+        string expected
+    )
+    {
+        string pdf = await new PrintTestApp()
+            .WithPage(
+                "Side1",
+                $$"""
+                {"id":"personer","type":"RepeatingGroup","textResourceBindings":{"title":"{{title}}"},"dataModelBindings":{"group":"personer"},
+                 "children":["person"]{{pageBreak}} },
+                {"id":"person","type":"Input","textResourceBindings":{"title":"Navn"},"dataModelBindings":{"simpleBinding":"personer.navn"} }
+                """
+            )
+            .WithPdfLayout("""{"id":"s","type":"Summary","componentRef":"personer","largeGroup":true}""")
+            .Print(new Skjema { Personer = [new Person { Navn = "Kari" }, new Person { Navn = "Ola" }] });
+
+        AssertPrinted(expected, pdf);
+    }
+
+    [Fact]
+    public async Task AnswersInARepeatingGroup_AreInABoxForEachRow() =>
+        AssertPrinted(
+            "[] OldSummary\n  [Personer]\n    [] Box\n      Person = Ola",
+            await WithSummary("personer").Print(_data)
+        );
+
+    [Fact]
     public async Task ParagraphWithoutAText_TakesNoRoom_SinceComponentsAreNotBesideEachOther()
     {
         string pdf = await new PrintTestApp()
@@ -73,6 +165,17 @@ public class OldSummaryTests
             .Print(_data);
 
         AssertPrinted("[] OldSummary\n  Navn: Kari", pdf);
+    }
+
+    [Fact]
+    public async Task RepeatingGroupWithoutRows_HasNoLineBelowIt()
+    {
+        string pdf = await WithSummary("personer").Print(new Skjema());
+
+        AssertPrinted(
+            "[] OldSummary\n  [] OldSummaryWithoutLines\n    Personer: (Du har ikke lagt inn informasjon her)",
+            pdf
+        );
     }
 
     private static IEnumerable<Field> GetFields(IEnumerable<Block> blocks) =>

@@ -111,9 +111,10 @@ internal sealed partial class ComponentPrinter(PrintScopes scopes, PrintSources 
     /// <summary>Whether the user has not seen the component, or the PDF is not to have it.</summary>
     private async Task<bool> IsHidden(PrintRequest request)
     {
+        ComponentContext? hideable = request.IsHiddenOnlyInRows ? request.Context.Parent : request.Context;
         return request.Overrides.Hidden is true
             || request.Scope.IsExcluded(request.Component)
-            || await sources.Expressions.IsHidden(request.Context);
+            || (hideable is not null && await sources.Expressions.IsHidden(hideable));
     }
 
     private async Task<Printed> PrintVisible(PrintRequest request)
@@ -173,6 +174,7 @@ internal sealed partial class ComponentPrinter(PrintScopes scopes, PrintSources 
             ),
             // Apps use one without a text to move the components beside it to the right
             "Paragraph" => PrintText(title ?? (TakesRoomBesideOthers(request) ? "" : null)),
+            "RepeatingGroup" => await PrintRepeatingGroup(request),
             "Summary" => await PrintLegacySummary(request),
             "Summary2" => await PrintSummary(request),
             _ => throw Refuse(request, "There is no such type."),
@@ -247,8 +249,8 @@ internal sealed partial class ComponentPrinter(PrintScopes scopes, PrintSources 
     }
 
     /// <summary>
-    /// Whether something that the component is in is left out of PDFs. A component that is seen from outside the rows of a
-    /// repeating group is also hidden with them, since it has no row to be hidden in.
+    /// Whether something that the component is in is left out of PDFs, or hides it in its open rows. A component that is
+    /// seen from outside the rows is also hidden with them, since it has no row to be hidden in.
     /// </summary>
     private async Task<bool> IsHiddenAround(ComponentContext target, PrintScope scope)
     {
@@ -260,7 +262,10 @@ internal sealed partial class ComponentPrinter(PrintScopes scopes, PrintSources 
                 scope.IsExcluded(component)
                 || (hasRow ? parent.Parent : parent) is { Component: RepeatingGroupComponent group } around
                     && group.RepeatingChildReferences.Contains(component.Id)
-                    && (!hasRow && await sources.Expressions.IsTrue(group.HiddenRow, around))
+                    && (
+                        scope.GetSettings<RepeatingGroupSettings>(group).HidesInRows(component.Id)
+                        || (!hasRow && await sources.Expressions.IsTrue(group.HiddenRow, around))
+                    )
             )
             {
                 return true;
