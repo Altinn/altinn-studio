@@ -24,6 +24,24 @@ internal static class ServiceFailures
                         or IOException
             );
 
+    /// <summary>
+    /// What a PDF is worse than nothing without, such as what the reader may see. Whatever is thrown while it is read stops
+    /// the PDF, and is not taken for a mistake in the expression that asks for it.
+    /// </summary>
+    /// <param name="read">Reads it.</param>
+    /// <param name="name">What it is, for the one who reads the failure.</param>
+    public static async Task<T> OrStopPdf<T>(Task<T> read, string name)
+    {
+        try
+        {
+            return await read;
+        }
+        catch (Exception exception) when (!StopsPdf(exception))
+        {
+            throw new PdfGenerationException($"{name} could not be read.", exception);
+        }
+    }
+
     private static IEnumerable<Exception> GetCauses(Exception exception)
     {
         for (Exception? cause = exception; cause is not null; cause = cause.InnerException)

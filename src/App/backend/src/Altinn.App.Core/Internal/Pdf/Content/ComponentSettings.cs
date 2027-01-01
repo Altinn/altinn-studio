@@ -53,6 +53,9 @@ internal sealed record CommonSettings
 
     /// <summary>How a RepeatingGroup is required, instead of with "required".</summary>
     public int MinCount { get; init; }
+
+    /// <summary>How an upload is required, instead of with "required".</summary>
+    public Expression? MinNumberOfAttachments { get; init; }
 }
 
 internal sealed record GridWidths
@@ -256,6 +259,17 @@ internal sealed record ImageSettings(ImageSource? Image);
 
 /// <summary>An image, with an address for each language it differs in.</summary>
 internal sealed record ImageSource(IReadOnlyDictionary<string, string>? Src, string? Width, string? Align);
+
+internal sealed record AttachmentListSettings
+{
+    public IReadOnlyList<string>? DataTypeIds { get; init; }
+
+    public bool ShowDataTypeDescriptions { get; init; }
+
+    public bool GroupByDataTypeGrouping { get; init; }
+
+    public bool Links { get; init; } = true;
+}
 
 internal sealed record InstanceInformationSettings(InstanceInformationElements? Elements);
 

@@ -125,6 +125,19 @@ public class PrintLayoutsTests
         );
     }
 
+    [Fact]
+    public async Task DataTypesWithoutAModel_AreLeftOutOfThePdf_ButNotOfWhatIsKept()
+    {
+        PrintTestApp app = new PrintTestApp()
+            .WithUpload("vedlegg", "a.pdf")
+            .WithPage("Side1", """{"id":"tekst","type":"Paragraph","hidden":["dataModel","navn","vedlegg"]}""");
+        await using RunningApp running = app.Start();
+
+        await running.Print(_data);
+
+        Assert.Equal(["skjema", "vedlegg"], running.GetLayouts().GetDataTypes("skjema").Order());
+    }
+
     [Theory]
     [InlineData(
         """{"id":"feil","type":"Paragraph","grid":true}""",

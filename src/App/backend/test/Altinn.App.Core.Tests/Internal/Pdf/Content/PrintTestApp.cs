@@ -39,12 +39,17 @@ internal sealed class PrintTestApp
     public const string SubformFolder = "Fangst";
     public const string OtherSubformFolder = "Fangst2";
 
+    private static readonly Authenticated _user = TestAuthentication.GetUserAuthentication();
+    private static readonly JwtToken _serviceOwnerToken = JwtToken.Parse(TestAuthentication.GetServiceOwnerToken());
+
     private readonly MockedServiceCollection _services = new();
     private readonly Dictionary<string, Dictionary<string, JsonElement>> _folders = [];
     private readonly Dictionary<string, LayoutSettings> _settings = [];
     private readonly Dictionary<string, byte[]> _files = [];
+    private readonly List<(string Type, string Name, string[] Tags)> _uploads = [];
     private readonly List<Underskjema> _entries = [];
     private AltinnCdnOrgDetails? _owner;
+    private Authenticated _caller = _user;
     private string[] _languages = ["nb"];
     private readonly DataType _dataType;
     private readonly DataType _entryType;
@@ -65,7 +70,16 @@ internal sealed class PrintTestApp
     public IEnumerable<string?> Warnings =>
         _services.Logs.Where(log => log.LogLevel >= LogLevel.Warning).Select(log => log.FormattedMessage);
 
+    /// <summary>Gets the token of the service owner, which the app asks for each time it needs it.</summary>
+    public Func<JwtToken> GetServiceOwnerToken { get; set; } = () => _serviceOwnerToken;
+
     public ApplicationMetadata Metadata => _services.AppMetadata;
+
+    /// <summary>What the app's log says about expressions that cannot be evaluated.</summary>
+    public IEnumerable<string?> ExpressionWarnings =>
+        _services
+            .Logs.Where(log => log.CategoryName == typeof(PrintExpressions).FullName)
+            .Select(log => log.FormattedMessage ?? log.Body);
 
     public Mock<T> Mock<T>()
         where T : class => _services.Mock<T>();
@@ -74,6 +88,13 @@ internal sealed class PrintTestApp
     public PrintTestApp WithEntries(params Underskjema[] entries)
     {
         _entries.AddRange(entries);
+        return this;
+    }
+
+    /// <summary>Has the workflow engine ask for the PDF, as it does when the process makes it, and not a user.</summary>
+    public PrintTestApp InWorkflowCallback()
+    {
+        _caller = TestAuthentication.GetAppAuthentication();
         return this;
     }
 
@@ -89,6 +110,21 @@ internal sealed class PrintTestApp
         _services.Services.AddSingleton(sink.Object);
         return this;
     }
+
+    /// <summary>Adds a file the user has uploaded, whose content is its name.</summary>
+    public PrintTestApp WithUpload(string type, string name, params string[] tags)
+    {
+        if (!_services.AppMetadata.DataTypes.Exists(dataType => dataType.Id == type))
+        {
+            _services.AddDataType(new DataType { Id = type, TaskIds = [TaskId] });
+        }
+
+        _uploads.Add((type, name, tags));
+        return this;
+    }
+
+    /// <summary>The ID of an uploaded file, by the order they are added in.</summary>
+    public static string GetUploadId(int index) => new Guid(index, 0, 0, new byte[8]).ToString();
 
     /// <param name="id">The text's key.</param>
     /// <param name="value">The text, with {0} for the variable.</param>
@@ -207,6 +243,9 @@ internal sealed class PrintTestApp
     {
         public async Task<string> Print(Skjema data, string language = "nb") =>
             Show((await app.Build(provider, data, language: language)).Blocks);
+
+        /// <summary>The layouts that the app keeps.</summary>
+        public FolderLayouts GetLayouts() => provider.GetRequiredService<PrintLayouts>().Get(TaskId);
 
         /// <summary>Changes the PDF layout's file, as a developer does while the app runs.</summary>
         public void ChangePdfLayout([StringSyntax("json")] string components)
@@ -366,6 +405,15 @@ internal sealed class PrintTestApp
             .ReturnsAsync([
                 .. _languages.Select(language => new Core.Models.ApplicationLanguage { Language = language }),
             ]);
+        _services.Mock<IAuthorizationService>();
+        _services.Mock<IAuthenticationContext>().Setup(context => context.Current).Returns(() => _caller);
+        _services
+            .Mock<IMaskinportenClient>()
+            .Setup(client =>
+                client.GetAltinnExchangedToken(It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>())
+            )
+            .ReturnsAsync(() => GetServiceOwnerToken());
+        _services.Services.AddSingleton<IAuthenticationTokenResolver, AuthenticationTokenResolver>();
         _services.Mock<IWebHostEnvironment>().Setup(app => app.WebRootFileProvider).Returns(new Files(_files));
         _services.Services.AddHybridCache();
         _services.Services.Configure<PdfGeneratorSettings>(settings => settings.DisplayFooter = true);
@@ -388,6 +436,13 @@ internal sealed class PrintTestApp
                 Guid.Parse(element.Id),
                 serializer.SerializeToStorage(entry, _entryType, element).data.ToArray()
             );
+        }
+
+        foreach ((int index, (string type, string name, string[] tags)) in _uploads.Index())
+        {
+            DataElement element = Add(GetUploadId(index), type, name, tags);
+            element.Size = 2048;
+            _services.Storage.AddDataRaw(Guid.Parse(element.Id), Encoding.UTF8.GetBytes(name));
         }
 
         _services.Storage.AddInstance(instance);

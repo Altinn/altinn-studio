@@ -278,6 +278,44 @@ public class OptionTests
         AssertPrinted("[Grupper] rows\n  Leder: Kari\n  --\n  Leder: Ola", pdf);
     }
 
+    [Fact]
+    public async Task UploadInARow_CanShareItsListWithTheOtherRows()
+    {
+        PrintTestApp app = new PrintTestApp()
+            .WithUpload("opplasting", "a.pdf")
+            .WithUpload("opplasting", "b.pdf")
+            .WithUpload("andre", "c.pdf");
+        string pdf = await app.WithPage(
+                "Side1",
+                """
+                {"id":"personer","type":"RepeatingGroup","textResourceBindings":{"title":"Personer"},"dataModelBindings":{"group":"personer"},"children":["opplasting"]},
+                {"id":"opplasting","type":"FileUpload","textResourceBindings":{"title":"Filer"},"dataModelBindings":{"list":"filer"}}
+                """
+            )
+            .WithPdfLayout("""{"id":"s","type":"Summary2"}""")
+            .Print(
+                new Skjema
+                {
+                    Personer = [new Person { Navn = "Kari" }, new Person { Navn = "Ola" }],
+                    Filer = [GetUploadId(0), GetUploadId(2)],
+                }
+            );
+
+        AssertPrinted(
+            """
+            [Personer] rows
+              [Filer] table
+                = Navn | Filstørrelse
+                | a.pdf | 2,00 KB
+              --
+              [Filer] table
+                = Navn | Filstørrelse
+                | a.pdf | 2,00 KB
+            """,
+            pdf
+        );
+    }
+
     [Theory]
     [InlineData("""{"key":"start","value":1}""", "B, C")]
     [InlineData("""{"key":"stop","value":2}""", "A, B")]

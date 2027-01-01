@@ -1,5 +1,6 @@
 using System.Globalization;
 using Altinn.App.Core.Internal.Texts;
+using Altinn.Platform.Storage.Interface.Models;
 
 namespace Altinn.App.Core.Internal.Pdf.Content;
 
@@ -63,3 +64,23 @@ internal sealed record AnswerInParts(IReadOnlyList<AnswerPart> Parts, string Tex
 /// <param name="Label">The label when the app has none of its own.</param>
 /// <param name="Value">The value, or null when there is none.</param>
 internal sealed record AnswerPart(string Binding, BackendTextResource Label, string? Value);
+
+internal sealed record FilesAnswer(IReadOnlyList<DataElement> Files) : AnswerData
+{
+    public override bool IsEmpty => Files.Count == 0;
+
+    public override string Text => string.Join(", ", Names);
+
+    public IEnumerable<string?> Names => Files.Select(file => DisplayFormats.FileName(file.Filename));
+}
+
+/// <summary>A file that is sent through Altinn Broker, with how far it had come when the form was saved.</summary>
+internal sealed record TransferAnswer(string? Id, string? Name, string? Status) : AnswerData
+{
+    public override bool IsEmpty => Id is null;
+
+    public override string Text => IsSent ? DisplayFormats.FileName(Name ?? Id) ?? "" : "";
+
+    /// <summary>Whether Altinn Broker has published the file to its receivers.</summary>
+    public bool IsSent => Status is "Published" or "AllConfirmedDownloaded" or "Purged";
+}

@@ -1,5 +1,6 @@
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Internal.App;
+using Altinn.App.Core.Internal.Auth;
 using Altinn.App.Core.Internal.Registers;
 using Altinn.App.Core.Models;
 using Altinn.Platform.Storage.Interface.Models;
@@ -38,6 +39,13 @@ internal sealed class PrintSources
             authenticationMethod,
             Texts
         );
+        Rights = new ReaderRights(
+            instance,
+            metadata,
+            services.GetRequiredService<IAuthorizationService>(),
+            services.GetRequiredService<IAuthenticationTokenResolver>(),
+            authenticationMethod
+        );
     }
 
     public ApplicationMetadata App { get; }
@@ -53,6 +61,8 @@ internal sealed class PrintSources
     public AppOwner Owner { get; }
 
     public InstanceFacts Instance { get; }
+
+    public ReaderRights Rights { get; }
 
     /// <summary>Makes something that also needs services of the app's.</summary>
     private T Create<T>(params object[] parameters) => ActivatorUtilities.CreateInstance<T>(_services, parameters);

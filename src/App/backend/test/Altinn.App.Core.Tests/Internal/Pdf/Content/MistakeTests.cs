@@ -88,6 +88,24 @@ public class MistakeTests
     }
 
     [Fact]
+    public async Task ExpressionThatAsksForDataInAnAttachment_HasNoValue_AndTheRestIsPrinted()
+    {
+        PrintTestApp app = new PrintTestApp()
+            .WithPage(
+                "Side1",
+                NameInput.Replace(
+                    "\"type\"",
+                    "\"hidden\":[\"equals\",[\"dataModel\",\"navn\",\"vedlegg\"],\"Kari\"],\"type\"",
+                    StringComparison.Ordinal
+                )
+            )
+            .WithUpload("vedlegg", "a.pdf");
+
+        AssertPrinted("Facts\nNavn: Kari\n", await app.Print(Data));
+        Assert.Single(app.ExpressionWarnings);
+    }
+
+    [Fact]
     public async Task ValueThatCannotBeEvaluated_IsNoValue()
     {
         string pdf = await new PrintTestApp()

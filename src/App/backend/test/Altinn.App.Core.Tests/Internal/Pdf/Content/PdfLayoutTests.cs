@@ -326,6 +326,24 @@ public class PdfLayoutTests
         AssertPrinted("Tom: (Ikke svart)", pdf);
     }
 
+    [Theory]
+    [InlineData("", "Bilde: (Du har ikke lastet opp noe bilde)")]
+    [InlineData("\"emptyFieldText\":\"Uten bilde\",", "Bilde: (Uten bilde)")]
+    public async Task MissingImage_HasATextOfItsOwn_UnlessTheSummaryHasOne(string text, string expected)
+    {
+        string pdf = await new PrintTestApp()
+            .WithPage("Side1", """{"id":"bilde","type":"ImageUpload","textResourceBindings":{"title":"Bilde"}}""")
+            .WithPdfLayout(
+                $$"""
+                {"id":"s","type":"Summary2","target":{"type":"component","id":"bilde"},
+                 "overrides":[{{{text}}"componentId":"bilde"}]}
+                """
+            )
+            .Print(Data);
+
+        AssertPrinted(expected, pdf);
+    }
+
     [Fact]
     public async Task OverrideForAPage_HidesIt()
     {
@@ -368,7 +386,8 @@ public class PdfLayoutTests
                 $$"""
                 {{NameInput}},{{EmptyInput}},
                 {"id":"krav","type":"Input","textResourceBindings":{"title":"Påkrevd"},"dataModelBindings":{"simpleBinding":"tom"},"required":true},
-                {"id":"tvang","type":"Input","textResourceBindings":{"title":"Alltid"},"dataModelBindings":{"simpleBinding":"tom"},"forceShowInSummary":true}
+                {"id":"tvang","type":"Input","textResourceBindings":{"title":"Alltid"},"dataModelBindings":{"simpleBinding":"tom"},"forceShowInSummary":true},
+                {"id":"filer","type":"FileUpload","textResourceBindings":{"title":"Filer"},"minNumberOfAttachments":1}
                 """
             )
             .WithPage("Side2", $"{heading},{EmptyInput.Replace("\"tom\",\"type\"", "\"tom2\",\"type\"")}")
@@ -384,6 +403,7 @@ public class PdfLayoutTests
             Navn: Kari
             Påkrevd: (Du har ikke lagt inn informasjon her)
             Alltid: (Du har ikke lagt inn informasjon her)
+            Filer: (Du har ikke lagt inn informasjon her)
             Alene: (Du har ikke lagt inn informasjon her)
             """,
             pdf

@@ -96,6 +96,77 @@ internal static class PdfTexts
         "Organisation name"
     );
 
+    public static readonly BackendTextResource NoImage = Add(
+        "image_upload_component.summary_empty",
+        "Du har ikke lastet opp noe bilde",
+        "Du har ikkje lasta opp noko bilde",
+        "You haven't uploaded an image"
+    );
+
+    public static readonly BackendTextResource FileName = Add(
+        "form_filler.file_uploader_list_header_name",
+        "Navn",
+        "Namn",
+        "Name"
+    );
+
+    public static readonly BackendTextResource FileSize = Add(
+        "form_filler.file_uploader_list_header_file_size",
+        "Filstørrelse",
+        "Filstorleik",
+        "File size"
+    );
+
+    public static readonly BackendTextResource FileTransferSent = Add(
+        "broker_file_transfer.sent",
+        "Sendt",
+        "Sendt",
+        "Sent"
+    );
+
+    public static readonly BackendTextResource FileTransferChecking = Add(
+        "broker_file_transfer.checking",
+        "Kontrolleres",
+        "Blir kontrollert",
+        "Being checked"
+    );
+
+    public static readonly BackendTextResource FileTransferRejected = Add(
+        "broker_file_transfer.rejected",
+        "Avvist",
+        "Avvist",
+        "Rejected"
+    );
+
+    public static readonly BackendTextResource FileTransferNotFullySent = Add(
+        "broker_file_transfer.not_fully_sent",
+        "Ikke ferdig sendt",
+        "Ikkje ferdig sendt",
+        "Not fully sent"
+    );
+
+    public static readonly BackendTextResource FileTransferId = Add(
+        "broker_file_transfer.file_transfer_id",
+        "Formidlings-ID: {0}",
+        "Formidlings-ID: {0}",
+        "File transfer ID: {0}",
+        BackendTextVariable.CustomTextParameter("0", "The ID in Altinn Broker.")
+    );
+
+    public static readonly BackendTextResource SentFile = Add(
+        "broker_file_transfer.sent_file",
+        "Filen er sendt",
+        "Fila er sendt",
+        "File sent"
+    );
+
+    public static readonly BackendTextResource UnsentFile = Add(
+        "broker_file_transfer.unsent_file",
+        "Filen som sendes",
+        "Fila som blir sendt",
+        "File being sent"
+    );
+
     public static readonly BackendTextResource Warning = Add(
         "group.validation_severity_warning",
         "Advarsel",

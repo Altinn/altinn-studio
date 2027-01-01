@@ -436,10 +436,14 @@ public class TableTests
         """{"id":"c","type":"OrganizationLookup","dataModelBindings":{"orgnr":"tom","name":"navn"}}""",
         "0123, Kari"
     )]
+    [InlineData("""{"id":"filer","type":"FileUpload"}""", "a.pdf, b.pdf")]
+    [InlineData("""{"id":"filer","type":"ImageUpload"}""", "a.pdf, b.pdf")]
     public async Task ComponentWithSeveralParts_IsOneTextInATable(string component, string expected)
     {
         string id = component.Contains("\"filer\"", StringComparison.Ordinal) ? "filer" : "c";
         string pdf = await new PrintTestApp()
+            .WithUpload("filer", "a.pdf")
+            .WithUpload("filer", "b.pdf")
             .WithPage("Side1", NameInput)
             .WithPdfLayout($$"""{"id":"g","type":"Grid","rows":[{"cells":[{"component":"{{id}}"}]}]},{{component}}""")
             .Print(new Skjema { Navn = "Kari", Tom = "0123" });
@@ -449,6 +453,11 @@ public class TableTests
 
     [Theory]
     [InlineData("PersonLookup", "\"ssn\":\"navn\",\"fullName\":\"tom\"", "010390 *****, Published")]
+    [InlineData(
+        "BrokerFileTransfer",
+        "\"fileTransferId\":\"navn\",\"fileTransferStatus\":\"tom\"",
+        "Filen er sendt / Sendt (success), Formidlings-ID: 01039012345"
+    )]
     public async Task AnswerInATable_HidesTheSameAsElsewhere_AndHasNoTitle(
         string type,
         string bindings,

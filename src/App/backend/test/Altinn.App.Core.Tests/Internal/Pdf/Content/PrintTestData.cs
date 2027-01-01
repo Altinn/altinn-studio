@@ -20,6 +20,9 @@ public sealed class Skjema
     [JsonPropertyName("personer")]
     public List<Person>? Personer { get; set; }
 
+    [JsonPropertyName("filer")]
+    public List<string>? Filer { get; set; }
+
     [JsonPropertyName("grupper")]
     public List<Gruppe>? Grupper { get; set; }
 }

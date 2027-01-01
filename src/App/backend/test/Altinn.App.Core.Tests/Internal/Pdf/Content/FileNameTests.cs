@@ -7,6 +7,31 @@ public class FileNameTests
 {
     private const string Name = "vedtak\u202Efdp.exe";
 
+    private const string Upload = """{"id":"filer","type":"FileUpload"}""";
+    private const string Image = """{"id":"filer","type":"ImageUpload"}""";
+    private const string Transfer = """
+        {"id":"fil","type":"BrokerFileTransfer","dataModelBindings":{"fileTransferId":"tom","fileTransferStatus":"tom","fileName":"navn"} }
+        """;
+
+    [Theory]
+    [InlineData(Upload, """{"id":"s","type":"Summary2","target":{"type":"component","id":"filer"} }""")]
+    [InlineData(Upload, """{"id":"s","type":"Summary","componentRef":"filer"}""")]
+    [InlineData(Upload, """{"id":"v","type":"AttachmentList"}""")]
+    [InlineData(Image, """{"id":"s","type":"Summary2","target":{"type":"component","id":"filer"} }""")]
+    [InlineData(Image, """{"id":"s","type":"Summary","componentRef":"gruppe"}""")]
+    [InlineData(Transfer, """{"id":"s","type":"Summary2","target":{"type":"component","id":"fil"} }""")]
+    public async Task NameThatTurnsItsEnding_IsShownWithTheEndingItHas(string component, string pdfLayout)
+    {
+        string id = component == Transfer ? "fil" : "filer";
+        string pdf = await new PrintTestApp()
+            .WithPage("Side1", $$"""{"id":"gruppe","type":"Group","children":["{{id}}"]},{{component}}""")
+            .WithPdfLayout(pdfLayout)
+            .WithUpload("filer", Name)
+            .Print(new Skjema { Navn = Name, Tom = "Published" });
+
+        Assert.Contains("vedtakfdp.exe", pdf, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task Answer_KeepsTheCharactersThatTurnText()
     {

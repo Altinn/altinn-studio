@@ -1,5 +1,7 @@
+using System.Text.Json;
 using Altinn.App.Core.Internal.Texts;
 using Altinn.App.Core.Models.Expressions;
+using Altinn.Platform.Storage.Interface.Models;
 
 namespace Altinn.App.Core.Internal.Pdf.Content;
 
@@ -24,6 +26,9 @@ internal sealed partial class ComponentPrinter
             AnswerInParts parts
                 when !request.IsInCell && request is not { Options.IsLegacy: true, Type.Name: "Address" } =>
                 await ShowParts(request, parts),
+            FilesAnswer { IsEmpty: false } files
+                when request is { IsInCell: false, Options.IsLegacy: false, Type.Name: "FileUpload" } =>
+                await ShowFileTable(request, files),
             _ when request.IsInCell => await ShowAnswer(request, data) is { } answer
                 ? new Field(Label: null, Description: null, answer)
                 : null,
@@ -42,7 +47,10 @@ internal sealed partial class ComponentPrinter
         bool isGiven = request.Type.Kind is ComponentKind.Given;
         return new Field(label, description, answer ?? await ShowNoAnswer(request))
         {
-            Kind = isGiven && !request.Options.IsSummary ? FieldKind.Given : FieldKind.Asked,
+            Kind =
+                isGiven && !request.Options.IsSummary ? FieldKind.Given
+                : request.Type.Name == "FileUpload" && answer is null ? FieldKind.Upload
+                : FieldKind.Asked,
             LabelPlacement = isGiven ? GetLabelPlacement(request) : null,
         };
     }
@@ -70,9 +78,10 @@ internal sealed partial class ComponentPrinter
             return new Value("");
         }
 
+        BackendTextResource standard = request.Type.Name == "ImageUpload" ? PdfTexts.NoImage : PdfTexts.NoAnswer;
         return new NoAnswer(
             await sources.Texts.Translate(request.Overrides.EmptyFieldText, request.Context)
-                ?? await sources.Texts.Get(PdfTexts.NoAnswer)
+                ?? await sources.Texts.Get(standard)
         );
     }
 
@@ -83,6 +92,8 @@ internal sealed partial class ComponentPrinter
             WrittenAnswer { Shown: { } text } => new Value(text),
             ChosenAnswer chosen => await ShowChoices(request, chosen),
             AnswerInParts { IsEmpty: false } parts => new Value(parts.Shown),
+            FilesAnswer { IsEmpty: false } files => await ShowFiles(request, files),
+            TransferAnswer { Id: { } id } transfer => await ShowTransfer(transfer, id),
             _ => null,
         };
 
@@ -171,6 +182,36 @@ internal sealed partial class ComponentPrinter
         }
     }
 
+    private static async Task<Answer> ShowFiles(PrintRequest request, FilesAnswer answer)
+    {
+        bool isOnOneLine = request.IsInCell || request.Options is { IsLegacy: true, IsCompact: true };
+        if (request.Type.Name == "ImageUpload" && !isOnOneLine)
+        {
+            DataElement file = answer.Files[0];
+            ReadOnlyMemory<byte> data = await request.Context.DataAccessor.GetBinaryData(file);
+            return new Picture(data.ToArray(), DisplayFormats.FileName(file.Filename));
+        }
+
+        return new Value(string.Join(isOnOneLine ? ", " : "\n", answer.Names));
+    }
+
+    private async Task<FileTransfer> ShowTransfer(TransferAnswer transfer, string id)
+    {
+        (BackendTextResource status, BackendTextResource unnamed, string severity) = transfer.Status switch
+        {
+            _ when transfer.IsSent => (PdfTexts.FileTransferSent, PdfTexts.SentFile, "success"),
+            "UploadProcessing" => (PdfTexts.FileTransferChecking, PdfTexts.SentFile, "info"),
+            "Failed" => (PdfTexts.FileTransferRejected, PdfTexts.UnsentFile, "danger"),
+            _ => (PdfTexts.FileTransferNotFullySent, PdfTexts.UnsentFile, "warning"),
+        };
+        return new FileTransfer(
+            DisplayFormats.FileName(transfer.Name) ?? await sources.Texts.Get(unnamed),
+            await sources.Texts.Get(PdfTexts.FileTransferId, id),
+            await sources.Texts.Get(status),
+            severity
+        );
+    }
+
     /// <summary>A field for each part, below the component's title. An address has it as the label of its first part.</summary>
     private async Task<Group> ShowParts(PrintRequest request, AnswerInParts answer)
     {
@@ -233,6 +274,119 @@ internal sealed partial class ComponentPrinter
         return Printed.Container(questions, blocks => new Group(blocks) { Title = title, Description = description });
     }
 
+    private async Task<Table> ShowFileTable(PrintRequest request, FilesAnswer answer)
+    {
+        // An upload with options has the user choose what each file is
+        bool hasTags = request.GetSettings<OptionsSettings>() is not { OptionsId: null, Options: null, Source: null };
+        List<string?> headers =
+        [
+            await sources.Texts.Get(PdfTexts.FileName),
+            await sources.Texts.Get(PdfTexts.FileSize),
+        ];
+        if (hasTags)
+        {
+            headers.Add(await sources.Texts.GetBinding(request.Context, "tagTitle"));
+        }
+
+        List<TableRow> rows = [Cells.Header(headers)];
+        foreach (DataElement file in answer.Files)
+        {
+            List<TableCell> cells =
+            [
+                new([new Attachment(DisplayFormats.FileName(file.Filename) ?? "") { IsLink = true }]),
+                Cells.Value(DisplayFormats.FileSize(file.Size, decimals: 2, sources.Texts.Language)),
+            ];
+            if (hasTags)
+            {
+                ChosenAnswer tag = await answers.ReadChoice(request, file.Tags?.FirstOrDefault());
+                bool isShown = tag.Options is [{ IsFilteredOut: false }];
+                cells.Add(Cells.Text(isShown ? GetLabel(request, tag.Options[0]) : null));
+            }
+
+            rows.Add(new TableRow(cells));
+        }
+
+        return await ShowTable(request, TableKind.Files, rows);
+    }
+
+    private async Task<Printed> PrintAttachmentList(PrintRequest request)
+    {
+        AttachmentListSettings settings = request.GetSettings<AttachmentListSettings>();
+        Dictionary<string, DataType> types = sources.App.DataTypes.ToDictionary(type => type.Id);
+        string? taskId = request.Context.DataAccessor.Instance.Process?.CurrentTask?.ElementId;
+        List<(DataElement File, string? Group)> files = [];
+        foreach (DataElement file in await sources.Rights.GetReadableElements())
+        {
+            DataType? type = types.GetValueOrDefault(file.DataType);
+            if (IsListed(file, type, settings.DataTypeIds ?? [], taskId))
+            {
+                string? group = settings.GroupByDataTypeGrouping ? type?.Grouping : null;
+                files.Add((file, await sources.Texts.Translate(group, request.Context)));
+            }
+        }
+
+        // Files without a group are below the title of the list, before the groups
+        List<Block> blocks = [];
+        foreach (IGrouping<string?, DataElement> group in files.GroupBy(file => file.Group, file => file.File))
+        {
+            List<Block> attachments = [];
+            foreach (DataElement file in AnswerReader.SortByName(group))
+            {
+                string name = DisplayFormats.FileName(file.Filename) ?? "";
+                string? description = settings.ShowDataTypeDescriptions
+                    ? types.GetValueOrDefault(file.DataType)?.Description?.GetValueOrDefault(sources.Texts.Language)
+                    : null;
+                description = await sources.Texts.Translate(description, request.Context);
+                attachments.Add(
+                    new Attachment(description is null ? name : $"{description} – {name}") { IsLink = settings.Links }
+                );
+            }
+
+            if (group.Key is null)
+            {
+                blocks.InsertRange(0, attachments);
+            }
+            else
+            {
+                blocks.Add(new Group(attachments) { Title = group.Key, TitleLevel = 3 });
+            }
+        }
+
+        return Printed.Presentational(new Group(blocks) { Title = await GetTitle(request), TitleLevel = 2 });
+    }
+
+    private static bool IsListed(DataElement file, DataType? type, IReadOnlyList<string> chosen, string? taskId)
+    {
+        const string all = "include-all";
+        const string fromTask = "from-task";
+        if (string.IsNullOrEmpty(file.Filename))
+        {
+            return false;
+        }
+
+        if (file.DataType == PdfService.PdfElementType)
+        {
+            return chosen.Contains(file.DataType) || chosen.Contains(all);
+        }
+
+        return type is not null
+            && !IsForTheAppOnly(type)
+            && (
+                chosen.Count == 0
+                || chosen.Contains(all)
+                || chosen.Contains(type.Id)
+                || (chosen.Contains(fromTask) && taskId is not null && type.TaskIds?.Contains(taskId) is true)
+            );
+    }
+
+    /// <summary>Whether the app keeps what it has of the type to itself: form data, and files that only it can write.</summary>
+    private static bool IsForTheAppOnly(DataType type) =>
+        type.AppLogic is not null
+        || type.AllowedContributors?.Contains("app:owned") is true
+#pragma warning disable CS0618 // Storage still accepts the old spelling
+        || type.AllowedContributers?.Contains("app:owned") is true;
+#pragma warning restore CS0618
+
     /// <summary>A table with the component's title.</summary>
     private async Task<Table> ShowTable(
         PrintRequest request,
@@ -255,7 +409,14 @@ internal sealed partial class ComponentPrinter
         }
 
         CommonSettings settings = component.GetSettings<CommonSettings>();
-        bool isRequired = settings.MinCount > 0 || await sources.Expressions.IsRequired(component.Context);
+        bool isRequired =
+            settings.MinCount > 0
+            || (
+                settings.MinNumberOfAttachments is { } files
+                && await sources.Expressions.Evaluate(files, component.Context)
+                    is { ValueKind: JsonValueKind.Number, Number: > 0 }
+            )
+            || await sources.Expressions.IsRequired(component.Context);
         return isRequired ? PrintedContent.Answered : PrintedContent.Empty;
     }
 }

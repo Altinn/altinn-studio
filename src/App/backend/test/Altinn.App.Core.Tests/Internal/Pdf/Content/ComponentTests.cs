@@ -50,6 +50,58 @@ public class ComponentTests
     }
 
     [Fact]
+    public async Task Uploads_AreATable_WithWhatTheUserSaysEachFileIs()
+    {
+        string pdf = await new PrintTestApp()
+            .WithPdfLayout(
+                """
+                {"id":"bilder","type":"FileUpload","textResourceBindings":{"title":"Bilder"}},
+                {"id":"vedlegg","type":"FileUpload","textResourceBindings":{"title":"Vedlegg","tagTitle":"Type"},"optionsId":"typer"},
+                {"id":"tomme","type":"FileUpload","textResourceBindings":{"title":"Tomme"}}
+                """
+            )
+            .WithPage("Side1", FishInput.Replace("fisk", "navn"))
+            .WithOptions("typer", ("k", "Kart"))
+            .WithUpload("bilder", "hus.png")
+            .WithUpload("vedlegg", "a.pdf", "k")
+            .WithUpload("vedlegg", "b.pdf")
+            .WithUpload("vedlegg", "c.pdf", "x")
+            .Print(_data);
+
+        AssertPrinted(
+            """
+            [Bilder] table
+              = Navn | Filstørrelse
+              | hus.png | 2,00 KB
+            [Vedlegg] table
+              = Navn | Filstørrelse | Type
+              | a.pdf | 2,00 KB | Kart
+              | b.pdf | 2,00 KB | 
+              | c.pdf | 2,00 KB | x
+            Tomme: (Du har ikke lagt inn informasjon her)
+            """,
+            pdf
+        );
+    }
+
+    [Theory]
+    [InlineData("""{"title":"Bilder","description":"Last opp"}""", "Last opp")]
+    [InlineData("""{"description":"Last opp"}""", null)]
+    public async Task HelpTextOfAnUpload_BelongsToItsTitle(string texts, string? expected)
+    {
+        PrintTestApp App() =>
+            new PrintTestApp()
+                .WithPdfLayout($$"""{"id":"bilder","type":"FileUpload","textResourceBindings":{{texts}} }""")
+                .WithPage("Side1", FishInput.Replace("fisk", "navn"));
+
+        PdfDocument empty = await App().Build(_data);
+        PdfDocument filled = await App().WithUpload("bilder", "hus.png").Build(_data);
+
+        Assert.Equal(expected, Assert.IsType<Field>(Assert.Single(empty.Blocks)).Description);
+        Assert.Equal(expected, Assert.IsType<Table>(Assert.Single(filled.Blocks)).Description);
+    }
+
+    [Fact]
     public async Task Lookups_HaveAFieldForEachPart_AndHideTheLastDigitsOfAPersonNumber()
     {
         string pdf = await new PrintTestApp()
@@ -146,6 +198,57 @@ public class ComponentTests
         Assert.Equal((scale, maxWidth, Alignment.End), (image.Scale, image.MaxWidth, image.Align));
     }
 
+    [Theory]
+    [InlineData("Published", "Sendt (success)")]
+    [InlineData("AllConfirmedDownloaded", "Sendt (success)")]
+    [InlineData("Purged", "Sendt (success)")]
+    [InlineData("UploadProcessing", "Kontrolleres (info)")]
+    [InlineData("Failed", "Avvist (danger)")]
+    [InlineData("UploadStarted", "Ikke ferdig sendt (warning)")]
+    public async Task FileTransfer_IsPrintedWithItsStatusAndId(string status, string expected)
+    {
+        string pdf = await PrintFileTransfer("\"fileName\":\"navn\",", new Skjema { Navn = "7c1f", Tom = status });
+
+        AssertPrinted($"Fil: 7c1f / {expected}, Formidlings-ID: 7c1f", pdf);
+    }
+
+    [Theory]
+    [InlineData("Published", "Filen er sendt")]
+    [InlineData("UploadProcessing", "Filen er sendt")]
+    [InlineData("Failed", "Filen som sendes")]
+    [InlineData("Initialized", "Filen som sendes")]
+    public async Task FileTransferWithoutAFileName_SaysWhatTheFileIs(string status, string expected)
+    {
+        string pdf = await PrintFileTransfer("", new Skjema { Navn = "7c1f", Tom = status });
+
+        Assert.StartsWith($"Fil: {expected} / ", pdf);
+    }
+
+    [Fact]
+    public async Task FileTransferThatIsNotStarted_IsNoAnswer()
+    {
+        string pdf = await PrintFileTransfer("", new Skjema());
+
+        AssertPrinted("Fil: (Du har ikke lagt inn informasjon her)", pdf);
+    }
+
+    [Fact]
+    public async Task UploadedImage_IsPrintedInsteadOfItsName()
+    {
+        string pdf = await new PrintTestApp()
+            .WithPdfLayout(
+                """
+                {"id":"bilde","type":"ImageUpload","textResourceBindings":{"title":"Bilde"}},
+                {"id":"tomt","type":"ImageUpload","textResourceBindings":{"title":"Tomt"}}
+                """
+            )
+            .WithPage("Side1", FishInput.Replace("fisk", "navn"))
+            .WithUpload("bilde", "hus.png")
+            .Print(_data);
+
+        AssertPrinted("Bilde: image hus.png of hus.png\nTomt: (Du har ikke lastet opp noe bilde)", pdf);
+    }
+
     [Fact]
     public async Task SoundVideoAndFrames_ArePrintedAsTheirTexts()
     {
@@ -212,6 +315,132 @@ public class ComponentTests
     }
 
     [Fact]
+    public async Task AttachmentList_HasTheNamesOfItsFiles()
+    {
+        string pdf = await new PrintTestApp()
+            .WithPdfLayout(
+                """{"id":"v","type":"AttachmentList","textResourceBindings":{"title":"Vedlegg"},"dataTypeIds":["bilder"]}"""
+            )
+            .WithPage("Side1", FishInput.Replace("fisk", "navn"))
+            .WithUpload("bilder", "hus.png")
+            .WithUpload("annet", "a.pdf")
+            .Print(_data);
+
+        AssertPrinted("[Vedlegg]\n  hus.png", pdf);
+    }
+
+    public static TheoryData<string, DataType> TypesForTheAppOnly =>
+        new()
+        {
+            {
+                "app logic",
+                new DataType { AppLogic = new ApplicationLogic() }
+            },
+            {
+                "contributors",
+                new DataType { AllowedContributors = ["app:owned"] }
+            },
+#pragma warning disable CS0618 // The old spelling is what is tested
+            {
+                "contributers",
+                new DataType { AllowedContributers = ["app:owned"] }
+            },
+#pragma warning restore CS0618
+        };
+
+    [Theory]
+    [MemberData(nameof(TypesForTheAppOnly))]
+    public async Task AttachmentList_LeavesOutFilesThatTheAppKeepsToItself_AlsoWhenItNamesThem(
+        string reason,
+        DataType type
+    )
+    {
+        type.Id = "intern";
+        PrintTestApp app = new PrintTestApp()
+            .WithPdfLayout(
+                """
+                {"id":"v1","type":"AttachmentList","textResourceBindings":{"title":"Alle"}},
+                {"id":"v2","type":"AttachmentList","textResourceBindings":{"title":"Valgte"},"dataTypeIds":["intern","annet"]}
+                """
+            )
+            .WithPage("Side1", FishInput.Replace("fisk", "navn"));
+        app.Metadata.DataTypes.Add(type);
+        app.WithUpload("intern", $"{reason}.json").WithUpload("annet", "a.pdf");
+
+        AssertPrinted("[Alle]\n  a.pdf\n[Valgte]\n  a.pdf", await app.Print(_data));
+    }
+
+    [Fact]
+    public async Task AttachmentList_LeavesOutFilesWithoutAName()
+    {
+        string pdf = await new PrintTestApp()
+            .WithPdfLayout("""{"id":"v","type":"AttachmentList"}""")
+            .WithPage("Side1", FishInput.Replace("fisk", "navn"))
+            .WithUpload("annet", "")
+            .WithUpload("annet", "a.pdf")
+            .Print(_data);
+
+        AssertPrinted("a.pdf", pdf);
+    }
+
+    [Theory]
+    [InlineData("true", "Bilde av huset – hus.png", "a.pdf")]
+    [InlineData("false", "hus.png", "a.pdf")]
+    public async Task AttachmentList_SaysWhatEachFileIsWhenAsked(string isAsked, string described, string undescribed)
+    {
+        PrintTestApp app = new PrintTestApp()
+            .WithPdfLayout($$"""{"id":"v","type":"AttachmentList","showDataTypeDescriptions":{{isAsked}}}""")
+            .WithPage("Side1", FishInput.Replace("fisk", "navn"))
+            .WithText("bilde", "Bilde av huset")
+            .WithUpload("bilder", "hus.png")
+            .WithUpload("annet", "a.pdf");
+        app.Metadata.DataTypes.Single(type => type.Id == "bilder").Description = new() { ["nb"] = "bilde" };
+
+        AssertPrinted($"{undescribed}\n{described}", await app.Print(_data));
+    }
+
+    [Theory]
+    [InlineData("true", "[Vedlegg]\n  a.pdf\n  [Tegninger]\n    plan 2.png\n    plan 10.png\n  [Bilder]\n    hus.png")]
+    [InlineData("false", "[Vedlegg]\n  a.pdf\n  hus.png\n  plan 2.png\n  plan 10.png")]
+    public async Task AttachmentList_GroupsTheFilesWhenAsked(string isAsked, string expected)
+    {
+        PrintTestApp app = new PrintTestApp()
+            .WithPdfLayout(
+                $$"""{"id":"v","type":"AttachmentList","textResourceBindings":{"title":"Vedlegg"},"groupByDataTypeGrouping":{{isAsked}}}"""
+            )
+            .WithPage("Side1", FishInput.Replace("fisk", "navn"))
+            .WithText("tegning", "Tegninger")
+            .WithUpload("plan", "plan 10.png")
+            .WithUpload("bilder", "hus.png")
+            .WithUpload("snitt", "plan 2.png")
+            .WithUpload("annet", "a.pdf");
+        app.Metadata.DataTypes.Single(type => type.Id == "plan").Grouping = "tegning";
+        app.Metadata.DataTypes.Single(type => type.Id == "snitt").Grouping = "Tegninger";
+        app.Metadata.DataTypes.Single(type => type.Id == "bilder").Grouping = "Bilder";
+
+        AssertPrinted(expected, await app.Print(_data));
+    }
+
+    [Theory]
+    [InlineData("""{"id":"v","type":"AttachmentList"}""", "bilde 2.png\nbilde 10.png\nvedlegg.pdf")]
+    [InlineData(
+        """{"id":"filer","type":"FileUpload"}""",
+        "[] table\n  = Navn | Filstørrelse\n  | bilde 2.png | 2,00 KB\n  | bilde 10.png | 2,00 KB\n  | vedlegg.pdf | 2,00 KB"
+    )]
+    public async Task Files_AreInTheOrderOfTheirNames(string pdfLayout, string expected)
+    {
+        string pdf = await new PrintTestApp()
+            .WithPdfLayout(pdfLayout)
+            .WithPage("Side1", FishInput.Replace("fisk", "navn"))
+            .WithUpload("filer", "vedlegg.pdf")
+            .WithUpload("filer", "bilde 10.png")
+            .WithUpload("filer", "bilde 2.png")
+            .Print(_data);
+
+        AssertPrinted(expected, pdf);
+    }
+
+    [Fact]
     public async Task Link_HasItsTextAndAddress()
     {
         string pdf = await new PrintTestApp()
@@ -223,6 +452,17 @@ public class ComponentTests
 
         AssertPrinted("Les mer -> https://altinn.no", pdf);
     }
+
+    private static Task<string> PrintFileTransfer(string fileNameBinding, Skjema data) =>
+        new PrintTestApp()
+            .WithPdfLayout(
+                $$$"""
+                {"id":"fil","type":"BrokerFileTransfer","textResourceBindings":{"title":"Fil"},
+                 "dataModelBindings":{{{{fileNameBinding}}}"fileTransferId":"navn","fileTransferStatus":"tom"} }
+                """
+            )
+            .WithPage("Side1", FishInput.Replace("fisk", "navn"))
+            .Print(data);
 
     [Theory]
     [InlineData("""{"suffix":" timer "}""", "", "12", "12_timer")]
@@ -279,4 +519,20 @@ public class ComponentTests
             .WithFile("fisk.svg", "<svg/>")
             .WithFile("https://eksempel.no/fisk.svg", "<svg/>")
             .Print(_data);
+
+    [Fact]
+    public async Task WhatAFileIs_IsLeftOutWhenTheAppFiltersOutTheOption()
+    {
+        string pdf = await new PrintTestApp()
+            .WithPdfLayout(
+                """
+                {"id":"filer","type":"FileUpload","options":[{"value":"k","label":"Kart"}],"optionFilter":["notEquals",["value"],"k"]}
+                """
+            )
+            .WithPage("Side1", FishInput.Replace("fisk", "navn"))
+            .WithUpload("filer", "a.pdf", "k")
+            .Print(_data);
+
+        AssertPrinted("[] table\n  = Navn | Filstørrelse | \n  | a.pdf | 2,00 KB | ", pdf);
+    }
 }

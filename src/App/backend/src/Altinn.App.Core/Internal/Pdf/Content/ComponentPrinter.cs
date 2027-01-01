@@ -135,6 +135,7 @@ internal sealed partial class ComponentPrinter(PrintScopes scopes, PrintSources 
                 blocks => new Group(blocks) { Kind = GroupKind.Accordions }
             ),
             "Alert" or "Panel" => await PrintNotice(request),
+            "AttachmentList" => await PrintAttachmentList(request),
             "Audio" or "Video" => PrintText(await sources.Texts.GetBinding(request.Context, "altText")),
             "Cards" or "Tabs" => await PrintParts(request),
             "Divider" => Printed.Presentational(new Divider()),
@@ -458,10 +459,12 @@ internal sealed partial class ComponentPrinter(PrintScopes scopes, PrintSources 
     }
 
     /// <summary>
-    /// The help text of the component. The older Summary does not show it.
+    /// The help text of the component. The older Summary does not show it, and an upload has it as a part of its title.
     /// </summary>
     private async Task<string?> GetDescription(PrintRequest request) =>
-        request.Options.IsLegacy ? null : await sources.Texts.GetBinding(request.Context, "description");
+        request.Options.IsLegacy || (request.Type.Name == "FileUpload" && await GetTitle(request) is null)
+            ? null
+            : await sources.Texts.GetBinding(request.Context, "description");
 
     private async Task<bool> IsHiddenBecauseEmpty(Printed printed, PrintRequest request, CommonSettings settings) =>
         request.Options.HidesEmptyFields

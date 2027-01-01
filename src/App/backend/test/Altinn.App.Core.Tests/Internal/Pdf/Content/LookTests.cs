@@ -41,6 +41,7 @@ public class LookTests
     )]
     [InlineData("""{"id":"p","type":"PersonLookup","textResourceBindings":{"title":"Søker"}}""", "Søker 2")]
     [InlineData("""{"id":"a","type":"Accordion","textResourceBindings":{"title":"Mer"},"children":[]}""", "Mer 2")]
+    [InlineData("""{"id":"v","type":"AttachmentList","textResourceBindings":{"title":"Vedlegg"}}""", "Vedlegg 2")]
     public async Task Title_HasTheLevelThatTheAppGivesIt(string pdfLayout, string expected)
     {
         const string others = """
@@ -67,6 +68,11 @@ public class LookTests
     [InlineData("""{"id":"t","type":"Text","value":"1"}""", "Given, Beside")]
     [InlineData("""{"id":"t","type":"Text","value":"1","direction":"vertical"}""", "Given")]
     [InlineData("""{"id":"t","type":"TextArea","dataModelBindings":{"simpleBinding":"navn"}}""", "Asked")]
+    [InlineData("""{"id":"t","type":"FileUpload"}""", "Upload")]
+    [InlineData(
+        """{"id":"s","type":"Summary2","isCompact":true,"target":{"type":"component","id":"opplasting"}}""",
+        "Upload in CompactSummary"
+    )]
     [InlineData("""{"id":"s","type":"Summary2","target":{"type":"component","id":"tekst"}}""", "Asked")]
     [InlineData("""{"id":"s","type":"Summary2","target":{"type":"component","id":"vannrett"}}""", "Asked, SameLine")]
     [InlineData(
@@ -82,13 +88,15 @@ public class LookTests
         """{"id":"s","type":"Summary","componentRef":"navn","display":{"hideBottomBorder":true}}""",
         "Asked in OldSummaryWithoutLines"
     )]
+    [InlineData("""{"id":"s","type":"Summary","componentRef":"filer"}""", "Asked in OldSummary")]
     public async Task Field_SaysWhatItIsAndWhatItIsIn(string pdfLayout, string expected)
     {
         PdfDocument document = await new PrintTestApp()
             .WithPage(
                 "Side1",
-                $$"""{{NameInput}},{"id":"tekst","type":"Text","value":"1"},{"id":"vannrett","type":"Text","value":"1","direction":"horizontal"}"""
+                $$"""{{NameInput}},{"id":"tekst","type":"Text","value":"1"},{"id":"vannrett","type":"Text","value":"1","direction":"horizontal"},{"id":"opplasting","type":"FileUpload"},{"id":"filer","type":"FileUpload"}"""
             )
+            .WithUpload("filer", "a.pdf")
             .WithPdfLayout(pdfLayout)
             .Build(_data);
 
@@ -102,9 +110,11 @@ public class LookTests
     [Theory]
     [InlineData(Table, "RepeatingGroup")]
     [InlineData(Grid, "Grid")]
+    [InlineData("""{"id":"filer","type":"FileUpload"}""", "Files")]
     public async Task Table_SaysWhatKindItIs(string pdfLayout, string expected)
     {
         PdfDocument document = await new PrintTestApp()
+            .WithUpload("filer", "a.pdf")
             .WithPage("Side1", NameInput)
             .WithPdfLayout(pdfLayout)
             .Build(_data);
@@ -277,5 +287,20 @@ public class LookTests
         var outer = Assert.IsType<Group>(Assert.Single(document.Blocks));
         var inner = Assert.IsType<Group>(Assert.Single(outer.Blocks));
         Assert.Equal((GroupKind.Indented, GroupKind.Plain), (outer.Kind, inner.Kind));
+    }
+
+    [Theory]
+    [InlineData("true", true)]
+    [InlineData("false", false)]
+    public async Task FileInAnAttachmentList_LooksLikeALink_UnlessTheAppTurnsLinksOff(string links, bool expected)
+    {
+        PdfDocument document = await new PrintTestApp()
+            .WithUpload("vedlegg", "a.pdf")
+            .WithPage("Side1", NameInput)
+            .WithPdfLayout($$"""{"id":"v","type":"AttachmentList","links":{{links}} }""")
+            .Build(_data);
+
+        var list = Assert.IsType<Group>(Assert.Single(document.Blocks));
+        Assert.Equal(expected, Assert.IsType<Attachment>(Assert.Single(list.Blocks)).IsLink);
     }
 }

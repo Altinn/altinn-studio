@@ -1,6 +1,9 @@
 using System.Diagnostics;
+using System.Globalization;
 using Altinn.App.Core.Internal.Texts;
 using Altinn.App.Core.Models.Expressions;
+using Altinn.App.Core.Models.Layout;
+using Altinn.Platform.Storage.Interface.Models;
 
 namespace Altinn.App.Core.Internal.Pdf.Content;
 
@@ -9,11 +12,21 @@ namespace Altinn.App.Core.Internal.Pdf.Content;
 /// </summary>
 internal sealed class AnswerReader(PrintSources sources)
 {
+    private static readonly StringComparer _fileNameOrder = StringComparer.Create(
+        CultureInfo.InvariantCulture,
+        CompareOptions.NumericOrdering
+    );
+
     /// <summary>What a component of a type that has answers holds.</summary>
     public async Task<AnswerData> Read(PlacedComponent component) =>
         component.Type.Name switch
         {
             "Address" => await ReadAddress(component),
+            "BrokerFileTransfer" => new TransferAnswer(
+                await component.GetBound("fileTransferId"),
+                await component.GetBound("fileName"),
+                await component.GetBound("fileTransferStatus")
+            ),
             "Checkboxes" or "MultipleSelect" => await ReadChoices(component),
             "Custom" => new WrittenAnswer(await JoinBound(component, ", ")),
             "Date" or "Datepicker" => ReadDate(component, await ReadValue(component)),
@@ -21,6 +34,7 @@ internal sealed class AnswerReader(PrintSources sources)
                 component,
                 await ReadValue(component)
             ),
+            "FileUpload" or "ImageUpload" => new FilesAnswer(await ReadFiles(component)),
             "Input" or "Number" => await ReadNumberOrText(component, await ReadValue(component)),
             "OrganizationLookup" => await ReadOrganization(component),
             "PersonLookup" => await ReadPerson(component),
@@ -205,5 +219,46 @@ internal sealed class AnswerReader(PrintSources sources)
         }
 
         return values.Count > 0 ? string.Join(separator, values) : null;
+    }
+
+    private async Task<List<DataElement>> ReadFiles(PlacedComponent component)
+    {
+        IReadOnlyList<DataElement> elements = await sources.Rights.GetReadableElements();
+        List<string>? ids = await ReadFileIds(component);
+        return SortByName(
+            elements.Where(element =>
+                element.DataType == component.Component.Id && ids?.Contains(element.Id) is not false
+            )
+        );
+    }
+
+    /// <summary>In the order the app shows files, where "file 2" comes before "file 10".</summary>
+    public static List<DataElement> SortByName(IEnumerable<DataElement> files) =>
+        [.. files.OrderBy(file => file.Filename, _fileNameOrder)];
+
+    /// <summary>
+    /// The files of an upload that is bound to the data model, as one in a repeating group is, since its rows share
+    /// the data type. Null when it is not bound.
+    /// </summary>
+    private static async Task<List<string>?> ReadFileIds(PlacedComponent component)
+    {
+        ComponentContext context = component.Context;
+        IReadOnlyDictionary<string, ModelBinding> bindings = component.Component.DataModelBindings;
+        if (bindings.TryGetValue("list", out ModelBinding list))
+        {
+            object? ids = await context.State.GetModelData(
+                list,
+                context.DataElementIdentifier,
+                context.State.GetRowIndicesAround(list, context, out _)
+            );
+            return [.. ids as IEnumerable<string> ?? []];
+        }
+
+        if (!bindings.ContainsKey("simpleBinding"))
+        {
+            return null;
+        }
+
+        return await component.GetBound() is { } id ? [id] : [];
     }
 }

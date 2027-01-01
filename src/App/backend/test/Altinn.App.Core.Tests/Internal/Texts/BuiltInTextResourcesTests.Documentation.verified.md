@@ -311,6 +311,90 @@ An app changes one of these texts by adding a text resource with the same key.
 | nn | Organisasjonsnamn |
 | en | Organisation name |
 
+## `image_upload_component.summary_empty`
+
+| Language | Default text |
+|---|---|
+| nb | Du har ikke lastet opp noe bilde |
+| nn | Du har ikkje lasta opp noko bilde |
+| en | You haven't uploaded an image |
+
+## `form_filler.file_uploader_list_header_name`
+
+| Language | Default text |
+|---|---|
+| nb | Navn |
+| nn | Namn |
+| en | Name |
+
+## `form_filler.file_uploader_list_header_file_size`
+
+| Language | Default text |
+|---|---|
+| nb | Filstørrelse |
+| nn | Filstorleik |
+| en | File size |
+
+## `broker_file_transfer.sent`
+
+| Language | Default text |
+|---|---|
+| nb | Sendt |
+| nn | Sendt |
+| en | Sent |
+
+## `broker_file_transfer.checking`
+
+| Language | Default text |
+|---|---|
+| nb | Kontrolleres |
+| nn | Blir kontrollert |
+| en | Being checked |
+
+## `broker_file_transfer.rejected`
+
+| Language | Default text |
+|---|---|
+| nb | Avvist |
+| nn | Avvist |
+| en | Rejected |
+
+## `broker_file_transfer.not_fully_sent`
+
+| Language | Default text |
+|---|---|
+| nb | Ikke ferdig sendt |
+| nn | Ikkje ferdig sendt |
+| en | Not fully sent |
+
+## `broker_file_transfer.file_transfer_id`
+
+| Language | Default text |
+|---|---|
+| nb | Formidlings-ID: {0} |
+| nn | Formidlings-ID: {0} |
+| en | File transfer ID: {0} |
+
+| Variable | Source | Description |
+|---|---|---|
+| `0` | `customTextParameters` | The ID in Altinn Broker. |
+
+## `broker_file_transfer.sent_file`
+
+| Language | Default text |
+|---|---|
+| nb | Filen er sendt |
+| nn | Fila er sendt |
+| en | File sent |
+
+## `broker_file_transfer.unsent_file`
+
+| Language | Default text |
+|---|---|
+| nb | Filen som sendes |
+| nn | Fila som blir sendt |
+| en | File being sent |
+
 ## `group.validation_severity_warning`
 
 | Language | Default text |
