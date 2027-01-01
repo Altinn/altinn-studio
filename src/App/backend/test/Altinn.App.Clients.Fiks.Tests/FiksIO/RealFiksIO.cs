@@ -7,6 +7,7 @@ using Altinn.App.Clients.Fiks.Extensions;
 using Altinn.App.Clients.Fiks.FiksIO.Models;
 using Altinn.App.Core.Models;
 using Altinn.App.Tests.Common.Auth;
+using KS.Fiks.ASiC_E;
 using KS.Fiks.Crypto;
 using KS.Fiks.IO.Crypto.Asic;
 using KS.Fiks.IO.Send.Client;
@@ -109,6 +110,18 @@ public sealed class RealFiksIO
             Task.FromResult<Stream>(new MemoryStream(SentPackage))
         );
         return [.. payloads.Select(x => (x.Filename, ReadToEnd(x.Payload)))];
+    }
+
+    /// <summary>Verifies the signature of <see cref="SentPackage"/> and returns the certificate it was made with.</summary>
+    public byte[] VerifySentPackageSignature()
+    {
+        Assert.NotNull(SentPackage);
+        using var package = DecryptionService
+            .Create(_recipientKeys.Value.PrivateKey)
+            .Decrypt(new MemoryStream(SentPackage));
+        var manifest = new AsiceVerifier().Verify(package);
+        Assert.NotNull(manifest);
+        return Assert.Single(manifest.certificate).certificate1;
     }
 
     private static string ReadToEnd(Stream stream)

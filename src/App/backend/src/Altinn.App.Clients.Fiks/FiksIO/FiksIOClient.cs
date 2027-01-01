@@ -9,8 +9,10 @@ using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Models;
 using KS.Fiks.IO.Client.Configuration;
 using KS.Fiks.IO.Client.Models;
+using KS.Fiks.IO.Crypto.Asic;
 using KS.Fiks.IO.Crypto.Configuration;
 using KS.Fiks.IO.Send.Client;
+using KS.Fiks.IO.Send.Client.Catalog;
 using KS.Fiks.IO.Send.Client.Configuration;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -31,7 +33,16 @@ internal sealed class FiksIOClient : IFiksIOClient
     private volatile Func<FiksIOReceivedMessage, Task>? _messageReceivedHandler;
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly FiksIOMaskinportenClient _maskinporten;
-    private readonly Lazy<X509Certificate2> _certificate = new(GenerateAsiceCertificate);
+
+    // Generating and loading the signing key costs far more CPU than signing with it, so all sends share them.
+    private static readonly Lazy<X509Certificate2> _certificate = new(GenerateAsiceCertificate);
+    private static readonly Lazy<AsicEncrypter> _encryptor = new(() =>
+        new AsicEncrypter(
+            new AsiceBuilderFactory(),
+            new EncryptionServiceFactory(),
+            AsicSigningCertificateHolderFactory.Create(new AsiceSigningConfiguration(AsiceCertificate))
+        )
+    );
     private readonly TimeProvider _timeProvider;
     private readonly AsyncLocal<ListenerScope?> _listener = new();
     private readonly SemaphoreSlim _delivery = new(1, 1);
@@ -52,7 +63,7 @@ internal sealed class FiksIOClient : IFiksIOClient
     private string _defaultApiHost => _env.IsProduction() ? ApiConfiguration.ProdHost : ApiConfiguration.TestHost;
     private string _defaultAmqpHost => _env.IsProduction() ? AmqpConfiguration.ProdHost : AmqpConfiguration.TestHost;
 
-    internal X509Certificate2 AsiceCertificate => _certificate.Value;
+    internal static X509Certificate2 AsiceCertificate => _certificate.Value;
 
     public IFiksIOAccountSettings AccountSettings => _fiksIOSettings.CurrentValue;
 
@@ -108,21 +119,24 @@ internal sealed class FiksIOClient : IFiksIOClient
             ObjectDisposedException.ThrowIf(_isDisposed && !_inListener, this);
             var settings = _fiksIOSettings.CurrentValue;
             var api = GetApiConfiguration(settings);
+            var integration = new IntegrasjonConfiguration(settings.IntegrationId, settings.IntegrationPassword);
             var configuration = new FiksIOSenderConfiguration(
                 scheme: api.Scheme,
                 host: api.Host,
                 port: api.Port,
-                asiceSigningConfiguration: new AsiceSigningConfiguration(AsiceCertificate),
-                integrasjonConfiguration: new IntegrasjonConfiguration(
-                    settings.IntegrationId,
-                    settings.IntegrationPassword
-                )
+                integrasjonConfiguration: integration
             );
             using var http = _httpClientFactory.CreateClient(nameof(FiksIOSender));
             var sender = new FiksIOSender(configuration, _maskinporten, http);
-            var sent = await sender.SendWithEncryptedData(
+            var catalog = new CatalogHandler(
+                new KatalogConfiguration(host: api.Host),
+                integration,
+                _maskinporten,
+                http
+            );
+            var sent = await sender.Send(
                 request.ToMeldingRequest(settings.AccountId).ToApiModel(),
-                request.ToPayload(),
+                await CreatePackage(request, catalog),
                 cancellationToken
             );
             var result = new FiksIOMessageResponse(SendtMelding.FromSentMessageApiModel(sent));
@@ -144,6 +158,19 @@ internal sealed class FiksIOClient : IFiksIOClient
             activity?.Errored(e);
             throw;
         }
+    }
+
+    // FiksIOSender can encrypt too, but loads the signing key again for every sender.
+    private static async Task<Stream?> CreatePackage(FiksIOMessageRequest request, CatalogHandler catalog)
+    {
+        var payload = request.ToPayload();
+        if (payload.Count == 0)
+            return null;
+
+        var recipientKey = await catalog.GetPublicKey(request.Recipient);
+        Stream package = _encryptor.Value.Encrypt(recipientKey, payload);
+        package.Position = 0;
+        return package;
     }
 
     public async Task OnMessageReceived(Func<FiksIOReceivedMessage, Task> listener)
@@ -407,8 +434,6 @@ internal sealed class FiksIOClient : IFiksIOClient
                 await WaitForDelivery();
                 await active.Client.DisposeAsync();
             }
-            if (_certificate.IsValueCreated)
-                _certificate.Value.Dispose();
         }
         finally
         {
