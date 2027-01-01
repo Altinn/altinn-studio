@@ -10,6 +10,15 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ## [Unreleased]
 
+### Added
+
+- Immutable types for the application metadata in `Altinn.App.Core.Models.Immutable`, such as `ApplicationMetadata` and `DataType`, with data types and fields by id. `ToLegacy()` returns the old mutable type for code that still needs it. ([#22794](https://github.com/Altinn/altinn-studio/pull/22794))
+- `ImmutableKeyedList<TKey, TValue>` and `ImmutableOrderedDictionary<TKey, TValue>` in `Altinn.App.Core.Models.Immutable.Utils`: a list whose items are also found by a key read from each item, and a dictionary that keeps insertion order. The immutable application metadata uses them, such as for its data types by id. ([#22794](https://github.com/Altinn/altinn-studio/pull/22794))
+
+### Changed
+
+- Breaking: A data type in `applicationmetadata.json` with the misspelled `allowedContributers` fails the build (ALTINNAPP0605). Rename it to `allowedContributors`, and merge the values if the data type has both. ([#22794](https://github.com/Altinn/altinn-studio/pull/22794))
+
 ### Fixed
 
 - When the app saves data as XML, it keeps what reading the XML back gives. A property left out of the XML, because it is empty, equals its `[DefaultValue]`, or `ShouldSerialize{Name}()` or `{Name}Specified` says so, keeps its initial value. Empty rows in `[XmlElement]` lists and arrays are removed, and a `DataType = "date"` value loses its time. ([#22722](https://github.com/Altinn/altinn-studio/issues/22722))

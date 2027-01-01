@@ -66,12 +66,11 @@ internal static class MetadataFile
         var hasClassRef =
             dataType.GetPropertyIgnoreCase("appLogic").GetPropertyIgnoreCase("classRef").Type == NanoJsonType.String;
 
-        // Like AllowedContributorsHelper: the obsolete spelling wins when it lists anything.
-        var allowedContributors = ReadStringList(dataType.GetPropertyIgnoreCase("allowedContributers"));
-        if (allowedContributors is null || allowedContributors.Count == 0)
-        {
-            allowedContributors = ReadStringList(dataType.GetPropertyIgnoreCase("allowedContributors"));
-        }
+        // The misspelled allowedContributers is reported by ALTINNAPP0605, and the app does not start with it
+        var misspelledContributors = dataType.GetPropertyIgnoreCase("allowedContributers")
+            is { Type: not NanoJsonType.Undefined } misspelled
+            ? new MetadataSpan(misspelled.Start, misspelled.End)
+            : null;
 
         // CommonTaskFinalization removes shadow fields only when they have a prefix.
         var hasShadowFields =
@@ -88,7 +87,8 @@ internal static class MetadataFile
             id,
             hasClassRef,
             ReadStringList(dataType.GetPropertyIgnoreCase("allowedContentTypes")),
-            allowedContributors,
+            ReadStringList(dataType.GetPropertyIgnoreCase("allowedContributors")),
+            misspelledContributors,
             taskId,
             ReadTaskIds(dataType.GetPropertyIgnoreCase("taskIds")),
             ReadMinCount(dataType.GetPropertyIgnoreCase("minCount")),
@@ -192,8 +192,10 @@ internal sealed record MetadataDataTypes(List<MetadataDataType> All)
 /// <c>allowedContentTypes</c>, or null when absent. Entries that are not strings are null.
 /// </param>
 /// <param name="AllowedContributors">
-/// The contributor list the runtime uses: <c>allowedContributers</c> when it lists anything, otherwise
-/// <c>allowedContributors</c>, or null when neither is an array.
+/// <c>allowedContributors</c>, or null when it is not an array.
+/// </param>
+/// <param name="MisspelledAllowedContributors">
+/// Where the value of the misspelled <c>allowedContributers</c> is, whatever it is, or null when it is absent.
 /// </param>
 /// <param name="TaskId">
 /// The v8 <c>taskId</c>, which v9 does not read, or null when absent or not a string.
@@ -218,6 +220,7 @@ internal sealed record MetadataDataType(
     bool HasClassRef,
     List<string?>? AllowedContentTypes,
     List<string?>? AllowedContributors,
+    MetadataSpan? MisspelledAllowedContributors,
     MetadataTaskId? TaskId,
     List<MetadataTaskId>? TaskIds,
     int? MinCount,
@@ -234,3 +237,10 @@ internal sealed record MetadataDataType(
 /// <param name="Start">Where the value starts in the file.</param>
 /// <param name="End">Where the value ends in the file.</param>
 internal sealed record MetadataTaskId(string? Value, int Start, int End);
+
+/// <summary>
+/// Where a value is in the file.
+/// </summary>
+/// <param name="Start">The offset of its first character.</param>
+/// <param name="End">The offset after its last character.</param>
+internal sealed record MetadataSpan(int Start, int End);

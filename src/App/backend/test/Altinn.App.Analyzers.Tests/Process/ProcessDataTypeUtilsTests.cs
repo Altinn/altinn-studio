@@ -788,20 +788,14 @@ public class ProcessDataTypeUtilsTests
     }
 
     [Theory]
-    [InlineData("""["app:owned"]""", null, true)]
-    [InlineData(null, null, false)]
-    [InlineData("[]", null, false)]
-    [InlineData("""["app:owned", "org:ttd"]""", null, false)]
-    [InlineData("""["App:Owned"]""", null, false)]
-    [InlineData("""["org:ttd"]""", null, false)]
-    // The obsolete spelling is read first, and wins when it lists anything.
-    [InlineData(null, """["app:owned"]""", true)]
-    [InlineData("""["app:owned"]""", "[]", true)]
-    [InlineData("""["app:owned"]""", """["org:ttd"]""", false)]
-    [InlineData("""["org:ttd"]""", """["app:owned"]""", true)]
+    [InlineData("""["app:owned"]""", true)]
+    [InlineData(null, false)]
+    [InlineData("[]", false)]
+    [InlineData("""["app:owned", "org:ttd"]""", false)]
+    [InlineData("""["App:Owned"]""", false)]
+    [InlineData("""["org:ttd"]""", false)]
     public void Signature_Signee_State_And_Payment_Data_Types_Must_Be_App_Owned(
         string? allowedContributors,
-        string? allowedContributers,
         bool appOwned
     )
     {
@@ -822,8 +816,7 @@ public class ProcessDataTypeUtilsTests
             )
         );
         var contributors = allowedContributors is null ? "" : $""", "allowedContributors": {allowedContributors}""";
-        var contributers = allowedContributers is null ? "" : $""", "allowedContributers": {allowedContributers}""";
-        var metadata = Metadata(Model, $$"""{ "id": "owned"{{contributors}}{{contributers}} }""");
+        var metadata = Metadata(Model, $$"""{ "id": "owned"{{contributors}} }""");
 
         var diagnostics = Collect(process, metadata);
 
@@ -845,7 +838,12 @@ public class ProcessDataTypeUtilsTests
         Assert.All(diagnostics, d => Assert.Equal(DiagnosticSeverity.Error, d.Severity));
         Assert.All(
             diagnostics,
-            d => Assert.Contains("Remove any non-empty legacy allowedContributers field", d.GetMessage())
+            d =>
+                Assert.Contains(
+                    "whose allowedContributors is not exactly [\"app:owned\"]",
+                    d.GetMessage(),
+                    StringComparison.Ordinal
+                )
         );
         // Who else may write depends on the list, so the message does not claim that users can.
         Assert.All(

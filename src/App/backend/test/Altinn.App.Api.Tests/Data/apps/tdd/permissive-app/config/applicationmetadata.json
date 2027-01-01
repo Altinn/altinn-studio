@@ -32,7 +32,7 @@
         {
             "id": "customElement",
             "maxCount": 1,
-            "allowedContributers": [
+            "allowedContributors": [
                 "org:tdd",
                 "orgno:405003309",
                 "invalidKey:value"

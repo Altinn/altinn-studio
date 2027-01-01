@@ -18,6 +18,7 @@ public sealed class ApplicationMetadataAnalyzer : DiagnosticAnalyzer
             Diagnostics.Deprecations.LegacyEFormidling,
             Diagnostics.Deprecations.TaskId,
             Diagnostics.Deprecations.TaskIdNextToTaskIds,
+            Diagnostics.Deprecations.AllowedContributers,
             Diagnostics.Metadata.DuplicateFieldId,
             Diagnostics.Metadata.UnknownFieldDataType,
             Diagnostics.Metadata.AutoDeleteWithDeletionPrevention,
@@ -62,6 +63,11 @@ public sealed class ApplicationMetadataAnalyzer : DiagnosticAnalyzer
             diagnostics
         );
         TaskIdDeprecationUtils.CollectDiagnostics(
+            appMetadataFiles[0],
+            compilationContext.CancellationToken,
+            diagnostics
+        );
+        MisspelledContributorsUtils.CollectDiagnostics(
             appMetadataFiles[0],
             compilationContext.CancellationToken,
             diagnostics
