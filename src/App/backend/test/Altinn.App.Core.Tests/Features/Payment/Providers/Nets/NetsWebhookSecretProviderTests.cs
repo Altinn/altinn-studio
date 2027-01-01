@@ -75,4 +75,18 @@ public class NetsWebhookSecretProviderTests
 
         Assert.Throws<PaymentException>(() => pod.GetSigningSecret());
     }
+
+    [Fact]
+    public void HasSigningCode_IsWhetherAnUnexpiredCodeExists()
+    {
+        Assert.True(Pod(Code("current", _now.AddDays(-1))).HasSigningCode());
+        Assert.False(Pod(Code("expired", _now.AddDays(-63), expiresAt: _now.AddDays(-1))).HasSigningCode());
+        Assert.False(Pod().HasSigningCode());
+        Assert.False(
+            new NetsWebhookSecretProvider(
+                Options(new AppCodesSettings { PaymentsCallback = null! }),
+                _time
+            ).HasSigningCode()
+        );
+    }
 }

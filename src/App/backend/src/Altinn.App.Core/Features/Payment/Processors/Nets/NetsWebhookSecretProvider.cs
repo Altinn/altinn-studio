@@ -20,6 +20,12 @@ internal interface INetsWebhookSecretProvider
     string GetSigningSecret();
 
     /// <summary>
+    /// Returns true if <c>AppCodes:PaymentsCallback</c> has a code <see cref="GetSigningSecret"/> can sign with: one
+    /// that has not expired.
+    /// </summary>
+    bool HasSigningCode();
+
+    /// <summary>
     /// Returns true if the provided <c>Authorization</c> header value matches any of the currently valid
     /// webhook secrets in the rotation. The comparison is constant-time.
     /// </summary>
@@ -44,6 +50,10 @@ internal sealed class NetsWebhookSecretProvider(
             );
         return DeriveWebhookSecret(code);
     }
+
+    public bool HasSigningCode() =>
+        options.CurrentValue.PaymentsCallback is { Count: > 0 } codes
+        && AppCodeRotation.SelectSigningCode(codes, _timeProvider.GetUtcNow()) is not null;
 
     public bool IsValidIncomingSecret(string? providedSecret)
     {

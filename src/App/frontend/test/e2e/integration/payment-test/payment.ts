@@ -23,16 +23,13 @@ describe('Payment', () => {
 
   describe('Successful payment', () => {
     beforeEach(() => {
+      // The app sends the browser to localtest's Nets Easy fake, and the fake sends it back once it is paid.
       cy.findByRole('button', { name: /Til betaling/ }).clickAndWaitForProcessNext();
-      cy.intercept({
-        method: 'GET',
-        url: '**/ttd/payment-test/instances/**/**/payment*',
-      }).as('paymentInfoRequest');
+      cy.url().should('include', '/nets/hostedpaymentpage');
+      cy.get('#nets-pay').click();
 
-      // TODO: This should be removed once we have a more realistic payment provider that pushes the process for us
-      cy.findByText('Du har betalt!').should('be.visible');
-      cy.url().should('match', /\/Task_2\/payment$/);
-      cy.findByRole('button', { name: /Neste/ }).clickAndWaitForProcessNext();
+      cy.url().should('match', /\/(Task_2\/payment|ProcessEnd)$/);
+      confirmUnlessTheWebhookEndsTheTask();
     });
 
     it('should redirect to the payment page, then the successpage', () => {
@@ -47,6 +44,7 @@ describe('Payment', () => {
   describe('Failed payment', () => {
     beforeEach(() => {
       cy.findByRole('button', { name: /Til betaling/ }).clickAndWaitForProcessNext();
+      cy.url().should('include', '/nets/hostedpaymentpage');
     });
 
     it('Should display an alert telling the user that the payment failed', () => {
@@ -63,6 +61,8 @@ describe('Payment', () => {
           });
         },
       ).as('paymentInfoRequest');
+      // The payer leaves the payment page without paying, and Nets sends the browser back to the app.
+      cy.get('#nets-cancel').click();
       cy.wait('@paymentInfoRequest').then((_) => {
         cy.get('div.ds-alert')
           .should('exist')
@@ -95,3 +95,27 @@ describe('PaymentInformation component', () => {
     cy.findByRole('row', { name: /1 - test 1 1000 NOK/ }).should('exist');
   });
 });
+
+/**
+ * Waits for the process to end after the payment. Nets' webhook may end the payment task, and then the app moves on
+ * by itself, at any moment; otherwise the payer presses "Neste" once. The button is clicked natively, since it can
+ * disappear between finding and clicking it when the webhook wins.
+ */
+function confirmUnlessTheWebhookEndsTheTask(clicked = false, attemptsLeft = 60) {
+  cy.url().then((url) => {
+    if (url.endsWith('/ProcessEnd')) {
+      return;
+    }
+    expect(attemptsLeft, 'attempts left for the process to end').to.be.greaterThan(0);
+    cy.get('body').then(($body) => {
+      const next = $body.find('button:contains("Neste"):not([disabled])');
+      const click = !clicked && next.length > 0;
+      if (click) {
+        next.get(0)?.click();
+      }
+      // eslint-disable-next-line cypress/no-unnecessary-waiting
+      cy.wait(500, { log: false });
+      confirmUnlessTheWebhookEndsTheTask(clicked || click, attemptsLeft - 1);
+    });
+  });
+}

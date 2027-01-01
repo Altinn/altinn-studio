@@ -66,9 +66,10 @@ func (s *Service) ensureAppSecretsDir(appPath string) (string, error) {
 // the way the operator provisions a deployed app's secrets mount before the app starts. Today that is the
 // development app codes, which a v9 app reads at startup and refuses to start without; the Maskinporten
 // client is the developer's to store. The directory is the one ensureAppSecretsDir has just created, so
-// there is nothing to skip: a failure here is a failure to start the app.
-func (s *Service) provisionAppSecrets(dir string) error {
-	if err := appsecrets.WriteDevelopmentAppCodes(dir); err != nil {
+// there is nothing to skip: a failure here is a failure to start the app. The payments callback code is left
+// out for an app the shell points at Nets itself (netsChosenByShell).
+func (s *Service) provisionAppSecrets(dir string, shell []string) error {
+	if err := appsecrets.WriteDevelopmentAppCodes(dir, !netsChosenByShell(shell)); err != nil {
 		return fmt.Errorf("provision app secrets: %w", err)
 	}
 	return nil

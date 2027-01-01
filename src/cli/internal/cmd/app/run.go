@@ -135,7 +135,7 @@ func (s *Service) BuildDotnetRunSpec(
 	if err != nil {
 		return DotnetRunSpec{}, err
 	}
-	if err := s.provisionAppSecrets(secretsDir); err != nil {
+	if err := s.provisionAppSecrets(secretsDir, env); err != nil {
 		return DotnetRunSpec{}, err
 	}
 
@@ -220,6 +220,10 @@ func (s *Service) runEnv(
 	values := localPlatformValues(current, topology, appFrontendAssetBaseUrl)
 	if err = writeRuntimeDirectory(paths.runtimeDir, versionSetup, values); err != nil {
 		return nil, fmt.Errorf("write the runtime directory: %w", err)
+	}
+	provisionedSecrets := filepath.Join(paths.runtimeDir, versionSetup.RuntimeDirectory.ProvisionedSecrets.Name)
+	if err = writeNetsService(provisionedSecrets, current, topology); err != nil {
+		return nil, fmt.Errorf("provision the Nets fake: %w", err)
 	}
 	env, err := newRuntimeVersionRunEnv(current, versionSetup, appID, localChoices{
 		runtimeDir:   paths.appRuntimeDir,
@@ -321,7 +325,8 @@ func (s *Service) BuildDockerRunSpec(
 	if err != nil {
 		return DockerRunSpec{}, err
 	}
-	if err := s.provisionAppSecrets(secretsDir); err != nil {
+	// A container gets no variables from the shell, so it always runs against localtest's Nets fake.
+	if err := s.provisionAppSecrets(secretsDir, nil); err != nil {
 		return DockerRunSpec{}, err
 	}
 	keysDir := s.appKeysDirOrEmpty(appPath)

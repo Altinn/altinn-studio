@@ -1,4 +1,6 @@
 using System.Net;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Altinn.App.Core.Constants;
 using Altinn.App.Core.Features.Payment.Exceptions;
@@ -12,6 +14,8 @@ using Altinn.Platform.Storage.Interface.Models;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Testing;
 using Moq;
 using Xunit.Abstractions;
 
@@ -23,6 +27,7 @@ public class NetsPaymentProcessorTests
         JsonSerializerDefaults.Web
     );
     private readonly MockedServiceCollection _fixture = new();
+    private readonly FakeLogger<NetsPaymentProcessor> _logger = new();
 
     private readonly NetsPaymentSettings _netsPaymentSettings = new NetsPaymentSettings
     {
@@ -52,6 +57,7 @@ public class NetsPaymentProcessorTests
         );
         _fixture.Services.AddSingleton<INetsWebhookSecretProvider, NetsWebhookSecretProvider>();
         _fixture.Services.AddHttpClient<INetsClient, NetsClient>();
+        _fixture.Services.AddSingleton<ILogger<NetsPaymentProcessor>>(_logger);
         var hostEnv = new Mock<IHostEnvironment>();
         hostEnv.Setup(e => e.EnvironmentName).Returns(Environments.Production);
         _fixture.Services.AddSingleton(hostEnv.Object);
@@ -307,6 +313,136 @@ public class NetsPaymentProcessorTests
             processor.GetPaymentStatus(instance, paymentReference, expectedTotalIncVat, null)
         );
     }
+
+    [Theory]
+    [InlineData("Production")]
+    [InlineData("Staging")]
+    [InlineData("Development")]
+    public async Task StartPayment_WithAPaymentsCallbackCode_RegistersTheWebhook(string environment)
+    {
+        // Arrange
+        UseEnvironment(environment);
+        RegisterCreatePayment();
+
+        // Act
+        await using var serviceProvider = _fixture.BuildServiceProvider();
+        var processor = serviceProvider.GetRequiredService<NetsPaymentProcessor>();
+        await processor.StartPayment(CreateInstance(), CreateOrderDetails(), null);
+
+        // Assert
+        NetsWebHook webHook = Assert.Single(CapturedCreatePayment().Notifications?.WebHooks ?? []);
+        Assert.Equal("payment.checkout.completed", webHook.EventName);
+        Assert.EndsWith(
+            "/instances/1337/fa0678ad-960d-4307-aba2-ba29c9804c9d/payment/nets-webhook-listener",
+            webHook.Url
+        );
+        // The secret the listener accepts: the SHA-256 of the PaymentsCallback code, in lowercase hex.
+        Assert.Equal(
+            Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes("SECRET-webhookCallbackKey"))),
+            webHook.Authorization
+        );
+        Assert.Empty(_logger.Collector.GetSnapshot());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StartPayment_InDevelopmentWithoutAUsableCode_StartsWithoutAWebhook(bool onlyExpired)
+    {
+        // Arrange
+        UseEnvironment(Environments.Development);
+        UsePaymentsCallbackCodes(onlyExpired);
+        RegisterCreatePayment();
+
+        // Act
+        await using var serviceProvider = _fixture.BuildServiceProvider();
+        var processor = serviceProvider.GetRequiredService<NetsPaymentProcessor>();
+        PaymentDetails result = await processor.StartPayment(CreateInstance(), CreateOrderDetails(), null);
+
+        // Assert
+        Assert.Equal("12345", result.PaymentId);
+        Assert.Null(CapturedCreatePayment().Notifications);
+        FakeLogRecord record = Assert.Single(_logger.Collector.GetSnapshot());
+        Assert.Equal(LogLevel.Information, record.Level);
+        Assert.Contains("without a webhook", record.Message);
+        Assert.Contains("fa0678ad-960d-4307-aba2-ba29c9804c9d", record.Message);
+    }
+
+    [Theory]
+    [InlineData("Production", false, "AppCodes:PaymentsCallback is not configured")]
+    [InlineData("Staging", false, "AppCodes:PaymentsCallback is not configured")]
+    [InlineData("Production", true, "AppCodes:PaymentsCallback contains only expired codes")]
+    public async Task StartPayment_OutsideDevelopmentWithoutAUsableCode_FailsBeforeCallingNets(
+        string environment,
+        bool onlyExpired,
+        string message
+    )
+    {
+        // Arrange
+        UseEnvironment(environment);
+        UsePaymentsCallbackCodes(onlyExpired);
+        RegisterCreatePayment();
+
+        // Act
+        await using var serviceProvider = _fixture.BuildServiceProvider();
+        var processor = serviceProvider.GetRequiredService<NetsPaymentProcessor>();
+        var exception = await Assert.ThrowsAsync<PaymentException>(() =>
+            processor.StartPayment(CreateInstance(), CreateOrderDetails(), null)
+        );
+
+        // Assert
+        Assert.Contains(message, exception.Message);
+        Assert.Empty(_fixture.FakeHttpMessageHandler.RequestResponses);
+    }
+
+    private void UseEnvironment(string environment)
+    {
+        var hostEnv = new Mock<IHostEnvironment>();
+        hostEnv.Setup(e => e.EnvironmentName).Returns(environment);
+        _fixture.Services.AddSingleton(hostEnv.Object);
+    }
+
+    /// <summary>No codes, or only one that has expired.</summary>
+    private void UsePaymentsCallbackCodes(bool onlyExpired) =>
+        _fixture.Services.Configure<AppCodesSettings>(s =>
+            s.PaymentsCallback = onlyExpired
+                ?
+                [
+                    new AppCode
+                    {
+                        Id = "expired",
+                        Code = "SECRET-expiredCallbackKey",
+                        IssuedAt = DateTimeOffset.UtcNow.AddDays(-62),
+                        ExpiresAt = DateTimeOffset.UtcNow.AddDays(-1),
+                    },
+                ]
+                : []
+        );
+
+    private void RegisterCreatePayment() =>
+        _fixture.FakeHttpMessageHandler.RegisterJsonEndpoint(
+            HttpMethod.Post,
+            "https://api.nets.eu/v1/payments",
+            new NetsCreatePaymentSuccess { HostedPaymentPageUrl = "https://payment-url.com", PaymentId = "12345" }
+        );
+
+    private NetsCreatePayment CapturedCreatePayment()
+    {
+        var request = Assert.Single(_fixture.FakeHttpMessageHandler.RequestResponses);
+        Assert.NotNull(request.RequestContent);
+        var sent = JsonSerializer.Deserialize<NetsCreatePayment>(request.RequestContent, _jsonSerializerOptions);
+        Assert.NotNull(sent);
+        return sent;
+    }
+
+    private static OrderDetails CreateOrderDetails() =>
+        new()
+        {
+            PaymentProcessorId = "paymentProcessorId",
+            Currency = "NOK",
+            OrderLines = [],
+            Receiver = new PaymentReceiver(),
+        };
 
     private static Instance CreateInstance()
     {

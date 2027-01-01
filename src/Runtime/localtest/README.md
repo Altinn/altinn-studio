@@ -11,6 +11,7 @@ configuration must keep working.
 
 - [Correspondence](docs/correspondence.md) covers the emulated Correspondence API and the Messages page.
 - [Notifications](src/Notifications/README.md) covers what is specific to copying more of the Notifications service.
+- [Nets Easy](docs/nets.md) covers the fake payment provider that apps with a payment task use.
 
 ## Code copied from the platform services
 

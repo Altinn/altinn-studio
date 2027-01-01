@@ -6,6 +6,8 @@
   "GeneralSettings__ExternalAppBaseUrl": "http://local.altinn.cloud:8000/{org}/{app}/",
   "GeneralSettings__HostName": "local.altinn.cloud",
   "Kestrel__EndPoints__Http__Url": "http://127.0.0.1:5005",
+  "NetsPaymentSettings__BaseUrl": "http://local.altinn.cloud:8000/",
+  "NetsPaymentSettings__SecretApiKey": "localtest-nets-fake-key",
   "OTEL_EXPORTER_OTLP_ENDPOINT": "",
   "PlatformFrontendSettings__AltinnLogoUrl": "https://altinncdn.no/img/Altinn-logo-blue.svg",
   "PlatformFrontendSettings__ArbeidsflateInboxUrl": "http://local.altinn.cloud:8000/",

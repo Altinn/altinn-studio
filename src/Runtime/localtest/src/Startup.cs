@@ -37,6 +37,7 @@ using LocalTest.Notifications.LocalTestNotifications;
 using LocalTest.Services.AccessManagement;
 using LocalTest.Services.AccessManagement.RolePackages;
 using LocalTest.Services.Correspondence;
+using LocalTest.Services.Nets;
 using LocalTest.Services.Authentication.Implementation;
 using LocalTest.Services.Authentication.Interface;
 using LocalTest.Services.Authorization.Implementation;
@@ -135,6 +136,9 @@ namespace LocalTest
             services.AddSingleton<LocalCorrespondenceRepository>();
             services.AddSingleton<CorrespondenceNotificationBuilder>();
             services.AddTransient<ICorrespondenceRecipientRegister, LocalCorrespondenceRecipientRegister>();
+            services.AddSingleton<NetsPaymentStore>();
+            services.AddSingleton<INetsWebhookSender, NetsWebhookSender>();
+            services.AddHttpClient(NetsWebhookSender.HttpClientName);
 
             // Shared auth services
             services.AddSingleton<IAuthentication, AuthenticationService>();

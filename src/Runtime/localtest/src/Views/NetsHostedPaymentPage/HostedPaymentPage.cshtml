@@ -1,0 +1,93 @@
+@using LocalTest.Controllers.Nets
+@using LocalTest.Services.Nets
+@model HostedPaymentPageModel
+@{
+    ViewData["Title"] = "Pay with Localtest's Nets";
+    var action = NetsHostedPaymentPageController.Path + "/" + Uri.EscapeDataString(Model.Payment.Id) + "/";
+}
+
+<h1>@ViewData["Title"]</h1>
+<p class="text-muted">
+    A fake of the Nets Easy payment page. No card is asked for and no money moves. Choose what the payer does.
+</p>
+
+@if (!string.IsNullOrEmpty(Model.Notice))
+{
+    <div class="alert alert-warning" id="nets-notice">@Model.Notice</div>
+}
+
+<dl class="row">
+    <dt class="col-sm-3">State</dt>
+    <dd class="col-sm-9"><span id="nets-state" data-state="@Model.StateName">@Model.StateName</span></dd>
+    <dt class="col-sm-3">Amount</dt>
+    <dd class="col-sm-9" id="nets-amount">@Model.Total</dd>
+    <dt class="col-sm-3">Order reference</dt>
+    <dd class="col-sm-9">@(Model.Payment.Reference ?? "(none)")</dd>
+    <dt class="col-sm-3">Payment id</dt>
+    <dd class="col-sm-9"><code>@Model.Payment.Id</code></dd>
+</dl>
+
+<table class="table table-sm" id="nets-order-lines">
+    <thead>
+        <tr>
+            <th>Item</th>
+            <th class="text-end">Quantity</th>
+            <th class="text-end">Unit price</th>
+            <th class="text-end">VAT</th>
+            <th class="text-end">Total</th>
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var line in Model.Lines)
+        {
+            <tr>
+                <td>@line.Name</td>
+                <td class="text-end">@line.Quantity</td>
+                <td class="text-end">@line.UnitPrice</td>
+                <td class="text-end">@line.Vat</td>
+                <td class="text-end">@line.Total</td>
+            </tr>
+        }
+    </tbody>
+    <tfoot>
+        <tr>
+            <th colspan="4">Total</th>
+            <th class="text-end">@Model.Total</th>
+        </tr>
+    </tfoot>
+</table>
+
+@if (Model.Payment.TermsUrl is { } terms)
+{
+    <p><a href="@terms" target="_blank" rel="noopener">Terms</a></p>
+}
+
+@switch (Model.State)
+{
+    case NetsPaymentState.Paid:
+        <p>This payment is paid. <a id="nets-return" href="@Model.Payment.ReturnUrl">Back to the service</a></p>
+        break;
+    case NetsPaymentState.Terminated:
+        <p>The service terminated this payment. Start the payment again from the service.</p>
+        break;
+    default:
+        <div class="d-flex gap-2">
+            <form method="post" action="@(action + "pay")">
+                <input type="hidden" name="language" value="@Model.Language" />
+                <button type="submit" class="btn btn-primary" id="nets-pay">Pay @Model.Total</button>
+            </form>
+            @if (Model.Payment.CancelUrl is not null)
+            {
+                <form method="post" action="@(action + "cancel")">
+                    <input type="hidden" name="language" value="@Model.Language" />
+                    <button type="submit" class="btn btn-outline-secondary" id="nets-cancel">Cancel payment</button>
+                </form>
+            }
+        </div>
+        break;
+}
+
+<p class="text-muted small mt-4">
+    Localtest keeps payments in memory until it restarts. <a href="/nets/payments">All payments</a> shows what the
+    service sent and the webhooks Localtest delivered.
+</p>

@@ -6,6 +6,7 @@ using Altinn.App.Core.Models;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Altinn.App.Core.Features.Payment.Processors.Nets;
@@ -20,6 +21,7 @@ internal class NetsPaymentProcessor : IPaymentProcessor
     private readonly INetsClient _netsClient;
     private readonly INetsWebhookSecretProvider _webhookSecretProvider;
     private readonly IHostEnvironment _env;
+    private readonly ILogger<NetsPaymentProcessor> _logger;
 
     /// <summary>
     /// Amounts are specified in the lowest monetary unit for the given currency, without punctuation marks. For example: 100,00 NOK is specified as 10000 and 9.99 USD is specified as 999.
@@ -35,7 +37,8 @@ internal class NetsPaymentProcessor : IPaymentProcessor
         IOptions<NetsPaymentSettings> settings,
         IOptions<GeneralSettings> generalSettings,
         INetsWebhookSecretProvider webhookSecretProvider,
-        IHostEnvironment env
+        IHostEnvironment env,
+        ILogger<NetsPaymentProcessor> logger
     )
     {
         _netsClient = netsClient;
@@ -43,6 +46,7 @@ internal class NetsPaymentProcessor : IPaymentProcessor
         _generalSettings = generalSettings.Value;
         _webhookSecretProvider = webhookSecretProvider;
         _env = env;
+        _logger = logger;
     }
 
     /// <inheritdoc />
@@ -124,7 +128,11 @@ internal class NetsPaymentProcessor : IPaymentProcessor
             },
         };
 
-        if (!_env.IsDevelopment())
+        // Nets calls the app back when the payment is completed, signed with an AppCodes:PaymentsCallback code. The
+        // platform provisions the codes, and studioctl does for a local run against localtest's Nets fake. Development
+        // only tolerates a missing code, as in a local run without one, where nothing could call back anyway: the
+        // payment then starts without a webhook. Elsewhere a missing code stops the payment, as it always has.
+        if (!_env.IsDevelopment() || _webhookSecretProvider.HasSigningCode())
         {
             string webhookSecret = _webhookSecretProvider.GetSigningSecret();
             payment.Notifications = new NetsNotifications()
@@ -139,6 +147,13 @@ internal class NetsPaymentProcessor : IPaymentProcessor
                     },
                 ],
             };
+        }
+        else
+        {
+            _logger.LogInformation(
+                "Starting Nets payment for instance {altinn.instance.guid} without a webhook, since AppCodes:PaymentsCallback has no unexpired code.",
+                instanceIdentifier.InstanceGuid
+            );
         }
 
         HttpApiResult<NetsCreatePaymentSuccess> httpApiResult = await _netsClient.CreatePayment(

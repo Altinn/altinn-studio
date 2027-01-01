@@ -129,6 +129,12 @@ func (e appEnv) addPlatformDefaults(topology envtopology.Local, appFrontendAsset
 	e.setDefault("PlatformSettings__ApiCorrespondenceEndpoint", endpoints.platform+"/correspondence/api/v1/")
 	e.setDefault("PlatformSettings__ApiAccessManagementEndpoint", endpoints.platform+"/accessmanagement/api/v1/")
 	e.setDefault("PlatformSettings__ApiWorkflowEngineEndpoint", endpoints.workflowEngine)
+	// A base URL from the shell chooses another Nets, and then studioctl provisions nothing of the fake.
+	if _, shellChoseNets := e.values[envNetsBaseURL]; !shellChoseNets {
+		for key, value := range netsFakeDefaults(endpoints) {
+			e.setDefault(key, value)
+		}
+	}
 	// The app frontend takes every platform link from PlatformFrontendSettings and shows one that is not configured as
 	// visibly broken, with an alert naming the missing setting. Localtest has no Arbeidsflate and no logout page of its
 	// own, so the inbox and logout links go to localtest's start page - the fallback the frontend used to derive from
@@ -170,6 +176,36 @@ func (e appEnv) addOTLPDefaults(otlpEndpoint string) {
 		e.setDefault(envUseOpenTelemetry, "true")
 		e.setDefault(envUseOpenTelemetryCollector, "true")
 	}
+}
+
+// The settings that point the app's Nets payment processor at localtest's Nets Easy fake, by the name of the
+// environment variable that sets each.
+const (
+	envNetsBaseURL      = "NetsPaymentSettings__BaseUrl"
+	envNetsSecretAPIKey = "NetsPaymentSettings__SecretApiKey"
+	// netsFakeSecretAPIKey is a placeholder: the fake accepts any key, but the app libraries need one.
+	netsFakeSecretAPIKey = "localtest-nets-fake-key"
+)
+
+// netsFakeDefaults points the app's payment provider at localtest's Nets Easy fake, as the platform endpoints point
+// at localtest's platform services. The base URL is localtest's root, since the processor's client calls the Payment
+// API with absolute paths. Every app gets them: in an app without payments, they only register a processor that
+// nothing selects. A deployed app gets its Nets settings from its own configuration, not from the runtime, so a v9
+// app gets these as a provisioned service (netsServiceFile) rather than as runtime configuration.
+func netsFakeDefaults(endpoints appEndpointConfig) map[string]string {
+	return map[string]string{
+		envNetsBaseURL:      endpoints.platform + "/",
+		envNetsSecretAPIKey: netsFakeSecretAPIKey,
+	}
+}
+
+// netsChosenByShell is whether the shell points the app at a Nets other than localtest's fake, such as Nets' test
+// environment, by setting its base URL. studioctl then provisions nothing of the fake: neither its settings, so
+// that the developer's own key, such as a .NET user secret, applies, nor the payments callback code, so that the app
+// registers no webhook, which Nets could not deliver to a local address.
+func netsChosenByShell(shell []string) bool {
+	_, set := newAppEnv(shell).values[envNetsBaseURL]
+	return set
 }
 
 func (e appEnv) setDefault(key, value string) {

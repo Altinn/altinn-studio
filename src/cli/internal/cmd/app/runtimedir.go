@@ -10,6 +10,7 @@ import (
 
 	"altinn.studio/common/domain/app"
 
+	"altinn.studio/studioctl/internal/envtopology"
 	"altinn.studio/studioctl/internal/osutil"
 )
 
@@ -113,4 +114,34 @@ func writeJSON(path string, contents map[string]any) error {
 		return fmt.Errorf("write %s: %w", path, err)
 	}
 	return nil
+}
+
+// netsServiceFile is where a v9 app finds localtest's Nets Easy fake: a file in its provisioned secrets, which is
+// where the runtime writes the settings of each service it provisions for an app, and which the app libraries read
+// as configuration. The runtime configuration is not the place, since a deployed app's Nets settings are its own.
+const netsServiceFile = "nets.json"
+
+// writeNetsService writes netsFakeDefaults into the provisioned secrets directory as a provisioned service. A
+// provisioned service ranks above environment variables, so a setting the shell sets is left out of the file, and the
+// shell's value applies, as it does for a v8 app. There is no file when the shell chooses another Nets
+// (netsChosenByShell).
+func writeNetsService(dir string, current []string, topology envtopology.Local) error {
+	shell := newAppEnv(current).values
+	settings := map[string]any{}
+	if !netsChosenByShell(current) {
+		for key, value := range netsFakeDefaults(newAppEndpointConfig(topology)) {
+			if _, set := shell[key]; set {
+				continue
+			}
+			setNested(settings, strings.Split(key, "__"), value)
+		}
+	}
+	path := filepath.Join(dir, netsServiceFile)
+	if len(settings) == 0 {
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("remove %s: %w", path, err)
+		}
+		return nil
+	}
+	return writeJSON(path, settings)
 }
