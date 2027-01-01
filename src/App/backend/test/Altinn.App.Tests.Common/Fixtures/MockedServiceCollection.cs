@@ -95,6 +95,7 @@ public sealed class MockedServiceCollection
         Services.TryAddSingleton<IValidatorFactory, ValidatorFactory>();
 
         // Adding Translation infrastructure
+        Services.TryAddSingleton(_appFiles);
         Services.TryAddSingleton<ITranslationService, TranslationService>();
 
         // InstanceDataUnitOfWork
@@ -216,6 +217,7 @@ public sealed class MockedServiceCollection
         return dataType;
     }
 
+    private readonly AppFilesAccessor _appFiles = new(new AppFiles());
     private readonly Dictionary<string, TextResource> _textResources = new();
 
     public void AddTextResource(string language, TextResourceElement textResource)
@@ -233,6 +235,8 @@ public sealed class MockedServiceCollection
                 }
             );
             _textResources[language].Resources.Add(textResource);
+            // TranslationService keeps the texts it has read until the app files change
+            _appFiles.Update(new AppFiles());
         }
     }
 

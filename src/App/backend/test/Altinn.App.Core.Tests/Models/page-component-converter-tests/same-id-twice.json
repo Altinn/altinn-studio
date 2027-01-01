@@ -1,0 +1,35 @@
+{
+  "valid": true,
+  "expectedHierarchy": [
+    {
+      "id": "name"
+    },
+    {
+      "id": "address"
+    }
+  ],
+  "layout": {
+    "data": {
+      "layout": [
+        {
+          "id": "name",
+          "type": "Input",
+          "dataModelBindings": {
+            "simpleBinding": "form.name"
+          }
+        },
+        {
+          "id": "name",
+          "type": "Heading"
+        },
+        {
+          "id": "address",
+          "type": "Input",
+          "dataModelBindings": {
+            "simpleBinding": "form.address"
+          }
+        }
+      ]
+    }
+  }
+}

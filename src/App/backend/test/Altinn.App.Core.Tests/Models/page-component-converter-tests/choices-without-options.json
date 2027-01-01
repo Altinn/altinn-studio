@@ -1,0 +1,21 @@
+{
+  "valid": true,
+  "expectedHierarchy": [
+    {
+      "id": "choice"
+    }
+  ],
+  "layout": {
+    "data": {
+      "layout": [
+        {
+          "id": "choice",
+          "type": "Checkboxes",
+          "dataModelBindings": {
+            "simpleBinding": "form.choice"
+          }
+        }
+      ]
+    }
+  }
+}

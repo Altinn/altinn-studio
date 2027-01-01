@@ -98,9 +98,67 @@ public sealed class ComponentContext
         }
         ArgumentNullException.ThrowIfNull(Component, "To get the hidden status, the Context needs a component.");
 
+        if (IsHiddenBeingEvaluated())
+        {
+            // Where a condition comes back to a component, the form reads the component as shown too
+            return false;
+        }
+
+        var evaluation = new HiddenEvaluation(this, _hiddenEvaluation.Value);
+        _hiddenEvaluation.Value = evaluation;
         var isHidden = await Component.IsHidden(this);
-        _isHidden = isHidden;
-        return _isHidden.Value;
+        if (!evaluation.IsInCircle)
+        {
+            _isHidden = isHidden;
+        }
+        return isHidden;
+    }
+
+    /// <summary>
+    /// The hidden conditions that are being evaluated, one because of the other. Validators evaluate the same contexts
+    /// at the same time, so it belongs to the async flow and not to the context.
+    /// </summary>
+    private static readonly AsyncLocal<HiddenEvaluation?> _hiddenEvaluation = new();
+
+    private sealed class HiddenEvaluation(ComponentContext context, HiddenEvaluation? outer)
+    {
+        public ComponentContext Context { get; } = context;
+
+        public HiddenEvaluation? Outer { get; } = outer;
+
+        /// <summary>
+        /// The answer must then not be remembered: the others in the circle would get another answer, depending on
+        /// which of them was asked for first.
+        /// </summary>
+        public bool IsInCircle { get; set; }
+    }
+
+    /// <summary>
+    /// Every <see cref="LayoutEvaluatorState"/> has contexts of its own, and one evaluation can go through two of them.
+    /// </summary>
+    private bool IsSamePlace(ComponentContext other) =>
+        Component == other.Component
+        && DataElementIdentifier == other.DataElementIdentifier
+        && (RowIndices ?? []).AsSpan().SequenceEqual(other.RowIndices);
+
+    private bool IsHiddenBeingEvaluated()
+    {
+        var evaluation = _hiddenEvaluation.Value;
+        while (evaluation is not null && !IsSamePlace(evaluation.Context))
+        {
+            evaluation = evaluation.Outer;
+        }
+        if (evaluation is null)
+        {
+            return false;
+        }
+
+        evaluation.IsInCircle = true;
+        for (var inner = _hiddenEvaluation.Value; inner is not null && inner != evaluation; inner = inner.Outer)
+        {
+            inner.IsInCircle = true;
+        }
+        return true;
     }
 
     private async Task<bool> GetMemoizedRemoveWhenHidden()

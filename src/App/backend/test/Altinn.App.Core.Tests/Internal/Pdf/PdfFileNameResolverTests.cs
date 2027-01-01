@@ -142,6 +142,7 @@ public class PdfFileNameResolverTests(ITestOutputHelper outputHelper)
         return new TranslationService(
             new AppIdentifier("digdir", "not-really-an-app"),
             appResources.Object,
+            new AppFilesAccessor(new AppFiles()),
             FakeLoggerXunit.Get<TranslationService>(outputHelper)
         );
     }

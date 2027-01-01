@@ -18,3 +18,7 @@ a1b54f0a8caa3fbc07674b4caef50a66ca0414e1
 
 # Storage - run CSharpier on the solution (Altinn/altinn-storage#868)
 4369d8e821ccd7a9d3c2de6d168b15da3cf649e3
+
+# Receipt - csharpier config and formatting (Altinn/altinn-receipt#698, Altinn/altinn-receipt#788)
+f5c3d98e3aeaba61fa1e6ce987cfc6b9e5ef80ff
+75eeb3297b439b518a922ea19ca22e0a34cc3339

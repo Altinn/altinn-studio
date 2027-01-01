@@ -1,7 +1,7 @@
 # Labels for solutions
 solution/platform:
 - changed-files:
-  - any-glob-to-any-file: 'src/Altinn.Platform/**/*'
+  - any-glob-to-any-file: 'src/platform/**/*'
 
 solution/studio/designer:
 - changed-files:

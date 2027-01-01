@@ -1,0 +1,43 @@
+{
+  "valid": true,
+  "expectedHierarchy": [
+    {
+      "id": "first",
+      "children": [
+        {
+          "id": "name"
+        }
+      ]
+    },
+    {
+      "id": "second"
+    }
+  ],
+  "layout": {
+    "data": {
+      "layout": [
+        {
+          "id": "name",
+          "type": "Input",
+          "dataModelBindings": {
+            "simpleBinding": "form.name"
+          }
+        },
+        {
+          "id": "first",
+          "type": "Group",
+          "children": [
+            "name"
+          ]
+        },
+        {
+          "id": "second",
+          "type": "Group",
+          "children": [
+            "name"
+          ]
+        }
+      ]
+    }
+  }
+}

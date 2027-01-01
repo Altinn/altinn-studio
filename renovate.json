@@ -550,6 +550,11 @@
       "description": "altinn-storage still builds, tests and updates Storage. An update made here would run none of Storage's tests and would conflict with the next sync from altinn-storage. Remove this rule when Storage's workflows move here",
       "matchFileNames": ["src/platform/storage/**"],
       "enabled": false
+    },
+    {
+      "description": "altinn-receipt still builds, tests, deploys and updates Receipt. An update made here would run none of Receipt's tests and would conflict with the next sync from altinn-receipt. Remove this rule when Receipt's workflows move here",
+      "matchFileNames": ["src/platform/receipt/**"],
+      "enabled": false
     }
   ],
   "schedule": ["* 7-15 * * 1-5"],

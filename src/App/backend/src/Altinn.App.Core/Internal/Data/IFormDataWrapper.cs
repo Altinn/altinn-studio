@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Reflection;
+using Altinn.App.Core.Helpers;
 using Altinn.App.Core.Helpers.DataModel;
 using Altinn.App.Core.Internal.Expressions;
 using Altinn.Platform.Storage.Interface.Models;
@@ -115,6 +116,17 @@ public interface IFormDataWrapper
     /// Set all Guid AltinnRowId fields that are Guid.Empty to Guid.NewGuid (so that we have an addressable id for the row when diffing for patches)
     /// </summary>
     void InitializeAltinnRowIds();
+
+    /// <summary>
+    /// Change the data model the way writing it as XML and reading it back would, before it is written, such as
+    /// removing invalid characters and giving properties left out of the XML the value they have in a new object.
+    /// Storage calls this before it serializes a data element that it stores as XML.
+    /// </summary>
+    /// <remarks>
+    /// Preparing a prepared model must not change it, so that serializing the same model gives the same XML.
+    /// The default implementation uses reflection, see <see cref="ObjectUtils.PrepareModelForXmlStorage"/>.
+    /// </remarks>
+    void PrepareModelForXmlStorage() => ObjectUtils.PrepareModelForXmlStorage(BackingData<object>());
 }
 
 /// <summary>

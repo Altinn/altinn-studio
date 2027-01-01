@@ -92,7 +92,7 @@ internal sealed class ExecuteServiceTask(
             // A concurrent run can have committed this step. The callback resolves that conflict.
             if (ex is not DataElementContentConflictException)
                 activity?.Errored(ex);
-            return FailedWorkflowEngineCommandResult.Retryable(ex);
+            return FailedWorkflowEngineCommandResult.FromException(ex);
         }
     }
 

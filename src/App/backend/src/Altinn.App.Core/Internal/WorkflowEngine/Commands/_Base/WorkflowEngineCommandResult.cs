@@ -1,3 +1,5 @@
+using Altinn.App.Core.Exceptions;
+
 namespace Altinn.App.Core.Internal.WorkflowEngine.Commands;
 
 internal abstract class WorkflowEngineCommandResult { }
@@ -66,6 +68,15 @@ internal sealed class FailedWorkflowEngineCommandResult : WorkflowEngineCommandR
 
     public bool ServiceOwnerAuthorizationDenied =>
         ExceptionEscaped && ServiceOwnerAuthorizationDiagnostics.IsForbidden(Exception);
+
+    /// <summary>
+    /// The failure of a command whose stage or service task threw, which is retryable unless the exception says that it is
+    /// permanent.
+    /// </summary>
+    public static FailedWorkflowEngineCommandResult FromException(Exception exception) =>
+        exception is AltinnException { IsPermanent: true }
+            ? Permanent(exception.Message, exception: exception)
+            : Retryable(exception);
 
     public static FailedWorkflowEngineCommandResult Retryable(Exception exception) =>
         Retryable(exception, exception.Message);

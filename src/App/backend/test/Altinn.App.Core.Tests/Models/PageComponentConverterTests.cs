@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Models.Layout.Components;
 using Altinn.App.Core.Models.Layout.Components.Base;
 using Altinn.App.Core.Tests.TestUtils;
@@ -34,6 +35,27 @@ public class PageComponentConverterTests
             var exception = Record.Exception(() => PageComponent.Parse(testCase.Layout, "testPage", "testLayout"));
             exception.Should().NotBeNull();
         }
+    }
+
+    [Fact]
+    public void TrailingCommas_AreAllowedInsideComponentsToo()
+    {
+        using var layout = JsonDocument.Parse(
+            """
+            { "data": { "layout": [
+                {
+                    "id": "name", "type": "Input", "textResourceBindings": { "title": "name.title", },
+                    "dataModelBindings": { "simpleBinding": { "field": "name", "dataType": "form", }, },
+                },
+                { "id": "grid", "type": "Grid", "rows": [{ "cells": [{ "component": "name", },], },], },
+            ] } }
+            """,
+            AppFileJson.DocumentOptions
+        );
+
+        var page = PageComponent.Parse(layout.RootElement, "testPage", "testLayout");
+
+        page.AllComponents.Should().HaveCount(2);
     }
 
     private PageComponentConverterTestModel LoadData(string fileName, string folder)

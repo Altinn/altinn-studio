@@ -1,0 +1,42 @@
+{
+  "valid": true,
+  "expectedHierarchy": [
+    {
+      "id": "grid",
+      "children": [
+        {
+          "id": "name"
+        }
+      ]
+    }
+  ],
+  "layout": {
+    "data": {
+      "layout": [
+        {
+          "id": "grid",
+          "type": "Grid",
+          "rows": [
+            {
+              "cells": [
+                {
+                  "component": ""
+                },
+                {
+                  "component": "name"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "name",
+          "type": "Input",
+          "dataModelBindings": {
+            "simpleBinding": "form.name"
+          }
+        }
+      ]
+    }
+  }
+}
