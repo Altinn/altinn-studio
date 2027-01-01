@@ -38,7 +38,7 @@ public class InstanceMutationsController(
     IAuthorization authorizationService,
     IAuthorizationService policyAuthorizationService,
     IProcessAuthorizer processAuthorizer
-) : ControllerBase
+) : StorageControllerBase
 {
     private const long RequestSizeLimit = 2000 * 1024 * 1024;
     private const long MaxMutationJsonSize = 1024 * 1024 * 4;
@@ -99,11 +99,11 @@ public class InstanceMutationsController(
         CancellationToken cancellationToken
     )
     {
-        (VersionPreconditions preconditions, ActionResult preconditionError) =
+        (VersionPreconditions preconditions, ProblemDetails versionProblem) =
             VersionPreconditionHelper.TryParse(Request);
-        if (preconditionError is not null)
+        if (versionProblem is not null)
         {
-            return preconditionError;
+            return Problem(versionProblem);
         }
 
         (string idempotencyKey, ActionResult idempotencyKeyError) = TryReadMutationIdempotencyKey(
@@ -216,7 +216,7 @@ public class InstanceMutationsController(
             }
             catch (StorageVersionMismatchException exception)
             {
-                return VersionPreconditionHelper.VersionMismatch(Response, exception);
+                return Problem(VersionPreconditionHelper.VersionMismatch(Response, exception));
             }
             catch (RepositoryException exception) when (exception.StatusCodeSuggestion.HasValue)
             {
@@ -229,11 +229,13 @@ public class InstanceMutationsController(
             && preconditions.InstanceVersion != snapshotVersions.InstanceVersion
         )
         {
-            return VersionPreconditionHelper.VersionMismatch(
-                Response,
-                new InstanceVersionMismatchException(
-                    snapshotVersions.InstanceVersion,
-                    snapshotVersions.ProcessStateVersion
+            return Problem(
+                VersionPreconditionHelper.VersionMismatch(
+                    Response,
+                    new InstanceVersionMismatchException(
+                        snapshotVersions.InstanceVersion,
+                        snapshotVersions.ProcessStateVersion
+                    )
                 )
             );
         }
@@ -243,11 +245,13 @@ public class InstanceMutationsController(
             && preconditions.ProcessStateVersion != snapshotVersions.ProcessStateVersion
         )
         {
-            return VersionPreconditionHelper.VersionMismatch(
-                Response,
-                new ProcessStateVersionMismatchException(
-                    snapshotVersions.InstanceVersion,
-                    snapshotVersions.ProcessStateVersion
+            return Problem(
+                VersionPreconditionHelper.VersionMismatch(
+                    Response,
+                    new ProcessStateVersionMismatchException(
+                        snapshotVersions.InstanceVersion,
+                        snapshotVersions.ProcessStateVersion
+                    )
                 )
             );
         }
@@ -864,7 +868,7 @@ public class InstanceMutationsController(
         catch (StorageVersionMismatchException exception)
         {
             await CleanupStagedBlobs();
-            return VersionPreconditionHelper.VersionMismatch(Response, exception);
+            return Problem(VersionPreconditionHelper.VersionMismatch(Response, exception));
         }
         catch (DataElementBlobVersionMismatchException exception)
         {

@@ -15,6 +15,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Infrastructure;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Moq;
 using Newtonsoft.Json;
@@ -438,6 +439,9 @@ public sealed class DataTypeTaskBindingTests
             blobRepository: new Mock<IBlobRepository>(MockBehavior.Strict).Object
         );
         controller.Request.Headers[StorageHeaders.IfInstanceVersionMatch] = (versions.InstanceVersion + 1).ToString();
+        controller.HttpContext.RequestServices = new ServiceCollection()
+            .AddControllers()
+            .Services.BuildServiceProvider();
 
         ActionResult<InstanceMutationResponse> result = await controller.CommitMutation(
             int.Parse(instance.InstanceOwner.PartyId),
@@ -447,7 +451,9 @@ public sealed class DataTypeTaskBindingTests
 
         ObjectResult mismatch = Assert.IsType<ObjectResult>(result.Result);
         Assert.Equal(StatusCodes.Status412PreconditionFailed, mismatch.StatusCode);
-        Assert.Equal("instance_version_mismatch", Assert.IsType<ProblemDetails>(mismatch.Value).Type);
+        ProblemDetails problem = Assert.IsType<ProblemDetails>(mismatch.Value);
+        Assert.Equal("instance_version_mismatch", problem.Type);
+        Assert.True(problem.Extensions.ContainsKey("traceId"));
     }
 
     [Theory]
