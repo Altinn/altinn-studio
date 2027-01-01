@@ -27,10 +27,13 @@ export function createLayoutValidator(layoutSchema: JSONSchema7) {
   return ajv;
 }
 
+// The expression types the layout schema refers to that take null in expression.schema.v1.json, as a missing value.
+const nullableExpressionTypes = new Set(['string', 'boolean', 'number']);
+
 /**
- * Replace references to expression schema with anyOf[<type>, array].
+ * Replace references to expression schema with anyOf[<type>, array], and null where the expression schema takes it.
  * Add comment to signal that the value can be an expression or <type>.
- * Add comment to ignore the array case to avoid duplicate errors.
+ * Add comment to ignore the array and null cases to avoid duplicate errors.
  */
 function removeExpressionRefs(schema: JSONSchema7): JSONSchema7 {
   const processedSchema = structuredClone(schema);
@@ -54,6 +57,7 @@ function removeExpressionRefsRecursive(schema: object) {
         schema['anyOf'] = [
           { type, comment: 'expression' },
           { type: 'array', comment: 'ignore' },
+          ...(nullableExpressionTypes.has(type) ? [{ type: 'null', comment: 'ignore' }] : []),
         ];
       }
       if (typeof value === 'object' && value !== null) {
