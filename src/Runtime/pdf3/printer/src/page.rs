@@ -1,7 +1,7 @@
-//! What is around the content of a PDF.
+//! What is around the content of a PDF: the page, the heading and the footer.
 
 use typst::{
-    foundations::{Content, Smart::Custom, Styles},
+    foundations::{Content, NativeElement, Smart::Custom, Styles},
     layout::{BlockElem, Margin, PageElem, Sides},
     model::{DocumentElem, ParElem},
     text::{FontFeatures, Tag, TextElem, TextSize},
@@ -9,20 +9,38 @@ use typst::{
 
 use crate::{
     Unprintable,
-    blocks::blocks,
-    context::{Context, Shared},
+    blocks::{HeadingLook, blocks, heading},
+    context::{Context, Outline, Shared},
     document::Document,
-    elements::spacing,
+    elements::{block, join, spacing},
     fonts::Fonts,
     look::*,
+    words::text,
 };
 
 /// The whole document, with the page and the text set up.
 pub fn document(document: &Document, fonts: &Fonts) -> Result<Content, Unprintable> {
     let shared = Shared { fonts };
-    let at = Context::new(&shared);
+    let outline = Outline::default();
+    let at = Context::new(&shared, &outline);
 
-    let content = blocks(&document.blocks, at);
+    let content = join([
+        document
+            .owner
+            .as_ref()
+            .map(|owner| block(text(owner, at)).with_below(spacing(GAP_TIGHT)).pack()),
+        document.heading.as_ref().map(|name| {
+            let name = text(name, at);
+            // The owner's name is a part of the heading
+            let look = HeadingLook {
+                above: GAP_TIGHT,
+                ..HeadingLook::default()
+            };
+
+            heading(1, name, look, at)
+        }),
+        Some(blocks(&document.blocks, at)),
+    ]);
 
     let mut styles = page_styles();
     styles.set(

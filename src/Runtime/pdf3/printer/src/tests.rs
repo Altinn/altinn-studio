@@ -31,7 +31,7 @@ fn medium_font() -> Bytes {
 }
 
 fn document_with(blocks: Value) -> Vec<u8> {
-    json!({ "language": "nb", "name": "Test", "blocks": blocks })
+    json!({ "language": "nb", "name": "Test", "heading": "Test", "blocks": blocks })
         .to_string()
         .into_bytes()
 }
@@ -51,7 +51,13 @@ fn laid_out(document: &[u8]) -> PagedDocument {
 #[derive(Debug)]
 struct Printed {
     content: String,
+    left: f64,
     top: f64,
+    bottom: f64,
+}
+
+fn printed(blocks: Value) -> Vec<Printed> {
+    printed_pages(blocks).remove(0)
 }
 
 fn printed_pages(blocks: Value) -> Vec<Vec<Printed>> {
@@ -84,11 +90,23 @@ fn collect(frame: &Frame, offset: (f64, f64), items: &mut Vec<Printed>) {
             FrameItem::Group(group) => collect(&group.frame, (x, y), items),
             FrameItem::Text(text) => items.push(Printed {
                 content: read(text),
+                left: x,
                 top: y - text.size.to_pt(),
+                bottom: y,
+            }),
+            FrameItem::Image(_, size, _) => items.push(Printed {
+                content: "image".into(),
+                left: x,
+                top: y,
+                bottom: y + size.y.to_pt(),
             }),
             _ => {}
         }
     }
+}
+
+fn find<'a>(items: &'a [Printed], content: &str) -> &'a Printed {
+    items.iter().find(|item| item.content.starts_with(content)).unwrap()
 }
 
 /// A field with only an answer.
@@ -144,6 +162,20 @@ fn a_long_answer_is_divided_into_paragraphs() {
     };
 
     assert_eq!([100, 250].map(paragraphs), [1, 3]);
+}
+
+#[test]
+fn columns_are_in_the_same_places_in_every_line() {
+    let days = ["ma", "ti", "on", "to", "fr", "lø", "sø"].map(|day| {
+        let mut field = field(day);
+        field["width"] = if day == "fr" { 4 } else { 2 }.into();
+        field
+    });
+    let items = printed(days.to_vec().into());
+
+    assert!(find(&items, "lø").top > find(&items, "ma").bottom);
+    assert_eq!(find(&items, "lø").left, find(&items, "ma").left);
+    assert_eq!(find(&items, "sø").left, find(&items, "ti").left);
 }
 
 #[test]

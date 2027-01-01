@@ -2,20 +2,25 @@
 
 use typst::{
     foundations::{Content, Smart, Smart::Custom},
-    layout::{BlockBody, BlockElem, Spacing},
+    layout::{BlockBody, BlockElem, Fr, Sizing, Spacing},
     model::ParbreakElem,
-    text::{FontWeight, TextElem},
+    text::{FontWeight, TextElem, TextSize},
 };
 
 use crate::look::{Color, points};
 
 /// What a set rule does in a template: a style for everything in the content that has none of its own.
 pub trait Styled: Sized {
+    fn sized(self, size: f64) -> Self;
     fn weighted(self, weight: FontWeight) -> Self;
     fn colored(self, color: Color) -> Self;
 }
 
 impl Styled for Content {
+    fn sized(self, size: f64) -> Self {
+        self.set(TextElem::size, TextSize(points(size)))
+    }
+
     fn weighted(self, weight: FontWeight) -> Self {
         self.set(TextElem::weight, weight)
     }
@@ -23,6 +28,11 @@ impl Styled for Content {
     fn colored(self, color: Color) -> Self {
         self.set(TextElem::fill, color.paint())
     }
+}
+
+/// The parts that there are, after each other.
+pub fn join(parts: impl IntoIterator<Item = Option<Content>>) -> Content {
+    Content::sequence(parts.into_iter().flatten())
 }
 
 pub fn spacing(gap: f64) -> Smart<Spacing> {
@@ -37,4 +47,8 @@ pub fn block(body: Content) -> BlockElem {
 /// text. Other text has no element of its own in the PDF, where a screen reader joins it with the text after it.
 pub fn paragraphs(body: Content) -> Content {
     Content::sequence([body, ParbreakElem::shared().clone()])
+}
+
+pub fn share(parts: f64) -> Sizing {
+    Sizing::Fr(Fr::new(parts))
 }

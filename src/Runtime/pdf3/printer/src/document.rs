@@ -12,11 +12,20 @@ use serde::Deserialize;
 pub struct Document {
     pub language: String,
     pub name: String,
+    pub heading: Option<String>,
+    pub owner: Option<String>,
     pub blocks: Vec<Block>,
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Block {
+    /// The columns the block spans, of twelve. A block without a width has a line of its own.
+    pub width: Option<usize>,
+    #[serde(default)]
+    pub break_before: bool,
+    #[serde(default)]
+    pub break_after: bool,
     #[serde(flatten)]
     pub kind: BlockKind,
 }
