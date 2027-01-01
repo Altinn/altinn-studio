@@ -1,0 +1,17 @@
+# The policy of the root workspace's deny.toml, apart from what Typst brings in
+
+[graph]
+targets = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"]
+
+[advisories]
+yanked = "deny"
+# Only Typst can replace what it uses itself. Vulnerabilities are reported wherever they are.
+unmaintained = "workspace"
+ignore = [
+  { id = "RUSTSEC-2026-0192", reason = "unmaintained ttf-parser, which Typst also reads fonts with; no known vulnerability or safe upgrade" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "allow"
+required-git-spec = "rev"

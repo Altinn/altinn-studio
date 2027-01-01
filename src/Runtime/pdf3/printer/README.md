@@ -53,7 +53,7 @@ The script fetches 27 MB of fonts, all with the SIL Open Font License: Inter, wh
 signs, emoji and the scripts that Inter lacks. [`fonts.sha256`](fonts.sha256) lists them in the order that they are tried
 in, and the program does not start without all of them. A character that none of them has is printed as �.
 
-`make check` formats, lints and tests the program.
+`make check` formats, lints and tests the program, as CI does.
 
 To print one document by hand:
 

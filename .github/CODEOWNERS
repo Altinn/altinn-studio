@@ -79,6 +79,7 @@ src/AI/augmenter-agent/**/dockerfile*                                     @Erlin
 .github/workflows/runtime-localtest-build.yml                             @altinn/team-altinn-studio-kjoring
 .github/workflows/runtime-operator-build.yml                              @altinn/team-altinn-studio-kjoring
 .github/workflows/runtime-pdf3-build.yml                                  @altinn/team-altinn-studio-kjoring
+.github/workflows/runtime-pdf3-printer-build.yaml                         @altinn/team-altinn-studio-kjoring
 .github/workflows/runtime-platform-proxy-build.yaml                       @altinn/team-altinn-studio-kjoring
 .github/workflows/template-runtime-construct-environments.yaml            @altinn/team-altinn-studio-kjoring
 .github/workflows/template-studio-construct-environments.yaml             @altinn/team-altinn-studio-kjoring
