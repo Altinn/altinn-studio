@@ -151,7 +151,7 @@ public sealed class V8AppTests : IDisposable
     }
 
     [Fact]
-    public async Task ApplicationMetadata_NamesTheAppLibrary_AndLetsAnyPartyIn()
+    public async Task ApplicationMetadata_NamesTheAppLibrary_AndThePartyTypesTheAppAllows()
     {
         Uri appRoot = await StartSession();
 
@@ -160,7 +160,7 @@ public sealed class V8AppTests : IDisposable
         Assert.Equal("ttd/my-app", (string?)metadata["id"]);
         Assert.Equal("8.6.4.0", (string?)metadata["altinnNugetVersion"]);
         Assert.False((bool?)metadata["partyTypesAllowed"]?["person"]);
-        Assert.False((bool?)metadata["partyTypesAllowed"]?["organisation"]);
+        Assert.True((bool?)metadata["partyTypesAllowed"]?["organisation"]);
     }
 
     [Fact]
@@ -191,7 +191,7 @@ public sealed class V8AppTests : IDisposable
     }
 
     [Fact]
-    public async Task Frontend_GetsTheMockUserAndParty()
+    public async Task Frontend_GetsTheMockUser_AndThePartyItActsFor()
     {
         Uri appRoot = await StartSession();
 
@@ -203,7 +203,7 @@ public sealed class V8AppTests : IDisposable
             HttpMethod.Get,
             new Uri(appRoot, "api/authorization/parties/current?returnPartyObject=true")
         );
-        Assert.Equal(51001, (int?)party["partyId"]);
+        Assert.Equal(51002, (int?)party["partyId"]);
     }
 
     [Theory]
@@ -261,7 +261,7 @@ public sealed class V8AppTests : IDisposable
     {
         Uri appRoot = await StartSession();
 
-        JsonObject instance = await Send(HttpMethod.Post, new Uri(appRoot, "instances?instanceOwnerPartyId=51001"));
+        JsonObject instance = await Send(HttpMethod.Post, new Uri(appRoot, "instances?instanceOwnerPartyId=51002"));
         string instanceId = Value(instance["id"]);
         string dataElementId = Value(instance["data"]?[0]?["id"]);
         Uri instanceUrl = new(appRoot, $"instances/{instanceId}/");
@@ -315,7 +315,7 @@ public sealed class V8AppTests : IDisposable
     public async Task FormData_IsNotFound_ForADataElementTheInstanceLacks()
     {
         Uri appRoot = await StartSession();
-        JsonObject instance = await Send(HttpMethod.Post, new Uri(appRoot, "instances?instanceOwnerPartyId=51001"));
+        JsonObject instance = await Send(HttpMethod.Post, new Uri(appRoot, "instances?instanceOwnerPartyId=51002"));
 
         using HttpResponseMessage response = await Get(
             new Uri(appRoot, $"instances/{instance["id"]}/data/0b0c6d0f-8ad4-4d7f-bd38-4b2c6f8bd3a0")
@@ -406,13 +406,15 @@ public sealed class V8AppTests : IDisposable
 
     private static string Value(JsonNode? node) => (string?)node ?? throw new InvalidOperationException("No value.");
 
+    // The app is for organizations, so Studio has preview act for the organization.
     private async Task<Uri> StartSession()
     {
         using HttpResponseMessage response = await SessionApiTests.Start(
             _factory.CreateInternalClient(),
             "developer",
             "ttd",
-            "my-app"
+            "my-app",
+            "organization"
         );
         response.EnsureSuccessStatusCode();
         var body = await response.Content.ReadFromJsonAsync<StartSessionResponse>(

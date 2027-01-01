@@ -37,7 +37,9 @@ public class StartSessionTests
     public async Task StartSession_ReturnsTheUrlThatPreviewsTheAuthenticatedDevelopersWorkingCopy()
     {
         _previewServiceClient
-            .Setup(client => client.StartSession("testUser", "ttd", "apps-test", It.IsAny<CancellationToken>()))
+            .Setup(client =>
+                client.StartSession("testUser", "ttd", "apps-test", PreviewParty.Person, It.IsAny<CancellationToken>())
+            )
             .ReturnsAsync(new Uri(SessionUrl));
 
         using var request = new HttpRequestMessage(HttpMethod.Post, Url);
@@ -51,11 +53,44 @@ public class StartSessionTests
         Assert.Equal(new Uri(SessionUrl), body.Url);
     }
 
+    [Theory]
+    [InlineData("organization", PreviewParty.Organization)]
+    [InlineData("subunit", PreviewParty.Subunit)]
+    [InlineData("bankruptcyEstate", PreviewParty.BankruptcyEstate)]
+    public async Task StartSession_ActsForTheParty_TheDeveloperChose(string party, PreviewParty previewParty)
+    {
+        _previewServiceClient
+            .Setup(client =>
+                client.StartSession("testUser", "ttd", "apps-test", previewParty, It.IsAny<CancellationToken>())
+            )
+            .ReturnsAsync(new Uri(SessionUrl));
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"{Url}?party={party}");
+        using HttpResponseMessage response = await HttpClient.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("1")]
+    [InlineData("Organization")]
+    [InlineData("selfIdentified")]
+    public async Task StartSession_RefusesAPartyItDoesntKnow(string party)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"{Url}?party={party}");
+        using HttpResponseMessage response = await HttpClient.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        _previewServiceClient.VerifyNoOtherCalls();
+    }
+
     [Fact]
     public async Task StartSession_WithoutAWorkingCopy_IsNotFound()
     {
         _previewServiceClient
-            .Setup(client => client.StartSession("testUser", "ttd", "apps-test", It.IsAny<CancellationToken>()))
+            .Setup(client =>
+                client.StartSession("testUser", "ttd", "apps-test", PreviewParty.Person, It.IsAny<CancellationToken>())
+            )
             .ReturnsAsync((Uri)null);
 
         using var request = new HttpRequestMessage(HttpMethod.Post, Url);
@@ -74,7 +109,8 @@ public class StartSessionTests
         using HttpResponseMessage response = await HttpClient.SendAsync(request);
 
         _previewServiceClient.Verify(
-            client => client.StartSession("testUser", "ttd", "apps-test", It.IsAny<CancellationToken>()),
+            client =>
+                client.StartSession("testUser", "ttd", "apps-test", PreviewParty.Person, It.IsAny<CancellationToken>()),
             Times.Once
         );
         _previewServiceClient.VerifyNoOtherCalls();

@@ -145,6 +145,220 @@ public sealed class V9AppTests : IDisposable
     }
 
     [Fact]
+    public async Task Form_StartsWithThePrefill_OfThePreviewUser()
+    {
+        RepositoryRoot.AddFile(_workingCopy, "App/models/model.prefill.json", """{ "DSF": { "Name": "name" } }""");
+        Uri appRoot = await StartSession();
+        JsonObject instance = await Send(HttpMethod.Post, new Uri(appRoot, "instances?instanceOwnerPartyId=51001"));
+
+        JsonObject form = await Send(
+            HttpMethod.Get,
+            new Uri(appRoot, $"instances/{instance["id"]}/bootstrap-form/Task_1")
+        );
+
+        Assert.Equal("Test Testesen", (string?)form["dataModels"]?["model"]?["initialData"]?["name"]);
+    }
+
+    [Fact]
+    public async Task Session_ActsForTheOrganization_StudioChose()
+    {
+        RepositoryRoot.AddFile(_workingCopy, "App/models/model.prefill.json", """{ "ER": { "Name": "name" } }""");
+        Uri appRoot = await StartSession(party: "organization");
+
+        using HttpResponseMessage page = await Get(appRoot);
+        string html = await page.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        using HttpResponseMessage response = await CreateEditorInstance("developer", appRoot, "Task_1");
+        var created = await response.Content.ReadFromJsonAsync<JsonObject>(TestContext.Current.CancellationToken);
+        string instanceId = Value(created?["instanceId"]);
+        JsonObject instance = await Send(HttpMethod.Get, new Uri(appRoot, $"instances/{instanceId}"));
+        JsonObject form = await Send(HttpMethod.Get, new Uri(appRoot, $"instances/{instanceId}/bootstrap-form/Task_1"));
+
+        Assert.Contains("\"selectedParty\":{\"partyId\":51002", html, StringComparison.Ordinal);
+        Assert.Equal("314752007", (string?)instance["instanceOwner"]?["organisationNumber"]);
+        Assert.Equal("Testbedrift AS", (string?)instance["instanceOwner"]?["party"]?["name"]);
+        Assert.Equal("Testbedrift AS", (string?)form["dataModels"]?["model"]?["initialData"]?["name"]);
+    }
+
+    [Theory]
+    [InlineData("person", 51001, HttpStatusCode.Created)]
+    [InlineData("organization", 51002, HttpStatusCode.Forbidden)]
+    public async Task Party_StartsTheApp_OnlyIfTheAppAllowsItsType(string party, int partyId, HttpStatusCode expected)
+    {
+        await AllowPartyTypes(
+            """{ "bankruptcyEstate": false, "organisation": false, "person": true, "subUnit": false }"""
+        );
+        Uri appRoot = await StartSession(party);
+
+        using HttpResponseMessage page = await Get(appRoot);
+        string html = await page.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        JsonArray parties = await GetArray(new Uri(appRoot, "api/v1/parties"));
+        JsonArray allowedParties = await GetArray(new Uri(appRoot, "api/v1/parties?allowedToInstantiateFilter=true"));
+        using HttpResponseMessage created = await SendRaw(
+            HttpMethod.Post,
+            new Uri(appRoot, $"instances?instanceOwnerPartyId={partyId}"),
+            body: null
+        );
+
+        // The user acts for the party Studio chose, and may act for themself too, which the app lets start it.
+        Assert.Equal(HttpStatusCode.OK, page.StatusCode);
+        Assert.Contains($"\"selectedParty\":{{\"partyId\":{partyId}", html, StringComparison.Ordinal);
+        Assert.Contains("\"person\":true", html, StringComparison.Ordinal);
+        Assert.Equal([51001, 51002, 51004], parties.Select(found => (int?)found?["partyId"]));
+        Assert.Equal(51003, (int?)parties[1]?["childParties"]?[0]?["partyId"]);
+        Assert.Equal([51001], allowedParties.Select(found => (int?)found?["partyId"]));
+        Assert.Equal(expected, created.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("subunit", 51003, "subUnit", HttpStatusCode.Created)]
+    [InlineData("subunit", 51003, "organisation", HttpStatusCode.Forbidden)]
+    [InlineData("bankruptcyEstate", 51004, "bankruptcyEstate", HttpStatusCode.Created)]
+    [InlineData("bankruptcyEstate", 51004, "organisation", HttpStatusCode.Created)]
+    [InlineData("bankruptcyEstate", 51004, "subUnit", HttpStatusCode.Forbidden)]
+    public async Task Organization_StartsTheApp_AsTheAppLibraryDecidesForItsUnitType(
+        string party,
+        int partyId,
+        string allowedPartyType,
+        HttpStatusCode expected
+    )
+    {
+        await AllowPartyTypes($$"""{ "{{allowedPartyType}}": true }""");
+        RepositoryRoot.AddFile(_workingCopy, "App/models/model.prefill.json", """{ "ER": { "Name": "name" } }""");
+        Uri appRoot = await StartSession(party);
+
+        using HttpResponseMessage created = await SendRaw(
+            HttpMethod.Post,
+            new Uri(appRoot, $"instances?instanceOwnerPartyId={partyId}"),
+            body: null
+        );
+
+        Assert.Equal(expected, created.StatusCode);
+        if (expected == HttpStatusCode.Created)
+        {
+            var instance = await created.Content.ReadFromJsonAsync<JsonObject>(TestContext.Current.CancellationToken);
+            JsonObject form = await Send(
+                HttpMethod.Get,
+                new Uri(appRoot, $"instances/{instance?["id"]}/bootstrap-form/Task_1")
+            );
+            Assert.StartsWith(
+                "3147520",
+                (string?)instance?["instanceOwner"]?["organisationNumber"],
+                StringComparison.Ordinal
+            );
+            Assert.Equal(
+                (string?)instance?["instanceOwner"]?["party"]?["name"],
+                (string?)form["dataModels"]?["model"]?["initialData"]?["name"]
+            );
+        }
+    }
+
+    [Fact]
+    public async Task Parties_KeepTheOrganization_AsTheParentOfASubunitTheAppAllows()
+    {
+        await AllowPartyTypes("""{ "subUnit": true }""");
+        Uri appRoot = await StartSession("subunit");
+
+        JsonArray allowedParties = await GetArray(new Uri(appRoot, "api/v1/parties?allowedToInstantiateFilter=true"));
+
+        JsonNode? organization = Assert.Single(allowedParties);
+        Assert.Equal(51002, (int?)organization?["partyId"]);
+        Assert.True((bool?)organization?["onlyHierarchyElementWithNoAccess"]);
+        Assert.Equal(51003, (int?)organization?["childParties"]?[0]?["partyId"]);
+    }
+
+    [Theory]
+    [InlineData(51001, HttpStatusCode.OK)]
+    [InlineData(51002, HttpStatusCode.OK)]
+    [InlineData(50000, HttpStatusCode.BadRequest)]
+    public async Task Frontend_MayChooseAnotherParty_OfTheUsers(int partyId, HttpStatusCode expected)
+    {
+        Uri appRoot = await StartSession();
+
+        using HttpResponseMessage response = await SendRaw(
+            HttpMethod.Put,
+            new Uri(appRoot, $"api/v1/parties/{partyId}"),
+            body: null
+        );
+
+        Assert.Equal(expected, response.StatusCode);
+        if (expected == HttpStatusCode.OK)
+        {
+            Assert.Equal(
+                "Party successfully updated",
+                await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)
+            );
+        }
+    }
+
+    [Fact]
+    public async Task FormData_CanBeReadAndReplaced_ByStudio()
+    {
+        Uri appRoot = await StartSession();
+        string instanceId = await CreateEditorInstanceAt(appRoot, "Task_1");
+        HttpClient studio = _factory.CreateInternalClient();
+
+        using HttpResponseMessage read = await studio.PostAsJsonAsync(
+            "/sessions/form-data",
+            FormDataRequest("developer", appRoot, instanceId),
+            TestContext.Current.CancellationToken
+        );
+        var body = await read.Content.ReadFromJsonAsync<JsonObject>(TestContext.Current.CancellationToken);
+        JsonNode? element = Assert.Single(body?["dataElements"]?.AsArray() ?? []);
+        using HttpResponseMessage written = await studio.PutAsJsonAsync(
+            "/sessions/form-data",
+            FormDataRequest("developer", appRoot, instanceId, Value(element?["id"]), new { name = "Kari" }),
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.Equal("model", (string?)element?["dataType"]);
+        Assert.Equal(HttpStatusCode.NoContent, written.StatusCode);
+        JsonObject form = await Send(HttpMethod.Get, new Uri(appRoot, $"instances/{instanceId}/bootstrap-form/Task_1"));
+        Assert.Equal("Kari", (string?)form["dataModels"]?["model"]?["initialData"]?["name"]);
+    }
+
+    [Fact]
+    public async Task FormData_IsNotFound_InAnotherDevelopersSession()
+    {
+        _factory.Root.AddWorkingCopy("other-developer", "ttd", "my-app");
+        Uri appRoot = await StartSession();
+        string instanceId = await CreateEditorInstanceAt(appRoot, "Task_1");
+
+        using HttpResponseMessage response = await _factory
+            .CreateInternalClient()
+            .PostAsJsonAsync(
+                "/sessions/form-data",
+                FormDataRequest("other-developer", appRoot, instanceId),
+                TestContext.Current.CancellationToken
+            );
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task FormData_IsReplacedOnlyWithAnObject()
+    {
+        Uri appRoot = await StartSession();
+        string instanceId = await CreateEditorInstanceAt(appRoot, "Task_1");
+        JsonObject instance = await Send(HttpMethod.Get, new Uri(appRoot, $"instances/{instanceId}"));
+
+        using HttpResponseMessage response = await _factory
+            .CreateInternalClient()
+            .PutAsJsonAsync(
+                "/sessions/form-data",
+                FormDataRequest(
+                    "developer",
+                    appRoot,
+                    instanceId,
+                    Value(instance["data"]?[0]?["id"]),
+                    JsonNode.Parse("""["Kari"]""")
+                ),
+                TestContext.Current.CancellationToken
+            );
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
     public async Task Patch_ChangesNothing_WhenOnePatchFails()
     {
         Uri appRoot = await StartSession();
@@ -268,6 +482,24 @@ public sealed class V9AppTests : IDisposable
         );
     }
 
+    private async Task AllowPartyTypes(string partyTypesAllowed)
+    {
+        string path = Path.Combine(_workingCopy, "App/config/applicationmetadata.json");
+        JsonNode metadata =
+            JsonNode.Parse(await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken))
+            ?? throw new InvalidOperationException("No metadata.");
+        metadata["partyTypesAllowed"] = JsonNode.Parse(partyTypesAllowed);
+        await File.WriteAllTextAsync(path, metadata.ToJsonString(), TestContext.Current.CancellationToken);
+    }
+
+    private async Task<JsonArray> GetArray(Uri url)
+    {
+        using HttpResponseMessage response = await Get(url);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<JsonArray>(TestContext.Current.CancellationToken)
+            ?? throw new InvalidOperationException("No response body.");
+    }
+
     private static string Value(JsonNode? node) => (string?)node ?? throw new InvalidOperationException("No value.");
 
     private static string Project(string appLibVersion) =>
@@ -279,13 +511,14 @@ public sealed class V9AppTests : IDisposable
             </Project>
             """;
 
-    private async Task<Uri> StartSession()
+    private async Task<Uri> StartSession(string? party = null)
     {
         using HttpResponseMessage response = await SessionApiTests.Start(
             _factory.CreateInternalClient(),
             "developer",
             "ttd",
-            "my-app"
+            "my-app",
+            party
         );
         response.EnsureSuccessStatusCode();
         var body = await response.Content.ReadFromJsonAsync<StartSessionResponse>(
@@ -312,6 +545,31 @@ public sealed class V9AppTests : IDisposable
             },
             TestContext.Current.CancellationToken
         );
+
+    private async Task<string> CreateEditorInstanceAt(Uri appRoot, string taskId)
+    {
+        using HttpResponseMessage response = await CreateEditorInstance("developer", appRoot, taskId);
+        var body = await response.Content.ReadFromJsonAsync<JsonObject>(TestContext.Current.CancellationToken);
+        return Value(body?["instanceId"]);
+    }
+
+    private static object FormDataRequest(
+        string developer,
+        Uri sessionUrl,
+        string instanceId,
+        string? dataElementId = null,
+        object? data = null
+    ) =>
+        new
+        {
+            developer,
+            org = "ttd",
+            app = "my-app",
+            sessionUrl,
+            instanceId,
+            dataElementId,
+            data,
+        };
 
     private Task<HttpResponseMessage> Get(Uri url) =>
         _factory.CreatePublicClient().GetAsync(url, TestContext.Current.CancellationToken);
