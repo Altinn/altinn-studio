@@ -2,7 +2,10 @@
 
 use std::{cell::RefCell, num::NonZeroUsize};
 
-use crate::{fonts::Fonts, look::LINE_WIDTH};
+use crate::{
+    fonts::Fonts,
+    look::{LINE_WIDTH, TEXT_SIZE},
+};
 
 /// What all places in a document have in common.
 pub struct Shared<'a> {
@@ -13,8 +16,11 @@ pub struct Shared<'a> {
 pub struct Context<'a> {
     pub shared: &'a Shared<'a>,
     pub outline: &'a Outline,
-    /// How wide a line is, in points.
+    /// How wide a line is, in points. Where Typst divides the line by what is in it, this is the least that it can be.
     pub line_width: f64,
+    /// The size of the text, in points.
+    pub text_size: f64,
+    pub is_in_heading: bool,
 }
 
 impl<'a> Context<'a> {
@@ -23,11 +29,24 @@ impl<'a> Context<'a> {
             shared,
             outline,
             line_width: LINE_WIDTH,
+            text_size: TEXT_SIZE,
+            is_in_heading: false,
         }
     }
 
     pub fn with_width(self, line_width: f64) -> Self {
         Self { line_width, ..self }
+    }
+
+    pub fn with_size(self, text_size: f64) -> Self {
+        Self { text_size, ..self }
+    }
+
+    pub fn in_heading(self, size: f64) -> Self {
+        Self {
+            is_in_heading: true,
+            ..self.with_size(size)
+        }
     }
 
     /// The text with characters that can be printed.

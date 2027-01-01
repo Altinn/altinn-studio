@@ -30,7 +30,7 @@ pub fn document(document: &Document, fonts: &Fonts) -> Result<Content, Unprintab
             .as_ref()
             .map(|owner| block(text(owner, at)).with_below(spacing(GAP_TIGHT)).pack()),
         document.heading.as_ref().map(|name| {
-            let name = text(name, at);
+            let name = text(name, at.in_heading(heading_size(1)));
             // The owner's name is a part of the heading
             let look = HeadingLook {
                 above: GAP_TIGHT,

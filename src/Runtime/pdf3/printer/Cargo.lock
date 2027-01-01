@@ -1531,6 +1531,8 @@ dependencies = [
 name = "printer"
 version = "0.1.0"
 dependencies = [
+ "hypher",
+ "icu_segmenter",
  "memmap2",
  "mimalloc",
  "rayon",
@@ -1538,10 +1540,13 @@ dependencies = [
  "serde",
  "serde_json",
  "time",
+ "ttf-parser",
  "typst",
  "typst-assets",
  "typst-layout",
+ "typst-library",
  "typst-pdf",
+ "typst-utils",
  "unicode-normalization",
  "unicode-segmentation",
 ]

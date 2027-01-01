@@ -105,6 +105,7 @@ fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
         if most_left > 0 {
             drop(document);
             typst::comemo::evict(0);
+            fonts.characters.forget();
         }
         let is_last = memory()? > most_left + content.len() as u64;
 
