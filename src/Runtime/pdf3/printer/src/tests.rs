@@ -32,6 +32,9 @@ fn medium_font() -> Bytes {
     Bytes::new(file)
 }
 
+/// Shows a text in some kind of block.
+type Show<'a> = &'a dyn Fn(&str) -> Value;
+
 fn document_with(blocks: Value) -> Vec<u8> {
     json!({ "language": "nb", "name": "Test", "heading": "Test", "blocks": blocks })
         .to_string()
@@ -97,6 +100,22 @@ fn items_in(frame: &Frame) -> Vec<Printed> {
     collect(frame, (0.0, 0.0), &mut items);
 
     items
+}
+
+/// How thick the dashed lines are.
+fn dashed_lines(frame: &Frame) -> Vec<f64> {
+    frame
+        .items()
+        .flat_map(|(_, item)| match item {
+            FrameItem::Group(group) => dashed_lines(&group.frame),
+            FrameItem::Shape(shape, _) => {
+                let dashed = shape.stroke.iter().filter(|stroke| stroke.dash.is_some());
+
+                dashed.map(|stroke| stroke.thickness.to_pt()).collect()
+            }
+            _ => Vec::new(),
+        })
+        .collect()
 }
 
 fn printed_with_footer(footer: Value) -> Vec<Printed> {
@@ -264,6 +283,9 @@ fn in_column(width: usize, mut block: Value) -> Value {
     block
 }
 
+/// It is as wide in all weights.
+const LETTER: &str = "\u{2588}";
+
 fn text(content: &str) -> Value {
     json!({ "type": "text", "content": content })
 }
@@ -275,6 +297,15 @@ fn answered(answer: Value) -> Value {
 
 fn field(value: &str) -> Value {
     answered(json!({ "type": "value", "content": value }))
+}
+
+fn list(items: &[&str]) -> Value {
+    answered(json!({ "type": "list", "items": items }))
+}
+
+/// Everything that the user could choose.
+fn choices(items: Value, is_single: bool, is_row: bool) -> Value {
+    answered(json!({ "type": "choices", "items": items, "isSingle": is_single, "isRow": is_row }))
 }
 
 fn notice(kind: &str) -> Value {
@@ -329,6 +360,20 @@ fn a_heading_in_a_heading_is_a_part_of_it() {
 
     let items = printed(json!([text("Over\n\n<h4><div>Vedlegg<h2>Tegninger</h2></div></h4>")]));
     assert_eq!(items.last().unwrap().content, "Vedlegg Tegninger");
+}
+
+#[test]
+fn parts_of_a_title_are_apart_from_each_other_and_not_from_what_is_after_the_title() {
+    let label = "<div>En</div><p>to</p><table><tr><td>tre</td><td>fire</td></tr></table><h2>fem</h2>";
+    let mut answer = field("Ja");
+    answer["label"] = label.into();
+    answer["labelPlacement"] = "sameLine".into();
+    let items = printed(json!([answer]));
+
+    assert_eq!(
+        items[1..].iter().map(|item| item.content.as_str()).collect::<String>(),
+        "En to tre fire fem: Ja"
+    );
 }
 
 #[test]
@@ -488,6 +533,107 @@ fn a_title_is_as_large_as_the_headings_of_its_level_and_smaller_than_those_above
     });
 
     assert!(sizes.is_sorted_by(|above, below| above > below), "{sizes:?}");
+}
+
+#[test]
+fn a_label_is_above_before_or_beside_its_answer() {
+    let place = |placement: Value| {
+        let mut field = field("Svar");
+        field["label"] = "Navn".into();
+        field["labelPlacement"] = placement;
+        let items = printed(json!([field]));
+        let (label, answer) = (find(&items, "Navn"), find(&items, "Svar"));
+
+        (label.bottom == answer.bottom, answer.left - label.left)
+    };
+
+    let (is_on_the_line, distance) = place(Value::Null);
+    assert!(!is_on_the_line && distance == 0.0);
+    let (is_on_the_line, distance) = place("sameLine".into());
+    assert!(is_on_the_line && distance > 0.0 && distance < 50.0);
+    let (is_on_the_line, distance) = place("beside".into());
+    assert!(is_on_the_line && distance > 200.0);
+}
+
+#[test]
+fn an_answer_without_a_label_is_at_the_start_of_the_line() {
+    let mut beside = field("Svar");
+    beside["labelPlacement"] = "beside".into();
+
+    let left = |field: Value| find(&printed(json!([field])), "Svar").left;
+    assert_eq!(left(beside), left(field("Svar")));
+}
+
+/// How a field looks in a group: its label's weight, its answer's weight, whether they are on the same line, and how many lines
+/// there are below it.
+fn look_in(kind: &str, field: Value) -> (FontWeight, FontWeight, bool, usize) {
+    let blocks = json!([group(kind, "", json!([field]))]);
+    let items = printed(blocks.clone());
+    let (label, answer) = (find(&items, "Navn"), find(&items, "Svar"));
+    let lines = dashed_lines(&compiled(blocks).pages()[0].frame).len();
+
+    (
+        label.weight.unwrap(),
+        answer.weight.unwrap(),
+        label.bottom == answer.bottom,
+        lines,
+    )
+}
+
+#[test]
+fn a_field_looks_like_the_summary_that_it_is_in() {
+    let field = |kind: &str| {
+        let mut field = field("Svar");
+        field["label"] = "Navn".into();
+        field["kind"] = kind.into();
+        field
+    };
+    let (regular, medium, semibold) = (FontWeight::REGULAR, FontWeight::MEDIUM, FontWeight::SEMIBOLD);
+
+    for (group, kind, expected) in [
+        ("plain", "asked", (regular, medium, false, 0)),
+        ("plain", "given", (semibold, regular, false, 0)),
+        ("plain", "upload", (semibold, regular, false, 0)),
+        ("compactSummary", "asked", (regular, medium, true, 0)),
+        ("compactSummary", "upload", (semibold, regular, false, 0)),
+        ("box", "asked", (regular, medium, true, 0)),
+        ("box", "upload", (regular, regular, true, 0)),
+        ("oldSummary", "asked", (semibold, regular, false, 1)),
+        ("oldSummaryWithoutLines", "asked", (semibold, regular, false, 0)),
+    ] {
+        assert_eq!(look_in(group, field(kind)), expected, "{kind} in {group}");
+    }
+    // The innermost of them counts, however deep the field is in it
+    let deep = group("plain", "", json!([group("indented", "", json!([field("asked")]))]));
+    assert_eq!(look_in("oldSummary", deep.clone()), (semibold, regular, false, 1));
+    let inner = group("compactSummary", "", json!([deep]));
+    assert_eq!(look_in("oldSummary", inner), (regular, medium, true, 0));
+}
+
+#[test]
+fn only_the_last_answer_of_a_grid_in_the_older_summary_has_no_line_below_it() {
+    let lines = |kind: &str| {
+        let answers = group("gridAnswers", "", json!([field("En"), field("To"), field("Tre")]));
+
+        dashed_lines(&compiled(json!([group(kind, "", json!([answers]))])).pages()[0].frame).len()
+    };
+
+    assert_eq!(["oldSummary", "oldSummaryWithoutLines"].map(lines), [2, 0]);
+}
+
+#[test]
+fn several_texts_are_lines_in_the_older_summary_and_a_list_elsewhere() {
+    let contents = |kind: &str| {
+        let items = printed(json!([group(kind, "", json!([list(&["En", "To"])]))]));
+
+        assert!(find(&items, "To").top > find(&items, "En").bottom);
+        items[1..].iter().map(|item| item.content.clone()).collect::<Vec<_>>()
+    };
+
+    for kind in ["oldSummary", "oldSummaryWithoutLines"] {
+        assert_eq!(contents(kind), ["En", "To"]);
+    }
+    assert_eq!(contents("compactSummary"), ["•", "En", "•", "To"]);
 }
 
 #[test]
@@ -656,6 +802,101 @@ fn a_divided_word_is_in_the_paragraph_that_it_is_a_part_of() {
             .collect::<Vec<_>>(),
         [format!("P {sentence}")]
     );
+}
+
+#[test]
+fn a_label_its_help_text_and_the_answer_are_paragraphs_of_their_own() {
+    let parts = |placement: Value| {
+        let mut answer = field("42");
+        answer["label"] = "Din **alder**".into();
+        answer["description"] = "I dag".into();
+        answer["labelPlacement"] = placement;
+
+        structure(json!([answer, field("Neste")]))
+    };
+
+    for placement in [Value::Null, "beside".into()] {
+        assert_eq!(
+            parts(placement.clone()),
+            ["P Din alder", "P I dag", "P 42", "P Neste"],
+            "{placement}"
+        );
+    }
+    assert_eq!(parts("sameLine".into()), ["P Din alder: 42", "P I dag", "P Neste"]);
+}
+
+#[test]
+fn texts_beside_or_below_each_other_are_paragraphs_of_their_own() {
+    let items = ["Ja", "Nei"].map(|label| json!({ "content": label, "isChosen": false }));
+    let facts = ["Avsender", "Mottaker"].map(|label| json!({ "name": label, "value": "Kari" }));
+    let transfer =
+        json!({ "type": "transfer", "name": "a.pdf", "id": "ID 1", "status": "Sendt", "severity": "success" });
+    let mut alert = notice("alert");
+    alert["title"] = "Viktig".into();
+    let mut group = group("plain", "", json!([field("Svar")]));
+    group["description"] = "Om gruppen".into();
+
+    for (block, expected) in [
+        (
+            choices(json!(items), true, false),
+            vec!["Figure ○", "P Ja", "Figure ○", "P Nei"],
+        ),
+        (
+            json!({ "type": "facts", "items": facts }),
+            vec!["P Avsender:", "P Kari", "P Mottaker:", "P Kari"],
+        ),
+        (json!({ "type": "attachment", "name": "a.pdf" }), vec!["P a.pdf"]),
+        (answered(transfer), vec!["P a.pdf", "P ID 1", "P Sendt"]),
+        (
+            json!({ "type": "signature", "signer": "Kari", "time": "I dag" }),
+            vec!["P Kari", "P I dag"],
+        ),
+        (
+            json!({ "type": "link", "content": "Lenke", "address": "https://altinn.no" }),
+            vec!["P Lenke"],
+        ),
+        (
+            json!({ "type": "html", "content": "<div>En</div><div>to</div>" }),
+            vec!["P En", "P to"],
+        ),
+        (
+            json!({ "type": "text", "content": "<blockquote>En <b>to</b></blockquote>" }),
+            vec!["P En to"],
+        ),
+        (alert, vec!["P Viktig", "P Obs"]),
+        (group, vec!["P Om gruppen", "P Svar"]),
+    ] {
+        assert_eq!(structure(json!([block])), expected);
+    }
+}
+
+#[test]
+fn a_text_that_starts_with_a_number_keeps_it_wherever_it_is() {
+    let mut compact = field("Ja");
+    compact["label"] = "2. Virksomhet".into();
+    compact["labelPlacement"] = "sameLine".into();
+
+    for (block, expected) in [
+        (
+            json!({ "type": "heading", "level": 2, "content": "2. Virksomhet" }),
+            "2.Virksomhet",
+        ),
+        (
+            group("plain", "2. Virksomhet", json!([text("Innhold")])),
+            "2.Virksomhet",
+        ),
+        (text("2. Virksomhet"), "2.Virksomhet"),
+        (compact, "2.Virksomhet:Ja"),
+    ] {
+        let items = printed(json!([block]));
+        let bottom = find(&items, "2.").bottom;
+        let line = items.iter().filter(|item| item.bottom == bottom);
+
+        assert_eq!(
+            line.map(|item| item.content.replace(' ', "")).collect::<String>(),
+            expected
+        );
+    }
 }
 
 #[test]
@@ -1158,6 +1399,40 @@ fn a_link_in_an_alert_has_the_color_of_the_alert() {
 }
 
 #[test]
+fn answers_and_boxes_that_fit_on_one_page_are_not_split() {
+    let lines = |count: usize| [vec!["Rad"; count - 1], vec!["Siste"]].concat();
+    let answer = |count: usize| field(&lines(count).join("\n"));
+    let mut alert = notice("alert");
+    alert["content"] = lines(20).join("<br>").into();
+    let list = list(&lines(15));
+    let items: Vec<_> = lines(15)
+        .iter()
+        .map(|line| json!({ "content": line, "isChosen": true }))
+        .collect();
+    let choices = choices(items.into(), false, false);
+    for block in [
+        answer(20),
+        alert,
+        list,
+        choices,
+        group("box", "Boks", json!([text(&lines(20).join("<br>"))])),
+        group("page", "Side", json!([text(&lines(20).join("<br>"))])),
+        group("accordion", "Mer", json!([text(&lines(20).join("<br>"))])),
+    ] {
+        let pages = printed_pages(json!([text_of_height(0.8), block]));
+
+        assert_eq!(
+            (pages_with(&pages, "Rad"), pages_with(&pages, "Siste")),
+            (vec![2], vec![2]),
+            "{block}"
+        );
+    }
+
+    let pages = printed_pages(json!([text_of_height(0.8), answer(100)]));
+    assert_eq!(pages_with(&pages, "Rad")[0], 1);
+}
+
+#[test]
 fn a_line_with_only_headings_goes_with_what_is_below_it() {
     let heading = || json!({ "type": "heading", "level": 2, "content": "Overskrift" });
     let is_left_alone = |line: &[Value]| {
@@ -1334,6 +1609,82 @@ fn a_cell_of_a_table_in_a_text_spans_the_columns_that_it_says() {
 }
 
 #[test]
+fn a_word_of_any_length_stays_in_its_place() {
+    let in_frame = |frame: &str, word: &str| group(frame, word, json!([field(word)]));
+    let with_text = |mut block: Value, word: &str| {
+        block["title"] = word.into();
+        block["content"] = word.into();
+        block
+    };
+    let two_choices = |word: &str, is_row: bool| {
+        let items = [word, word].map(|label| json!({ "content": label, "isChosen": true }));
+
+        choices(json!(items), false, is_row)
+    };
+    let fact = |word: &str| json!({ "name": word, "value": word });
+    let places: [(&str, Show, f64); 23] = [
+        ("answer", &|word| field(word), 0.0),
+        (
+            "heading",
+            &|word| json!({ "type": "heading", "level": 1, "content": word }),
+            0.0,
+        ),
+        ("Markdown heading", &|word| text(&format!("# {word}")), 0.0),
+        ("heading in a text", &|word| text(&format!("# {word}\n\nTekst")), 0.0),
+        ("list", &|word| list(&[word]), 0.0),
+        (
+            "list in a text",
+            &|word| with_text(notice("panel"), &format!("- {word}")),
+            11.0,
+        ),
+        ("numbered list", &|word| text(&format!("1000. {word}")), 0.0),
+        ("terms", &|word| text(&format!("<dl><dd>{word}</dd></dl>")), 0.0),
+        ("quote", &|word| text(&format!("> {word}\n> Tekst")), 7.4),
+        (
+            "table in a text",
+            &|word| {
+                text(&format!(
+                    "<table><tr><td>{word}</td><td>{word}</td><td>{word}</td><td>{word}</td></tr></table>"
+                ))
+            },
+            2.0,
+        ),
+        ("panel", &|word| with_text(notice("panel"), word), 11.0),
+        ("alert", &|word| with_text(notice("alert"), word), 11.0),
+        ("outlined", &|word| in_frame("outlined", word), 8.0),
+        ("panel of a group", &|word| in_frame("panel", word), 11.0),
+        ("indented", &|word| in_frame("indented", word), 0.0),
+        ("box", &|word| in_frame("box", word), 0.0),
+        ("accordion", &|word| in_frame("accordion", word), 9.0),
+        ("page of a form", &|word| in_frame("page", word), 6.0),
+        (
+            "rows in rows",
+            &|word| json!({ "type": "rows", "items": [[field(word)]], "isNested": true }),
+            8.0,
+        ),
+        ("choices", &|word| two_choices(word, false), 0.0),
+        ("choices in a row", &|word| two_choices(word, true), 0.0),
+        ("file", &|word| json!({ "type": "attachment", "name": word }), 0.0),
+        (
+            "facts",
+            &|word| json!({ "type": "facts", "hasStrongValues": true, "items": [fact(word)] }),
+            0.0,
+        ),
+    ];
+
+    for (name, place, inset) in places {
+        let blocks = (5..45).map(|length| place(&LETTER.repeat(length))).collect();
+        let edge = right_edge(json!([in_column(3, group("plain", "", blocks))]));
+        let limit = column_edge(3) - inset;
+
+        assert!(edge < limit + 0.1, "{name}: {edge} is beyond {limit}");
+    }
+    let words = || (70..130).step_by(2).map(|length| LETTER.repeat(length));
+    assert!(right_edge(words().map(|word| field(&word)).collect()) < column_edge(12) + 0.1);
+    assert!(right_edge(words().map(|word| text(&word)).collect()) < 54.0 + 44.0 * 7.4 + 0.1);
+}
+
+#[test]
 fn words_that_are_read_from_right_to_left_are_in_that_order_when_one_is_bold() {
     for source in ["שלום **עולם**", "**مرحبا** بالعالم"] {
         let places = |width: usize, block: Value| -> Vec<_> {
@@ -1351,6 +1702,26 @@ fn words_that_are_read_from_right_to_left_are_in_that_order_when_one_is_bold() {
             // On the whole width of the page there is no doubt that it fits
             assert_eq!(places(width, block.clone()), places(12, block), "{source}");
         }
+    }
+}
+
+#[test]
+fn a_long_file_name_does_not_reach_the_status_beside_it() {
+    /// The space between the name and the text of the status.
+    const GAP: f64 = 6.0 + 5.0;
+
+    for length in 5..45 {
+        let transfer = json!({ "type": "transfer", "name": LETTER.repeat(length), "id": LETTER.repeat(length), "status": "Klar til nedlasting", "severity": "success" });
+        let file = answered(transfer);
+        let items = printed(json!([in_column(5, file)]));
+        let status = find(&items, "Klar").left;
+
+        assert!(
+            items
+                .iter()
+                .all(|item| item.content.starts_with("Klar") || item.right < status - GAP + 0.1),
+            "{items:?}"
+        );
     }
 }
 
@@ -1498,6 +1869,63 @@ fn what_is_beside_words_that_are_read_from_right_to_left_stays_in_its_column() {
         assert!(right_edge(blocks) < column_edge(width), "{items:?}");
         assert_eq!(printed, digits, "{items:?}");
     }
+}
+
+#[test]
+fn choices_have_a_box_each_that_says_whether_it_is_chosen() {
+    let two_choices = |is_row: bool| {
+        let items = json!([{ "content": "Ja", "isChosen": true }, { "content": "Nei" }]);
+
+        choices(items, false, is_row)
+    };
+    let is_on_one_line = |is_row: bool| {
+        let items = printed(json!([two_choices(is_row)]));
+        assert_eq!(items.iter().filter(|item| item.content == "image").count(), 2);
+
+        find(&items, "Ja").top == find(&items, "Nei").top
+    };
+
+    assert!(is_on_one_line(true) && !is_on_one_line(false));
+}
+
+#[test]
+fn the_box_of_a_choice_says_to_a_screen_reader_what_the_app_says() {
+    let parts = |is_single: bool, texts: Value| {
+        let items = json!([{ "content": "Ja", "isChosen": true }, { "content": "Nei" }]);
+        let mut block = choices(items, is_single, false);
+        block["answer"]["chosenAlt"] = texts[0].clone();
+        block["answer"]["notChosenAlt"] = texts[1].clone();
+
+        structure(json!([block]))
+    };
+
+    for is_single in [true, false] {
+        assert_eq!(
+            parts(is_single, json!(["Valgt", "Ikke valgt"])),
+            ["Figure Valgt", "P Ja", "Figure Ikke valgt", "P Nei"]
+        );
+    }
+    // PDF/UA requires a text, also when the app has none
+    for texts in [json!([null, null]), json!(["", ""])] {
+        assert_eq!(parts(true, texts.clone()), ["Figure ◉", "P Ja", "Figure ○", "P Nei"]);
+        assert_eq!(parts(false, texts), ["Figure ☑", "P Ja", "Figure ☐", "P Nei"]);
+    }
+}
+
+#[test]
+fn a_help_text_is_below_a_short_answer_and_above_a_long_one() {
+    let is_above_help = |answer: &str| {
+        let mut field = field(answer);
+        field["label"] = "Navn".into();
+        field["description"] = "Hjelp".into();
+        field["labelPlacement"] = "sameLine".into();
+        let items = printed(json!([field]));
+
+        find(&items, "Svar").top < find(&items, "Hjelp").top
+    };
+
+    assert!(is_above_help("Svar"));
+    assert!(!is_above_help(&"Svar ".repeat(30)));
 }
 
 #[test]

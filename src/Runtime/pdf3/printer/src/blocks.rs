@@ -21,7 +21,7 @@ use crate::{
 };
 
 const COLUMNS: usize = 12;
-const COLUMN_GAP: f64 = 12.0;
+pub const COLUMN_GAP: f64 = 12.0;
 
 pub fn blocks(blocks: &[Block], at: Context) -> Content {
     let page_break = first_line_breaks(blocks).then(page_break);
@@ -218,7 +218,7 @@ fn title(source: &str, level: usize, look: HeadingLook, at: Context) -> Content 
 }
 
 /// The title and the help text of what is below them.
-fn title_with_description(
+pub fn title_with_description(
     source: Option<&str>,
     help: Option<&str>,
     level: usize,
@@ -235,7 +235,7 @@ fn title_with_description(
     join([title, help.map(|help| description(help, below, at))])
 }
 
-fn description(source: &str, below: f64, at: Context) -> Content {
+pub fn description(source: &str, below: f64, at: Context) -> Content {
     in_short_lines(&RichText::parse(source), SMALL_SIZE, at)
         .with_sticky(true)
         .with_above(spacing(GAP_WITHIN))
@@ -460,7 +460,17 @@ fn group(group: &Group, at: Context) -> Content {
         _ => 2.0 * inset,
     };
     let inside = at.narrower(insets).in_group(group.kind);
-    let body = blocks_in_group(&group.blocks, inside);
+    let body = match (&group.blocks[..], group.kind) {
+        ([before @ .., last], GroupKind::GridAnswers) if at.summary == GroupKind::OldSummary => {
+            let without_line = inside.in_group(GroupKind::OldSummaryWithoutLines);
+
+            Content::sequence([
+                blocks_in_group(before, inside),
+                blocks_in_group(std::slice::from_ref(last), without_line),
+            ])
+        }
+        (blocks, _) => blocks_in_group(blocks, inside),
+    };
 
     framed(group.kind, title, body)
 }

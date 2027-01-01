@@ -103,9 +103,31 @@ pub enum NoticeKind {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 #[cfg_attr(test, serde(deny_unknown_fields))]
 pub struct Field {
+    pub label: Option<String>,
+    pub description: Option<String>,
     pub answer: Answer,
+    #[serde(default)]
+    pub kind: FieldKind,
+    pub label_placement: Option<LabelPlacement>,
+}
+
+#[derive(Clone, Copy, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FieldKind {
+    #[default]
+    Asked,
+    Given,
+    Upload,
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LabelPlacement {
+    SameLine,
+    Beside,
 }
 
 #[derive(Deserialize)]
@@ -113,7 +135,42 @@ pub struct Field {
 #[cfg_attr(test, serde(deny_unknown_fields))]
 pub enum Answer {
     Value { content: String },
+    Label { content: String },
     None { content: String },
+    List { items: Vec<String> },
+    Choices(Choices),
+    Transfer(FileTransfer),
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, serde(deny_unknown_fields))]
+pub struct Choices {
+    pub items: Vec<Choice>,
+    #[serde(default)]
+    pub is_single: bool,
+    #[serde(default)]
+    pub is_row: bool,
+    pub chosen_alt: Option<String>,
+    pub not_chosen_alt: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, serde(deny_unknown_fields))]
+pub struct Choice {
+    pub content: String,
+    #[serde(default)]
+    pub is_chosen: bool,
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, serde(deny_unknown_fields))]
+pub struct FileTransfer {
+    pub name: String,
+    pub id: String,
+    pub status: String,
+    pub severity: String,
 }
 
 #[derive(Deserialize)]
@@ -148,7 +205,11 @@ pub enum GroupKind {
     Page,
     OpenPage,
     AboutTheInstance,
+    CompactSummary,
+    OldSummary,
+    OldSummaryWithoutLines,
     Box,
+    GridAnswers,
 }
 
 #[derive(Deserialize)]

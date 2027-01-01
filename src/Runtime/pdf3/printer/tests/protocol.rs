@@ -188,7 +188,7 @@ fn a_document_leaves_nothing_in_memory() {
 #[test]
 fn the_program_ends_when_a_document_leaves_more_memory_than_it_may() {
     let small = document_with_fields(10);
-    let large = document_with_fields(15_000);
+    let large = document_with_fields(10_000);
 
     for (name, megabytes_left, documents) in [("192", 192, vec![&small, &small, &large]), ("0", 0, vec![&small])] {
         let mut printer = Printer::start(name, 1536, 30, megabytes_left);

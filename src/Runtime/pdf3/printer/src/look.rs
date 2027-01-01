@@ -7,7 +7,7 @@ use typst::{
     visualize::{self, DashLength, Paint, Stroke},
 };
 
-use crate::document::{GroupKind, NoticeKind};
+use crate::document::{FieldKind, GroupKind, LabelPlacement, NoticeKind};
 
 pub const TEXT: Color = Color(0x292c30);
 pub const SUBTLE_TEXT: Color = Color(0x5b5d60);
@@ -19,6 +19,7 @@ pub const REFERENCE: Color = Color(0xc01b1b);
 pub const LINE: Color = Color(0xbbbcbd);
 pub const STRONG_LINE: Color = Color(0x5b5d60);
 pub const TABLE_LINE: Color = Color(0x99c0e3);
+pub const SUMMARY_LINE: Color = Color(0x008fd6);
 pub const INDENT_LINE: Color = Color(0x949494);
 pub const BOX_LINE: Color = Color(0xefefef);
 
@@ -82,6 +83,44 @@ pub fn group_inset(kind: GroupKind) -> f64 {
         GroupKind::Indented | GroupKind::Box | GroupKind::Accordion => 9.0,
         GroupKind::Page => 6.0,
         _ => 0.0,
+    }
+}
+
+/// How a field looks when its answer is text.
+pub struct FieldLook {
+    /// That of a label above or beside the answer. One on the same line looks like the text around it.
+    pub label_weight: FontWeight,
+    pub answer_weight: FontWeight,
+    pub label_placement: Option<LabelPlacement>,
+    pub has_line_below: bool,
+    /// Whether an answer of several texts is a list, and not only lines.
+    pub has_bullets: bool,
+}
+
+/// What the older Summary has around its fields.
+fn is_old_summary(summary: GroupKind) -> bool {
+    matches!(summary, GroupKind::OldSummary | GroupKind::OldSummaryWithoutLines)
+}
+
+pub fn field(kind: FieldKind, summary: GroupKind) -> FieldLook {
+    let (label_weight, answer_weight) = if is_old_summary(summary) || !matches!(kind, FieldKind::Asked) {
+        (SEMIBOLD, REGULAR)
+    } else {
+        (REGULAR, MEDIUM)
+    };
+    let label_placement = match (summary, kind) {
+        // The label of a table of files is above the table in a compact summary, too
+        (GroupKind::CompactSummary, FieldKind::Upload) => None,
+        (GroupKind::CompactSummary | GroupKind::Box, _) => Some(LabelPlacement::SameLine),
+        _ => None,
+    };
+
+    FieldLook {
+        label_weight,
+        answer_weight,
+        label_placement,
+        has_line_below: summary == GroupKind::OldSummary,
+        has_bullets: !is_old_summary(summary),
     }
 }
 
@@ -204,6 +243,16 @@ pub fn severity(name: &str) -> Severity {
             icon_color: Color(0x0860a3),
             filled_icon_color: Color(0x0860a3),
         },
+    }
+}
+
+/// The box beside a choice, and the character that says the same to a screen reader when the app sends no text for it.
+pub fn choice_box(is_single: bool, is_chosen: bool) -> (&'static str, &'static str) {
+    match (is_single, is_chosen) {
+        (true, true) => (include_str!("../icons/RadioChecked.svg"), "◉"),
+        (true, false) => (include_str!("../icons/RadioEmpty.svg"), "○"),
+        (false, true) => (include_str!("../icons/CheckboxChecked.svg"), "☑"),
+        (false, false) => (include_str!("../icons/CheckboxEmpty.svg"), "☐"),
     }
 }
 

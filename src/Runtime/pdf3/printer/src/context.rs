@@ -18,6 +18,8 @@ pub struct Shared<'a> {
 pub struct Context<'a> {
     pub shared: &'a Shared<'a>,
     pub outline: &'a Outline,
+    /// The innermost of the groups that decide how fields look.
+    pub summary: GroupKind,
     /// Whether the place is in a group of the form's.
     pub is_in_group: bool,
     /// How wide a line is, in points. Where Typst divides the line by what is in it, this is the least that it can be.
@@ -33,6 +35,7 @@ impl<'a> Context<'a> {
         Self {
             shared,
             outline,
+            summary: GroupKind::Plain,
             is_in_group: false,
             line_width: LINE_WIDTH,
             text_size: TEXT_SIZE,
@@ -60,11 +63,20 @@ impl<'a> Context<'a> {
         }
     }
 
-    /// What is in a group. Pages are around what the form has, and are no groups in it.
+    /// What is in a group. Pages and summaries are around what the form has, and are no groups in it.
     pub fn in_group(self, kind: GroupKind) -> Self {
         match kind {
+            GroupKind::GridAnswers => self,
             GroupKind::Page | GroupKind::OpenPage => Self {
                 is_in_group: false,
+                ..self
+            },
+            GroupKind::CompactSummary | GroupKind::OldSummary | GroupKind::OldSummaryWithoutLines => {
+                Self { summary: kind, ..self }
+            }
+            GroupKind::Box => Self {
+                summary: kind,
+                is_in_group: true,
                 ..self
             },
             _ => Self {
