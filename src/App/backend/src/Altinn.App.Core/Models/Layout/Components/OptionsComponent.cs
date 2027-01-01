@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Altinn.App.Core.Features;
+using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Models.Expressions;
 
@@ -41,13 +42,6 @@ public sealed class OptionsComponent : Base.NoReferenceComponent
         var optionsSource = ParseOrNull<OptionsSource>(componentElement, "source");
         var secure = ParseBoolOrNull(componentElement, "secure") ?? false;
 
-        if (optionsId is null && options is null && optionsSource is null)
-        {
-            var id = ParseId(componentElement);
-            throw new JsonException(
-                $"\"optionsId\" or \"options\" or \"source\" is required on checkboxes, radiobuttons and dropdowns in component {layoutId}.{pageId}.{id}"
-            );
-        }
         if (optionsId is not null && options is not null)
         {
             throw new JsonException("\"optionsId\" and \"options\" can't both be specified");
@@ -149,7 +143,7 @@ public sealed class OptionsComponent : Base.NoReferenceComponent
     private static T? ParseOrNull<T>(JsonElement componentElement, string propertyName)
         where T : class =>
         componentElement.TryGetProperty(propertyName, out JsonElement optionsIdElement)
-            ? optionsIdElement.Deserialize<T>()
+            ? optionsIdElement.Deserialize<T>(AppFileJson.SerializerOptions)
             : null;
 }
 

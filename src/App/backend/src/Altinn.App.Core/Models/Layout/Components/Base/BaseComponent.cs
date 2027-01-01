@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Text.Json;
+using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Expressions;
 using Altinn.App.Core.Models.Expressions;
 
@@ -217,7 +218,7 @@ public abstract class BaseComponent
                 {
                     Field = property.Value.GetString() ?? throw new UnreachableException(),
                 },
-                JsonValueKind.Object => property.Value.Deserialize<ModelBinding>(),
+                JsonValueKind.Object => property.Value.Deserialize<ModelBinding>(AppFileJson.SerializerOptions),
                 _ => throw new JsonException("dataModelBindings must be a string or an object"),
             };
         }
@@ -244,7 +245,8 @@ public abstract class BaseComponent
             );
         }
 
-        return textResourceBindingsElement.Deserialize<Dictionary<string, Expression>>() ?? [];
+        return textResourceBindingsElement.Deserialize<Dictionary<string, Expression>>(AppFileJson.SerializerOptions)
+            ?? [];
     }
 
     /// <summary>

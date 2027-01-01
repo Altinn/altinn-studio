@@ -209,11 +209,10 @@ internal sealed class AppResourcesSI : IAppResources
         var pages = new List<PageComponent>();
         foreach (var page in order)
         {
+            // Users can fill in the rest of the form when a page that the order lists has no file
             if (folder?.GetLayout(page) is not { } pageBytes)
             {
-                throw new FileNotFoundException(
-                    $"Layout page '{page}' is listed in the settings for layout folder '{folderId}' but does not exist"
-                );
+                continue;
             }
 
             using var document = JsonDocument.Parse(pageBytes, AppFileJson.DocumentOptions);
