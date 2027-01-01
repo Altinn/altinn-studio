@@ -4,6 +4,7 @@ using Altinn.App.Core.Internal.Data;
 using Altinn.App.Core.Internal.Language;
 using Altinn.App.Core.Internal.Texts;
 using Altinn.App.Core.Models.Expressions;
+using Altinn.App.Core.Models.Layout.Components;
 using Altinn.Platform.Storage.Interface.Models;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -174,6 +175,7 @@ internal sealed class PdfDocumentBuilder(
     {
         IReadOnlyCollection<string> excludedPages = scope.Settings.Pages?.ExcludeFromPdf ?? [];
         List<Block> blocks = [];
+        List<ComponentContext> subforms = [];
         foreach (string pageId in scope.PageOrder.Except(excludedPages))
         {
             if (scope.FindPage(pageId) is not { } page || await expressions.IsHidden(page))
@@ -184,9 +186,13 @@ internal sealed class PdfDocumentBuilder(
             List<ComponentContext> components = page.ChildContexts.FindAll(context =>
                 context.Component is { } component && !scope.GetSettings<CommonSettings>(component).RenderAsSummary
             );
+            subforms.AddRange(components.Where(context => context.Component is SubFormComponent));
+            components.RemoveAll(context => context.Component is SubFormComponent);
             blocks.AddRange(Printed.Blocks(await printer.Print(components, scope, SummaryOptions.Automatic)));
         }
 
+        // Each entry is on a page of its own, so they come after everything else
+        blocks.AddRange(Printed.Blocks(await printer.Print(subforms, scope, SummaryOptions.Automatic)));
         return blocks;
     }
 

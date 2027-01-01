@@ -1,5 +1,6 @@
 using System.Globalization;
 using Altinn.App.Core.Internal.Texts;
+using Altinn.App.Core.Models;
 using Altinn.Platform.Storage.Interface.Models;
 
 namespace Altinn.App.Core.Internal.Pdf.Content;
@@ -83,4 +84,22 @@ internal sealed record TransferAnswer(string? Id, string? Name, string? Status) 
 
     /// <summary>Whether Altinn Broker has published the file to its receivers.</summary>
     public bool IsSent => Status is "Published" or "AllConfirmedDownloaded" or "Purged";
+}
+
+/// <param name="Rows">The value in each column, by its name.</param>
+/// <param name="IsWholeList">Whether they are everything in the list, which the user has not been asked about.</param>
+internal sealed record ListAnswer(IReadOnlyList<IReadOnlyDictionary<string, string?>> Rows, bool IsWholeList)
+    : AnswerData
+{
+    public override bool IsEmpty => Rows.Count == 0 && !IsWholeList;
+
+    public override string? Text => IsEmpty ? "" : null;
+}
+
+/// <param name="Entries">The entries of a subform.</param>
+internal sealed record EntriesAnswer(IReadOnlyList<DataElementIdentifier> Entries) : AnswerData
+{
+    public override bool IsEmpty => Entries.Count == 0;
+
+    public override string? Text => IsEmpty ? "" : null;
 }

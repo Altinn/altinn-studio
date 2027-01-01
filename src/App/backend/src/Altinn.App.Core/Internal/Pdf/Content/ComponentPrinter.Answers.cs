@@ -1,6 +1,9 @@
+using System.Diagnostics;
 using System.Text.Json;
 using Altinn.App.Core.Internal.Texts;
+using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Expressions;
+using Altinn.App.Core.Models.Layout;
 using Altinn.Platform.Storage.Interface.Models;
 
 namespace Altinn.App.Core.Internal.Pdf.Content;
@@ -29,12 +32,16 @@ internal sealed partial class ComponentPrinter
             FilesAnswer { IsEmpty: false } files
                 when request is { IsInCell: false, Options.IsLegacy: false, Type.Name: "FileUpload" } =>
                 await ShowFileTable(request, files),
+            ListAnswer { IsEmpty: false } list => await ShowList(request, list),
+            EntriesAnswer { IsEmpty: false } entries => await ShowEntries(request, entries),
             _ when request.IsInCell => await ShowAnswer(request, data) is { } answer
                 ? new Field(Label: null, Description: null, answer)
                 : null,
             _ => await ShowField(request, await ShowAnswer(request, data)),
         };
-        return new Printed(block, await GetContent(request, data.IsEmpty));
+        return data is ListAnswer { IsWholeList: true }
+            ? new Printed(block, PrintedContent.Presentational)
+            : new Printed(block, await GetContent(request, data.IsEmpty));
     }
 
     /// <summary>The answer with the component's label.</summary>
@@ -386,6 +393,104 @@ internal sealed partial class ComponentPrinter
 #pragma warning disable CS0618 // Storage still accepts the old spelling
         || type.AllowedContributers?.Contains("app:owned") is true;
 #pragma warning restore CS0618
+
+    private async Task<Table> ShowList(PrintRequest request, ListAnswer list)
+    {
+        ListSettings settings = request.GetSettings<ListSettings>();
+        IEnumerable<TableRow> rows = list.Rows.Select(row => new TableRow([
+            .. settings.TableHeaders.Keys.Select(column => Cells.Value(row[column])),
+        ]));
+        return await ShowTable(
+            request,
+            TableKind.Standard,
+            [await ShowHeader(request, settings.TableHeaders.Values), .. rows],
+            [
+                .. settings.TableHeaders.Keys.Select(column =>
+                    Widths.GetShare(settings.TableColumns?.GetValueOrDefault(column)?.Width)
+                ),
+            ]
+        );
+    }
+
+    /// <summary>The entries of a subform: a table of them, or everything in each of them on a page of its own.</summary>
+    private async Task<Block> ShowEntries(PrintRequest request, EntriesAnswer answer)
+    {
+        SubformSettings settings = request.GetSettings<SubformSettings>();
+        return request.Options.IsSummary && request.Overrides.Display != "table"
+            ? await ShowEachEntry(request, settings, answer)
+            : await ShowEntryTable(request, settings, answer);
+    }
+
+    private async Task<Group> ShowEachEntry(PrintRequest request, SubformSettings settings, EntriesAnswer answer)
+    {
+        string? title = await GetTitle(request);
+        List<Block> blocks = [];
+        foreach (DataElementIdentifier id in answer.Entries)
+        {
+            PrintScope entry = await OpenEntry(id, settings, request.Scope);
+            string? name = settings.EntryDisplayName is { } expression
+                ? await sources.Expressions.GetText(expression, InEntry(entry, request.Context))
+                : null;
+            Printed pages = await PrintPages(entry.PageOrder, entry, request.Options, isFramed: false);
+            var content = new Group(Printed.Blocks([pages]))
+            {
+                Title = name is null ? null : PrintTexts.Escape(name),
+                TitleLevel = 2,
+            };
+            blocks.Add(new Group(title is null ? [content] : [new Text(title), content]) { BreakBefore = true });
+        }
+
+        return new Group(blocks);
+    }
+
+    private async Task<Table> ShowEntryTable(PrintRequest request, SubformSettings settings, EntriesAnswer answer)
+    {
+        List<TableRow> rows = [await ShowHeader(request, settings.TableColumns.Select(column => column.HeaderContent))];
+        foreach (DataElementIdentifier id in answer.Entries)
+        {
+            ComponentContext entry = InEntry(await OpenEntry(id, settings, request.Scope), request.Context);
+            List<TableCell> cells = [];
+            foreach (SubformCellSettings cell in settings.TableColumns.Select(column => column.CellContent))
+            {
+                string? value = cell switch
+                {
+                    { Query: { } path } => await ComponentValues.Get(new ModelBinding { Field = path }, entry),
+                    { Value: { } expression } => await sources.Expressions.GetText(expression, entry),
+                    _ => null,
+                };
+                cells.Add(
+                    value is null
+                        ? Cells.Text(await sources.Texts.Translate(cell.Default, request.Context))
+                        : Cells.Value(value)
+                );
+            }
+
+            rows.Add(new TableRow(cells));
+        }
+
+        return await ShowTable(request, TableKind.Subform, rows);
+    }
+
+    private async Task<PrintScope> OpenEntry(DataElementIdentifier entry, SubformSettings settings, PrintScope task) =>
+        await scopes.GetEntry(settings.LayoutSet, entry, task)
+        ?? throw new UnreachableException("The entries are found from the settings in the same folder.");
+
+    /// <summary>The Subform component, seen from the data of one of its entries.</summary>
+    private static ComponentContext InEntry(PrintScope entry, ComponentContext subform) =>
+        new(entry.Data, subform.Component, rowIndices: null, entry.Entry);
+
+    /// <param name="request">The component that has the table.</param>
+    /// <param name="keys">The texts of the columns, or their keys.</param>
+    private async Task<TableRow> ShowHeader(PrintRequest request, IEnumerable<string> keys)
+    {
+        List<string?> texts = [];
+        foreach (string key in keys)
+        {
+            texts.Add(await sources.Texts.Translate(key, request.Context));
+        }
+
+        return Cells.Header(texts);
+    }
 
     /// <summary>A table with the component's title.</summary>
     private async Task<Table> ShowTable(

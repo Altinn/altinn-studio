@@ -42,12 +42,16 @@ public class LookTests
     [InlineData("""{"id":"p","type":"PersonLookup","textResourceBindings":{"title":"Søker"}}""", "Søker 2")]
     [InlineData("""{"id":"a","type":"Accordion","textResourceBindings":{"title":"Mer"},"children":[]}""", "Mer 2")]
     [InlineData("""{"id":"v","type":"AttachmentList","textResourceBindings":{"title":"Vedlegg"}}""", "Vedlegg 2")]
+    [InlineData("""{"id":"s","type":"Summary2","target":{"type":"component","id":"fangst"}}""", "Torsk 2")]
     public async Task Title_HasTheLevelThatTheAppGivesIt(string pdfLayout, string expected)
     {
         const string others = """
-            {"id":"valgt","type":"Group","headingLevel":5,"textResourceBindings":{"title":"Valgt"},"children":[]}
+            {"id":"valgt","type":"Group","headingLevel":5,"textResourceBindings":{"title":"Valgt"},"children":[]},
+            {"id":"fangst","type":"Subform","layoutSet":"Fangst","entryDisplayName":["dataModel","fisk"]}
             """;
         PdfDocument document = await new PrintTestApp()
+            .WithPage("Side1", NameInput, PrintTestApp.SubformFolder)
+            .WithEntries(new Underskjema { Fisk = "Torsk" })
             .WithPage("Side1", $"{Groups},{others}")
             .WithPdfLayout(pdfLayout)
             .Build(_data);
@@ -111,9 +115,12 @@ public class LookTests
     [InlineData(Table, "RepeatingGroup")]
     [InlineData(Grid, "Grid")]
     [InlineData("""{"id":"filer","type":"FileUpload"}""", "Files")]
+    [InlineData("""{"id":"fangst","type":"Subform","layoutSet":"Fangst"}""", "Subform")]
     public async Task Table_SaysWhatKindItIs(string pdfLayout, string expected)
     {
         PdfDocument document = await new PrintTestApp()
+            .WithPage("Side1", NameInput, PrintTestApp.SubformFolder)
+            .WithEntries(new Underskjema())
             .WithUpload("filer", "a.pdf")
             .WithPage("Side1", NameInput)
             .WithPdfLayout(pdfLayout)

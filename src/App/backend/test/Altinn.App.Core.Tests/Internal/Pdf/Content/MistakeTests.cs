@@ -1,5 +1,6 @@
 using System.Net;
 using Altinn.App.Core.Features;
+using Altinn.App.Core.Features.DataLists;
 using Altinn.App.Core.Features.Options;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Pdf;
@@ -232,6 +233,36 @@ public class MistakeTests
         return app;
     }
 
+    [Fact]
+    public async Task ListThatTheAppDoesNotHave_IsEmpty()
+    {
+        PrintTestApp app = new PrintTestApp().WithPage("Side1", List(secure: false));
+        app.Mock<IDataListsService>()
+            .Setup(lists => lists.GetDataList("biler", "nb", It.IsAny<Dictionary<string, string>>()))
+            .ReturnsAsync(new DataList { ListItems = null! });
+
+        AssertPrinted("Facts\n[Biler] table\n  = Merke\n", await app.Print(Data));
+    }
+
+    [Fact]
+    public async Task SecureList_IsTheOneForTheInstance()
+    {
+        PrintTestApp app = new PrintTestApp().WithPage("Side1", List(secure: true));
+        app.Mock<IDataListsService>()
+            .Setup(lists =>
+                lists.GetDataList(It.IsAny<InstanceIdentifier>(), "biler", "nb", It.IsAny<Dictionary<string, string>>())
+            )
+            .ReturnsAsync(new DataList { ListItems = [new { merke = "Volvo" }] });
+
+        AssertPrinted("Facts\n[Biler] table\n  = Merke\n  | Volvo\n", await app.Print(Data));
+    }
+
+    private static string List(bool secure) =>
+        $$"""
+            {"id":"liste","type":"List","textResourceBindings":{"title":"Biler"},"dataListId":"biler","tableHeaders":{"merke":"Merke"},
+             "secure":{{(secure ? "true" : "false")}} }
+            """;
+
     [Theory]
     [InlineData("\"type\":\"Header\"", "There is no such type.")]
     [InlineData(
@@ -283,6 +314,21 @@ public class MistakeTests
 
         Assert.Equal("Component 'feil' of type Input could not be printed.", failure.Message);
         Assert.False(failure.IsPermanent);
+    }
+
+    [Fact]
+    public async Task ComponentWhoseCodeFails_StopsThePdf_WithoutWhatTheCodeSaysInTheMessage()
+    {
+        var cause = new InvalidOperationException("No list for Kari");
+        PrintTestApp app = new PrintTestApp().WithPage("Side1", List(secure: false));
+        app.Mock<IDataListsService>()
+            .Setup(lists => lists.GetDataList("biler", "nb", It.IsAny<Dictionary<string, string>>()))
+            .ThrowsAsync(cause);
+
+        var failure = await Assert.ThrowsAsync<PdfGenerationException>(() => app.Print(Data));
+
+        Assert.DoesNotContain("Kari", failure.Message, StringComparison.Ordinal);
+        Assert.Same(cause, failure.InnerException);
     }
 
     [Fact]

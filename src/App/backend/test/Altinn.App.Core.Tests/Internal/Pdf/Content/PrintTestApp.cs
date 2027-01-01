@@ -1,10 +1,13 @@
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Altinn.App.Core.Features;
 using Altinn.App.Core.Features.Auth;
+using Altinn.App.Core.Features.DataLists;
 using Altinn.App.Core.Features.Maskinporten;
 using Altinn.App.Core.Features.Options;
 using Altinn.App.Core.Helpers.Serialization;
@@ -62,6 +65,12 @@ internal sealed class PrintTestApp
 
     /// <summary>The ID that the subform's entries have, in the order they are in the instance.</summary>
     public List<string> EntryIds { get; } = [];
+
+    /// <summary>How many times the subform's entries have been read from Storage.</summary>
+    public int EntryReads =>
+        _services.Storage.RequestsResponses.Count(exchange =>
+            EntryIds.Exists(id => exchange.RequestUrl?.AbsolutePath.EndsWith(id, StringComparison.Ordinal) is true)
+        );
 
     /// <summary>The Custom components that the last PDF leaves out.</summary>
     public IReadOnlyCollection<string> CustomComponents { get; private set; } = [];
@@ -405,6 +414,7 @@ internal sealed class PrintTestApp
             .ReturnsAsync([
                 .. _languages.Select(language => new Core.Models.ApplicationLanguage { Language = language }),
             ]);
+        _services.Mock<IDataListsService>();
         _services.Mock<IAuthorizationService>();
         _services.Mock<IAuthenticationContext>().Setup(context => context.Current).Returns(() => _caller);
         _services

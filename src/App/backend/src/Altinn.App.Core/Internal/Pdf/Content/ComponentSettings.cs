@@ -255,6 +255,42 @@ internal sealed record ColumnSettings(
     bool? EditInTable
 );
 
+internal sealed record ListSettings
+{
+    public string? DataListId { get; init; }
+
+    /// <summary>Whether the list is made for the instance.</summary>
+    public bool Secure { get; init; }
+
+    public string? SummaryBinding { get; init; }
+
+    /// <summary>The columns, and the text each has as its heading.</summary>
+    public IReadOnlyDictionary<string, string> TableHeaders { get; init; } = new Dictionary<string, string>();
+
+    public IReadOnlyDictionary<string, ColumnSettings>? TableColumns { get; init; }
+
+    public ListPagination? Pagination { get; init; }
+
+    public IReadOnlyDictionary<string, Expression>? QueryParameters { get; init; }
+}
+
+internal sealed record ListPagination(int Default);
+
+internal sealed record SubformSettings
+{
+    /// <summary>The subform's UI folder.</summary>
+    public required string LayoutSet { get; init; }
+
+    public IReadOnlyList<SubformColumnSettings> TableColumns { get; init; } = [];
+
+    public Expression? EntryDisplayName { get; init; }
+}
+
+internal sealed record SubformColumnSettings(string HeaderContent, SubformCellSettings CellContent);
+
+/// <summary>The value in a cell: a path in the entry's data or an expression, and a text to show when it is empty.</summary>
+internal sealed record SubformCellSettings(string? Query, Expression? Value, string? Default);
+
 internal sealed record ImageSettings(ImageSource? Image);
 
 /// <summary>An image, with an address for each language it differs in.</summary>

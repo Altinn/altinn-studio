@@ -1,4 +1,5 @@
 using Altinn.App.Core.Features;
+using Altinn.App.Core.Features.DataLists;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Auth;
 using Altinn.App.Core.Internal.Registers;
@@ -12,6 +13,7 @@ namespace Altinn.App.Core.Internal.Pdf.Content;
 internal sealed class PrintSources
 {
     private readonly IServiceProvider _services;
+    private readonly IAppResources _resources;
 
     /// <param name="services">The app's services.</param>
     /// <param name="instance">The instance to print.</param>
@@ -25,12 +27,14 @@ internal sealed class PrintSources
     )
     {
         _services = services;
+        _resources = services.GetRequiredService<IAppResources>();
         var metadata = services.GetRequiredService<IAppMetadata>();
         App = metadata.ApplicationMetadata;
         Expressions = Create<PrintExpressions>();
         Texts = Create<PrintTexts>(Expressions, App.AppIdentifier, language);
         Images = services.GetRequiredService<PrintImages>();
         Options = Create<OptionLabels>(Expressions, Texts);
+        Lists = services.GetRequiredService<IDataListsService>();
         Owner = Create<AppOwner>(Texts, Images);
         Instance = new InstanceFacts(
             instance,
@@ -58,11 +62,16 @@ internal sealed class PrintSources
 
     public OptionLabels Options { get; }
 
+    public IDataListsService Lists { get; }
+
     public AppOwner Owner { get; }
 
     public InstanceFacts Instance { get; }
 
     public ReaderRights Rights { get; }
+
+    /// <summary>The data type of the form in a UI folder.</summary>
+    public string? GetDataType(string uiFolder) => _resources.GetLayoutSettingsForFolder(uiFolder)?.DefaultDataType;
 
     /// <summary>Makes something that also needs services of the app's.</summary>
     private T Create<T>(params object[] parameters) => ActivatorUtilities.CreateInstance<T>(_services, parameters);

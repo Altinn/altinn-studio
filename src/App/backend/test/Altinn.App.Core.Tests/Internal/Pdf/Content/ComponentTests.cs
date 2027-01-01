@@ -1,6 +1,8 @@
+using Altinn.App.Core.Features.DataLists;
 using Altinn.App.Core.Internal.Pdf.Content;
 using Altinn.App.Core.Models;
 using Altinn.Platform.Storage.Interface.Models;
+using Moq;
 using static Altinn.App.Core.Tests.Internal.Pdf.Content.PrintTestApp;
 
 namespace Altinn.App.Core.Tests.Internal.Pdf.Content;
@@ -19,10 +21,188 @@ public class ComponentTests
         {"id":"fisk","type":"Input","textResourceBindings":{"title":"Fisk"},"dataModelBindings":{"simpleBinding":"fisk"}}
         """;
 
+    private const string List = """
+        {"id":"liste","type":"List","dataListId":"byer","textResourceBindings":{"title":"Byer"},"tableHeaders":{"navn":"Navn","alder":"Alder"}
+        """;
+
     private static readonly Skjema _data = new() { Navn = "Kari" };
 
     private static PrintTestApp WithCatch(params Underskjema[] entries) =>
         new PrintTestApp().WithPage("Side1", FishInput, PrintTestApp.SubformFolder).WithEntries(entries);
+
+    [Fact]
+    public async Task SubformInASummary_PrintsEachEntryOnAPageOfItsOwn()
+    {
+        string pdf = await WithCatch(new Underskjema { Fisk = "Torsk" }, new Underskjema { Fisk = "Sei" })
+            .WithPage("Side1", Subform)
+            .WithPdfLayout("""{"id":"s","type":"Summary2","target":{"type":"layoutSet"}}""")
+            .Print(_data);
+
+        AssertPrinted(
+            """
+            [] <- new page
+              Fangst
+              [Nr\. Torsk]
+                Fisk: Torsk
+            [] <- new page
+              Fangst
+              [Nr\. Sei]
+                Fisk: Sei
+            """,
+            pdf
+        );
+    }
+
+    [Fact]
+    public async Task ExpressionsInASubform_SeeTheComponentsOfTheirOwnEntry()
+    {
+        string pdf = await new PrintTestApp()
+            .WithPage(
+                "Side1",
+                $$"""
+                {{FishInput}},
+                {"id":"t","type":"Paragraph","textResourceBindings":{"title":"Kvote"},
+                 "hidden":["notEquals",["component","fisk"],"Torsk"]}
+                """,
+                PrintTestApp.SubformFolder
+            )
+            .WithEntries(new Underskjema { Fisk = "Torsk" }, new Underskjema { Fisk = "Sei" })
+            .WithPage("Side1", """{"id":"fangst","type":"Subform","layoutSet":"Fangst"}""")
+            .WithPdfLayout("""{"id":"s","type":"Summary2","target":{"type":"layoutSet"}}""")
+            .Print(_data);
+
+        AssertPrinted("[] <- new page\n  Fisk: Torsk\n  Kvote\n[] <- new page\n  Fisk: Sei", pdf);
+    }
+
+    [Theory]
+    [InlineData(PrintTestApp.SubformFolder)]
+    [InlineData(PrintTestApp.OtherSubformFolder)]
+    public async Task EntryThatIsPrintedTwice_HidesTheSameBothTimes(string secondFolder)
+    {
+        string components = $$"""
+            {{FishInput}},
+            {"id":"t","type":"Paragraph","textResourceBindings":{"title":"Kvote"},
+             "hidden":["notEquals",["component","fisk"],"Torsk"]}
+            """;
+        string pdf = await new PrintTestApp()
+            .WithPage("Side1", components, PrintTestApp.SubformFolder)
+            .WithPage("Side1", components, PrintTestApp.OtherSubformFolder)
+            .WithEntries(new Underskjema { Fisk = "Sei" }, new Underskjema { Fisk = "Torsk" })
+            .WithPage(
+                "Side1",
+                $$"""
+                {"id":"tabell","type":"Subform","layoutSet":"Fangst","tableColumns":[{"headerContent":"Fisk","cellContent":{"value":["component","fisk"]} } ]},
+                {"id":"andre","type":"Subform","layoutSet":"{{secondFolder}}"},
+                {"id":"etterpaa","type":"Paragraph","textResourceBindings":{"title":["component","navn"]} },
+                {{FishInput.Replace("fisk", "navn", StringComparison.Ordinal)}}
+                """
+            )
+            .WithPdfLayout(
+                """
+                {"id":"tabell-s","type":"Summary2","target":{"type":"component","id":"tabell"},"overrides":[{"componentId":"tabell","display":"table"}]},
+                {"id":"andre-s","type":"Summary2","target":{"type":"component","id":"andre"}},
+                {"id":"etterpaa-s","type":"Summary2","target":{"type":"component","id":"etterpaa"}}
+                """
+            )
+            .Print(new Skjema { Navn = "Kari" });
+
+        AssertPrinted(
+            """
+            [] table
+              = Fisk
+              | Sei
+              | Torsk
+            [] <- new page
+              Fisk: Sei
+            [] <- new page
+              Fisk: Torsk
+              Kvote
+            Kari
+            """,
+            pdf
+        );
+    }
+
+    [Theory]
+    [InlineData(true, 0)]
+    [InlineData(false, 2)]
+    public async Task SubformEntries_AreReadOnlyWhenTheyArePrinted(bool isHidden, int expectedReads)
+    {
+        // The rows of a repeating group come from the data
+        PrintTestApp app = new PrintTestApp()
+            .WithPage(
+                "Side1",
+                """
+                {"id":"g","type":"RepeatingGroup","dataModelBindings":{"group":"fiskere"},"children":["n"]},
+                {"id":"n","type":"Input","dataModelBindings":{"simpleBinding":"fiskere.navn"}}
+                """,
+                PrintTestApp.SubformFolder
+            )
+            .WithEntries(new Underskjema(), new Underskjema())
+            .WithPage("Side1", """{"id":"fangst","type":"Subform","layoutSet":"Fangst"}""")
+            .WithPdfLayout(
+                $$"""
+                {"id":"s","type":"Summary2","target":{"type":"layoutSet"},
+                 "overrides":[{"componentId":"fangst","hidden":{{(isHidden ? "true" : "false")}}}]}
+                """
+            );
+
+        await app.Print(_data);
+
+        Assert.Equal(expectedReads, app.EntryReads);
+    }
+
+    [Theory]
+    [InlineData(
+        """{"id":"s","type":"Summary2","target":{"type":"component","id":"fangst"},"overrides":[{"componentId":"fangst","display":"table"}]}"""
+    )]
+    [InlineData(Subform)]
+    public async Task SubformAsATable_HasTheColumnsOfTheLayout(string pdfLayout)
+    {
+        PrintTestApp app = WithCatch(new Underskjema { Fisk = "Torsk" }, new Underskjema());
+        string pdf = await app.WithPage("Side1", pdfLayout == Subform ? FishInput : Subform)
+            .WithPdfLayout(pdfLayout)
+            .Print(_data);
+
+        AssertPrinted(
+            """
+            [Fangst] table
+              = Art | Stor
+              | Torsk | TORSK
+              | Ukjent | 
+            """,
+            pdf
+        );
+    }
+
+    [Fact]
+    public async Task SubformWithoutEntries_HasNoAnswer()
+    {
+        string pdf = await WithCatch().WithPage("Side1", FishInput).WithPdfLayout(Subform).Print(_data);
+
+        AssertPrinted("Fangst: (Du har ikke lagt inn informasjon her)", pdf);
+    }
+
+    [Fact]
+    public async Task AutomaticPdf_HasTheSubformsAfterEverythingElse()
+    {
+        string pdf = await WithCatch(new Underskjema { Fisk = "Torsk" })
+            .WithPage("Side1", Subform)
+            .WithPage("Side2", """{"id":"tekst","type":"Paragraph","textResourceBindings":{"title":"Til slutt"}}""")
+            .Print(_data);
+
+        AssertPrinted(
+            """
+            Facts
+            Til slutt
+            [] <- new page
+              Fangst
+              [Nr\. Torsk]
+                Fisk: Torsk
+            """,
+            pdf
+        );
+    }
 
     [Theory]
     [InlineData(null, "Facts\nFisk: Sei\n")]
@@ -47,6 +227,85 @@ public class ComponentTests
             .Print(_data, subformEntry: 1);
 
         Assert.Equal(expected, pdf.ReplaceLineEndings("\n"));
+    }
+
+    [Fact]
+    public async Task ListWithSeveralChoices_PrintsTheChosenRows()
+    {
+        string pdf = await new PrintTestApp()
+            .WithPdfLayout(
+                List
+                    + ""","dataModelBindings":{"group":"personer","navn":"personer.navn","alder":"personer.alder","checked":"personer.valgt"}}"""
+            )
+            .WithPage("Side1", FishInput.Replace("fisk", "navn"))
+            .Print(
+                new Skjema
+                {
+                    Personer =
+                    [
+                        new Person
+                        {
+                            Navn = "Kari",
+                            Alder = 40,
+                            Valgt = true,
+                        },
+                        new Person
+                        {
+                            Navn = "Ola",
+                            Alder = 50,
+                            Valgt = false,
+                        },
+                    ],
+                }
+            );
+
+        AssertPrinted(
+            """
+            [Byer] table
+              = Navn | Alder
+              | Kari | 40
+            """,
+            pdf
+        );
+    }
+
+    [Fact]
+    public async Task ListWithoutChoices_PrintsTheListItself()
+    {
+        PrintTestApp app = new PrintTestApp()
+            .WithPdfLayout(List + ""","pagination":{"default":2,"alternatives":[2]}}""")
+            .WithPage("Side1", FishInput.Replace("fisk", "navn"));
+        app.Mock<IDataListsService>()
+            .Setup(lists =>
+                lists.GetDataList("byer", "nb", It.Is<Dictionary<string, string>>(query => query["size"] == "2"))
+            )
+            .ReturnsAsync(new DataList { ListItems = [new { Navn = "Oslo", Alder = 978 }] });
+
+        string pdf = await app.Print(_data);
+
+        AssertPrinted(
+            """
+            [Byer] table
+              = Navn | Alder
+              | Oslo | 978
+            """,
+            pdf
+        );
+    }
+
+    [Fact]
+    public async Task ColumnsOfAList_AreAsWideAsTheLayoutSays()
+    {
+        PrintTestApp app = new PrintTestApp()
+            .WithPdfLayout(List + ""","tableColumns":{"navn":{"width":"30%"}}}""")
+            .WithPage("Side1", FishInput.Replace("fisk", "navn"));
+        app.Mock<IDataListsService>()
+            .Setup(lists => lists.GetDataList("byer", "nb", It.IsAny<Dictionary<string, string>>()))
+            .ReturnsAsync(new DataList { ListItems = [new { Navn = "Oslo", Alder = 978 }] });
+
+        PdfDocument document = await app.Build(_data);
+
+        Assert.Equal([0.3, null], Assert.IsType<Table>(Assert.Single(document.Blocks)).Widths);
     }
 
     [Fact]

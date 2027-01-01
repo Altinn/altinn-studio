@@ -1,6 +1,8 @@
 using System.Security.Claims;
+using Altinn.App.Core.Constants;
 using Altinn.App.Core.Internal.Auth;
 using Altinn.App.Core.Internal.Pdf;
+using Altinn.App.Core.Internal.Pdf.Content;
 using Altinn.App.Core.Internal.Process.Elements;
 using Altinn.App.Core.Internal.Process.Elements.AltinnExtensionProperties;
 using Altinn.App.Core.Models;
@@ -21,6 +23,11 @@ public class ReaderRightsTests
         {"id":"navn","type":"Input","dataModelBindings":{"simpleBinding":"navn"}}
         """;
 
+    private const string Subform = """
+        {"id":"fangst","type":"Subform","layoutSet":"Fangst","textResourceBindings":{"title":"Fangst"},
+         "tableColumns":[{"headerContent":"Art","cellContent":{"query":"fisk"}}]}
+        """;
+
     private static readonly Skjema _data = new() { Navn = "Kari" };
 
     [Theory]
@@ -35,6 +42,7 @@ public class ReaderRightsTests
         "Bilde: (Du har ikke lastet opp noe bilde)",
         "Bilde: image hemmelig.png of hemmelig.png"
     )]
+    [InlineData(Subform, "Fangst: (Du har ikke lagt inn informasjon her)", "[Fangst] table\n  = Art\n  | Torsk")]
     public async Task DataThatTheReaderMayNotRead_IsLeftOut_AlsoInTheWorkflowEnginesCallback(
         string pdfLayout,
         string withoutRight,
@@ -53,6 +61,42 @@ public class ReaderRightsTests
 
             return await app.Print(_data);
         }
+    }
+
+    [Fact]
+    public async Task RightToRead_IsAskedForOnce_WhenSeveralDataTypesTakeIt()
+    {
+        PrintTestApp app = AppWithSecrets($$"""{{Subform}},{"id":"v","type":"AttachmentList"}""");
+        List<string> asked = [];
+        SetUpPolicy(
+            app,
+            action =>
+            {
+                asked.Add(action.Value);
+                return new UserAction { Id = action.Value, Authorized = true };
+            }
+        );
+        List<ClaimsPrincipal> readers = [];
+        SetUpAuthorizeAction(app)
+            .ReturnsAsync(
+                (
+                    AppIdentifier _,
+                    InstanceIdentifier _,
+                    ClaimsPrincipal reader,
+                    string _,
+                    string? _,
+                    CancellationToken _
+                ) =>
+                {
+                    readers.Add(reader);
+                    return true;
+                }
+            );
+
+        await app.Print(_data);
+
+        Assert.Equal([RequiredAction], asked);
+        AssertIsReader("service owner", Assert.Single(readers));
     }
 
     /// <summary>What <see cref="IAuthorizationService"/> does when Altinn Authorization does not answer.</summary>
@@ -120,4 +164,16 @@ public class ReaderRightsTests
 
     private static PrintTestApp AppWith(string pdfLayout) =>
         new PrintTestApp().WithPage("Side1", Input).WithPdfLayout(pdfLayout);
+
+    /// <summary>Policies have rules for the organisation or the user, and a lowest level of authentication.</summary>
+    private static void AssertIsReader(string expected, ClaimsPrincipal? reader)
+    {
+        string? org = reader?.FindFirst(AltinnUrns.Org)?.Value;
+        string? userId = reader?.FindFirst(AltinnUrns.UserId)?.Value;
+        Assert.Equal(
+            expected == "user" ? (null, $"{TestAuthentication.DefaultUserId}") : (TestAuthentication.DefaultOrg, null),
+            (org, userId)
+        );
+        Assert.NotNull(reader?.FindFirst(AltinnUrns.AuthenticationLevel));
+    }
 }

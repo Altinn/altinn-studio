@@ -1,6 +1,9 @@
 using System.Globalization;
+using Altinn.App.Core.Features.DataLists;
 using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Pdf.Content;
+using Altinn.App.Core.Models;
+using Moq;
 using static Altinn.App.Core.Tests.Internal.Pdf.Content.PrintTestApp;
 
 namespace Altinn.App.Core.Tests.Internal.Pdf.Content;
@@ -954,6 +957,22 @@ public class PdfLayoutTests
             .Blocks.OfType<Table>()
             .Single()
             .Rows.Select(row => string.Join(' ', row.Cells.Select(cell => $"{cell.Align}".ToLowerInvariant())));
+
+    [Fact]
+    public async Task PageWithAListOfEverything_IsHiddenWhenItsFieldsAreEmpty_SinceTheUserWasNotAskedAboutTheList()
+    {
+        PrintTestApp app = new PrintTestApp()
+            .WithPage(
+                "Side1",
+                $$"""{"id":"liste","type":"List","dataListId":"byer","tableHeaders":{"navn":"Navn"} },{{EmptyInput}}"""
+            )
+            .WithPdfLayout("""{"id":"s","type":"Summary2","hideEmptyFields":true}""");
+        app.Mock<IDataListsService>()
+            .Setup(lists => lists.GetDataList("byer", "nb", It.IsAny<Dictionary<string, string>>()))
+            .ReturnsAsync(new DataList { ListItems = [new { Navn = "Oslo" }] });
+
+        AssertPrinted("", await app.Print(Data));
+    }
 
     [Fact]
     public async Task PartOfAnAddress_HasTheAppsLabel_AndTheFirstOneTheTitle()

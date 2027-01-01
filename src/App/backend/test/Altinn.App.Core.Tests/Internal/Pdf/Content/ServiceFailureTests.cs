@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using Altinn.App.Core.Features.DataLists;
 using Altinn.App.Core.Features.Maskinporten.Exceptions;
 using Altinn.App.Core.Features.Options;
 using Altinn.App.Core.Features.Payment.Models;
@@ -27,9 +28,10 @@ public class ServiceFailureTests
     private static readonly Dictionary<string, Func<Exception, PrintTestApp>> _apps = new()
     {
         ["options"] = WithFailingOptions,
+        ["data list"] = WithFailingDataList,
     };
 
-    private static readonly string[] _ofTheApp = ["options"];
+    private static readonly string[] _ofTheApp = ["options", "data list"];
 
     public static TheoryData<string, int?> PassingFailures => Combine<int?>(_ofTheApp, [null, 400, 404, 503]);
 
@@ -230,6 +232,18 @@ public class ServiceFailureTests
         );
         app.Mock<IAppOptionsService>()
             .Setup(options => options.GetOptions("skoler", It.IsAny<string>(), It.IsAny<Dictionary<string, string>>()))
+            .ThrowsAsync(exception);
+        return app;
+    }
+
+    private static PrintTestApp WithFailingDataList(Exception exception)
+    {
+        PrintTestApp app = new PrintTestApp().WithPage(
+            "Side1",
+            """{"id":"liste","type":"List","dataListId":"biler","tableHeaders":{"merke":"Merke"} }"""
+        );
+        app.Mock<IDataListsService>()
+            .Setup(lists => lists.GetDataList("biler", "nb", It.IsAny<Dictionary<string, string>>()))
             .ThrowsAsync(exception);
         return app;
     }

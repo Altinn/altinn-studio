@@ -1,6 +1,9 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Text.Json;
+using Altinn.App.Core.Internal.App;
 using Altinn.App.Core.Internal.Texts;
+using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Expressions;
 using Altinn.App.Core.Models.Layout;
 using Altinn.Platform.Storage.Interface.Models;
@@ -36,8 +39,10 @@ internal sealed class AnswerReader(PrintSources sources)
             ),
             "FileUpload" or "ImageUpload" => new FilesAnswer(await ReadFiles(component)),
             "Input" or "Number" => await ReadNumberOrText(component, await ReadValue(component)),
+            "List" => await ReadList(component, component.GetSettings<ListSettings>()),
             "OrganizationLookup" => await ReadOrganization(component),
             "PersonLookup" => await ReadPerson(component),
+            "Subform" => new EntriesAnswer(await ReadEntries(component)),
             "Text" or "TextArea" or "TimePicker" => new WrittenAnswer(await ReadValue(component)),
             _ => throw new UnreachableException($"Nothing reads the answers in {component.Type.Name}."),
         };
@@ -260,5 +265,89 @@ internal sealed class AnswerReader(PrintSources sources)
         }
 
         return await component.GetBound() is { } id ? [id] : [];
+    }
+
+    private async Task<List<DataElementIdentifier>> ReadEntries(PlacedComponent component)
+    {
+        string? dataType = sources.GetDataType(component.GetSettings<SubformSettings>().LayoutSet);
+        return
+        [
+            .. (await sources.Rights.GetReadableElements())
+                .Where(element => element.DataType == dataType)
+                .Select(element => new DataElementIdentifier(element)),
+        ];
+    }
+
+    private async Task<AnswerData> ReadList(PlacedComponent component, ListSettings settings)
+    {
+        IReadOnlyDictionary<string, ModelBinding> bindings = component.Component.DataModelBindings;
+        if (bindings.Count == 0)
+        {
+            return new ListAnswer(await ReadWholeList(settings, component.Context), IsWholeList: true);
+        }
+
+        if (!bindings.TryGetValue("group", out ModelBinding group))
+        {
+            return new WrittenAnswer(settings.SummaryBinding is { } column ? await component.GetBound(column) : null);
+        }
+
+        List<IReadOnlyDictionary<string, string?>> rows = [];
+        foreach (ComponentContext row in await ComponentValues.GetRows(group, component.Context))
+        {
+            // A row that is no longer chosen can stay in the data, marked as not chosen
+            if (bindings.ContainsKey("checked") && await ComponentValues.GetBound(row, "checked") != "true")
+            {
+                continue;
+            }
+
+            Dictionary<string, string?> values = [];
+            foreach (string column in settings.TableHeaders.Keys)
+            {
+                values.Add(column, await ComponentValues.GetBound(row, column));
+            }
+
+            rows.Add(values);
+        }
+
+        return new ListAnswer(rows, IsWholeList: false);
+    }
+
+    private async Task<List<IReadOnlyDictionary<string, string?>>> ReadWholeList(
+        ListSettings settings,
+        ComponentContext context
+    )
+    {
+        Dictionary<string, string> parameters = await sources.Options.GetParameters(settings.QueryParameters, context);
+        if (settings.Pagination is { } pagination)
+        {
+            // The names the app's own list request uses
+            parameters["size"] = JsonSerializer.Serialize(pagination.Default);
+            parameters["page"] = "0";
+        }
+
+        string id =
+            settings.DataListId ?? throw new ApplicationConfigException("A List without choices has no dataListId.");
+        string language = sources.Texts.Language;
+        DataList list = settings.Secure
+            ? await sources.Lists.GetDataList(
+                new InstanceIdentifier(context.DataAccessor.Instance),
+                id,
+                language,
+                parameters
+            )
+            : await sources.Lists.GetDataList(id, language, parameters);
+        // There are no items when the app does not have the list
+        IEnumerable<object> items = list.ListItems ?? [];
+        return
+        [
+            .. items
+                .Select(item => JsonSerializer.SerializeToElement(item, JsonSerializerOptions.Web))
+                .Select(item =>
+                    settings.TableHeaders.Keys.ToDictionary(
+                        column => column,
+                        column => item.TryGetProperty(column, out JsonElement value) ? value.ToString() : null
+                    )
+                ),
+        ];
     }
 }
