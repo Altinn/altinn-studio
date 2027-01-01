@@ -10,6 +10,11 @@ Section ordering: Added, Changed, Fixed, Removed, Security, Deprecated.
 
 ## [Unreleased]
 
+### Added
+
+- Preview: the app's backend can make PDFs without a browser, in a small part of the time. Set `PdfGeneratorSettings__Renderer` to `Typst` to try it. Components of type `Custom` are left out of these PDFs, and a warning in the log names them. ([#22814](https://github.com/Altinn/altinn-studio/pull/22814))
+- If your app registers its own `IAppResources` and makes PDFs without a browser, `GetLayoutsInFolder` must return the same layouts every time. They are read once. ([#22814](https://github.com/Altinn/altinn-studio/pull/22814))
+
 ### Changed
 
 - Validating a form with many missing required fields is faster and uses less memory. ([#22752](https://github.com/Altinn/altinn-studio/pull/22752))

@@ -26,6 +26,25 @@ internal static class ComponentSettings
             ? Read(component, settings)
             : throw new UnreachableException($"{settings.Name} is not among the settings of {componentType}.");
 
+    /// <summary>The first mistake in each kind of settings that the component has, with the path to it.</summary>
+    public static List<string> FindMistakes(JsonElement component, string componentType)
+    {
+        List<string> mistakes = [];
+        foreach (Type settings in Of(componentType))
+        {
+            try
+            {
+                Read(component, settings);
+            }
+            catch (JsonException exception)
+            {
+                mistakes.Add(Describe(exception));
+            }
+        }
+
+        return mistakes;
+    }
+
     /// <summary>What is wrong with the setting that could not be read, after the path to it.</summary>
     public static string Describe(JsonException mistake) =>
         // The rest of .NET's own messages is the path again, and a place in a text that is not the app's file

@@ -275,6 +275,7 @@ public static class ServiceCollectionExtensions
                 ? provider.GetRequiredService<TypstPdfService>()
                 : provider.GetRequiredService<PdfService>()
         );
+        services.AddHostedService<PrintSettingsStartupCheck>();
     }
 
     private static void AddPaymentServices(

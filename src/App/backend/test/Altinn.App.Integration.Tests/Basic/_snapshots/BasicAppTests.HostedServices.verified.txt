@@ -56,6 +56,13 @@
     materializedType: Altinn.App.Core.Internal.LocaltestValidation
   },
   {
+    isImplementationFactory: false,
+    isImplementationType: true,
+    isImplementationInstance: false,
+    lifetime: 0,
+    materializedType: Altinn.App.Core.Internal.Pdf.Content.PrintSettingsStartupCheck
+  },
+  {
     isImplementationFactory: true,
     isImplementationType: false,
     isImplementationInstance: false,

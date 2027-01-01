@@ -31,7 +31,7 @@ internal sealed record ComponentType(string Name, ComponentKind Kind, params IRe
     public bool HasAnswer => Kind is Asked or Given;
 }
 
-/// <summary>The types of component that PDFs can have.</summary>
+/// <summary>Every type of component.</summary>
 internal static class ComponentTypes
 {
     private static readonly FrozenDictionary<string, ComponentType> _all = new ComponentType[]
@@ -96,6 +96,8 @@ internal static class ComponentTypes
         new("TimePicker", Asked),
         new("Video", Other),
     }.ToFrozenDictionary(type => type.Name, StringComparer.OrdinalIgnoreCase);
+
+    public static IEnumerable<ComponentType> All => _all.Values;
 
     /// <summary>The type with the name, or one that nothing is known about, which stops the PDF where it is printed.</summary>
     public static ComponentType Get(string name) => _all.GetValueOrDefault(name) ?? new ComponentType(name, Other);
