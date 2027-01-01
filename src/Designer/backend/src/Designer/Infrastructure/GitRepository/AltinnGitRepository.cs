@@ -4,13 +4,12 @@ using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading.Tasks;
-using System.Xml;
 using System.Xml.Schema;
+using Altinn.Studio.DataModeling.Generation;
 using Altinn.Studio.Designer.Enums;
 using Altinn.Studio.Designer.Helpers;
 using Altinn.Studio.Designer.Models;
 using Altinn.Studio.Designer.Services.Interfaces;
-using static Altinn.Studio.Designer.Infrastructure.GitRepository.AltinnAppGitRepository;
 
 namespace Altinn.Studio.Designer.Infrastructure.GitRepository;
 
@@ -240,24 +239,7 @@ public class AltinnGitRepository : GitRepository, IAltinnGitRepository
     /// <returns>A string containing the relative path to the file saved.</returns>
     public async Task<string> SaveXsd(XmlSchema xmlSchema, string fileName)
     {
-        string xsd = await SerializeXsdToString(xmlSchema);
-        return await SaveXsd(xsd, fileName);
-    }
-
-    /// <summary>
-    /// Serializes the XSD to the text of its file.
-    /// </summary>
-    public static async Task<string> SerializeXsdToString(XmlSchema xmlSchema)
-    {
-        string xsd;
-        await using (var sw = new Utf8StringWriter())
-        await using (var xw = XmlWriter.Create(sw, new XmlWriterSettings { Indent = true, Async = true }))
-        {
-            xmlSchema.Write(xw);
-            xsd = sw.ToString();
-        }
-
-        return xsd;
+        return await SaveXsd(AppDataModelGenerator.SerializeXsd(xmlSchema), fileName);
     }
 
     // Ideally this class should not know anything about app or datamodel differences.

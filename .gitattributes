@@ -20,6 +20,9 @@
 *.verified.txt text eol=lf
 *.verified.xml text eol=lf
 
+# Generated data model files that tests compare byte for byte
+src/Designer/testdata/Model/AppDataModel/** -text
+
 ###############################################################################
 # Set default behavior for command prompt diff.
 #

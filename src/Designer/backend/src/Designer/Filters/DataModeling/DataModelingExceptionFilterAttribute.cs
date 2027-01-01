@@ -1,11 +1,10 @@
-﻿#nullable disable
+﻿using System;
+using System.Linq;
 using System.Net;
 using Altinn.Studio.DataModeling.Converter.Csharp;
-using Altinn.Studio.DataModeling.Converter.Json;
-using Altinn.Studio.DataModeling.Converter.Metadata;
 using Altinn.Studio.DataModeling.Converter.Xml;
+using Altinn.Studio.DataModeling.Generation;
 using Altinn.Studio.DataModeling.Json.Keywords;
-using Altinn.Studio.Designer.Exceptions.DataModeling;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.Mvc.Filters;
@@ -21,133 +20,35 @@ public class DataModelingExceptionFilterAttribute : HandledExceptionFilterAttrib
             return;
         }
 
-        if (context.Exception is CsharpCompilationException compilationException)
+        DataModelingError? error = DataModelingError.From(context.Exception);
+        if (error is null)
         {
-            context.Result = new ObjectResult(
-                ProblemDetailsUtils.GenerateProblemDetails(
-                    context.Exception,
-                    DataModelingErrorCodes.CsharpGenerationError,
-                    HttpStatusCode.BadRequest,
-                    compilationException.CustomErrorMessages
-                )
-            )
-            {
-                StatusCode = (int)HttpStatusCode.BadRequest,
-            };
+            return;
         }
 
-        if (context.Exception is CsharpGenerationException)
-        {
-            context.Result = new ObjectResult(
-                ProblemDetailsUtils.GenerateProblemDetails(
-                    context.Exception,
-                    DataModelingErrorCodes.CsharpGenerationError,
-                    HttpStatusCode.UnprocessableEntity
-                )
+        (HttpStatusCode problemStatus, HttpStatusCode responseStatus) = StatusCodes(context.Exception);
+        context.Result = new ObjectResult(
+            ProblemDetailsUtils.GenerateProblemDetails(
+                context.Exception,
+                error.Code,
+                problemStatus,
+                error.Details?.ToList()
             )
-            {
-                StatusCode = (int)HttpStatusCode.UnprocessableEntity,
-            };
-        }
-
-        if (context.Exception is XmlSchemaConvertException)
+        )
         {
-            context.Result = new ObjectResult(
-                ProblemDetailsUtils.GenerateProblemDetails(
-                    context.Exception,
-                    DataModelingErrorCodes.XmlSchemaConvertError,
-                    HttpStatusCode.UnprocessableEntity
-                )
-            )
-            {
-                StatusCode = (int)HttpStatusCode.UnprocessableEntity,
-            };
-        }
-
-        if (context.Exception is JsonSchemaConvertException)
-        {
-            context.Result = new ObjectResult(
-                ProblemDetailsUtils.GenerateProblemDetails(
-                    context.Exception,
-                    DataModelingErrorCodes.JsonSchemaConvertError,
-                    HttpStatusCode.UnprocessableEntity
-                )
-            )
-            {
-                StatusCode = (int)HttpStatusCode.UnprocessableEntity,
-            };
-        }
-
-        if (context.Exception is MetamodelConvertException)
-        {
-            context.Result = new ObjectResult(
-                ProblemDetailsUtils.GenerateProblemDetails(
-                    context.Exception,
-                    DataModelingErrorCodes.ModelMetadataConvertError,
-                    HttpStatusCode.UnprocessableEntity
-                )
-            )
-            {
-                StatusCode = (int)HttpStatusCode.UnprocessableEntity,
-            };
-        }
-
-        if (context.Exception is InvalidXmlException invalidXmlError)
-        {
-            context.Result = new ObjectResult(
-                ProblemDetailsUtils.GenerateProblemDetails(
-                    context.Exception,
-                    DataModelingErrorCodes.InvalidXmlError,
-                    HttpStatusCode.BadRequest,
-                    invalidXmlError.CustomErrorMessages
-                )
-            )
-            {
-                StatusCode = (int)HttpStatusCode.UnprocessableEntity,
-            };
-        }
-
-        if (context.Exception is InvalidJsonSchemaException invalidJsonSchemaException)
-        {
-            context.Result = new ObjectResult(
-                ProblemDetailsUtils.GenerateProblemDetails(
-                    context.Exception,
-                    DataModelingErrorCodes.InvalidJsonSchemaError,
-                    HttpStatusCode.BadRequest,
-                    invalidJsonSchemaException.CustomErrorMessages
-                )
-            )
-            {
-                StatusCode = (int)HttpStatusCode.BadRequest,
-            };
-        }
-
-        if (context.Exception is ModelWithTheSameBaseTypeAlreadyExists)
-        {
-            context.Result = new ObjectResult(
-                ProblemDetailsUtils.GenerateProblemDetails(
-                    context.Exception,
-                    DataModelingErrorCodes.ModelWithTheSameTypeNameExists,
-                    HttpStatusCode.UnprocessableEntity
-                )
-            )
-            {
-                StatusCode = (int)HttpStatusCode.UnprocessableContent,
-            };
-        }
-
-        if (context.Exception is DataTypeWithTheSameNameExists)
-        {
-            context.Result = new ObjectResult(
-                ProblemDetailsUtils.GenerateProblemDetails(
-                    context.Exception,
-                    DataModelingErrorCodes.DataTypeWithTheSameNameExists,
-                    HttpStatusCode.UnprocessableEntity
-                )
-            )
-            {
-                StatusCode = (int)HttpStatusCode.UnprocessableContent,
-            };
-        }
+            StatusCode = (int)responseStatus,
+        };
     }
+
+    // An invalid XSD has 400 in its problem details but 422 as the response status. Clients may rely on both.
+    private static (HttpStatusCode Problem, HttpStatusCode Response) StatusCodes(Exception exception) =>
+        exception switch
+        {
+            CsharpCompilationException or InvalidJsonSchemaException => (
+                HttpStatusCode.BadRequest,
+                HttpStatusCode.BadRequest
+            ),
+            InvalidXmlException => (HttpStatusCode.BadRequest, HttpStatusCode.UnprocessableEntity),
+            _ => (HttpStatusCode.UnprocessableEntity, HttpStatusCode.UnprocessableEntity),
+        };
 }

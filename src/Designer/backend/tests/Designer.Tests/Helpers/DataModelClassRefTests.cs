@@ -1,8 +1,8 @@
 using Altinn.App.Core.Models;
 using Altinn.Platform.Storage.Interface.Models;
-using Altinn.Studio.Designer.Exceptions.DataModeling;
-using Altinn.Studio.Designer.Helpers;
+using Altinn.Studio.DataModeling.Generation;
 using Xunit;
+using DataModelClassRef = Altinn.Studio.Designer.Helpers.DataModelClassRef;
 
 namespace Designer.Tests.Helpers;
 

@@ -1,0 +1,8 @@
+{
+  "modelName": "model",
+  "useNullableReferenceTypes": false,
+  "dataTypes": [
+    { "id": "ref-data-as-pdf", "classRef": null },
+    { "id": "model", "classRef": "Altinn.App.Models.model" }
+  ]
+}
